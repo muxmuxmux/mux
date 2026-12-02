@@ -358,7 +358,7 @@ func (c *Core) registerMuxReadTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.search_docs", Title: "Search Mux tool docs", Annotations: readOnly, Profile: tb.ProfileNone,
 		Description: "Searches the bundled help on using Mux tools safely.",
-		Input:       schema(`"query":{"type":"string"},`+pPage),
+		Input:       schema(`"query":{"type":"string"},` + pPage),
 		Run:         c.mcpSearchDocs,
 	})
 }

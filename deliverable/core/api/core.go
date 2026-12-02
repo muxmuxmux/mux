@@ -790,6 +790,7 @@ func (c *Core) shutdown() {
 	c.callMu.Lock()
 	c.callsClosed = true
 	c.callMu.Unlock()
+	c.closeMCP()
 	c.cancel()
 	c.callWG.Wait()
 	c.receiptWorkMu.Lock()

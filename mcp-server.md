@@ -280,9 +280,13 @@ The trusted app manages the server through Core RPC methods. MCP clients cannot 
 
 - `mcp.status` returns `enabled`, `lan`, `interface`, `availability`, `listening` addresses,
   `url`, `fingerprint` and any bind error.
-- `mcp.configure` takes `enabled`, `lan`, `interface` and `availability` (`foreground` or
-  `background`).
-- `mcp.interfaces` lists the eligible Wi-Fi interfaces with their addresses.
+- `mcp.configure` takes `enabled`, `lan`, `interface`, `lan_address` and `availability`
+  (`foreground` or `background`). LAN access needs a private address of the selected interface.
+- `mcp.set_active` takes `active`. The host sets it while the app is visible with the screen on
+  and unlocked, or while Background access runs. The server listens only while it is enabled and
+  active.
+- `mcp.interfaces` lists the eligible Wi-Fi interfaces with their addresses. Android hosts that
+  cannot enumerate interfaces supply the Wi-Fi address from the platform instead.
 - `mcp.clients` lists the clients. `mcp.client.add` takes `name`, `expires_days` and `grant`, and
   returns the client with its one-time `credential`. `mcp.client.update` changes a client's name,
   grant or expiry. `mcp.client.rotate` returns a new credential. `mcp.client.revoke` revokes the
@@ -295,9 +299,12 @@ The trusted app manages the server through Core RPC methods. MCP clients cannot 
 - `mcp.audit` pages the audit. `mcp.audit.clear` clears it.
 - `mcp.cert.export` returns the certificate PEM.
 
-Events: `mcp.status` when the listener changes, `mcp.activity` for each new activity entry,
-`mcp.proposal` when a proposal changes, and `mcp.oauth.request` when a client asks to be
-authorized.
+Events carry their payload in `data`: `mcp.status` when the listener changes, `mcp.clients` when
+the client list changes, `mcp.activity` for each new activity entry, `mcp.proposal` when a proposal
+changes, and `mcp.oauth.request` when a client asks to be authorized.
+
+The server keeps its clients, activity and audit in `mcp.db` in the data folder. Credential
+verifiers, refresh-token verifiers and the TLS private key live in the encrypted secret store.
 
 ## Rollout
 
