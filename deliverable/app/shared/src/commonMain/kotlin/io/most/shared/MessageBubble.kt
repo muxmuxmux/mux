@@ -168,7 +168,7 @@ internal fun MessageRow(
     val mine = item.fromMe
     val source = groupSenderNetwork(item, network)
     // A nickname set in this chat names the member here (chat-networks.md "Chat customizations").
-    val name = actions.features.nicknameOf(item.senderIdentityId)
+    val name = actions.features.nicknameOf(item.senderIdentityId) ?: item.perMessageName()
         ?: item.senderName.ifBlank { senderAvatar?.name.orEmpty().ifBlank { directName } }.ifBlank { "Unknown sender" }
     val onSender = actions.onSender
     val sender = item.senderIdentityId

@@ -120,3 +120,12 @@ fun emoticonContent(api: Api, placed: List<Emoticon>): Map<String, InlineTextCon
         }
     }.toMap()
 }
+
+/**
+ * The sender name a message carries in its per-message profile (com.beeper.per_message_profile):
+ * a Discord server nickname, a webhook's or bot's name. Null without one.
+ */
+fun Item.perMessageName(): String? {
+    val profile = (payload as? JsonObject)?.get("com.beeper.per_message_profile") as? JsonObject ?: return null
+    return (profile["displayname"] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
+}

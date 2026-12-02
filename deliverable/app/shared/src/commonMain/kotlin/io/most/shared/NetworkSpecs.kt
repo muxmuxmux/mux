@@ -160,7 +160,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.Yes("https://discord.com/users/<id>"), connectScan = Feature.Yes("discord.com/users/<id>, discord.gg invites"),
         callApp = viaChat("the 1:1 chat's Open in app link, discord.com/channels/@me/<id>"), liveLocation = NoLive, receiptNote = FollowsMode,
         gatewayFriendStatus = true, presence = Presence.Passive("Friends’ online status from the gateway"), presenceBroadcast = NoOwnPresence,
-        chatCustomization = Feature.Yes("server emoji in text and reactions")),
+        chatCustomization = Feature.Yes("server emoji in text and reactions, and server nicknames")),
     NetworkSpec("x", "X", NetworkKind.Chat, Color(0xFF14171A), RailGroup.Social,
         connectCode = Feature.Yes("https://x.com/<username>, https://x.com/intent/user?user_id=<id>"),
         connectScan = Feature.Yes("x.com, twitter.com, x.com/intent/user"),

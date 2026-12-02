@@ -356,7 +356,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresencePassive("friend PRESENCE_UPDATE on the linked gateway; online only"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images"),
+		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images; server nicknames from per-message profiles"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
