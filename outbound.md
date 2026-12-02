@@ -217,8 +217,9 @@ on its own, in a scheduled follow-up or a reply rule. The full contract is in
 - A reply rule sends only when the user's own words asked it to reply or send, shows
   **Sends automatically** with a switch to turn it off, and sends only into the chat whose message
   started the run.
-- At most one send to a chat in 10 minutes and 20 in a rolling day in all, and sends on WhatsApp and
-  Messenger at least a minute apart, the widest throttle above. An uncertain send is never retried.
+- At most one send to a chat in 10 minutes and 20 in a rolling day in all, and on WhatsApp and
+  Messenger each, sends at least 2 minutes apart and at most 10 a day. An uncertain send is never
+  retried.
 - Each send is logged in the mux chat with a notification, and offers **Delete for everyone** where
   the network supports it. A background turn never deletes by itself.
 

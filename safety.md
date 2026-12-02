@@ -51,7 +51,7 @@ those accounts.
     and on again. It sends only into the chat whose message started the run, never anywhere else,
     whatever the model asks.
   - **Limits.** At most one send to a chat in 10 minutes and 20 sends in a rolling day in all, and
-    sends on WhatsApp and Messenger at least a minute apart (see
+    on WhatsApp and Messenger each, sends at least 2 minutes apart and at most 10 a day (see
     [outbound.md](outbound.md#ban-safety)). A send over a limit is not sent. A send whose outcome
     is uncertain is never retried.
   - **Log and undo.** Every background send posts a card in the mux chat that notifies, naming the
@@ -497,7 +497,7 @@ Beeper keeps running in parallel until the user decides to switch.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Meta account flags or bans | Losing an account | Human-like use, 2FA on, sessions added slowly. The only unattended sends are the user's own reply rules and scheduled follow-ups, which the user authorized on 2026-12-02 for WhatsApp and Messenger, capped at one per chat in 10 minutes and 20 a day, spaced a minute apart on Meta networks |
+| Meta account flags or bans | Losing an account | Human-like use, 2FA on, sessions added slowly. The only unattended sends are the user's own reply rules and scheduled follow-ups, which the user authorized on 2026-12-02 for WhatsApp and Messenger, capped at one per chat in 10 minutes and 20 a day, and on each Meta network spaced 2 minutes apart and at most 10 a day |
 | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
 | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
 | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -143,42 +144,96 @@ func TestBackgroundSendsAreRateLimited(t *testing.T) {
 	}
 }
 
+func memLimits() (func() (string, error), func(string) error) {
+	var saved string
+	return func() (string, error) { return saved, nil }, func(raw string) error { saved = raw; return nil }
+}
+
 func TestAutoSendLimiterDailyAndMetaPacing(t *testing.T) {
+	load, save := memLimits()
 	var l autoSendLimiter
 	now := time.Unix(1_800_000_000, 0)
 	for i := range autoSendPerDay {
-		if why := l.take(now.Add(time.Duration(i)*time.Hour), []string{itoa(i)}, []string{"signal"}); why != "" {
+		if why := l.take(now.Add(time.Duration(i)*time.Hour), []string{itoa(i)}, []string{"signal"}, load, save); why != "" {
 			t.Fatalf("send %d: %s", i, why)
 		}
 	}
-	if why := l.take(now.Add(20*time.Hour), []string{"new"}, []string{"signal"}); !strings.Contains(why, "daily limit") {
+	if why := l.take(now.Add(20*time.Hour), []string{"new"}, []string{"signal"}, load, save); !strings.Contains(why, "daily limit") {
 		t.Fatalf("daily cap = %q", why)
 	}
-	if why := l.take(now.Add(24*time.Hour+time.Second), []string{"new"}, []string{"signal"}); why != "" {
+	if why := l.take(now.Add(24*time.Hour+time.Second), []string{"new"}, []string{"signal"}, load, save); why != "" {
 		t.Fatalf("after the oldest send left the day: %q", why)
 	}
+
+	load, save = memLimits()
 	var m autoSendLimiter
-	if m.take(now, []string{"a"}, []string{"whatsapp"}) != "" {
+	if m.take(now, []string{"a"}, []string{"whatsapp"}, load, save) != "" {
 		t.Fatal("first WhatsApp send refused")
 	}
-	if why := m.take(now.Add(30*time.Second), []string{"b"}, []string{"whatsapp"}); !strings.Contains(why, "a minute apart") {
+	if why := m.take(now.Add(90*time.Second), []string{"b"}, []string{"whatsapp"}, load, save); !strings.Contains(why, "2 minutes apart") {
 		t.Fatalf("Meta pacing = %q", why)
 	}
-	if m.take(now.Add(30*time.Second), []string{"c"}, []string{"telegram"}) != "" {
+	if m.take(now.Add(90*time.Second), []string{"c"}, []string{"telegram"}, load, save) != "" {
 		t.Fatal("Meta pacing held up Telegram")
 	}
-	if m.take(now.Add(61*time.Second), []string{"b"}, []string{"whatsapp"}) != "" {
-		t.Fatal("WhatsApp send after a minute refused")
+	at := now
+	for i := 1; i < autoSendMetaPerDay; i++ {
+		at = at.Add(3 * time.Minute)
+		if why := m.take(at, []string{"w" + itoa(i)}, []string{"whatsapp"}, load, save); why != "" {
+			t.Fatalf("WhatsApp send %d: %s", i, why)
+		}
 	}
+	if why := m.take(at.Add(3*time.Minute), []string{"w-last"}, []string{"whatsapp"}, load, save); !strings.Contains(why, "daily limit of 10 background sends on Whatsapp") {
+		t.Fatalf("WhatsApp daily cap = %q", why)
+	}
+	if m.take(at.Add(3*time.Minute), []string{"m"}, []string{"messenger"}, load, save) != "" {
+		t.Fatal("the WhatsApp cap held up Messenger")
+	}
+
+	load, save = memLimits()
 	chats := make([]string, autoSendPerDay+1)
 	for i := range chats {
 		chats[i] = "x" + itoa(i)
 	}
 	var g autoSendLimiter
-	if g.take(now, chats, nil) == "" {
+	if g.take(now, chats, nil, load, save) == "" {
 		t.Fatal("a send to more chats than the daily cap ran")
 	}
-	if g.take(now, chats[:autoSendPerDay], nil) != "" {
+	if g.take(now, chats[:autoSendPerDay], nil, load, save) != "" {
 		t.Fatal("a refused send was counted")
+	}
+}
+
+func TestAutoSendLimitsFailClosedOnStoreErrors(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	var l autoSendLimiter
+	bad := func() (string, error) { return "", errors.New("disk") }
+	if l.take(now, []string{"a"}, nil, bad, func(string) error { return nil }) == "" {
+		t.Fatal("ran without reading the limits")
+	}
+	load, _ := memLimits()
+	if l.take(now, []string{"a"}, nil, load, func(string) error { return errors.New("disk") }) == "" {
+		t.Fatal("ran without saving the limits")
+	}
+}
+
+// The limits survive a Core restart: a new Core on the same Store still refuses the second send.
+func TestBackgroundSendLimitsSurviveARestart(t *testing.T) {
+	f := newMCPFixture(t)
+	sent := f.fakeSend()
+	now := time.Unix(1_800_000_000, 0)
+	f.c.cfg.Now = func() time.Time { return now }
+	p := f.openBackground(t, f.c.BackgroundApprovalPolicy())
+	if r := f.invokeSend(p, f.signal, "first"); r.Error != nil {
+		t.Fatalf("first send = %+v", r)
+	}
+	// Restart: a fresh Core and broker over the same database.
+	f.c = &Core{Store: f.s, reads: f.s, ctx: context.Background()}
+	f.c.cfg.Now = func() time.Time { return now.Add(5 * time.Minute) }
+	f.c.broker = f.c.newBroker()
+	sent = f.fakeSend()
+	p = f.openBackground(t, f.c.BackgroundApprovalPolicy())
+	if r := f.invokeSend(p, f.signal, "after restart"); r.Error == nil || r.Error.Class != tb.ErrRateLimited || sent.calls != 0 {
+		t.Fatalf("send after restart = %+v calls=%d", r, sent.calls)
 	}
 }

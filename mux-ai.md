@@ -643,10 +643,12 @@ tap. The interactive Send setting does not apply to it; these rules do:
   a reply in that chat or to that email. Core binds the destination in the run's grant, so a send
   to any other chat, or a new email, is refused whatever the model asks.
 - **Rate limits.** At most one send to a chat in 10 minutes and 20 across all chats in a rolling
-  day. Sends on WhatsApp and Messenger are also spaced at least a minute apart, the widest
-  broadcast throttle (see [outbound.md](outbound.md#ban-safety)). A send over a limit is refused as
-  rate-limited, with the time the next one may run, and is never retried. Interactive turns and
-  MCP clients never get these sends.
+  day. WhatsApp and Messenger keep human-like use ([safety.md](safety.md#rules),
+  [outbound.md](outbound.md#ban-safety)): background sends on each are at least 2 minutes apart and
+  at most 10 a day. A send over a limit is refused as rate-limited, with the time the next one may
+  run, and is never retried. The send times are kept on the device, so restarting mux or updating
+  the app does not reset the limits; if they cannot be read or saved, the send does not run.
+  Interactive turns and MCP clients never get these sends.
 - **Uncertain outcomes.** A send whose outcome is uncertain is never retried: the run refuses any
   further send to that chat.
 - **The log.** After each background send, Core posts a host card in the mux chat through the
