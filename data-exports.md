@@ -231,7 +231,7 @@ Mux can start the export once the Meta review shows the expected profile, device
 settings and the supported category. The user can explicitly choose **Include all available
 information** when starting automation to keep Meta's broader selection. When the expected
 review or a unique control cannot be verified, the browser shows the manual next step.
-A verified requested export offers **Accept and close**. The account shows that it is waiting for
+A verified requested export offers **Accept and close**. The import row shows that it is waiting for
 the export after the user accepts it. When the user accepts a verified Facebook or Instagram
 export in Android setup, mux also schedules monthly follow-up requests for the same provider
 profile and category selection. Each follow-up uses a Custom start and end date based on the
@@ -239,7 +239,7 @@ last confirmed request. Mux checks both fields again after saving and verifies t
 profile, format and category selection on the final review before submitting. It records the
 attempt before submission and advances the date only after it verifies the provider's receipt.
 If the session expires or the account changes, setup asks the user to sign in again. If the
-provider cannot verify the range or receipt, the account shows that the export needs attention.
+provider cannot verify the range or receipt, the import row and sheet show that the export needs attention.
 A selected category has to match the saved scope. If Meta opens a broader scope by default,
 a narrower recurring setup needs review. A ready archive stays visible while Facebook asks for
 password confirmation. **Continue in Facebook** reopens that export in the provider browser,

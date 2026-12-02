@@ -125,19 +125,34 @@ class AccountsLayoutTest {
             """{"export_state":"waiting","folder_issue":"access"}""")
         assertEquals("LinkedIn Import" to "Check export folder access",
             accountImportLabels("LinkedIn", waiting, watching = true, legacy = false))
-        assertEquals("Sign in to continue the import", waiting.copy(exportIssue = "sign_in").progressLabel())
+        assertEquals("Sign in to continue the import · Check export folder access",
+            waiting.copy(exportIssue = "sign_in").progressLabel())
+        assertEquals("Check export folder access", waiting.copy(exportDetail = "reading").progressLabel())
         assertEquals("LinkedIn Import" to "Waiting for export",
             accountImportLabels("LinkedIn", waiting.copy(folderIssue = ""), watching = false, legacy = false))
     }
 
     @Test
-    fun importRowShowsTheAccountsImportWarningUntilTheMoreSpecificStatusIsAvailable() {
+    fun legacyAccountImportAttentionIsAPlaceholderUntilImportStatusLoads() {
         val warning = "Export import needs attention"
         assertEquals("Facebook Import" to warning,
             accountImportLabels("Facebook", status = null, watching = null, legacy = false, attentionText = warning))
         val status = FileImportStatus(exportIssue = "reauth_required")
         assertEquals("Facebook Import" to "Confirm your Facebook password to continue",
             accountImportLabels("Facebook", status, watching = false, legacy = false, attentionText = warning))
+        assertEquals("Facebook Import" to "Not set up",
+            accountImportLabels("Facebook", FileImportStatus(), watching = false, legacy = false, attentionText = warning))
+    }
+
+    @Test
+    fun importStatusSuppliesProviderAndFolderDiagnostics() {
+        val status = FileImportStatus(exportIssue = "error", exportDetail = "instagram_archive_html", folderIssue = "unreadable")
+        assertTrue(status.needsAttention)
+        assertEquals("Instagram Import" to "Instagram returned a webpage instead of the archive · Couldn't read the export file",
+            accountImportLabels("Instagram", status, watching = true, legacy = false))
+        assertEquals("Couldn't read the export file", status.folderIssueLabel())
+        val checkpoint = FileImportStatus(exportIssue = "reauth_required", exportDetail = "checkpoint")
+        assertEquals("Complete verification with the provider to continue", checkpoint.progressLabel())
     }
 
     @Test
