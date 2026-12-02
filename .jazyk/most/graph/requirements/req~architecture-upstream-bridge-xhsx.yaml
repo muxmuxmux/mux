@@ -1,11 +1,11 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:architecture-upstream-bridge-xhsx
-statement: Differences between upstream bridges and what most needs are adapted in `localmx`.
+statement: Differences between upstream bridges and what mux needs are adapted in `localmx`.
 entities:
 - ent:localmx
 - ent:bridge-connectors
 sources:
 - doc: architecture.md
   section: /architecture/upstream-bridge-code
-  quote: '- Differences between upstream and what `mux` needs are adapted in `localmx`.'
+  quote: Differences between upstream and what `mux` needs are adapted in `localmx`.

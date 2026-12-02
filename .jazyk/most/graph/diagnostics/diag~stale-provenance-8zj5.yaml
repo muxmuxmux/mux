@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-incognito-kfh7
 message: req:chat-networks-incognito-kfh7's quote no longer locates in chat-networks.md#/chat-networks/incognito
+lifecycle: resolved

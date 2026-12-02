@@ -776,7 +776,7 @@ sections:
       - KDE Connect's device identity (its device ID, private key and certificate) is kept under
         `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
         secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).
-      - Mux AI's ChatGPT sign-in keeps each account's refresh token, issued client ID and last ID token
+      - The mux assistant's ChatGPT sign-in keeps each account's refresh token, issued client ID and last ID token
         under `muxai/chatgpt/<account>`, and the per-install host key under `muxai/chatgpt/host` (see
         [mux-ai.md](mux-ai.md#storage)). Access tokens stay in memory.
       - Tracking's live-update services keep the user's API keys under `tracking/<service>/key`
@@ -798,7 +798,7 @@ sections:
       - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
         operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
         decided during Phase 1.
-    hash: d99dd71f962b13c4
+    hash: ea7e9934a8044b83
   /data-model/sender-logos:
     title: Sender logos
     kind: heading

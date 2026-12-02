@@ -10,9 +10,35 @@ sections:
 
       Mux can serve a bounded view of the user's library to MCP clients such as coding agents and desktop
       assistants. It also offers a human-reviewed path for supported writes. The same in-process tool
-      broker serves [Mux AI](#broker) and the private Phone and Mac device tools, which are never
+      broker serves [the mux assistant](#broker) and the private Phone and Mac device tools, which are never
       reachable over the network.
-    hash: c4e1aeb9e3e0befc
+    hash: aac1166c79953067
+  /mux-mcp-server/approval-settings:
+    title: Approval settings
+    kind: heading
+    order: 5
+    parent: /mux-mcp-server
+    raw: |
+      ## Approval settings
+
+      Each client has its own approval settings with the same action groups as the mux assistant (see
+      [mux-ai.md](mux-ai.md#tools-and-approvals)): Read, Send messages and replies, Edit or organize,
+      Contacts, Delete, Calendar changes and Settings and accounts. Phone tools never apply: device tools
+      are not reachable over the network. Each group is **Allow**, **Ask** or **Never**; a new client
+      allows Read and asks for everything else. The grant still decides what a client may touch at all:
+      a group set to Allow only removes the card for actions the grant already permits.
+
+      - **Allow** carries the action out at once, through the same checks and paths as an approved one,
+        and records it in the client's chat and the audit as allowed by setting. Sends, reactions,
+        edits and deletes on networks that forbid automation, and sends and deletes in an Incognito
+        chat, still get a card (see [safety.md](safety.md#rules)).
+      - **Ask** shows the approval card described below.
+      - **Never** removes the group's tools from the client's list, and a call is refused.
+
+      The client's **Approvals** menu item edits the settings. Each card also offers **Always allow**
+      the card's group. A change applies from the client's next call and keeps its session; a pending
+      card stays until the user decides it.
+    hash: 62f52ce9e777d0ef
   /mux-mcp-server/at-a-glance:
     title: At a glance
     kind: heading
@@ -36,13 +62,13 @@ sections:
         Wi-Fi interface. On Android, **Background access** keeps the server running behind a persistent
         notification with a **Stop** action.
       - **Choose what it can access.** A client reads only the data granted to it: chats, messages,
-        People, email, stories, Calendar, Graph and drafts. Client chats and the Mux AI chat never appear
+        People, email, stories, Calendar, Graph and drafts. Client chats and the mux assistant chat never appear
         in MCP results.
-    hash: 4a614e9256015a38
+    hash: 7ca864bed91bd06e
   /mux-mcp-server/audit:
     title: Audit
     kind: heading
-    order: 9
+    order: 10
     parent: /mux-mcp-server
     raw: |
       ## Audit
@@ -57,7 +83,7 @@ sections:
   /mux-mcp-server/availability:
     title: Availability
     kind: heading
-    order: 8
+    order: 9
     parent: /mux-mcp-server
     raw: |
       ## Availability
@@ -89,20 +115,20 @@ sections:
       outside MCP. Existing [data export](data-exports.md) restrictions apply to reads and joined
       results. Call history is never exposed through timelines or Graph results.
 
-      Client activity chats are a separate local source. They are excluded from every MCP and Mux AI
-      query, attachment, preview, citation and route. The Mux AI chat is likewise excluded from MCP
+      Client activity chats are a separate local source. They are excluded from every MCP and mux assistant
+      query, attachment, preview, citation and route. The mux assistant chat is likewise excluded from MCP
       search and routing. Search inside Mux still finds it.
 
       Calendar events and curated People belong to Mux. Live location, OS-selected raw contacts and other
-      device facts belong to the device tools of [Mux AI](#broker). Device tools have no network grant,
+      device facts belong to the device tools of [the mux assistant](#broker). Device tools have no network grant,
       discovery, invocation or proxy path.
 
       Settings explains that a remote client can retain or forward any data it reads.
-    hash: 7c2a5f66a1d6b1dd
+    hash: 275857294e61fab8
   /mux-mcp-server/broker:
     title: Broker
     kind: heading
-    order: 10
+    order: 11
     parent: /mux-mcp-server
     raw: |
       ## Broker
@@ -112,7 +138,7 @@ sections:
       tool, args, approvalRef)`.
 
       - The trusted host opens a session and receives an opaque principal. The principal is bound to the
-        source (MCP client, interactive Mux AI turn or background rule turn), the session or client, the
+        source (MCP client, interactive mux assistant turn or background rule turn), the session or client, the
         granted profiles, accounts and scopes, and the grant epoch. Wire JSON never sets a principal or
         an approval.
       - `List` filters by the live grant. `Invoke` checks the grant, profile and object policy on every
@@ -122,18 +148,18 @@ sections:
       - An approval tool returns a proposal. Only the trusted UI approves it. It mints a single-use
         approval ref bound to the session, epoch, tool and exact arguments. Execution re-prepares the
         review and refuses a changed one as `stale_review`.
-      - For Mux AI, the host records the write intent of a verified composer submit. The broker refuses
-        a proposal outside that intent, with no approval card; Mux AI posts a note that it did not act.
-        All Mux AI approvals appear in the Mux AI chat. External MCP approvals appear in the client's
+      - For the mux assistant, the host records the write intent of a verified composer submit. The broker refuses
+        a proposal outside that intent, with no approval card; the mux assistant posts a note that it did not act.
+        All mux assistant approvals appear in the mux assistant chat. External MCP approvals appear in the client's
         chat.
 
       Android reaches the broker through the existing Core ABI. The Mac host uses the same Core-owned
       broker. The app-to-Core bridge stays a trusted platform interface.
-    hash: 4d9c07650d836ac5
+    hash: 47017900eaa6e0e9
   /mux-mcp-server/client-activity-chats:
     title: Client activity chats
     kind: heading
-    order: 6
+    order: 7
     parent: /mux-mcp-server
     raw: |
       ## Client activity chats
@@ -152,12 +178,12 @@ sections:
 
       The transcript is sensitive and stays on the device behind the app's access controls. It is kept in
       its own database, separate from the main Store. It is excluded from backups, exports, global
-      search, Graph, Mux AI context, generic RPC projections, notification previews and diagnostic logs.
+      search, Graph, mux assistant context, generic RPC projections, notification previews and diagnostic logs.
       Secret-looking fields are redacted by schema, auth headers are never stored and oversized results
       are visibly truncated. Mux keeps 7 days or 2 MB per client, whichever is smaller. Pending reviews
       stay until they resolve or expire. The user can clear a chat. After revocation the user can still
       read and clear its history.
-    hash: 46bbeea47aedb2e3
+    hash: 01bc76dc587232e2
   /mux-mcp-server/clients-and-grants:
     title: Clients and grants
     kind: heading
@@ -189,7 +215,7 @@ sections:
   /mux-mcp-server/core-rpc:
     title: Core RPC
     kind: heading
-    order: 11
+    order: 12
     parent: /mux-mcp-server
     raw: |
       ## Core RPC
@@ -232,7 +258,7 @@ sections:
   /mux-mcp-server/reviewed-writes:
     title: Reviewed writes
     kind: heading
-    order: 5
+    order: 6
     parent: /mux-mcp-server
     raw: |
       ## Reviewed writes
@@ -265,14 +291,14 @@ sections:
   /mux-mcp-server/rollout:
     title: Rollout
     kind: heading
-    order: 12
+    order: 13
     parent: /mux-mcp-server
     raw: |-
       ## Rollout
 
       1. **Broker, menu and client chats.** Scoped projections, bearer credentials, activity chats, the
          audit and synthetic-only tests. Start with chats, messages, people, accounts and capabilities.
-         Verify isolation, redaction, the exclusion of client and Mux AI chats, and receipt-free reads on
+         Verify isolation, redaction, the exclusion of client and mux assistant chats, and receipt-free reads on
          Android and Mac.
       2. **LAN, availability and richer reads.** LAN HTTPS, OAuth, the Android foreground service and the
          Mac background control. Story, mail, Calendar, Graph, draft and Blast reads. Verify both auth
@@ -285,7 +311,7 @@ sections:
 
       Android and Mac release together after the compatibility and lifecycle checks. Before release, test
       at least one mainstream bearer client and one OAuth client against both platforms.
-    hash: 3fadcb32153c33fc
+    hash: 0a2e2d79c00dc537
   /mux-mcp-server/server-instructions:
     title: Server instructions
     kind: heading
@@ -381,7 +407,7 @@ sections:
   /mux-mcp-server/transport:
     title: Transport
     kind: heading
-    order: 7
+    order: 8
     parent: /mux-mcp-server
     raw: |
       ## Transport

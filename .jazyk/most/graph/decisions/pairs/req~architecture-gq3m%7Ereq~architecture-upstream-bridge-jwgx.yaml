@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-gq3m~req:architecture-upstream-bridge-jwgx
-verdict: consistent
-statements:
-  req:architecture-gq3m: 55a456c4ea83ce69
-  req:architecture-upstream-bridge-jwgx: 2ec0f07b3db159e9

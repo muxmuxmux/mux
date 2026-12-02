@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: battery.md
   section: /battery/stretched-checks-and-telegram
-  quote: 'Telegram closes a socket idle for about 115 s. With the check stretched past that, the connection drops between checks; this is the accepted trade-off:'
+  quote: 'With the check stretched to 5 minutes or more, the connection drops between checks; this is the accepted trade-off:'
