@@ -347,7 +347,18 @@ func (c *Core) storyReceiptAllowedLocked(automatic bool) bool {
 
 // markStorySeen uses the same exact provider route for an explicit tap and for normal viewing.
 func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic bool) (any, error) {
+	network := ""
+	switch {
+	case strings.HasPrefix(key, "fb:"):
+		network = "messenger"
+	case strings.HasPrefix(key, "ig:"):
+		network = "instagram"
+	}
 	reply := func(outcome networks.WhatsAppStoryReceipt) map[string]networks.WhatsAppStoryReceipt {
+		if network != "" {
+			// Classes only: which gate decided the request, never the story or account.
+			c.log.Info().Str("network", network).Bool("automatic", automatic).Str("outcome", string(outcome)).Msg("Story seen request")
+		}
 		return map[string]networks.WhatsAppStoryReceipt{"outcome": outcome}
 	}
 	c.mu.Lock()
