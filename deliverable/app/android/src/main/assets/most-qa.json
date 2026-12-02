@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-calls-voice-phone-app-mux-profile",
+  "buildId": "android-20261202-person-actions-followups-v57",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1645,6 +1645,36 @@
     {
       "id": "mux-send-feedback",
       "description": "Ask the mux assistant to send feedback with a redacted report from your email account",
+      "destination": "inbox"
+    },
+    {
+      "id": "person-hide",
+      "description": "Hide a person from search, Graph, stories and suggestions until they message you",
+      "destination": "graph"
+    },
+    {
+      "id": "person-block-in-mux",
+      "description": "Block someone in mux: their chat is archived and never notifies, without telling the network",
+      "destination": "graph"
+    },
+    {
+      "id": "person-forget",
+      "description": "Forget a person mux learned only from search, keeping your contacts and imports",
+      "destination": "graph"
+    },
+    {
+      "id": "hidden-blocked-settings",
+      "description": "Settings › People & contacts › Hidden and blocked lists people to undo",
+      "destination": "settings"
+    },
+    {
+      "id": "mux-scheduled-followups",
+      "description": "Ask mux to check back later, at a set time, or on a schedule",
+      "destination": "inbox"
+    },
+    {
+      "id": "background-send-followups",
+      "description": "Scheduled follow-ups can send on SMS, Signal, Telegram, WhatsApp, Messenger and email without a tap",
       "destination": "inbox"
     }
   ]
