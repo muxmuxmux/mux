@@ -29,9 +29,12 @@ keeps its account until it completes or is cancelled. Each reply records and sho
 provider and model that wrote it. When the provider does not name the serving model, the reply says
 **Model not reported**.
 
-Each account appears on the Accounts page with the normal login health (see
-[login-and-health.md](login-and-health.md#account-health)). **Remove** deletes its credentials
-locally. The conversation and its history stay until the user deletes the chat. With no account
+Mux AI appears once on the Accounts page, as the network's own account (`muxai:assistant`) that
+holds the conversation. Its settings list the provider accounts, each with its login health (see
+[login-and-health.md](login-and-health.md#account-health)): **Sign in again** for a ChatGPT
+account whose refresh failed permanently. Provider accounts are not separate account rows, so they
+never add a contact, a conversation or a profile membership. **Remove** deletes a provider's
+credentials locally. The conversation and its history stay until the user deletes the chat. With no account
 left, the composer offers **Add a Mux AI account**.
 
 ### Sign in with ChatGPT
