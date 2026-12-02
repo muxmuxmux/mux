@@ -364,7 +364,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.Merge -> MergeScreen(api, s.preselect, onBack = { pop() },
                     onDone = { openPerson(it, replaceTop = true) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
-                    onOpenPerson = { openPerson(it) },
+                    onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply, scheduledId = s.scheduledId,
                     onOpenProfile = { push(Screen.Profile(it)) },
@@ -407,7 +407,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
                 Screen.People -> PeoplePage(api, onBack = { pop() },
-                    onOpenPerson = { push(Screen.Profile(it)) },
+                    onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 Screen.PeopleDirectory -> PeopleDirectoryScreen(api, onBack = { pop() },
                     onOpenPerson = { push(Screen.Profile(it)) },
