@@ -165,7 +165,8 @@ from the LocalSend app.
     exponential backoff from 1 second to 1 minute. It asks Android for a missing Wi-Fi link. If no
     announcement was heard for 10 minutes, it rejoins the group and announces again.
   - **In the background** (Always mode), no timer runs. The same checks run on a network event,
-    when the app returns to the screen, and on the app's existing wake-ups at most every 15 minutes.
+    when the app returns to the screen, and on the app's existing wake-ups at most every 15 minutes
+    of wall-clock time, including time the phone spent asleep.
     A failed reopen is retried at the next of those.
   - **Off**, nothing runs: no timer, no socket and no watcher.
   - Core keeps the last Android Wi-Fi link and applies it to every LocalSend start. Its state says

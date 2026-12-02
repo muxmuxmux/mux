@@ -33,14 +33,14 @@ var hostOutcomes = map[Outcome]bool{
 	Denied: true, Cancelled: true, Busy: true, Timeout: true,
 }
 
-// Egress is where a session's tool results go: the model and provider of the Mux AI session.
+// Egress is where a session's tool results go: the model and provider of the mux assistant session.
 type Egress struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	OnDevice bool   `json:"on_device"`
 }
 
-// Decision tells the Mux AI engine the user's answer to a phone approval card. When Approved,
+// Decision tells the mux assistant engine the user's answer to a phone approval card. When Approved,
 // the engine repeats the exact call with Ref.
 type Decision struct {
 	SessionID  string

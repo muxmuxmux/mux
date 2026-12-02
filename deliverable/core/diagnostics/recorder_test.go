@@ -156,3 +156,13 @@ func TestClosedRecorderWritesNoFile(t *testing.T) {
 		t.Fatal("the issue is not kept in memory")
 	}
 }
+
+func TestTransfersAreCountedBySource(t *testing.T) {
+	r := New("", nil)
+	r.Transfer("google_photos", 1000)
+	r.Transfer("google_photos", 500)
+	r.Transfer("google_photos", -3)
+	if got := r.Summary().Transfers["google_photos"]; got != 1500 {
+		t.Fatalf("transfers = %d", got)
+	}
+}

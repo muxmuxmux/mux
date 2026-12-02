@@ -19,7 +19,7 @@ type recordedRequest struct {
 	body    map[string]any
 }
 
-// TestChatGPTRequestShapeIsPinned pins the exact request Mux AI sends through a ChatGPT sign-in
+// TestChatGPTRequestShapeIsPinned pins the exact request the mux assistant sends through a ChatGPT sign-in
 // (mux-ai.md "ChatGPT sign-in"): POST /v1/responses, stream and store:false, a non-empty model,
 // host text only in instructions, function tools, and none of the fields the preview rejects.
 func TestChatGPTRequestShapeIsPinned(t *testing.T) {
@@ -72,7 +72,7 @@ func TestChatGPTRequestShapeIsPinned(t *testing.T) {
 			t.Errorf("body keys %s", got)
 		}
 		if r.body["model"] != "gpt-test-plan" || r.body["stream"] != true || r.body["store"] != false ||
-			r.body["instructions"] != "You are Mux AI." {
+			r.body["instructions"] != "You are mux." {
 			t.Errorf("body %v", r.body)
 		}
 		in := mustJSON(r.body["input"])

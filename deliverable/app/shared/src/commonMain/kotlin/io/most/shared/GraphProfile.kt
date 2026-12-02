@@ -358,37 +358,40 @@ fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String
     }
 }
 
-/** Shows the exact story, while the avatar opens the person's story feed. */
+/** What tapping a one-person chat's header picture, name or story line opens (views.md "Header"). */
+internal enum class ChatHeaderTap { Profile }
+
+/**
+ * A one-person chat header always opens the contact profile, which shows the stories, even while
+ * the person has an active story (views.md "Header").
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun chatHeaderTap(hasStory: Boolean): ChatHeaderTap = ChatHeaderTap.Profile
+
+/** Shows the person's active story under the name; the header row it sits in opens the profile. */
 @Composable
 internal fun ChatStoryLine(api: Api, personId: Long?, name: String, onOpenProfile: (Long) -> Unit) {
-    val profileId = LocalProfiles.current?.scopeId
     val graph = LocalGraph.current
     val story = graph?.storyPeople?.firstOrNull { it.person.id == personId }
-    var openKey by remember(personId, profileId) { mutableStateOf<String?>(null) }
     if (graph?.state == "on" && personId != null && story != null && story.preview.key.isNotBlank()) {
         Text(story.preview.label(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(onClickLabel = "View story") {
-                openKey = story.preview.key
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(onClickLabel = "View profile") {
+                if (chatHeaderTap(hasStory = true) == ChatHeaderTap.Profile) onOpenProfile(personId)
             })
     }
-    openKey?.let { key -> if (personId != null) PersonStoryViewer(api, personId, name, key,
-        onOpenProfile = onOpenProfile, onDismiss = { openKey = null }, chatPersonId = personId) }
 }
 
-/** A ring opens stories. Without a story the photo opens the profile as usual. */
+/** The ring marks an active story; tapping the picture opens the profile, where the stories are. */
 @Composable
 fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network: String = "", onOpenProfile: (Long) -> Unit) {
     val graph = LocalGraph.current
     val story = if (graph?.state == "on") graph.storyPeople.firstOrNull { it.person.id == personId && it.preview.key.isNotBlank() } else null
-    var open by remember(personId) { mutableStateOf(false) }
     Box(Modifier.storyRing(story != null, story?.unseenTs?.let { it > 0 } == true)
-        .clickable(onClickLabel = if (story != null) "View stories" else "View profile") {
-            if (story != null) open = true else onOpenProfile(personId)
+        .clickable(onClickLabel = "View profile") {
+            if (chatHeaderTap(hasStory = story != null) == ChatHeaderTap.Profile) onOpenProfile(personId)
         }) {
         Avatar(name, network, uri, api, size = 34)
     }
-    if (open) PersonStoryViewer(api, personId, name, onOpenProfile = onOpenProfile, onDismiss = { open = false },
-        chatPersonId = personId)
 }
 
 @Composable

@@ -36,7 +36,7 @@ per network (`chat.capabilities`), see [core-api.md](core-api.md).
 
 MCP clients see each network only through the [Mux MCP server](mcp-server.md)'s scoped tools.
 `get_capabilities` reports the same `Capabilities` and connector features, and a network adds no
-MCP-specific declaration. Client activity chats and the Mux AI chat are local sources, outside every
+MCP-specific declaration. Client activity chats and the mux assistant chat are local sources, outside every
 network's routes.
 
 ## Capabilities
@@ -54,12 +54,13 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 | `start_by_email` | A scanned email address offers **Message on <network>** on Connect, and `connect.message` starts the 1:1 through the connector's `ResolveIdentifier` with the address (see [views.md](views.md#connect)). Only Google Chat's connector starts a DM from an email; no other pinned connector declares an email lookup. |
 | `presence_receive` | How others' online presence reaches mux: `passive` (the session receives it without any broadcast of ours), `requires_own_broadcast` (the network sends it only while we announce our own availability), or `no`. The reason names the source (see [chat-networks.md](chat-networks.md#contact-presence)). |
 | `presence_broadcast` | Whether mux ever sends the user's own presence on the network. It is allowed only through `presence.MayBroadcast`, outside Incognito and in the foreground (see [safety.md](safety.md#incognito-and-presence)). |
+| `chat_customization` | Whether any chat customization (a theme or colour, the chat's quick reaction, nicknames, custom emoji or stickers) reaches mux, and which. The reason names them, or why none do (see [chat-networks.md](chat-networks.md#chat-customizations)). The app's `chatCustomization` column mirrors it. |
 
 ## Adding a network
 
 [Steam](steam.md) uses an on-device Android transport for Friends direct messages.
 
-[Mux AI](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows
+[The mux assistant](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows
 in `NetworkSpecs.kt` and the core's capabilities declare every optional feature No, with the
 reasons in [mux-ai.md](mux-ai.md#network-declarations).
 
@@ -77,6 +78,7 @@ the step is forgotten.
 | Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
 | Core registration, login flows, recommended flow | `deliverable/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
 | Core capabilities: broadcasts, requests, wake, directory, live location, start by email | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
+| Chat customizations: what the network's chats carry and what mux shows | `networks/capabilities.go` `ChatCustomization`; `NetworkSpecs.kt` `chatCustomization`; [chat customizations](chat-networks.md#chat-customizations) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppChatCustomizationFollowsTheCore` |
 | Declare presence: what is received passively, what requires broadcasting our own, and the Incognito behavior. Any send of presence, typing or receipts goes through `presence.MayBroadcast` | `networks/capabilities.go` `PresenceReceive`, `PresenceBroadcast`; `NetworkSpecs.kt` `presence`; [contact presence](chat-networks.md#contact-presence) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppPresenceFollowsTheCore`, `NetworkSpecsTest`, `TestPresenceGate` |
 | App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note, live card note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
 | Mark: the Simple Icons mark, or the app's own glyph | `BrandMarks.kt`, `Glyphs.kt` `networkGlyph` | `NetworkSpecsTest.everyNetworkHasItsNameColourMarkAndRailGroup` |
@@ -133,7 +135,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
 | Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
 | Phone SMS | Y | N (phone chip) | N (sms number) | N | N | N | N (device provider) | N |
-| Mux AI | Y | N | N | N | N | N | N | N |
+| mux | Y | N | N | N | N | N | N | N |
 
 Message actions (replies, reactions, edits, deletes, typing, receipts, attachments, voice notes)
 come from each connector's room features at run time (see

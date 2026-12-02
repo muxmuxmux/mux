@@ -156,7 +156,6 @@ sealed interface Screen {
 fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklist? = null) {
     val api = remember(client) { Api(client) }
     MinuteClock.Run() // keeps every friendly time current (views.md "Times")
-    MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
     // Feedback (login-and-health.md "Feedback"): the sheet, and on Android the shake that opens it.
     androidx.compose.runtime.LaunchedEffect(api) { FeedbackSettings.load(api) }
     ShakeToFeedback(FeedbackSettings.shake)
@@ -180,6 +179,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     }
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
+    // The full-screen media viewer (views.md "Media viewer"); its Forward is scoped to the active profile.
+    MediaViewerHost(api, profiles.scopeId)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
     // Opening a person: their person view while there is a way to message them in the active
     // profile, else their profile, so a person known only from Google Photos never lands on an

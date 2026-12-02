@@ -57,6 +57,8 @@ data class NetworkSpec(
     val presence: Presence,
     /** Whether mux ever sends your own presence here; mirrors presence_broadcast (safety.md "Incognito and presence"). */
     val presenceBroadcast: Feature,
+    /** Which chat customizations (theme, quick reaction, nicknames) mux shows; mirrors chat_customization (chat-networks.md "Chat customizations"). */
+    val chatCustomization: Feature = Feature.No("No chat customizations reach mux"),
 )
 
 /** How a network delivers others' online presence. */
@@ -93,11 +95,13 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("messenger", "Messenger", NetworkKind.Chat, Color(0xFF8A5CF6), RailGroup.Chats,
         connectCode = Feature.Yes("https://m.me/<username or id>"), connectScan = Feature.Yes("m.me, messenger.com/t, facebook.com/profile.php?id="),
         callApp = Feature.Yes("https://m.me/<username or id>"),
-        liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them.", stories = Feature.Yes("Stories from the linked account"), presence = Presence.Passive("Active status from the existing connection"), presenceBroadcast = NoOwnPresence),
+        liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them.", stories = Feature.Yes("Stories from the linked account"), presence = Presence.Passive("Active status from the existing connection"), presenceBroadcast = NoOwnPresence,
+        chatCustomization = Feature.Yes("the chat's theme, bubble colour, quick reaction and nicknames")),
     NetworkSpec("instagram", "Instagram", NetworkKind.Chat, Color(0xFFD62976), RailGroup.Social,
         connectCode = Feature.Yes("https://www.instagram.com/<username>"), connectScan = Feature.Yes("instagram.com/<username>"),
         callApp = viaChat("https://ig.me/m/<username>"),
-        liveLocation = startOnly("Instagram"), receiptNote = "Marks the chat read whenever you send anything in it.", stories = Feature.Yes("Stories from the linked account"), presence = NoPresence, presenceBroadcast = NoOwnPresence),
+        liveLocation = startOnly("Instagram"), receiptNote = "Marks the chat read whenever you send anything in it.", stories = Feature.Yes("Stories from the linked account"), presence = NoPresence, presenceBroadcast = NoOwnPresence,
+        chatCustomization = Feature.Yes("nicknames set in the chat")),
     NetworkSpec("telegram", "Telegram", NetworkKind.Chat, Color(0xFF2AABEE), RailGroup.Chats,
         connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
         callApp = Feature.Yes("https://t.me/<username>, tg://openmessage?user_id="),
@@ -117,12 +121,12 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectScan = Feature.No("SMS addresses are phone numbers"),
         callApp = Feature.No("numbers use the existing Phone options"),
         liveLocation = NoLive, receiptNote = "Phone SMS reads local copies and sends no receipts.", presence = NoPresence, presenceBroadcast = NoOwnPresence),
-    NetworkSpec("muxai", "Mux AI", NetworkKind.Chat, MuxTeal, RailGroup.Chats,
+    NetworkSpec("muxai", MuxAIName, NetworkKind.Chat, MuxTeal, RailGroup.Chats,
         connectCode = Feature.No("the assistant has no profile link"),
-        connectScan = Feature.No("there is no Mux AI code to scan"),
+        connectScan = Feature.No("the mux assistant has no code to scan"),
         callApp = Feature.No("there is nothing to call"),
         liveLocation = NoLive,
-        receiptNote = "Mux AI sends your messages and the data its tools read to the provider of the account you pick. It sends no receipts.",
+        receiptNote = "The mux assistant sends your messages, the files, photos and locations you attach, and the data its tools read to the provider of the account you pick. It sends no receipts.",
         presence = NoPresence, presenceBroadcast = NoOwnPresence),
     NetworkSpec("steam", "Steam", NetworkKind.Chat, Color(0xFF1B75B9), RailGroup.Chats,
         connectCode = Feature.No("Steam supplies a Friends directory without publishing profile codes"),

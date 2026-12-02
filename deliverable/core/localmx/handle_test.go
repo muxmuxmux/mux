@@ -102,4 +102,26 @@ func TestNetworkIdentifierHandle(t *testing.T) {
 	if handle != "erin-example" {
 		t.Errorf("LinkedIn handle = %q", handle)
 	}
+
+	// A first-degree connection is recorded on the identity, never as a key or a handle.
+	if err = erin.SetExtraProfileMeta(ctx, map[string]any{"com.beeper.bridge.identifiers": []string{"linkedin:ACoAAErin1", "linkedin-degree:1"}}); err != nil {
+		t.Fatal(err)
+	}
+	var degree int
+	_ = db.QueryRow(`SELECT COALESCE(json_extract(extra, '$.`+store.ConnectionDegreeField+`'), 0) FROM most_identity WHERE id = ?`, ei.ID).Scan(&degree)
+	if degree != 1 {
+		t.Errorf("connection degree = %d", degree)
+	}
+	if keys, _ := st.IdentityKeys(ctx, ei.ID); len(keys) != 0 {
+		t.Errorf("the degree became a key: %v", keys)
+	}
+	// Another network's identifier of the same shape means nothing.
+	if err = ana.SetExtraProfileMeta(ctx, map[string]any{"com.beeper.bridge.identifiers": []string{"linkedin-degree:1"}}); err != nil {
+		t.Fatal(err)
+	}
+	degree = 0
+	_ = db.QueryRow(`SELECT COALESCE(json_extract(extra, '$.`+store.ConnectionDegreeField+`'), 0) FROM most_identity WHERE id = ?`, ident.ID).Scan(&degree)
+	if degree != 0 {
+		t.Errorf("an Instagram identity got a LinkedIn degree")
+	}
 }

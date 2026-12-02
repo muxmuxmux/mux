@@ -264,3 +264,33 @@ func (s *Store) SourceStatesWithPrefix(ctx context.Context, accountID, prefix st
 	}
 	return out, rows.Err()
 }
+
+// IdentityIDsByNative maps native IDs of one network to their identity IDs; unknown ones are absent.
+func (s *Store) IdentityIDsByNative(ctx context.Context, network string, nativeIDs []string) (map[string]int64, error) {
+	out := make(map[string]int64, len(nativeIDs))
+	for start := 0; start < len(nativeIDs); start += 500 {
+		chunk := nativeIDs[start:min(start+500, len(nativeIDs))]
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, network)
+		for _, n := range chunk {
+			args = append(args, n)
+		}
+		rows, err := s.DB.QueryContext(ctx, `SELECT native_id, id FROM most_identity WHERE network = ? AND native_id IN (`+placeholders(len(chunk))+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var native string
+			var identityID int64
+			if err = rows.Scan(&native, &identityID); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[native] = identityID
+		}
+		if err = rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}

@@ -60,13 +60,13 @@ func newEnv(t *testing.T) *env {
 			e.s.Observe(a)
 		}
 	}})
-	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.search_chats", Description: "chats", Scopes: []tb.Scope{tb.ScopeChats},
+	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.search_chats", Group: tb.GroupRead, Description: "chats", Scopes: []tb.Scope{tb.ScopeChats},
 		Annotations: tb.Annotations{ReadOnly: true},
 		Run: func(ctx context.Context, c *tb.Call) (*tb.Result, error) {
 			r := &tb.Result{Records: []tb.Record{{Trust: tb.TrustUntrusted, Kind: "chat", Subject: "Alice"}}}
 			return r, r.SetData(map[string]any{"chats": []string{"1"}})
 		}})
-	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.review_send_message", Description: "send", Approval: tb.ApprovalAlways,
+	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.review_send_message", Group: tb.GroupSend, Description: "send", Approval: tb.ApprovalAlways,
 		Scopes: []tb.Scope{tb.ScopeChatSend},
 		Prepare: func(ctx context.Context, c *tb.Call) (*tb.Review, error) {
 			return &tb.Review{Summary: "Send to Alice", Detail: json.RawMessage(`{"to":"Alice","api_key":"zzz"}`)}, nil
@@ -518,4 +518,49 @@ func TestForgetProfileAndAccountNarrowGrants(t *testing.T) {
 	if ds, _ := e.s.DB().Drafts(ctx, DraftOwner("mcp_client", c.ID), "work", "", 0, 10); len(ds) != 0 {
 		t.Fatal("drafts of a deleted profile kept")
 	}
+}
+
+func TestClientApprovalPolicy(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c, cred := e.addClient(readGrant)
+	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
+	call := func(id string) map[string]any {
+		res, _ := e.rpcOK(cred, sid, "tools/call", map[string]any{"name": "mux_review_send_message",
+			"arguments": map[string]any{"profile_id": "global", "body": "hi", "request_id": id}})
+		return res["structuredContent"].(map[string]any)
+	}
+	first := call("r1")
+	prop, _ := first["proposal"].(map[string]any)
+	if prop == nil || prop["group"] != "send" || len(e.sent) != 0 {
+		t.Fatalf("default ask = %v", first)
+	}
+	// "Always allow" approves this card and allows the group from the next call, same session.
+	if _, err := e.s.ApproveAndAllowGroup(ctx, prop["operation_id"].(string)); err != nil || len(e.sent) != 1 {
+		t.Fatalf("always allow = %v sent=%d", err, len(e.sent))
+	}
+	if second := call("r2"); second["proposal"] != nil || len(e.sent) != 2 {
+		t.Fatalf("after always allow = %v", second)
+	}
+	cs, _ := e.s.Clients(ctx)
+	if cs[0].Grant.Policy.Decide(tb.GroupSend) != tb.DecisionAllow || cs[0].Epoch != c.Epoch {
+		t.Fatalf("policy %+v epoch %d->%d", cs[0].Grant.Policy, c.Epoch, cs[0].Epoch)
+	}
+	// Never blocks the group; phone is never settable over MCP.
+	if _, err := e.s.SetClientPolicy(ctx, c.ID, tb.GroupSend, tb.DecisionNever); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := e.rpcOK(cred, sid, "tools/list", nil)
+	if raw, _ := json.Marshal(list); strings.Contains(string(raw), "mux_review_send_message") {
+		t.Fatal("blocked group still listed")
+	}
+	if _, err := e.s.SetClientPolicy(ctx, c.ID, tb.GroupPhone, tb.DecisionAllow); err == nil {
+		t.Fatal("phone policy accepted for an MCP client")
+	}
+	for _, a := range e.s.Audit() {
+		if a.Event == tb.AuditAutoApproved && a.SessionID == c.ID {
+			return
+		}
+	}
+	t.Fatal("the allowed send has no audit entry")
 }

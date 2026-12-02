@@ -31,6 +31,7 @@ func newMessenger(s *Settings) (bridgev2.NetworkConnector, error) {
 			publish(messengerPresenceEvent(login, update, time.Now()))
 		}
 	}
+	connector.CustomizationObserver = newMetaCustomization("messenger", s)
 	return &messengerConnector{MetaConnector: connector}, nil
 }
 

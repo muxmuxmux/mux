@@ -44,4 +44,19 @@ class MetaFileDestinationNavigationTest {
         assertSame(next, guard.consume(4, 102, true, false))
         assertNull(guard.consume(4, 103, true, false))
     }
+
+    @Test fun aCarriedSelectionFollowsOnlyTheNextRedirectOfTheAdmittedNavigation() {
+        val guard = MetaFileDestinationNavigation()
+        val file = Any()
+        guard.carry(file, 100)
+        assertSame(file, guard.consume(5, 2_500, false, true))
+        assertNull(guard.consume(5, 2_501, false, true))
+        guard.carry(file, 100)
+        assertNull(guard.consume(4, 101, true, false))
+        guard.carry(file, 100)
+        assertNull(guard.consume(4, 100 + MetaFileDestinationNavigation.REDIRECT_WINDOW_MS + 1, false, true))
+        guard.carry(file, 100)
+        guard.clear()
+        assertNull(guard.consume(4, 101, false, true))
+    }
 }

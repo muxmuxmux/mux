@@ -114,6 +114,14 @@ fun personLogoTiles(options: PersonLogoOptions?): List<LogoTile> {
     return out
 }
 
+/** The picker's note under a brand logo (sender-logos.md "Picture priority"). */
+const val BRAND_LOGO_NOTE =
+    "Brand logo: published by the sender's domain and shown only when the email passes the domain's authentication checks. " +
+        "It is the automatic picture; you can pick another one here."
+
+/** Whether the picker explains the brand logo: only when it offers one. */
+fun showsBrandLogoNote(options: PersonLogoOptions?): Boolean = options?.bimi?.avatar?.isNotBlank() == true
+
 /** Whether the picker shows the website-icon risk note: only when it offers a website icon. */
 fun showsWebsiteIconRisk(options: PersonLogoOptions?): Boolean = options?.favicon != null
 

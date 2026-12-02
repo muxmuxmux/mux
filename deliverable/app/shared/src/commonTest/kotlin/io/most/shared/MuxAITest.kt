@@ -10,11 +10,19 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Mux AI in the app (mux-ai.md): stored item payloads, cards, streaming and rules. */
+/** The mux assistant in the app (mux-ai.md): stored item payloads, cards, streaming and rules. */
 class MuxAITest {
     private fun obj(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
 
     private fun card(muxai: String) = Item(1, kind = MuxAICardKind, payload = obj("""{"muxai":$muxai}"""))
+
+    @Test
+    fun visibleNameIsMux() {
+        // mux-ai.md "Name": the contact, the chat and the network are named exactly "mux".
+        assertEquals("mux", MuxAIName)
+        assertEquals("mux", networkSpec(MuxAINetwork)?.label)
+        assertEquals("mux", networkLabel(MuxAINetwork))
+    }
 
     @Test
     fun assistantAttribution() {
@@ -203,5 +211,15 @@ class MuxAITest {
         assertFalse(muxAIDiscoverable("ftp://example.com"))
         assertFalse(muxAIDiscoverable("https://exa mple.com"))
         assertEquals(600L, MuxAIDiscoverDebounceMs)
+    }
+
+    @Test
+    fun approvalCardOffersAlwaysAllowForItsGroup() {
+        val a = MostJson.decodeFromString(MuxAIApproval.serializer(),
+            """{"id":"a1","tool":"mux.send_message","proposal":{"id":"p1","summary":"Send to Alice","group":"send"}}""")
+        assertEquals("send", a.proposal?.group)
+        assertEquals("Always allow send messages and replies", alwaysAllowLabel(a.proposal!!.group))
+        val old = MostJson.decodeFromString(MuxAIApproval.serializer(), """{"id":"a2","proposal":{"id":"p2"}}""")
+        assertEquals(null, alwaysAllowLabel(old.proposal!!.group))
     }
 }

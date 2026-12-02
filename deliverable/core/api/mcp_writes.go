@@ -34,7 +34,7 @@ func (c *Core) mcpSend(convID int64, profileID, text, replyTo string) (*store.It
 
 func (c *Core) registerMuxWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_send_message", Title: "Propose a message",
+		Name: "mux.review_send_message", Group: tb.GroupSend, Title: "Propose a message",
 		Description: "Proposes sending one message on an exact route (route_ref from mux_list_routes or a chat). " +
 			"Nothing is sent until the user approves it in Mux. Pass a stable request_id; check mux_get_operation for the outcome.",
 		Scopes:      []tb.Scope{tb.ScopeChats, tb.ScopeChatSend},
@@ -138,7 +138,8 @@ func (c *Core) prepareSendMessage(ctx context.Context, call *tb.Call) (*tb.Revie
 		where = "this chat"
 	}
 	return &tb.Review{Summary: "Send a message to " + where + " on " + networkTitle(conv.Network), Detail: raw,
-		ResultClass: "send_status", TTL: 10 * time.Minute}, nil
+		ResultClass: "send_status", TTL: 10 * time.Minute,
+		Networks: []string{conv.Network}, Conversations: []string{idStr(conv.ID)}}, nil
 }
 
 func (c *Core) executeSendMessage(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
@@ -177,7 +178,7 @@ func networkTitle(network string) string {
 
 func (c *Core) registerMuxChatActionTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_chat_action", Title: "Propose a chat action",
+		Name: "mux.review_chat_action", Group: tb.GroupOrganize, Title: "Propose a chat action",
 		Description: "Proposes archiving, unarchiving or setting a reminder on a chat in Mux. These are Mux's own " +
 			"chat states, not provider actions. Nothing changes until the user approves it.",
 		Scopes:   []tb.Scope{tb.ScopeChats},
@@ -363,7 +364,7 @@ type emailDetail struct {
 
 func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_send_email", Title: "Propose an email",
+		Name: "mux.review_send_email", Group: tb.GroupSend, Title: "Propose an email",
 		Description: "Proposes an email from one of the user's verified sending accounts. For a reply, pass reply_to_id " +
 			"and omit to, cc, bcc and subject: it replies to the sender of that email. Nothing is sent until the user approves it.",
 		Scopes:      []tb.Scope{tb.ScopeEmailSend},
@@ -385,7 +386,16 @@ func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 			} else {
 				sum += " to " + strings.Join(e.To, ", ")
 			}
-			return &tb.Review{Summary: sum, Detail: raw, ResultClass: "send_status"}, nil
+			rv := &tb.Review{Summary: sum, Detail: raw, ResultClass: "send_status"}
+			if a, err := c.reads.GetAccount(ctx, e.AccountID); err == nil && a != nil {
+				rv.Networks = []string{a.Network}
+			}
+			if e.replyItem != 0 {
+				if it, err := c.reads.GetItem(ctx, e.replyItem); err == nil && it != nil {
+					rv.Conversations = []string{idStr(it.ConversationID)}
+				}
+			}
+			return rv, nil
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			if !call.Approved {
@@ -547,7 +557,18 @@ var messageActionScope = map[string]tb.Scope{"react": tb.ScopeChatReact, "edit":
 
 func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_message_action", Title: "Propose a message action",
+		Name: "mux.review_message_action", Group: tb.GroupOrganize, Title: "Propose a message action",
+		// Deleting for everyone is a Delete; reactions and edits organize (mux-ai.md "Approval settings").
+		GroupOf: func(call *tb.Call) tb.Group {
+			var in struct {
+				Action string `json:"action"`
+			}
+			_ = json.Unmarshal(call.Args, &in)
+			if in.Action == "delete" {
+				return tb.GroupDelete
+			}
+			return tb.GroupOrganize
+		},
 		Description: "Proposes one provider action on a message: a reaction, an edit of the user's own message, or deleting " +
 			"the user's own message for everyone. Only where the network supports it. Nothing happens until the user approves it.",
 		Scopes:      []tb.Scope{tb.ScopeChats},
@@ -573,7 +594,8 @@ func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 			}
 			raw, _ := json.Marshal(a)
 			verb := map[string]string{"react": "React " + a.Emoji + " to", "edit": "Edit", "delete": "Delete for everyone"}[a.Action]
-			return &tb.Review{Summary: verb + " a message in " + strings.TrimSpace(a.Chat+" on "+networkTitle(a.Network)), Detail: raw}, nil
+			return &tb.Review{Summary: verb + " a message in " + strings.TrimSpace(a.Chat+" on "+networkTitle(a.Network)), Detail: raw,
+				Networks: []string{a.Network}, Conversations: []string{a.ChatID}}, nil
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			if !call.Approved {

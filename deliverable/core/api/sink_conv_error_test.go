@@ -1,8 +1,8 @@
 package api
 
 import (
-	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -14,15 +14,17 @@ import (
 // reported in the log instead of vanishing silently, and the log carries no message text.
 func TestSinkItemAddedLogsConversationReadFailure(t *testing.T) {
 	c, events := newBareCore(t)
-	var logs bytes.Buffer
-	c.log = zerolog.New(&logs)
+	// Startup goroutines (scheduled sends, for one) may still log while the test reads.
+	logs := &syncBuffer{}
+	c.log = zerolog.New(logs)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	(*sink)(c).ItemAdded(ctx, &store.Item{ID: 7, ConversationID: 1, NativeID: "$x", Kind: "message", Summary: "Hi Bob"}, true)
-	if !bytes.Contains(logs.Bytes(), []byte("Failed to read the conversation of a new item")) {
-		t.Fatalf("missing warning, log = %s", logs.String())
+	got := logs.String()
+	if !strings.Contains(got, "Failed to read the conversation of a new item") {
+		t.Fatalf("missing warning, log = %s", got)
 	}
-	if bytes.Contains(logs.Bytes(), []byte("Hi Bob")) {
+	if strings.Contains(got, "Hi Bob") {
 		t.Fatal("log exposed message text")
 	}
 	for _, evt := range events() {

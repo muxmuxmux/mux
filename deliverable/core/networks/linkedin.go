@@ -39,6 +39,7 @@ func init() {
 		}},
 		AdjustLoginStep: adjustLinkedInStep,
 		OwnHandle:       linkedInOwnHandle,
+		PublicHandle:    linkedInPublicHandle,
 		// Message requests (requests.md).
 		AcceptMessageRequest: LinkedInAcceptMessageRequest,
 	})
@@ -61,6 +62,24 @@ func linkedInOwnHandle(ctx context.Context, login *bridgev2.UserLogin) (OwnHandl
 		return OwnHandle{}, err
 	}
 	return OwnHandle{Username: linkedInSlug(p.MiniProfile.PublicIdentifier)}, nil
+}
+
+// linkedInPublicHandle reads one member's public profile slug with the login's own session, in
+// one request to LinkedIn's identity profiles endpoint. The slug is "" when LinkedIn has none.
+func linkedInPublicHandle(ctx context.Context, login *bridgev2.UserLogin, userID string) (string, error) {
+	meta, ok := login.Metadata.(*linkedin.UserLoginMetadata)
+	if !ok || meta == nil || meta.Cookies == nil {
+		return "", errors.New("LinkedIn is not logged in")
+	}
+	c := linkedingo.NewClient(ctx, linkedingo.NewURN(string(login.ID)), meta.Cookies, meta.XLIPageInstance, meta.XLITrack, "", linkedingo.Handlers{})
+	if len(meta.BrowserHeaders) > 0 {
+		c.SetBrowserHeaders(meta.BrowserHeaders)
+	}
+	ids, err := c.GetPublicIdentifiers(ctx, []linkedingo.URN{linkedingo.NewURN(userID)})
+	if err != nil {
+		return "", err
+	}
+	return linkedInSlug(ids[userID]), nil
 }
 
 // linkedInSlug keeps a public profile slug: letters, digits, "-" and "_", never a member URN.

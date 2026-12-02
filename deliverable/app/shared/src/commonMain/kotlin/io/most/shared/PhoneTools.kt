@@ -30,7 +30,7 @@ object PhoneOutcome {
     const val TIMEOUT = "timeout"
 }
 
-/** Where a value tool's result goes: the Mux AI session's provider and model. */
+/** Where a value tool's result goes: the mux assistant session's provider and model. */
 data class PhoneEgress(val provider: String, val model: String, val onDevice: Boolean) {
     val label: String get() = "$provider $model" + if (onDevice) " (on this device)" else ""
 }

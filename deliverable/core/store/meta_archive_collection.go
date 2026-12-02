@@ -77,6 +77,9 @@ func (s *Store) metaArchiveCollection(ctx context.Context, owner, key, manifest 
 			return row, tx.Commit()
 		}
 		row.State = "partial"
+		if err = supersedeUnverifiedCollections(ctx, tx, id, key); err != nil {
+			return FileArchiveHistory{}, err
+		}
 		if err = saveArchiveHistory(ctx, tx, id, row); err != nil {
 			return FileArchiveHistory{}, err
 		}
@@ -161,4 +164,24 @@ func (s *Store) SetMetaArchivePartIssue(ctx context.Context, owner, key, manifes
 		}
 	}
 	return tx.Commit()
+}
+
+// supersedeUnverifiedCollections marks the account's other failed collections without a verified
+// part as superseded. They keep their part evidence in history but no longer count as partial,
+// so a new selection leaves no stuck collection behind. Any verified part keeps its collection
+// resumable, and placeholders whose parts are all pending stay hidden and unchanged.
+func supersedeUnverifiedCollections(ctx context.Context, tx *sql.Tx, id, keep string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE most_source_state SET value=json_set(value,'$.state','superseded')
+		WHERE account_id=? AND key GLOB ? AND key<>?
+		  AND COALESCE(json_extract(value,'$.manifest_digest'),'')!=''
+		  AND COALESCE(json_extract(value,'$.state'),'') IN ('ready','partial')
+		  AND COALESCE(json_extract(value,'$.completed_parts'),0)=0
+		  AND COALESCE(json_extract(value,'$.imported_at'),0)=0
+		  AND NOT EXISTS (SELECT 1 FROM json_each(most_source_state.value,'$.parts') part
+		    WHERE COALESCE(json_extract(part.value,'$.imported_at'),0)!=0
+		       OR COALESCE(json_extract(part.value,'$.content_digest'),'')!='')
+		  AND EXISTS (SELECT 1 FROM json_each(most_source_state.value,'$.parts') part
+		    WHERE COALESCE(json_extract(part.value,'$.state'),'pending')!='pending')`,
+		id, fileArchiveHistoryPrefix+"*", fileArchiveHistoryPrefix+keep)
+	return err
 }

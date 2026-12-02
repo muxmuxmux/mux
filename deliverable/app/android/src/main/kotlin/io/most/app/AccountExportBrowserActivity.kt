@@ -249,7 +249,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         android.util.Log.i("MuxProviderExport", "${guide.network} file destination queued for bounded delivery")
                         return true
                     }
-                    if (policy.allows(url)) return false
+                    if (policy.allows(url)) {
+                        // An allowed provider hop can redirect to the file host; keep the selection for it.
+                        if (selection != null) fileDestinationNavigation.carry(selection, SystemClock.elapsedRealtime())
+                        return false
+                    }
                     val rejectedFile = selection != null && !isFinishing && !isDestroyed && hasWindowFocus() &&
                         MetaReadyPickup.rejectFileDestination(view, selection)
                     val destination = providerDestinationDiagnostic(url, policy)
@@ -259,12 +263,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             downloadSelected || MetaReadyPickup.hasBoundPickup(view) -> ProviderNavigationDiagnosticScope.Root
                             else -> ProviderNavigationDiagnosticScope.Other
                         }
-                        android.util.Log.i("MuxProviderExport", "${guide.network} " + providerRejectedNavigationDiagnostic(
+                        providerExportLog(guide.network, providerRejectedNavigationDiagnostic(
                             scope, destination, request.hasGesture(), request.isRedirect))
                     }
                     if (rejectedFile) {
                         notice = providerImportProblem("link_origin")
-                        android.util.Log.i("MuxProviderExport", "${guide.network} " + providerRejectedFileDestinationDiagnostic(destination))
+                        providerExportLog(guide.network, providerRejectedFileDestinationDiagnostic(destination))
                     } else if (pageLoad == PageLoad.Loading || request.isRedirect) {
                         failLoad("This provider page needs to open in your browser.")
                     } else {
@@ -346,9 +350,9 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             MetaReadyPickup.fileSelection(view)?.let {
                                 fileDestinationNavigation.arm(it, navigation, SystemClock.elapsedRealtime())
                             }
-                        } else notice = MetaReadyPickup.fileGuidance(view)
+                        } else notice = MetaReadyPickup.readingNotice(view) ?: MetaReadyPickup.fileGuidance(view)
                             ?: "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
-                        android.util.Log.i("MuxProviderExport", "${guide.network} file selection ${if (allowed) "accepted" else "denied"}")
+                        providerExportLog(guide.network, "file selection ${if (allowed) "accepted" else "denied"}")
                         result.confirm(if (allowed) "allow" else "deny")
                         if (allowed) main.post { exportRun?.continueImport() }
                         return true
@@ -930,6 +934,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                     when (action) {
                                         ProviderGuideAction.BackToExports -> backToExports()
                                         ProviderGuideAction.RetryHistory -> refreshHistory()
+                                        ProviderGuideAction.RetryImport -> run.continueImport()
                                         ProviderGuideAction.ContinueFile -> if (MetaReadyPickup.mayRecheckFile(web)) run.continueImport()
                                         ProviderGuideAction.StopRequest -> run.stop()
                                         ProviderGuideAction.SaveRequest -> run.acceptRequest()

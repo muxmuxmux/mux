@@ -28,15 +28,17 @@ only classes and methods.
 - The newest 500 issues are kept in memory and appended to a rolling file beside the logs
   (`logs/diagnostics.jsonl`). When the file passes 256 KiB it rolls to `diagnostics.1.jsonl`,
   replacing the older roll. The core reads them back at start, so the history survives restarts.
-- Counters (calls and slow calls per method, events per type, reconnects per network, wake-ups)
-  count since the core started and stay in memory.
+- Counters (calls and slow calls per method, events per type, reconnects per network, wake-ups,
+  and the bytes Google Photos' Takeout downloads fetched) count since the core started and stay in
+  memory.
 - Clearing the diagnostics removes both files and the in-memory issues.
 
 ## Settings → Developer → Performance & battery
 
 - **Health:** since when the core runs, the wake-ups in the last hour and the last 24 hours (from
   the [wake history](battery.md#settings--battery--background)), the last battery drain with the
-  screen off and on, reconnects per network, and the slowest methods with their count of slow calls.
+  screen off and on, reconnects per network, the bytes Takeout downloads fetched, and the slowest
+  methods with their count of slow calls.
 - **Recent issues**, newest first, each with its time, kind, source and detail.
 - **Copy report** copies the health summary and recent issues as text. **Clear** asks first.
 
