@@ -3,6 +3,7 @@ package people
 import (
 	"testing"
 
+	"most/core/knowledge"
 	"most/core/store"
 )
 
@@ -106,5 +107,36 @@ func TestEmailSignatureLinkSuggests(t *testing.T) {
 	}
 	if f.suggested(mail, other) {
 		t.Error("a signature link the user marked not right suggested a merge")
+	}
+}
+
+// A profile link in a provider bio (a Telegram bio naming a LinkedIn profile) suggests the merge
+// with the identity it names; it is text and never joins them.
+func TestProfileBioLinkSuggests(t *testing.T) {
+	f := newFixture(t)
+	if err := f.s.UpsertAccount(f.ctx, &store.Account{ID: "telegram:me", Network: "telegram", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	tg := f.chatIdent("telegram:me", "telegram", "5001", "Erin T")
+	if _, err := f.s.RecordProviderProfile(f.ctx, "telegram:me", "telegram", "5001", []knowledge.Fact{{
+		Predicate: "profile.bio", ValueType: "text", Value: "Designer. More at linkedin.com/in/erin-example.",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	live := f.chatIdent("linkedin:me", "linkedin", "ACoAAErin1", "Someone Else")
+	_ = f.s.SetIdentityHandle(f.ctx, live, "erin-example")
+	f.recompute()
+	if f.personOf(tg) == f.personOf(live) {
+		t.Fatal("a bio link joined identities on its own")
+	}
+	var reason string
+	pa, pb := f.personOf(tg), f.personOf(live)
+	for _, s := range f.e.Suggestions() {
+		if s.PersonIDs == [2]int64{pa, pb} || s.PersonIDs == [2]int64{pb, pa} {
+			reason = s.Reason
+		}
+	}
+	if reason != "LinkedIn link in their profile" {
+		t.Errorf("reason = %q", reason)
 	}
 }

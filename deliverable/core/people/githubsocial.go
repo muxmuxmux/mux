@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"most/core/store"
@@ -88,7 +89,42 @@ func loadSocial(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	return loadSignatureLinks(ctx, db, snap)
+	if err = loadSignatureLinks(ctx, db, snap); err != nil {
+		return err
+	}
+	return loadProfileLinks(ctx, db, snap)
+}
+
+// profileLinkPattern finds profile links in free text: a URL, or a bare host and path.
+var profileLinkPattern = regexp.MustCompile(`(?i)(?:https?://)?(?:[a-z0-9-]+\.)*(?:linkedin\.com/in|instagram\.com|x\.com|twitter\.com|github\.com|reddit\.com/(?:u|user)|t\.me|telegram\.me|facebook\.com|matrix\.to/#)/[^\s<>"')\],]+`)
+
+// loadProfileLinks adds the profile links a provider shows in an identity's own profile text, such
+// as a bio or a website field (people.md "Identifier matching"). They are text: suggestions only.
+func loadProfileLinks(ctx context.Context, db *sql.DB, snap *snapshot) error {
+	rows, err := db.QueryContext(ctx, `SELECT r.identity_id, f.value FROM most_provider_fact f
+		JOIN most_provider_record r ON r.stream_id = f.stream_id AND r.native_key = f.native_key
+		WHERE r.identity_id IS NOT NULL AND f.predicate IN ('profile.bio', 'contact.website', 'contact.profile_url')`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var text string
+		if err = rows.Scan(&id, &text); err != nil {
+			return err
+		}
+		i, ok := snap.byID[id]
+		if !ok {
+			continue
+		}
+		for _, link := range profileLinkPattern.FindAllString(text, 8) {
+			if k := CanonicalKey(strings.TrimRight(link, ".!?;:")); k != "" && k != snap.idents[i].key {
+				snap.idents[i].social = append(snap.idents[i].social, socialRef{k, "profile"})
+			}
+		}
+	}
+	return rows.Err()
 }
 
 // loadSignatureLinks adds the profile links found in at least two of a sender's email signatures,
@@ -139,6 +175,8 @@ func socialReason(ref socialRef) string {
 		return label + " profile on their contact card"
 	case "signature":
 		return label + " profile in their email signature"
+	case "profile":
+		return label + " link in their profile"
 	}
 	return "Same " + label + " account on GitHub"
 }
