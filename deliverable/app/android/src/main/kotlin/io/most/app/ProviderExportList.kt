@@ -33,6 +33,8 @@ internal data class ProviderExportListing(
     val requestAllowed: Boolean = false,
     val requestKey: String? = null,
     val issue: String? = null,
+    /** Value-free page structure for diagnostics: fixed labels and counts only, never page text. */
+    val diagnostic: String = "",
 )
 
 @Serializable
@@ -176,7 +178,56 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
     return scanProviderExports(guide, accountName, ProviderExportDocument(1, page, listOfNotNull(card)))
 }
 
+// Account, session and control-integrity failures never fall back to a request.
+private val noFallbackIssues = setOf("page", "changed_account", "confirmation", "duplicate_controls",
+    "duplicate_card_controls", "unsupported_version", "page_limit")
+private val metaFormLines = setOf("Confirm your export", "Choose a profile", "Choose where to export", "Format", "Date range",
+    "Choose specific info to export", "Confirm your password", "Security check", "Security check required")
+
+/**
+ * The provider's own export-request control when Mux cannot classify the list but sees nothing
+ * ready to import. It only opens or starts the provider's request; later steps verify the form.
+ */
+internal fun providerFallbackRequest(guide: AccountExportGuide, page: PageSnapshot): PageControl? {
+    if (!exportPolicy(guide).acceptsSetup(page.url)) return null
+    val lines = page.text.exportLines()
+    val clickable = page.controls.filter { it.role in setOf("button", "link") && !it.disabled }
+    if (clickable.any { it.label.exportLine() in setOf("Download", "Download archive") }) return null
+    return if (guide == AccountExportGuide.LinkedIn) {
+        if (lines.none { it in linkedInExportHeadings }) null
+        else clickable.singleOrNull { it.label.exportLine() in setOf("Request archive", "Request new archive") }
+    } else {
+        if ("Export your information" !in lines || lines.any { it in metaFormLines }) null
+        else clickable.singleOrNull { it.checked == null && it.label.exportLine() == "Create export" }
+    }
+}
+
+private fun providerPageShape(guide: AccountExportGuide, page: PageSnapshot): String {
+    val lines = page.text.exportLines()
+    fun count(vararg labels: String) = page.controls.count { it.label.exportLine() in labels }
+    fun tab(label: String) = page.controls.filter { it.label.exportLine() == label }.joinToString("") {
+        "${it.role.take(3)}:${when (it.checked) { true -> "y"; false -> "n"; null -> "-" }}"
+    }.ifEmpty { "none" }
+    val roots = if (guide == AccountExportGuide.LinkedIn) lines.count { it in linkedInExportHeadings }
+        else lines.count { it == "Export your information" }
+    return "roots=$roots current=${tab("Current activity")} past=${tab("Past activity")} " +
+        "current_text=${"Current activity" in lines} past_text=${"Past activity" in lines} " +
+        "create=${count("Create export")} request=${count("Request archive", "Request new archive")} " +
+        "download=${count("Download", "Download archive")} empty_text=${lines.any { it in emptyMarkers }} " +
+        "form=${lines.any { it in metaFormLines }} dialog=${page.dialogOpen}"
+}
+
 internal fun scanProviderExports(guide: AccountExportGuide, accountName: String, document: ProviderExportDocument): ProviderExportListing {
+    val listing = scanProviderExportsStrict(guide, accountName, document)
+    val shaped = listing.copy(diagnostic = providerPageShape(guide, document.page))
+    if (listing.state !in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous) ||
+        listing.issue in noFallbackIssues || accountName.isBlank() ||
+        listing.entries.any { it.state == ProviderExportState.Ready }) return shaped
+    val request = providerFallbackRequest(guide, document.page) ?: return shaped
+    return shaped.copy(entries = shaped.entries.map { it.copy(control = null) }, requestControl = request, requestAllowed = true)
+}
+
+private fun scanProviderExportsStrict(guide: AccountExportGuide, accountName: String, document: ProviderExportDocument): ProviderExportListing {
     val page = document.page
     if (document.version != 1) return unknown("unsupported_version")
     if (document.issue.isNotEmpty()) return unknown(document.issue,

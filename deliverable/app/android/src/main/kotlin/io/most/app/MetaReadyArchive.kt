@@ -81,6 +81,21 @@ internal fun isInstagramArchiveDelivery(url: URI): Boolean {
             host.endsWith(".fbcdn.net") || host.endsWith(".cdninstagram.com"))
 }
 
+/** Facebook delivers its ready export from facebook.com hosts (including bigzipfiles) or Meta's file CDNs. */
+internal fun isFacebookArchiveDelivery(url: URI): Boolean {
+    val host = url.host?.lowercase() ?: return false
+    return url.scheme == "https" && url.userInfo == null && url.port in setOf(-1, 443) &&
+        url.rawFragment == null && url.rawPath?.startsWith('/') == true &&
+        (host == "facebook.com" || host.endsWith(".facebook.com") ||
+            host.endsWith(".fbcdn.net") || host.endsWith(".fbsbx.com"))
+}
+
+internal fun isMetaArchiveDelivery(guide: AccountExportGuide, url: URI): Boolean = when (guide) {
+    AccountExportGuide.Instagram -> isInstagramArchiveDelivery(url)
+    AccountExportGuide.Facebook -> isFacebookArchiveDelivery(url)
+    AccountExportGuide.LinkedIn -> false
+}
+
 internal data class ArchiveDownloadSignal(val url: String, val userAgent: String, val issue: String? = null,
     val selection: MetaReadyPickup.FileSelection? = null, val nativeHandoff: Boolean = false,
     val instagramDelivery: Boolean = false, val navigationHeaders: Map<String, String> = emptyMap(),
@@ -176,8 +191,8 @@ internal object MetaReadyPickup {
         headers: Map<String, String>): Boolean {
         val entry = selection.entry
         val destination = runCatching { URI(url) }.getOrNull() ?: return false
-        if (url.length > 16_384 || !isInstagramArchiveDelivery(destination) || entry.web !== web ||
-            entry.guide != AccountExportGuide.Instagram || !currentSelection(entry, selection)) return false
+        if (url.length > 16_384 || !isMetaArchiveDelivery(entry.guide, destination) || entry.web !== web ||
+            !currentSelection(entry, selection)) return false
         if (providerBrowserRequiresLogin(entry.guide, url) || exportPolicy(entry.guide).acceptsSetup(url)) return false
         // A file tap can establish the returned modal before await's next probe. Keep the
         // signal queued until await has checked the challenge, profile and same manifest.
@@ -192,8 +207,9 @@ internal object MetaReadyPickup {
         val policy = exportPolicy(entry.guide)
         if (signal.userAgent.isBlank() || signal.issue != null) return NativeCallbackQueueReason.INVALID_SIGNAL
         if (url.rawFragment != null) return NativeCallbackQueueReason.DESTINATION_FRAGMENT
-        if (signal.instagramDelivery) return NativeCallbackQueueReason.DESTINATION_ORIGIN
-        if (!policy.allows(signal.url)) return NativeCallbackQueueReason.DESTINATION_ORIGIN
+        if (signal.instagramDelivery || usesBrowserDelivery(entry.guide, signal)) {
+            if (!isMetaArchiveDelivery(entry.guide, url)) return NativeCallbackQueueReason.DESTINATION_ORIGIN
+        } else if (!policy.allows(signal.url)) return NativeCallbackQueueReason.DESTINATION_ORIGIN
         if (policy.acceptsSetup(signal.url)) return NativeCallbackQueueReason.DESTINATION_SETUP
         // The original predicate already performed its final account check. Do not probe cookies again.
         return NativeCallbackQueueReason.ACCOUNT
@@ -202,8 +218,8 @@ internal object MetaReadyPickup {
     private fun verifiedFileSignal(entry: Pending, signal: ArchiveDownloadSignal): Boolean {
         val url = runCatching { URI(signal.url) }.getOrNull() ?: return false
         if (signal.userAgent.isBlank() || signal.issue != null || url.rawFragment != null) return false
-        if (entry.guide == AccountExportGuide.Instagram) {
-            return isInstagramArchiveDelivery(url) && !providerBrowserRequiresLogin(entry.guide, signal.url) &&
+        if (entry.guide == AccountExportGuide.Instagram || signal.instagramDelivery || usesBrowserDelivery(entry.guide, signal)) {
+            return isMetaArchiveDelivery(entry.guide, url) && !providerBrowserRequiresLogin(entry.guide, signal.url) &&
                 !exportPolicy(entry.guide).acceptsSetup(signal.url) && currentMetaSession(entry.guide)?.profile == entry.profile
         }
         val policy = exportPolicy(entry.guide)
@@ -699,8 +715,12 @@ internal object MetaReadyPickup {
         val collection = entry.collection
         val selectedPart = entry.selectedPart
         val instagram = entry.guide == AccountExportGuide.Instagram
-        val cookies = if (instagram) {
-            if (!isInstagramArchiveDelivery(url) || exportPolicy(entry.guide).acceptsSetup(signal.url))
+        // Instagram always, and Facebook off its front hosts, use the browser-identical Android transfer.
+        val delivery = instagram || usesBrowserDelivery(entry.guide, signal)
+        android.util.Log.i("MuxProviderExport", "${entry.guide.network} archive destination " +
+            "host_class=${metaArchiveHostClass(url)} delivery=$delivery")
+        val cookies = if (delivery) {
+            if (!isMetaArchiveDelivery(entry.guide, url) || exportPolicy(entry.guide).acceptsSetup(signal.url))
                 return MetaReadyResult.Failure("link_origin")
             if (signal.instagramDelivery && (collection == null || signal.selection == null))
                 return MetaReadyResult.Failure("collection")
@@ -719,7 +739,7 @@ internal object MetaReadyPickup {
                 val index = selectedPart ?: return MetaReadyResult.Failure("page")
                 if (!instagram) setProviderExportPhase(entry.owner, "reading", detail = "reading", key = collection.key)
                 val issue = collection.import(entry.owner, index, signal.url, cookies, signal.userAgent,
-                    instagramDeliveryProfile = entry.profile.takeIf { instagram }, archiveFD = fd)
+                    instagramDeliveryProfile = entry.profile.takeIf { delivery }, archiveFD = fd)
                 if (issue.isNotEmpty()) {
                     entry.manualOnly = true
                     entry.selectedPart = null
@@ -731,7 +751,7 @@ internal object MetaReadyPickup {
             // A ready card can omit the date range. An additive import preserves
             // earlier relationships until a full snapshot is explicitly verified.
             val failure = importReadyArchive(entry.owner, "", url, cookies, signal.userAgent,
-                incremental = true, instagramDeliveryProfile = entry.profile.takeIf { instagram }, archiveFD = fd, onReceipt = {
+                incremental = true, instagramDeliveryProfile = entry.profile.takeIf { delivery }, archiveFD = fd, onReceipt = {
                     entry.importedReceiptKey = it
                     observeProviderArchive(entry.owner, it, "ready", entry.evidence.requested)
                 })
@@ -740,13 +760,13 @@ internal object MetaReadyPickup {
             }
             return if (failure.isEmpty()) MetaReadyResult.Imported else MetaReadyResult.Failure(failure)
         }
-        if (!instagram) return ingest(null)
+        if (!delivery) return ingest(null)
         setProviderExportPhase(entry.owner, "reading", detail = "reading", key = collection?.key ?: entry.evidence.operationKey)
-        return downloadInstagramArchive(entry.web.context.cacheDir, entry.profile, signal) { fd ->
+        return downloadInstagramArchive(entry.web.context.cacheDir, entry.profile, signal, entry.guide) { fd ->
             if (entry.invalidated || entry.collection !== collection || entry.selectedPart != selectedPart)
                 MetaReadyResult.Failure("collection")
             else if (currentMetaSession(entry.guide)?.profile != entry.profile)
-                MetaReadyResult.Failure("instagram_archive_sign_in")
+                MetaReadyResult.Failure(metaArchiveSignInIssue(entry.guide))
             else ingest(fd)
         }
     }
@@ -790,3 +810,25 @@ private suspend fun WebView.readyEvaluate(script: String): String =
         ?: throw ReadyArchiveFailure("link_timeout").also {
             android.util.Log.i("MuxProviderExport", "provider browser probe timed out")
         }
+
+/** Facebook's export leaves its front hosts for bigzipfiles or a CDN; that hop needs the browser-identical transfer. */
+internal fun usesBrowserDelivery(guide: AccountExportGuide, signal: ArchiveDownloadSignal): Boolean =
+    guide == AccountExportGuide.Facebook && (signal.instagramDelivery || !exportPolicy(guide).allows(signal.url))
+
+internal fun metaArchiveSignInIssue(guide: AccountExportGuide): String =
+    if (guide == AccountExportGuide.Instagram) "instagram_archive_sign_in" else "sign_in"
+
+/** Fixed host classes only; never a hostname or path. */
+internal fun metaArchiveHostClass(url: URI): String {
+    val host = url.host?.lowercase().orEmpty()
+    return when {
+        host == "bigzipfiles.facebook.com" || host == "bigzipfiles.instagram.com" -> "bigzipfiles"
+        host.endsWith(".fbcdn.net") -> "fbcdn"
+        host.endsWith(".fbsbx.com") -> "fbsbx"
+        host.endsWith(".cdninstagram.com") -> "cdninstagram"
+        host in setOf("www.facebook.com", "m.facebook.com", "facebook.com", "accountscenter.facebook.com") -> "facebook_front"
+        host == "facebook.com" || host.endsWith(".facebook.com") -> "facebook_other"
+        host == "instagram.com" || host.endsWith(".instagram.com") -> "instagram"
+        else -> "other"
+    }
+}

@@ -122,4 +122,20 @@ class ProviderImportGuideTest {
             ready.copy(listingState = ProviderExportState.NoExports), ExportRunPhase.Running, "Opening", "Sign in",
             exportListObserved = true, listingSettled = true, provider = "Instagram", requestAllowed = true))
     }
+
+    @Test
+    fun unclassifiedListWithARequestControlOffersTheRequestNotOnlyBack() {
+        fun guide(state: ProviderExportState, requestAllowed: Boolean, settled: Boolean = true, action: ProviderGuideAction = ProviderGuideAction.CreateExport) =
+            providerImportGuide(ready.copy(listingState = state), ExportRunPhase.Review, "Review", "Sign in",
+                exportListObserved = true, listingSettled = settled, provider = "Instagram",
+                requestAllowed = requestAllowed, requestAction = action)
+        for (state in listOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
+            assertEquals(ProviderImportGuide.Instruction("No export ready.", ProviderGuideAction.CreateExport), guide(state, true))
+            assertEquals(ProviderImportGuide.Instruction("No export ready.", ProviderGuideAction.RequestExport),
+                guide(state, true, action = ProviderGuideAction.RequestExport))
+            assertEquals(ProviderImportGuide.Instruction("Checking existing exports…"), guide(state, true, settled = false))
+            assertEquals(ProviderImportGuide.Instruction("The export list couldn’t be verified.", ProviderGuideAction.BackToExports),
+                guide(state, false))
+        }
+    }
 }

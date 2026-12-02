@@ -198,7 +198,14 @@ are expired or unavailable. Expired rows are recognized whatever format they wer
 Once the same listing has been observed twice, the guide shows **No export ready** with a single
 **Create export** action instead of rows or a verification failure. LinkedIn's guide does the same
 when its page offers a new archive request and nothing is ready, with the action named **Request
-export**. Selecting it starts the
+export**. When the list cannot be classified but the page shows the provider's own unique, enabled
+**Create export** (Meta) or **Request archive** / **Request new archive** (LinkedIn) control and no
+Download control, the guide offers the same single action rather than only a verification failure.
+That fallback is never used after an account change, a password or security prompt, or
+duplicated controls. **The export list couldn't be verified** appears only when no such control is
+available. Export-list diagnostics record the classification, a fixed issue code and the page's
+structure: root heading, activity tab and request, download and empty-state counts and selection
+states, never page text. Selecting it starts the
 request workflow below without a further confirmation. Mux drives the provider's form for the
 linked profile with **Export to device**, **JSON**, **All time** and Meta's default **All
 available information**, which includes the **Followers and following** lists the importer reads.
@@ -288,12 +295,16 @@ Manual **Download** on a verified file row also imports that exact file. Passwor
 stays on the provider page; a return must match the original archive and file collection.
 A changed account, ambiguous file list or unrelated ready archive cannot reuse this authorization.
 
-A foreground Instagram file selection can hand its verified WebView navigation to the Android
-download transport. Mux keeps the linked profile, ready archive and file bound throughout the
+A foreground Instagram or Facebook file selection can hand its verified WebView navigation to the
+Android download transport. Facebook also uses it when its download leaves Facebook's front hosts
+for its bigzipfiles host or a Meta file CDN. Mux keeps the linked profile, ready archive and file bound throughout the
 import. The transport reuses the URL, WebView user agent, and available navigation headers.
 Where Android does not expose them, Mux uses browser navigation defaults and an origin-only
 referrer from the verified provider page. It reads destination-scoped cookies directly from
-the WebView jar for each hop. Redirects stay on approved Instagram and Meta download hosts.
+the WebView jar for each hop. Redirects stay on approved hosts for the same provider: Instagram
+and its CDNs, or facebook.com hosts, `fbcdn.net` and `fbsbx.com`. The archive is validated as a
+ZIP before Core imports the local file; Core never fetches a Facebook delivery itself. Diagnostics
+record a fixed host class for the destination, never a hostname or path.
 A login or checkpoint stops the download and asks the user to sign in again on the provider page.
 Download hosts do not expand where the WebView can browse or sign in.
 The transfer requests the complete response once without a range header and streams a response

@@ -204,7 +204,8 @@ class ProviderExportListTest {
             empty.copy(text = empty.text + "\nAlice Example (Facebook)"))) {
             val rejected = scanProviderExports(fb, "Alice Example", page)
             assertNotEquals(ProviderExportState.NoExports, rejected.state)
-            assertFalse(rejected.requestAllowed)
+            // Only the unclassified row keeps the provider's own usable Create export as a fallback.
+            assertEquals(page.text.endsWith("(Facebook)"), rejected.requestAllowed)
         }
     }
 
@@ -256,7 +257,8 @@ class ProviderExportListTest {
             activity(current = true).copy(text = "Export your information\nCreate export"))) {
             val result = scanProviderExports(ig, "Alice Example", ProviderExportDocument(1, page))
             assertNotEquals(ProviderExportState.NoExports, result.state)
-            assertFalse(result.requestAllowed)
+            // Not a verified empty list, but a usable Create export with no Download is still offered.
+            assertEquals(create in page.controls && page.controls.none { it.label == "Download" }, result.requestAllowed)
         }
     }
 
@@ -302,4 +304,36 @@ class ProviderExportListTest {
         }
     }
 
+
+    @Test fun unclassifiedListWithTheProvidersOwnRequestControlStillOffersIt() {
+        // Tabs exposed as plain buttons without a selected state cannot prove the list is empty.
+        val tabs = PageSnapshot(controls = listOf(create, PageControl(4, "button", "Current activity"), PageControl(5, "button", "Past activity")),
+            text = "Export your information\nCreate export\nCurrent activity\nPast activity", url = ig.url)
+        val result = scanProviderExports(ig, "Alice Example", ProviderExportDocument(1, tabs))
+        assertEquals(ProviderExportState.Unknown, result.state)
+        assertTrue(result.requestAllowed)
+        assertEquals(create, result.requestControl)
+        assertTrue(result.diagnostic.contains("current=but:-"))
+        assertTrue(result.diagnostic.contains("create=1"))
+        assertFalse(result.diagnostic.contains("Alice"))
+        // A root heading the observer could not anchor is still the provider's request page.
+        assertTrue(scanProviderExports(ig, "Alice Example", ProviderExportDocument(1, tabs, issue = "unrecognized_page")).requestAllowed)
+        for (rejected in listOf(
+            ProviderExportDocument(1, tabs.copy(controls = tabs.controls + PageControl(6, "button", "Download"))),
+            ProviderExportDocument(1, tabs, issue = "changed_account"),
+            ProviderExportDocument(1, tabs, issue = "confirmation"),
+            ProviderExportDocument(1, tabs.copy(text = tabs.text + "\nChoose a profile")),
+            ProviderExportDocument(1, tabs.copy(controls = tabs.controls + create.copy(i = 7))),
+            ProviderExportDocument(1, tabs.copy(controls = listOf(create.copy(disabled = true)))),
+            ProviderExportDocument(1, tabs.copy(url = "https://accountscenter.instagram.com.invalid/info_and_permissions/")))) {
+            assertFalse(scanProviderExports(ig, "Alice Example", rejected).requestAllowed)
+        }
+        assertFalse(scanProviderExports(ig, "", ProviderExportDocument(1, tabs)).requestAllowed)
+        val linkedIn = PageSnapshot(controls = listOf(replacement), text = "Download my data\nYour archive has expired.\nRequest new archive", url = li.url)
+        val unclassified = scanProviderExports(li, "Alice Example", ProviderExportDocument(1, linkedIn))
+        assertTrue(unclassified.requestAllowed)
+        assertEquals(replacement, unclassified.requestControl)
+        assertFalse(scanProviderExports(li, "Alice Example", ProviderExportDocument(1,
+            linkedIn.copy(controls = listOf(replacement, download)))).requestAllowed)
+    }
 }
