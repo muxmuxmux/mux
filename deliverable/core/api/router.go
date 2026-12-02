@@ -554,6 +554,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleMessages(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleChatGPT(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleChatActions(method, params); ok {
 			return result, err
 		}
