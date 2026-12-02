@@ -1036,6 +1036,11 @@
       "id": "ig-fb-story-video-plays-right-away",
       "description": "Facebook and Instagram story videos, including picture-with-music stories, play right away.",
       "destination": "graph"
+    },
+    {
+      "id": "profile-switch-scrolls-to-top",
+      "description": "Switching profiles scrolls the Inbox, stories strip and People list back to the top.",
+      "destination": "inbox"
     }
   ]
 }
