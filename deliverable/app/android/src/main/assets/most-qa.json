@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-order-out-for-delivery-live-update",
+  "buildId": "android-20261202-arriving-today-out-for-delivery",
   "items": [
     {
       "id": "email-thread-participant-changes",
@@ -1411,6 +1411,11 @@
       "id": "export-live-merge-suggested",
       "description": "People you chat with on LinkedIn, Instagram or Messenger are now suggested for merging with the contact that holds their imported connection",
       "destination": "graph"
+    },
+    {
+      "id": "arriving-today-out-for-delivery",
+      "description": "Read 'arriving today' delivery emails as out for delivery, not delivered",
+      "destination": "inbox"
     }
   ]
 }

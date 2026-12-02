@@ -109,3 +109,24 @@ func TestOrderWithATrackedParcelLeavesTheLiveUpdateToIt(t *testing.T) {
 		t.Fatalf("one candidate, the parcel: %+v %+v", got, f.all())
 	}
 }
+
+// A shop's delivery-scheduled notice and its "will be delivered today" notice are not Delivered: the
+// order is out for delivery today and gets its Live Update.
+func TestOrderWillBeDeliveredTodayIsOutForDelivery(t *testing.T) {
+	f := newFixture(t)
+	f.live()
+	ctx := context.Background()
+	f.email(f.now.Add(-7*24*time.Hour), "auto-confirm@amazon.ca", "Amazon.ca", "Your Amazon.ca order",
+		"Thanks for your order.\nOrder # 702-1234567-7654321\nOak side table", "", pass)
+	f.email(f.now.Add(-2*24*time.Hour), "shipment-tracking@amazon.ca", "Amazon.ca", "Your delivery is scheduled",
+		"Your delivery is scheduled. It will be delivered to your address on Friday.\nOrder # 702-1234567-7654321", "", pass)
+	f.email(f.now, "shipment-tracking@amazon.ca", "Amazon.ca", "Arriving today",
+		"Your order will be delivered today between 9 AM and 1 PM.\nOrder # 702-1234567-7654321", "", pass)
+	f.scan()
+	if o := f.orders(); len(o) != 1 || o[0].status != trk.StageOutForDelivery {
+		t.Fatalf("out for delivery, not delivered: %+v", o)
+	}
+	if got, _ := f.e.LiveCandidates(ctx); len(got) != 1 || got[0].Status != trk.StageOutForDelivery {
+		t.Fatalf("its Live Update: %+v", got)
+	}
+}
