@@ -9,6 +9,6 @@ sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1
   quote: |-
-    **Accounts.** Each phone account that has calendars `most` reads is one `most` account of kind
+    **Accounts.** Each phone account that has calendars `mux` reads is one `mux` account of kind
       `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,
       "My calendar").

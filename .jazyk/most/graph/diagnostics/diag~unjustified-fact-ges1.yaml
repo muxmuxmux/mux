@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-ges1
+rule: unjustified-fact
+severity: error
+subjects:
+- req:readme-license-8mmz
+message: 'req:readme-license-8mmz is unjustified: its quote names README.md#/most/license, which no longer exists'
+lifecycle: resolved

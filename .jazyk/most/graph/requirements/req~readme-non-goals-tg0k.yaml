@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/non-goals
+  section: /mux/non-goals
   quote: '- No hosted backend and no relay in v1.'

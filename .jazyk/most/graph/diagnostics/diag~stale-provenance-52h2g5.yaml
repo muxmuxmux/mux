@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-52h2g5
+rule: stale-provenance
+severity: warning
+subjects:
+- req:safety-session-limits-mzpk
+message: req:safety-session-limits-mzpk's quote no longer locates in safety.md#/account-safety/session-limits

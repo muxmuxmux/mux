@@ -9,8 +9,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
-  quote: |-
-    ONNX Runtime's Android library starts its own HTTP telemetry client at launch, through an
-      androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `most` removes that
-      provider from the app's manifest and also turns telemetry off on the ONNX Runtime environment
-      before any model is loaded, so ONNX Runtime sends nothing.
+  quote: ONNX Runtime's Android library starts its own HTTP telemetry client at launch, through an androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `mux` removes that provider from the app's manifest and also turns telemetry off on the ONNX Runtime environment before any model is loaded, so ONNX Runtime sends nothing.

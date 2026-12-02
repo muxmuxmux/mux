@@ -8,5 +8,5 @@ sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders
   quote: |-
-    When a calendar reminds, `most` posts a reminder at each of the event's alert times ("Team sync ·
+    When a calendar reminds, `mux` posts a reminder at each of the event's alert times ("Team sync ·
       In 10 min"), with **Join** when the event has a link;

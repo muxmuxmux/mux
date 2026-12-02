@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - graph.md#/graph/map/where-people-live
-message: graph.md#/graph/map/where-people-live is 7287 chars (cap 6000); split the section
+message: graph.md#/graph/map/where-people-live is 7338 chars (cap 6000); split the section

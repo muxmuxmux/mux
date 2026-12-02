@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app
-  quote: The adaptive icon's foreground is `most-mark.svg` as a VectorDrawable, its background is the teal-to-blue gradient of `most-icon.svg`, and its monochrome layer is the mark alone, for themed icons.
+  quote: The adaptive icon has a vector foreground and a monochrome layer for themed icons.

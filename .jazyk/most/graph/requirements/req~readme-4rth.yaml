@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most
-  quote: '*most* (Slovak for "bridge") is a personal unified inbox for Android and macOS.'
+  section: /mux
+  quote: '*mux* is a personal unified inbox for Android and macOS.'

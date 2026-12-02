@@ -1,0 +1,9 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-pxek
+rule: stale-provenance
+severity: warning
+subjects:
+- req:battery-inputs-6p4c
+message: req:battery-inputs-6p4c's quote no longer locates in battery.md#/battery/inputs
+lifecycle: resolved

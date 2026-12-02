@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app
-  quote: 'The launcher icon is `most`''s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a bridge deck over two arches above water, white on a teal-to-blue background.'
+  quote: The launcher icon shows the mux mark in white on a deep teal background.

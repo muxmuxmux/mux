@@ -16,4 +16,4 @@ edges:
 sources:
 - doc: apps.md
   section: /apps/macos-app
-  quote: '- The Go core runs in a login-item helper, so connections survive closing the window.'
+  quote: 'The Go core runs in a login-item helper. Closing the window only hides it: mux keeps running with its Dock icon, and the Dock icon or opening mux shows the window again.'

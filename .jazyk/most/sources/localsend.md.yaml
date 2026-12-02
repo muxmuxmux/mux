@@ -8,15 +8,15 @@ sections:
     raw: |
       # LocalSend (nearby file sharing)
 
-      `most` is a native peer of [LocalSend](https://localsend.org), the open-source AirDrop alternative
+      `mux` is a native peer of [LocalSend](https://localsend.org), the open-source AirDrop alternative
       for Android, iOS, macOS, Windows and Linux. Phones and computers on the same Wi-Fi send files and
-      short text to `most`, and `most` sends files back, with no account, server or internet. The user
+      short text to `mux`, and `mux` sends files back, with no account, server or internet. The user
       asked for it, so it is **P1**, built beside the MVP (see [roadmap.md](roadmap.md#pulled-forward)).
       Android comes first; the macOS app gets it later from the same Go code.
 
       LocalSend is **opt-in and off by default**. Nothing listens on the network or announces the device
       until the user turns it on in Accounts.
-    hash: 76329de1f97dd0e3
+    hash: 7e813ddfec9a96e2
   /localsend-nearby-file-sharing/checking-against-the-official-app:
     title: Checking against the official app
     kind: heading
@@ -27,19 +27,21 @@ sections:
 
       On one Wi-Fi, with the official LocalSend app on a second device (any platform):
 
-      1. Turn LocalSend on in `most` (Accounts → Add a network → LocalSend). The account's settings say
+      1. Turn LocalSend on in `mux` (Accounts → Add a network → LocalSend). The account's settings say
          "Visible to nearby devices as <alias>".
-      2. In the official app's Send tab, `most`'s alias appears under nearby devices. If it does not, tap
-         the official app's refresh, then **Refresh** in `most`'s share sheet.
-      3. Send a photo and a document from the official app. `most` asks **Accept files from <alias>?**
+      2. In the official app's Send tab, `mux`'s alias appears under nearby devices. If it does not, tap
+         the official app's refresh, then **Refresh** in `mux`'s share sheet.
+      3. Send a photo and a document from the official app. `mux` asks **Accept files from <alias>?**
          with both files; Accept, and both land in the device's thread. Send again and Decline: the
          official app reports the refusal and nothing is added.
       4. Send a text message from the official app; it lands as a text bubble.
-      5. From another app's share sheet on the phone, share a photo to `most`, pick the official app's
+      5. From another app's share sheet on the phone, share a photo to `mux`, pick the official app's
          device and confirm; the official app asks to accept. Turn on its "Require PIN" setting and send
-         again: `most` asks for the PIN.
+         again: `mux` asks for the PIN.
       6. Send from the LocalSend thread's composer: a file and a line of text.
-    hash: 3ccca5924cb644a7
+
+      An announcement with a new alias updates the nearby entry and any existing device chat and automatic contact name under the same fingerprint. For a verified device, only an alias received through its authenticated HTTPS endpoint can update the chat or contact. An alias update preserves the reviewed verification alias and never edits a custom contact name.
+    hash: 027010041185b343
   /localsend-nearby-file-sharing/identity:
     title: Identity
     kind: heading
@@ -56,6 +58,46 @@ sections:
       - The alias is the user's choice, 1 to 64 characters. It is sent in clear text in every
         announcement.
     hash: 4c058f5dbd086244
+  /localsend-nearby-file-sharing/identity/device-verification:
+    title: Device verification
+    kind: heading
+    order: 0
+    parent: /localsend-nearby-file-sharing/identity
+    raw: |
+      ### Device verification
+
+      - In the device chat menu or the LocalSend identity on the contact profile, choose **Verify device**. An in-app verification sheet opens with progress while Mux opens a fresh
+        HTTPS connection and shows a comparison with **Icons** and **Text**. **Icons** shows the same ordered 4 × 4 Material Icons as LocalSend
+        1.19.0. It hashes the two full uppercase fingerprints sorted and joined without a separator
+        as UTF-8 with SHA-256, then renders the first 128 bits as 16 digits of LocalSend's ordered
+        260-icon alphabet. **Text** shows the combined value for comparison with stock LocalSend and
+        labels the two individual fingerprints. If the device is offline, uses HTTP, or presents a
+        different certificate, verification is unavailable. The comparison explains whether discovery
+        has no current route, the advertised route is unreachable, encryption is off, the certificate
+        changed or is outside its validity period, or the verification probe timed out or failed.
+        **Try again** repeats the comparison against the current exact device route.
+      - On stock LocalSend 1.19.0, **Settings → About → Debugging → Security** shows that device's
+        **Certificate SHA-256 (fingerprint)**. Alternatively, LocalSend's **Device Details → Verify →
+        Text** for the Mux device shows both fingerprints concatenated in sorted order. Check both
+        values in person or over a channel you already trust. Choose **Mark verified** after comparing.
+        Mux rechecks the exact certificate over HTTPS and saves the authenticated alias. Use
+        **Remove verification** in the chat to undo the mark.
+      - Verification belongs to the current LocalSend account and the exact peer certificate. The
+        reviewed alias can be used as a contact candidate and in reviewable merge suggestions even
+        when that device is offline. Unverified aliases are excluded from automatic matching and
+        suggestions. Verification never links people or accepts files by itself. An offer claiming a
+        verified fingerprint must present the matching client certificate; standard transfers from
+        other stock LocalSend peers retain their usual acceptance flow. LocalSend 1.19.0 and the older HTTPS
+        clients inspected configure their device certificate for outgoing requests.
+      - Historical verification requests remain in the chat as read-only entries. Use **Verify device**
+        to start a fresh comparison.
+      - The device chat header opens the person's contact profile directly. Its LocalSend identity shows
+        the device name, known type, fingerprint and verification state. The **This device is mine**
+        switch is available after verification and moves the identity to or from **My profile**.
+
+      A refused connection before the offer reaches a device is a definite failure and can be retried.
+      The chat shows a short reachability message. Transport diagnostics stay in the log.
+    hash: b1c2d2051b87dadb
   /localsend-nearby-file-sharing/not-built:
     title: Not built
     kind: heading
@@ -64,11 +106,11 @@ sections:
     raw: |
       ## Not built
 
-      - `most`'s own receive PIN, auto-accept and a "Visible for 10 minutes" timer.
+      - `mux`'s own receive PIN, auto-accept and a "Visible for 10 minutes" timer.
       - The download API (sharing a link a browser opens) and LocalSend protocol v1.
       - Choosing a subset of an offer's files; an offer is accepted or declined whole.
       - The macOS app's LocalSend.
-    hash: a366b056497e38ab
+    hash: 803215f53ad141e6
   /localsend-nearby-file-sharing/privacy:
     title: Privacy
     kind: heading
@@ -81,10 +123,10 @@ sections:
 
       - While LocalSend runs, every device on the same Wi-Fi can see the alias, the device type and the
         fingerprint, and can offer files. Use a Wi-Fi you trust, or the "Only while the app is open" mode.
-      - The fingerprint is stable, so a device that saw `most` once recognises it again.
+      - The fingerprint is stable, so a device that saw `mux` once recognises it again.
       - Transfers are encrypted (HTTPS), but who sends to whom, when and how much is visible on the
         network.
-    hash: 1a2f0d5a9035c16b
+    hash: dc09542f5ed70ea3
   /localsend-nearby-file-sharing/protocol:
     title: Protocol
     kind: heading
@@ -93,40 +135,66 @@ sections:
     raw: |
       ## Protocol
 
-      `most` follows LocalSend protocol v2 (https://github.com/localsend/protocol, v2.2 at the time of
+      `mux` follows LocalSend protocol v2 (https://github.com/localsend/protocol, v2.2 at the time of
       writing) and announces version "2.1". It is written from the protocol document; nothing is copied
       from the LocalSend app.
 
       - **Transport:** HTTPS on TCP port 53317 with the certificate above. When 53317 is taken, a free port
         is used and announced instead. Only the upload API is served (`register`, `info`, `prepare-upload`,
         `upload`, `cancel` under `/api/localsend/v2/`); the download API (a browser fetching files from
-        `most`) and the v1 routes are not.
-      - **Device identity on the wire:** as a client, `most` presents its own certificate, so a receiver
-        that checks client certificates sees `most`'s real fingerprint. As a server it asks for a client
+        `mux`) and the v1 routes are not.
+      - **Device identity on the wire:** as a client, `mux` presents its own certificate, so a receiver
+        that checks client certificates sees `mux`'s real fingerprint. As a server it asks for a client
         certificate: when one is given, its fingerprint is the sender's identity and a `fingerprint` claim
         that differs from it is refused with 403. A sender without a certificate is identified by the
         fingerprint it claims **[unverified: which released LocalSend versions present a client
-        certificate]**. When sending to a device whose fingerprint is known, `most` checks that the
+        certificate]**. When sending to a device whose fingerprint is known, `mux` checks that the
         server's certificate has that fingerprint and refuses to send otherwise.
-      - **Discovery (multicast):** UDP to `224.0.0.167:53317`. When LocalSend starts, and on every
-        **Refresh**, `most` sends its announcement (`alias`, `version`, `deviceModel`, `deviceType`
+      - **Discovery (multicast):** UDP to `224.0.0.167:53317`. When LocalSend starts, Android resumes or its Wi-Fi link changes, and on every
+        **Scan again**, `mux` sends its announcement (`alias`, `version`, `deviceModel`, `deviceType`
         "mobile" on Android and "desktop" on macOS, `fingerprint`, `port`, `protocol` "https",
         `download` false, `announce` true). On hearing another device's announcement with `announce`
         true, it answers with `POST /register` to that device and, if that fails, with a multicast reply
         (`announce` false). Its own announcements, recognised by the fingerprint, are ignored.
-      - **Discovery (HTTP fallback):** when **Refresh** has found no device after 3 seconds, `most` sends
-        `POST /register` to every address of the phone's own IPv4 subnets (at most a /24 each, 32 at a
-        time, 2 seconds each). It runs only on the user's Refresh.
-      - When the group cannot be joined (no Wi-Fi when LocalSend starts), LocalSend still serves, and the
-        next **Refresh** joins it.
-      - A device stays nearby for 5 minutes after it was last heard.
+      - **Discovery (HTTP fallback):** after joining or returning to Wi-Fi, if no peer is confirmed over HTTP or HTTPS after the
+        announcement within three seconds, scan that Wi-Fi IPv4 subnet. **Scan again** on the LocalSend
+        account or share sheet also scans even if other devices are already visible. Scan at most the
+        phone's own /24 (or the actual narrower prefix), 32 addresses at a time with a two-second
+        per-address budget. Try HTTPS first and also discover peers with encryption turned off.
+        The UI shows when the scan is running. Discovery never starts a transfer.
+      - Android supplies the Wi-Fi interface and IPv4 prefix from link properties, acquires its shared
+        multicast lock while LocalSend runs, and rebinds multicast on link changes without restarting
+        the transfer listener. Losing Wi-Fi clears nearby routes; durable chat history stays available.
+      - **Self-healing:** LocalSend recovers without an app restart while it runs. The checks are
+        driven by events and cost no wake-ups while the app is in the background.
+        - The transfer listener and the discovery socket are supervised. If either stops with an error,
+          it is reopened, on the same listener port when possible. A changed port is announced at once.
+        - A network change is an event, not a poll. Android reports it from its Wi-Fi callbacks, and the
+          macOS Core follows the system's routing socket. The event rejoins multicast, clears nearby routes
+          when the addresses changed, announces again, probes the listener, and republishes the state.
+        - **On screen** (including the grace period), a check runs every 30 seconds. It probes the local
+          port and reopens the listener after two failed probes. It retries a failed reopen with
+          exponential backoff from 1 second to 1 minute. It asks Android for a missing Wi-Fi link. If no
+          announcement was heard for 10 minutes, it rejoins the group and announces again.
+        - **In the background** (Always mode), no timer runs. The same checks run on a network event,
+          when the app returns to the screen, and on the app's existing wake-ups at most every 15 minutes.
+          A failed reopen is retried at the next of those.
+        - **Off**, nothing runs: no timer, no socket and no watcher.
+        - Core keeps the last Android Wi-Fi link and applies it to every LocalSend start. Its state says
+          whether discovery has a link. Android applies every state it receives, even a repeated one. When
+          the app returns to the screen, Android reads LocalSend's state from Core, resends the link, and
+          holds the multicast lock again.
+        - Each failure, retry, recovery and network change is logged under the `localsend` network.
+          Logs never include addresses, aliases or fingerprints.
+      - A device stays nearby for five minutes after it was last heard. Discovery diagnostics expose
+        only the interface, announcement ages, nearby peer count, and whether a scan is in progress.
       - **Receiving:** `prepare-upload` holds the request open while the prompt waits. Accepting answers
         with a session ID and a token per file; a text-only offer (every file `text/plain` with its text in
         `preview`) is stored as text and answered with 204, as LocalSend senders expect for messages
         **[unverified: that every sender treats 204 as delivered]**. `upload` checks the session, the
         token and the sender's address, stores the body (at most the declared size) and verifies the
         SHA-256 when given (422 on a mismatch). `cancel` ends the session.
-      - **Sending:** `prepare-upload` with `most`'s own device info and the files' metadata (ID, name,
+      - **Sending:** `prepare-upload` with `mux`'s own device info and the files' metadata (ID, name,
         size, type, SHA-256), then one `upload` per accepted file, in turn. 401 means a PIN is needed or
         was wrong, 403 declined, 409 busy, 429 too many PIN tries, 204 nothing to upload (sent). Text from
         the composer goes as one `text/plain` file with the text in `preview`.
@@ -136,7 +204,7 @@ sections:
         all granted at install, so turning it on asks for nothing.
       - **macOS (later):** the same Go code; the first listen triggers the system's Local Network privacy
         prompt.
-    hash: 8a9b61b0917652c8
+    hash: 7bca826de5cf7f59
   /localsend-nearby-file-sharing/tests:
     title: Tests
     kind: heading
@@ -145,17 +213,24 @@ sections:
     raw: |
       ## Tests
 
+      - Self-healing tests replace the listener, the discovery socket, the network events and the
+        timers. They check that a failed listener or socket is reopened, a network event rejoins and
+        announces again, the 30-second check runs only on screen, the background polls nothing, a stopped
+        peer leaves no timer, and a new start reuses the last Android link.
       - Go tests run two in-process peers over loopback: discovery through an in-memory multicast bus
         and through the HTTP fallback, the register answer, an offer accepted and declined, a text
         message, a PIN required and given, a busy receiver, a checksum mismatch, a cancel, a fingerprint
         claim that does not match the client certificate, and a server whose certificate does not match
         the fingerprint the sender expects.
       - A core test sends from a peer to the core and back: the prompt event, Accept, the file in the
-        device's thread with its blob, and a file sent from the composer to the peer.
+        device's thread with its blob, and a file sent from the composer to the peer. A busy receiver
+        test queues text behind an active session, including cancellation without sending.
+      - Verification tests cover the capability check, certificate and signature binding, exact chat
+        and profile scope, expiration, and replay after deleting a card.
       - Shared UI tests check LocalSend's branding, the state and offer events, the prompt's text and the
         share-sheet confirmation.
       - Interoperability with the official LocalSend app is checked by hand on a real network, as below.
-    hash: b2929597031bd1ca
+    hash: f2ed5fdfcca4cfeb
   /localsend-nearby-file-sharing/what-the-user-sees:
     title: What the user sees
     kind: heading
@@ -174,7 +249,7 @@ sections:
         the alias, "Visible to nearby devices as <alias>" while it runs, how many devices are nearby, and
         the device's fingerprint, with the same privacy notes. They can be changed there at any time.
       - **Modes:**
-        - **Only while the app is open** (the default): LocalSend runs while `most` is on screen, and for
+        - **Only while the app is open** (the default): LocalSend runs while `mux` is on screen, and for
           the grace period after it leaves the screen (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)).
         - **Always**: LocalSend runs in the foreground service, like the chat networks.
       - **Each device is its own thread.** A device that sent or received something is an identity of
@@ -187,7 +262,7 @@ sections:
       - Received files are file bubbles in the device's thread, with the same rendering as files from any
         chat network: photos and videos inline, other files as a file row that opens in the viewer or
         another app. Received text is a text bubble.
-    hash: 946becec48aac284
+    hash: ccb6926d711c4d86
   /localsend-nearby-file-sharing/what-the-user-sees/receiving:
     title: Receiving
     kind: heading
@@ -196,11 +271,10 @@ sections:
     raw: |
       ### Receiving
 
-      - Every incoming transfer asks first. A prompt, **Accept files from <alias>?**, lists each file's
-        name and size (or the text, for a text message) with **Accept** and **Decline**. It shows over
-        any screen while the app is open; in Always mode with the app closed, a notification in the
-        "LocalSend" channel says the same and opens the prompt.
-      - Nothing is accepted without the user's tap. `most` has no auto-accept.
+      - Every incoming transfer waits in the exact device's chat. Its offer lists each file's name
+        and size (or the text, for a text message) with **Accept** and **Decline**. An Android LocalSend
+        notification opens that chat. The notification contains no transfer preview or consent action.
+      - Nothing is accepted without the user's tap. `mux` has no auto-accept.
       - **Accept** receives every file into the app's own storage (the blob store, see
         [data-model.md](data-model.md)) and adds it to the device's thread when it is complete. A file whose
         SHA-256 the sender gave is checked against it, and a file that does not match is dropped.
@@ -210,7 +284,7 @@ sections:
       - A transfer the sender cancels removes its prompt; files not yet complete are dropped.
       - An offer is refused before the prompt when it lists more than 1000 files, or more than 4 GiB in
         all.
-    hash: 6cfd1db7473b202b
+    hash: 27a3211dbbb9fb31
   /localsend-nearby-file-sharing/what-the-user-sees/sending:
     title: Sending
     kind: heading
@@ -219,18 +293,27 @@ sections:
     raw: |
       ### Sending
 
+      A share to a selected device is recorded in that device’s conversation. If the device leaves
+      before dispatch, the share opens the conversation with a failed row and Retry for the same device.
+
       - **From a LocalSend thread:** the composer's attachment buttons (camera, gallery, file) and the text
         field send to that thread's device, on the user's **Send**. The device must be nearby; otherwise
         the composer says it is not.
-      - **From the share sheet (Android):** sharing files or text from another app to `most` opens
-        **Send with LocalSend**. It lists the devices nearby, with **Refresh**; the user picks one, then
+      - **From the share sheet (Android):** sharing files or text from another app to `mux` opens
+        **Send with LocalSend**. It lists the devices nearby, with **Scan again**; the user picks one, then
         confirms **Send <n> files to <alias>?**. Nothing is sent before that confirmation.
-      - `most` never sends a file by itself: every transfer starts from one of those two actions.
+      - `mux` never sends a file by itself: every transfer starts from one of those two actions.
       - A sent file shows in the device's thread as the user's own file bubble: pending while the other
         device decides, then sent, or failed with the reason (declined, busy, not reachable, cancelled).
-      - **PIN:** when the receiving device requires a PIN, `most` asks for it (**Enter the PIN shown on
-        <alias>**) and sends again with it. A wrong PIN asks again; after the receiver's limit of wrong
-        tries the send fails.
-      - While a send waits or runs, the thread's header shows it with **Cancel**, which tells the receiver.
-      - One send runs at a time.
-    hash: 5b9e6babb6708ac3
+      - **PIN:** when the receiving device requires a PIN, its chat shows a masked field for that
+        transfer. Submitting the PIN sends again with it. A wrong PIN clears the field and asks again.
+        The PIN is kept only in memory. The send fails after the receiver's limit of wrong tries.
+      - The thread's header shows the transfer count. Tap it to see each queued or active send and
+        **Cancel** it. Cancelling a queued send removes it before any offer is made. Cancelling an
+        active transfer tells the receiver when an offer or upload is in progress.
+      - Sends queue in submission order and run one at a time. If the receiver explicitly rejects the
+        offer as busy, the send stays pending and tries the same device again once per second for up to
+        30 seconds. It fails as busy if the wait runs out. An upload error or an offer whose outcome is
+        unknown is never retried automatically. Restarting the app marks any interrupted sends as
+        failed. Check the chat before sending them again.
+    hash: 82f9b2ba97ac278e

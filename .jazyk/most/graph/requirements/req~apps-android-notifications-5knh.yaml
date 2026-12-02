@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/android-app/android-notifications
-  quote: '**Tapping** a message, reminder or call notification opens its conversation on top of whatever `most` shows, whether `most` was open, in the background or not running; tapping it again does not open a second copy.'
+  quote: '**Tapping** a message, reminder or call notification opens its conversation on top of whatever `mux` shows, whether `mux` was open, in the background or not running; tapping it again does not open a second copy.'

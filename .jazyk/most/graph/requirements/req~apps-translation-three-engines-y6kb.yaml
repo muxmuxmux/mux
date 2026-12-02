@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: apps.md
   section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
-  quote: |-
-    It runs in Android's AICore on the device;
-       `most` never calls a cloud model.
+  quote: It runs in Android's AICore on the device; `mux` never calls a cloud model.

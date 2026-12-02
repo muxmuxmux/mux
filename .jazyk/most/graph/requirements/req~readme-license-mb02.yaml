@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/license
-  quote: '`most` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.'
+  section: /mux/license
+  quote: '`mux` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.'

@@ -6,5 +6,5 @@ entities:
 - ent:most
 sources:
 - doc: README.md
-  section: /most/license
+  section: /mux/license
   quote: Settings → About links the source code and lists every bundled component with its licence (see
