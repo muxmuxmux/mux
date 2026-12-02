@@ -322,9 +322,26 @@ func TestAlwaysCardIgnoresAllow(t *testing.T) {
 	if r.Proposal == nil || ran != 0 {
 		t.Fatalf("Allow skipped the card: %+v ran=%d", r, ran)
 	}
+	if !r.Proposal.AlwaysCard || r.Proposal.Group != "" {
+		t.Fatalf("the card must offer no Always allow: %+v", r.Proposal)
+	}
+	// A background turn, which cannot show cards, never sees it, even under Allow.
+	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "bg", Grant: g0(g)})
+	bds, _ := f.b.List(context.Background(), bg)
+	for _, d := range bds {
+		if d.Name == "mux.report" {
+			t.Fatal("listed to a background turn")
+		}
+	}
 	g.Policy = Policy{GroupSend: DecisionNever}
 	p2, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c2", Grant: g})
 	if r := f.b.Propose(context.Background(), p2, "mux.report", json.RawMessage(`{"profile_id":"p1"}`)); r.Error == nil {
 		t.Fatal("Never did not block it")
 	}
+}
+
+// g0 is the grant with Send set to Allow, for a background session.
+func g0(g Grant) Grant {
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	return g
 }

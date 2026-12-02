@@ -275,7 +275,7 @@ func visible(reg Registry, t *Tool, ss *session) bool {
 	}
 	// Background turns cannot show cards: they see a change only in a group set to Allow.
 	if ss.src == SourceMuxAIBackground && (t.changes() || !t.Annotations.ReadOnly) &&
-		(t.GroupOf != nil || d != DecisionAllow) {
+		(t.GroupOf != nil || d != DecisionAllow || t.AlwaysCard) {
 		return false
 	}
 	if len(ss.grant.Tools) > 0 && !slices.Contains(ss.grant.Tools, t.Name) {

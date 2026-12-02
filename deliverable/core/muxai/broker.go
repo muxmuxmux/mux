@@ -87,6 +87,8 @@ type Proposal struct {
 	Detail  json.RawMessage `json:"detail,omitempty"`
 	// Group is the action group, for the card's "Always allow" (mux-ai.md "Approval settings").
 	Group string `json:"group,omitempty"`
+	// AlwaysCard: the card always shows and offers no Always allow.
+	AlwaysCard bool `json:"always_card,omitempty"`
 }
 
 func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescriptor, error) {
@@ -200,8 +202,17 @@ func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, 
 	if !ok {
 		return Proposal{}, errors.New("the proposal is gone")
 	}
-	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(p.Group)}, nil
+	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(cardGroup(p)), AlwaysCard: p.AlwaysCard}, nil
 }
 
 func (r *BrokerRegistry) Approve(id string) (string, error) { return r.Broker.Approve(id) }
 func (r *BrokerRegistry) Decline(id string) error           { return r.Broker.Decline(id) }
+
+// cardGroup is the group the card may offer "Always allow" for: none for an AlwaysCard tool
+// (mux-ai.md "Approval settings").
+func cardGroup(p *toolbroker.Proposal) toolbroker.Group {
+	if p.AlwaysCard {
+		return ""
+	}
+	return p.Group
+}
