@@ -289,6 +289,7 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	addNameKeys(snap.idents)
+	addCardLinkKeys(snap.idents)
 	addFacebookNameKeys(snap.idents)
 	addInstagramHandleKeys(snap.idents)
 	if err = addLinkedInArchiveKeys(ctx, db, snap); err != nil {

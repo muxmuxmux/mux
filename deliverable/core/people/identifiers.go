@@ -155,3 +155,39 @@ func keyNetworkLabel(key string) string {
 	network, _, _ := strings.Cut(key, ":")
 	return keyLabels[network]
 }
+
+// addCardLinkKeys joins a contact card with the identity its link names (people.md "Identifier
+// matching"): the user typed the link on their own card, so it is verified when it is one to one,
+// on exactly one card and exactly one identity's own key. Other text only suggests.
+func addCardLinkKeys(idents []identRow) {
+	cards := map[string]map[int]bool{}
+	for i, id := range idents {
+		for _, ref := range id.social {
+			if ref.from == "card" {
+				if cards[ref.key] == nil {
+					cards[ref.key] = map[int]bool{}
+				}
+				cards[ref.key][i] = true
+			}
+		}
+	}
+	if len(cards) == 0 {
+		return
+	}
+	owners := map[string][]int{}
+	for i, id := range idents {
+		if id.key != "" && cards[id.key] != nil {
+			owners[id.key] = append(owners[id.key], i)
+		}
+	}
+	for key, onCards := range cards {
+		if len(onCards) != 1 || len(owners[key]) != 1 {
+			continue
+		}
+		link := "card-link:" + key
+		for i := range onCards {
+			idents[i].Keys = append(idents[i].Keys, link)
+		}
+		idents[owners[key][0]].Keys = append(idents[owners[key][0]].Keys, link)
+	}
+}
