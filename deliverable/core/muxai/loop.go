@@ -441,6 +441,29 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			}
 			r = ToolResult{ErrorClass: "temporarily_unavailable"}
 		}
+		if r.Pending != nil {
+			// Allowed by the user's settings, but this one still needs their tap (a network that
+			// forbids automation, an Incognito chat): show the same card as an Ask action.
+			pr, _ := reg.(Proposer)
+			if t.Principal.Background || pr == nil {
+				if pr != nil {
+					_ = pr.Decline(r.Pending.ID)
+				}
+				if err := t.Session.Append(ctx, syntheticResult(call, "approval_required",
+					"This action needs the user's tap, so it was not done.")); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
+				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
+				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
+				Proposal: r.Pending}
+			if t.Hooks.OnApproval != nil {
+				t.Hooks.OnApproval(a)
+			}
+			return &a, nil
+		}
 		if err := t.storeResult(ctx, st, call, r); err != nil {
 			return nil, err
 		}

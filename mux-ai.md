@@ -440,10 +440,11 @@ user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
   with no side effect.
 - An action outside the turn's intent scope gets no approval card (see
   [Prompt-injection safety](#prompt-injection-safety)).
-- An approved action runs at once: **Allow once** on a send card is the user's send tap for that
-  exact message. The tool result tells the model what actually happened (sent with its network,
-  declined, expired or failed with the reason), and the model reports only that outcome. It never
-  says something was sent unless the result says so.
+- An approved send is sent at once through the normal send path for that route: **Allow once**
+  on a send card is the user's send tap for that exact message. The tool result tells the model
+  what actually happened (sent with its network and message ID, declined, expired or failed with
+  the reason), and the model reports only that outcome. It never says something was sent unless
+  the result says so.
 
 **Restricted results.** A tool may mark its result restricted (device values, anything derived from
 credentials). The model sees it for the rest of that turn only. History keeps a content-free
