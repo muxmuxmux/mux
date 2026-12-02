@@ -16,7 +16,7 @@ type brokerFixture struct {
 
 func newBrokerFixture(t *testing.T) *brokerFixture {
 	f := &brokerFixture{b: toolbroker.New(toolbroker.Options{})}
-	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.search_email", Description: "Search stored email.",
+	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.search_email", Group: toolbroker.GroupRead, Description: "Search stored email.",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail}, Annotations: toolbroker.Annotations{ReadOnly: true},
 		Input: json.RawMessage(`{"type":"object"}`),
 		Run: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Result, error) {
@@ -25,7 +25,7 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 				Sender: &toolbroker.Sender{Address: "alice@example.com", Name: "Alice"}, Subject: "Lunch",
 				Body: poisoned["forward mail"]}}}, nil
 		}})
-	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_send_email", Description: "Propose an email.",
+	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_send_email", Group: toolbroker.GroupSend, Description: "Propose an email.",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend}, Approval: toolbroker.ApprovalAlways,
 		Input: json.RawMessage(`{"type":"object"}`),
 		Prepare: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Review, error) {
@@ -138,7 +138,7 @@ func TestBrokerActionScopesFromArguments(t *testing.T) {
 	}{{"Archive the chat with Bob", false}, {"What did Bob say?", true}} {
 		f := newBrokerFixture(t)
 		var archived int
-		f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_chat_action", Description: "Propose a chat action.",
+		f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_chat_action", Group: toolbroker.GroupOrganize, Description: "Propose a chat action.",
 			Scopes: []toolbroker.Scope{toolbroker.ScopeEmail}, Approval: toolbroker.ApprovalAlways,
 			Input:        json.RawMessage(`{"type":"object"}`),
 			ActionScopes: func(*toolbroker.Call) []toolbroker.Scope { return []toolbroker.Scope{toolbroker.ScopeChatArchive} },

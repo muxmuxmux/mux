@@ -34,7 +34,7 @@ func (c *Core) mcpSend(convID int64, profileID, text, replyTo string) (*store.It
 
 func (c *Core) registerMuxWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_send_message", Title: "Propose a message",
+		Name: "mux.review_send_message", Group: tb.GroupSend, Title: "Propose a message",
 		Description: "Proposes sending one message on an exact route (route_ref from mux_list_routes or a chat). " +
 			"Nothing is sent until the user approves it in Mux. Pass a stable request_id; check mux_get_operation for the outcome.",
 		Scopes:      []tb.Scope{tb.ScopeChats, tb.ScopeChatSend},
@@ -177,7 +177,7 @@ func networkTitle(network string) string {
 
 func (c *Core) registerMuxChatActionTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_chat_action", Title: "Propose a chat action",
+		Name: "mux.review_chat_action", Group: tb.GroupOrganize, Title: "Propose a chat action",
 		Description: "Proposes archiving, unarchiving or setting a reminder on a chat in Mux. These are Mux's own " +
 			"chat states, not provider actions. Nothing changes until the user approves it.",
 		Scopes:   []tb.Scope{tb.ScopeChats},
@@ -363,7 +363,7 @@ type emailDetail struct {
 
 func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_send_email", Title: "Propose an email",
+		Name: "mux.review_send_email", Group: tb.GroupSend, Title: "Propose an email",
 		Description: "Proposes an email from one of the user's verified sending accounts. For a reply, pass reply_to_id " +
 			"and omit to, cc, bcc and subject: it replies to the sender of that email. Nothing is sent until the user approves it.",
 		Scopes:      []tb.Scope{tb.ScopeEmailSend},
@@ -547,7 +547,18 @@ var messageActionScope = map[string]tb.Scope{"react": tb.ScopeChatReact, "edit":
 
 func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_message_action", Title: "Propose a message action",
+		Name: "mux.review_message_action", Group: tb.GroupOrganize, Title: "Propose a message action",
+		// Deleting for everyone is a Delete; reactions and edits organize (mux-ai.md "Approval settings").
+		GroupOf: func(call *tb.Call) tb.Group {
+			var in struct {
+				Action string `json:"action"`
+			}
+			_ = json.Unmarshal(call.Args, &in)
+			if in.Action == "delete" {
+				return tb.GroupDelete
+			}
+			return tb.GroupOrganize
+		},
 		Description: "Proposes one provider action on a message: a reaction, an edit of the user's own message, or deleting " +
 			"the user's own message for everyone. Only where the network supports it. Nothing happens until the user approves it.",
 		Scopes:      []tb.Scope{tb.ScopeChats},

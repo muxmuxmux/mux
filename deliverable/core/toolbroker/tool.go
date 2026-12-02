@@ -68,6 +68,11 @@ type Tool struct {
 	// sources never see them.
 	Interactive bool
 
+	// Group is the action group the user's approval settings decide for this tool. GroupOf, when
+	// set, names the group of a specific call (a message action that deletes is GroupDelete).
+	Group   Group
+	GroupOf func(c *Call) Group
+
 	// ActionScopes optionally names the action grants a specific call needs, for tools whose
 	// action depends on an argument. They must be granted, and for Mux AI they must be in the
 	// turn's verified intent.
@@ -104,4 +109,6 @@ type Descriptor struct {
 	Scopes       []Scope         `json:"scopes,omitempty"`
 	// NeedsApproval says a call creates a proposal the user must approve in Mux.
 	NeedsApproval bool `json:"needsApproval,omitempty"`
+	// Group is the tool's action group.
+	Group Group `json:"group"`
 }

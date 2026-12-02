@@ -358,7 +358,13 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 	f.c.log = zerolog.Nop()
 	t.Cleanup(f.c.closeMCP)
 	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeDrafts, tb.ScopeDraftsWrite}}
-	a := f.open(t, g)
+	// By default a draft is a change the user approves (mux-ai.md "Approval settings").
+	asks := f.open(t, g)
+	if r := f.call(t, asks, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "x"}); r.Proposal == nil || r.Proposal.Group != tb.GroupOrganize {
+		t.Fatalf("default draft save = %+v", r)
+	}
+	g.Policy = tb.Policy{tb.GroupOrganize: tb.DecisionAllow, tb.GroupDelete: tb.DecisionAllow}
+	a, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "allowing-client", Grant: g})
 	b, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "other-client", Grant: g})
 	r := f.call(t, a, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message",
 		"route_ref": "chat:" + idStr(f.signal), "body": "Draft for Alice"})
@@ -843,5 +849,22 @@ func TestMCPBlastSaveIsReviewedAndScoped(t *testing.T) {
 	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Mixed", "blast_id": idStr(gid),
 		"expected_revision": 1, "audience_route_refs": []string{"chat:" + idStr(f.signal)}}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
 		t.Fatalf("mixed Blast edit = %+v", x.Error)
+	}
+}
+
+// TestEveryBrokerToolHasAnActionGroup covers the whole Core catalog (mux-ai.md "Approval settings").
+func TestEveryBrokerToolHasAnActionGroup(t *testing.T) {
+	f := newMCPFixture(t)
+	tools := f.c.broker.Tools()
+	if len(tools) < 30 {
+		t.Fatalf("only %d tools registered", len(tools))
+	}
+	for _, d := range tools {
+		if !d.Group.Valid() {
+			t.Errorf("%s has no valid group (%q)", d.Name, d.Group)
+		}
+		if strings.HasPrefix(d.Name, "mux.review_") && d.Group == tb.GroupRead {
+			t.Errorf("%s changes something but is in the Read group", d.Name)
+		}
 	}
 }

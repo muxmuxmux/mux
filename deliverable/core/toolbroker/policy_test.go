@@ -1,0 +1,176 @@
+package toolbroker
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestDefaultPolicyAllowsReadsAndAsksForChanges(t *testing.T) {
+	var p Policy
+	for _, g := range Groups {
+		want := DecisionAsk
+		if g == GroupRead {
+			want = DecisionAllow
+		}
+		if got := p.Decide(g); got != want {
+			t.Errorf("%s = %s, want %s", g, got, want)
+		}
+	}
+	if (Policy{}).Decide("") != DecisionAsk || (Policy{"bogus": DecisionAllow}).Decide("bogus") != DecisionAsk {
+		t.Fatal("an unknown group must ask")
+	}
+	if err := (Policy{GroupSend: "sometimes"}).Check(); err == nil {
+		t.Fatal("bad decision accepted")
+	}
+}
+
+func TestAllowRunsChangesWithoutACardAndAudits(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	g := fullGrant
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g})
+	r := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), "")
+	if r.Error != nil || r.Proposal != nil || len(f.sent) != 1 {
+		t.Fatalf("allowed send = %+v sent=%d", r, len(f.sent))
+	}
+	found := false
+	for _, e := range f.audit.Entries("c1") {
+		if e.Event == AuditAutoApproved && e.Tool == "mux.review_send_message" && e.Outcome == "ok" && strings.HasPrefix(e.Operation, "auto_") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no auto_approved audit: %+v", f.audit.Entries("c1"))
+	}
+	ds, _ := f.b.List(ctx, p)
+	for _, d := range ds {
+		if d.Name == "mux.review_send_message" && (d.NeedsApproval || d.Group != GroupSend) {
+			t.Fatalf("descriptor = %+v", d)
+		}
+	}
+}
+
+func TestAllowNeverWidensMuxAIIntent(t *testing.T) {
+	f := newFixture(t)
+	g := fullGrant
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "turn", Grant: g})
+	r := f.b.Invoke(context.Background(), p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), "")
+	if r.Error == nil || r.Error.Class != ErrApprovalRequired || len(f.sent) != 0 {
+		t.Fatalf("out-of-intent allowed send = %+v", r)
+	}
+	_ = f.b.SetIntent(p, []Scope{ScopeChatSend})
+	if r := f.b.Invoke(context.Background(), p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), ""); r.Error != nil || len(f.sent) != 1 {
+		t.Fatalf("in-intent allowed send = %+v", r)
+	}
+}
+
+func TestNeverHidesAndRefuses(t *testing.T) {
+	f := newFixture(t)
+	g := fullGrant
+	g.Policy = Policy{GroupSend: DecisionNever, GroupRead: DecisionNever}
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g})
+	ds, _ := f.b.List(context.Background(), p)
+	if len(ds) != 0 {
+		t.Fatalf("listed under Never: %s", names(ds))
+	}
+	r := f.b.Invoke(context.Background(), p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`), "")
+	if r.Error == nil {
+		t.Fatal("blocked read ran")
+	}
+}
+
+func TestAskForReadsShowsAGenericCard(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	g := fullGrant
+	g.Policy = Policy{GroupRead: DecisionAsk}
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g, Limits: Limits{ProposalsPerMinute: 60, MaxPending: 5}})
+	args := json.RawMessage(`{"profile_id":"p1"}`)
+	r := f.b.Invoke(ctx, p, "mux.list_chats", args, "")
+	if r.Proposal == nil || r.Proposal.Group != GroupRead || len(r.Records) != 0 {
+		t.Fatalf("read under Ask = %+v", r)
+	}
+	ref, _ := f.b.Approve(r.Proposal.ID)
+	if out := f.b.ExecuteApproved(ctx, ref); out.Error != nil || len(out.Records) != 1 {
+		t.Fatalf("approved read = %+v", out)
+	}
+}
+
+func TestPolicyChangeKeepsTheSessionAndPendingCards(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
+	r := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"a"}`), "")
+	if r.Proposal == nil {
+		t.Fatal("no card under the default Ask")
+	}
+	if err := f.b.SetPolicy(p, Policy{GroupSend: DecisionAllow}); err != nil {
+		t.Fatal(err)
+	}
+	if op, _ := f.b.Proposal(r.Proposal.ID); op.State != OpPending {
+		t.Fatalf("pending card = %s", op.State)
+	}
+	if x := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"b"}`), ""); x.Error != nil || x.Proposal != nil || len(f.sent) != 1 {
+		t.Fatalf("next call = %+v", x)
+	}
+	if err := f.b.SetPolicy(p, Policy{"nope": DecisionAllow}); err == nil {
+		t.Fatal("unknown group accepted")
+	}
+}
+
+func TestBackgroundTurnsSeeOnlyAllowedChanges(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule", Grant: fullGrant})
+	ds, _ := f.b.List(ctx, bg)
+	if strings.Contains(names(ds), "review_send_message") {
+		t.Fatal("background saw a change under Ask")
+	}
+	g := fullGrant
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	bg2, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule2", Grant: g})
+	ds, _ = f.b.List(ctx, bg2)
+	if !strings.Contains(names(ds), "review_send_message") {
+		t.Fatalf("background missing an allowed change: %s", names(ds))
+	}
+	if r := f.b.Invoke(ctx, bg2, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), ""); r.Error != nil || len(f.sent) != 1 {
+		t.Fatalf("background allowed send = %+v", r)
+	}
+	// Phone tools stay out of background turns whatever the policy.
+	g.Policy[GroupPhone] = DecisionAllow
+	g.Scopes = append(g.Scopes, "phone.battery")
+	bg3, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule3", Grant: g})
+	if r := f.b.Invoke(ctx, bg3, "phone.battery.get", nil, ""); r.Error == nil {
+		t.Fatal("background reached a phone tool")
+	}
+}
+
+func TestPhoneSessionReadsNeedNoCardUnderAsk(t *testing.T) {
+	f := newFixture(t)
+	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t", Grant: Grant{Scopes: []Scope{"phone.battery"}}})
+	if r := f.b.Invoke(context.Background(), p, "phone.battery.get", nil, ""); r.Error != nil || r.Proposal != nil {
+		t.Fatalf("battery under Ask = %+v", r)
+	}
+}
+
+func TestEveryMuxToolMustNameItsGroup(t *testing.T) {
+	b := New(Options{})
+	err := b.Register(RegistryMux, Tool{Name: "mux.x", Description: "x",
+		Run: func(context.Context, *Call) (*Result, error) { return &Result{}, nil }})
+	if err == nil {
+		t.Fatal("a mux tool without a group registered")
+	}
+	if err := b.Register(RegistryPhone, Tool{Name: "phone.x", Description: "x",
+		Run: func(context.Context, *Call) (*Result, error) { return &Result{}, nil }}); err != nil {
+		t.Fatalf("phone tools default to the phone group: %v", err)
+	}
+	for _, d := range b.Tools() {
+		if d.Name == "phone.x" && d.Group != GroupPhone {
+			t.Fatalf("phone group = %q", d.Group)
+		}
+	}
+}

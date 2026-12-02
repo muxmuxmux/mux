@@ -60,13 +60,13 @@ func newEnv(t *testing.T) *env {
 			e.s.Observe(a)
 		}
 	}})
-	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.search_chats", Description: "chats", Scopes: []tb.Scope{tb.ScopeChats},
+	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.search_chats", Group: tb.GroupRead, Description: "chats", Scopes: []tb.Scope{tb.ScopeChats},
 		Annotations: tb.Annotations{ReadOnly: true},
 		Run: func(ctx context.Context, c *tb.Call) (*tb.Result, error) {
 			r := &tb.Result{Records: []tb.Record{{Trust: tb.TrustUntrusted, Kind: "chat", Subject: "Alice"}}}
 			return r, r.SetData(map[string]any{"chats": []string{"1"}})
 		}})
-	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.review_send_message", Description: "send", Approval: tb.ApprovalAlways,
+	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.review_send_message", Group: tb.GroupSend, Description: "send", Approval: tb.ApprovalAlways,
 		Scopes: []tb.Scope{tb.ScopeChatSend},
 		Prepare: func(ctx context.Context, c *tb.Call) (*tb.Review, error) {
 			return &tb.Review{Summary: "Send to Alice", Detail: json.RawMessage(`{"to":"Alice","api_key":"zzz"}`)}, nil

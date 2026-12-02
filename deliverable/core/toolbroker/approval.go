@@ -29,6 +29,7 @@ type Proposal struct {
 	Source    Source          `json:"source"`
 	SessionID string          `json:"session_id"`
 	Tool      string          `json:"tool"`
+	Group     Group           `json:"group"`
 	Profile   string          `json:"profile_id,omitempty"`
 	Args      json.RawMessage `json:"args"`
 	Review    Review          `json:"review"`
@@ -48,13 +49,14 @@ type Proposal struct {
 // ProposalRef is what the caller learns about a proposal.
 type ProposalRef struct {
 	ID      string    `json:"operation_id"`
+	Group   Group     `json:"group"`
 	State   OpState   `json:"state"`
 	Summary string    `json:"summary"`
 	Expires time.Time `json:"expires"`
 }
 
 func (p *Proposal) ref() *ProposalRef {
-	return &ProposalRef{ID: p.ID, State: p.State, Summary: p.Review.Summary, Expires: p.Expires}
+	return &ProposalRef{ID: p.ID, Group: p.Group, State: p.State, Summary: p.Review.Summary, Expires: p.Expires}
 }
 
 func (p *Proposal) snapshot() *Proposal {
@@ -71,25 +73,10 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
 	argsDigest := canonicalDigest(c.Args)
 
-	needed := slices.Clone(t.Scopes)
-	if t.ActionScopes != nil {
-		extra := t.ActionScopes(c)
-		for _, sc := range extra {
-			if !c.Grant.HasScope(sc) {
-				return fail(Errorf(ErrNotFound, "no such tool action"))
-			}
-		}
-		needed = append(needed, extra...)
+	if e := b.checkIntent(t, c, ss); e != nil {
+		return fail(e)
 	}
 	b.mu.Lock()
-	if ss.src == SourceMuxAI {
-		for _, sc := range needed {
-			if !isReadScope(sc) && !slices.Contains(ss.intent, sc) {
-				b.mu.Unlock()
-				return fail(Errorf(ErrApprovalRequired, "this turn has no user request for that action; ask the user in the Mux AI chat"))
-			}
-		}
-	}
 	if c.RequestID != "" {
 		if id, ok := ss.requests[c.RequestID]; ok {
 			if p := b.proposals[id]; p != nil {
@@ -129,7 +116,7 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 	if rv.TTL > 0 && rv.TTL < ttl {
 		ttl = rv.TTL
 	}
-	p := &Proposal{ID: "op_" + randomID(12), Source: ss.src, SessionID: ss.id, Tool: t.Name,
+	p := &Proposal{ID: "op_" + randomID(12), Source: ss.src, SessionID: ss.id, Tool: t.Name, Group: t.groupFor(c),
 		Profile: c.Profile, Args: slices.Clone(c.Args), Review: *rv, State: OpPending, Created: now,
 		Updated: now, Expires: now.Add(ttl), RequestID: c.RequestID, key: c.key, epoch: c.epoch,
 		argsDigest: argsDigest, digest: reviewDigest(c.Args, rv)}
@@ -155,6 +142,32 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 	return r, p.ID
 }
 
+// checkIntent checks a change's per-call action grants and, for Mux AI, that the turn's verified
+// intent covers every non-read scope. Allow and Ask both pass through it.
+func (b *Broker) checkIntent(t *Tool, c *Call, ss *session) *Error {
+	needed := slices.Clone(t.Scopes)
+	if t.ActionScopes != nil {
+		extra := t.ActionScopes(c)
+		for _, sc := range extra {
+			if !c.Grant.HasScope(sc) {
+				return Errorf(ErrNotFound, "no such tool action")
+			}
+		}
+		needed = append(needed, extra...)
+	}
+	if ss.src != SourceMuxAI {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, sc := range needed {
+		if !isReadScope(sc) && !slices.Contains(ss.intent, sc) {
+			return Errorf(ErrApprovalRequired, "this turn has no user request for that action; ask the user in the Mux AI chat")
+		}
+	}
+	return nil
+}
+
 func reviewDigest(args json.RawMessage, rv *Review) string {
 	return canonicalDigest(args, []byte(rv.Summary), rv.Detail, []byte(rv.ResultClass))
 }
@@ -165,6 +178,14 @@ func safePrepare(ctx context.Context, t *Tool, c *Call) (rv *Review, err error) 
 			rv, err = nil, Errorf(ErrInternal, "internal error")
 		}
 	}()
+	if t.Prepare == nil {
+		// A read the user set to Ask: the card names the tool.
+		title := t.Title
+		if title == "" {
+			title = t.Name
+		}
+		return &Review{Summary: title}, nil
+	}
 	rv, err = t.Prepare(ctx, c)
 	if err == nil && rv == nil {
 		err = Errorf(ErrInternal, "no review")
@@ -353,7 +374,11 @@ func safeExecute(ctx context.Context, t *Tool, c *Call, rv *Review) (r *Result, 
 			r, err = nil, Errorf(ErrInternal, "internal error")
 		}
 	}()
-	r, err = t.Execute(ctx, c, rv)
+	if t.Execute == nil {
+		r, err = t.Run(ctx, c)
+	} else {
+		r, err = t.Execute(ctx, c, rv)
+	}
 	if err == nil && r == nil {
 		r = &Result{}
 	}
