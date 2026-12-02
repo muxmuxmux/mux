@@ -281,7 +281,7 @@ var declared = map[string]Capabilities{
 		Stories:             Yes("Stories from the linked account"),
 		PresenceReceive:     PresencePassive("LightSpeed contact presence rows on the existing socket [unverified status value]"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		IncomingCalls:       No("in live test calls the connected Messenger session received no call signal; the fork would bridge fb:call events and call logs if Meta sent them"),
+		IncomingCalls:       No("Messenger's fb:call events are seen only as missed or ended; whether one arrives while a call rings is unverified, and the fork logs their types to find out"),
 		ChatCustomization:   Yes("theme, bubble colour, chat emoji and nicknames through the Meta fork's chatcustom observer"),
 	},
 	"instagram": {

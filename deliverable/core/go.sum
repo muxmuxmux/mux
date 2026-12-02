@@ -185,6 +185,8 @@ github.com/muxmuxmux/meta v0.2611.1-0.20261202191727-1ce5a940f7db h1:b6B0xPvKuWv
 github.com/muxmuxmux/meta v0.2611.1-0.20261202191727-1ce5a940f7db/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202192910-3a27b21951ea h1:LoUfbSnvKE83M9k/GlHMrDnsAtA090kwrZHDJqLF+ec=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202192910-3a27b21951ea/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
+github.com/muxmuxmux/meta v0.2611.1-0.20261202200651-772a0ddff9aa h1:7BXxjaKX9/LYiiMq7eX612ZEGKT2PAbxwLylSYipsqw=
+github.com/muxmuxmux/meta v0.2611.1-0.20261202200651-772a0ddff9aa/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/signal v0.2611.1-0.20261201170552-7bc611bf016e h1:+d9Vm7hliaKGp3ip8jwGcNKy14SAZWvT9G4uLM6HWVc=
 github.com/muxmuxmux/signal v0.2611.1-0.20261201170552-7bc611bf016e/go.mod h1:QhRdzCuWNMyumN/c//s9N5YJloUQP+sQ8Jwi33QCUUg=
 github.com/muxmuxmux/signal v0.2611.1-0.20261202022110-b05f98f9ca1e h1:XTw5P8MK6gYGhzo7Zy5amQNprLT69S8RXekrIuFd6zo=
