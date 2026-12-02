@@ -69,6 +69,9 @@ data class MuxAIRuleTurn(
     val prompt: String = "",
     @SerialName("max_calls") val maxCalls: Int = 0,
     @SerialName("max_tokens") val maxTokens: Int = 0,
+    /** The user's own message that asked for the rule; Core stores it, the model never writes it. */
+    @SerialName("user_request") val userRequest: String = "",
+    @SerialName("auto_send") val autoSend: Boolean = false,
 )
 
 @Serializable
@@ -110,6 +113,10 @@ data class MuxAIRule(
     @SerialName("Display") val display: String = "",
     /** The approval hash of the current revision. */
     @SerialName("Hash") val hash: String = "",
+    /** Whether the user's request for the rule asks mux to send, so Sends automatically may be on. */
+    @SerialName("MaySend") val maySend: Boolean = false,
+    /** Whether the rule's runs send by themselves now. */
+    @SerialName("AutoSend") val autoSend: Boolean = false,
 ) {
     val awaitingApproval: Boolean get() = display == "awaiting_approval" || display == "needs_approval"
 }
@@ -152,6 +159,25 @@ suspend fun Api.muxAIRuleDelete(id: String) { client.call("muxai.rules.delete", 
 suspend fun Api.muxAIRulesPauseAll(profileId: String?, paused: Boolean) {
     client.call("muxai.rules.pause_all", rulesParams(profileId) { put("paused", paused) })
 }
+/** The rule's Sends automatically switch; it applies at once, without a new approval. */
+suspend fun Api.muxAIRuleSetAutoSend(id: String, on: Boolean) {
+    client.call("muxai.rules.auto_send", buildJsonObject { put("id", id); put("on", on) })
+}
+
+/** The badge on a rule that sends by itself (mux-ai.md "Sending from background turns"). */
+const val MuxAIRuleAutoSendBadge = "Sends automatically"
+
+/** The one line under the Sends automatically switch, naming where it may send. */
+const val MuxAIRuleAutoSendExplanation =
+    "Replies by itself in the chat that started the rule, on SMS/RCS, Signal, Telegram, WhatsApp, Messenger and email. " +
+        "Other networks and Incognito chats wait for your tap."
+
+/** The badge to show on a rule, or null. */
+fun muxAIRuleBadge(r: MuxAIRule): String? = if (r.autoSend) MuxAIRuleAutoSendBadge else null
+
+/** Whether a rule shows the Sends automatically switch: only when the user's words asked to send. */
+fun muxAIRuleShowsAutoSendSwitch(r: MuxAIRule): Boolean = r.maySend
+
 suspend fun Api.muxAIRuleApprove(rule: MuxAIRule) {
     client.call("muxai.rules.approve", buildJsonObject {
         put("id", rule.id); put("revision", rule.revision); put("approval_hash", rule.hash)
@@ -276,6 +302,7 @@ fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier,
                     else -> LazyColumn(Modifier.heightIn(max = 560.dp)) {
                         items(list, key = { it.id }) { r ->
                             RuleRow(r, label, onPause = { act { api.muxAIRulePause(r.id) } },
+                                onAutoSend = { on -> act { api.muxAIRuleSetAutoSend(r.id, on) } },
                                 onResume = { act { api.muxAIRuleResume(r.id) } },
                                 onApprove = { act { api.muxAIRuleApprove(r) } },
                                 onDelete = { deleting = r }, onEdit = { editing = r }, onTest = { testing = r })
@@ -368,6 +395,7 @@ suspend fun Api.muxAIRulesClearLog(profileId: String?) { client.call("muxai.rule
 @Composable
 private fun RuleRow(
     r: MuxAIRule, label: (String) -> String,
+    onAutoSend: (Boolean) -> Unit,
     onPause: () -> Unit, onResume: () -> Unit, onApprove: () -> Unit, onDelete: () -> Unit,
     onEdit: () -> Unit, onTest: () -> Unit,
 ) {
@@ -379,6 +407,21 @@ private fun RuleRow(
                 color = if (r.awaitingApproval) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(muxAIRuleAction(r.spec, label), style = MaterialTheme.typography.bodyMedium)
+        muxAIRuleBadge(r)?.let { badge ->
+            Text(badge, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary)
+        }
+        if (muxAIRuleShowsAutoSendSwitch(r)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(MuxAIRuleAutoSendBadge, style = MaterialTheme.typography.bodyMedium)
+                    Text(MuxAIRuleAutoSendExplanation, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = r.autoSend, onCheckedChange = onAutoSend)
+            }
+        }
         val next = goTimeMillis(r.nextEligible)
         Text(listOfNotNull(
             if (r.display == "enabled") "Next match: " + (next?.let { friendlyTime(it) } ?: "now") else null,

@@ -198,7 +198,8 @@ data class MuxAIApproval(
 data class MuxAICardResult(
     /**
      * approval, error, usage, sign_in, not_eligible, rule_run, unrequested, attachment_note, or a
-     * scheduled follow-up's followup, followup_due, followup_run, followup_skipped or needs_tap.
+     * scheduled follow-up's followup, followup_due, followup_run, followup_skipped or needs_tap,
+     * or a background send's auto_sent, auto_not_sent, auto_uncertain or auto_needs_tap.
      */
     val card: String = "",
     /** pending, approved, declined or expired. */
@@ -206,6 +207,14 @@ data class MuxAICardResult(
     val approval: MuxAIApproval? = null,
     val ruleId: String = "",
     val revision: Int = 0,
+    /** A background send's chat, from Core's own data. */
+    val conversationId: Long = 0,
+    /** The sent message's native ID in that chat, for Delete for everyone. */
+    val nativeId: String = "",
+    /** Whether the chat can delete the sent message for everyone. */
+    val canDelete: Boolean = false,
+    /** The background send's network ID. */
+    val network: String = "",
 )
 
 /** The mux assistant history item of a stored item, or null for an item without one. */
@@ -271,6 +280,17 @@ sealed interface MuxAICardView {
     data class RuleRun(val text: String, val attribution: String, val title: String = "Rule run") : MuxAICardView
     /** The note under an attachment the model cannot read. */
     data class AttachmentNote(val text: String) : MuxAICardView
+    /**
+     * A send a background turn made, or tried to make, without the user's tap (mux-ai.md "Sending
+     * from background turns"). [deleteTarget] is the chat and message that **Delete for everyone**
+     * removes, only on a sent card whose chat supports it.
+     */
+    data class AutoSend(
+        val outcome: MuxAIAutoSendOutcome,
+        val text: String,
+        val deleteTarget: Pair<Long, String>?,
+        val network: String = "",
+    ) : MuxAICardView
     data class Other(val text: String) : MuxAICardView
 }
 
@@ -286,9 +306,31 @@ fun muxAICardView(it: MuxAIItem): MuxAICardView = when (it.kind) {
             "rule_run" -> MuxAICardView.RuleRun(it.text, muxAIAttribution(it))
             "followup_run" -> MuxAICardView.RuleRun(it.text, muxAIAttribution(it), title = "Scheduled follow-up")
             "attachment_note" -> MuxAICardView.AttachmentNote(it.text)
+            "auto_sent", "auto_not_sent", "auto_uncertain", "auto_needs_tap" -> muxAIAutoSendView(r, it.text)
             else -> MuxAICardView.Other(it.text)
         }
     }
+}
+
+/** What became of a background send. */
+enum class MuxAIAutoSendOutcome(val title: String) {
+    Sent("Sent automatically"),
+    NotSent("Not sent"),
+    Uncertain("May not have finished"),
+    NeedsTap("Needs your tap"),
+}
+
+/** A background send's card, from its stored result. */
+fun muxAIAutoSendView(r: MuxAICardResult, text: String): MuxAICardView.AutoSend {
+    val outcome = when (r.card) {
+        "auto_sent" -> MuxAIAutoSendOutcome.Sent
+        "auto_uncertain" -> MuxAIAutoSendOutcome.Uncertain
+        "auto_needs_tap" -> MuxAIAutoSendOutcome.NeedsTap
+        else -> MuxAIAutoSendOutcome.NotSent
+    }
+    val target = if (outcome == MuxAIAutoSendOutcome.Sent && r.canDelete && r.conversationId > 0 && r.nativeId.isNotBlank())
+        r.conversationId to r.nativeId else null
+    return MuxAICardView.AutoSend(outcome, text, target, r.network)
 }
 
 /** A tool card's one collapsed line. */
@@ -402,7 +444,51 @@ fun MuxAICard(api: Api, item: Item, items: List<Item>, chat: MuxAIChatState?, on
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        is MuxAICardView.AutoSend -> AutoSendCard(api, v)
         is MuxAICardView.Other -> if (v.text.isNotBlank()) CardBox { Text(v.text) }
+    }
+}
+
+/** A background send's log card, with Delete for everyone where the chat supports it. */
+@Composable
+private fun AutoSendCard(api: Api, v: MuxAICardView.AutoSend) {
+    val scope = rememberCoroutineScope()
+    var confirming by remember(v.deleteTarget) { mutableStateOf(false) }
+    var deleted by remember(v.deleteTarget) { mutableStateOf(false) }
+    var error by remember(v.deleteTarget) { mutableStateOf<String?>(null) }
+    CardBox {
+        Text(v.outcome.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+            color = if (v.outcome == MuxAIAutoSendOutcome.Sent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+        if (v.text.isNotBlank()) Text(v.text)
+        val target = v.deleteTarget
+        if (target != null) {
+            if (deleted) {
+                Text("Deleted for everyone", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                TextButton(onClick = { confirming = true }) { Text("Delete for everyone") }
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+    val target = v.deleteTarget
+    if (confirming && target != null) {
+        AlertDialog(onDismissRequest = { confirming = false },
+            title = { Text("Delete for everyone?") },
+            text = { Text("The message is deleted on ${networkLabel(v.network)} for everyone in the chat.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    scope.launch {
+                        try {
+                            api.deleteForEveryone(target.first, target.second); deleted = true; error = null
+                        } catch (e: Exception) {
+                            e.rethrowCancellation(); error = e.message
+                        }
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } })
     }
 }
 
