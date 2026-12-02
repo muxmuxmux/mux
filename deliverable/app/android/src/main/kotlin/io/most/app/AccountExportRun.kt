@@ -330,6 +330,9 @@ internal class AccountExportRun(
                 schedule()
                 return@snapshot
             }
+            if (!requestAuthorized && guide != AccountExportGuide.LinkedIn && accountVerified()) {
+                metaVerifiedProfileSelection(guide, accountName, page)?.let { selectProfile(page, it) }
+            }
             if (!requestAuthorized) {
                 if (recoveryMessage != null) status = recoveryMessage!!
                 else {
@@ -465,6 +468,20 @@ internal class AccountExportRun(
                 return@launch
             }
             onPage(decodeAccountExportPage(raw))
+        }
+    }
+
+    private var profileSelectedAt: Int? = null
+
+    /** Selects the verified profile once per page navigation. Never submits. */
+    private fun selectProfile(page: PageSnapshot, step: GuidedExportStep.Click) {
+        val navigation = pageNavigation()
+        if (profileSelectedAt == navigation) return
+        profileSelectedAt = navigation
+        val script = ExportBrowser.clickScript(policy, page, step.option.control, step.option.requiredLines, allowSubmit = false)
+        scope.launch {
+            val result = web.evaluateProviderPage(script)
+            android.util.Log.i("MuxProviderExport", "${guide.network} verified profile " + if (result == "true") "selected" else "not_selected")
         }
     }
 

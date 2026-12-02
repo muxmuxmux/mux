@@ -28,7 +28,8 @@ checks the receiving mailbox, recognizes supported ready notices and distinguish
 from Instagram before offering the shortcut. An authenticated ready notice from Meta's account
 service with a generic subject can identify the provider in an explicit ready statement in the
 body. Conflicting statements suppress the shortcut. Mux lists only matching provider accounts
-in the active profile and lets the user choose which account requested the export. The selected
+in the active profile and lets the user choose which account requested the export. When exactly
+one account matches, Mux opens its import page directly without asking. The selected
 account opens its existing import page. The email's links remain in the original message.
 **Check status** verifies availability directly with the provider.
 
@@ -253,7 +254,10 @@ guide and optional regular-browser handoff; normal actions and recovery stay in 
 When it recognizes the export form, **Automate export** starts the verified sequence after the user
 confirms the intended account. During automation, the toolbar shows the current step and **Stop**
 cancels further actions. In Accounts Center, mux can open the profile chooser, choose a matching
-profile and **Export to device**, then set and save **JSON** and **All time** on their form steps.
+profile and **Export to device**, then set and save **JSON** and **All time** on their form steps. Whenever Accounts Center asks
+the user to choose a profile, including after the user opened the form themselves, Mux selects the
+one profile that exactly matches the linked account. If none or several match, the user chooses.
+Selecting a profile never submits an export.
 Mux can start the export once the Meta review shows the expected profile, device destination,
 settings and the supported category. The user can explicitly choose **Include all available
 information** when starting automation to keep Meta's broader selection. When the expected

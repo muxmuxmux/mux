@@ -91,6 +91,18 @@ internal fun metaExportEntry(guide: AccountExportGuide, page: PageSnapshot): Acc
     return AccountExportOption(control, setOf(heading))
 }
 
+/**
+ * Accounts Center's profile chooser, with exactly one profile matching the linked account. Selecting
+ * it is navigation only; it is safe even when the user opened the form, since no export is submitted.
+ */
+internal fun metaVerifiedProfileSelection(guide: AccountExportGuide, accountName: String, page: PageSnapshot): GuidedExportStep.Click? {
+    if (guide == AccountExportGuide.LinkedIn || accountName.isBlank()) return null
+    val lines = page.text.lineSequence().map { it.pageLine() }.toSet()
+    if ("Choose a profile" !in lines || lines.any { it in setOf("Confirm your export", "Choose where to export", "Format", "Date range") }) return null
+    return (metaGuidedExportStep(guide, accountName, page) as? GuidedExportStep.Click)
+        ?.takeIf { it.key == "meta-profile" && !it.submit }
+}
+
 internal fun metaGuidedExportStep(
     guide: AccountExportGuide,
     accountName: String,
