@@ -316,6 +316,21 @@ object Glyphs {
         }
     }
 
+    /** Tap to share over NFC (views.md "Connect"): a dot with three widening waves. */
+    val Nfc: ImageVector = glyph("nfc") {
+        filled {
+            moveTo(5f, 10.4f)
+            arcTo(1.6f, 1.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 5f, 13.6f)
+            arcTo(1.6f, 1.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 5f, 10.4f)
+            close()
+        }
+        stroked(2f) {
+            moveTo(9f, 8f); curveTo(10.4f, 10.4f, 10.4f, 13.6f, 9f, 16f)
+            moveTo(13f, 5.5f); curveTo(15.4f, 9.5f, 15.4f, 14.5f, 13f, 18.5f)
+            moveTo(17f, 3f); curveTo(20.4f, 8.6f, 20.4f, 15.4f, 17f, 21f)
+        }
+    }
+
     /** Open in another app: a box with an arrow leaving it (requests.md "Open in app"). */
     val OpenExternal: ImageVector = glyph("open_external") {
         stroked(2f) {

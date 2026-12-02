@@ -3280,6 +3280,38 @@ in the hub's top bar, beside the "…" menu (one tap).
   settings when the system no longer asks. When the device has no camera, the line says so and
   there is no button. Frames are decoded on the device and never stored or sent (see
   [safety.md](safety.md#rules)).
+- **Tap to share (NFC).** On an Android phone with NFC and host card emulation, the screen also
+  offers the picked code over NFC while it shows the code. Another phone held back to back reads it
+  as an ordinary NFC tag and opens it natively, with no `mux` needed there.
+  - **What it sends.** One NDEF record with exactly what the QR code holds. A code with a scheme
+    (`https:`, `tel:`, `mailto:`, `xmpp:`, `bitchat:`) is a URI record, so the other phone opens the
+    link in the network's app or the browser, the dialer or a draft. A Google Chat address, which
+    is not a link, is a text record. There is no second record and no Android Application Record,
+    so the other phone is never sent to `mux` or a store page. A card without a code (Google Chat
+    before its address is known) sends nothing.
+  - **How.** `mux` answers as an NFC Forum Type 4 Tag: its card emulation service answers only the
+    NDEF Tag Application (AID `D2760000850101`), its capability container and its read-only NDEF
+    file. The service is switched on, and made the preferred service, only while the screen is open
+    in the foreground. It is switched off when the user leaves the screen, the app goes to the
+    background or the screen turns off. Picking another chip changes what the next tap reads. It
+    never registers as a payment service, so Google Wallet and other payment cards keep working,
+    and outside this screen no reader can select it. Android runs card emulation only while the
+    screen is on and the phone is unlocked.
+  - **Reading.** While the camera scans (Connect, not share mode, and no scan card open), an NDEF
+    tag or another phone that the phone touches is read like a scanned QR code: its URI or text
+    record, or a vCard record, opens the same card. Reading uses the system's foreground tag
+    dispatch, not reader mode, because reader mode turns card emulation off and the phone would
+    stop offering its own code. So between two phones both on this screen, whichever phone's NFC
+    controller polls first reads the other, and often both do **[unverified]**. Share mode sends
+    the contact's code but does not read, as it does not scan. In share mode, and while a scan card
+    is open, a tag the phone touches is ignored, and the system does not open it over the screen
+    either.
+  - **Indicator.** Under the chips, a small line with an NFC mark says "Tap phones to share". When
+    NFC is turned off it says "NFC is off" instead, with a **Turn on NFC** button that opens the
+    system's NFC settings, and it follows NFC being turned on or off. A device without NFC or
+    without host card emulation, and the desktop app, show nothing and offer nothing over NFC.
+  - A live check needs two phones. Whether recent iPhones read the tag in the background is
+    **[unverified]**.
 - **The user's codes** come from their logged-in accounts and own identities (see
   [people.md](people.md#connect-codes)). Only networks with a usable identifier show a chip:
   - WhatsApp: `https://wa.me/<number>`, the account's number without the `+`;
