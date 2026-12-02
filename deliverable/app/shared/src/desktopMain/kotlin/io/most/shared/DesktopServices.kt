@@ -52,11 +52,85 @@ private object DesktopDeviceServices : DeviceServices {
 @Composable actual fun BackgroundCheckList() {}
 @Composable internal actual fun StorageSettings(onModels: () -> Unit) { Text(Unavailable) }
 
+// No microphone capture or speech engine on desktop yet, so the composer shows no microphone there.
 @Composable actual fun rememberVoiceRecorder(): VoiceRecorder = object : VoiceRecorder {
-    override fun start(onStarted: () -> Unit, onError: (String) -> Unit) = onError(Unavailable)
+    override val available = false
+    override fun start(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) = onError(Unavailable)
+    override fun pause() {}
+    override fun resume() {}
     override fun stop(): PickedFile? = null
     override fun cancel() {}
+    override fun discard(file: PickedFile) {}
     override fun level(): Int = 0
+    override val elapsedMs = 0L
+    override val speechSampleCount = 0L
+    override fun speechSamples(from: Long) = FloatArray(0)
+    override fun dropSpeechBefore(index: Long) {}
+}
+
+@Composable actual fun OnAppBackground(onBackground: () -> Unit) {}
+
+@Composable actual fun rememberSpeechOutput(): SpeechOutput {
+    val output = androidx.compose.runtime.remember { MacSayOutput() }
+    androidx.compose.runtime.DisposableEffect(output) { onDispose { output.stop() } }
+    return output
+}
+
+@Composable actual fun KeepScreenOn(enabled: Boolean) {}
+
+@Composable actual fun HeadsetTalkButton(enabled: Boolean, onPress: () -> Unit) {}
+
+/** macOS's own voices through `say` (talk-mode.md "Platforms"); nothing elsewhere. */
+private class MacSayOutput : SpeechOutput {
+    private val say = File("/usr/bin/say")
+    private val queue = java.util.concurrent.LinkedBlockingQueue<Pair<List<String>, () -> Unit>>()
+    @Volatile private var current: Process? = null
+    private val worker = java.lang.Thread({
+        while (true) {
+            val (cmd, done) = runCatching { queue.take() }.getOrNull() ?: break
+            runCatching {
+                val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                current = p
+                p.inputStream.readAllBytes()
+                p.waitFor()
+            }
+            current = null
+            done()
+        }
+    }, "mux-say").apply { isDaemon = true }
+
+    override val available: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac") && say.canExecute()
+
+    override fun voices(): List<TalkVoice> = if (!available) emptyList() else runCatching {
+        val p = ProcessBuilder(say.path, "-v", "?").start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        out.lines().mapNotNull { line ->
+            // "Alex                en_US    # Most people recognize me by my voice."
+            val m = Regex("^(.+?)\\s{2,}([a-z]{2}[_-][A-Z]{2})\\s").find(line) ?: return@mapNotNull null
+            TalkVoice(m.groupValues[1].trim(), "${m.groupValues[1].trim()} · ${m.groupValues[2]}")
+        }
+    }.getOrDefault(emptyList())
+
+    override fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit) {
+        if (!available) { onDone(); return }
+        if (!worker.isAlive) runCatching { worker.start() }
+        // `say` speaks about 175 words a minute by default; it has no pitch control.
+        val cmd = buildList {
+            add(say.path)
+            if (voice.isNotBlank()) { add("-v"); add(voice) }
+            add("-r"); add((175 * rate).toInt().toString())
+            add("--"); add(text)
+        }
+        queue.put(cmd to onDone)
+    }
+
+    override fun stop() {
+        val dropped = ArrayList<Pair<List<String>, () -> Unit>>()
+        queue.drainTo(dropped)
+        current?.destroy()
+        dropped.forEach { it.second() }
+    }
 }
 
 @Composable actual fun rememberAudioPlayer(): AudioPlayer = object : AudioPlayer {

@@ -551,6 +551,14 @@ fun PersonScreen(
             val emailImages = rememberRemoteImages(if (typed) "email:$typedEmail" else "person:$personId")
             val moments = if (typed) emptyList() else rememberPersonMoments(api, personId)
             EmailImagesBanner(api, emailImages)
+            // What a call row's tap and menu open (views.md "Bubbles"): the person's call options and
+            // chats' Open in app links; Message points the composer at the call's chat.
+            val rowLinks = rememberOpenInApp(api, p?.channels.orEmpty())
+            val callRowContext = remember(p?.identities, rowLinks, shownChannels) {
+                CallRowContext(callOptions(p?.identities.orEmpty(), chatLinks = rowLinks), rowLinks) { call ->
+                    shownChannels.firstOrNull { it.id == call.conversationId }?.let { pickReply(ReplyTarget.Existing(it)) }
+                }
+            }
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer").
@@ -568,6 +576,11 @@ fun PersonScreen(
                 val showSources = showTimelineSources(shownChannels.map { it.id }, entries)
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.ts ?: 0L
+                // The person typing in any of their shown 1:1 chats (views.md "Person view").
+                item(key = "typing") {
+                    val typing by rememberTypingLabel(api.typingStore, shownChannels.map { it.id }, isGroup = false)
+                    TypingBubble(typing)
+                }
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
                     PendingSendBubbles(pendingSends, shownChannels.associate { it.id to it.network }) { m ->
                         // Edit: back in the composer, on its conversation, in send-later mode at its time.
@@ -653,7 +666,7 @@ fun PersonScreen(
                         } else if (item.kind == "event") {
                             CalendarEventCard(item)
                         } else if (item.kind == "call") {
-                            CallRow(item, e.network)
+                            CompositionLocalProvider(LocalCallRowContext provides callRowContext) { CallRow(item, e.network) }
                         } else RevealRow(reveal, item.ts) {
                             PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource)
                         }
@@ -973,11 +986,13 @@ private fun PersonBubble(api: Api, item: Item, source: String, account: String?,
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         MessageWithStatus(item, source, account, onSelectSource, reactions = {
             if (item.reactions.isNotEmpty()) {
-                Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
+                Text(item.reactions.joinToString("  ") { if (it.count > 1) "${reactionLabel(it)} ${it.count}" else reactionLabel(it) },
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
             }
         }) {
-            Column(
+            // Only emoji: large, with no bubble behind them (views.md "Jumbo emoji").
+            val jumbo = remember(item.id, item.summary, item.payload) { item.jumboParts() }
+            if (jumbo != null) JumboEmojiRow(api, jumbo) else Column(
                 Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
                     .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                     .padding(horizontal = 10.dp, vertical = 6.dp),

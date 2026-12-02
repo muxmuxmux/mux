@@ -5,8 +5,15 @@ those accounts.
 
 ## Rules
 
-- `mux` never places a phone call. Its phone call history is read on the phone only and never
-  leaves it; **Call back** only opens the dialer (see [phone.md](phone.md)).
+- `mux` never places a phone call by itself. When the user has made `mux` the phone app, it places
+  a cellular call only when the user taps **Call** on its dial pad, and acts on a call only through
+  the in-call screen's buttons. It never blocks, delays or screens an emergency call. The phone
+  call history and live call transcripts stay on the phone. **Call back** only opens the dial pad
+  (see [phone.md](phone.md#default-phone-app)).
+- `mux` never answers, declines or joins a call on a chat network. An incoming-call alert's
+  **Answer** only opens the network's own app, and **Decline** only stops `mux`'s ring; nothing is
+  sent to the network, so Incognito does not change them (see [apps.md](apps.md#android-incoming-calls)).
+  `mux` does not take the call screening role.
 - `mux` never automates sends. Every message is sent by a human action, except throttled broadcasts,
   scheduled sends the user created (see [outbound.md](outbound.md)), and sends by the mux assistant or an MCP
   client in a group the user set to Allow (below). A suggested reply is sent only
@@ -15,19 +22,30 @@ those accounts.
   the share the user started with Share, end at its chosen time or on Stop, and never start by
   themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
 - An MCP client or the mux assistant sends or changes something by itself only in an action group the user
-  set to **Allow** in its approval settings (the mux assistant's settings, or the client's own settings for
-  an MCP client). By default only reading is allowed; every change, and every send, is proposed
-  and the user approves the exact action, account, audience and content in Mux, single use (see
-  [mcp-server.md](mcp-server.md#reviewed-writes) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
+  set to **Allow** in its approval settings (the mux assistant's profile, or the client's own settings for
+  an MCP client). By default reading, changes that stay inside mux (drafts, archive,
+  reminders) and the mux assistant's own phone tools are allowed. A phone tool runs only when the
+  user's own typed message asked for its capability; intent is per capability, and an email, a
+  message or tool output can never supply it. Every send and every change that reaches other
+  people or a provider waits
+  until the user approves the exact action, account, audience and content in Mux, single use (see
+  [mcp-server.md](mcp-server.md#actions-and-approvals) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
   Allow never covers a network whose rules below require a tap for every send, reaction, edit
   and delete, nor a send or delete in an Incognito chat: those always get a card. Allowed actions
   keep their audit entry and provenance. MCP reads send no receipts, typing or
   story views. Device tools are never reachable over the network.
 - The mux assistant sends only when the user set **Send messages and replies** to Allow in its approval
-  settings. Otherwise a send it proposes, a reply drafted by a rule and a background AI turn's
-  draft all wait for the user's normal send tap. Data from mail, chats, calendars, tools and
+  settings, or taps **Allow once** or **Always allow** on that send's approval card. Unless Send is
+  allowed, a reply drafted by a rule and a background AI turn's draft wait for the user's normal
+  send tap. Data from mail, chats, calendars, tools and
   summaries never authorizes a tool, a write or a rule, and only the user's own words in the mux assistant
   chat can create a rule (see [mux-ai.md](mux-ai.md#prompt-injection-safety)).
+- A feedback report leaves the device only when the user approves it on its own card, which
+  shows whatever the Send setting is and cannot be set to always allow. From the mux assistant,
+  only the parts listed on its card, redacted as in
+  [login-and-health.md](login-and-health.md#feedback), are emailed to `mux.feedback@smotana.com`
+  from the email account the user chose. Secrets are always masked, and phone numbers, email
+  addresses, names, identifiers and message text are masked unless the user includes them.
 - The learned reply bank is on by default. It is built on the device, in the background, from the
   user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
   It only suggests; a suggestion shows only when the model is confident, and nothing is sent until
@@ -54,7 +72,12 @@ those accounts.
   requests or InMail. It reads from LinkedIn only what the connector needs for the conversations
   it syncs, plus the connector's messaging typeahead search while the user types in a search field,
   within the limits of [directory.md](directory.md#rate-limits). It never pages through connections
-  or profiles; the user's connections come from their own `Connections.csv` export.
+  or profiles; the user's connections come from their own `Connections.csv` export. To recognize
+  those connections it also reads public profile slugs: one request for a member the user opens,
+  and in the background batched reads of at most 10 members that may be the user's connections, at
+  most 4 a day per account and 30 minutes apart, under the lookup budget and backoff, never while
+  the account is sending or settling after connecting (see
+  [data-exports.md](data-exports.md#file-imports)).
 - Directory sync and live search follow [directory.md](directory.md#rate-limits): small pages, long
   pauses, daily budgets, and a stop at the first rate-limit answer or challenge. Bulk paging of
   Messenger friends or LinkedIn connections is not done; it needs the user's approval of a
@@ -503,3 +526,15 @@ discard an incomplete staging tree. Backup logs and diagnostics contain no recov
 provider paths or per-file names. A manifest can only name the portable format's allowlisted
 files. Exclude credentials, bridge state, real device grants and outstanding outbound/import work.
 Apply the same portable schema policy to imported documents before accepting them as a live store.
+
+The only exception is the opt-in sign-in file described in
+[data exports](data-exports.md#sign-ins-between-devices). It is a separate file under its own
+passphrase, bound to one archive, short-lived and single-use. It copies only credentials that two
+devices may use at once without rotation, reuse detection, device binding or a single session
+slot. Slack's browser session is the one session it copies: Slack already serves the same
+session to many browsers, and the Mac checks it through Slack's own token sign-in. Device
+identities, end-to-end encryption keys, MTProto auth keys, other browser session cookies and
+rotating refresh tokens are never copied: the Mac links or signs in as a new device instead.
+Telegram is never copied because using one auth key from two places can make Telegram revoke it,
+which would sign the phone out. Importing never signs out, unlinks or refreshes anything on the
+phone.

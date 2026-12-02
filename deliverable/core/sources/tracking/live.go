@@ -40,7 +40,7 @@ func (e *Engine) LiveCandidates(ctx context.Context) ([]trk.LiveEntry, error) {
 	}
 	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.kind, t.card, t.updated_ts FROM most_tracking t
 		JOIN most_conversation c ON c.id = t.conversation_id
-		WHERE t.kind IN ('delivery', 'flight', 'ride') AND t.archived_ts = 0 AND c.archived = 0`)
+		WHERE t.kind IN ('delivery', 'flight', 'ride', 'order') AND t.archived_ts = 0 AND c.archived = 0`)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func (e *Engine) LiveCandidates(ctx context.Context) ([]trk.LiveEntry, error) {
 		id, conv, updated int64
 		d                 trk.Details
 	}
-	var cands []cand
+	var cands, orders []cand
 	now, loc := e.o.Now(), e.o.Loc()
 	for rows.Next() {
 		var c cand
@@ -60,12 +60,31 @@ func (e *Engine) LiveCandidates(ctx context.Context) ([]trk.LiveEntry, error) {
 		if c.d.Kind == "" {
 			c.d.Kind = kind
 		}
+		if c.d.Kind == trk.KindOrder {
+			// An order stands in for its parcel until one of its own is tracked (tracking.md "What gets
+			// one"): a shop's "out for delivery" email often names no tracking number.
+			c.d.Kind = trk.KindDelivery
+			if c.d.ParcelStage != "" {
+				c.d.Status, c.d.StatusTS = c.d.ParcelStage, c.d.ParcelStageTS
+			}
+			orders = append(orders, c)
+			continue
+		}
 		if !set.liveKindOn(c.d.Kind) || !trk.LiveCandidate(&c.d, now, loc, c.updated) {
 			continue
 		}
 		cands = append(cands, c)
 	}
 	rows.Close()
+	for _, c := range orders {
+		if !set.liveKindOn(c.d.Kind) || !trk.LiveCandidate(&c.d, now, loc, c.updated) {
+			continue
+		}
+		if len(e.orderParcels(ctx, c.id)) > 0 {
+			continue
+		}
+		cands = append(cands, c)
+	}
 	for _, c := range cands {
 		card := trk.BuildCard(c.conv, &c.d, loc)
 		entry := trk.LiveEntryOf(card, &c.d, loc, c.updated)

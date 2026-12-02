@@ -143,7 +143,18 @@ type identRow struct {
 	// handle is "<network>:<handle>" from the identity's extras, lowercased; social lists the
 	// same keys for the social accounts of a GitHub profile (githubsocial.go).
 	handle string
-	social []string
+	// key is the canonical key the identity verifies about itself (people.md "Identifier
+	// matching"), or "": a live handle or ID, or an imported record's own profile link or username.
+	key    string
+	social []socialRef
+}
+
+// socialRef is a canonical key an identity's text names (people.md "Identifier matching"): a
+// GitHub profile's social links, or a contact card's websites and IM addresses.
+type socialRef struct {
+	key string
+	// from is where the text came from: "github" or "card".
+	from string
 }
 
 // smallGroupMembers is the largest group (counting the user) whose members count as people the
@@ -278,6 +289,7 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	addNameKeys(snap.idents)
+	addCardLinkKeys(snap.idents)
 	addFacebookNameKeys(snap.idents)
 	addInstagramHandleKeys(snap.idents)
 	if err = addLinkedInArchiveKeys(ctx, db, snap); err != nil {

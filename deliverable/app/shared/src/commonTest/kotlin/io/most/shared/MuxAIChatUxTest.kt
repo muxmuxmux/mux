@@ -16,7 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The mux assistant chat's Info lines, attachments and model button (mux-ai.md). Synthetic data only. */
+/** The mux assistant chat's Info lines, attachments and account names (mux-ai.md). Synthetic data only. */
 class MuxAIChatUxTest {
     private fun obj(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
 
@@ -119,16 +119,11 @@ class MuxAIChatUxTest {
     }
 
     @Test
-    fun modelButtonFollowsTheSelectedAccount() {
-        assertNull(muxAIModelButtonState(null))
-        assertNull(muxAIModelButtonState(MuxAIProviders()))
-        val ready = MuxAIProvider(id = "muxai:01", kind = "endpoint", label = "Example", model = "gpt-test", ready = true)
-        val signedOut = MuxAIProvider(id = "muxai:02", kind = "chatgpt", label = "Plan", ready = false)
-        val state = assertNotNull(muxAIModelButtonState(MuxAIProviders(listOf(ready, signedOut), MuxAISelection("muxai:01"))))
-        assertEquals("muxai:01", state.provider.id)
-        assertTrue(state.enabled)
-        assertFalse(muxAIModelButtonState(MuxAIProviders(listOf(ready, signedOut), MuxAISelection("muxai:02")))!!.enabled)
-        assertEquals("Choose model, now GPT Test", muxAIModelButtonLabel(muxAIModelName(listOf(MuxAIModel("gpt-test", "GPT Test")), "gpt-test")))
+    fun accountNamesFallBackToTheirKind() {
+        val endpoint = MuxAIProvider(id = "muxai:01", kind = "endpoint", label = "Example", model = "gpt-test", ready = true)
+        val unnamed = MuxAIProvider(id = "muxai:02", kind = "chatgpt", ready = true)
+        assertEquals("Example", muxAIAccountName(endpoint))
+        assertEquals("ChatGPT", muxAIAccountName(unnamed))
         assertEquals("Choose model", muxAIModelButtonLabel(""))
     }
 }

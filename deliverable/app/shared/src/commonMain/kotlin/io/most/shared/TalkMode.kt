@@ -1,0 +1,289 @@
+package io.most.shared
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+// Talk mode (talk-mode.md): hold to talk, replies read aloud. This file holds the rules; the
+// talk area is TalkPanel.kt and the platform voices are SpeechOutput.
+
+enum class TalkPress { Hold, Tap }
+enum class TalkSends { Text, Voice, Both }
+enum class TalkMuxSpeech { Stream, Complete }
+enum class FloatingMux { Off, Chat, Talk }
+
+/** Talk settings (talk-mode.md "Talk settings"), kept in the Core's global preferences. */
+data class TalkSettings(
+    val voice: String = "",
+    val rate: Float = 1f,
+    val pitch: Float = 1f,
+    val press: TalkPress = TalkPress.Hold,
+    val sends: TalkSends = TalkSends.Text,
+    val readAloud: Boolean = true,
+    val sayNames: Boolean = true,
+    val muxSpeech: TalkMuxSpeech = TalkMuxSpeech.Stream,
+    val keepScreenOn: Boolean = true,
+    val idleMinutes: Int = 5,
+    val headset: Boolean = false,
+    val floating: FloatingMux = FloatingMux.Off,
+) {
+    companion object {
+        const val VOICE = "talk.voice"
+        const val RATE = "talk.rate"
+        const val PITCH = "talk.pitch"
+        const val PRESS = "talk.press"
+        const val SENDS = "talk.sends"
+        const val READ = "talk.read"
+        const val NAMES = "talk.names"
+        const val MUX = "talk.mux"
+        const val SCREEN = "talk.screen"
+        const val IDLE = "talk.idle"
+        const val HEADSET = "talk.headset"
+        const val FLOATING = "talk.floating"
+
+        val idleChoices = listOf(0, 2, 5, 10, 30)
+
+        private inline fun <reified E : Enum<E>> enumOf(v: String?, default: E): E =
+            enumValues<E>().firstOrNull { it.name.equals(v, ignoreCase = true) } ?: default
+
+        private fun scale(v: String?): Float = v?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.5f, 2f) ?: 1f
+
+        /** The settings from global preferences; anything missing or invalid takes its default. */
+        fun from(prefs: Map<String, String>?): TalkSettings {
+            val p = prefs.orEmpty()
+            return TalkSettings(
+                voice = p[VOICE].orEmpty(),
+                rate = scale(p[RATE]),
+                pitch = scale(p[PITCH]),
+                press = enumOf(p[PRESS], TalkPress.Hold),
+                sends = enumOf(p[SENDS], TalkSends.Text),
+                readAloud = p[READ] != "off",
+                sayNames = p[NAMES] != "off",
+                muxSpeech = enumOf(p[MUX], TalkMuxSpeech.Stream),
+                keepScreenOn = p[SCREEN] != "off",
+                idleMinutes = p[IDLE]?.toIntOrNull()?.takeIf { it in idleChoices } ?: 5,
+                headset = p[HEADSET] == "on",
+                floating = enumOf(p[FLOATING], FloatingMux.Off),
+            )
+        }
+    }
+}
+
+/** What one release sends (talk-mode.md "What a press sends"). */
+data class TalkSendPlan(val voice: Boolean, val text: Boolean, val note: String? = null)
+
+fun talkSendPlan(sends: TalkSends, voice: VoiceSendability, transcript: String, hasSpeechModel: Boolean): TalkSendPlan {
+    val canVoice = voice is VoiceSendability.Yes
+    val hasText = transcript.isNotBlank()
+    return when (sends) {
+        TalkSends.Text -> when {
+            hasText -> TalkSendPlan(voice = false, text = true)
+            !hasSpeechModel -> TalkSendPlan(false, false, "A transcript needs a speech model")
+            else -> TalkSendPlan(false, false, "Nothing heard")
+        }
+        TalkSends.Voice -> when {
+            canVoice -> TalkSendPlan(voice = true, text = false)
+            hasText -> TalkSendPlan(false, true, "This chat doesn't take voice messages, so the text was sent")
+            else -> TalkSendPlan(false, false, (voice as? VoiceSendability.No)?.reason ?: "Nothing heard")
+        }
+        TalkSends.Both -> when {
+            canVoice -> TalkSendPlan(voice = true, text = hasText)
+            hasText -> TalkSendPlan(false, true, "This chat doesn't take voice messages, so only the text was sent")
+            else -> TalkSendPlan(false, false, "Nothing heard")
+        }
+    }
+}
+
+/** What reading [item] aloud says, or null when it is not read (talk-mode.md "Reading replies aloud"). */
+fun talkSpeech(item: Item, group: Boolean, sayNames: Boolean): String? {
+    if (item.fromMe || item.redacted || item.kind != "message") return null
+    // mux assistant tool and approval cards are not read; only its text replies.
+    item.muxAI()?.let { if (it.kind != "assistant") return null }
+    val payload = item.payload as? JsonObject
+    val msgtype = (payload?.get("msgtype") as? JsonPrimitive)?.content
+    val body = when {
+        isVoiceNote(item) -> "a voice message"
+        payload?.get("type")?.let { (it as? JsonPrimitive)?.content } == "m.sticker" || item.eventType == "m.sticker" -> "a sticker"
+        msgtype == "m.image" -> "a photo"
+        msgtype == "m.video" -> "a video"
+        msgtype == "m.audio" -> "an audio file"
+        msgtype == "m.file" -> "a file"
+        msgtype == "m.location" -> "a location"
+        else -> item.summary.trim()
+    }
+    if (body.isBlank()) return null
+    val name = item.senderName.trim()
+    return if (group && sayNames && name.isNotEmpty()) "$name says: $body" else body
+}
+
+/**
+ * The mux assistant's streamed reply read sentence by sentence (talk-mode.md, "As it streams"):
+ * [push] returns the sentences a delta completed; [finish] returns what is left of the stored
+ * reply once it arrives.
+ */
+class SentenceStream {
+    private val pending = StringBuilder()
+    private var spoken = 0
+    private val full = StringBuilder()
+
+    /** Everything streamed so far. */
+    val text: String get() = full.toString()
+
+    fun push(delta: String): List<String> {
+        full.append(delta)
+        pending.append(delta)
+        val out = ArrayList<String>()
+        while (true) {
+            val end = sentenceEnd(pending) ?: break
+            val s = pending.substring(0, end).trim()
+            pending.deleteRange(0, end)
+            spoken += end
+            if (s.isNotEmpty()) out += s
+        }
+        return out
+    }
+
+    /** The rest of [stored] after what was already read, or of the streamed text when null. */
+    fun finish(stored: String?): String? {
+        val all = stored ?: full.toString()
+        val rest = if (all.startsWith(full.substring(0, spoken))) all.substring(spoken) else pending.toString()
+        reset()
+        return rest.trim().takeIf { it.isNotEmpty() }
+    }
+
+    fun reset() {
+        pending.clear()
+        full.clear()
+        spoken = 0
+    }
+
+    private fun sentenceEnd(s: CharSequence): Int? {
+        for (i in s.indices) {
+            val c = s[i]
+            if (c == '\n') return i + 1
+            if (c == '.' || c == '!' || c == '?' || c == '…') {
+                // A sentence ends at the mark followed by a space; "3.5" or "e.g." mid-word waits.
+                if (i + 1 < s.length && s[i + 1].isWhitespace()) return i + 2
+            }
+        }
+        return null
+    }
+}
+
+/** The platform's text-to-speech voices (talk-mode.md "Talk settings"). */
+data class TalkVoice(val id: String, val label: String)
+
+/** Reads text aloud, one utterance after another. */
+interface SpeechOutput {
+    val available: Boolean
+    /** Offline voices, best first. */
+    fun voices(): List<TalkVoice>
+    /** Queues [text]; [onDone] runs when it has been spoken, stopped or failed. */
+    fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit = {})
+    /** Stops speaking and drops the queue. */
+    fun stop()
+}
+
+object NoSpeechOutput : SpeechOutput {
+    override val available = false
+    override fun voices() = emptyList<TalkVoice>()
+    override fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit) = onDone()
+    override fun stop() {}
+}
+
+/**
+ * Turns one chat's events into speech while Talk mode is on: only messages that arrive after
+ * [startedAt], only from others, and for the mux assistant as it streams or when complete.
+ */
+class TalkReader(
+    private val output: SpeechOutput,
+    private val conversationId: Long,
+    private val group: Boolean,
+    private val mux: Boolean,
+    private val startedAt: Long,
+    private val settings: () -> TalkSettings,
+    private val onSpeaking: (Boolean) -> Unit = {},
+    /** A short note for the talk area, such as a pending mux approval. */
+    private val onNotice: (String) -> Unit = {},
+) {
+    private val stream = SentenceStream()
+    private var streamed = false
+    private val read = HashSet<Long>()
+    private var queued = 0
+
+    private fun say(text: String) {
+        val s = settings()
+        queued++
+        onSpeaking(true)
+        output.speak(text, s.voice, s.rate, s.pitch) {
+            queued = (queued - 1).coerceAtLeast(0)
+            if (queued == 0) onSpeaking(false)
+        }
+    }
+
+    /** The streamed reply that was already read in full, so its stored copy is not read again. */
+    private var readStream: String? = null
+
+    fun onEvent(evt: JsonObject) {
+        val s = settings()
+        if (!s.readAloud || evt.long("conversation_id") != conversationId) return
+        when (evt.type()) {
+            "muxai.delta" -> if (mux && s.muxSpeech == TalkMuxSpeech.Stream) {
+                streamed = true
+                stream.push((evt["text"] as? JsonPrimitive)?.content.orEmpty()).forEach(::say)
+            }
+            "muxai.turn" -> if (mux && streamed) {
+                // The turn ended before the stored reply arrived: read the rest of what streamed.
+                streamed = false
+                readStream = stream.text
+                stream.finish(null)?.let(::say)
+            }
+            "item.added" -> {
+                val obj = evt["item"] as? JsonObject ?: return
+                val item = runCatching { MostJson.decodeFromJsonElement(Item.serializer(), obj) }.getOrNull() ?: return
+                // Catch-up and backfill deliver old messages too; only new ones are read.
+                if (item.fromMe || (item.ts in 1 until startedAt - ARRIVAL_SLACK_MS) || !read.add(item.id)) return
+                if (mux && item.muxAI()?.cardResult()?.let { it.card == "approval" && it.state.ifBlank { "pending" } == "pending" } == true) {
+                    onNotice("mux is asking for approval")
+                    return
+                }
+                if (mux) {
+                    val text = talkSpeech(item, false, false) ?: return
+                    when {
+                        streamed -> {
+                            streamed = false
+                            stream.finish(text)?.let(::say)
+                        }
+                        readStream != null && readStream!!.trim() == text.trim() -> readStream = null
+                        else -> say(text)
+                    }
+                    return
+                }
+                talkSpeech(item, group, s.sayNames)?.let(::say)
+            }
+        }
+    }
+
+    companion object {
+        /** How much older than Talk mode's start a newly arriving message may be (clock skew). */
+        const val ARRIVAL_SLACK_MS = 120_000L
+    }
+
+    fun stop() {
+        output.stop()
+        stream.reset()
+        streamed = false
+        queued = 0
+        onSpeaking(false)
+    }
+}
+
+/** A Talk request for the next channel screen that opens this conversation (the floating mux button). */
+object TalkLaunch {
+    var conversationId: Long? = null
+
+    fun take(id: Long?): Boolean {
+        if (id == null || conversationId != id) return false
+        conversationId = null
+        return true
+    }
+}

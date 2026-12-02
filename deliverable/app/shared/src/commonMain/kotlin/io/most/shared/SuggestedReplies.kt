@@ -239,6 +239,37 @@ internal fun replyChipComposerIdle(later: Boolean, translating: Boolean, busy: B
     !later && !translating && !busy && !pendingEdit && !mentions && !multi
 
 
+/**
+ * Why a suggested reply can't be sent in this chat, in words for the user, or null when it can.
+ * The core's send flag follows the same dispatch as the composer's Send, so a chip shows and sends
+ * exactly where typed text would.
+ */
+internal fun ChatFeatures.replySendBlock(): String? = when {
+    !known -> "This chat is still loading. Try again in a moment."
+    send -> null
+    else -> sendReason.ifBlank { unavailableReason }.ifBlank {
+        if (networkName.isBlank()) "Messages can’t be sent in this chat from mux."
+        else "Messages can’t be sent in this $networkName chat from mux."
+    }
+}
+
+/** Whether the composer's Send works in [conversationId] now, re-read when accounts or networks change. */
+@Composable
+internal fun rememberReplySendable(api: Api, conversationId: Long?): Boolean {
+    var sendable by remember(conversationId) { mutableStateOf(false) }
+    LaunchedEffect(api, conversationId) {
+        if (conversationId == null || conversationId <= 0) return@LaunchedEffect
+        suspend fun load() {
+            sendable = try { api.features(conversationId).replySendBlock() == null } catch (e: Exception) { e.rethrowCancellation(); false }
+        }
+        load()
+        api.client.events.filter { it.type() in ReplySendableEvents }.collect { load() }
+    }
+    return sendable
+}
+
+private val ReplySendableEvents = setOf("account.changed", "network.changed", "muxai.chatgpt.changed", "core.ready")
+
 /** Immutable routing and source-turn evidence for one explicit chip activation. */
 internal data class ReplyChipActivation(
     val channel: PersonChannel,
@@ -288,9 +319,8 @@ internal suspend fun Api.validateReplyChip(activation: ReplyChipActivation, curr
     val turn = latestPersonReplyItem(scopedItems)
     check(turn != null && turn.id == activation.turnId && turn.replyTurnHash() == activation.turnHash) {
         "The conversation changed. Choose a current suggestion." }
-    val capabilities = features(route.id)
-    check(capabilities.known && capabilities.chat && capabilities.unavailableReason.isBlank()) {
-        capabilities.unavailableReason.ifBlank { "The selected chat is unavailable for sending." } }
+    val block = features(route.id).replySendBlock()
+    check(block == null) { block.orEmpty() }
     check(current()) { "The selected chat or composer changed. Choose a current suggestion." }
 }
 
@@ -380,8 +410,9 @@ internal fun TargetReplyChips(api: Api, target: ReplyTarget?, groupId: Long, pro
     onPick: (String) -> Unit, normalSend: suspend (Long, String) -> Item?, accepted: suspend () -> Unit,
     onError: (String?) -> Unit) {
     val settings = rememberReplySettings(api)
-    val conv = replyChipsTarget(settings, target, items, draft, replying, editing).takeIf { idle }
     val channel = (target as? ReplyTarget.Existing)?.channel
+    val sendable = rememberReplySendable(api, channel?.id)
+    val conv = replyChipsTarget(settings, target, items, draft, replying, editing).takeIf { idle && sendable }
     val turn = latestPersonReplyItem(items.filter { it.conversationId == conv })
     val activation = if (conv != null && channel != null && turn != null)
         ReplyChipActivation(channel, profileId, turn.id, turn.replyTurnHash(), groupId = groupId) else null
@@ -401,6 +432,7 @@ internal fun PersonReplyChips(api: Api, personId: Long, profileId: String, targe
     val eligible = channels.filter { it.kind == "dm" && it.canUseComposer(accounts) && it.network !in setOf("github", ArrivalsNetwork) }.map { it.id }.toSet()
     val latest = latestPersonReplyItem(items.filter { it.conversationId in eligible })
     val route = (target as? ReplyTarget.Existing)?.channel
+    val sendable = rememberReplySendable(api, route?.id)
     val enabled = settings?.let { it.learned && it.chats } == true && latest != null
     var list by remember(personId, profileId, latest, settings) { mutableStateOf(emptyList<ReplySuggestion>()) }
     LaunchedEffect(api, personId, profileId, latest, settings) {
@@ -412,7 +444,7 @@ internal fun PersonReplyChips(api: Api, personId: Long, profileId: String, targe
         load()
         api.client.events.filter { it.type() in setOf("replies.changed", "people.changed", "profiles.changed") }.collect { load() }
     }
-    val activation = if (enabled && route != null && route.id in eligible && draft.isBlank() && !replying && !editing && idle)
+    val activation = if (enabled && sendable && route != null && route.id in eligible && draft.isBlank() && !replying && !editing && idle)
         ReplyChipActivation(route, profileId, latest!!.id, latest.replyTurnHash(), personId = personId) else null
     val latestActivation by rememberUpdatedState(activation)
     SendableReplyChips(api, list, activation, { current() && activation != null && latestActivation == activation },
@@ -485,7 +517,9 @@ fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> 
                     onLongClickLabel = "Edit reply",
                 ),
             ) {
-                Text(s.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // The whole text, never shortened: a tap sends exactly what the chip shows. The row
+                // scrolls, so a long pinned reply stays one full line.
+                Text(s.text, style = MaterialTheme.typography.bodyMedium, softWrap = false,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
         }

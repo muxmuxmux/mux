@@ -56,6 +56,33 @@ func TestEveryNetworkDeclaresEveryCapability(t *testing.T) {
 	}
 }
 
+// The networks whose room features omit typing still declare typing as sent, and only networks
+// that send typing are in the override.
+func TestTypingWithoutRoomFeatureIsDeclared(t *testing.T) {
+	for id := range typingWithoutRoomFeature {
+		row, ok := declared[id]
+		if !ok || !row.TypingSend.Supported || !strings.Contains(row.TypingSend.Reason, "typingWithoutRoomFeature") {
+			t.Errorf("%s is in typingWithoutRoomFeature but its TypingSend row does not say so", id)
+		}
+	}
+	for id, row := range declared {
+		if strings.Contains(row.TypingSend.Reason, "typingWithoutRoomFeature") && !typingWithoutRoomFeature[id] {
+			t.Errorf("%s names typingWithoutRoomFeature but is not in it", id)
+		}
+		if row.TypingSend.Supported && !row.TypingReceive.Supported {
+			t.Errorf("%s sends typing but declares none received", id)
+		}
+	}
+	for _, id := range []string{"slack", "discord", "x"} {
+		if _, ok := registry[id]; ok && !SendsTypingWithoutRoomFeature(id) {
+			t.Errorf("%s chats would never send typing", id)
+		}
+	}
+	if SendsTypingWithoutRoomFeature("whatsapp") || SendsTypingWithoutRoomFeature("line") {
+		t.Error("the override reaches a network whose room features already decide typing")
+	}
+}
+
 // The app's NetworkSpecs (deliverable/app/.../NetworkSpecs.kt) lists every bridge network and
 // source the core runs, so the UI's per-network tables can't miss one.
 func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
@@ -248,5 +275,45 @@ func TestHexColorReadsLightSpeedColours(t *testing.T) {
 		if got := HexColor(v); got != want {
 			t.Errorf("HexColor(%#x) = %q, want %q", v, got, want)
 		}
+	}
+}
+
+// The app's incomingCalls column agrees with the core's incoming_calls: the account's Incoming
+// calls switch is offered exactly where a ringing call can reach mux (networks.md).
+func TestAppIncomingCallsFollowTheCore(t *testing.T) {
+	raw, err := os.ReadFile("../../app/shared/src/commonMain/kotlin/io/most/shared/NetworkSpecs.kt")
+	if err != nil {
+		t.Skipf("no app sources beside the core: %v", err)
+	}
+	rows := regexp.MustCompile(`NetworkSpec\("([a-z0-9]+)"`).FindAllStringSubmatchIndex(string(raw), -1)
+	yes := regexp.MustCompile(`incomingCalls = Feature\.Yes`)
+	seen := 0
+	for i, m := range rows {
+		end := len(raw)
+		if i+1 < len(rows) {
+			end = rows[i+1][0]
+		}
+		id, row := string(raw[m[2]:m[3]]), string(raw[m[0]:end])
+		var caps Capabilities
+		if n, isNet := registry[id]; isNet {
+			caps = n.Caps
+		} else if c, isSource := sourceCapabilities[id]; isSource {
+			caps = c
+		} else if c, known := declared[id]; known {
+			// A network not built into this binary (Matrix needs the goolm tag): check its row.
+			caps = c
+		} else {
+			if yes.MatchString(row) {
+				t.Errorf("%s: NetworkSpecs says incoming calls ring, but the core declares no capabilities for it", id)
+			}
+			continue
+		}
+		seen++
+		if app := yes.MatchString(row); app != caps.IncomingCalls.Supported {
+			t.Errorf("%s: NetworkSpecs incomingCalls Yes = %v, core incoming_calls = %v", id, app, caps.IncomingCalls.Supported)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no NetworkSpecs rows matched a core network")
 	}
 }

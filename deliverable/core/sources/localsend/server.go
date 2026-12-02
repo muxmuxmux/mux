@@ -281,6 +281,8 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		p.clearSession(s, "done")
+		// Only the user's tap reaches here (localsend.md "Acknowledgement").
+		w.Header().Set(AcknowledgedHeader, acknowledgedByUser)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -301,6 +303,7 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.idle = time.AfterFunc(sessionIdle, func() { p.clearSession(s, "failed") })
 	p.mu.Unlock()
+	w.Header().Set(AcknowledgedHeader, acknowledgedByUser)
 	writeJSON(w, resp)
 }
 

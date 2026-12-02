@@ -23,7 +23,6 @@ const (
 	IntentEmail    = "email"
 	IntentCalendar = "calendar"
 	IntentRule     = "rule"
-	IntentDevice   = "device"
 )
 
 var intentWords = []struct {
@@ -34,8 +33,45 @@ var intentWords = []struct {
 	{IntentChat, regexp.MustCompile(`\b(send|reply|respond|forward|react|archive|remind me)\b`)},
 	{IntentEmail, regexp.MustCompile(`\b(send|reply|respond|forward)\b`)},
 	{IntentCalendar, regexp.MustCompile(`\b(schedule|book|reschedule|invite|add (it|this|that|an event|a meeting) to (my )?calendar|create (an |a )?(event|meeting))\b`)},
-	{IntentDevice, regexp.MustCompile(`\b(where am i|my (current )?location|clipboard|paste|copy (it|this|that)|take a (photo|picture)|camera|flashlight|torch|read (it|this|that) (aloud|out loud))\b`)},
 	{IntentRule, regexp.MustCompile(`\b(whenever|every time|each time|from now on|(create|make|add|set up|change|edit|update|pause|delete|remove) (a |an |my |the |that )?rules?|notify me|alert me|group (my )?notifications|when [^?]* (arrives|comes in|emails me|messages me|writes))\b`)},
+}
+
+// deviceWords map the user's own words to the one phone capability they ask for
+// (phone-tools.md "Consent"). Each match adds only that capability's scope: asking to read
+// something aloud never lets the model read the location, the clipboard, photos or contacts.
+var deviceWords = []struct {
+	scope string
+	re    *regexp.Regexp
+}{
+	{"phone.tts", regexp.MustCompile(`\b(aloud|out loud|speak (it|this|that|them))\b`)},
+	{"phone.flashlight", regexp.MustCompile(`\b(flashlight|torch)\b`)},
+	{"phone.alarm", regexp.MustCompile(`\b(alarm|timer|open (the )?clock|clock app)\b`)},
+	// Capture and private reads need a verb: a bare noun ("the camera", "my location") can be the
+	// subject of a question about content, and under Allow the words are the whole gate.
+	{"phone.location", regexp.MustCompile(`\b(where am i|where i am|what'?s my (current |exact )?location|(share|send|get|find|tell me) my (current |exact )?location|my current location)\b`)},
+	{"phone.clipboard", regexp.MustCompile(`\b((what'?s|what is|read|check|show|get) (in |on )?(my |the )?clipboard|from (my |the )?clipboard|paste (it|what i copied)|copy (it|this|that) to (my |the )?clipboard)\b`)},
+	{"phone.camera", regexp.MustCompile(`\b((take|snap) (a |my )?(photo|picture|selfie)|open (the )?camera)\b`)},
+	{"phone.photo", regexp.MustCompile(`\b((pick|choose|select) (a |some |my |the )?(photos?|pictures?|images?)|from my gallery)\b`)},
+	{"phone.contacts", regexp.MustCompile(`\b(pick|choose|select) (a |one )?contact\b`)},
+	{"phone.battery", regexp.MustCompile(`\bbattery\b`)},
+	{"phone.network", regexp.MustCompile(`\b(network|wi-?fi|mobile data|am i online|internet connection)\b`)},
+	{"phone.device", regexp.MustCompile(`\b(android version|os version|which (phone|device)|app version)\b`)},
+	{"phone.notifications", regexp.MustCompile(`\bnotifications? (are |is )?(on|off|enabled|allowed|blocked)\b`)},
+	{"phone.sensors", regexp.MustCompile(`\b(accelerometer|gyroscope|light sensor|light level|sensors?)\b`)},
+}
+
+// ScopeFeedbackSend is the action scope of mux.send_feedback (login-and-health.md "From the mux
+// assistant"). MCP clients are never granted it.
+const ScopeFeedbackSend toolbroker.Scope = "feedback.send"
+
+// feedbackWords ask to send a feedback report. They need a verb: a bare "feedback" or "bug
+// report" can be the subject of a question ("give me feedback on this draft", "summarize Bob's bug
+// report").
+var feedbackWords = []struct {
+	scope toolbroker.Scope
+	re    *regexp.Regexp
+}{
+	{ScopeFeedbackSend, regexp.MustCompile(`\b(send (my |some |a |this |the )?(feedback|bug report)|(report|file) (a |an |this |the )?(bug|problem|issue)|send (the |my )?logs)\b`)},
 }
 
 // DeriveIntent reads action families from one trusted composer submit. Replies and sends also
@@ -46,6 +82,16 @@ func DeriveIntent(instruction string) IntentScope {
 	for _, w := range intentWords {
 		if w.re.MatchString(text) {
 			s.Actions[w.family] = true
+		}
+	}
+	for _, w := range deviceWords {
+		if w.re.MatchString(text) {
+			s.Actions[w.scope] = true
+		}
+	}
+	for _, w := range feedbackWords {
+		if w.re.MatchString(text) {
+			s.Actions[string(w.scope)] = true
 		}
 	}
 	if s.Actions[IntentChat] || s.Actions[IntentEmail] {
@@ -59,14 +105,45 @@ func (s IntentScope) Allows(action string) bool {
 	if action == "" || s.Actions == nil {
 		return false
 	}
+	family, rest, _ := strings.Cut(action, ".")
+	if family == "mac" {
+		// Mac device tools register under phone.*; no mac.* action is ever allowed.
+		return false
+	}
+	if family == "phone" {
+		// A device tool ("phone.tts.speak") or scope ("phone.tts") is allowed only by its own
+		// capability, never by another device word.
+		capability, _, _ := strings.Cut(rest, ".")
+		return s.Actions["phone."+capability]
+	}
 	if s.Actions[action] {
 		return true
 	}
-	family, _, _ := strings.Cut(action, ".")
-	if family == "phone" || family == "mac" {
-		family = IntentDevice
-	}
 	return s.Actions[family]
+}
+
+// DeviceScopes returns the phone capabilities the user's words asked for, for
+// toolbroker.SetIntent.
+func (s IntentScope) DeviceScopes() []toolbroker.Scope {
+	var out []toolbroker.Scope
+	for _, w := range deviceWords {
+		if s.Actions[w.scope] {
+			out = append(out, toolbroker.Scope(w.scope))
+		}
+	}
+	return out
+}
+
+// FeedbackScopes returns the feedback scope when the user's words asked to send feedback, for
+// toolbroker.SetIntent.
+func (s IntentScope) FeedbackScopes() []toolbroker.Scope {
+	var out []toolbroker.Scope
+	for _, w := range feedbackWords {
+		if s.Actions[string(w.scope)] {
+			out = append(out, w.scope)
+		}
+	}
+	return out
 }
 
 // Empty reports a read-only turn.

@@ -252,3 +252,85 @@ func cardSummary(it Item) string {
 	}
 	return it.Text
 }
+
+// Stats are the conversation's totals for the mux profile (core-api.md "muxai.usage").
+type Stats struct {
+	Replies              int   `json:"replies"`
+	ModelCalls           int   `json:"model_calls"`
+	InputTokens          int   `json:"input_tokens"`
+	OutputTokens         int   `json:"output_tokens"`
+	TotalTokens          int   `json:"total_tokens"`
+	CachedTokens         int   `json:"cached_tokens"`
+	ReasoningTokens      int   `json:"reasoning_tokens"`
+	Summaries            int   `json:"summaries"`
+	LastSummaryTS        int64 `json:"last_summary_ts"`
+	MessagesAfterSummary int   `json:"messages_after_summary"`
+}
+
+// Stats sums the reported token use of the stored history and describes its latest valid
+// compaction entry: when it was written and how many messages came after the item it covers.
+func (h *History) Stats(ctx context.Context) (Stats, error) {
+	var st Stats
+	rows, err := h.Store.DB.QueryContext(ctx, `
+		SELECT ts, payload FROM most_item
+		WHERE conversation_id = ? AND kind IN (?, ?) AND relation_type = ''
+		ORDER BY ts, id`, h.ConvID, StoreKindMessage, StoreKindCard)
+	if err != nil {
+		return st, err
+	}
+	defer rows.Close()
+	type entry struct {
+		ts int64
+		it Item
+	}
+	var items []entry
+	for rows.Next() {
+		var ts int64
+		var raw []byte
+		if err := rows.Scan(&ts, &raw); err != nil {
+			return st, err
+		}
+		var p payload
+		if json.Unmarshal(raw, &p) != nil || p.MuxAI.Kind == "" {
+			continue
+		}
+		items = append(items, entry{ts, p.MuxAI})
+	}
+	if err := rows.Err(); err != nil {
+		return st, err
+	}
+	start := 0
+	for i, e := range items {
+		it := e.it
+		if it.Kind == KindAssistant {
+			st.Replies++
+		}
+		if it.Usage != nil && it.Usage.reported() {
+			u := it.Usage.withTotal()
+			st.ModelCalls++
+			st.InputTokens += u.InputTokens
+			st.OutputTokens += u.OutputTokens
+			st.TotalTokens += u.TotalTokens
+			st.CachedTokens += u.CachedTokens
+			st.ReasoningTokens += u.ReasoningTokens
+		}
+		if it.Kind == KindCompaction && !it.Invalid && !it.Hidden {
+			st.Summaries++
+			st.LastSummaryTS = e.ts
+			// The messages after the covered item; after the entry itself when that item is gone.
+			start = i + 1
+			for j := i - 1; j >= 0; j-- {
+				if items[j].it.ID == it.CoversTo {
+					start = j + 1
+					break
+				}
+			}
+		}
+	}
+	for _, e := range items[start:] {
+		if (e.it.Kind == KindUser || e.it.Kind == KindAssistant) && !e.it.Hidden {
+			st.MessagesAfterSummary++
+		}
+	}
+	return st, nil
+}

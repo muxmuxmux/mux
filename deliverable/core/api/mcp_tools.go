@@ -45,6 +45,7 @@ func (c *Core) newBroker() *tb.Broker {
 	c.registerMuxBlastWriteTools(b)
 	c.registerMuxCalendarWriteTools(b)
 	c.registerMuxBlastSaveTools(b)
+	c.registerMuxFeedbackTool(b)
 	return b
 }
 
@@ -204,7 +205,7 @@ type mcpChat struct {
 	Archived     bool   `json:"archived,omitempty"`
 	Request      bool   `json:"request,omitempty"`
 	PersonID     string `json:"person_id,omitempty"`
-	// RouteRef is the exact route a review tool takes to write to this chat.
+	// RouteRef is the exact route an action tool such as send_message takes to write to this chat.
 	RouteRef string `json:"route_ref"`
 }
 
@@ -394,7 +395,7 @@ func (c *Core) registerMuxReadTools(b *tb.Broker) {
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.list_routes", Group: tb.GroupRead, Title: "List routes", Scopes: []tb.Scope{tb.ScopePeople, tb.ScopeAccounts}, Annotations: readOnly,
-		Description: "Lists the exact routes (chat and account) that can reach a person. Use a route_ref from here for a review tool.",
+		Description: "Lists the exact routes (chat and account) that can reach a person. Pass a route_ref from here to mux_send_message.",
 		Input:       schema(pProfile+`,"person_id":{"type":"string"},"account_id":{"type":"string"},`+pPage, "profile_id", "person_id"),
 		Run:         c.mcpListRoutes,
 	})

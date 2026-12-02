@@ -31,8 +31,7 @@ func TestInboxEventPreviewUsesSurfacedOccurrenceStartAcrossDST(t *testing.T) {
 			AccountID: account, ConversationID: conv, Kind: "event",
 			NativeID: fmt.Sprintf("fixture-occurrence-%d", i), TS: start.UnixMilli(),
 			Summary: fmt.Sprintf("Book club %d", i),
-			Payload: []byte(fmt.Sprintf(`{"recurring":true,"tz":"America/Los_Angeles","surface_at":%d}`,
-				start.Add(-time.Hour).UnixMilli())),
+			Payload: []byte(`{"recurring":true,"tz":"America/Los_Angeles","reminders":[60]}`),
 		}
 		if _, err := s.InsertItem(ctx, item, false); err != nil {
 			t.Fatal(err)
@@ -48,7 +47,7 @@ func TestInboxEventPreviewUsesSurfacedOccurrenceStartAcrossDST(t *testing.T) {
 			t.Fatalf("expected one surfaced series, got %d rows: %v", len(rows), err)
 		}
 		row := rows[0]
-		if row.LastActivityTS != surface || row.PreviewEvent == nil || row.PreviewEvent.Start != start.UnixMilli() ||
+		if row.LastActivityTS != start.UnixMilli() || row.PreviewEvent == nil || row.PreviewEvent.Start != start.UnixMilli() ||
 			row.Preview != fmt.Sprintf("Book club %d", i) {
 			t.Fatalf("occurrence %d: sort time = %d, event = %+v, preview = %q", i, row.LastActivityTS, row.PreviewEvent, row.Preview)
 		}

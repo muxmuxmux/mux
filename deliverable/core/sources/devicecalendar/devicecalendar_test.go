@@ -142,15 +142,15 @@ func TestSync(t *testing.T) {
 	if coffee.ThreadKind != "person" || coffee.ThreadPersonID == nil || *coffee.ThreadPersonID != nadjaPerson {
 		t.Errorf("a 1:1 event joins the person's thread: %+v (Nadja is %d)", coffee, nadjaPerson)
 	}
-	if coffee.LastActivityTS != now-2*day-hour {
-		t.Errorf("a past event sorts by its surface time, an hour before its start: %d", coffee.LastActivityTS)
+	if coffee.LastActivityTS != now-2*day {
+		t.Errorf("a past event sorts by its start: %d", coffee.LastActivityTS)
 	}
 	standup := convByTitle(t, s, "Standup (moved)") // the series takes its latest instance's title
 	if standup.ThreadKind != "standalone" {
 		t.Errorf("an event with two other attendees and no such group stands alone: %+v", standup)
 	}
-	if standup.LastActivityTS != now-6*day-hour {
-		t.Errorf("a weekly series sorts by its latest surfaced instance: %d", standup.LastActivityTS)
+	if standup.LastActivityTS != now-6*day {
+		t.Errorf("a weekly series sorts by its latest surfaced instance's start: %d", standup.LastActivityTS)
 	}
 	dentist := convByTitle(t, s, "Dentist")
 	if dentist.ThreadKind != "standalone" || dentist.LastActivityTS != 0 {
@@ -201,8 +201,8 @@ func TestSync(t *testing.T) {
 	if err != nil || len(entries) != 3 || entries[0].Title != "Standup (moved)" || entries[1].Title != "Dentist" {
 		t.Fatalf("upcoming: %+v, %v", entries, err)
 	}
-	if next, _ := s.NextEventSurface(ctx, now); next != now+day-hour {
-		t.Errorf("next event start: %d", next)
+	if next, _ := s.NextEventSurface(ctx, now); next != now+day-10*60_000 {
+		t.Errorf("the next surface is tomorrow's standup at its 10-minute alert: %d", next)
 	}
 
 	// Unchanged: nothing written.
@@ -291,7 +291,7 @@ func TestRefreshEventActivity(t *testing.T) {
 	if n, err := s.RefreshEventActivity(ctx, now+3*day+3600_000); err != nil || n < 1 {
 		t.Fatalf("refresh: %d, %v", n, err)
 	}
-	if c := convByTitle(t, s, "Dentist"); c.LastActivityTS != now+3*day-hour {
+	if c := convByTitle(t, s, "Dentist"); c.LastActivityTS != now+3*day {
 		t.Errorf("dentist after it started: %d", c.LastActivityTS)
 	}
 	if n, _ := s.RefreshEventActivity(ctx, now+3*day+3600_000); n != 0 {

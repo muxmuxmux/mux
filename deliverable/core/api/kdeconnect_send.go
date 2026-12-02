@@ -177,6 +177,12 @@ func (c *Core) dispatchKDEShare(node *kdeconnect.Node, d kdeconnect.Device, cont
 			return
 		}
 		defer f.Close()
-		finish(node.SendFileTo(d.ID, d.Fingerprint, content.FileName, int64(content.Info.Size), time.UnixMilli(it.TS), f))
+		delivered, err := node.SendFileConfirmed(d.ID, d.Fingerprint, content.FileName, int64(content.Info.Size), time.UnixMilli(it.TS), f)
+		if err == nil && delivered {
+			// The device took the whole payload (kdeconnect.md "What the user sees").
+			c.setChatSendStatus(it.NativeID, "delivered", "")
+			return
+		}
+		finish(err)
 	}()
 }

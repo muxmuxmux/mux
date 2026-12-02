@@ -3,8 +3,8 @@ package io.most.shared
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -54,6 +54,9 @@ internal val detailKinds = linkedMapOf(
 )
 
 private val phoneWritableKinds = setOf("phone", "email", "postal", "company", "title", "birthday", "nickname", "website", "note")
+
+/** Kinds whose value is one identifier, kept on one line on the profile (views.md "Layout"). */
+internal val profileIdentifierKinds = setOf("phone", "email", "website", "profile_url", "username", "im")
 
 internal fun detailSection(kind: String): ProfileSection = when (kind) {
     "phone", "email", "website" -> ProfileSection.Contact
@@ -167,7 +170,7 @@ internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection,
     val clipboard = LocalClipboardManager.current
     val today = calendarDay(MinuteClock.now, localZoneId())
     var mapsNote by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = ProfileCardInset)) {
         for ((index, group) in rows.groupBy { it.kind to it.title }.values.withIndex()) {
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             ProfileFieldGroup(group.first().title) {
@@ -177,32 +180,30 @@ internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection,
                         "connection_since", "follows_since", "following_since") }?.let { profileCalendarDay(it, today) }
                     val place = routes.map?.exactAddress(row.value).takeIf { row.kind == "postal" }
                     val actionable = number != null && dial != null || row.kind in setOf("email", "postal", "city", "website", "profile_url") || date != null
-                    val actions: (@Composable ColumnScope.() -> Unit)? = if (actionable) { {
-                        Row(Modifier.align(Alignment.End)) {
-                            if (number != null && dial != null) ProfileValueAction(Glyphs.Phone, "Dial ${row.value}") { dial(number) }
-                            if (row.kind == "email") ProfileValueAction(Glyphs.Mail, "Compose to ${row.value}") { routes.email(row.value) }
-                            if (row.kind == "postal" || row.kind == "city") {
-                                if (place != null && routes.map != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
-                                    routes.address(routes.map, place)
-                                }
-                                if (row.kind == "city" && routes.city != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
-                                    routes.city.invoke(row.value)
-                                }
-                                ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value} in the map app") {
-                                    mapsNote = maps.show(MapsTarget(address = row.value))
-                                }
+                    val actions: (@Composable RowScope.() -> Unit)? = if (actionable) { {
+                        if (number != null && dial != null) ProfileValueAction(Glyphs.Phone, "Dial ${row.value}") { dial(number) }
+                        if (row.kind == "email") ProfileValueAction(Glyphs.Mail, "Compose to ${row.value}") { routes.email(row.value) }
+                        if (row.kind == "postal" || row.kind == "city") {
+                            if (place != null && routes.map != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
+                                routes.address(routes.map, place)
                             }
-                            if (row.kind == "website" || row.kind == "profile_url") {
-                                ProfileValueAction(MenuGlyphs.Copy, "Copy ${row.value}") { clipboard.setText(AnnotatedString(row.value)) }
-                                ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value}") {
-                                    Links.tap(if ("://" in row.value) row.value else "https://" + row.value)
-                                }
+                            if (row.kind == "city" && routes.city != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
+                                routes.city.invoke(row.value)
                             }
-                            if (date != null) ProfileValueAction(Glyphs.Event, "Open ${row.value} in Calendar") { routes.calendar(date) }
+                            ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value} in the map app") {
+                                mapsNote = maps.show(MapsTarget(address = row.value))
+                            }
                         }
+                        if (row.kind == "website" || row.kind == "profile_url") {
+                            ProfileValueAction(MenuGlyphs.Copy, "Copy ${row.value}") { clipboard.setText(AnnotatedString(row.value)) }
+                            ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value}") {
+                                Links.tap(if ("://" in row.value) row.value else "https://" + row.value)
+                            }
+                        }
+                        if (date != null) ProfileValueAction(Glyphs.Event, "Open ${row.value} in Calendar") { routes.calendar(date) }
                     } } else null
                     ProfileFieldValue(row.value, row.sources.map { it.explain().icon },
-                        onSources = { view.onSource(row) }, actions = actions)
+                        onSources = { view.onSource(row) }, singleLine = row.kind in profileIdentifierKinds, trailing = actions)
                 }
             }
         }
