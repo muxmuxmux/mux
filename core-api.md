@@ -810,6 +810,12 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   the network offers a per-chat theme read (Telegram), the core reads it at most once a day per chat
   under the network's profile-read pacing and answers `changed`. A paced or skipped read answers
   `changed: false` without an error (see [chat-networks.md](chat-networks.md#telegram));
+- `channel.features` carries `send`: whether `channel.send` delivers typed text in the
+  conversation now, by the same dispatch, and `send_reason`, a sentence for the user when it does
+  not ("This chat is read-only on LinkedIn.", "Not connected to WhatsApp.", "Open the SMS app to
+  send a text."). `chat` only says whether the chat has chat actions; the mux assistant, LocalSend,
+  KDE Connect and Bitchat take text without them. Suggested-reply chips show only where `send` is
+  true (see [views.md](views.md#composer));
 - `channel.features` exposes `network_block`, `network_blocked`, and `network_block_report_spam`
   for the available direct-chat block controls. `chat.blocking` accepts `conversation_id`,
   `profile_id`, and an `action` of `block`, `unblock`, or `block_report_spam`. Core checks the exact

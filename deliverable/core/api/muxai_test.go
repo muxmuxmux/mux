@@ -88,6 +88,9 @@ func TestMuxAIChatThroughTheCore(t *testing.T) {
 	if feats.UnavailableReason == "" {
 		t.Fatal("composer available without an account")
 	}
+	if feats.Send || feats.SendReason != "Add a mux assistant account to chat." {
+		t.Fatalf("send state without an account: %v %q", feats.Send, feats.SendReason)
+	}
 
 	// Plain HTTP is refused except on loopback; the test server is loopback.
 	raw, _ := json.Marshal(map[string]any{"method": "muxai.add_endpoint", "params": map[string]string{
@@ -96,6 +99,10 @@ func TestMuxAIChatThroughTheCore(t *testing.T) {
 		t.Fatal("plain HTTP endpoint accepted")
 	}
 	call(t, c, "muxai.add_endpoint", map[string]string{"label": "Test", "base_url": srv.URL + "/v1", "model": "test-model", "key": "sk-test"})
+	// With an account, typed text and a tapped suggested reply both go through channel.send.
+	if feats, _ := c.features(opened.ConversationID); !feats.Send || feats.SendReason != "" {
+		t.Fatalf("mux assistant chat not sendable with an account: %v %q", feats.Send, feats.SendReason)
+	}
 
 	script.replies = append(script.replies, sseText("test-model-2026", "Hello from the test model."))
 	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Hi", "profile_id": "everything"})
