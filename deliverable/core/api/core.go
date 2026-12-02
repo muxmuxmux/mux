@@ -117,6 +117,12 @@ type Core struct {
 	steamPresence    sync.Map // account ID -> immutable map of friend ID to session persona
 	presenceMu       sync.Mutex
 	presence         contactPresence
+	waPresenceMu     sync.Mutex
+	waPresence       map[string]*waOwnPresence
+	// waPresenceSend, waPresenceSubscribe and waPresenceLogin replace the WhatsApp calls in tests.
+	waPresenceSend      func(context.Context, *bridgev2.UserLogin, bool) error
+	waPresenceSubscribe func(context.Context, *bridgev2.UserLogin, []string) (int, error)
+	waPresenceLogin     func(*store.Account) (*bridgev2.UserLogin, error)
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).

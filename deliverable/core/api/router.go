@@ -839,7 +839,7 @@ func (c *Core) markRead(convID int64, auto bool) error {
 	c.clearFiredReminder(convID)
 	(*sink)(c).ConversationChanged(c.ctx, convID)
 	if !withhold && !c.receiptsDisabled() && p.ID != 0 {
-		if err := c.dispatchReadReceipt(conv, p); err != nil {
+		if err := c.dispatchReadReceipt(conv, p, false); err != nil {
 			c.log.Debug().Err(err).Int64("conversation_id", convID).Msg("Could not send a read receipt")
 		}
 	}

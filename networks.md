@@ -47,6 +47,8 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 | `live_location_receive` | A received live location keeps moving in the chat and on the Map (see [location-sharing.md](location-sharing.md#what-each-connector-does)). |
 | `live_location_send` | **Share live location** is offered: a start, updates and a stop (see [location-sharing.md](location-sharing.md#sending)). Where it is not, chats that take locations offer **Send current location**. |
 | `start_by_email` | A scanned email address offers **Message on <network>** on Connect, and `connect.message` starts the 1:1 through the connector's `ResolveIdentifier` with the address (see [views.md](views.md#connect)). Only Google Chat's connector starts a DM from an email; no other pinned connector declares an email lookup. |
+| `presence_receive` | How others' online presence reaches mux: `passive` (the session receives it without any broadcast of ours), `requires_own_broadcast` (the network sends it only while we announce our own availability), or `no`. The reason names the source (see [chat-networks.md](chat-networks.md#contact-presence)). |
+| `presence_broadcast` | Whether mux ever sends the user's own presence on the network. It is allowed only through `presence.MayBroadcast`, outside Incognito and in the foreground (see [safety.md](safety.md#incognito-and-presence)). |
 
 ## Adding a network
 
@@ -66,6 +68,7 @@ the step is forgotten.
 | Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
 | Core registration, login flows, recommended flow | `deliverable/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
 | Core capabilities: broadcasts, requests, wake, directory, live location, start by email | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
+| Declare presence: what is received passively, what requires broadcasting our own, and the Incognito behavior. Any send of presence, typing or receipts goes through `presence.MayBroadcast` | `networks/capabilities.go` `PresenceReceive`, `PresenceBroadcast`; `NetworkSpecs.kt` `presence`; [contact presence](chat-networks.md#contact-presence) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppPresenceFollowsTheCore`, `NetworkSpecsTest`, `TestPresenceGate` |
 | App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note, live card note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
 | Mark: the Simple Icons mark, or the app's own glyph | `BrandMarks.kt`, `Glyphs.kt` `networkGlyph` | `NetworkSpecsTest.everyNetworkHasItsNameColourMarkAndRailGroup` |
 | Icon colours: brand colour, backdrop, official mark | `NetworkColours.kt` `networkColours` | same |

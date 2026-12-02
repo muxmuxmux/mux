@@ -334,6 +334,12 @@ Settings → Privacy & security → **Incognito** has these switches:
 - **Always view stories in Incognito:** keep story views local even when global Incognito is off.
   It is off by default. In story Incognito, **Mark seen** is available where the network supports it.
 
+Incognito never announces your online presence on any network. The page states the WhatsApp
+side effect: *While mux is open and Incognito is off, you show as online on WhatsApp, as when
+WhatsApp is open on your phone. Incognito keeps you offline there, and WhatsApp may then show
+no one's online status in mux.* Others' presence that arrives without your own keeps showing in
+the hub's online tier (see [Incognito and presence](safety.md#incognito-and-presence)).
+
 Opening a chat clears its unread count on this device. When an outgoing message is successfully
 posted, supported receipts for earlier messages in that same conversation still go out. See
 [chat-networks.md](chat-networks.md#incognito).

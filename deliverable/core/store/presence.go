@@ -81,3 +81,31 @@ func (s *Store) PeopleForIdentities(ctx context.Context, network, accountID stri
 	}
 	return out, rows.Err()
 }
+
+// RecentDirectContacts lists the native IDs of the account's one-to-one chat partners, most
+// recent chat first, up to limit. The user's own identity is left out.
+func (s *Store) RecentDirectContacts(ctx context.Context, accountID string, limit int) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.native_id FROM most_conversation c
+		JOIN most_conversation_identity ci ON ci.conversation_id = c.id
+		JOIN most_identity i ON i.id = ci.identity_id
+		WHERE c.account_id = ? AND c.kind = 'dm'
+			AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
+			AND NOT EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_person p ON p.id = pi.person_id
+				WHERE pi.identity_id = i.id AND p.is_self = 1)
+		GROUP BY i.native_id
+		ORDER BY MAX(c.last_activity_ts) DESC, i.native_id
+		LIMIT ?`, accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

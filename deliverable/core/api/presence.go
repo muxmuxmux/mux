@@ -14,7 +14,7 @@ import (
 // Contact presence for the hub strip's online tier (chat-networks.md "Contact presence"). Only
 // presence a connected session already received counts, and only "online" does.
 
-// contactPresence keeps received Messenger presence in memory: account ID -> native ID -> online
+// contactPresence keeps received Messenger, Telegram and WhatsApp presence in memory: account ID -> native ID -> online
 // until (Unix ms), with each account's network.
 type contactPresence struct {
 	accounts map[string]map[string]int64
@@ -26,6 +26,10 @@ func (c *Core) onContactPresence(e networks.ContactPresenceEvent) {
 		return
 	}
 	account := localmx.AccountID(e.Network, e.Login.ID)
+	if e.Connected {
+		c.ownPresenceChanged(account)
+		return
+	}
 	nowMS := c.now().UnixMilli()
 	c.presenceMu.Lock()
 	if c.presence.accounts == nil {

@@ -93,6 +93,16 @@ type ContactPresenceEvent struct {
 	Login    *bridgev2.UserLogin
 	Reset    bool
 	Contacts []ContactPresence
+	// Connected marks a session that just (re)connected, so the core can decide its own
+	// presence again.
+	Connected bool
+}
+
+// OwnPresence holds the connector calls that send the user's own presence or ask for others'.
+// A build without the network leaves them nil. Callers ask presence.MayBroadcast first.
+var OwnPresence struct {
+	WhatsAppSend      func(ctx context.Context, login *bridgev2.UserLogin, available bool) error
+	WhatsAppSubscribe func(ctx context.Context, login *bridgev2.UserLogin, nativeIDs []string) (int, error)
 }
 
 // ContactPresence is one contact's state. Online is false for every non-online state.

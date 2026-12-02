@@ -1274,9 +1274,11 @@ knows, which answers "Who do I know at…":
   text to the phone's geocoder while exact addresses are on, and is deleted whole with
   **Delete Graph's data**, per source with **Forget**, or per person with **Hide from Graph**.
 - Graph keeps no track of where anyone is and polls no presence or last-seen. The hub's online
-  tier uses only presence the connected sessions already receive (see
-  [contact presence](chat-networks.md#contact-presence)). It is held in memory or in the existing
-  provider status snapshot and is never a Graph fact. Places are city
+  tier uses the presence the connected sessions receive (see
+  [contact presence](chat-networks.md#contact-presence)). The user's own presence follows
+  [Incognito and presence](safety.md#incognito-and-presence): in Incognito nothing of the user's
+  is broadcast, and others' presence is still read when it arrives. Presence is held in memory or
+  in the existing provider status snapshot and is never a Graph fact. Places are city
   centroids from the gazetteer; the one precise point Graph keeps is a contact card's own address,
   geocoded only while the user has turned on [exact addresses](#exact-addresses). The Google
   Photos index keeps a photo's city and its location rounded to about 10 km, never the precise

@@ -37,6 +37,7 @@ func TestEveryNetworkDeclaresEveryCapability(t *testing.T) {
 		if n.Directory != nil && !n.Caps.Directory.Supported {
 			t.Errorf("%s registers a Directory hook but Caps.Directory says No", id)
 		}
+		checkPresence(t, id, n.Caps)
 	}
 	for id, row := range sourceCapabilities {
 		for name, capability := range row.fields() {
@@ -44,7 +45,9 @@ func TestEveryNetworkDeclaresEveryCapability(t *testing.T) {
 				t.Errorf("%s.%s has no reason", id, name)
 			}
 		}
+		checkPresence(t, id, row)
 	}
+	checkPresence(t, "imap/pop3", IncomingMailCapabilities)
 	// A row only for a network some build leaves out (Signal without libsignal, Matrix without goolm).
 	for id := range declared {
 		if _, ok := registry[id]; !ok && id != "signal" && id != "matrix" {
@@ -147,6 +150,67 @@ func TestAppLiveLocationFollowsTheCore(t *testing.T) {
 		app := regexp.MustCompile(`liveLocation = Feature\.Yes`).MatchString(row)
 		if app != n.Caps.LiveLocationReceive.Supported {
 			t.Errorf("%s: NetworkSpecs liveLocation Yes = %v, core live_location_receive = %v", id, app, n.Caps.LiveLocationReceive.Supported)
+		}
+	}
+}
+
+// checkPresence: every row declares how presence arrives and whether mux broadcasts its own
+// (networks.md "Adding a network"). Only a network that needs our broadcast to receive presence
+// may broadcast, and only networks with an OwnPresence call do.
+func checkPresence(t *testing.T, id string, c Capabilities) {
+	t.Helper()
+	switch c.PresenceReceive.Mode {
+	case PresenceModePassive, PresenceModeRequiresOwnBroadcast, PresenceModeNone:
+	default:
+		t.Errorf("%s declares no presence_receive mode", id)
+	}
+	if c.PresenceReceive.Reason == "" || c.PresenceBroadcast.Reason == "" {
+		t.Errorf("%s: presence capabilities need a reason", id)
+	}
+	needs := c.PresenceReceive.Mode == PresenceModeRequiresOwnBroadcast
+	if c.PresenceBroadcast.Supported != needs {
+		t.Errorf("%s: presence_broadcast = %v, but presence_receive = %s", id, c.PresenceBroadcast.Supported, c.PresenceReceive.Mode)
+	}
+	if c.PresenceBroadcast.Supported && id != "whatsapp" {
+		t.Errorf("%s broadcasts presence without an OwnPresence call gated by presence.MayBroadcast", id)
+	}
+}
+
+// The app's presence column agrees with the core's presence_receive and presence_broadcast.
+func TestAppPresenceFollowsTheCore(t *testing.T) {
+	raw, err := os.ReadFile("../../app/shared/src/commonMain/kotlin/io/most/shared/NetworkSpecs.kt")
+	if err != nil {
+		t.Skipf("no app sources beside the core: %v", err)
+	}
+	rows := regexp.MustCompile(`NetworkSpec\("([a-z0-9]+)"`).FindAllStringSubmatchIndex(string(raw), -1)
+	mode := regexp.MustCompile(`presence = (?:Presence\.(Passive|RequiresOwnBroadcast|No)\(|(NoPresence)\b)`)
+	for i, m := range rows {
+		end := len(raw)
+		if i+1 < len(rows) {
+			end = rows[i+1][0]
+		}
+		id, row := string(raw[m[2]:m[3]]), string(raw[m[0]:end])
+		caps, ok := Capabilities{}, false
+		if n, isNet := registry[id]; isNet {
+			caps, ok = n.Caps, true
+		} else if c, isSource := sourceCapabilities[id]; isSource {
+			caps, ok = c, true
+		}
+		if !ok {
+			continue
+		}
+		got := mode.FindStringSubmatch(row)
+		if got == nil {
+			t.Errorf("%s: NetworkSpecs has no presence", id)
+			continue
+		}
+		want := map[PresenceMode]string{PresenceModePassive: "Passive", PresenceModeRequiresOwnBroadcast: "RequiresOwnBroadcast", PresenceModeNone: "No"}[caps.PresenceReceive.Mode]
+		app := got[1]
+		if got[2] != "" {
+			app = "No"
+		}
+		if app != want {
+			t.Errorf("%s: NetworkSpecs presence = %s, core presence_receive = %s", id, app, caps.PresenceReceive.Mode)
 		}
 	}
 }

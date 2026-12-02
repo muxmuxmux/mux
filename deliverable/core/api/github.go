@@ -204,6 +204,8 @@ func (c *Core) setAppVisible(on bool) {
 	// Nearby features follow the app with a grace period (battery.md "Nearby features after
 	// leaving the app").
 	c.noteAppVisible(on)
+	// Own presence follows the app (safety.md "Incognito and presence").
+	c.ownPresenceChanged("")
 }
 
 // appVisible reports whether the app last said it is on screen.
