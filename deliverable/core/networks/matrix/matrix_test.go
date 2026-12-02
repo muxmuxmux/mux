@@ -137,7 +137,7 @@ func startEnv(t *testing.T, wrap ...func(*localmx.Connector) bridgev2.MatrixConn
 	if err = br.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { br.StopWithTimeout(5 * time.Second) })
+	t.Cleanup(func() { br.StopWithTimeout(testBridgeStopTimeout) })
 	return &testEnv{blobs: blobs, br: br, st: st, mc: mc, fake: fake}
 }
 
