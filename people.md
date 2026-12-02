@@ -360,6 +360,13 @@ and off (on by default).
   domain, or a sender on a domain where the user knows nobody can show a **sender logo**: its domain's BIMI logo, or,
   when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
   is the **Automatic** choice.
+- **A face from Google Photos.** A person with a Google Photos name and no picture of their own
+  gets one cut from a phone photo of them (see
+  [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)). It is that identity's
+  picture, so it ranks with identity pictures, after contact card and chat photos and **before** a
+  sender logo: a named face is always a person, and their face says more than a company logo or
+  website icon on their email domain. Organisations never get one, since only named faces become
+  Google Photos people.
 - **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
   person's identities, a photo of their own (from the gallery, the camera or a Google Photos photo
   the person is tagged in), the person's BIMI logo or website icon, or initials
