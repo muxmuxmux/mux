@@ -111,7 +111,11 @@ Emails and texts without markup are read by fixed rules, the same on every devic
   "Order number" or "Order no." (5 to 20 letters, digits and dashes, with at least one digit).
 - **Item names:** the quoted product in Amazon-style subjects (`Shipped: "Wool socks…" and 1 more
   item`), or the line after "Item:" or "Ordered:".
-- **Stage words:** "delivered" → Delivered; "out for delivery" → Out for delivery; "in transit",
+- **Stage words:** "delivered" → Delivered, except in a notice about the future: "will be
+  delivered", "to be delivered", "scheduled", "estimated delivery" or "expected delivery" make a bare
+  "delivered to" or "delivered today" not count, while "was delivered" and "has been delivered"
+  still do; "out for delivery", "arriving today", "will be delivered today" and "scheduled for
+  delivery today" → Out for delivery; "in transit",
   "on its way", "on the way" → In transit; "shipped", "has shipped", "dispatched" → Shipped; "order
   confirmation", "thanks for your order", "order received", "Ordered:" → Ordered; "delivery
   exception", "delivery attempt", "unable to deliver", "held at", "returned to sender" → Exception;
