@@ -297,3 +297,9 @@ cost of each cgo callback, and loading `libmuxagent.so` from the APK.
 The Go loop, for comparison, is about 1,500 lines of Go including both provider adapters,
 compaction and the broker adapter. It adds no native library and runs on Core's existing
 `net/http`.
+
+**Decision (2026-12-02):** the user kept mux's own Go loop. It was already built and integrated,
+and it avoids a second runtime with no crash isolation, a native library, and an alpha dependency.
+oi-kit passed the gates only in the variant where Go does the HTTP, which leaves mux writing the
+provider, error mapping and policy code either way. The spike's shim, harness and binaries stay
+outside the repository. Reconsider oi-kit if it gains official C or Android bindings.

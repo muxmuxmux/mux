@@ -420,11 +420,27 @@ never send anything.
 
 ## Engine choice
 
-Phase 0 compares mux's own Go loop with Goose's oi-kit Rust crates, linked through cgo beside
-libsignal-ffi. oi-kit is chosen only if a spike on the S23 shows all of: an APK increase of 8 MB or
-less, TLS without platform-verifier JNI (or HTTP delegated to Go cleanly), a C ABI shim of 800 lines
-or fewer for a full turn, and no more than trivial shim changes from alpha.15 to alpha.16. The
-evidence is in [plan/RESEARCH.md](plan/RESEARCH.md#mux-ai-engine).
+Mux AI runs on mux's own Go agent loop (`core/muxai`). Mux links no agent runtime and no extra
+native library for it.
+
+Phase 0 compared the Go loop with Goose's oi-kit Rust crates (`0.1.0-alpha.16`), linked through cgo
+as a separate library beside libsignal-ffi. In a spike on the Mac and in Android cross-builds,
+oi-kit passed the plan's four gates, but only with Go doing the HTTP:
+
+- **Size:** 3.75 MB for the library, under the 8 MB limit.
+- **TLS:** oi-kit's own TLS stack fails on Android without platform-verifier JNI. A provider that
+  hands the HTTP to Go works.
+- **Shim:** 613 lines for a full turn, under 800.
+- **Churn:** no changes from alpha.15 to alpha.16.
+
+The user chose the Go loop anyway. It was already built and tested end to end: both adapters,
+approvals bound to broker proposals, cancellation, compaction and the injection suite. With Go
+doing the HTTP, oi-kit would have replaced only the loop and compaction code. In exchange, mux
+would have taken on a second async runtime in the process with no crash isolation, a native
+library, and an alpha dependency pinned and tested on every bump.
+
+The evidence is in [plan/RESEARCH.md](plan/RESEARCH.md#mux-ai-engine). The spike's code stays
+outside the repository.
 
 ## Phases
 
