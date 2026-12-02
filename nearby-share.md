@@ -1,8 +1,8 @@
-# Nearby file arrivals (Quick Share, and AirDrop on the Mac later)
+# Nearby file arrivals (Quick Share and AirDrop)
 
-Files that reach the phone by **Quick Share** show up in `mux` as items in a thread per sending
-device. It is P1, at the user's request, and Android only for now. AirDrop is not a feature of the
-mobile app (see [AirDrop](#airdrop)). The macOS side, including AirDrop arrivals, is researched
+Files that reach the phone by **Quick Share**, including files an iPhone or Mac sends by AirDrop
+through Quick Share's AirDrop interoperability, show up in `mux` as items in a thread per sending
+device. It is P1, at the user's request, and Android only for now. The macOS side is researched
 below but not built.
 
 `mux` only watches for arrivals. It never sends, accepts or declines a transfer, never copies a
@@ -12,8 +12,8 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
 
 - **Accounts** has a **Quick Share** card, under the network's header with its icon, like Phone's
   (see [phone.md](phone.md#in-the-hub)). While the source is off, **+ Add** opens the opt-in: "Files you
-  receive by Quick Share show up in mux, one thread per device." with **Use Quick Share
-  arrivals**; once on, it lists the account.
+  receive by Quick Share (and AirDrop, where the phone supports it) show up in mux, one thread per
+  device." with **Use Quick Share arrivals**; once on, it lists the account.
 - That tap opens Android's folder picker at `Download/Quick Share`, the folder the phone's Quick
   Share saves to. The user confirms the folder with **Use this folder** and **Allow**. Picking
   nothing leaves the source off.
@@ -135,11 +135,7 @@ The sending device's name comes only from Quick Share's own notification.
 
 ## AirDrop
 
-### On Android (dropped)
-
-AirDrop is dropped from the mobile app by the user's decision (December 2026). The app names,
-offers and documents no AirDrop feature on Android: no network row, setting, prompt text or
-capability. The notes below are kept as history.
+### On Android
 
 - Android cannot receive AirDrop in general: AirDrop is Apple's protocol over Apple Wireless Direct
   Link, which Android's Wi-Fi stack does not speak.
@@ -152,8 +148,8 @@ capability. The notes below are kept as history.
   26.11 or later. The Galaxy S23 series is not on Samsung's list **[unverified: whether a later One
   UI update brings it to the S23]**.
 - Where it is present, an AirDrop arrival is received by Quick Share itself, so it lands in the
-  same folder and posts the same kind of notification. Such a file then appears as an ordinary
-  Quick Share arrival; `mux` makes no AirDrop claim for it. The device name is the Apple device's AirDrop name. Whether the notification says it came
+  same folder and posts the same kind of notification, and this source covers it with no extra
+  work. The device name is the Apple device's AirDrop name. Whether the notification says it came
   from an Apple device is **[unverified]**, so AirDrop arrivals are not told apart from Quick Share
   ones; they share the `quickshare` network.
 
