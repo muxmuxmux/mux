@@ -175,7 +175,13 @@ data class MuxAIProposal(
     val detail: JsonElement? = null,
     /** The action group (mux-ai.md "Approval settings"), for the card's Always allow choice. */
     val group: String = "",
+    /** A card that always shows, such as a feedback report's: it offers no Always allow. */
+    @kotlinx.serialization.SerialName("always_card") val alwaysCard: Boolean = false,
 )
+
+/** The card's Always allow label, or null when the card offers none (mux-ai.md "Approval settings"). */
+internal fun proposalAlwaysAllowLabel(p: MuxAIProposal?): String? =
+    if (p == null || p.alwaysCard) null else alwaysAllowLabel(p.group)
 
 @Serializable
 data class MuxAIApproval(
@@ -496,7 +502,7 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
                 OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Decline") }
             }
             val group = v.approval.proposal?.group.orEmpty()
-            alwaysAllowLabel(group)?.let { label ->
+            proposalAlwaysAllowLabel(v.approval.proposal)?.let { label ->
                 TextButton(enabled = !busy, onClick = { decide(true, alwaysGroup = group) }) { Text(label) }
             }
         } else {

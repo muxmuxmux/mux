@@ -222,4 +222,15 @@ class MuxAITest {
         val old = MostJson.decodeFromString(MuxAIApproval.serializer(), """{"id":"a2","proposal":{"id":"p2"}}""")
         assertEquals(null, alwaysAllowLabel(old.proposal!!.group))
     }
+
+    @Test
+    fun anAlwaysCardOffersNoAlwaysAllow() {
+        val feedback = MostJson.decodeFromString(MuxAIApproval.serializer(),
+            """{"id":"a3","proposal":{"id":"p3","group":"send","always_card":true}}""")
+        assertTrue(feedback.proposal!!.alwaysCard)
+        assertNull(proposalAlwaysAllowLabel(feedback.proposal))
+        val send = MostJson.decodeFromString(MuxAIApproval.serializer(), """{"id":"a4","proposal":{"id":"p4","group":"send"}}""")
+        assertEquals("Always allow send messages and replies", proposalAlwaysAllowLabel(send.proposal))
+        assertNull(proposalAlwaysAllowLabel(null))
+    }
 }
