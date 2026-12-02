@@ -2,7 +2,7 @@
 
 `mux` watches its own health on the device, so a slow screen, a crash or a battery drain can be
 found after the fact. Everything stays on the device: nothing is uploaded, and nothing leaves it
-unless the user copies or shares a report. Settings → Developer → **Diagnostics** shows it.
+unless the user copies or shares a report. Settings → Developer → **Performance & battery** shows it.
 
 ## What is recorded
 
@@ -32,7 +32,7 @@ only classes and methods.
   count since the core started and stay in memory.
 - Clearing the diagnostics removes both files and the in-memory issues.
 
-## Settings → Developer → Diagnostics
+## Settings → Developer → Performance & battery
 
 - **Health:** since when the core runs, the wake-ups in the last hour and the last 24 hours (from
   the [wake history](battery.md#settings--battery--background)), the last battery drain with the

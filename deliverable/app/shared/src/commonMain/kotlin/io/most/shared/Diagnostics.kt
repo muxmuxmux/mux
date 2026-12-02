@@ -154,7 +154,7 @@ fun diagnosticsReportText(snapshot: DiagnosticsSnapshot, now: Long, isoTime: (Lo
     snapshot.issues.forEach { appendLine("${isoTime(it.ts)}  ${diagnosticIssueLine(it)}") }
 }
 
-/** Settings → Developer → Diagnostics (diagnostics.md): the health summary and recent issues. */
+/** Settings → Developer → Performance & battery (diagnostics.md): the health summary and recent issues. */
 @Composable
 fun DiagnosticsPage(api: Api) {
     var snapshot by remember { mutableStateOf<DiagnosticsSnapshot?>(null) }

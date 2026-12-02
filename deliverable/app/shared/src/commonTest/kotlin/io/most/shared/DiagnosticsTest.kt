@@ -38,8 +38,8 @@ class DiagnosticsTest {
 
     @Test
     fun diagnosticsSitsUnderDeveloperAndKeepsTheLogsAlias() {
-        assertEquals(SettingsSection.Developer, SettingsSection.Diagnostics.parentSection)
-        assertEquals(SettingsTarget.Page(SettingsSection.Diagnostics), settingsRoute("app-health"))
-        assertEquals("Developer › Diagnostics", settingsPath(settingsItem("app-health")))
+        assertEquals(SettingsSection.Developer, SettingsSection.Performance.parentSection)
+        assertEquals(SettingsTarget.Page(SettingsSection.Performance), settingsRoute("app-health"))
+        assertEquals("Developer › Performance & battery", settingsPath(settingsItem("app-health")))
     }
 }

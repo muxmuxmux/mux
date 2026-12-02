@@ -2786,8 +2786,8 @@ The groups, in order, and what each page holds:
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
 - **Developer:** local experimental switches, **Logs**, including the app and network logs
-  and debug level, and **Diagnostics**, the health summary and recent issues (see
-  [diagnostics.md](diagnostics.md#settings--developer--diagnostics)).
+  and debug level, and **Performance & battery**, the health summary and recent issues (see
+  [diagnostics.md](diagnostics.md#settings--developer--performance--battery)).
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
 ### Storage settings

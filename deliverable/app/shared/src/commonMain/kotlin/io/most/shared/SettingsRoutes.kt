@@ -32,8 +32,8 @@ enum class SettingsSection(
 
     // Sub-pages: reached from a row of their group.
     Logs("logs", "Logs", "App and network logs and the debug level", Screen.Logs, parent = "developer"),
-    /** The on-device health recorder (diagnostics.md); "diagnostics" stays the Logs alias. */
-    Diagnostics("app-health", "Diagnostics", "Slow calls and frames, crashes, reconnects and battery drain", parent = "developer"),
+    /** The on-device health recorder (diagnostics.md); the "diagnostics" route stays the Logs alias. */
+    Performance("app-health", "Performance & battery", "Slow calls and frames, crashes, reconnects and battery drain", parent = "developer"),
     AccountsGlobal("account-global-settings", "Global settings", "Inbox sync and default chat history", parent = "accounts"),
     Codes("codes", "One-time codes", "Copying codes, what is never a code, and recent detections", parent = "notifications"),
     Replies("replies", "Suggested replies", "Smart replies in chats and notifications, learned on this device", parent = "messaging"),
@@ -254,7 +254,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     // Developer. Experimental switches are shown only within the page.
     si("logs", "Logs", SettingsSection.Developer, SettingsSection.Logs.target, keywords = "diagnostics, debug, troubleshooting"),
     si("debug-level", "Debug level", SettingsSection.Logs, keywords = "verbose, diagnostics, troubleshoot"),
-    si("app-health", "Diagnostics", SettingsSection.Developer, SettingsTarget.Page(SettingsSection.Diagnostics),
+    si("app-health", "Performance & battery", SettingsSection.Developer, SettingsTarget.Page(SettingsSection.Performance),
         keywords = "health, performance, jank, slow, crash, anr, battery drain, reconnects"),
     // About.
     si("version", "Version", SettingsSection.About, keywords = "build, commit"),
