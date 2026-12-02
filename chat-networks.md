@@ -257,8 +257,28 @@ nicknames.
 | Theme or chat colour | The chat screen's background takes a light wash of the theme's colours, as a gradient when the theme has several, and the user's own bubbles take its bubble colour. Text keeps at least 4.5:1 contrast against both. **Use network theme** in the chat menu turns it off for that chat (see [views.md](views.md#chat-menu)). mux downloads no theme background image. |
 | Quick reaction | The chat's own emoji (Messenger's replacement for 👍) takes the first place in that chat's quick-reaction row. A chat emoji that is only an image leaves the row unchanged. |
 | Nicknames | A nickname set in the chat names that person on their messages in that chat. The person's name elsewhere does not change. |
-| Custom emoji in reactions | A reaction whose key is an image (`mxc://`) shows that image in the reaction chip, sized like an emoji. It never shows the raw URI. Until the image loads, or when it cannot be decoded (an animated Lottie sticker), the chip shows the reaction's shortcode (`com.beeper.reaction.shortcode`, such as `:party:`), or ◻ without one. Animated images show their first frame. |
+| Per-message names | A message that carries a per-message profile (`com.beeper.per_message_profile`) shows that profile's name as its sender: a Discord server nickname, a webhook's or bot's name. A nickname set in the chat still wins. The sender's person and avatar stay the same. |
+| Custom emoji in reactions | A reaction whose key is an image (`mxc://`) shows that image in the reaction chip, sized like an emoji. It never shows the raw URI. Until the image loads, or when it cannot be decoded, the chip shows the reaction's shortcode (`com.beeper.reaction.shortcode`, such as `:party:`), or ◻ without one. Animated custom emoji move (see "Animated emoji and stickers" below). |
 | Custom emoji in text | An `<img data-mx-emoticon>` in a message's `formatted_body` replaces its alt text in the message, in order, with the image at text height. A translated or transcribed text keeps plain alt text. |
+
+### Animated emoji and stickers
+
+Custom emoji in reactions and text, and stickers, play their animation in a loop:
+
+- An animated GIF or WebP plays with the platform's image decoder.
+- A Lottie animation plays with the bundled Compose Lottie renderer (compottie). This covers a
+  Telegram animated sticker or custom emoji (TGS: gzip-compressed Lottie JSON,
+  `application/x-tgsticker`) and a Discord Lottie sticker (`application/json`). Lottie expressions
+  stay off. A TGS larger than 4 MB once decompressed is not played.
+- Telegram video stickers (WebM) play like a looping silent video.
+- With the system's animations turned off (Android's animator duration scale at 0) or Battery
+  Saver on, each one shows its first frame instead. A Lottie animation shows its first frame then
+  too.
+- An animation that cannot be decoded shows the shortcode or alt text, as an emoji that has not
+  loaded does.
+
+Animation files are the blobs the connector uploaded, counted with retained media like the images
+below. Decoded Lottie animations stay in a bounded in-memory cache of 32 animations.
 
 Custom emoji images are the files the connector already uploaded with the event. They live in the
 blob store with other chat media, once per content hash, and Storage counts their bytes with
@@ -284,12 +304,33 @@ cannot be fetched again from the network on demand, so they are not evictable ca
 - **Instagram** thread info carries nicknames, which mux shows. The thread query of mux's Instagram
   connector includes no theme or chat emoji, so Instagram chats keep the default look.
 
+### Telegram
+
+- A group's or channel's chat theme reaches mux from the full chat info the connector already reads
+  (`theme_emoticon`). Our Telegram fork resolves the emoticon through the account's chat theme
+  catalogue (`account.getChatThemes`), read at most once per session and again an hour after a
+  failed read. mux uses the theme's day settings: its wallpaper's colours wash the chat, and the last
+  of its message colours is the user's bubble colour. A channel's own wallpaper colours win over its
+  theme. A wallpaper image or pattern is not downloaded.
+- A full chat read without a theme or wallpaper clears the stored one.
+- A direct chat's theme and wallpaper are in the other user's full profile, which the connector
+  does not read. mux reads it with one `users.getFullUser` request only when the user opens that
+  direct chat in mux. It reads each person at most once a day per account: a stored look newer than
+  24 hours, or an attempt earlier in the session that failed, skips the request. The request never
+  runs during sync, backfill or in the background. It goes through the same pacing as the profile
+  bio read (one Telegram profile read at a time, at least 10 seconds apart, none during a flood
+  wait), and a refused or paced request leaves the chat as it is. The theme resolves through the
+  same catalogue as for groups, and the user's wallpaper colours win over the theme.
+- Peer name colours and emoji statuses stay in Telegram.
+
 ### Custom emoji per network
 
 - **Telegram** custom and premium emoji arrive in text as `data-mx-emoticon` images and in reactions
   as the emoji's image. A paid ⭐ reaction is skipped instead of failing the message's whole reaction
   sync (our Telegram fork).
 - **Discord** server emoji, including animated ones, arrive in text and reactions the same way.
+  Server nicknames arrive with each message as its per-message profile, so a message shows the
+  name its sender had in that server.
 - **Slack** workspace custom emoji arrive in reactions as images with their shortcode, and in text as
   `data-mx-emoticon` images.
 - **LINE** reactions arrive as images with their shortcode.
@@ -1036,6 +1077,11 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
   It never leaves rooms, blocks or reports anyone on Reddit.
 
 ## Signal (P1)
+
+A Signal contact is named by the nickname the user gave them in Signal, then the phone's contact
+name, then their Signal profile name, phone number or username. The nickname reaches the linked
+device through Signal's storage sync. Chat colours and wallpapers stay on the phone: linked devices
+do not receive them (see [chat customizations](#chat-customizations)).
 
 A direct chat can show Signal About text and its emoji under the person's name when the receiving
 account already has the decrypted profile in its local recipient cache. Opening the chat does not

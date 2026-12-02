@@ -321,6 +321,17 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return members, err
 
+	case "conversation.opened_look":
+		// The user opened a DM: read its theme where the network offers that (chat-networks.md "Telegram").
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		changed, err := c.openedChatLook(ctx, p.ConversationID)
+		return map[string]any{"changed": changed}, err
+
 	case "conversation.get":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`

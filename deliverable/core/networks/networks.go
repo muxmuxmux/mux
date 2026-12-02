@@ -164,6 +164,9 @@ type Network struct {
 	CachedProfileAbout func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (string, error)
 	// FetchProfileAbout is a user-initiated read for an exact DM. It returns the peer identity and text.
 	FetchProfileAbout func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (ProfileAboutSnapshot, error)
+	// FetchChatLook is a read when the user opens an exact DM: the chat's theme and wallpaper from
+	// the peer's full profile (chat-networks.md "Telegram"). The event names no portal.
+	FetchChatLook func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (ChatCustomizationEvent, error)
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
 	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult

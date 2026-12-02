@@ -267,7 +267,7 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("updateUserStatus on the existing session; userStatusOnline until it expires"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		IncomingCalls:       Yes("updatePhoneCall (requested) becomes a ringing call item for a 1:1 call"),
-		ChatCustomization:   Yes("custom and premium emoji in text and reactions; chat themes, wallpapers and peer colours stay in Telegram"),
+		ChatCustomization:   Yes("custom and premium emoji in text and reactions; group, channel and direct chat themes and wallpaper colours through the fork's ChatLookObserver and UserChatLook"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -327,7 +327,7 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresenceNone("Signal has no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		IncomingCalls:       Yes("a 1:1 call offer becomes a ringing call item with its type; the fork's hangups end it"),
-		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them"),
+		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them (contact nicknames name the contact)"),
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
@@ -373,7 +373,7 @@ var declared = map[string]Capabilities{
 		PresenceReceive:     PresencePassive("friend PRESENCE_UPDATE on the linked gateway; online only"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
 		IncomingCalls:       Yes("mux reads the user gateway's CALL_CREATE and CALL_UPDATE ringing list for DMs and group DMs, and stops on CALL_UPDATE or CALL_DELETE"),
-		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images"),
+		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images; server nicknames from per-message profiles"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),

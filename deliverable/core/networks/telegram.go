@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram, FetchProfileAbout: telegramFetchBio,
+	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram, FetchProfileAbout: telegramFetchBio, FetchChatLook: telegramFetchDMLook,
 		CanMentionUser: telegramCanMentionUser, Recommended: "qr", RecommendReason: "Most reliable; no code by SMS"})
 }
 
@@ -81,6 +81,7 @@ func newTelegram(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = connector.ValidateConfig(); err != nil {
 		return nil, err
 	}
+	connector.ChatLookObserver = telegramLookObserver(s)
 	// A ringing call answered in another session or ended stops ringing (chat-networks.md
 	// "Incoming calls"); its record still comes from the service message.
 	connector.CallUpdates = func(_ context.Context, login *bridgev2.UserLogin, callID, state string) {
