@@ -38,6 +38,8 @@ type mcpHost struct {
 	messageAction func(action string, convID int64, nativeID, value string) error
 	features      func(convID int64) (*Features, error)
 	sendBlast     func(groupID int64, body string) (int64, error)
+	calendarWrite func(w calendarWrite) (calendarWriteDone, error)
+	calendarWaits map[string]chan calendarWriteDone
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
 }
@@ -254,6 +256,13 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 		c.mcp.mu.Unlock()
 		c.mcpAvailabilityChanged()
 		return map[string]bool{"running": p.Running}, true, nil
+	}
+	if method == "mcp.calendar.write_done" {
+		d, err := parse[calendarWriteDone](params)
+		if err != nil {
+			return nil, true, err
+		}
+		return map[string]bool{"delivered": c.mcpCalendarWriteDone(d)}, true, nil
 	}
 	srv, err := c.mcpServer()
 	if err != nil {

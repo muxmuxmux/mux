@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -267,4 +268,208 @@ func (c *Core) mcpGetCalendarEvent(ctx context.Context, call *tb.Call) (*tb.Resu
 		return nil, tb.Errorf(tb.ErrNotFound, "no such event")
 	}
 	return &tb.Result{Records: []tb.Record{c.eventRecord(it, cv, p, call.Profile, call.Grant.HasScope(tb.ScopePeople))}}, nil
+}
+
+// ---- reviewed event creation ----
+
+// calendarWrite is one approved event write the host performs through its calendar adapter.
+type calendarWrite struct {
+	OperationID string `json:"operation_id"`
+	CalendarID  string `json:"calendar_id"`
+	AccountName string `json:"account_name"`
+	AccountType string `json:"account_type"`
+	Title       string `json:"title"`
+	Start       int64  `json:"start"`
+	End         int64  `json:"end"`
+	Zone        string `json:"zone"`
+	AllDay      bool   `json:"all_day"`
+	Location    string `json:"location,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// calendarWriteDone is the host's answer.
+type calendarWriteDone struct {
+	OperationID string `json:"operation_id"`
+	OK          bool   `json:"ok"`
+	EventID     string `json:"event_id,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+const mcpCalendarWriteWait = 20 * time.Second
+
+// mcpCalendarWrite asks the host to write the event and waits for its answer; tests replace it.
+func (c *Core) mcpCalendarWrite(ctx context.Context, w calendarWrite) (calendarWriteDone, error) {
+	c.mcp.mu.Lock()
+	f := c.mcp.calendarWrite
+	if c.mcp.calendarWaits == nil {
+		c.mcp.calendarWaits = map[string]chan calendarWriteDone{}
+	}
+	ch := make(chan calendarWriteDone, 1)
+	c.mcp.calendarWaits[w.OperationID] = ch
+	c.mcp.mu.Unlock()
+	defer func() {
+		c.mcp.mu.Lock()
+		delete(c.mcp.calendarWaits, w.OperationID)
+		c.mcp.mu.Unlock()
+	}()
+	if f != nil {
+		return f(w)
+	}
+	c.publish(map[string]any{"type": "mcp.calendar.write", "data": w})
+	select {
+	case d := <-ch:
+		return d, nil
+	case <-time.After(mcpCalendarWriteWait):
+		return calendarWriteDone{}, errors.New("no answer")
+	case <-ctx.Done():
+		return calendarWriteDone{}, ctx.Err()
+	}
+}
+
+// mcpCalendarWriteDone delivers the host's answer to a waiting write.
+func (c *Core) mcpCalendarWriteDone(d calendarWriteDone) bool {
+	c.mcp.mu.Lock()
+	ch := c.mcp.calendarWaits[d.OperationID]
+	c.mcp.mu.Unlock()
+	if ch == nil {
+		return false
+	}
+	select {
+	case ch <- d:
+	default:
+	}
+	return true
+}
+
+type calendarCreateDetail struct {
+	Action      string `json:"action"`
+	CalendarRef string `json:"calendar_ref"`
+	Calendar    string `json:"calendar"`
+	AccountID   string `json:"account_id"`
+	Title       string `json:"title"`
+	Start       string `json:"start"`
+	End         string `json:"end"`
+	Timezone    string `json:"timezone"`
+	AllDay      bool   `json:"all_day,omitempty"`
+	Location    string `json:"location,omitempty"`
+	Notes       string `json:"notes,omitempty"`
+	write       calendarWrite
+}
+
+func (c *Core) registerMuxCalendarWriteTools(b *tb.Broker) {
+	b.MustRegister(tb.RegistryMux, tb.Tool{
+		Name: "mux.review_calendar_create", Title: "Propose a calendar event",
+		Description: "Proposes a new event, without guests, on a granted writable calendar. Nothing is created until " +
+			"the user approves it in Mux; the result reports the provider's event ID or an unknown outcome.",
+		Scopes:      []tb.Scope{tb.ScopeCalendar, tb.ScopeCalendarCreate},
+		Approval:    tb.ApprovalAlways,
+		Annotations: tb.Annotations{OpenWorld: true},
+		Input: schema(pProfile+`,"calendar_ref":{"type":"string"},"title":{"type":"string","minLength":1},`+
+			`"start":{"type":"string","format":"date-time"},"end":{"type":"string","format":"date-time"},"timezone":{"type":"string"},`+
+			`"all_day":{"type":"boolean"},"location":{"type":"string"},"notes":{"type":"string"},"request_id":{"type":"string"}`,
+			"profile_id", "calendar_ref", "title", "start", "end", "timezone"),
+		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
+			d, err := c.resolveCalendarCreate(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			raw, _ := json.Marshal(d)
+			return &tb.Review{Summary: "Create “" + d.Title + "” on " + d.Calendar, Detail: raw}, nil
+		},
+		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
+			if !call.Approved {
+				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+			}
+			d, err := c.resolveCalendarCreate(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			d.write.OperationID = call.OperationID
+			done, err := c.mcpCalendarWrite(ctx, d.write)
+			r := &tb.Result{}
+			switch {
+			case err != nil:
+				// The adapter may or may not have written it: never retry, report unknown.
+				return r, r.SetData(map[string]any{"status": "unknown",
+					"note": "The calendar did not confirm the write. Check the calendar in Mux before trying again."})
+			case !done.OK:
+				return nil, tb.Errorf(tb.ErrUnsupported, "the calendar did not accept the event")
+			}
+			return r, r.SetData(map[string]any{"status": "created", "provider_event_id": done.EventID})
+		},
+	})
+}
+
+// deviceCalendars reads the calendars the host last synced for one device network.
+func (c *Core) deviceCalendars(ctx context.Context, network string) []devicecalendar.Calendar {
+	var cals []devicecalendar.Calendar
+	_, _ = c.reads.SourceStateJSON(ctx, network, "calendars", &cals)
+	return cals
+}
+
+func (c *Core) resolveCalendarCreate(ctx context.Context, call *tb.Call) (*calendarCreateDetail, error) {
+	var in struct {
+		ProfileID   string `json:"profile_id"`
+		CalendarRef string `json:"calendar_ref"`
+		Title       string `json:"title"`
+		Start       string `json:"start"`
+		End         string `json:"end"`
+		Timezone    string `json:"timezone"`
+		AllDay      bool   `json:"all_day"`
+		Location    string `json:"location"`
+		Notes       string `json:"notes"`
+		RequestID   string `json:"request_id"`
+	}
+	if err := call.Decode(&in); err != nil {
+		return nil, err
+	}
+	title := strings.TrimSpace(in.Title)
+	if title == "" || len([]rune(title)) > 300 || len([]rune(in.Location)) > 500 || len([]rune(in.Notes)) > mcpBodyMax {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "title, location or notes are too long or empty")
+	}
+	start, err := parseRFC3339(in.Start, "start")
+	if err != nil {
+		return nil, err
+	}
+	end, err := parseRFC3339(in.End, "end")
+	if err != nil {
+		return nil, err
+	}
+	if !end.After(start) || end.Sub(start) > 14*24*time.Hour {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "end must follow start, within 14 days")
+	}
+	if _, err := time.LoadLocation(in.Timezone); err != nil || in.Timezone == "" {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "timezone must be an IANA zone such as Europe/Bratislava")
+	}
+	accountID, calendarID, ok := strings.Cut(in.CalendarRef, "|")
+	if !ok {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such calendar")
+	}
+	a, err := c.reads.GetAccount(ctx, accountID)
+	if err != nil || a == nil || !call.AccountAllowed(a.Network, a.ID) {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such calendar")
+	}
+	// The calendar must be one the device synced, writable by the user, under this account.
+	var cal *devicecalendar.Calendar
+	for _, net := range []string{devicecalendar.NetworkAndroid, devicecalendar.NetworkMac} {
+		for _, k := range c.deviceCalendars(ctx, net) {
+			if k.ID == calendarID && net == a.Network {
+				k := k
+				cal = &k
+			}
+		}
+	}
+	if cal == nil {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such calendar")
+	}
+	if cal.Access < 500 {
+		return nil, tb.Errorf(tb.ErrUnsupported, "this calendar is read-only")
+	}
+	ref := calendarRef(accountID, calendarID)
+	d := &calendarCreateDetail{Action: "create_event", CalendarRef: ref, Calendar: cal.Name, AccountID: accountID, Title: title,
+		Start: start.UTC().Format(time.RFC3339), End: end.UTC().Format(time.RFC3339), Timezone: in.Timezone, AllDay: in.AllDay,
+		Location: strings.TrimSpace(in.Location), Notes: strings.TrimSpace(in.Notes)}
+	d.write = calendarWrite{CalendarID: calendarID, AccountName: cal.AccountName, AccountType: cal.AccountType, Title: title,
+		Start: start.UnixMilli(), End: end.UnixMilli(), Zone: in.Timezone, AllDay: in.AllDay, Location: d.Location, Description: d.Notes}
+	return d, nil
 }

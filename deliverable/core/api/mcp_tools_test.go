@@ -739,3 +739,78 @@ func TestMCPBlastSendNeedsEveryMemberInScope(t *testing.T) {
 		t.Fatal("sent without approval")
 	}
 }
+
+func TestMCPCalendarCreateWritesOnlyAfterApproval(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	res, err := devicecalendar.Sync(ctx, f.s, &devicecalendar.Request{Network: devicecalendar.NetworkAndroid,
+		WindowStart: now.Add(-48 * time.Hour).UnixMilli(), WindowEnd: now.Add(30 * 24 * time.Hour).UnixMilli(),
+		Calendars: []devicecalendar.Calendar{
+			{ID: "7", AccountName: "alice@example.com", AccountType: "com.google", Name: "Work", Owner: "alice@example.com", Access: 700, Visible: true},
+			{ID: "8", AccountName: "alice@example.com", AccountType: "com.google", Name: "Holidays", Access: 200, Visible: true}}})
+	if err != nil || len(res.Accounts) == 0 {
+		t.Fatalf("sync = %+v %v", res, err)
+	}
+	_ = f.s.SetSourceStateJSON(ctx, devicecalendar.NetworkAndroid, "calendars", []devicecalendar.Calendar{
+		{ID: "7", AccountName: "alice@example.com", AccountType: "com.google", Name: "Work", Access: 700, Visible: true},
+		{ID: "8", AccountName: "alice@example.com", AccountType: "com.google", Name: "Holidays", Access: 200, Visible: true}})
+	acct := res.Accounts[0]
+	var writes []calendarWrite
+	f.c.mcp.calendarWrite = func(w calendarWrite) (calendarWriteDone, error) {
+		writes = append(writes, w)
+		return calendarWriteDone{OperationID: w.OperationID, OK: true, EventID: "991"}, nil
+	}
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeCalendar, tb.ScopeCalendarCreate}})
+	start := now.Add(48 * time.Hour).Truncate(time.Hour)
+	args := map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": acct + "|7", "title": "Planning",
+		"start": start.Format(time.RFC3339), "end": start.Add(time.Hour).Format(time.RFC3339), "timezone": "Europe/Bratislava"}
+	if x := f.call(t, p, "mux.review_calendar_create", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": acct + "|8", "title": "x",
+		"start": args["start"], "end": args["end"], "timezone": "Europe/Bratislava"}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("read-only calendar = %+v", x.Error)
+	}
+	r := f.call(t, p, "mux.review_calendar_create", args)
+	if r.Proposal == nil || len(writes) != 0 {
+		t.Fatalf("proposal = %+v writes=%d", r, len(writes))
+	}
+	ref, _ := f.c.broker.Approve(r.Proposal.ID)
+	out := f.c.broker.ExecuteApproved(ctx, ref)
+	if out.Error != nil || len(writes) != 1 || writes[0].CalendarID != "7" || writes[0].Title != "Planning" || writes[0].OperationID != r.Proposal.ID ||
+		!strings.Contains(string(out.Data), `"provider_event_id":"991"`) {
+		t.Fatalf("execute = %+v %s writes=%+v", out.Error, out.Data, writes)
+	}
+	// A host that never answers yields an unknown outcome, not a failure to retry.
+	f.c.mcp.calendarWrite = func(w calendarWrite) (calendarWriteDone, error) { return calendarWriteDone{}, context.DeadlineExceeded }
+	args["title"] = "Review"
+	r = f.call(t, p, "mux.review_calendar_create", args)
+	ref, _ = f.c.broker.Approve(r.Proposal.ID)
+	if out := f.c.broker.ExecuteApproved(ctx, ref); out.Error != nil || !strings.Contains(string(out.Data), `"status":"unknown"`) {
+		t.Fatalf("unknown = %+v %s", out.Error, out.Data)
+	}
+}
+
+func TestMCPCalendarWriteRoundTrip(t *testing.T) {
+	f := newMCPFixture(t)
+	fn := func(b []byte) {
+		var e struct {
+			Type string        `json:"type"`
+			Data calendarWrite `json:"data"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Type == "mcp.calendar.write" {
+			go func() {
+				raw, _ := json.Marshal(calendarWriteDone{OperationID: e.Data.OperationID, OK: true, EventID: "42"})
+				_, _, _ = f.c.handleMCP("mcp.calendar.write_done", raw)
+			}()
+		}
+	}
+	f.c.emit.Store(&fn)
+	done, err := f.c.mcpCalendarWrite(context.Background(), calendarWrite{OperationID: "op_x", Title: "t"})
+	if err != nil || !done.OK || done.EventID != "42" {
+		t.Fatalf("round trip = %+v %v", done, err)
+	}
+	raw, _ := json.Marshal(calendarWriteDone{OperationID: "op_none"})
+	res, _, _ := f.c.handleMCP("mcp.calendar.write_done", raw)
+	if b, _ := json.Marshal(res); !strings.Contains(string(b), `"delivered":false`) {
+		t.Fatalf("stray answer = %s", b)
+	}
+}
