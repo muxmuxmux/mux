@@ -275,6 +275,19 @@ cannot be fetched again from the network on demand, so they are not evictable ca
 - **Instagram** thread info carries nicknames, which mux shows. The thread query of mux's Instagram
   connector includes no theme or chat emoji, so Instagram chats keep the default look.
 
+### Telegram
+
+- A group's or channel's chat theme reaches mux from the full chat info the connector already reads
+  (`theme_emoticon`). Our Telegram fork resolves the emoticon through the account's chat theme
+  catalogue (`account.getChatThemes`), read at most once per session and again an hour after a
+  failed read. mux uses the theme's day settings: its wallpaper's colours wash the chat, and the last
+  of its message colours is the user's bubble colour. A channel's own wallpaper colours win over its
+  theme. A wallpaper image or pattern is not downloaded.
+- A full chat read without a theme or wallpaper clears the stored one.
+- Direct chats keep the default look: their theme and wallpaper are in the user's full profile,
+  which the connector does not read, and mux adds no per-chat request for it.
+- Peer name colours and emoji statuses stay in Telegram.
+
 ### Custom emoji per network
 
 - **Telegram** custom and premium emoji arrive in text as `data-mx-emoticon` images and in reactions
