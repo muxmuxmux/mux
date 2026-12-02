@@ -402,7 +402,7 @@ var declared = map[string]Capabilities{
 		Stories:             No("no story viewer source in mux"),
 		PresenceReceive:     PresenceNone("X DMs have no presence"),
 		PresenceBroadcast:   No(noPresenceBroadcast),
-		IncomingCalls:       No("the connector drops X Chat call events"),
+		IncomingCalls:       No("the fork bridges X Chat call events; whether AVCallStarted arrives while a call rings is unverified"),
 		ChatCustomization:   No("X Chat has no chat customizations"),
 	},
 	"line": {

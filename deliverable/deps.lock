@@ -57,7 +57,7 @@ github.com/bwmarrin/discordgo => github.com/muxmuxmux/discordgo v0.0.0-202612011
 # connector off the release set. bump-release.sh keeps it unless TWITTER_COMMIT names another.
 # branch_pin: go.mau.fi/mautrix-twitter main
 # Bio, location and verified mark on ghost profiles, forked from that main commit (e388dd1f370cf77186e495270085bec61523fa5f).
-go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb  e0dedb7584bba3c3ffdbd78c56d9a77e17d3bf07  https://github.com/muxmuxmux/twitter
+go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202202543-5d5eb21baeb4  5d5eb21baeb419a8028f7f27fd208279c96db662  https://github.com/muxmuxmux/twitter
 
 # Main-commit pin, outside the monthly release set (chat-networks.md "LINE"): Beeper's LINE
 # connector (MIT) has no Go module tags; its 1.2.0 release (2026-05-17) lags six months of fixes.
