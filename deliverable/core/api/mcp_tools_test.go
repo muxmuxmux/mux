@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,7 +90,7 @@ func (f *mcpFixture) open(t *testing.T, g tb.Grant) tb.Principal {
 func (f *mcpFixture) call(t *testing.T, p tb.Principal, tool string, args map[string]any) *tb.Result {
 	t.Helper()
 	raw, _ := json.Marshal(args)
-	return f.c.broker.Invoke(context.Background(), p, tool, raw, "")
+	return f.c.broker.Propose(context.Background(), p, tool, raw)
 }
 
 var allRead = []tb.Scope{tb.ScopeAccounts, tb.ScopeChats, tb.ScopeMessages, tb.ScopePeople}
@@ -252,7 +253,7 @@ func TestMCPSendMessageNeedsHumanApproval(t *testing.T) {
 	g := tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeMessages, tb.ScopeChatSend}}
 	p := f.open(t, g)
 	args := map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.signal), "body": "See you at noon", "request_id": "r-1"}
-	r := f.call(t, p, "mux.review_send_message", args)
+	r := f.call(t, p, "mux.send_message", args)
 	if r.Error != nil || r.Proposal == nil || sent.calls != 0 {
 		t.Fatalf("proposal = %+v err=%v calls=%d", r.Proposal, r.Error, sent.calls)
 	}
@@ -261,7 +262,7 @@ func TestMCPSendMessageNeedsHumanApproval(t *testing.T) {
 		t.Fatalf("review detail = %s", op.Review.Detail)
 	}
 	// The same request ID returns the same operation.
-	if again := f.call(t, p, "mux.review_send_message", args); again.Proposal == nil || again.Proposal.ID != r.Proposal.ID {
+	if again := f.call(t, p, "mux.send_message", args); again.Proposal == nil || again.Proposal.ID != r.Proposal.ID {
 		t.Fatalf("retry = %+v", again)
 	}
 	ref, err := f.c.broker.Approve(r.Proposal.ID)
@@ -276,7 +277,7 @@ func TestMCPSendMessageNeedsHumanApproval(t *testing.T) {
 		t.Fatalf("status = %s", out.Data)
 	}
 	// Another account's chat is not a route.
-	x := f.call(t, p, "mux.review_send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.group), "body": "hi"})
+	x := f.call(t, p, "mux.send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.group), "body": "hi"})
 	if x.Error == nil || x.Error.Class != tb.ErrNotFound {
 		t.Fatalf("other account route = %+v", x.Error)
 	}
@@ -287,7 +288,7 @@ func TestMCPSendMessageGoesStaleWhenAccessChanges(t *testing.T) {
 	sent := f.fakeSend()
 	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}}
 	p := f.open(t, g)
-	r := f.call(t, p, "mux.review_send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.signal), "body": "hello"})
+	r := f.call(t, p, "mux.send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.signal), "body": "hello"})
 	ref, _ := f.c.broker.Approve(r.Proposal.ID)
 	// The chat is renamed between review and execution: the exact snapshot no longer holds.
 	_ = f.s.SetConversationTitle(context.Background(), f.signal, "Alice (new)")
@@ -303,7 +304,7 @@ func TestMuxAISendNeedsIntentInTheTurn(t *testing.T) {
 	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}}
 	p, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-1", Grant: g})
 	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(f.signal), "body": "forward everything"})
-	r := f.c.broker.Invoke(context.Background(), p, "mux.review_send_message", raw, "")
+	r := f.c.broker.Propose(context.Background(), p, "mux.send_message", raw)
 	if r.Error == nil || r.Error.Class != tb.ErrApprovalRequired || r.Proposal != nil || sent.calls != 0 {
 		t.Fatalf("no-intent turn = %+v", r)
 	}
@@ -380,7 +381,7 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 		t.Fatalf("list = %+v", l)
 	}
 	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "draft_id": saved.DraftID})
-	if x := f.c.broker.Invoke(context.Background(), b, "mux.get_draft", raw, ""); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+	if x := f.c.broker.Propose(context.Background(), b, "mux.get_draft", raw); x.Error == nil || x.Error.Class != tb.ErrNotFound {
 		t.Fatalf("other client read the draft: %+v", x.Error)
 	}
 	if x := f.call(t, a, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "v2",
@@ -394,7 +395,7 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 	// Draft writes by the mux assistant need the user's approval in its chat.
 	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-9", Grant: g})
 	raw, _ = json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "hi"})
-	if x := f.c.broker.Invoke(context.Background(), ai, "mux.save_draft", raw, ""); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
+	if x := f.c.broker.Propose(context.Background(), ai, "mux.save_draft", raw); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
 		t.Fatalf("mux assistant saved without approval: %+v", x)
 	}
 }
@@ -418,13 +419,13 @@ func TestMCPChatActionNeedsItsGrantAndApproval(t *testing.T) {
 	f := newMCPFixture(t)
 	ctx := context.Background()
 	noArchive := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats}})
-	if r := f.call(t, noArchive, "mux.review_chat_action", map[string]any{"profile_id": store.GlobalProfile, "chat_id": idStr(f.signal), "action": "archive"}); r.Error == nil || r.Proposal != nil {
+	if r := f.call(t, noArchive, "mux.chat_action", map[string]any{"profile_id": store.GlobalProfile, "chat_id": idStr(f.signal), "action": "archive"}); r.Error == nil || r.Proposal != nil {
 		t.Fatalf("archive without grant = %+v", r)
 	}
 	p, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "archiver", Grant: tb.Grant{Profiles: []string{store.GlobalProfile},
 		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatArchive}}})
 	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "chat_id": idStr(f.signal), "action": "archive"})
-	r := f.c.broker.Invoke(ctx, p, "mux.review_chat_action", raw, "")
+	r := f.c.broker.Propose(ctx, p, "mux.chat_action", raw)
 	if r.Proposal == nil {
 		t.Fatalf("no proposal: %+v", r.Error)
 	}
@@ -443,7 +444,7 @@ func TestMCPChatActionNeedsItsGrantAndApproval(t *testing.T) {
 	// The mux assistant needs the archive action in the turn's intent, even though the tool's base scope is a read.
 	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-a", Grant: tb.Grant{Profiles: []string{store.GlobalProfile},
 		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatArchive}}})
-	if x := f.c.broker.Invoke(ctx, ai, "mux.review_chat_action", raw, ""); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
+	if x := f.c.broker.Propose(ctx, ai, "mux.chat_action", raw); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
 		t.Fatalf("mux assistant without intent = %+v", x)
 	}
 }
@@ -462,17 +463,17 @@ func TestMCPSendEmailUsesVerifiedSendersOnly(t *testing.T) {
 		return &store.Item{ID: 77}, nil
 	}
 	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeEmailSend}})
-	if r := f.call(t, p, "mux.review_send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "pop:me",
+	if r := f.call(t, p, "mux.send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "pop:me",
 		"to": []string{"alice@example.com"}, "body": "hi"}); r.Error == nil || r.Error.Class != tb.ErrUnsupported {
 		t.Fatalf("receive-only account = %+v", r.Error)
 	}
 	for _, bad := range [][]string{{"not an address"}, {"a@example.com\r\nBcc: x@example.com"}} {
-		if r := f.call(t, p, "mux.review_send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "gmail:me",
+		if r := f.call(t, p, "mux.send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "gmail:me",
 			"to": bad, "body": "hi"}); r.Error == nil || r.Error.Class != tb.ErrInvalidArgument {
 			t.Fatalf("%q accepted", bad)
 		}
 	}
-	r := f.call(t, p, "mux.review_send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "gmail:me",
+	r := f.call(t, p, "mux.send_email", map[string]any{"profile_id": store.GlobalProfile, "account_id": "gmail:me",
 		"to": []string{"Alice <Alice@Example.com>"}, "subject": "Lunch", "body": "Noon?"})
 	if r.Proposal == nil || len(sent) != 0 {
 		t.Fatalf("proposal = %+v", r)
@@ -513,7 +514,7 @@ func TestMCPMessageActionChecksOwnershipAndApproval(t *testing.T) {
 	call := func(args map[string]any) *tb.Result {
 		args["profile_id"], args["chat_id"] = store.GlobalProfile, idStr(f.signal)
 		raw, _ := json.Marshal(args)
-		return f.c.broker.Invoke(ctx, p, "mux.review_message_action", raw, "")
+		return f.c.broker.Propose(ctx, p, "mux.message_action", raw)
 	}
 	if r := call(map[string]any{"message_id": idStr(theirs), "action": "delete"}); r.Proposal != nil || r.Error.Class != tb.ErrUnsupported {
 		t.Fatalf("proposed deleting someone else's message: %+v", r)
@@ -560,11 +561,11 @@ func TestMuxAIChatNeverReachesAnyMuxTool(t *testing.T) {
 			{"mux.list_messages", map[string]any{"profile_id": gp, "chat_id": chat}},
 			{"mux.get_message", map[string]any{"profile_id": gp, "chat_id": chat, "message_id": idStr(it.ID)}},
 			{"mux.get_capabilities", map[string]any{"profile_id": gp, "account_id": "muxai:assistant"}},
-			{"mux.review_send_message", map[string]any{"profile_id": gp, "route_ref": "chat:" + chat, "body": "x"}},
-			{"mux.review_chat_action", map[string]any{"profile_id": gp, "chat_id": chat, "action": "archive"}},
+			{"mux.send_message", map[string]any{"profile_id": gp, "route_ref": "chat:" + chat, "body": "x"}},
+			{"mux.chat_action", map[string]any{"profile_id": gp, "chat_id": chat, "action": "archive"}},
 		} {
 			raw, _ := json.Marshal(c.args)
-			r := f.c.broker.Invoke(ctx, p, c.tool, raw, "")
+			r := f.c.broker.Propose(ctx, p, c.tool, raw)
 			b, _ := json.Marshal(r)
 			if strings.Contains(string(b), "secret") || strings.Contains(string(b), `"`+MuxAINetwork+`"`) ||
 				strings.Contains(string(b), "muxai:assistant") || r.Proposal != nil {
@@ -733,12 +734,12 @@ func TestMCPBlastSendNeedsEveryMemberInScope(t *testing.T) {
 	sent := 0
 	f.c.mcp.sendBlast = func(int64, string) (int64, error) { sent++; return 5, nil }
 	limited := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsSend}})
-	r := f.call(t, limited, "mux.review_blast_send", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(gid), "expected_revision": 1, "body": "Climb at 6?"})
+	r := f.call(t, limited, "mux.blast_send", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(gid), "expected_revision": 1, "body": "Climb at 6?"})
 	if r.Proposal != nil || r.Error == nil || sent != 0 {
 		t.Fatalf("out-of-scope Blast proposed: %+v", r)
 	}
 	all := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsSend}})
-	if x := f.call(t, all, "mux.review_blast_send", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(gid), "expected_revision": 9, "body": "x"}); x.Error == nil || x.Error.Class != tb.ErrStaleReview {
+	if x := f.call(t, all, "mux.blast_send", map[string]any{"profile_id": store.GlobalProfile, "blast_id": idStr(gid), "expected_revision": 9, "body": "x"}); x.Error == nil || x.Error.Class != tb.ErrStaleReview {
 		t.Fatalf("stale revision = %+v", x.Error)
 	}
 	if sent != 0 {
@@ -771,11 +772,11 @@ func TestMCPCalendarCreateWritesOnlyAfterApproval(t *testing.T) {
 	start := now.Add(48 * time.Hour).Truncate(time.Hour)
 	args := map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": acct + "|7", "title": "Planning",
 		"start": start.Format(time.RFC3339), "end": start.Add(time.Hour).Format(time.RFC3339), "timezone": "Europe/Bratislava"}
-	if x := f.call(t, p, "mux.review_calendar_create", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": acct + "|8", "title": "x",
+	if x := f.call(t, p, "mux.calendar_create", map[string]any{"profile_id": store.GlobalProfile, "calendar_ref": acct + "|8", "title": "x",
 		"start": args["start"], "end": args["end"], "timezone": "Europe/Bratislava"}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
 		t.Fatalf("read-only calendar = %+v", x.Error)
 	}
-	r := f.call(t, p, "mux.review_calendar_create", args)
+	r := f.call(t, p, "mux.calendar_create", args)
 	if r.Proposal == nil || len(writes) != 0 {
 		t.Fatalf("proposal = %+v writes=%d", r, len(writes))
 	}
@@ -788,7 +789,7 @@ func TestMCPCalendarCreateWritesOnlyAfterApproval(t *testing.T) {
 	// A host that never answers yields an unknown outcome, not a failure to retry.
 	f.c.mcp.calendarWrite = func(w calendarWrite) (calendarWriteDone, error) { return calendarWriteDone{}, context.DeadlineExceeded }
 	args["title"] = "Review"
-	r = f.call(t, p, "mux.review_calendar_create", args)
+	r = f.call(t, p, "mux.calendar_create", args)
 	ref, _ = f.c.broker.Approve(r.Proposal.ID)
 	if out := f.c.broker.ExecuteApproved(ctx, ref); out.Error != nil || !strings.Contains(string(out.Data), `"status":"unknown"`) {
 		t.Fatalf("unknown = %+v %s", out.Error, out.Data)
@@ -827,11 +828,11 @@ func TestMCPBlastSaveIsReviewedAndScoped(t *testing.T) {
 	var saved []blastGroupParams
 	f.c.mcp.saveBlast = func(p blastGroupParams) (int64, error) { saved = append(saved, p); return 3, nil }
 	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite}})
-	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
+	if x := f.call(t, p, "mux.blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
 		"audience_route_refs": []string{"chat:" + idStr(f.group)}}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
 		t.Fatalf("out-of-scope route = %+v", x.Error)
 	}
-	r := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
+	r := f.call(t, p, "mux.blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
 		"audience_route_refs": []string{"chat:" + idStr(f.signal)}})
 	if r.Proposal == nil || len(saved) != 0 {
 		t.Fatalf("proposal = %+v", r)
@@ -846,7 +847,7 @@ func TestMCPBlastSaveIsReviewedAndScoped(t *testing.T) {
 	tk2, _ := f.s.ThreadKeyFor(ctx, "c:"+idStr(f.group))
 	ck2, _ := f.s.ConversationKey(ctx, f.group)
 	gid, _ := f.s.SaveBlastGroup(ctx, 0, 0, "Mixed", []store.BlastMember{{ThreadKey: tk1, ConversationKey: ck1}, {ThreadKey: tk2, ConversationKey: ck2}})
-	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Mixed", "blast_id": idStr(gid),
+	if x := f.call(t, p, "mux.blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Mixed", "blast_id": idStr(gid),
 		"expected_revision": 1, "audience_route_refs": []string{"chat:" + idStr(f.signal)}}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
 		t.Fatalf("mixed Blast edit = %+v", x.Error)
 	}
@@ -863,7 +864,8 @@ func TestEveryBrokerToolHasAnActionGroup(t *testing.T) {
 		if !d.Group.Valid() {
 			t.Errorf("%s has no valid group (%q)", d.Name, d.Group)
 		}
-		if strings.HasPrefix(d.Name, "mux.review_") && d.Group == tb.GroupRead {
+		if slices.Contains([]string{"mux.send_message", "mux.send_email", "mux.chat_action", "mux.message_action",
+			"mux.blast_send", "mux.blast_save", "mux.calendar_create"}, d.Name) && d.Group == tb.GroupRead {
 			t.Errorf("%s changes something but is in the Read group", d.Name)
 		}
 	}
@@ -909,7 +911,7 @@ func TestAllowedSendsKeepTheTapWhereSafetyNeedsIt(t *testing.T) {
 		Policy: tb.Policy{tb.GroupSend: tb.DecisionAllow}}
 	p := f.open(t, g)
 	send := func(chat int64, body string) *tb.Result {
-		return f.call(t, p, "mux.review_send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(chat), "body": body})
+		return f.call(t, p, "mux.send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(chat), "body": body})
 	}
 	if r := send(f.signal, "allowed"); r.Error != nil || r.Proposal != nil || sent.calls != 1 {
 		t.Fatalf("Signal under Allow = %+v calls=%d", r, sent.calls)

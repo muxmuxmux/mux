@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultPolicyAllowsReadsAndAsksForChanges(t *testing.T) {
@@ -32,13 +33,13 @@ func TestAllowRunsChangesWithoutACardAndAudits(t *testing.T) {
 	g := fullGrant
 	g.Policy = Policy{GroupSend: DecisionAllow}
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g})
-	r := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), "")
+	r := f.b.Propose(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`))
 	if r.Error != nil || r.Proposal != nil || len(f.sent) != 1 {
 		t.Fatalf("allowed send = %+v sent=%d", r, len(f.sent))
 	}
 	found := false
 	for _, e := range f.audit.Entries("c1") {
-		if e.Event == AuditAutoApproved && e.Tool == "mux.review_send_message" && e.Outcome == "ok" && strings.HasPrefix(e.Operation, "auto_") {
+		if e.Event == AuditAutoApproved && e.Tool == "mux.send_message" && e.Outcome == "ok" && strings.HasPrefix(e.Operation, "auto_") {
 			found = true
 		}
 	}
@@ -47,7 +48,7 @@ func TestAllowRunsChangesWithoutACardAndAudits(t *testing.T) {
 	}
 	ds, _ := f.b.List(ctx, p)
 	for _, d := range ds {
-		if d.Name == "mux.review_send_message" && (d.NeedsApproval || d.Group != GroupSend) {
+		if d.Name == "mux.send_message" && (d.NeedsApproval || d.Group != GroupSend) {
 			t.Fatalf("descriptor = %+v", d)
 		}
 	}
@@ -58,12 +59,12 @@ func TestAllowNeverWidensMuxAIIntent(t *testing.T) {
 	g := fullGrant
 	g.Policy = Policy{GroupSend: DecisionAllow}
 	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "turn", Grant: g})
-	r := f.b.Invoke(context.Background(), p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), "")
+	r := f.b.Propose(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`))
 	if r.Error == nil || r.Error.Class != ErrApprovalRequired || len(f.sent) != 0 {
 		t.Fatalf("out-of-intent allowed send = %+v", r)
 	}
 	_ = f.b.SetIntent(p, []Scope{ScopeChatSend})
-	if r := f.b.Invoke(context.Background(), p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), ""); r.Error != nil || len(f.sent) != 1 {
+	if r := f.b.Propose(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`)); r.Error != nil || len(f.sent) != 1 {
 		t.Fatalf("in-intent allowed send = %+v", r)
 	}
 }
@@ -77,7 +78,7 @@ func TestNeverHidesAndRefuses(t *testing.T) {
 	if len(ds) != 0 {
 		t.Fatalf("listed under Never: %s", names(ds))
 	}
-	r := f.b.Invoke(context.Background(), p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`), "")
+	r := f.b.Propose(context.Background(), p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`))
 	if r.Error == nil {
 		t.Fatal("blocked read ran")
 	}
@@ -90,7 +91,7 @@ func TestAskForReadsShowsAGenericCard(t *testing.T) {
 	g.Policy = Policy{GroupRead: DecisionAsk}
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g, Limits: Limits{ProposalsPerMinute: 60, MaxPending: 5}})
 	args := json.RawMessage(`{"profile_id":"p1"}`)
-	r := f.b.Invoke(ctx, p, "mux.list_chats", args, "")
+	r := f.b.Propose(ctx, p, "mux.list_chats", args)
 	if r.Proposal == nil || r.Proposal.Group != GroupRead || len(r.Records) != 0 {
 		t.Fatalf("read under Ask = %+v", r)
 	}
@@ -104,7 +105,7 @@ func TestPolicyChangeKeepsTheSessionAndPendingCards(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
-	r := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"a"}`), "")
+	r := f.b.Propose(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"a"}`))
 	if r.Proposal == nil {
 		t.Fatal("no card under the default Ask")
 	}
@@ -114,7 +115,7 @@ func TestPolicyChangeKeepsTheSessionAndPendingCards(t *testing.T) {
 	if op, _ := f.b.Proposal(r.Proposal.ID); op.State != OpPending {
 		t.Fatalf("pending card = %s", op.State)
 	}
-	if x := f.b.Invoke(ctx, p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"b"}`), ""); x.Error != nil || x.Proposal != nil || len(f.sent) != 1 {
+	if x := f.b.Propose(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"b"}`)); x.Error != nil || x.Proposal != nil || len(f.sent) != 1 {
 		t.Fatalf("next call = %+v", x)
 	}
 	if err := f.b.SetPolicy(p, Policy{"nope": DecisionAllow}); err == nil {
@@ -127,24 +128,24 @@ func TestBackgroundTurnsSeeOnlyAllowedChanges(t *testing.T) {
 	ctx := context.Background()
 	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule", Grant: fullGrant})
 	ds, _ := f.b.List(ctx, bg)
-	if strings.Contains(names(ds), "review_send_message") {
+	if strings.Contains(names(ds), "send_message") {
 		t.Fatal("background saw a change under Ask")
 	}
 	g := fullGrant
 	g.Policy = Policy{GroupSend: DecisionAllow}
 	bg2, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule2", Grant: g})
 	ds, _ = f.b.List(ctx, bg2)
-	if !strings.Contains(names(ds), "review_send_message") {
+	if !strings.Contains(names(ds), "send_message") {
 		t.Fatalf("background missing an allowed change: %s", names(ds))
 	}
-	if r := f.b.Invoke(ctx, bg2, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), ""); r.Error != nil || len(f.sent) != 1 {
+	if r := f.b.Propose(ctx, bg2, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`)); r.Error != nil || len(f.sent) != 1 {
 		t.Fatalf("background allowed send = %+v", r)
 	}
 	// Phone tools stay out of background turns whatever the policy.
 	g.Policy[GroupPhone] = DecisionAllow
 	g.Scopes = append(g.Scopes, "phone.battery")
 	bg3, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule3", Grant: g})
-	if r := f.b.Invoke(ctx, bg3, "phone.battery.get", nil, ""); r.Error == nil {
+	if r := f.b.Propose(ctx, bg3, "phone.battery.get", nil); r.Error == nil {
 		t.Fatal("background reached a phone tool")
 	}
 }
@@ -152,7 +153,7 @@ func TestBackgroundTurnsSeeOnlyAllowedChanges(t *testing.T) {
 func TestPhoneSessionReadsNeedNoCardUnderAsk(t *testing.T) {
 	f := newFixture(t)
 	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t", Grant: Grant{Scopes: []Scope{"phone.battery"}}})
-	if r := f.b.Invoke(context.Background(), p, "phone.battery.get", nil, ""); r.Error != nil || r.Proposal != nil {
+	if r := f.b.Propose(context.Background(), p, "phone.battery.get", nil); r.Error != nil || r.Proposal != nil {
 		t.Fatalf("battery under Ask = %+v", r)
 	}
 }
@@ -186,13 +187,101 @@ func TestAutoBlockSendsAnAllowedActionToACard(t *testing.T) {
 	g := fullGrant
 	g.Policy = Policy{GroupSend: DecisionAllow}
 	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g})
-	r := f.b.Invoke(context.Background(), p, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), "")
+	r := f.b.Propose(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`))
 	if r.Proposal == nil || len(f.sent) != 0 {
 		t.Fatalf("blocked allow = %+v", r)
 	}
 	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule", Grant: g})
-	if x := f.b.Invoke(context.Background(), bg, "mux.review_send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), ""); x.Error == nil ||
+	if x := f.b.Propose(context.Background(), bg, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`)); x.Error == nil ||
 		x.Error.Class != ErrApprovalRequired || !strings.Contains(x.Error.Message, "Discord") || len(f.sent) != 0 {
 		t.Fatalf("background blocked allow = %+v", x)
+	}
+}
+
+// waitCard returns a session's pending proposal once a blocking Invoke created it.
+func waitCard(t *testing.T, b *Broker, key string) *Proposal {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		for _, p := range b.Proposals(key) {
+			if p.State == OpPending {
+				return p
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("no card")
+	return nil
+}
+
+func TestDirectActionsUnderEachDecision(t *testing.T) {
+	ctx := context.Background()
+	args := json.RawMessage(`{"profile_id":"p1","body":"hi"}`)
+
+	// Allow: runs at once with the real outcome.
+	f := newFixture(t)
+	g := fullGrant
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "allow", Grant: g})
+	if r := f.b.Invoke(ctx, p, "mux.send_message", args, ""); r.Error != nil || r.Proposal != nil || len(f.sent) != 1 {
+		t.Fatalf("allow = %+v", r)
+	}
+
+	// Ask: blocks until approved, then sends and returns the outcome without a proposal.
+	f = newFixture(t)
+	p, _ = f.b.Open(Session{Source: SourceMCPClient, ID: "ask", Grant: fullGrant})
+	done := make(chan *Result, 1)
+	go func() { done <- f.b.Invoke(ctx, p, "mux.send_message", args, "") }()
+	card := waitCard(t, f.b, p.SessionKey())
+	select {
+	case <-done:
+		t.Fatal("returned before the decision")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if ref, err := f.b.Approve(card.ID); err != nil || ref != "" {
+		t.Fatalf("approve with a waiter = %q %v", ref, err)
+	}
+	if r := <-done; r.Error != nil || r.Proposal != nil || len(f.sent) != 1 {
+		t.Fatalf("approved = %+v sent=%d", r, len(f.sent))
+	}
+
+	// Decline: returns denied and does nothing.
+	f = newFixture(t)
+	p, _ = f.b.Open(Session{Source: SourceMCPClient, ID: "decline", Grant: fullGrant})
+	go func() { done <- f.b.Invoke(ctx, p, "mux.send_message", args, "") }()
+	card = waitCard(t, f.b, p.SessionKey())
+	_ = f.b.Decline(card.ID)
+	if r := <-done; r.Error == nil || r.Error.Class != ErrDenied || len(f.sent) != 0 {
+		t.Fatalf("declined = %+v", r)
+	}
+
+	// Ban-risk destination: Allow still waits for a card.
+	f = newFixture(t)
+	f.b.opts.AutoBlock = func(Group, *Review) string { return "Discord needs your tap" }
+	p, _ = f.b.Open(Session{Source: SourceMCPClient, ID: "banrisk", Grant: g})
+	go func() { done <- f.b.Invoke(ctx, p, "mux.send_message", args, "") }()
+	card = waitCard(t, f.b, p.SessionKey())
+	if len(f.sent) != 0 {
+		t.Fatal("sent without the tap")
+	}
+	_, _ = f.b.Approve(card.ID)
+	if r := <-done; r.Error != nil || len(f.sent) != 1 {
+		t.Fatalf("ban-risk after tap = %+v", r)
+	}
+}
+
+func TestProposeReturnsAtOnceForCardHosts(t *testing.T) {
+	f := newFixture(t)
+	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "turn", Grant: fullGrant})
+	_ = f.b.SetIntent(p, []Scope{ScopeChatSend})
+	r := f.b.Propose(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`))
+	if r.Proposal == nil || !strings.Contains(string(r.Data), "waiting_for_user") || strings.Contains(string(r.Data), "Nothing was sent") {
+		t.Fatalf("propose = %+v %s", r, r.Data)
+	}
+	ref, err := f.b.Approve(r.Proposal.ID)
+	if err != nil || ref == "" {
+		t.Fatalf("approve without a waiter = %q %v", ref, err)
+	}
+	if x := f.b.Invoke(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), ref); x.Error != nil || len(f.sent) != 1 {
+		t.Fatalf("resume = %+v", x)
 	}
 }
