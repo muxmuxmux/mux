@@ -25,7 +25,10 @@ type ToolDescriptor struct {
 	Description string          `json:"description"`
 	Schema      json.RawMessage `json:"schema"`
 	Class       ToolClass       `json:"class"`
-	Action      string          `json:"action,omitempty"`
+	// AutoApproved is a change in an action group the user set to Allow: the intent check still
+	// applies, then it runs without a card (mux-ai.md "Approval settings").
+	AutoApproved bool   `json:"auto_approved,omitempty"`
+	Action       string `json:"action,omitempty"`
 	// Device tools (Phone/Mac) run only in interactive turns.
 	Device bool `json:"device,omitempty"`
 }
@@ -105,8 +108,8 @@ func ArgsHash(args json.RawMessage) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// offered filters descriptors to what this turn may see: background turns get read tools
-// without device tools. Interactive turns see every tool; a call outside the turn's intent
+// offered filters descriptors to what this turn may see: background turns get read tools and
+// changes in groups the user set to Allow, without device tools. Interactive turns see every tool; a call outside the turn's intent
 // scope still needs the user's tap on a card that says they did not ask for it.
 func offered(ds []ToolDescriptor, p Principal) []ToolDescriptor {
 	var out []ToolDescriptor
@@ -114,7 +117,8 @@ func offered(ds []ToolDescriptor, p Principal) []ToolDescriptor {
 		if strings.HasPrefix(d.Name, "mux.history_") || d.Name == pseudoCard || d.Name == pseudoQuoted {
 			continue
 		}
-		if p.Background && (d.Class != ClassRead || d.Device) {
+		// Background turns get reads and the changes the user set to Allow, never device tools.
+		if p.Background && (d.Device || (d.Class != ClassRead && !d.AutoApproved)) {
 			continue
 		}
 		out = append(out, d)

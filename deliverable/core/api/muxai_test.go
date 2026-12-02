@@ -127,7 +127,7 @@ func TestMuxAIApprovalCardThroughTheCore(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(script.serve))
 	defer srv.Close()
 	var sent []string
-	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.test_save_note", Description: "Save a local note (test).",
+	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.test_save_note", Group: toolbroker.GroupOrganize, Description: "Save a local note (test).",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeDraftsWrite}, Approval: toolbroker.ApprovalAgent,
 		Input: json.RawMessage(`{"type":"object"}`),
 		Run: func(ctx context.Context, cl *toolbroker.Call) (*toolbroker.Result, error) {

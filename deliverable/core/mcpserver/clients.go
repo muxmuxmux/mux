@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -92,6 +93,9 @@ func expiry(now time.Time, days int) time.Time {
 }
 
 func checkMCPGrant(g tb.Grant) error {
+	if err := g.Policy.Check(); err != nil {
+		return err
+	}
 	for _, sc := range g.Scopes {
 		if !isMuxScope(sc) {
 			return errors.New("unknown scope " + string(sc))
@@ -188,11 +192,15 @@ func (s *Server) UpdateClient(ctx context.Context, req UpdateClientRequest) (*Cl
 		}
 	}
 	bump := false
+	policyOnly := false
 	if req.Grant != nil {
 		if err := checkMCPGrant(*req.Grant); err != nil {
 			return nil, err
 		}
-		c.Grant, bump = *req.Grant, true
+		// Approval settings alone apply from the next call without ending the session.
+		policyOnly = sameGrantIgnoringPolicy(c.Grant, *req.Grant)
+		bump = !policyOnly
+		c.Grant = *req.Grant
 	}
 	if req.ExpiresDays != nil {
 		c.Expires, bump = expiry(s.now(), *req.ExpiresDays), true
@@ -206,9 +214,56 @@ func (s *Server) UpdateClient(ctx context.Context, req UpdateClientRequest) (*Cl
 	if bump {
 		s.invalidate(c.ID)
 		s.audit(tb.AuditEntry{Event: tb.AuditGrantChange, Source: tb.SourceMCPClient, SessionID: c.ID, Outcome: "updated"})
+	} else if policyOnly {
+		s.applyPolicy(c.ID, c.Grant.Policy)
 	}
 	s.emitClients()
 	return c, nil
+}
+
+func sameGrantIgnoringPolicy(a, b tb.Grant) bool {
+	a.Policy, b.Policy = nil, nil
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return string(ja) == string(jb)
+}
+
+// SetClientPolicy sets one group's decision for a client (mcp-server.md "Approval settings"). It
+// applies from the client's next call and keeps its session and pending cards.
+func (s *Server) SetClientPolicy(ctx context.Context, id string, group tb.Group, decision tb.Decision) (*Client, error) {
+	c, err := s.db.client(ctx, id)
+	if err != nil || c == nil || c.Revoked {
+		return nil, errors.New("no such client")
+	}
+	if group == tb.GroupPhone {
+		return nil, errors.New("device tools are never available to MCP clients")
+	}
+	pol := c.Grant.Policy.Clone()
+	if pol == nil {
+		pol = tb.Policy{}
+	}
+	pol[group] = decision
+	if err := pol.Check(); err != nil {
+		return nil, err
+	}
+	c.Grant.Policy = pol
+	if err := s.db.putClient(ctx, c); err != nil {
+		return nil, err
+	}
+	s.applyPolicy(id, pol)
+	s.audit(tb.AuditEntry{Event: tb.AuditGrantChange, Source: tb.SourceMCPClient, SessionID: id, Outcome: "policy"})
+	s.emitClients()
+	return c, nil
+}
+
+// applyPolicy updates a live broker session's policy.
+func (s *Server) applyPolicy(clientID string, pol tb.Policy) {
+	s.mu.Lock()
+	ss := s.sessions[clientID]
+	s.mu.Unlock()
+	if ss != nil {
+		_ = s.broker.SetPolicy(ss.p, pol)
+	}
 }
 
 // RotateClient issues a new credential; the old one, sessions and tokens stop working. The

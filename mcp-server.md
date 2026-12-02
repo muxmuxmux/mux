@@ -144,6 +144,26 @@ or the activity chat. Editing a grant, rotating, expiry and revocation all bump 
 epoch. That invalidates its sessions, cursors and pending proposals. Work already confirmed by the
 user follows its normal cancellation and status path.
 
+## Approval settings
+
+Each client has its own approval settings with the same action groups as the mux assistant (see
+[mux-ai.md](mux-ai.md#tools-and-approvals)): Read, Send messages and replies, Edit or organize,
+Contacts, Delete, Calendar changes and Settings and accounts. Phone tools never apply: device tools
+are not reachable over the network. Each group is **Allow**, **Ask** or **Never**; a new client
+allows Read and asks for everything else. The grant still decides what a client may touch at all:
+a group set to Allow only removes the card for actions the grant already permits.
+
+- **Allow** carries the action out at once, through the same checks and paths as an approved one,
+  and records it in the client's chat and the audit as allowed by setting. Sends, reactions,
+  edits and deletes on networks that forbid automation, and sends and deletes in an Incognito
+  chat, still get a card (see [safety.md](safety.md#rules)).
+- **Ask** shows the approval card described below.
+- **Never** removes the group's tools from the client's list, and a call is refused.
+
+The client's **Approvals** menu item edits the settings. Each card also offers **Always allow**
+the card's group. A change applies from the client's next call and keeps its session; a pending
+card stays until the user decides it.
+
 ## Reviewed writes
 
 Remote claims, tool hints and model output cannot create an approval. A client has at most 2

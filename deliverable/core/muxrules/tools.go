@@ -81,6 +81,8 @@ func RegisterTools(b *toolbroker.Broker, svc *Service) error {
 	return b.Register(toolbroker.RegistryMux, toolbroker.Tool{
 		Name:  ToolProposeRule,
 		Title: "Propose a rule",
+		// Creating a rule changes Mux AI's settings (mux-ai.md "Approval settings").
+		Group: toolbroker.GroupSettings,
 		Description: "Propose a rule the user asked for in this chat: on new incoming mail or messages in exact " +
 			"accounts, matching exact senders, conversations or active hours, group notifications, leave a " +
 			"draft or run a background summary. The user reviews and approves it. Rules never send.",

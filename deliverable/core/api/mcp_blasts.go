@@ -17,13 +17,13 @@ import (
 
 func (c *Core) registerMuxBlastReadTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.list_blasts", Title: "List Blasts", Scopes: []tb.Scope{tb.ScopeBlasts}, Annotations: readOnly,
+		Name: "mux.list_blasts", Group: tb.GroupRead, Title: "List Blasts", Scopes: []tb.Scope{tb.ScopeBlasts}, Annotations: readOnly,
 		Description: "Lists saved Blasts (named audiences) that have at least one member inside this client's access, newest activity first.",
 		Input:       schema(pProfile+`,`+pPage, "profile_id"),
 		Run:         c.mcpListBlasts,
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.get_blast", Title: "Get Blast", Scopes: []tb.Scope{tb.ScopeBlasts}, Annotations: readOnly,
+		Name: "mux.get_blast", Group: tb.GroupRead, Title: "Get Blast", Scopes: []tb.Scope{tb.ScopeBlasts}, Annotations: readOnly,
 		Description: "Returns a saved Blast's members that are inside this client's access, with their exact routes.",
 		Input:       schema(pProfile+`,"blast_id":{"type":"string"}`, "profile_id", "blast_id"),
 		Run:         c.mcpGetBlast,
@@ -215,7 +215,7 @@ type blastSendDetail struct {
 
 func (c *Core) registerMuxBlastWriteTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_blast_send", Title: "Propose a Blast send",
+		Name: "mux.review_blast_send", Group: tb.GroupSend, Title: "Propose a Blast send",
 		Description: "Proposes sending one message to every member of a saved Blast, at the Blast's expected_revision. " +
 			"Every member must be inside this client's access. Sends are throttled with the usual ban-safety limits, " +
 			"and nothing is sent until the user approves it.",
@@ -230,7 +230,14 @@ func (c *Core) registerMuxBlastWriteTools(b *tb.Broker) {
 				return nil, err
 			}
 			raw, _ := json.Marshal(d)
-			return &tb.Review{Summary: "Send a Blast to " + strconv.Itoa(len(d.Recipients)) + " chats", Detail: raw, ResultClass: "send_status"}, nil
+			rv := &tb.Review{Summary: "Send a Blast to " + strconv.Itoa(len(d.Recipients)) + " chats", Detail: raw, ResultClass: "send_status"}
+			for _, r := range d.Recipients {
+				rv.Networks = append(rv.Networks, r.Network)
+				if r.ChatID != "" {
+					rv.Conversations = append(rv.Conversations, r.ChatID)
+				}
+			}
+			return rv, nil
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			if !call.Approved {
@@ -349,7 +356,7 @@ func (c *Core) mcpSaveBlast(p blastGroupParams) (int64, error) {
 
 func (c *Core) registerMuxBlastSaveTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.review_blast_save", Title: "Propose a Blast audience",
+		Name: "mux.review_blast_save", Group: tb.GroupOrganize, Title: "Propose a Blast audience",
 		Description: "Proposes creating a saved Blast, or replacing an existing one's audience at its expected_revision, " +
 			"from exact chat routes. It sends nothing. An existing Blast can only be changed when all its members are inside this client's access.",
 		Scopes:   []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite},
