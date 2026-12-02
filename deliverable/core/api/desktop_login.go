@@ -58,7 +58,7 @@ func (c *Core) networkList() []*NetworkInfo {
 			out = append(out, info)
 		}
 	}
-	out = append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), genericMailNetworkInfo(gmail.IMAPNetwork), genericMailNetworkInfo(gmail.POP3Network), c.githubNetworkInfo())
+	out = append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), genericMailNetworkInfo(gmail.IMAPNetwork), genericMailNetworkInfo(gmail.POP3Network), c.githubNetworkInfo(), c.muxAINetworkInfo())
 	if !c.cfg.MacHost {
 		return out
 	}

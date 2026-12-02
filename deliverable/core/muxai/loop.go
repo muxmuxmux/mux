@@ -511,3 +511,18 @@ func errorClassOf(err error) string {
 	}
 	return "internal"
 }
+
+// CloseOpenCalls answers every call that has no result with a synthetic one, for a host that
+// restarted while a turn was running or waiting on an approval. Nothing runs later.
+func CloseOpenCalls(ctx context.Context, s Session, class, msg string) error {
+	items, err := s.Items(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range openCalls(items) {
+		if err := s.Append(ctx, syntheticResult(c, class, msg)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

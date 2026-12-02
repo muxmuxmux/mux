@@ -113,6 +113,7 @@ type Core struct {
 	historyMu        sync.Mutex
 	historyRunning   bool
 	steamMu          sync.Mutex
+	muxai            muxAIState
 	steamRosterDirty atomic.Bool
 	steamPresence    sync.Map // account ID -> immutable map of friend ID to session persona
 	presenceMu       sync.Mutex
