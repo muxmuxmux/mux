@@ -917,6 +917,8 @@ The user acts on many hub rows at once.
 
 ### New conversation
 
+Beside it, an optional mux button opens the mux assistant's chat, or opens it in Talk mode
+(Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
 The hub’s floating plus button opens **New chat**, one searchable picker for people and existing
 group chats. Tap a row or its avatar to select or remove it. Selection replaces the avatar with
 a checkmark. Selected recipients stay at the top while searching. Other matching rows keep their
@@ -2203,6 +2205,9 @@ The composer has an attachment button and an emoji button in channel, group and 
   already in the field stays there. The voice panel sends no typing or recording indicator to the
   chat, so it needs nothing from Incognito; the system's own microphone indicator shows while it
   records. Audio stays on the device until a send.
+- **Talk.** Beside the microphone, a **Talk** button (a head with sound waves) turns the chat's
+  composer into Talk mode: one large hold-to-talk button that sends on release, with replies read
+  aloud (see [talk-mode.md](talk-mode.md)).
 - **Dictate** below the body of the email compose dialog opens the same panel for the body alone:
   the subject and recipients are never touched, Send voice is disabled ("Voice notes can't be sent
   by email"), and **Insert** takes the place of Send text: it finishes the transcript, leaves it

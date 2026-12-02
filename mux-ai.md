@@ -266,6 +266,14 @@ with read state, mute, archive and notifications. It holds:
 
 A **Stop** control cancels a running turn. A **Rules** entry in the chat menu opens the rule list.
 
+### Talk mode
+
+The mux chat supports Talk mode like any chat (see [talk-mode.md](talk-mode.md)): the user holds
+to speak, the release sends the transcript as a normal turn, and the reply is read aloud as it
+streams, sentence by sentence, or once it is complete (a Talk setting). Approval and tool cards are
+not read; approvals still need a tap in the timeline. The hub's optional floating mux button can
+open this chat directly in Talk mode.
+
 ### Attachments
 
 The mux assistant composer has the normal composer toolbar (see [views.md](views.md)): emoji, camera,
