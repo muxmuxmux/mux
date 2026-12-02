@@ -294,8 +294,8 @@ func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 	}
 	schemes := identifierSchemes(i.c.Network)
 handles:
-	for _, ident := range meta.Identifiers {
-		for _, scheme := range schemes {
+	for _, scheme := range schemes {
+		for _, ident := range meta.Identifiers {
 			if handle, ok := strings.CutPrefix(ident, scheme+":"); ok && handle != "" {
 				_ = i.c.Store.SetIdentityHandle(ctx, identityID, handle)
 				break handles
@@ -305,11 +305,15 @@ handles:
 	return nil
 }
 
-// identifierSchemes lists the schemes a network's connector names its users' handles in: the
-// network's own ID, and the connector's own name where it differs, such as X's connector, which
-// reports "twitter:<handle>" (chat-networks.md "X").
+// identifierSchemes lists the schemes a network's connector names its users' handles in, preferred
+// first: the network's own ID, and the connector's own name where it differs, such as X's
+// connector, which reports "twitter:<handle>" (chat-networks.md "X").
 func identifierSchemes(network string) []string {
 	switch network {
+	case "linkedin":
+		// The public profile slug, when LinkedIn reported it, before the member ID
+		// (data-exports.md "File imports").
+		return []string{"linkedin-public", "linkedin"}
 	case "x":
 		return []string{"x", "twitter"}
 	case "messenger":

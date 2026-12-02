@@ -82,4 +82,24 @@ func TestNetworkIdentifierHandle(t *testing.T) {
 	if handle != "bob_example" {
 		t.Errorf("X handle = %q", handle)
 	}
+
+	// LinkedIn's connector lists the member ID first; the public profile slug, when reported, is
+	// the handle (data-exports.md "File imports").
+	li := New("linkedin", "linkedin", st, blobs, &recordingSink{}, zerolog.Nop())
+	erin := li.GhostIntent("ACoAAErin1")
+	if err = erin.SetDisplayName(ctx, "Erin Example"); err != nil {
+		t.Fatal(err)
+	}
+	if err = erin.SetExtraProfileMeta(ctx, map[string]any{"com.beeper.bridge.identifiers": []string{"linkedin:ACoAAErin1", "linkedin-public:erin-example"}}); err != nil {
+		t.Fatal(err)
+	}
+	ei, err := st.IdentityByMXID(ctx, string(erin.GetMXID()))
+	if err != nil || ei == nil {
+		t.Fatalf("LinkedIn identity = %+v, %v", ei, err)
+	}
+	handle = ""
+	_ = db.QueryRow(`SELECT COALESCE(json_extract(extra, '$.handle'), '') FROM most_identity WHERE id = ?`, ei.ID).Scan(&handle)
+	if handle != "erin-example" {
+		t.Errorf("LinkedIn handle = %q", handle)
+	}
 }
