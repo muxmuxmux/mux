@@ -13,6 +13,10 @@ those accounts.
   itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
   the share the user started with Share, end at its chosen time or on Stop, and never start by
   themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
+- An MCP client or Mux AI never sends by itself. It can only propose a write. The user approves
+  the exact action, account, audience and content in Mux, and the approval is single use (see
+  [mcp-server.md](mcp-server.md#reviewed-writes)). MCP reads send no receipts, typing or story
+  views. Device tools are never reachable over the network.
 - The learned reply bank is on by default. It is built on the device, in the background, from the
   user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
   It only suggests; a suggestion shows only when the model is confident, and nothing is sent until

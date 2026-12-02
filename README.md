@@ -93,6 +93,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
   suspicious links and the optional Google Safe Browsing check.
 - [safety.md](safety.md): account safety, session limits and running beside Beeper.
+- [mcp-server.md](mcp-server.md): the optional Mux MCP server: scoped tools for MCP clients over
+  local HTTPS, reviewed writes, client activity chats and the shared tool broker.
 - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
 
 ## Priorities
