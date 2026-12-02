@@ -225,6 +225,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
         LocalDeveloperFlags provides developerFlags,
+        LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
         LocalCalendarOpenParticipantChat provides { id -> push(Screen.Person(id)) },
         LocalCalendarEventEditor provides { form -> push(form) },
         LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
