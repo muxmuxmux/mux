@@ -190,7 +190,10 @@ data class MuxAIApproval(
 /** A card's result: which card it is, and for approvals the state and the exact approval. */
 @Serializable
 data class MuxAICardResult(
-    /** approval, error, usage, sign_in, not_eligible, rule_run, unrequested or attachment_note. */
+    /**
+     * approval, error, usage, sign_in, not_eligible, rule_run, unrequested, attachment_note, or a
+     * scheduled follow-up's followup, followup_due, followup_run, followup_skipped or needs_tap.
+     */
     val card: String = "",
     /** pending, approved, declined or expired. */
     val state: String = "",
@@ -258,7 +261,8 @@ sealed interface MuxAICardView {
     }
     /** error, usage, sign_in or not_eligible. */
     data class Notice(val card: String, val text: String) : MuxAICardView
-    data class RuleRun(val text: String, val attribution: String) : MuxAICardView
+    /** A background run's result: a rule's, or a scheduled follow-up's under its own [title]. */
+    data class RuleRun(val text: String, val attribution: String, val title: String = "Rule run") : MuxAICardView
     /** The note under an attachment the model cannot read. */
     data class AttachmentNote(val text: String) : MuxAICardView
     data class Other(val text: String) : MuxAICardView
@@ -274,6 +278,7 @@ fun muxAICardView(it: MuxAIItem): MuxAICardView = when (it.kind) {
             "approval" -> MuxAICardView.Approval(r.state.ifBlank { "pending" }, r.approval ?: MuxAIApproval(), it.text)
             "error", "usage", "sign_in", "not_eligible" -> MuxAICardView.Notice(r.card, it.text)
             "rule_run" -> MuxAICardView.RuleRun(it.text, muxAIAttribution(it))
+            "followup_run" -> MuxAICardView.RuleRun(it.text, muxAIAttribution(it), title = "Scheduled follow-up")
             "attachment_note" -> MuxAICardView.AttachmentNote(it.text)
             else -> MuxAICardView.Other(it.text)
         }
@@ -406,7 +411,7 @@ fun MuxAICard(api: Api, item: Item, items: List<Item>, chat: MuxAIChatState?, on
         is MuxAICardView.Approval -> ApprovalCard(api, v, chat)
         is MuxAICardView.Notice -> NoticeCard(v, onSettings)
         is MuxAICardView.RuleRun -> CardBox {
-            Text("Rule run", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text(v.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             if (v.text.isNotBlank()) Text(v.text)
             if (v.attribution.isNotBlank()) Text(v.attribution, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

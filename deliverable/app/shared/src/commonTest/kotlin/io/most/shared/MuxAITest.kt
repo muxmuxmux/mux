@@ -69,6 +69,16 @@ class MuxAITest {
                "result":{"card":"rule_run","rule_id":"rule_1","revision":2,"conversation_id":"7","item_id":"9"}}""",
         ).muxAI()!!)
         assertEquals(MuxAICardView.RuleRun("Alice wrote about lunch.", "Example · Model not reported"), run)
+        val followup = muxAICardView(card(
+            """{"id":"f1","kind":"card","text":"Alice has not replied yet.","provider":"Example","model":"gpt-test",
+               "result":{"card":"followup_run","followup_id":"fu_1","status":"completed"}}""",
+        ).muxAI()!!)
+        assertEquals(MuxAICardView.RuleRun("Alice has not replied yet.", "Example · gpt-test", "Scheduled follow-up"), followup)
+        val tap = muxAICardView(card(
+            """{"id":"t1","kind":"card","text":"This needs your tap: mux wanted to send a message. Nothing was done. Reply here to ask for it.",
+               "result":{"card":"needs_tap","followup_id":"fu_1","action":"send_message"}}""",
+        ).muxAI()!!)
+        assertEquals(MuxAICardView.Other("This needs your tap: mux wanted to send a message. Nothing was done. Reply here to ask for it."), tap)
         assertEquals(MuxAICardView.Compaction, muxAICardView(card("""{"id":"c1","kind":"compaction","text":"summary"}""").muxAI()!!))
     }
 
