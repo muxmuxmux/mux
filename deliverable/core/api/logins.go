@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	slack "go.mau.fi/mautrix-slack/pkg/connector"
+	"go.mau.fi/mautrix-slack/pkg/slackid"
 	"maunium.net/go/mautrix/bridgev2"
 
 	"most/core/loginbundle"
@@ -181,10 +183,21 @@ func (c *Core) collectLogins(ctx context.Context) (loginbundle.Payload, error) {
 				e = &loginbundle.Entry{Kind: loginbundle.KindGitHubToken, Values: map[string]loginbundle.Secret{
 					"login": loginbundle.Secret(acc.LoginID), "token": loginbundle.Secret(tok)}}
 			}
+		case "slack":
+			// Only a browser session (token and d cookie); a Slack app login is not copied.
+			if login, err := c.bridgeLogin(acc); err == nil {
+				if m, ok := login.Metadata.(*slackid.UserLoginMetadata); ok && m.Token != "" && m.CookieToken != "" && m.AppToken == "" {
+					e = &loginbundle.Entry{Kind: loginbundle.KindSlack, Values: map[string]loginbundle.Secret{
+						"auth_token": loginbundle.Secret(m.Token), "cookie_token": loginbundle.Secret(m.CookieToken)}}
+				}
+			}
 		}
 		if e == nil {
 			// No usable saved value: the other device signs in on its own.
 			other.Treatment = loginbundle.Reauth
+			if acc.BridgeID != "" {
+				other.Treatment = loginbundle.Link
+			}
 			p.Others = append(p.Others, other)
 			continue
 		}
@@ -269,7 +282,7 @@ func (c *Core) entryPresent(e loginbundle.Entry) bool {
 	switch e.Kind {
 	case loginbundle.KindGmail:
 		return c.accountExists(gmail.AccountID(string(e.Values["email"])))
-	case loginbundle.KindIncomingMail:
+	case loginbundle.KindIncomingMail, loginbundle.KindSlack:
 		return c.accountExists(e.Account)
 	case loginbundle.KindGitHubToken:
 		return c.accountExists(github.AccountID(string(e.Values["login"])))
@@ -331,6 +344,8 @@ func (c *Core) networkHasAccount(network string) bool {
 func (c *Core) restoreLogins(ctx context.Context, h loginbundle.Header, p loginbundle.Payload) (*loginsRestoreResult, error) {
 	res := &loginsRestoreResult{Results: []LoginItem{}}
 	connected, failed := 0, 0
+	// A copied sign-in the server refused becomes a checklist row, so the user can sign in.
+	others := append([]loginbundle.Other(nil), p.Others...)
 	for _, e := range p.Entries {
 		item := LoginItem{Network: e.Network, Account: e.Account, Label: e.Label, Kind: e.Kind, Treatment: loginbundle.Copy}
 		if c.entryPresent(e) {
@@ -340,6 +355,10 @@ func (c *Core) restoreLogins(ctx context.Context, h loginbundle.Header, p loginb
 		} else if reason != "" {
 			item.Status, item.Reason = "failed", reason
 			failed++
+			if e.Account != "" {
+				others = append(others, loginbundle.Other{Network: e.Network, Account: e.Account, Label: e.Label,
+					Treatment: loginbundle.Reauth})
+			}
 		} else {
 			item.Status = "connected"
 			connected++
@@ -354,7 +373,7 @@ func (c *Core) restoreLogins(ctx context.Context, h loginbundle.Header, p loginb
 		}
 		res.Consumed = true
 	}
-	if err := c.saveLoginChecklist(p.Others); err != nil {
+	if err := c.saveLoginChecklist(others); err != nil {
 		return nil, err
 	}
 	res.Checklist = c.loginChecklist()
@@ -406,6 +425,8 @@ func (c *Core) restoreEntry(ctx context.Context, e loginbundle.Entry) (string, e
 			return "GitHub did not accept the token.", nil
 		}
 		return "", nil
+	case loginbundle.KindSlack:
+		return c.restoreSlack(v("auth_token"), v("cookie_token"))
 	case loginbundle.KindGitHubClient:
 		return "", c.secrets.Put(githubClientKey, strings.TrimSpace(v("value")))
 	case loginbundle.KindOutlookClient:
@@ -441,6 +462,23 @@ func (c *Core) restoreEntry(ctx context.Context, e loginbundle.Entry) (string, e
 		return "", nil
 	}
 	return "This sign-in type needs a newer version of Mux.", nil
+}
+
+// restoreSlack signs in with a copied Slack session through the connector's own token sign-in,
+// which checks it with Slack before the login is saved.
+func (c *Core) restoreSlack(token, cookie string) (string, error) {
+	start, err := c.loginStart("slack", slack.LoginFlowIDAuthToken)
+	if err != nil || start == nil || start.Step == nil {
+		return "Slack is not available on this device.", nil
+	}
+	done, err := c.loginSubmit(start.LoginID, start.Step.StepID, map[string]string{
+		"auth_token": token, "cookie_token": cookie,
+	})
+	if err != nil || done == nil || !done.Done {
+		_ = c.loginCancel(start.LoginID)
+		return "Slack did not accept this session. Sign in to Slack on this device instead.", nil
+	}
+	return "", nil
 }
 
 // loginStepReason turns a login process's answer into a restore result: complete is success, any

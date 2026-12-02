@@ -203,7 +203,8 @@ func TestLoginsRoundTrip(t *testing.T) {
 	for _, it := range res.Checklist {
 		nets[it.Network] = string(it.Treatment)
 	}
-	want := map[string]string{"telegram": "link", "whatsapp": "link", "outlook": "reauth", "gmessages": "phone_only"}
+	// The refused IMAP login is listed to sign in again.
+	want := map[string]string{"telegram": "link", "whatsapp": "link", "outlook": "reauth", "gmessages": "phone_only", "imap": "reauth"}
 	if len(nets) != len(want) {
 		t.Fatalf("checklist %v", nets)
 	}
@@ -219,7 +220,7 @@ func TestLoginsRoundTrip(t *testing.T) {
 	}
 	// Dismissing a checklist row.
 	after := lbDecode[[]LoginItem](t, lbCall(t, desk, "logins.checklist_dismiss", map[string]string{"network": "gmessages", "account": "gmessages:1"}))
-	if len(after) != 3 {
+	if len(after) != 4 {
 		t.Fatalf("after dismiss %+v", after)
 	}
 

@@ -2920,11 +2920,11 @@ email only. Members and recipients open their archived contact when one was impo
 contact is shown as a placeholder. These views use archive-scoped records and offer no sending
 or live membership actions.
 
-After a Mac archive review, **Add sign-ins** takes the matching `.muxlogins` file and its
-passphrase. Its preview groups accounts as **Copy to this Mac**, **Link this Mac**, **Sign in
+After a Mac archive import, **Choose sign-in file…** takes the matching `.muxlogins` file and its
+passphrase, and **Review sign-ins** opens it. Its preview groups accounts as **Copy to this Mac**, **Link this Mac**, **Sign in
 again** and **Stays on your phone**, by network and account name, with no secret values.
 **Restore sign-ins** restores the Copy group and reports each account as connected, already on
-this Mac, or not accepted with the server's reason. **Finish setting up this Mac** in **Accounts**
+this Mac, or not accepted with the server's reason. **Finish setting up this device** in **Accounts**
 then lists the remaining accounts until each is linked or dismissed. Each row opens the
 network's normal sign-in on the Mac; a row is marked done when that account appears.
 

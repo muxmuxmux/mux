@@ -99,8 +99,8 @@ treatments:
 
 | Treatment | Accounts | On the Mac |
 |---|---|---|
-| **Copy** | Gmail app passwords; IMAP and POP3 logins with their SMTP settings; GitHub tokens; the GitHub and Outlook OAuth client IDs; the Telegram `api_id` and `api_hash`; tracking service keys; the Safe Browsing and Giphy keys | Restored after the same check a manual sign-in runs: Gmail, IMAP and POP3 sign in to the server and SMTP authenticates; GitHub confirms the token still names the same login. A value that fails its check is reported and not saved. |
-| **Link this Mac** | Telegram, Signal, WhatsApp, Messenger, Instagram, Google Chat, Slack, Discord, X, LinkedIn, Reddit, Matrix, XMPP, IRC | The Mac signs in as a new, separate device or session. Telegram, Signal and WhatsApp offer a QR code to scan with the phone's own app. The phone's session stays as it is. |
+| **Copy** | Gmail app passwords; IMAP and POP3 logins with their SMTP settings; Slack browser sessions; GitHub tokens; the GitHub and Outlook OAuth client IDs; the Telegram `api_id` and `api_hash`; tracking service keys; the Safe Browsing and Giphy keys | Restored after the same check a manual sign-in runs: Gmail, IMAP and POP3 sign in to the server and SMTP authenticates; Slack checks the session through its own token sign-in; GitHub confirms the token still names the same login. A value that fails its check is reported and not saved. |
+| **Link this Mac** | Telegram, Signal, WhatsApp, Messenger, Instagram, Google Chat, Discord, X, LinkedIn, Reddit, Matrix, XMPP, IRC | The Mac signs in as a new, separate device or session. Telegram, Signal and WhatsApp offer a QR code to scan with the phone's own app. The phone's session stays as it is. |
 | **Sign in again** | Outlook, Mux AI's ChatGPT sign-in, Steam | These refresh tokens rotate or are bound to one session, so a copy would sign one device out when the other refreshes. The Mac signs in on its own; the Outlook client ID is copied so this is one step. |
 | **Stays on the phone** | Google Messages, LINE, Android SMS and call log, device contacts and calendars | Google Messages keeps one active web session and LINE one desktop-class slot, so a second Mux would take it from the phone. The others are phone system sources. |
 
@@ -118,15 +118,19 @@ imported export ID and refuses the same file again. A restore in which no accoun
 while offline, does not use up the file. The expiry and the single use are enforced by
 Mux, not by the encryption, so the passphrase remains the protection for a copied file.
 
-On Mac, **Import Mux archive** offers **Add sign-ins** after the archive has been verified. The
-user picks the sign-in file and enters the passphrase. A wrong passphrase, an altered file, an
+On Mac, the **Import Mux archive** result offers **Choose sign-in file…** after the archive's data
+has been imported. The user picks the sign-in file and enters the passphrase. A wrong passphrase, an altered file, an
 expired or already-used file, and a file from another export each have their own message and
 change nothing. The preview lists accounts by network and treatment, without any secret value.
 Confirming restores the Copy accounts one at a time, each verified before it is saved and
 connected. An account already on the Mac is left unchanged and reported. The Mac then shows
-**Finish setting up this Mac**: one row per Link or Sign-in account, each opening that network's
-normal sign-in on the Mac. Messenger and Instagram rows say to link them on different days
-(see [safety](safety.md#rules)). Rows for accounts that stay on the phone explain why.
+**Finish setting up this device**: one row per Link or Sign-in account, each opening that network's
+normal sign-in on the Mac in one tap. Rows run quickest first: Telegram and Signal by QR code,
+the other links, the sign-ins, then the Meta accounts. WhatsApp, Messenger and Instagram are
+offered one at a time and at least three days after the newest Meta account on the Mac (see
+[safety](safety.md#rules)); a waiting row says when it opens. Rows for accounts that stay on the
+phone explain why and offer only **Dismiss**. A copied sign-in that its server refuses becomes a
+**Sign in again** row.
 
 Contacts, message history and Graph come from the archive's existing current-library import.
 Neither the sign-in file nor its values appear in logs, diagnostics or feedback reports.

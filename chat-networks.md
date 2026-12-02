@@ -5,10 +5,12 @@ the Go core. `mux` replaces only the Matrix side of the bridges. Where no usable
 `mux` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
 IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).
 
-Chat sessions are never copied between devices. The opt-in
+Chat sessions other than Slack's are never copied between devices. The opt-in
 [sign-in file](data-exports.md#sign-ins-between-devices) lists them so the Mac can link as a new
 device or session: Telegram, Signal and WhatsApp by a QR code scanned with the phone's app, and the
-others through their normal sign-in. Messenger and Instagram are linked on different days. Google
+others through their normal sign-in. WhatsApp, Messenger and Instagram are linked one at a time,
+days apart. Slack's browser session (its token and `d` cookie) is copied and checked with Slack
+before it is saved. Google
 Messages and LINE stay on the phone, because each allows only one session of this kind. Only the
 Telegram `api_id` and `api_hash` are copied, so the Mac can start Telegram's own sign-in.
 

@@ -30,11 +30,12 @@ const (
 	KindTrackingKey   Kind = "tracking_key"
 	KindSafeBrowsing  Kind = "safebrowsing_key"
 	KindGiphy         Kind = "giphy_key"
+	KindSlack         Kind = "slack_session"
 )
 
 // Kinds lists every kind this version can restore.
 var Kinds = []Kind{KindGmail, KindIncomingMail, KindGitHubToken, KindGitHubClient, KindOutlookClient,
-	KindTelegramApp, KindTrackingKey, KindSafeBrowsing, KindGiphy}
+	KindTelegramApp, KindTrackingKey, KindSafeBrowsing, KindGiphy, KindSlack}
 
 // networkTreatment classifies each account network. Every network the core registers and every
 // native account network must appear here; the tests enforce it.
@@ -44,6 +45,8 @@ var networkTreatment = map[string]Treatment{
 	"imap":   Copy,
 	"pop3":   Copy,
 	"github": Copy,
+	// A Slack browser session (token and d cookie) is used by many clients at once.
+	"slack": Copy,
 	// A second session of its own: E2EE device identities, MTProto auth keys, browser cookies.
 	"telegram":   Link,
 	"signal":     Link,
@@ -51,7 +54,6 @@ var networkTreatment = map[string]Treatment{
 	"messenger":  Link,
 	"instagram":  Link,
 	"googlechat": Link,
-	"slack":      Link,
 	"discord":    Link,
 	"twitter":    Link,
 	"x":          Link,

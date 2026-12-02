@@ -492,8 +492,10 @@ The only exception is the opt-in sign-in file described in
 [data exports](data-exports.md#sign-ins-between-devices). It is a separate file under its own
 passphrase, bound to one archive, short-lived and single-use. It copies only credentials that two
 devices may use at once without rotation, reuse detection, device binding or a single session
-slot. Device identities, end-to-end encryption keys, MTProto auth keys, browser session cookies
-and rotating refresh tokens are never copied: the Mac links or signs in as a new device instead.
+slot. Slack's browser session is the one session it copies: Slack already serves the same
+session to many browsers, and the Mac checks it through Slack's own token sign-in. Device
+identities, end-to-end encryption keys, MTProto auth keys, other browser session cookies and
+rotating refresh tokens are never copied: the Mac links or signs in as a new device instead.
 Telegram is never copied because using one auth key from two places can make Telegram revoke it,
 which would sign the phone out. Importing never signs out, unlinks or refreshes anything on the
 phone.
