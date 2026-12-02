@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: It is always off in Incognito mode.
+  quote: Typing resumes with the next composer edit after suppression ends.

@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: core-api.md
   section: /core-api/c-abi
-  quote: 'The core library exports exactly four functions:'
+  quote: 'The core library exports these functions:'

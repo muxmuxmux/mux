@@ -7,5 +7,5 @@ entities:
 - ent:macos-app
 sources:
 - doc: imessage.md
-  section: /imessage-p2-macos-only
-  quote: iMessage is available only on macOS, through the user's own Mac.
+  section: /imessage-macos
+  quote: On the Mac, choose **Accounts → Add account → iMessage** and grant mux **Full Disk Access** in **System Settings → Privacy & Security**.

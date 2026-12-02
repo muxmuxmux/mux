@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-albums-2gw6
 message: req:chat-networks-albums-2gw6's quote no longer locates in chat-networks.md#/chat-networks/sending-media/albums
+lifecycle: resolved

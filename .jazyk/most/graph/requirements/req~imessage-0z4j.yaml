@@ -11,7 +11,5 @@ edges:
   type: composition
 sources:
 - doc: imessage.md
-  section: /imessage-p2-macos-only
-  quote: |-
-    - The Swift helper runs beeper/platform-imessage (Swift, MIT). It reads
-      `~/Library/Messages/chat.db` and sends through Accessibility and AppleScript.
+  section: /imessage-macos
+  quote: The native reader keeps the Swift host independent of Beeper's private framework shims and pre-release build dependencies.

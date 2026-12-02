@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:imessage-0z4j
 message: 'req:imessage-0z4j is unjustified: its quote names imessage.md#/imessage-p2-macos-only, which no longer exists'
+lifecycle: resolved

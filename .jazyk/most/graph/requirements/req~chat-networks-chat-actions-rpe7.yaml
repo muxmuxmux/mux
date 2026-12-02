@@ -8,5 +8,5 @@ entities:
 - ent:store
 sources:
 - doc: chat-networks.md
-  section: /chat-networks/chat-actions
+  section: /chat-networks/chat-actions/block-and-report-spam
   quote: '**Info** shows what the store knows: when it was sent, its status, and the network and account.'

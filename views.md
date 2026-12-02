@@ -1016,7 +1016,8 @@ The user pins the chats and groups they care about to the top of the hub.
 
     A person appears once, in the first tier that includes them. A pinned person gets no extra
     tile. Their pin shows their story ring and preview, but the whole pin opens the chat, even when
-    they have a story. Their stories stay reachable from the chat's avatar. The story viewer opened
+    they have a story. Their stories stay reachable from their contact profile, which the chat's
+    header opens. The story viewer opened
     from the strip plays only unpinned tiles. Viewed stories have a dimmer ring. A status or online
     tile never carries a provider receipt. The strip uses the active profile's accounts and is
     absent during selection, searching or filtering. With no pins, the row appears when any later
@@ -1435,14 +1436,13 @@ menu next to the [search icon](#search-in-conversation). The menu has Pin or Unp
 
 - The header shows a known provider-supplied About line and an active story preview under the
   name when available. Story previews show the text or caption, or the kind of media if it has
-  no caption. The preview opens the story. The person's networks stay reachable through **Open in <Network>**
-  in the "…" menu, the Send dropdown and the timeline's swipe-left reveal. A story ring on the
-  avatar opens the viewer. Tapping the name opens the profile.
+  no caption. The person's networks stay reachable through **Open in <Network>**
+  in the "…" menu, the Send dropdown and the timeline's swipe-left reveal.
 - In any chat with one person, the person view or a network's own one-to-one chat, the header
-  avatar shows the story ring while that contact has an active story. Tapping it then opens the
-  story viewer at their first unviewed story. Without a ring the avatar keeps its usual action.
-  This is how a pinned chat reaches its person's stories. Group chats show the group's picture
-  and have no story action.
+  avatar shows the story ring while that contact has an active story. The ring and the preview
+  only mark the story: tapping the avatar, the name or the preview always opens the
+  [contact profile](#contact-profile), which shows the stories. Group chats show the group's
+  picture and have no story action.
 - The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
 
 ### Open in app

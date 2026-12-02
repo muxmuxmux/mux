@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-link-previews-s1b9
 message: req:chat-networks-link-previews-s1b9's quote no longer locates in chat-networks.md#/chat-networks/sending-media/link-previews
+lifecycle: resolved

@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/storage-layout
-  quote: '- bridgev2''s own tables (portal, ghost, message, user_login, …), which `most` leaves untouched'
+  quote: bridgev2's own tables (portal, ghost, message, user_login, …), which `mux` leaves untouched

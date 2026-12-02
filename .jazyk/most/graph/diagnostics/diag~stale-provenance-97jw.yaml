@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-chat-actions-s2ps
 message: req:chat-networks-chat-actions-s2ps's quote no longer locates in chat-networks.md#/chat-networks/chat-actions
+lifecycle: resolved

@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/incognito
-  quote: 'Some networks reveal activity on their own, and the Incognito page says so next to each one:'
+  quote: A provider may still show independent presence, such as Telegram's online and last seen information, while the session is connected.

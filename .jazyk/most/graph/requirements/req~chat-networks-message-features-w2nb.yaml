@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/message-features
-  quote: '- Only text messages are edited from `most`; a media caption is not.'
+  quote: Only text messages are edited from `mux`; a media caption is not.

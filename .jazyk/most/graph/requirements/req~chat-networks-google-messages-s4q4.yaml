@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/google-messages-sms-mms-and-rcs-p1
-  quote: |-
-    - **The phone relays everything.** Google Messages on the phone must be online, and every message
-      passes through it, even when `most` runs on the Mac.
+  quote: '**The phone relays everything.** Google Messages on the phone must be online, and every message passes through it, even when `mux` runs on the Mac.'

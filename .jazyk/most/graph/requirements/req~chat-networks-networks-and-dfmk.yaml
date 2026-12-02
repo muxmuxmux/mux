@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/networks-and-priorities
-  quote: '| **P1** | Reddit | `most`''s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user''s request. See below |'
+  quote: '| **P1** | Reddit | `mux`''s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user''s request. See below |'

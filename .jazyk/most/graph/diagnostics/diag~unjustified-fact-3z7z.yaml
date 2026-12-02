@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:imessage-gwh3
 message: 'req:imessage-gwh3 is unjustified: its quote names imessage.md#/imessage-p2-macos-only, which no longer exists'
+lifecycle: resolved
