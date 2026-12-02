@@ -1341,6 +1341,11 @@
       "id": "chats-open-faster",
       "description": "Chats open faster on large libraries",
       "destination": "inbox"
+    },
+    {
+      "id": "gphotos-battery-pause",
+      "description": "Google Photos imports pause while Battery Saver is on or the battery is low, and resume on their own",
+      "destination": "accounts"
     }
   ]
 }
