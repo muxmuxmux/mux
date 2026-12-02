@@ -76,11 +76,17 @@ func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 		login, err := c.bridgeLogin(account)
 		if err != nil {
 			instagramTrayOutcome{stage: "preflight"}.log(c, err)
+			if manual {
+				c.storyRefreshWait.hold("instagram")
+			}
 			continue
 		}
 		ownID := networks.InstagramStoryOwnID(login)
 		if ownID == "" {
 			instagramTrayOutcome{stage: "preflight"}.log(c, networks.ErrInstagramStorySession)
+			if manual {
+				c.storyRefreshWait.hold("instagram")
+			}
 			continue
 		}
 		allowed, err := c.graph.InstagramRefreshStart(ctx, account.ID, manual)

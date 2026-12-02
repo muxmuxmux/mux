@@ -348,6 +348,46 @@ func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
 // manual spacing, backoff and challenge stop; the caller does not wait for providers.
 func (c *Core) requestStoryRefresh() { storyRefresh(c) }
 
+// storyRefreshWait remembers which networks' open/resume refresh found the bridge login not yet
+// ready, so the refresh runs once when that bridge reports connected instead of being dropped.
+type storyRefreshWait struct {
+	mu      sync.Mutex
+	pending map[string]bool
+}
+
+func (w *storyRefreshWait) hold(network string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.pending == nil {
+		w.pending = map[string]bool{}
+	}
+	w.pending[network] = true
+}
+
+// take reports and clears a pending refresh for network.
+func (w *storyRefreshWait) take(network string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.pending[network] {
+		return false
+	}
+	delete(w.pending, network)
+	return true
+}
+
+// storyBridgeConnected runs a deferred open/resume refresh once the network's bridge connects.
+func (c *Core) storyBridgeConnected(network string) {
+	if !c.storyRefreshWait.take(network) {
+		return
+	}
+	switch network {
+	case "instagram":
+		c.requestInstagramStoryRefresh()
+	case "messenger":
+		c.requestMessengerStoryRefresh()
+	}
+}
+
 // storyRefresh is a variable so tests can observe when the foreground asks for stories.
 var storyRefresh = func(c *Core) {
 	c.requestInstagramStoryRefresh()

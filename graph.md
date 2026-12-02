@@ -422,7 +422,8 @@ sections are hidden.
   a bright ring and viewed stories stay available on the profile until they expire.
 - Opening the app or returning it to the foreground requests a refresh of the polled story trays,
   currently Instagram and Messenger/Facebook. Each tray reads at most once per five minutes
-  from these requests and never bypasses a rate-limit deferral or a challenge stop. New stories
+  from these requests and never bypasses a rate-limit deferral or a challenge stop. When the
+  account's connection is not ready yet, the refresh waits and runs once it connects. New stories
   appear when a tray answers. Telegram stories keep their own 45-minute spacing and are not
   read on open.
 - Discord friend status appears on the contact and chat profile. The unfiltered hub can show a
@@ -451,7 +452,9 @@ sections are hidden.
   stops playing or the connected account can no longer see the activity.
 - The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
   from unavailable media and keeps the original caption visible when playback fails. Returning
-  to the foreground restores the current video's playback surface. A video counts as shown after
+  to the foreground restores the current video's playback surface. On Android the story viewer
+  draws video into its own view, so playback does not wait for a separate window surface. A
+  video counts as shown after
   the active viewer renders a frame or its playback position advances. While a video is starting,
   the viewer shows that it is loading. When no frame arrives within ten seconds and the player
   reports no error, it restarts the player once. It shows the video as unavailable only after a

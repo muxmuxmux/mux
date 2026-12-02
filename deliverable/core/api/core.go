@@ -250,7 +250,9 @@ type Core struct {
 	lastProfileRead time.Time
 	graphTG         graphTelegram
 	graphInstagram  sync.Mutex
-	graphMessenger  sync.Mutex
+	// storyRefreshWait holds open/resume story refreshes until a bridge connects.
+	storyRefreshWait storyRefreshWait
+	graphMessenger   sync.Mutex
 	// graphTGLogin replaces bridgeLogin for Graph's Telegram polls in tests.
 	graphTGLogin func(*store.Account) (*bridgev2.UserLogin, error)
 
