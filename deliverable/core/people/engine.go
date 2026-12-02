@@ -171,9 +171,6 @@ type snapshot struct {
 	emailed map[int64]bool
 	// personal holds the planned persons that are personal, by person ID.
 	personal map[int64]bool
-	// linkedInNamePairs are opened LinkedIn profiles and the imported connection of the same
-	// account and exact full name, as identity indexes (linkedin_archive.go).
-	linkedInNamePairs [][2]int
 }
 
 // onlyInMarketplace reports whether every identity of a person (member indexes) is seen only in

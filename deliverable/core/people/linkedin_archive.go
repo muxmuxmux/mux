@@ -3,7 +3,6 @@ package people
 import (
 	"context"
 	"database/sql"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -69,21 +68,12 @@ func normalizeArchiveRef(ref Ref) Ref {
 	return ref
 }
 
-// linkedInNameReason explains a suggestion between a LinkedIn profile the user opened and the
-// person holding their imported connection of the same name (people.md "Tiers and directory
-// identities").
-const linkedInNameReason = "Same name as their LinkedIn connection"
-
-// linkedInNameScore ranks that suggestion below every other kind.
-const linkedInNameScore = -3
-
 // addLinkedInProfileLinks links a live LinkedIn identity to the imported connection of the same
 // account whose profile URL has the identity's public profile slug, when exactly one of each has
-// it (data-exports.md "File imports"). It also records the opened profiles whose exact full name
-// is that of exactly one imported connection of the account, for suggestions.
+// it (data-exports.md "File imports"). Names are never compared.
 func addLinkedInProfileLinks(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	rows, err := db.QueryContext(ctx, `
-		SELECT i.id, i.native_id, i.display_name, s.account_id, s.origin,
+		SELECT i.id, i.native_id, s.account_id, s.origin,
 			COALESCE(CASE WHEN json_valid(i.extra) THEN json_extract(i.extra, '$.handle') END, ''),
 			COALESCE(CASE WHEN json_valid(i.extra) THEN json_extract(i.extra, '$.export_url') END, '')
 		FROM most_identity i JOIN most_identity_source s ON s.identity_id = i.id
@@ -93,7 +83,7 @@ func addLinkedInProfileLinks(ctx context.Context, db *sql.DB, snap *snapshot) er
 	}
 	defer rows.Close()
 	importPrefix := store.FileImportAccountID("")
-	type key [2]string // live account, slug or full name
+	type key [2]string // live account, slug
 	add := func(m map[key]map[int]bool, k key, i int) {
 		if m[k] == nil {
 			m[k] = map[int]bool{}
@@ -101,11 +91,10 @@ func addLinkedInProfileLinks(ctx context.Context, db *sql.DB, snap *snapshot) er
 		m[k][i] = true
 	}
 	liveSlug, importSlug := map[key]map[int]bool{}, map[key]map[int]bool{}
-	openedName, importName := map[key]map[int]bool{}, map[key]map[int]bool{}
 	for rows.Next() {
 		var id int64
-		var nativeID, name, account, origin, handle, exportURL string
-		if err = rows.Scan(&id, &nativeID, &name, &account, &origin, &handle, &exportURL); err != nil {
+		var nativeID, account, origin, handle, exportURL string
+		if err = rows.Scan(&id, &nativeID, &account, &origin, &handle, &exportURL); err != nil {
 			return err
 		}
 		i, ok := snap.byID[id]
@@ -120,16 +109,10 @@ func addLinkedInProfileLinks(ctx context.Context, db *sql.DB, snap *snapshot) er
 			if slug := store.LinkedInProfileSlug(exportURL); slug != "" {
 				add(importSlug, key{owner, slug}, i)
 			}
-			if full := fullName(name); full != "" {
-				add(importName, key{owner, full}, i)
-			}
 			continue
 		}
 		if slug := linkedInPublicSlug(handle, nativeID); slug != "" {
 			add(liveSlug, key{account, slug}, i)
-		}
-		if full := fullName(name); full != "" && origin == store.OriginLookup {
-			add(openedName, key{account, full}, i)
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -148,21 +131,6 @@ func addLinkedInProfileLinks(ctx context.Context, db *sql.DB, snap *snapshot) er
 			}
 		}
 	}
-	for k, opened := range openedName {
-		imported := importName[k]
-		if len(imported) != 1 {
-			continue
-		}
-		for i := range imported {
-			for o := range opened {
-				snap.linkedInNamePairs = append(snap.linkedInNamePairs, [2]int{o, i})
-			}
-		}
-	}
-	sort.Slice(snap.linkedInNamePairs, func(a, b int) bool {
-		x, y := snap.linkedInNamePairs[a], snap.linkedInNamePairs[b]
-		return x[0] < y[0] || x[0] == y[0] && x[1] < y[1]
-	})
 	return nil
 }
 
