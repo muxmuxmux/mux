@@ -184,6 +184,10 @@ calls, messages, contacts, account readiness or linked identities change.
   key, and have similar names: the words of one name all appear in the other ("Nadja" and "Nadia
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
   letters.
+- An imported export record counts as its export, not as the live network it is filed under, so a
+  contact holding the user's LinkedIn connection from an export can still be suggested with that
+  person's live LinkedIn record. This holds for every export: LinkedIn, Facebook, Instagram and
+  Google Takeout.
 - Contact cards count as names but not as networks: a person's card name is compared like any
   other name, and two persons that both have a card can still be suggested. Two persons that are
   only contact cards, with no chat or email identity, are never suggested: that is the address
