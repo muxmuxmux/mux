@@ -330,6 +330,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenProfile = { push(Screen.Profile(it)) })
                 }
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
+                    onOpenMuxProfile = { replace(Screen.MuxAssistantProfile) },
                     onDeviceOwnerChanged = { replace(Screen.Profile(it)) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
                     onMessage = { id -> stack.openChatFromProfile(id) },

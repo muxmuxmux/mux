@@ -279,3 +279,6 @@ private fun MuxAIProfileNote(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
+
+/** The mux assistant's own person, which People and contact search can find (mux-ai.md "Profile"). */
+fun isMuxAssistantPerson(p: PersonDetail): Boolean = p.identities.any { it.network == MuxAINetwork }
