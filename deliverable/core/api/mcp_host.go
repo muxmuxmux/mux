@@ -40,6 +40,7 @@ type mcpHost struct {
 	sendBlast     func(groupID int64, body string) (int64, error)
 	calendarWrite func(w calendarWrite) (calendarWriteDone, error)
 	calendarWaits map[string]chan calendarWriteDone
+	saveBlast     func(p blastGroupParams) (int64, error)
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
 }

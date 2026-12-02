@@ -319,3 +319,154 @@ func (c *Core) resolveBlastSend(ctx context.Context, call *tb.Call) (*blastSendD
 	}
 	return d, nil
 }
+
+// ---- reviewed Blast audience changes ----
+
+type blastSaveDetail struct {
+	Action   string   `json:"action"`
+	BlastID  string   `json:"blast_id,omitempty"`
+	Name     string   `json:"name"`
+	Revision int64    `json:"revision,omitempty"`
+	ChatIDs  []string `json:"chat_ids"`
+	Chats    []string `json:"chats"`
+	params   blastGroupParams
+}
+
+// mcpSaveBlast runs the composer's save; tests replace it.
+func (c *Core) mcpSaveBlast(p blastGroupParams) (int64, error) {
+	c.mcp.mu.Lock()
+	f := c.mcp.saveBlast
+	c.mcp.mu.Unlock()
+	if f != nil {
+		return f(p)
+	}
+	g, err := c.saveBlastGroup(p)
+	if err != nil || g == nil {
+		return 0, err
+	}
+	return g.ID, nil
+}
+
+func (c *Core) registerMuxBlastSaveTools(b *tb.Broker) {
+	b.MustRegister(tb.RegistryMux, tb.Tool{
+		Name: "mux.review_blast_save", Title: "Propose a Blast audience",
+		Description: "Proposes creating a saved Blast, or replacing an existing one's audience at its expected_revision, " +
+			"from exact chat routes. It sends nothing. An existing Blast can only be changed when all its members are inside this client's access.",
+		Scopes:   []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite},
+		Approval: tb.ApprovalAlways,
+		Input: schema(pProfile+`,"name":{"type":"string","minLength":1},"audience_route_refs":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":100},`+
+			`"blast_id":{"type":"string"},"expected_revision":{"type":"integer"},"request_id":{"type":"string"}`,
+			"profile_id", "name", "audience_route_refs"),
+		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
+			d, err := c.resolveBlastSave(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			raw, _ := json.Marshal(d)
+			verb := "Create the Blast “"
+			if d.BlastID != "" {
+				verb = "Change the audience of “"
+			}
+			return &tb.Review{Summary: verb + d.Name + "” (" + strconv.Itoa(len(d.ChatIDs)) + " chats)", Detail: raw}, nil
+		},
+		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
+			if !call.Approved {
+				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+			}
+			d, err := c.resolveBlastSave(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			id, err := c.mcpSaveBlast(d.params)
+			if err != nil {
+				return nil, tb.Errorf(tb.ErrUnsupported, "the Blast was not saved")
+			}
+			r := &tb.Result{}
+			return r, r.SetData(map[string]any{"status": "saved", "blast_id": idStr(id)})
+		},
+	})
+}
+
+func (c *Core) resolveBlastSave(ctx context.Context, call *tb.Call) (*blastSaveDetail, error) {
+	var in struct {
+		ProfileID        string   `json:"profile_id"`
+		Name             string   `json:"name"`
+		Routes           []string `json:"audience_route_refs"`
+		BlastID          string   `json:"blast_id"`
+		ExpectedRevision int64    `json:"expected_revision"`
+		RequestID        string   `json:"request_id"`
+	}
+	if err := call.Decode(&in); err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" || len([]rune(name)) > 100 || len(in.Routes) == 0 || len(in.Routes) > 100 {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "a Blast needs a name and 1 to 100 routes")
+	}
+	s, err := c.mcpScopeFor(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	d := &blastSaveDetail{Action: "save_blast", Name: name, ChatIDs: []string{}, Chats: []string{}}
+	d.params = blastGroupParams{Name: name}
+	if call.Profile != store.EverythingProfile {
+		d.params.ProfileID = call.Profile
+	}
+	if in.BlastID != "" {
+		id, err := parseID(in.BlastID, "Blast")
+		if err != nil {
+			return nil, err
+		}
+		group, err := c.readBlastGroup(id)
+		if err != nil || group == nil {
+			return nil, tb.Errorf(tb.ErrNotFound, "no such Blast")
+		}
+		if group.ProfileID != "" && call.Profile != store.EverythingProfile && group.ProfileID != call.Profile {
+			return nil, tb.Errorf(tb.ErrNotFound, "no such Blast")
+		}
+		if group.Revision != in.ExpectedRevision {
+			return nil, tb.Errorf(tb.ErrStaleReview, "the Blast changed; read it again")
+		}
+		members, _, err := c.scopedBlastMembers(ctx, s, group)
+		if err != nil {
+			return nil, err
+		}
+		if len(members) == 0 {
+			return nil, tb.Errorf(tb.ErrNotFound, "no such Blast")
+		}
+		if len(members) != len(group.Members) {
+			return nil, tb.Errorf(tb.ErrUnsupported, "this Blast has members outside this client's access")
+		}
+		d.BlastID, d.Revision = idStr(group.ID), group.Revision
+		d.params.ID = group.ID
+		d.params.ProfileID = group.ProfileID
+	}
+	seen := map[int64]bool{}
+	for _, ref := range in.Routes {
+		chat, ok := strings.CutPrefix(ref, "chat:")
+		if !ok {
+			return nil, tb.Errorf(tb.ErrInvalidArgument, "audience_route_refs must come from chats or mux_list_routes")
+		}
+		id, err := parseID(chat, "chat")
+		if err != nil {
+			return nil, err
+		}
+		cv, err := c.reads.GetConversation(ctx, id)
+		if err != nil || cv == nil || !s.route(cv) {
+			return nil, tb.Errorf(tb.ErrNotFound, "no such chat")
+		}
+		if seen[cv.ID] {
+			continue
+		}
+		seen[cv.ID] = true
+		convID := cv.ID
+		d.ChatIDs = append(d.ChatIDs, idStr(cv.ID))
+		d.Chats = append(d.Chats, cv.Title)
+		d.params.Members = append(d.params.Members, struct {
+			ThreadID       string `json:"thread_id"`
+			ConversationID *int64 `json:"conversation_id"`
+			RouteID        string `json:"route_id"`
+		}{ThreadID: store.ThreadIDOf(cv), ConversationID: &convID})
+	}
+	return d, nil
+}

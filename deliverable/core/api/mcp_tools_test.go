@@ -814,3 +814,34 @@ func TestMCPCalendarWriteRoundTrip(t *testing.T) {
 		t.Fatalf("stray answer = %s", b)
 	}
 }
+
+func TestMCPBlastSaveIsReviewedAndScoped(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	var saved []blastGroupParams
+	f.c.mcp.saveBlast = func(p blastGroupParams) (int64, error) { saved = append(saved, p); return 3, nil }
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite}})
+	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
+		"audience_route_refs": []string{"chat:" + idStr(f.group)}}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
+		t.Fatalf("out-of-scope route = %+v", x.Error)
+	}
+	r := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
+		"audience_route_refs": []string{"chat:" + idStr(f.signal)}})
+	if r.Proposal == nil || len(saved) != 0 {
+		t.Fatalf("proposal = %+v", r)
+	}
+	ref, _ := f.c.broker.Approve(r.Proposal.ID)
+	if out := f.c.broker.ExecuteApproved(ctx, ref); out.Error != nil || len(saved) != 1 || saved[0].Name != "Crew" || len(saved[0].Members) != 1 {
+		t.Fatalf("execute = %+v saved=%+v", out.Error, saved)
+	}
+	// An existing Blast with a member outside the grant cannot be changed.
+	tk1, _ := f.s.ThreadKeyFor(ctx, "c:"+idStr(f.signal))
+	ck1, _ := f.s.ConversationKey(ctx, f.signal)
+	tk2, _ := f.s.ThreadKeyFor(ctx, "c:"+idStr(f.group))
+	ck2, _ := f.s.ConversationKey(ctx, f.group)
+	gid, _ := f.s.SaveBlastGroup(ctx, 0, 0, "Mixed", []store.BlastMember{{ThreadKey: tk1, ConversationKey: ck1}, {ThreadKey: tk2, ConversationKey: ck2}})
+	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Mixed", "blast_id": idStr(gid),
+		"expected_revision": 1, "audience_route_refs": []string{"chat:" + idStr(f.signal)}}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("mixed Blast edit = %+v", x.Error)
+	}
+}
