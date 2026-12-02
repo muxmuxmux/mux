@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-import-autoselect-story-refresh",
+  "buildId": "android-20261202-linkedin-links-story-navigation",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1076,6 +1076,11 @@
       "id": "story-name-opens-chat",
       "description": "Tap a person's name in a story to open their chat; tap a chat's avatar to see their story.",
       "destination": "graph"
+    },
+    {
+      "id": "strip-seen-last-pinned-opens-chat",
+      "description": "Seen stories move to the end of the strip; tapping a pinned person opens their chat.",
+      "destination": "inbox"
     }
   ]
 }
