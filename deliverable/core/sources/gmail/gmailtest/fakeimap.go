@@ -45,6 +45,9 @@ type IMAP struct {
 	stalled        bool
 	// Idling receives a value each time a client starts IDLE.
 	Idling chan struct{}
+	// NoIdle makes it a server without IMAP IDLE, which the client polls instead. Set it before
+	// the client connects.
+	NoIdle bool
 
 	// outlook makes it Outlook's IMAP (email.md, Outlook): XOAUTH2 instead of LOGIN, no X-GM-*
 	// items, folders named as Outlook names them, and a Sent Items folder of its own.
@@ -230,10 +233,14 @@ func (c *fakeConn) xoauth2(b64 string) bool {
 }
 
 func (f *IMAP) capabilities() string {
+	caps := "IMAP4rev1 IDLE MOVE X-GM-EXT-1"
 	if f.outlook {
-		return "IMAP4rev1 IDLE MOVE UIDPLUS AUTH=XOAUTH2 SASL-IR"
+		caps = "IMAP4rev1 IDLE MOVE UIDPLUS AUTH=XOAUTH2 SASL-IR"
 	}
-	return "IMAP4rev1 IDLE MOVE X-GM-EXT-1"
+	if f.NoIdle {
+		caps = strings.Replace(caps, " IDLE", "", 1)
+	}
+	return caps
 }
 
 // Addr is the server's host:port.
@@ -474,7 +481,7 @@ func (c *fakeConn) run() {
 			ok := !c.f.outlook && len(args) == 2 && c.arg(args[0]) == c.f.user && c.arg(args[1]) == c.f.pass
 			c.f.mu.Unlock()
 			if ok {
-				c.write(tag + " OK [CAPABILITY IMAP4rev1 IDLE MOVE X-GM-EXT-1] logged in\r\n")
+				c.write(tag + " OK [CAPABILITY " + c.f.capabilities() + "] logged in\r\n")
 			} else {
 				c.write(tag + " NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n")
 			}

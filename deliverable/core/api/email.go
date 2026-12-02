@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -218,6 +219,9 @@ func (c *Core) startEmail(opts gmail.Options) {
 	if old != nil {
 		old.cancel()
 		<-old.done
+	}
+	if opts.PollInterval == nil {
+		opts.PollInterval = c.mailPollInterval
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	h := &gmailHandle{acc: gmail.New(opts), cancel: cancel, done: make(chan struct{})}
@@ -1336,4 +1340,28 @@ func (c *Core) emailAttachment(req emailAttachmentRequest) (*attachmentInfo, err
 		c.publish(map[string]any{"type": "email.attachment.progress", "item_id": itemID, "part": part, "bytes": pw.done, "total": pw.done, "done": true})
 	}
 	return att, nil
+}
+
+// mailPollMax is the longest a server without IMAP IDLE waits between checks, so mail is never
+// more than 5 minutes late (email.md "Receiving").
+const mailPollMax = 5 * time.Minute
+
+// mailPollInterval is the wait between checks of a server without IMAP IDLE: every minute while the
+// app is open or the screen is on, or while the wake policy keeps 60 s (Instant, charging); otherwise
+// the policy's connection interval, or 5 minutes when no connection needs one, at most 5 minutes.
+func (c *Core) mailPollInterval() time.Duration {
+	if c.appVisible() {
+		return gmail.DefaultPollInterval
+	}
+	if d := c.lastDeviceState(); d == nil || d.ScreenOn {
+		return gmail.DefaultPollInterval
+	}
+	d := c.wakeDecision()
+	switch {
+	case !d.Stretched: // Instant or charging keep 60 s
+		return gmail.DefaultPollInterval
+	case d.ConnectionSec == 0: // no chat connection to follow: the longest allowed wait
+		return mailPollMax
+	}
+	return min(mailPollMax, max(gmail.DefaultPollInterval, d.Connection()))
 }

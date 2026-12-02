@@ -67,7 +67,14 @@ type Options struct {
 	Plain        bool
 	POP3Addr     string
 	TLSConfig    *tls.Config
+
+	// PollInterval is how long to wait between checks of a server without IMAP IDLE; nil uses
+	// DefaultPollInterval (email.md "Receiving").
+	PollInterval func() time.Duration
 }
+
+// DefaultPollInterval is the wait between checks of a server without IMAP IDLE.
+const DefaultPollInterval = time.Minute
 
 // Account syncs one Gmail account and sends its replies.
 type Account struct {
@@ -531,12 +538,44 @@ func (a *Account) Labels() []string {
 	return append([]string{}, a.mailboxes.labels...)
 }
 
+// pollWait stands in for IDLE on a server without it: it waits for the poll interval, then the
+// session's next sync reads what arrived. The interval is read again for each wait, so it follows
+// the app and the screen (email.md "Receiving").
+func (a *Account) pollWait(ctx context.Context, c *client.Client, wake <-chan struct{}) error {
+	interval := DefaultPollInterval
+	if a.opts.PollInterval != nil {
+		interval = a.opts.PollInterval()
+	}
+	a.setBusy(false)
+	defer a.setBusy(true)
+	t := time.NewTimer(interval)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+	case <-wake:
+	case <-a.kick:
+	case req := <-a.wakeCh:
+		// A NOOP makes the server answer: a dead connection shows here.
+		err := c.Noop()
+		req.reset <- err != nil
+		return err
+	}
+	return nil
+}
+
 func (a *Account) idle(ctx context.Context, c *client.Client, wake <-chan struct{}) error {
 	a.mu.Lock()
 	pending := a.newMail || len(a.flagSeqs) > 0 || len(a.pending) > 0
 	a.mu.Unlock()
 	if pending {
 		return nil
+	}
+	if ok, err := c.Support("IDLE"); err != nil {
+		return err
+	} else if !ok {
+		return a.pollWait(ctx, c, wake)
 	}
 	stop := make(chan struct{})
 	done := make(chan error, 1)
