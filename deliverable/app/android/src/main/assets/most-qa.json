@@ -1071,6 +1071,11 @@
       "id": "linkedin-profile-links-connections",
       "description": "LinkedIn profiles you open now merge with, or are suggested for, the matching person from your LinkedIn connections.",
       "destination": "graph"
+    },
+    {
+      "id": "story-name-opens-chat",
+      "description": "Tap a person's name in a story to open their chat; tap a chat's avatar to see their story.",
+      "destination": "graph"
     }
   ]
 }
