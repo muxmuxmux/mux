@@ -321,6 +321,9 @@ Everything the hub shows is stored on the device, so opening the app never waits
     [Accounts page](login-and-health.md#accounts-page) directly, the same screen as Settings →
     Accounts. While any account is [failing](#failing-accounts), it shows a red badge after its name
     with the number of failing accounts;
+  - **MCP server**, always, a toggle with a checkmark while the server is on. Turning it on
+    opens the server panel the first time. Its trailing arrow opens the panel (see
+    [mcp-server.md](mcp-server.md#clients-and-grants));
   - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot: red (the error colour) while any account is
   [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions

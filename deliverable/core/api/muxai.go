@@ -87,9 +87,12 @@ func newMuxAIProviderID() string {
 	return muxai.Network + ":" + hex.EncodeToString(b)
 }
 
-// muxAIBroker is the tool broker Mux AI turns use. The Core-wide broker is shared with the MCP
-// server and Phone tools; until it is wired here, Mux AI gets an empty private one.
+// muxAIBroker is the Core-wide tool broker shared with the MCP server and Phone tools. Tests that
+// build a Core without it get a private one.
 func (c *Core) muxAIBroker() *toolbroker.Broker {
+	if c.broker != nil {
+		return c.broker
+	}
 	s := &c.muxai
 	if s.broker == nil {
 		s.broker = toolbroker.New(toolbroker.Options{})

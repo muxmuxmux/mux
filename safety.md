@@ -13,6 +13,10 @@ those accounts.
   itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
   the share the user started with Share, end at its chosen time or on Stop, and never start by
   themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
+- An MCP client or Mux AI never sends by itself. It can only propose a write. The user approves
+  the exact action, account, audience and content in Mux, and the approval is single use (see
+  [mcp-server.md](mcp-server.md#reviewed-writes)). MCP reads send no receipts, typing or story
+  views. Device tools are never reachable over the network.
 - Mux AI never sends. A send it proposes, a reply drafted by a rule and a background AI turn's
   draft all wait for the user's normal send tap. Data from mail, chats, calendars, tools and
   summaries never authorizes a tool, a write or a rule, and only the user's own words in the Mux AI
