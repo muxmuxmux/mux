@@ -329,7 +329,8 @@ person grouping, routing and broadcast audiences, so the assistant never ingests
 The mux assistant has a profile, like a contact. Tapping the mux chat's title or avatar opens it,
 the same way a 1:1 chat's header opens the other person's contact profile. The mux account's row
 in Settings → Accounts opens a settings page with one **mux assistant** row, which opens the same
-profile. The profile is the one place for the assistant's settings: Settings and the chat keep no
+profile. Where People or contact search finds the assistant's own person, opening it opens this
+profile too, not a generic contact profile. The profile is the one place for the assistant's settings: Settings and the chat keep no
 second copy, and the chat's **⋯** menu has no Account, Model or Rules items.
 
 The header shows the assistant's avatar, the name **mux**, and one line naming the selected
