@@ -37,6 +37,7 @@ type Entry struct {
 type ProposalView struct {
 	ID      string          `json:"operation_id"`
 	Tool    string          `json:"tool"`
+	Group   tb.Group        `json:"group"`
 	State   tb.OpState      `json:"state"`
 	Summary string          `json:"summary"`
 	Detail  json.RawMessage `json:"detail,omitempty"`
@@ -46,7 +47,7 @@ type ProposalView struct {
 }
 
 func proposalView(p *tb.Proposal) *ProposalView {
-	v := &ProposalView{ID: p.ID, Tool: wireName(p.Tool), State: p.State, Summary: p.Review.Summary,
+	v := &ProposalView{ID: p.ID, Tool: wireName(p.Tool), Group: p.Group, State: p.State, Summary: p.Review.Summary,
 		Detail: redactJSON(p.Review.Detail), Profile: p.Profile, Expires: p.Expires}
 	if p.Outcome != nil {
 		v.Error = p.Outcome.Error

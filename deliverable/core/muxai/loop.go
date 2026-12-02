@@ -392,7 +392,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 				return nil, err
 			}
 			continue
-		case t.Principal.Background && (d.Class != ClassRead || d.Device):
+		case t.Principal.Background && (d.Device || (d.Class != ClassRead && !d.AutoApproved)):
 			if err := t.Session.Append(ctx, syntheticResult(call, "not_permitted",
 				"Background turns can only read.")); err != nil {
 				return nil, err
@@ -414,7 +414,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 				return nil, err
 			}
 			continue
-		case d.NeedsApproval():
+		case d.NeedsApproval() && !d.AutoApproved:
 			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
 				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
 				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),

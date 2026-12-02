@@ -104,6 +104,9 @@ type Grant struct {
 	Tools []string `json:"tools,omitempty"`
 	// Expires is when the grant stops working; zero means no expiry.
 	Expires time.Time `json:"expires,omitzero"`
+	// Policy is the user's approval settings per action group; nil takes the defaults (read
+	// allowed, every change asks).
+	Policy Policy `json:"policy,omitempty"`
 }
 
 // HasScope reports whether s is granted. Discovery is implicit for every live principal.
@@ -130,6 +133,7 @@ func (g Grant) clone() Grant {
 	g.Accounts = slices.Clone(g.Accounts)
 	g.Scopes = slices.Clone(g.Scopes)
 	g.Tools = slices.Clone(g.Tools)
+	g.Policy = g.Policy.Clone()
 	return g
 }
 

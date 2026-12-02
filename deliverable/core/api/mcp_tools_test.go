@@ -358,7 +358,13 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 	f.c.log = zerolog.Nop()
 	t.Cleanup(f.c.closeMCP)
 	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeDrafts, tb.ScopeDraftsWrite}}
-	a := f.open(t, g)
+	// By default a draft is a change the user approves (mux-ai.md "Approval settings").
+	asks := f.open(t, g)
+	if r := f.call(t, asks, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "x"}); r.Proposal == nil || r.Proposal.Group != tb.GroupOrganize {
+		t.Fatalf("default draft save = %+v", r)
+	}
+	g.Policy = tb.Policy{tb.GroupOrganize: tb.DecisionAllow, tb.GroupDelete: tb.DecisionAllow}
+	a, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "allowing-client", Grant: g})
 	b, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "other-client", Grant: g})
 	r := f.call(t, a, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message",
 		"route_ref": "chat:" + idStr(f.signal), "body": "Draft for Alice"})
@@ -843,5 +849,78 @@ func TestMCPBlastSaveIsReviewedAndScoped(t *testing.T) {
 	if x := f.call(t, p, "mux.review_blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Mixed", "blast_id": idStr(gid),
 		"expected_revision": 1, "audience_route_refs": []string{"chat:" + idStr(f.signal)}}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
 		t.Fatalf("mixed Blast edit = %+v", x.Error)
+	}
+}
+
+// TestEveryBrokerToolHasAnActionGroup covers the whole Core catalog (mux-ai.md "Approval settings").
+func TestEveryBrokerToolHasAnActionGroup(t *testing.T) {
+	f := newMCPFixture(t)
+	tools := f.c.broker.Tools()
+	if len(tools) < 30 {
+		t.Fatalf("only %d tools registered", len(tools))
+	}
+	for _, d := range tools {
+		if !d.Group.Valid() {
+			t.Errorf("%s has no valid group (%q)", d.Name, d.Group)
+		}
+		if strings.HasPrefix(d.Name, "mux.review_") && d.Group == tb.GroupRead {
+			t.Errorf("%s changes something but is in the Read group", d.Name)
+		}
+	}
+}
+
+func TestAssistantApprovalPolicyRPC(t *testing.T) {
+	f := newMCPFixture(t)
+	call := func(method string, params any) (map[string]any, error) {
+		raw, _ := json.Marshal(params)
+		res, _, err := f.c.handleApprovalPolicy(method, raw)
+		b, _ := json.Marshal(res)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		return m, err
+	}
+	got, err := call("approval.policy.get", nil)
+	pol, _ := got["policy"].(map[string]any)
+	if err != nil || pol["read"] != "allow" || pol["send"] != "ask" || pol["phone"] != "ask" || len(pol) != len(tb.Groups) {
+		t.Fatalf("defaults = %v %v", got, err)
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "allow"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.c.AssistantApprovalPolicy().Decide(tb.GroupSend) != tb.DecisionAllow {
+		t.Fatal("setting not persisted")
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "maybe"}); err == nil {
+		t.Fatal("bad decision accepted")
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "ask"}); err != nil ||
+		f.c.AssistantApprovalPolicy().Decide(tb.GroupSend) != tb.DecisionAsk {
+		t.Fatal("ask every time not saved")
+	}
+}
+
+func TestAllowedSendsKeepTheTapWhereSafetyNeedsIt(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	sent := f.fakeSend()
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "discord:me", Kind: "chat", Network: "discord", State: "connected"})
+	dc, _, _ := f.s.EnsureConversation(ctx, "!dc:mux.local", "discord:me", "dm")
+	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend},
+		Policy: tb.Policy{tb.GroupSend: tb.DecisionAllow}}
+	p := f.open(t, g)
+	send := func(chat int64, body string) *tb.Result {
+		return f.call(t, p, "mux.review_send_message", map[string]any{"profile_id": store.GlobalProfile, "route_ref": "chat:" + idStr(chat), "body": body})
+	}
+	if r := send(f.signal, "allowed"); r.Error != nil || r.Proposal != nil || sent.calls != 1 {
+		t.Fatalf("Signal under Allow = %+v calls=%d", r, sent.calls)
+	}
+	if r := send(dc, "tap"); r.Proposal == nil || sent.calls != 1 {
+		t.Fatalf("Discord under Allow did not ask: %+v", r)
+	}
+	if err := f.c.setChatIncognito(f.signal, store.GlobalProfile, true); err != nil {
+		t.Skipf("Incognito needs more fixture state: %v", err)
+	}
+	if r := send(f.signal, "incognito"); r.Proposal == nil || sent.calls != 1 {
+		t.Fatalf("Incognito chat under Allow did not ask: %+v", r)
 	}
 }

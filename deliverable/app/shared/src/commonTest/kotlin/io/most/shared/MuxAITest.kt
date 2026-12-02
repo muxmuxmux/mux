@@ -212,4 +212,14 @@ class MuxAITest {
         assertFalse(muxAIDiscoverable("https://exa mple.com"))
         assertEquals(600L, MuxAIDiscoverDebounceMs)
     }
+
+    @Test
+    fun approvalCardOffersAlwaysAllowForItsGroup() {
+        val a = MostJson.decodeFromString(MuxAIApproval.serializer(),
+            """{"id":"a1","tool":"mux.send_message","proposal":{"id":"p1","summary":"Send to Alice","group":"send"}}""")
+        assertEquals("send", a.proposal?.group)
+        assertEquals("Always allow send messages and replies", alwaysAllowLabel(a.proposal!!.group))
+        val old = MostJson.decodeFromString(MuxAIApproval.serializer(), """{"id":"a2","proposal":{"id":"p2"}}""")
+        assertEquals(null, alwaysAllowLabel(old.proposal!!.group))
+    }
 }

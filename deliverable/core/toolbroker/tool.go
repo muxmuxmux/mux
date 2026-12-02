@@ -49,6 +49,10 @@ type Review struct {
 	ResultClass string `json:"result_class,omitempty"`
 	// TTL overrides the default approval expiry.
 	TTL time.Duration `json:"-"`
+	// Networks and Conversations name the provider destinations the action reaches, so the host
+	// can require a card for them even in a group the user allowed (Options.AutoBlock).
+	Networks      []string `json:"-"`
+	Conversations []string `json:"-"`
 }
 
 // Tool is one registered tool.
@@ -67,6 +71,11 @@ type Tool struct {
 	// Interactive tools need a foreground interactive session (device handlers); background
 	// sources never see them.
 	Interactive bool
+
+	// Group is the action group the user's approval settings decide for this tool. GroupOf, when
+	// set, names the group of a specific call (a message action that deletes is GroupDelete).
+	Group   Group
+	GroupOf func(c *Call) Group
 
 	// ActionScopes optionally names the action grants a specific call needs, for tools whose
 	// action depends on an argument. They must be granted, and for the mux assistant they must be in the
@@ -104,4 +113,6 @@ type Descriptor struct {
 	Scopes       []Scope         `json:"scopes,omitempty"`
 	// NeedsApproval says a call creates a proposal the user must approve in Mux.
 	NeedsApproval bool `json:"needsApproval,omitempty"`
+	// Group is the tool's action group.
+	Group Group `json:"group"`
 }

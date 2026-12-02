@@ -259,8 +259,8 @@ with read state, mute, archive and notifications. It holds:
   the reply's long-press **Info**;
 - the files, photos and locations the user attaches (see [Attachments](#attachments));
 - **tool cards**: the tool, its arguments and the sources of its result, collapsed by default;
-- **approval cards**: the exact action, account, destination and content, with **Approve** and
-  **Decline**;
+- **approval cards**: the exact action, account, destination and content, with **Allow once**,
+  **Always allow** the card's group and **Decline** (see [Approval settings](#tools-and-approvals));
 - **compaction notes**: a quiet divider where older turns were summarized for the model;
 - **usage cards**, **rule cards** and **rule run cards**.
 
@@ -390,7 +390,39 @@ history, connector secrets and local-only signals are never returned.
 
 Tool names reach providers with `.` written as `__` (`mux.search_email` is `mux__search_email`).
 
-**Approvals.** Drafts, writes and every device tool need approval in the mux assistant chat.
+**Approval settings.** Every Mux and device tool belongs to one action group. For each group the
+user chooses **Allow**, **Ask** or **Never** in the mux assistant's settings:
+
+| Group | Tools | Default |
+|---|---|---|
+| Read | Search and read chats, messages, mail, People, calendars, stories, Graph, drafts and Blasts | Allow |
+| Send messages and replies | Messages, email replies and new email, Blast sends | Ask |
+| Edit or organize | Archive, reminders, reactions, edits of the user's own messages, drafts, Blast audiences | Ask |
+| Contacts | Creating, editing and merging contacts | Ask |
+| Delete | Deleting messages for everyone, drafts, contacts or chats | Ask |
+| Calendar changes | Creating and changing events | Ask |
+| Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and speech | Ask |
+| Settings and accounts | Rules and other settings changes | Ask |
+
+- **Allow** runs the action without a card. **Ask** shows the approval card. **Never** removes the
+  group's tools: mux is told the user blocked them.
+- A tool whose group depends on the call, such as a message action that deletes, uses the group of
+  that call.
+- Allow never removes the tap that [safety.md](safety.md#rules) requires. A send, reaction, edit or
+  delete on a network that forbids automation (Discord, X, LINE, Google Chat, Meta networks,
+  LinkedIn, Slack, Reddit and any network that refuses broadcasts) always gets a card, and so
+  does a send or delete in a chat in Incognito. In a background turn such an action is not taken.
+- Allow never widens a turn's intent. An action the user's message did not ask for is still
+  refused with a note, whatever the group's setting (see
+  [Prompt-injection safety](#prompt-injection-safety)).
+- Device tools that only read coarse state the user turned on for the session (battery, network,
+  device) need no card under Ask; per-use device actions follow the Phone tools setting.
+- Every action, allowed or approved, keeps its provenance, its untrusted-data labels and its audit
+  entry. An allowed action is recorded as allowed by setting.
+- Each approval card offers **Allow once**, **Always allow** the card's group, which sets that
+  group to Allow, and **Decline**. **Ask every time** in settings sets a group back to Ask.
+
+**Approvals.** Actions in a group set to Ask need approval in the mux chat.
 
 - An approval is single-use and bound to the account, profile, turn, call, a hash of the exact
   arguments, the grant epoch and a 10-minute expiry.
@@ -458,8 +490,10 @@ typed **rule proposal** card the user approves.
 | Limits | Per-rule caps, cooldown and expiry. A "wait for" rule is one-shot and its proposal names an explicit expiry. A recurring rule names its frequency and grouping. |
 | Authority | Approval binds the revision, profile, accounts, conditions, route, action, AI budget and expiry. Editing any of them creates an inactive revision awaiting approval. |
 
-No rule sends a message. **Draft on match** and background turns leave a draft in the matched
-conversation; the user sends it with the normal send tap (see [safety.md](safety.md#rules)).
+A rule sends a message only when the user set **Send messages and replies** to Allow; otherwise
+**Draft on match** and background turns leave a draft in the matched conversation, and the user
+sends it with the normal send tap (see [safety.md](safety.md#rules)). Background turns never show
+an approval card: a change in a group set to Ask is left as a draft or skipped with its reason.
 
 **Group notifications** needs no model. Matching notifications for the rule's accounts or
 conversations collapse into one group per account or conversation over the coalescing window the
@@ -470,7 +504,8 @@ rule takes over the default notification for a matched item, so it is never show
 
 A background turn runs on a named provider account with:
 
-- read-only Mux tools scoped to the rule's accounts, and no Phone or Mac tools;
+- Mux tools scoped to the rule's accounts: reads, and changes only in groups the user set to
+  Allow; no Phone or Mac tools;
 - the matched event and its thread as data, not the whole conversation;
 - at most 3 model calls and 20,000 tokens per run;
 - at most 20 runs a day per rule and 200,000 tokens a day per account (defaults the user can

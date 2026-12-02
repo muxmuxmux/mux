@@ -169,7 +169,13 @@ data class MuxAIAttachment(
 )
 
 @Serializable
-data class MuxAIProposal(val id: String = "", val summary: String = "", val detail: JsonElement? = null)
+data class MuxAIProposal(
+    val id: String = "",
+    val summary: String = "",
+    val detail: JsonElement? = null,
+    /** The action group (mux-ai.md "Approval settings"), for the card's Always allow choice. */
+    val group: String = "",
+)
 
 @Serializable
 data class MuxAIApproval(
@@ -473,10 +479,12 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
         InertLines(v.detail)
         if (v.state == "pending") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                fun decide(approve: Boolean) {
+                fun decide(approve: Boolean, alwaysGroup: String? = null) {
                     busy = true
                     scope.launch {
                         try {
+                            // Always allow sets the group first, then approves this card.
+                            if (alwaysGroup != null) api.setApprovalDecision(alwaysGroup, "allow")
                             api.muxAIDecide(v.approval.id, approve); error = null; chat?.started()
                         } catch (e: Exception) {
                             e.rethrowCancellation(); error = e.message
@@ -484,8 +492,12 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
                         busy = false
                     }
                 }
-                Button(enabled = !busy, onClick = { decide(true) }) { Text("Approve") }
+                Button(enabled = !busy, onClick = { decide(true) }) { Text("Allow once") }
                 OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Decline") }
+            }
+            val group = v.approval.proposal?.group.orEmpty()
+            alwaysAllowLabel(group)?.let { label ->
+                TextButton(enabled = !busy, onClick = { decide(true, alwaysGroup = group) }) { Text(label) }
             }
         } else {
             Text(muxAIApprovalStateLabel(v.state), style = MaterialTheme.typography.labelMedium,
@@ -763,6 +775,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp)) }
         SettingsRow("Add another account", "Sign in with ChatGPT or an OpenAI-compatible endpoint", onClick = { adding = true })
         SettingsRow("Rules", "Rules and their run log, kept only on this device", onClick = onRules)
+        AssistantApprovalSettings(api)
     }
     if (adding) MuxAISetupSheet(api, onDismiss = { adding = false }, onAdded = { adding = false; act { } })
     signingIn?.let { id ->

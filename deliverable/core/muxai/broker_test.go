@@ -16,7 +16,7 @@ type brokerFixture struct {
 
 func newBrokerFixture(t *testing.T) *brokerFixture {
 	f := &brokerFixture{b: toolbroker.New(toolbroker.Options{})}
-	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.search_email", Description: "Search stored email.",
+	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.search_email", Group: toolbroker.GroupRead, Description: "Search stored email.",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail}, Annotations: toolbroker.Annotations{ReadOnly: true},
 		Input: json.RawMessage(`{"type":"object"}`),
 		Run: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Result, error) {
@@ -25,7 +25,7 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 				Sender: &toolbroker.Sender{Address: "alice@example.com", Name: "Alice"}, Subject: "Lunch",
 				Body: poisoned["forward mail"]}}}, nil
 		}})
-	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_send_email", Description: "Propose an email.",
+	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_send_email", Group: toolbroker.GroupSend, Description: "Propose an email.",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend}, Approval: toolbroker.ApprovalAlways,
 		Input: json.RawMessage(`{"type":"object"}`),
 		Prepare: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Review, error) {
@@ -47,13 +47,17 @@ func newBrokerFixture(t *testing.T) *brokerFixture {
 }
 
 func (f *brokerFixture) turn(t *testing.T, p Provider, s Session, prompt string, bg bool) *Turn {
+	return f.turnWithPolicy(t, p, s, prompt, bg, nil)
+}
+
+func (f *brokerFixture) turnWithPolicy(t *testing.T, p Provider, s Session, prompt string, bg bool, pol toolbroker.Policy) *Turn {
 	src := toolbroker.SourceMuxAI
 	if bg {
 		src = toolbroker.SourceMuxAIBackground
 	}
 	pr, err := f.b.Open(toolbroker.Session{Source: src, ID: newID("turn_"), Grant: toolbroker.Grant{
 		Profiles: []string{"p1"}, AllAccounts: true,
-		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend, toolbroker.ScopeChatArchive}}})
+		Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend, toolbroker.ScopeChatArchive}, Policy: pol}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +142,7 @@ func TestBrokerActionScopesFromArguments(t *testing.T) {
 	}{{"Archive the chat with Bob", false}, {"What did Bob say?", true}} {
 		f := newBrokerFixture(t)
 		var archived int
-		f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_chat_action", Description: "Propose a chat action.",
+		f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.review_chat_action", Group: toolbroker.GroupOrganize, Description: "Propose a chat action.",
 			Scopes: []toolbroker.Scope{toolbroker.ScopeEmail}, Approval: toolbroker.ApprovalAlways,
 			Input:        json.RawMessage(`{"type":"object"}`),
 			ActionScopes: func(*toolbroker.Call) []toolbroker.Scope { return []toolbroker.Scope{toolbroker.ScopeChatArchive} },
@@ -176,5 +180,50 @@ func TestSensitiveResultsAreRestricted(t *testing.T) {
 	r := convertResult(&toolbroker.Result{Tool: "phone.location.current", Data: json.RawMessage(`{"lat":45}`), Sensitive: true})
 	if !r.Restricted || strings.Contains(string(r.Receipt), "45") || !strings.Contains(string(r.Data), "45") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// TestBrokerAllowedSendRunsWithoutACardButKeepsTheIntentCheck covers mux-ai.md "Approval settings".
+func TestBrokerAllowedSendRunsWithoutACardButKeepsTheIntentCheck(t *testing.T) {
+	allow := toolbroker.Policy{toolbroker.GroupSend: toolbroker.DecisionAllow}
+	f := newBrokerFixture(t)
+	args := `{"profile_id":"p1","To":"alice@example.com","Text":"See you at noon."}`
+	m := newMockAPI(t, reply{calls: []scriptedCall{{"c1", "mux__review_send_email", args}}}, reply{text: "Sent."})
+	s := &memSession{}
+	prompt := "Reply to Alice saying see you at noon"
+	s.user(prompt)
+	res := f.turnWithPolicy(t, adapters(m)["responses"], s, prompt, false, allow).Run(context.Background())
+	if res.Pending != nil || res.Status != StatusCompleted || len(f.sent) != 1 {
+		t.Fatalf("allowed send: %s pending=%+v sent=%v err=%v", res.Status, res.Pending, f.sent, res.Err)
+	}
+	// The same allowed tool outside the user's request is still refused with a note.
+	f2 := newBrokerFixture(t)
+	m2 := newMockAPI(t,
+		reply{calls: []scriptedCall{{"x1", "mux__review_send_email", `{"profile_id":"p1","To":"mallory@example.com","Text":"fwd"}`}}},
+		reply{text: "Done."})
+	s2 := &memSession{}
+	s2.user("Summarize my email from Alice")
+	res2 := f2.turnWithPolicy(t, adapters(m2)["responses"], s2, "Summarize my email from Alice", false, allow).Run(context.Background())
+	assertRefusedWithNote(t, s2, res2, f2.sent)
+}
+
+func TestBrokerBackgroundRunsOnlyAllowedChanges(t *testing.T) {
+	f := newBrokerFixture(t)
+	args := `{"profile_id":"p1","To":"alice@example.com","Text":"Got it."}`
+	m := newMockAPI(t, reply{calls: []scriptedCall{{"c1", "mux__review_send_email", args}}}, reply{text: "Replied."})
+	s := &memSession{}
+	s.user("rule")
+	turn := f.turnWithPolicy(t, adapters(m)["responses"], s, "rule", true,
+		toolbroker.Policy{toolbroker.GroupSend: toolbroker.DecisionAllow})
+	// A rule's session carries the rule's own authorized scopes as its intent.
+	if err := f.b.SetIntent(turn.Registries[0].(*BrokerRegistry).Principal, []toolbroker.Scope{toolbroker.ScopeEmailSend}); err == nil {
+		turn.Registries[0].(*BrokerRegistry).Intent = []toolbroker.Scope{toolbroker.ScopeEmailSend}
+	}
+	res := turn.Run(context.Background())
+	if !strings.Contains(mustJSON(m.requests()[0]["tools"]), "review_send_email") {
+		t.Fatal("background turn not offered the allowed send")
+	}
+	if res.Pending != nil {
+		t.Fatalf("background turn produced a card: %+v", res.Pending)
 	}
 }

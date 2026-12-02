@@ -10,16 +10,18 @@ import (
 type AuditEvent string
 
 const (
-	AuditCall        AuditEvent = "call"
-	AuditProposal    AuditEvent = "proposal"
-	AuditApproved    AuditEvent = "approved"
-	AuditDeclined    AuditEvent = "declined"
-	AuditExpired     AuditEvent = "expired"
-	AuditExecuted    AuditEvent = "executed"
-	AuditGrantChange AuditEvent = "grant_change"
-	AuditOpened      AuditEvent = "opened"
-	AuditRevoked     AuditEvent = "revoked"
-	AuditAuthFailure AuditEvent = "auth_failure"
+	AuditCall     AuditEvent = "call"
+	AuditProposal AuditEvent = "proposal"
+	AuditApproved AuditEvent = "approved"
+	AuditDeclined AuditEvent = "declined"
+	AuditExpired  AuditEvent = "expired"
+	AuditExecuted AuditEvent = "executed"
+	// AuditAutoApproved is a change carried out without a card because its group is set to Allow.
+	AuditAutoApproved AuditEvent = "auto_approved"
+	AuditGrantChange  AuditEvent = "grant_change"
+	AuditOpened       AuditEvent = "opened"
+	AuditRevoked      AuditEvent = "revoked"
+	AuditAuthFailure  AuditEvent = "auth_failure"
 )
 
 // AuditEntry is metadata only: no message content, search terms, people's identifiers,
