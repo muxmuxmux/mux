@@ -186,7 +186,9 @@ when its first item arrives, and it counts as that repository's conversation for
 
 - **Items.** Each notification becomes one item of kind `github`, with no author and a link to
   GitHub. A notification GitHub updates later (a check suite that fails again) adds a new item for
-  the new `updated_at`; an unchanged one adds nothing. The item's type and body:
+  the new `updated_at`; an unchanged one adds nothing. The app shows each as a card with a **CI
+  failed**, **Security alert** or **Release** chip, the body, and **Open on GitHub**. The item's
+  type and body:
 
   | Subject | Item type | Body | Link |
   |---|---|---|---|

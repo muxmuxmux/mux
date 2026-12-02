@@ -282,6 +282,11 @@ internal fun GitHubBubble(
     sender: SenderAvatar? = null, onOpenProfile: (Long) -> Unit = {},
 ) {
     val p = remember(item.id, item.payload) { item.githubPayload() } ?: GitHubPayload(body = item.summary)
+    val event = githubRepoEvent(p.type)
+    if (event != null) {
+        GitHubRepoEventCard(item, p, event)
+        return
+    }
     val mine = item.fromMe
     val localPost = mine && "/local-comment/" in item.nativeId
     var menu by remember(item.id) { mutableStateOf(false) }
@@ -367,4 +372,37 @@ fun GitHubDeviceButton() {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     androidx.compose.material3.Button(onClick = { runCatching { uriHandler.openUri("https://github.com/login/device") } },
         modifier = Modifier.padding(bottom = 12.dp)) { Text("Open github.com/login/device") }
+}
+
+/** How a repository event item reads (github.md "Repository events"). */
+data class GitHubRepoEvent(val label: String, val color: Color)
+
+/** The card style of a repository event item type, or null for a thread item. */
+fun githubRepoEvent(type: String): GitHubRepoEvent? = when (type) {
+    "ci_failed" -> GitHubRepoEvent("CI failed", Red)
+    "security_alert" -> GitHubRepoEvent("Security alert", Amber)
+    "release" -> GitHubRepoEvent("Release", Purple)
+    else -> null
+}
+
+/** A CI failure, security alert or release in a repository conversation, with its GitHub link. */
+@Composable
+private fun GitHubRepoEventCard(item: Item, p: GitHubPayload, event: GitHubRepoEvent) {
+    Column(
+        Modifier.sizeIn(maxWidth = 380.dp).clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GitHubChip(event.label, event.color)
+            FriendlyTime(item.ts, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val body = p.body.ifBlank { item.summary }
+        if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium)
+        if (p.htmlUrl.isNotBlank()) {
+            Text("Open on GitHub", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { Links.tap(p.htmlUrl) }.padding(vertical = 2.dp))
+        }
+    }
 }

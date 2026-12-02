@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -123,5 +124,14 @@ class EmailHeightTest {
     fun thePageIsNeverAsTallAsTheView() {
         val doc = buildEmailDocument("<div>x</div>", "default-src 'none'")
         assertTrue(doc.contains("height:auto!important;min-height:0!important"), doc)
+    }
+
+    @Test
+    fun autoReplyFlagDecodes() {
+        val flagged = MostJson.decodeFromJsonElement<EmailPayload>(MostJson.parseToJsonElement(
+            """{"subject":"Automatic reply: Lunch","from":{"addr":"alice@example.com"},"auto_reply":true}"""))
+        assertTrue(flagged.autoReply)
+        val plain = MostJson.decodeFromJsonElement<EmailPayload>(MostJson.parseToJsonElement("""{"subject":"Lunch"}"""))
+        assertFalse(plain.autoReply)
     }
 }

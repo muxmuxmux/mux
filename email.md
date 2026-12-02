@@ -685,7 +685,7 @@ device from the message's own headers, subject and text. Nothing is fetched or s
   `X-Auto-Response-Suppress` is not a signal: it asks others not to answer automatically. A person
   writing a subject like "Out of office plans" in a new email, without automatic headers, is not an
   auto-reply.
-- An auto-reply keeps its place in its thread and is marked as an auto-reply there. It never raises
+- An auto-reply keeps its place in its thread and shows a small **Auto-reply** label. It never raises
   a notification. `mux` never answers any email automatically.
 - **Out of office:** an auto-reply is an out-of-office reply when its subject or opening text says
   so ("out of office", "out of the office", "OOO", "on vacation", "on holiday", "on leave", "away
