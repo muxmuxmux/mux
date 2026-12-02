@@ -59,6 +59,18 @@ func personMultiChatMedia(media *MediaFeatures) *MediaFeatures {
 	return out
 }
 
+func personMultiRouteMedia(conv *store.Conversation, media *MediaFeatures) *MediaFeatures {
+	out := personMultiChatMedia(media)
+	if out != nil && (kdeconnectConversation(conv) || localsendConversation(conv)) {
+		for _, kind := range out.Kinds {
+			if len(kind.MimeTypes) == 0 {
+				kind.MimeTypes = map[string]int{"*/*": 2}
+			}
+		}
+	}
+	return out
+}
+
 func personMultiAddressAllowed(a DirectAddressRoute) bool {
 	return blastAddressAllowed(a) || a.Network == "googlechat" && a.Kind == directEmail &&
 		a.Address != "" && composeAddress(a.Address) == a.Address
@@ -71,7 +83,7 @@ func parsePersonMultiAddress(key string) (DirectAddressRoute, bool) {
 
 func (c *Core) personMultiPayloadRoutes(p personMultiSendParams) (map[string]*store.BroadcastRecipient, []store.PersonMultiSendRoute, error) {
 	person, err := c.people.Person(c.ctx, p.PersonID)
-	if err != nil || person == nil || person.IsSelf {
+	if err != nil || person == nil {
 		return nil, []store.PersonMultiSendRoute{}, err
 	}
 	if p.ProfileID != store.EverythingProfile {
@@ -101,12 +113,13 @@ func (c *Core) personMultiPayloadRoutes(p personMultiSendParams) (map[string]*st
 		if lane == nil {
 			continue
 		}
+		lane.ProfileID = p.ProfileID
 		route.RouteID = store.PersonMultiSendRouteID(lane)
 		features, err := c.features(conv.ID)
 		if err != nil {
 			return nil, nil, err
 		}
-		if media := personMultiChatMedia(features.Media); media != nil {
+		if media := personMultiRouteMedia(conv, features.Media); media != nil {
 			route.Media = media
 		}
 		lanes[route.RouteID] = lane
@@ -377,6 +390,9 @@ func (s *broadcastSender) sendPersonMultiContent(ctx context.Context, conv *stor
 	payload, err := c.Store.PersonMultiSendPayload(ctx, lane.BroadcastID, true)
 	if err != nil {
 		return err
+	}
+	if kdeconnectConversation(conv) || localsendConversation(conv) {
+		return c.sendPersonMultiDevice(ctx, conv, lane, payload)
 	}
 	if payload == nil {
 		return s.sendBlastChat(ctx, conv, lane.Text)

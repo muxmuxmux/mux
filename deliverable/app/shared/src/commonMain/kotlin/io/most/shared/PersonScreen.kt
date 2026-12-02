@@ -286,7 +286,7 @@ fun PersonScreen(
         refreshAllDispatches.value = false
         val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
         person = p
-        emails = if (p.isSelf) emptyList() else try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
+        emails = try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
         if (honorEmailSelection) {
             val exact = try { api.contactFieldEmailOption(personId, profileId, preferredEmail) }
                 catch (e: Exception) { e.rethrowCancellation(); null }
@@ -468,8 +468,8 @@ fun PersonScreen(
                             Text(if (p?.isSelf == true) "Me" else p?.displayName?.ifBlank { null } ?: typedEmail.ifBlank { "Person" }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             TimelineFilterMark(nets)
                         }
-                        if (p != null && !p.isSelf && !typed) ProfileAboutLine(api, personId = p.id)
-                        if (p != null && !p.isSelf && !typed) ChatStoryLine(api, p.id, p.displayName, onOpenProfile)
+                        if (p != null && !typed) ProfileAboutLine(api, personId = p.id)
+                        if (p != null && !typed) ChatStoryLine(api, p.id, p.displayName, onOpenProfile)
                     }
                 }
             },
@@ -582,7 +582,7 @@ fun PersonScreen(
                         val current = person
                         current?.channels?.firstOrNull {
                             it.id == item.conversationId && it.accountId == item.accountId &&
-                                it.canUseComposer(accountsNow) && (!current.isSelf || it.kind == "dm")
+                                it.canUseComposer(accountsNow)
                         }?.let { ReplyTarget.Existing(it) }
                     }
                     // The unread divider sits above the first unread message (views.md).

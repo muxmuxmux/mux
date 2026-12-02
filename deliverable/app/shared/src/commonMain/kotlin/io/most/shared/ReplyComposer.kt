@@ -97,8 +97,8 @@ internal fun NewChatOption.canUseComposer(accounts: List<Account>): Boolean =
     inAppReplyOption() && (network != "gmessages" || hasMessagesAccount(accounts, accountId))
 
 internal fun PersonDetail.forPersonComposer(accounts: List<Account>): PersonDetail = copy(
-    channels = channels.filter { it.canUseComposer(accounts) && (!isSelf || it.kind == "dm") },
-    newChats = if (isSelf) emptyList() else newChats.filter { it.canUseComposer(accounts) },
+    channels = channels.filter { it.canUseComposer(accounts) },
+    newChats = newChats.filter { it.canUseComposer(accounts) },
 )
 
 internal fun steamReplyTarget(person: PersonDetail, accountId: String, identityId: Long = 0): ReplyTarget? {
@@ -164,10 +164,10 @@ internal fun PersonDetail.multiSendReplyTarget(
     if (route.conversationId > 0) {
         return channels.firstOrNull {
             it.id == route.conversationId && it.accountId == route.accountId && it.network == route.network &&
-                it.canUseComposer(accounts) && (!isSelf || it.kind == "dm")
+                it.canUseComposer(accounts)
         }?.let { ReplyTarget.Existing(it) }
     }
-    if (isSelf || route.address.isBlank()) return null
+    if (route.address.isBlank()) return null
     return newChats.firstOrNull {
         it.network == route.network && it.accountId == route.accountId &&
             it.address.equals(route.address, ignoreCase = true) && it.canUseComposer(accounts)
