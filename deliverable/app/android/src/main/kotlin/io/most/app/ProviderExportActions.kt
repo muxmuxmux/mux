@@ -298,7 +298,11 @@ internal fun providerImportGuide(
     if (context.localHistoryIssue != null) return instruction("Import history couldn’t be checked.", ProviderGuideAction.RetryHistory)
     if (!exportListObserved) return instruction("Checking existing exports…")
     if (context.listingState in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
-        return if (listingSettled) {
+        // An unclassified list with the provider's own request control and nothing ready still has one action.
+        val canRequest = requestAllowed &&
+            providerRequestPresentation(context.copy(listingState = ProviderExportState.NoExports), true).enabled
+        return if (listingSettled && canRequest) instruction("No export ready.", requestAction)
+        else if (listingSettled) {
             instruction("The export list couldn’t be verified.", ProviderGuideAction.BackToExports)
         } else instruction("Checking existing exports…")
     }

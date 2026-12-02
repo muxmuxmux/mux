@@ -406,7 +406,7 @@ internal class AccountExportRun(
 
     private fun providerStep(page: PageSnapshot): GuidedExportStep {
         if (guide == AccountExportGuide.LinkedIn) return linkedInStep(page)
-        if (requestAuthorized && submitted.isEmpty()) metaNewExportRequest(page)?.let { control ->
+        if (requestAuthorized && submitted.isEmpty()) (metaNewExportRequest(page) ?: providerFallbackRequest(guide, page))?.let { control ->
             return GuidedExportStep.Click("meta-open-new-request", "Opening the provider’s new export form",
                 AccountExportOption(control, setOf("Export your information")))
         }
@@ -445,6 +445,10 @@ internal class AccountExportRun(
             if (accountName.isNotBlank()) return GuidedExportStep.Click(
                 "${replacementRequest ?: "linkedin-first"}:submit", "Requesting the archive", it, submit = true,
             )
+        }
+        // An unrecognized layout still has LinkedIn's own request control; it is pressed at most once.
+        if (requestAuthorized && accountName.isNotBlank() && submitted.none { it.endsWith(":submit") }) providerFallbackRequest(guide, page)?.let {
+            return GuidedExportStep.Click("linkedin-fallback:submit", "Requesting the archive", AccountExportOption(it, emptySet()), submit = true)
         }
         return GuidedExportStep.Review("Review and complete the archive request on LinkedIn.")
     }

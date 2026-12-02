@@ -761,7 +761,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                             if (listing.state !in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) retainedFilesView = false
                                         }
                                         if (pendingExplicitRequest) {
-                                            if (listing.requestAllowed && listing.state !in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
+                                            if (listing.requestAllowed) {
                                                 pendingExplicitRequest = false
                                                 run.requestNewExport(pendingRequestAllInformation, pendingAcceptWhenConfirmed)
                                             } else if (android.os.SystemClock.elapsedRealtime() > requestRouteDeadline) {
@@ -1000,7 +1000,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
     }
 
     private fun logExportListing(guide: AccountExportGuide, listing: ProviderExportListing) {
-        val summary = "${guide.network} export list ${listing.state.name} rows=${listing.entries.size} ready=${listing.entries.count { it.state == ProviderExportState.Ready }} processing=${listing.entries.count { it.state == ProviderExportState.Processing }} unavailable=${listing.entries.count { it.state == ProviderExportState.Unavailable }}"
+        val summary = "${guide.network} export list ${listing.state.name} rows=${listing.entries.size} ready=${listing.entries.count { it.state == ProviderExportState.Ready }} processing=${listing.entries.count { it.state == ProviderExportState.Processing }} unavailable=${listing.entries.count { it.state == ProviderExportState.Unavailable }}" +
+            " issue=${listing.issue ?: "-"} requestable=${listing.requestAllowed} ${listing.diagnostic}"
         if (lastListingDiagnostic == summary) return
         lastListingDiagnostic = summary
         android.util.Log.i("MuxProviderExport", summary)
