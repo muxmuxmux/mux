@@ -145,8 +145,14 @@ The sending device's name comes only from Quick Share's own notification.
 - Samsung added the same to Quick Share with the Galaxy S26 series from 23 March 2026 (a "Share with
   Apple devices" setting), and with One UI 8.5 to the Galaxy S25 and S24 series and the Z Fold6,
   Z Flip6, Z Fold7 and Z Flip7. It needs Quick Share 13.8.51.27 or later and Google Play services
-  26.11 or later. The Galaxy S23 series is not on Samsung's list **[unverified: whether a later One
-  UI update brings it to the S23]**.
+  26.11 or later. The Galaxy S23 series is not on Google's or Samsung's supported lists. A Galaxy S23
+  Ultra on One UI 9.0 with Quick Share 13.9 and Play services 26.45 still has no supported AirDrop
+  path, so app and Play services versions alone do not show that a phone supports it.
+- `mux` has no AirDrop feature of its own on Android: no network row, setting or capability. AirDrop
+  appears only as the hedge "and AirDrop, where the phone supports it" in the Quick Share opt-in.
+  Hiding that hedge on phones without support needs a reliable on-device signal, such as Samsung's
+  "Share with Apple devices" setting being present **[unverified: no readable signal is known]**.
+  Until one is verified, the wording stays as it is on every phone.
 - Where it is present, an AirDrop arrival is received by Quick Share itself, so it lands in the
   same folder and posts the same kind of notification, and this source covers it with no extra
   work. The device name is the Apple device's AirDrop name. Whether the notification says it came
