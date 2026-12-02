@@ -2069,7 +2069,9 @@ supports it (see [chat-networks.md](chat-networks.md#message-features)); nothing
 user taps an action.
 
 - A quick-reaction row: 👍 ❤️ 😂 😮 😢 🙏. Tapping one reacts with it, or removes it when it is
-  already the user's reaction.
+  already the user's reaction. Where the chat has its own quick reaction on its network (see
+  [chat customizations](chat-networks.md#chat-customizations)), it takes the first place instead of
+  👍, and an emoji already in the row is not repeated.
 - **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
   button. The next message sent is a reply to it.
 - **Edit** (own text messages) puts the text into the composer with an "Editing" bar; sending
@@ -2310,6 +2312,11 @@ A chat conversation's header "…" menu holds **Mute** or **Unmute**, **Mark unr
 chat…**, next to the thread actions. Each says when it stays on this device ("Mute (this device)").
 **Delete chat…** asks for confirmation: "Delete this chat on WhatsApp and on this device?", and in a
 group, "You will leave the group." After a delete the view closes.
+
+A chat whose network delivered a theme or chat colour offers **Use network theme**, a check item
+that is on by default. Turning it off shows that chat in mux's own colours. The choice is kept per
+chat on this device (the chat preference `network_theme`, `off` when turned off). Nicknames and the
+quick reaction stay either way. See [chat customizations](chat-networks.md#chat-customizations).
 
 An eligible direct chat offers **Block…** or **Unblock…** in the header menu. In an unblocked
 paired Google Messages chat, **Report…** opens a choice between **Block** and **Block and report
