@@ -632,6 +632,7 @@ func TestSteamPassiveFriendEvents(t *testing.T) {
 // TestSteamLiveMessagesUnreadAndNotify checks that a friend's live message counts as unread and
 // notifies, while history fetched at connect and the user's own messages do neither (steam.md).
 func TestSteamLiveMessagesUnreadAndNotify(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	added := make(chan map[string]any, 16)
 	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key,
