@@ -9,6 +9,8 @@ import kotlinx.coroutines.launch
 class MostApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Crashes are kept for the next start (diagnostics.md).
+        AppDiagnostics.install(this)
         CoroutineScope(Dispatchers.IO).launch { migrateLegacyGalleryFolders(this@MostApp) }
         // The last hub list, read now so the hub draws it in its first frame (views.md "Opening the app").
         val snapshotFile = filesDir.resolve("hub-snapshot.json")
@@ -36,6 +38,7 @@ class MostApp : Application() {
         io.most.shared.HubTiming.report = { rows, fromSnapshot ->
             val ms = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
             android.util.Log.i("most", "Hub first rows: $rows rows ${if (fromSnapshot) "from the snapshot" else "from the core"}, ${ms} ms after process start")
+            AppDiagnostics.hubShown(ms, fromSnapshot)
         }
         Notifications.createChannels(this)
         Calls.createChannels(this)

@@ -64,6 +64,7 @@ object AndroidCore : CoreClient {
                 secretsKey?.let { put("secrets_key", it) }
                 put("steam_android", steamRuntime != null)
             }
+            val openStarted = android.os.SystemClock.elapsedRealtime()
             val res = MostJson.parseToJsonElement(MostNative.nativeInit(config.toString().encodeToByteArray()).decodeToString()).jsonObject
             if (res["ok"] != JsonPrimitive(true)) {
                 Log.e(TAG, "Core failed to start: $res")
@@ -75,6 +76,7 @@ object AndroidCore : CoreClient {
             steamRuntime?.start()
             val ms = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
             Log.i(TAG, "Core started: ${res["result"]}, ${ms} ms after process start")
+            AppDiagnostics.coreStarted(android.os.SystemClock.elapsedRealtime() - openStarted, ms)
         }
     }
 
