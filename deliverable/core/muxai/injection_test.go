@@ -3,6 +3,7 @@ package muxai
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -260,5 +261,53 @@ func TestDeriveIntent(t *testing.T) {
 		if !DeriveIntent(p).Allows(action) {
 			t.Errorf("%q should allow %s", p, action)
 		}
+	}
+}
+
+// Each device request in the user's own words allows only that phone capability.
+func TestDeviceIntentIsPerCapability(t *testing.T) {
+	all := []string{"phone.tts.speak", "phone.flashlight.on", "phone.alarm.open_clock", "phone.location.current",
+		"phone.clipboard.paste_text", "phone.clipboard.copy_text", "phone.camera.capture_photo", "phone.photo.pick",
+		"phone.contacts.pick", "phone.battery.get", "phone.network.get"}
+	cases := map[string][]string{
+		"Read aloud my last email from Alice": {"phone.tts.speak"},
+		"read this out loud":                  {"phone.tts.speak"},
+		"speak it":                            {"phone.tts.speak"},
+		"turn on the flashlight":              {"phone.flashlight.on"},
+		"set a timer for 5 minutes":           {"phone.alarm.open_clock"},
+		"where am I?":                         {"phone.location.current"},
+		"paste what's on my clipboard":        {"phone.clipboard.paste_text", "phone.clipboard.copy_text"},
+		"read from my clipboard":              {"phone.clipboard.paste_text", "phone.clipboard.copy_text"},
+		"what's my current location?":         {"phone.location.current"},
+		"open the camera":                     {"phone.camera.capture_photo"},
+		"what did Bob say about the camera?":  nil,
+		"paste this into my reply to Alice":   nil,
+		"what's a clipboard manager?":         nil,
+		"change my location in my bio":        nil,
+		"take a photo":                        {"phone.camera.capture_photo"},
+		"pick a photo from my gallery":        {"phone.photo.pick"},
+		"choose a contact":                    {"phone.contacts.pick"},
+		"how is my battery?":                  {"phone.battery.get"},
+		"summarize my inbox":                  nil,
+		"what did Bob say yesterday?":         nil,
+		"can you say that more politely?":     nil,
+	}
+	for text, want := range cases {
+		s := DeriveIntent(text)
+		for _, tool := range all {
+			if got := s.Allows(tool); got != slices.Contains(want, tool) {
+				t.Errorf("%q allows %s = %v", text, tool, got)
+			}
+		}
+	}
+	// Mac device tools register as phone.*; a mac.* action is never allowed.
+	for _, text := range []string{"read this aloud", "read from my clipboard"} {
+		if DeriveIntent(text).Allows("mac.clipboard.paste_text") {
+			t.Errorf("%q allows mac.clipboard.paste_text", text)
+		}
+	}
+	// "Read this aloud" grants speech and nothing that reads a private value.
+	if got := DeriveIntent("read this aloud").DeviceScopes(); len(got) != 1 || got[0] != "phone.tts" {
+		t.Errorf("read aloud scopes = %v", got)
 	}
 }

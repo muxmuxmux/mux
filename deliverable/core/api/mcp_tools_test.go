@@ -359,12 +359,13 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 	f.c.log = zerolog.Nop()
 	t.Cleanup(f.c.closeMCP)
 	g := tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeDrafts, tb.ScopeDraftsWrite}}
-	// By default a draft is a change the user approves (mux-ai.md "Approval settings").
-	asks := f.open(t, g)
-	if r := f.call(t, asks, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "x"}); r.Proposal == nil || r.Proposal.Group != tb.GroupOrganize {
-		t.Fatalf("default draft save = %+v", r)
+	// Drafts stay inside Mux, so they are allowed by default (mux-ai.md "Approval settings"); a user
+	// who sets Mux-only changes to Ask gets a card.
+	asking := g
+	asking.Policy = tb.Policy{tb.GroupLocal: tb.DecisionAsk}
+	if r := f.call(t, f.open(t, asking), "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "x"}); r.Proposal == nil || r.Proposal.Group != tb.GroupLocal {
+		t.Fatalf("draft save under Ask = %+v", r)
 	}
-	g.Policy = tb.Policy{tb.GroupOrganize: tb.DecisionAllow, tb.GroupDelete: tb.DecisionAllow}
 	a, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "allowing-client", Grant: g})
 	b, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "other-client", Grant: g})
 	r := f.call(t, a, "mux.save_draft", map[string]any{"profile_id": store.GlobalProfile, "kind": "message",
@@ -423,7 +424,7 @@ func TestMCPChatActionNeedsItsGrantAndApproval(t *testing.T) {
 		t.Fatalf("archive without grant = %+v", r)
 	}
 	p, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "archiver", Grant: tb.Grant{Profiles: []string{store.GlobalProfile},
-		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatArchive}}})
+		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatArchive}, Policy: tb.Policy{tb.GroupLocal: tb.DecisionAsk}}})
 	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "chat_id": idStr(f.signal), "action": "archive"})
 	r := f.c.broker.Propose(ctx, p, "mux.chat_action", raw)
 	if r.Proposal == nil {
@@ -827,7 +828,8 @@ func TestMCPBlastSaveIsReviewedAndScoped(t *testing.T) {
 	ctx := context.Background()
 	var saved []blastGroupParams
 	f.c.mcp.saveBlast = func(p blastGroupParams) (int64, error) { saved = append(saved, p); return 3, nil }
-	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite}})
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeBlasts, tb.ScopeBlastsWrite},
+		Policy: tb.Policy{tb.GroupLocal: tb.DecisionAsk}})
 	if x := f.call(t, p, "mux.blast_save", map[string]any{"profile_id": store.GlobalProfile, "name": "Crew",
 		"audience_route_refs": []string{"chat:" + idStr(f.group)}}); x.Error == nil || x.Error.Class != tb.ErrNotFound {
 		t.Fatalf("out-of-scope route = %+v", x.Error)
@@ -883,7 +885,8 @@ func TestAssistantApprovalPolicyRPC(t *testing.T) {
 	}
 	got, err := call("approval.policy.get", nil)
 	pol, _ := got["policy"].(map[string]any)
-	if err != nil || pol["read"] != "allow" || pol["send"] != "ask" || pol["phone"] != "ask" || len(pol) != len(tb.Groups) {
+	if err != nil || pol["read"] != "allow" || pol["local"] != "allow" || pol["phone"] != "allow" || pol["send"] != "ask" ||
+		pol["delete"] != "ask" || len(pol) != len(tb.Groups) {
 		t.Fatalf("defaults = %v %v", got, err)
 	}
 	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "allow"}); err != nil {

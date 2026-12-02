@@ -148,10 +148,11 @@ user follows its normal cancellation and status path.
 ## Approval settings
 
 Each client has its own approval settings with the same action groups as the mux assistant (see
-[mux-ai.md](mux-ai.md#tools-and-approvals)): Read, Send messages and replies, Edit or organize,
-Contacts, Delete, Calendar changes and Settings and accounts. Phone tools never apply: device tools
-are not reachable over the network. Each group is **Allow**, **Ask** or **Never**; a new client
-allows Read and asks for everything else. The grant still decides what a client may touch at all:
+[mux-ai.md](mux-ai.md#tools-and-approvals)): Read, Mux-only changes, Send messages and replies,
+Reactions and edits, Contacts, Delete, Calendar changes and Settings and accounts. Phone tools never
+apply: device tools are not reachable over the network. Each group is **Allow**, **Ask** or
+**Never**; a new client allows Read and Mux-only changes (local drafts, archive, reminders, saved
+Blast audiences) and asks for everything else. The grant still decides what a client may touch at all:
 a group set to Allow only removes the card for actions the grant already permits.
 
 - **Allow** carries the action out at once, through the same checks and paths as an approved one,

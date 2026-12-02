@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-func TestDefaultPolicyAllowsReadsAndAsksForChanges(t *testing.T) {
+func TestDefaultPolicyAllowsReadsLocalChangesAndPhoneAndAsksForTheRest(t *testing.T) {
 	var p Policy
 	for _, g := range Groups {
 		want := DecisionAsk
-		if g == GroupRead {
+		if g == GroupRead || g == GroupLocal || g == GroupPhone {
 			want = DecisionAllow
 		}
 		if got := p.Decide(g); got != want {
@@ -283,5 +283,20 @@ func TestProposeReturnsAtOnceForCardHosts(t *testing.T) {
 	}
 	if x := f.b.Invoke(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), ref); x.Error != nil || len(f.sent) != 1 {
 		t.Fatalf("resume = %+v", x)
+	}
+}
+
+func TestAllowedDeviceCallsAreMarkedAutoApproved(t *testing.T) {
+	f := newFixture(t)
+	var seen *Call
+	f.b.MustRegister(RegistryPhone, Tool{Name: "phone.tts.speak", Description: "speak", Profile: ProfileNone, Interactive: true,
+		Scopes: []Scope{"phone.tts"}, Approval: ApprovalAlways,
+		Prepare: func(ctx context.Context, c *Call) (*Review, error) { return &Review{Summary: "Read aloud"}, nil },
+		Execute: func(ctx context.Context, c *Call, r *Review) (*Result, error) { seen = c; return &Result{}, nil }})
+	p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t", Grant: Grant{Scopes: []Scope{"phone.tts"}}})
+	_ = f.b.SetIntent(p, []Scope{"phone.tts"})
+	r := f.b.Invoke(context.Background(), p, "phone.tts.speak", nil, "")
+	if r.Error != nil || r.Proposal != nil || seen == nil || !seen.AutoApproved || !seen.Approved {
+		t.Fatalf("read aloud under the default = %+v call=%+v", r, seen)
 	}
 }

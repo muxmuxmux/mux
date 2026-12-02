@@ -26,8 +26,12 @@ type Call struct {
 	Grant     Grant // a copy of the live grant
 	Profile   string
 	Args      json.RawMessage
-	// Approved is set when a valid single-use approval ref for exactly this call was consumed.
+	// Approved is set when a valid single-use approval ref for exactly this call was consumed, or
+	// the call's group is allowed by the user's settings (then AutoApproved is set too).
 	Approved bool
+	// AutoApproved is set when the user's settings allowed the action, so no card was shown: a
+	// device tool skips its own consent card then (phone-tools.md).
+	AutoApproved bool
 	// RequestID is the client's stable request ID for proposal idempotency, when given.
 	RequestID string
 	// OperationID correlates an approved execution with its proposal.

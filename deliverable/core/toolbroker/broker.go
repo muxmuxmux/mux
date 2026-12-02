@@ -505,7 +505,7 @@ func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session,
 		return fail(Errorf(ErrRateLimited, "action rate limit reached; retry later"))
 	}
 	op := "auto_" + randomID(12)
-	c.Approved, c.OperationID = true, op
+	c.Approved, c.AutoApproved, c.OperationID = true, true, op
 	r, err := safeExecute(ctx, t, c, rv)
 	outcome := "ok"
 	if err != nil {

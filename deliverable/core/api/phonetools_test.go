@@ -70,7 +70,9 @@ func TestPhoneToolBridge(t *testing.T) {
 	dev.OnDecision(func(d phonetools.Decision) { decisions <- d })
 	b := core.Broker()
 	scopes := []tb.Scope{"phone.battery", "phone.location"}
-	ai, err := b.Open(tb.Session{Source: tb.SourceMuxAI, ID: "s1", Grant: tb.Grant{Scopes: scopes}})
+	// Ask exercises the native approval card; the default Allow skips it.
+	ai, err := b.Open(tb.Session{Source: tb.SourceMuxAI, ID: "s1", Grant: tb.Grant{Scopes: scopes,
+		Policy: tb.Policy{tb.GroupPhone: tb.DecisionAsk}}})
 	if err != nil {
 		t.Fatal(err)
 	}

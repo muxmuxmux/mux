@@ -76,7 +76,14 @@ func allScopes() []tb.Scope {
 	return out
 }
 
+// setup opens a session with the Phone tools group set to Ask, to exercise the approval card.
 func setup(t *testing.T, opts Options, scopes ...tb.Scope) *fixture {
+	t.Helper()
+	return setupPolicy(t, opts, tb.Policy{tb.GroupPhone: tb.DecisionAsk}, scopes...)
+}
+
+// setupPolicy opens a session with policy; nil keeps the defaults.
+func setupPolicy(t *testing.T, opts Options, policy tb.Policy, scopes ...tb.Scope) *fixture {
 	t.Helper()
 	h := &fakeHost{requests: make(chan map[string]any, 16)}
 	opts.Emit = h.emit
@@ -93,7 +100,7 @@ func setup(t *testing.T, opts Options, scopes ...tb.Scope) *fixture {
 	if scopes == nil {
 		scopes = allScopes()
 	}
-	ai, err := b.Open(tb.Session{Source: tb.SourceMuxAI, ID: "s1", Grant: tb.Grant{Scopes: scopes},
+	ai, err := b.Open(tb.Session{Source: tb.SourceMuxAI, ID: "s1", Grant: tb.Grant{Scopes: scopes, Policy: policy},
 		Limits: tb.Limits{ProposalsPerMinute: 100, MaxPending: 10, Concurrent: 8, ReadsPerMinute: 1000, ReadBurst: 100}})
 	if err != nil {
 		t.Fatal(err)
@@ -482,7 +489,7 @@ func TestQueueTimeoutAndCompletions(t *testing.T) {
 	d := New(Options{Deadline: 30 * time.Millisecond, Emit: func(map[string]any) {}})
 	d.SetCapabilities(Names())
 	tool := byName["phone.device.get"]
-	r := d.dispatch(context.Background(), "s1", tool, map[string]any{}, nil)
+	r := d.dispatch(context.Background(), "s1", tool, map[string]any{}, nil, false)
 	if r.outcome != Timeout {
 		t.Fatalf("timeout = %s", r.outcome)
 	}
@@ -492,7 +499,7 @@ func TestQueueTimeoutAndCompletions(t *testing.T) {
 	d.SetCapabilities(Names())
 	results := make(chan devResult, MaxQueued+1)
 	for i := 0; i <= MaxQueued; i++ {
-		go func() { results <- d.dispatch(context.Background(), "s1", tool, map[string]any{}, nil) }()
+		go func() { results <- d.dispatch(context.Background(), "s1", tool, map[string]any{}, nil, false) }()
 	}
 	first := <-h.requests
 	deadline := time.Now().Add(2 * time.Second)
@@ -505,7 +512,7 @@ func TestQueueTimeoutAndCompletions(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if r := d.dispatch(context.Background(), "s1", tool, map[string]any{}, nil); r.outcome != Busy {
+	if r := d.dispatch(context.Background(), "s1", tool, map[string]any{}, nil, false); r.outcome != Busy {
 		t.Fatalf("over queue = %s", r.outcome)
 	}
 	id := first["request_id"].(string)
@@ -526,7 +533,7 @@ func TestQueueTimeoutAndCompletions(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan devResult, 1)
-	go func() { done <- d.dispatch(ctx, "s1", tool, map[string]any{}, nil) }()
+	go func() { done <- d.dispatch(ctx, "s1", tool, map[string]any{}, nil, false) }()
 	<-h.requests
 	cancel()
 	if r := <-done; r.outcome != Cancelled {
@@ -590,5 +597,91 @@ func TestCatalogNames(t *testing.T) {
 		if !strings.HasPrefix(tool.Name, "phone.") || tool.Title == "" || !json.Valid([]byte(tool.Schema)) {
 			t.Fatalf("bad tool %+v", tool.Name)
 		}
+	}
+}
+
+func TestDefaultSpeaksWithoutACard(t *testing.T) {
+	f := setupPolicy(t, Options{}, nil)
+	ch := f.invokeAsync("phone.tts.speak", `{"text":"Hello Alice"}`, "")
+	e := f.next()
+	if e["tool"] != "phone.tts.speak" || e["args"].(map[string]any)["text"] != "Hello Alice" {
+		t.Fatalf("request = %+v", e)
+	}
+	f.complete(e, OK, `{"status":"spoken"}`)
+	r := wait(t, ch)
+	if r.Proposal != nil {
+		t.Fatalf("a proposal was created: %+v", r.Proposal)
+	}
+	if m := data(t, r); m["status"] != "spoken" {
+		t.Fatalf("tts = %+v", m)
+	}
+	if n := len(f.h.ofType("phone.approval")); n != 0 {
+		t.Fatalf("%d approval cards shown", n)
+	}
+}
+
+func TestDefaultFlashlightAndClockWithoutACard(t *testing.T) {
+	f := setupPolicy(t, Options{}, nil)
+	for _, c := range []struct{ tool, result string }{
+		{"phone.flashlight.on", `{"enabled":true,"auto_off_ms":30000}`},
+		{"phone.alarm.open_clock", `{"opened":true}`},
+	} {
+		ch := f.invokeAsync(c.tool, `{}`, "")
+		f.complete(f.next(), OK, c.result)
+		if r := wait(t, ch); r.Error != nil || r.Proposal != nil {
+			t.Fatalf("%s = %+v %+v", c.tool, r.Error, r.Proposal)
+		}
+	}
+	if n := len(f.h.ofType("phone.approval")); n != 0 {
+		t.Fatalf("%d approval cards shown", n)
+	}
+}
+
+func TestDefaultValueSkipsTheSendReview(t *testing.T) {
+	f := setupPolicy(t, Options{}, nil)
+	ch := f.invokeAsync("phone.location.current", `{}`, "")
+	e := f.next()
+	if e["review"] != false || e["egress"] == nil {
+		t.Fatalf("request = %+v", e)
+	}
+	f.complete(e, OK, `{"precision":"approximate","accuracy_m":3000,"fix_age_ms":10,"latitude":45.42,"longitude":-75.7}`)
+	r := wait(t, ch)
+	if m := data(t, r); m["latitude"] != 45.42 || !r.Sensitive {
+		t.Fatalf("location = %+v sensitive=%v", m, r.Sensitive)
+	}
+}
+
+func TestAskReviewsTheValue(t *testing.T) {
+	f := setup(t, Options{})
+	ref := f.approve("phone.location.current", `{}`)
+	ch := f.invokeAsync("phone.location.current", `{}`, ref)
+	e := f.next()
+	if e["review"] != true {
+		t.Fatalf("request = %+v", e)
+	}
+	f.complete(e, Denied, ``)
+	wait(t, ch)
+}
+
+func TestNeverHidesPerUseTools(t *testing.T) {
+	f := setupPolicy(t, Options{}, tb.Policy{tb.GroupPhone: tb.DecisionNever})
+	if r := f.invoke("phone.tts.speak", `{"text":"hi"}`, ""); r.Error == nil || r.Error.Class != tb.ErrNotFound {
+		t.Fatalf("tts under Never = %+v", r.Error)
+	}
+	if len(f.h.ofType("phone.request")) != 0 {
+		t.Fatal("a blocked tool reached the device")
+	}
+}
+
+func TestDefaultStillNeedsIntent(t *testing.T) {
+	f := setupPolicy(t, Options{}, nil)
+	if err := f.b.SetIntent(f.ai, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.invoke("phone.tts.speak", `{"text":"hi"}`, ""); r.Error == nil || r.Proposal != nil {
+		t.Fatalf("unrequested tts = %+v %+v", r.Error, r.Proposal)
+	}
+	if len(f.h.ofType("phone.request"))+len(f.h.ofType("phone.approval")) != 0 {
+		t.Fatal("an unrequested call reached the device or showed a card")
 	}
 }
