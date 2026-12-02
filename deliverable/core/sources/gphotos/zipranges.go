@@ -187,14 +187,8 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 	if lower := strings.ToLower(p.Name); strings.HasSuffix(lower, ".tgz") || strings.HasSuffix(lower, ".tar.gz") {
 		return fallback("tgz", nil)
 	}
-	if d.WifiOnly != nil && d.WifiOnly() && d.Net != nil && d.Net.Metered() {
-		p.State, p.Error = StateWaiting, "Waiting for Wi-Fi"
-		save()
-		if err := d.Net.wait(ctx); err != nil {
-			return nil, true, err
-		}
-		p.State, p.Error = StateReading, ""
-		save()
+	if err := d.waitClear(ctx, p, save); err != nil {
+		return nil, true, err
 	}
 	head, size, err := rc.get(ctx, 0, 4)
 	switch {
@@ -279,8 +273,8 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 			case <-fctx.Done():
 				return
 			}
-			if d.WifiOnly != nil && d.WifiOnly() && d.Net != nil && d.Net.Metered() {
-				if d.Net.wait(fctx) != nil {
+			if d.Net != nil && d.Net.Pause(d.WifiOnly != nil && d.WifiOnly()) != "" {
+				if d.Net.wait(fctx, d.WifiOnly) != nil {
 					return
 				}
 			}
@@ -320,14 +314,8 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 		}
 		gi := groupOf[i]
 		if gi != cur {
-			if d.WifiOnly != nil && d.WifiOnly() && d.Net != nil && d.Net.Metered() {
-				p.State, p.Error = StateWaiting, "Waiting for Wi-Fi"
-				save()
-				if err := d.Net.wait(ctx); err != nil {
-					return fail(err)
-				}
-				p.State, p.Error = StateReading, ""
-				save()
+			if err := d.waitClear(ctx, p, save); err != nil {
+				return fail(err)
 			}
 			var res result
 			select {

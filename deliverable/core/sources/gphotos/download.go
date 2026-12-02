@@ -30,7 +30,8 @@ var (
 	// ErrExpired is a link Google no longer serves.
 	ErrExpired = errors.New("The download link has expired; ask Takeout for a new export")
 	errNoRange = errors.New("The server can't resume this download")
-	errMetered = errors.New("metered network")
+	// errMetered ends a fetch that must pause: a metered network under Wi-Fi only, or a low battery.
+	errMetered = errors.New("downloads paused")
 	// errStalled is a connection on which no byte arrived for stallTimeout: a connection failure.
 	errStalled = errors.New("no data")
 	// errNetChanged is a connection dropped because the phone changed networks.
@@ -79,11 +80,15 @@ type Request struct {
 	Resume int64 `json:"-"`
 }
 
-// NetState is whether the phone is on a metered network, as the app reports it.
+// NetState is whether the phone is on a metered network and whether its battery is low, as the
+// app reports them.
 type NetState struct {
 	mu      sync.Mutex
 	metered bool
-	changed chan struct{}
+	// lowBattery is Battery Saver on, or the battery at 15 % or less while not charging
+	// (google-photos.md "Battery").
+	lowBattery bool
+	changed    chan struct{}
 	// network is the app's name for the default network ("" when there is none); moved is closed
 	// when it changes, so a download drops its connection and resumes on the new one.
 	network string
@@ -138,11 +143,55 @@ func (n *NetState) Metered() bool {
 	return n.metered
 }
 
-// wait returns once the network is unmetered.
-func (n *NetState) wait(ctx context.Context) error {
+// SetBattery records whether the battery is low and wakes waiting downloads.
+func (n *NetState) SetBattery(low bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.lowBattery == low {
+		return
+	}
+	n.lowBattery = low
+	if n.changed != nil {
+		close(n.changed)
+		n.changed = nil
+	}
+}
+
+// LowBattery reports whether downloads wait for the battery.
+func (n *NetState) LowBattery() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.lowBattery
+}
+
+// Pause names why downloads wait now, "" when they may run.
+func (n *NetState) Pause(wifiOnly bool) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.pauseLocked(wifiOnly)
+}
+
+func (n *NetState) pauseLocked(wifiOnly bool) string {
+	switch {
+	case wifiOnly && n.metered:
+		return WaitingWifi
+	case n.lowBattery:
+		return WaitingBattery
+	}
+	return ""
+}
+
+// Why a download waits (google-photos.md "States").
+const (
+	WaitingWifi    = "Waiting for Wi-Fi"
+	WaitingBattery = "Waiting for battery"
+)
+
+// wait returns once nothing holds downloads; wifiOnly is read again at each change.
+func (n *NetState) wait(ctx context.Context, wifiOnly func() bool) error {
 	for {
 		n.mu.Lock()
-		if !n.metered {
+		if n.pauseLocked(wifiOnly != nil && wifiOnly()) == "" {
 			n.mu.Unlock()
 			return nil
 		}
@@ -178,6 +227,25 @@ type Downloader struct {
 	// NoteReason, when set, logs an event that has a reason, such as why precision mode fell back
 	// to the stream.
 	NoteReason func(event string, partID int64, reason, kind string, fields map[string]int64)
+}
+
+// waitClear holds a part while the network or the battery holds downloads, showing why.
+func (d *Downloader) waitClear(ctx context.Context, p *Part, save func()) error {
+	if d.Net == nil {
+		return nil
+	}
+	why := d.Net.Pause(d.WifiOnly != nil && d.WifiOnly())
+	if why == "" {
+		return nil
+	}
+	p.State, p.Error = StateWaiting, why
+	save()
+	if err := d.Net.wait(ctx, d.WifiOnly); err != nil {
+		return err
+	}
+	p.State, p.Error = StateReading, ""
+	save()
+	return nil
 }
 
 func (d *Downloader) note(event string, partID, offset int64, attempt int) {
@@ -461,15 +529,9 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		rangeOK := false
 		var fetchErr error
 		for {
-			if d.WifiOnly != nil && d.WifiOnly() && d.Net != nil && d.Net.Metered() {
-				p.State, p.Error = StateWaiting, "Waiting for Wi-Fi"
-				save()
-				if err := d.Net.wait(ctx); err != nil {
-					fetchErr = err
-					break
-				}
-				p.State, p.Error = StateReading, ""
-				save()
+			if err := d.waitClear(ctx, p, save); err != nil {
+				fetchErr = err
+				break
 			}
 			// A request that failed before any byte arrived is simply asked again, with the same
 			// Range: nothing was read, so nothing needs to start over.
@@ -730,7 +792,7 @@ func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request
 		if rerr != nil {
 			return why(rerr)
 		}
-		if d.WifiOnly != nil && d.WifiOnly() && d.Net != nil && d.Net.Metered() {
+		if d.Net != nil && d.Net.Pause(d.WifiOnly != nil && d.WifiOnly()) != "" {
 			return errMetered
 		}
 	}

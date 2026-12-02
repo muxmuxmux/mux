@@ -57,6 +57,8 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	if p.BatteryPct != nil {
 		c.diag.Battery(*p.BatteryPct, st.Charging, st.ScreenOn)
 	}
+	// Takeout downloads wait while Battery Saver is on or the battery is low (google-photos.md "Battery").
+	c.gphotos.net.SetBattery(takeoutBatteryLow(st, p.BatteryPct))
 	// Every report may follow a sleep that stopped the timer loop's clock: read the wall clock again.
 	c.wakeReminderLoop()
 	// The screen turning off starts the nearby grace like leaving the app does.
@@ -176,4 +178,13 @@ func (c *Core) resetUnanswered(network string, login *bridgev2.UserLogin, soft n
 		return soft(login)
 	}
 	return c.keeper.requestRestart(accountID, "keepalive")
+}
+
+// takeoutLowPct is the battery level at or below which Takeout downloads wait while not charging.
+const takeoutLowPct = 15
+
+// takeoutBatteryLow is whether Takeout downloads wait for the battery: Battery Saver is on, or the
+// battery is at takeoutLowPct or less while not charging.
+func takeoutBatteryLow(st DeviceState, pct *int) bool {
+	return st.PowerSave || !st.Charging && pct != nil && *pct >= 0 && *pct <= takeoutLowPct
 }
