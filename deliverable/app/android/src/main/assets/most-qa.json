@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-presence-chat-state-mentions-profiles",
+  "buildId": "android-20261201-presence-chat-state-mentions-profiles-incognito",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -1016,6 +1016,11 @@
       "id": "profiles-extras",
       "description": "Profiles show more from your chats (headline, pronouns, time zone, bio); email out-of-office replies show as an away status; GitHub CI failures, security alerts and releases appear per repo; Steam shows typing, reactions and nicknames and now notifies for new messages; Matrix syncs calls, favourites, mutes and invites.",
       "destination": "graph"
+    },
+    {
+      "id": "incognito-presence-receipts",
+      "description": "Incognito now keeps you offline on XMPP, Reddit and Bonjour (shown as away) and withholds Signal, XMPP and Bonjour delivery receipts; XMPP and Matrix contacts' online status shows outside Incognito.",
+      "destination": "settings"
     }
   ]
 }
