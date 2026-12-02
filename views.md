@@ -3216,7 +3216,9 @@ Each chat account's settings page has a **Contacts sync** section (see
 - **Remove synced contacts** drops the account's directory and search provenance.
 - LinkedIn and Messenger offer separate **LinkedIn Import** and **Messenger Import** entries under
   their network on Accounts. Each opens the file import, its status and **Forget**. The setup
-  directions say which export to request. See [Data exports](data-exports.md).
+  directions say which export to request. See [Data exports](data-exports.md). Under the status, a
+  completed import shows how its records matched, such as "12 joined contacts · 3 suggestions ·
+  40 unmatched" (see [Matching after an import](data-exports.md#matching-after-an-import)).
 
 Settings → **People & contacts**, under **Contacts**, holds what concerns contacts across accounts:
 
