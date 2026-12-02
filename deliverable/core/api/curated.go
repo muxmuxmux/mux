@@ -391,6 +391,8 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		{"profile_edge", c.nextProfileEdge(), true},
 		// Event starts move event threads in the hub; event reminders (calendar-meetings.md).
 		{"calendar", c.nextCalendarDue(), true},
+		// The mux assistant's scheduled follow-ups (mux-ai.md "Scheduled follow-ups").
+		{"muxai_followup", c.nextMuxAIFollowupDue(), true},
 		// Graph's 9:00 announcement, only on a day with something to announce (graph.md).
 		{"graph", c.nextGraphDue(), true},
 		// Tracking's check-in and leave-for-the-airport reminders (tracking.md).
@@ -574,6 +576,7 @@ func (c *Core) runDue(reason string) []string {
 	c.fireProfileSummaries()
 	c.fireTracking()
 	c.fireCalendar()
+	c.fireMuxAIFollowups()
 	c.fireGraph(allowed)
 	return ran
 }

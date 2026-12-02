@@ -178,7 +178,7 @@ func TestEveryMuxToolMustNameItsGroup(t *testing.T) {
 
 func TestAutoBlockSendsAnAllowedActionToACard(t *testing.T) {
 	f := newFixture(t)
-	f.b.opts.AutoBlock = func(g Group, rv *Review) string {
+	f.b.opts.AutoBlock = func(_ Source, g Group, rv *Review) string {
 		if g == GroupSend {
 			return "Discord needs your tap for every send"
 		}
@@ -256,7 +256,7 @@ func TestDirectActionsUnderEachDecision(t *testing.T) {
 
 	// Ban-risk destination: Allow still waits for a card.
 	f = newFixture(t)
-	f.b.opts.AutoBlock = func(Group, *Review) string { return "Discord needs your tap" }
+	f.b.opts.AutoBlock = func(Source, Group, *Review) string { return "Discord needs your tap" }
 	p, _ = f.b.Open(Session{Source: SourceMCPClient, ID: "banrisk", Grant: g})
 	go func() { done <- f.b.Invoke(ctx, p, "mux.send_message", args, "") }()
 	card = waitCard(t, f.b, p.SessionKey())
@@ -298,6 +298,53 @@ func TestAllowedDeviceCallsAreMarkedAutoApproved(t *testing.T) {
 	r := f.b.Invoke(context.Background(), p, "phone.tts.speak", nil, "")
 	if r.Error != nil || r.Proposal != nil || seen == nil || !seen.AutoApproved || !seen.Approved {
 		t.Fatalf("read aloud under the default = %+v call=%+v", r, seen)
+	}
+}
+
+func TestBackgroundNeverDeletesByItself(t *testing.T) {
+	f := newFixture(t)
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.delete_thing", Description: "delete", Group: GroupDelete,
+		Scopes: []Scope{ScopeChats}, Approval: ApprovalAlways,
+		Prepare: func(context.Context, *Call) (*Review, error) { return &Review{Summary: "Delete"}, nil },
+		Execute: func(context.Context, *Call, *Review) (*Result, error) { t.Fatal("deleted unattended"); return nil, nil }})
+	g := fullGrant
+	g.Policy = Policy{GroupDelete: DecisionAllow}
+	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule", Grant: g})
+	ds, _ := f.b.List(context.Background(), bg)
+	if strings.Contains(names(ds), "delete_thing") {
+		t.Fatal("background offered a delete")
+	}
+	if r := f.b.Invoke(context.Background(), bg, "mux.delete_thing", json.RawMessage(`{"profile_id":"p1"}`), ""); r.Error == nil {
+		t.Fatal("background deleted")
+	}
+}
+
+func TestAutoLimitCardsInteractiveAndRefusesBackground(t *testing.T) {
+	f := newFixture(t)
+	var seen []Source
+	f.b.opts.AutoLimit = func(src Source, _ string, g Group, _ *Review) string {
+		seen = append(seen, src)
+		if len(seen) > 1 {
+			return "3 sends to this chat in the last hour"
+		}
+		return ""
+	}
+	g := fullGrant
+	g.Policy = Policy{GroupSend: DecisionAllow}
+	bg, _ := f.b.Open(Session{Source: SourceMuxAIBackground, ID: "rule", Grant: g})
+	args := json.RawMessage(`{"profile_id":"p1","body":"hi"}`)
+	if r := f.b.Invoke(context.Background(), bg, "mux.send_message", args, ""); r.Error != nil || len(f.sent) != 1 {
+		t.Fatalf("first background send = %+v", r)
+	}
+	if r := f.b.Invoke(context.Background(), bg, "mux.send_message", args, ""); r.Error == nil || r.Error.Class != ErrRateLimited || len(f.sent) != 1 {
+		t.Fatalf("over-limit background send = %+v", r)
+	}
+	ai, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: g})
+	if r := f.b.Propose(context.Background(), ai, "mux.send_message", args); r.Proposal == nil || len(f.sent) != 1 {
+		t.Fatalf("over-limit interactive send did not ask: %+v", r)
+	}
+	if seen[0] != SourceMuxAIBackground {
+		t.Fatalf("hook source = %v", seen)
 	}
 }
 

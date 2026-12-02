@@ -28,7 +28,12 @@ type Options struct {
 	// AutoBlock, when set, returns why an action in an allowed group still needs the user's tap
 	// (a network that forbids automation, an Incognito chat), or "" to let it run. The action then
 	// gets a card, or approval_required in a background turn.
-	AutoBlock func(group Group, review *Review) string
+	AutoBlock func(src Source, group Group, review *Review) string
+	// AutoLimit, when set, returns why an action that would run without a card is over a rate
+	// limit (per destination or per day), or "" to let it run. It is checked after AutoBlock and
+	// counts the action when it returns "". An interactive action over the limit gets a card; a
+	// background action is refused as rate_limited.
+	AutoLimit func(src Source, sessionID string, group Group, review *Review) string
 }
 
 // Broker is the shared registry, policy and approval state.
@@ -275,7 +280,7 @@ func visible(reg Registry, t *Tool, ss *session) bool {
 	}
 	// Background turns cannot show cards: they see a change only in a group set to Allow.
 	if ss.src == SourceMuxAIBackground && (t.changes() || !t.Annotations.ReadOnly) &&
-		(t.GroupOf != nil || d != DecisionAllow || t.AlwaysCard) {
+		(t.GroupOf != nil || d != DecisionAllow || t.Group == GroupDelete || t.AlwaysCard) {
 		return false
 	}
 	if len(ss.grant.Tools) > 0 && !slices.Contains(ss.grant.Tools, t.Name) {
@@ -459,6 +464,10 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 	b.mu.Lock()
 	decision := ss.policy.Decide(group)
 	b.mu.Unlock()
+	// A background turn never deletes by itself, whatever the policy (mux-ai.md "Background AI turns").
+	if ss.src == SourceMuxAIBackground && group == GroupDelete && decision == DecisionAllow {
+		decision = DecisionAsk
+	}
 	switch {
 	case decision == DecisionNever:
 		return fail(Errorf(ErrDenied, "the user blocked %s actions in the approval settings", group)), ss, profile, "", nil
@@ -494,9 +503,17 @@ func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session,
 		return fail(AsError(err))
 	}
 	if b.opts.AutoBlock != nil {
-		if why := b.opts.AutoBlock(group, rv); why != "" {
+		if why := b.opts.AutoBlock(ss.src, group, rv); why != "" {
 			if ss.src == SourceMuxAIBackground {
 				return fail(Errorf(ErrApprovalRequired, "%s", why))
+			}
+			return b.propose(ctx, t, c, ss, wait)
+		}
+	}
+	if b.opts.AutoLimit != nil {
+		if why := b.opts.AutoLimit(ss.src, ss.id, group, rv); why != "" {
+			if ss.src == SourceMuxAIBackground {
+				return fail(Errorf(ErrRateLimited, "%s", why))
 			}
 			return b.propose(ctx, t, c, ss, wait)
 		}

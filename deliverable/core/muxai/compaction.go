@@ -144,18 +144,35 @@ func (t *Turn) assemble(st *loopState, items []Item) ([]Item, int) {
 	if summary != nil {
 		p = append(p, *summary)
 	}
+	// A host card stored while tool calls waited for their results (a rule run or a scheduled
+	// follow-up posting in the background) moves after those results, so a call is always followed
+	// by its result, as providers require.
+	open := map[string]bool{}
+	var held []Item
 	for i, it := range items {
 		if i <= coveredEnd || it.Kind == KindCompaction || !t.eligible(it) {
 			continue
 		}
-		if it.Kind == KindToolResult {
+		switch it.Kind {
+		case KindToolCall:
+			open[it.CallID] = true
+		case KindToolResult:
 			if data, ok := st.restricted[it.CallID]; ok {
 				it.Result = data
 			}
+			delete(open, it.CallID)
+		case KindCard:
+			if len(open) > 0 {
+				held = append(held, it)
+				continue
+			}
 		}
 		p = append(p, it)
+		if len(open) == 0 && len(held) > 0 {
+			p, held = append(p, held...), nil
+		}
 	}
-	return dropOrphans(p), coveredEnd
+	return dropOrphans(append(p, held...)), coveredEnd
 }
 
 // dropOrphans removes a tool call whose result is not in the payload and a result whose call is

@@ -434,3 +434,48 @@ func (s *Service) Preview(ctx context.Context, id string, ev Event) (bool, error
 	ev.Profile = r.Profile
 	return r.Spec.Matches(ev), nil
 }
+
+// runBudget is a Store that can reserve background runs no rule claims (SQLStore).
+type runBudget interface {
+	ReserveRun(ctx context.Context, day, scope, key string, dailyRuns int, account string, tokens, accountDaily int) (string, error)
+	SettleRun(ctx context.Context, day, account string, reserved, used int) error
+}
+
+// Reservation is a background run's reserved budget. Reason is set, and nothing reserved, when a
+// budget is used up.
+type Reservation struct {
+	Day     string
+	Account string
+	Tokens  int
+	Reason  string
+}
+
+// ReserveRun reserves a background run outside the rules, such as a scheduled follow-up's, against
+// the same caps: at most DefaultDailyRuns runs a day for scope and key, and DefaultTurnTokens of
+// the provider account's daily tokens (mux-ai.md "Background AI turns").
+func (s *Service) ReserveRun(ctx context.Context, scope, key, account string) (Reservation, error) {
+	rb, ok := s.o.Store.(runBudget)
+	if !ok {
+		return Reservation{}, errors.New("muxrules: the store cannot reserve runs")
+	}
+	r := Reservation{Day: s.o.Now().In(s.o.Location).Format(time.DateOnly), Account: account}
+	reason, err := rb.ReserveRun(ctx, r.Day, scope, key, DefaultDailyRuns, account, DefaultTurnTokens, s.o.AccountDailyTokens)
+	if err != nil {
+		return Reservation{}, err
+	}
+	if reason != "" {
+		r.Reason = reason
+		return r, nil
+	}
+	r.Tokens = DefaultTurnTokens
+	return r, nil
+}
+
+// SettleRun gives back the part of a reservation the run did not use.
+func (s *Service) SettleRun(ctx context.Context, r Reservation, used int) error {
+	rb, ok := s.o.Store.(runBudget)
+	if !ok || r.Tokens == 0 {
+		return nil
+	}
+	return rb.SettleRun(ctx, r.Day, r.Account, r.Tokens, used)
+}

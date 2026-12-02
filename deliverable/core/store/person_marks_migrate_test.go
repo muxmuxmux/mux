@@ -50,7 +50,7 @@ func TestUpgradeV55ToV56PersonMarks(t *testing.T) {
 		}
 	}
 	var v int
-	if err = db.QueryRow(`SELECT version FROM most_version`).Scan(&v); err != nil || v != 56 {
+	if err = db.QueryRow(`SELECT version FROM most_version`).Scan(&v); err != nil || v != CurrentSchemaVersion() {
 		t.Fatalf("version %d, %v", v, err)
 	}
 	if got := fingerprint(); got != before {

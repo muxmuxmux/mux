@@ -273,9 +273,13 @@ with read state, mute, archive and notifications. It holds:
 - **approval cards**: the exact action, account, destination and content, with **Allow once**,
   **Always allow** the card's group and **Decline** (see [Approval settings](#tools-and-approvals));
 - **compaction notes**: a quiet divider where older turns were summarized for the model;
-- **usage cards**, **rule cards** and **rule run cards**.
+- **usage cards**, **rule cards** and **rule run cards**;
+- **follow-up cards**: a follow-up that was set, changed or cancelled, a scheduled run starting,
+  its result, and what a run needs the user's tap for (see
+  [Scheduled follow-ups](#scheduled-follow-ups)).
 
-A **Stop** control cancels a running turn. The rule list is in the [mux profile](#profile).
+A **Stop** control cancels a running turn. The rule list and the scheduled follow-ups are in the
+[mux profile](#profile).
 
 ### Talk mode
 
@@ -419,20 +423,22 @@ account** or "<account> · Sign in again" when that is the state. The sections f
 3. **Rules.** The rule list and run log, with pause and resume, edit, test, approve, delete and
    **Pause all rules** (see [Rules list and run log](#rules-list-and-run-log)). Rules never send by
    themselves, and the profile has no auto-send setting.
-4. **Background AI.** The limits of [background AI turns](#background-ai-turns), read-only: 3
-   model calls, 20,000 tokens and 2 minutes per run, 20 runs a day per rule, and 200,000 tokens a
-   day per account. A rule's own approved limits can only be lower.
-5. **Phone and Mac tools.** How device tools ask: each per-use action on the device's own card,
+4. **Scheduled.** The active [scheduled follow-ups](#scheduled-follow-ups): when each runs next,
+   its recurrence and its exact instruction, with **Edit** (time and text) and **Cancel**.
+5. **Background AI.** The limits of [background AI turns](#background-ai-turns), read-only: 3
+   model calls, 20,000 tokens and 2 minutes per run, 20 runs a day per rule or follow-up, and
+   200,000 tokens a day per account. A rule's own approved limits can only be lower.
+6. **Phone and Mac tools.** How device tools ask: each per-use action on the device's own card,
    naming the provider and model that receive its value, only in a chat turn whose message asks for
    it, never in a background turn. Whether they ask is the **Phone tools** row in Approvals (see
    [phone-tools.md](phone-tools.md#consent)).
-6. **Conversation.** The mux chat's usage and context from `muxai.usage` (see
+7. **Conversation.** The mux chat's usage and context from `muxai.usage` (see
    [core-api.md](core-api.md#mux-assistant)): the number of replies, the input and output tokens
    providers reported, cached and reasoning tokens when reported, how many messages came after the
    latest summary and when it was written ([Compaction](#compaction)), or that nothing was
    summarized yet. **Delete chat…** asks the same confirmation as the chat's **⋯** menu, removes the
    conversation and its history from this device, and returns to the inbox.
-7. **MCP server.** Whether the MCP server is on, and a row that opens its settings, which stay in
+8. **MCP server.** Whether the MCP server is on, and a row that opens its settings, which stay in
    the hub's **⋯** menu (see [mcp-server.md](mcp-server.md)).
 
 On a wide window the profile opens in the conversation pane, like a contact profile.
@@ -518,7 +524,7 @@ user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **
 
 | Group | Tools | Default |
 |---|---|---|
-| Read | Search and read chats, messages, mail, People, calendars, stories, Graph, drafts and Blasts | Allow |
+| Read | Search and read chats, messages, mail, People, calendars, stories, Graph, drafts and Blasts; mux's own [scheduled follow-ups](#scheduled-follow-ups) | Allow |
 | Mux-only changes | Drafts, archive, reminders and saved Blast audiences: changes inside mux that send nothing | Allow |
 | Send messages and replies | Messages, email replies and new email, Blast sends, feedback reports | Ask |
 | Reactions and edits | Reactions and edits of the user's own messages on the network | Ask |
@@ -536,6 +542,12 @@ user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **
   delete on a network that forbids automation (Discord, X, LINE, Google Chat, Meta networks,
   LinkedIn, Slack, Reddit and any network that refuses broadcasts) always gets a card, and so
   does a send or delete in a chat in Incognito. In a background turn such an action is not taken.
+- Background turns (reply rules and scheduled follow-ups) have their own Send setting: they may
+  send without a tap to SMS/RCS through Google Messages, Signal, Telegram, WhatsApp, Messenger and
+  email, whatever **Send messages and replies** says for the chat. A background send to any other
+  network or to a chat in Incognito is not taken, and a background delete is never taken: the user
+  is not there to tap a card, so the run reports it instead. See
+  [Sending from background turns](#sending-from-background-turns).
 - A feedback report (`mux.send_feedback`, see
   [login-and-health.md](login-and-health.md#from-the-mux-assistant)) always gets a card, even
   under Allow, because its logs can hold private details. Its card offers only **Allow once** and
@@ -613,6 +625,10 @@ locations the user attaches.
   target, then asks for approval of the exact content and destination.
 - **Rules.** Only a direct instruction in the mux assistant chat creates a rule proposal. A background
   turn can summarize or draft under an approved rule, but cannot create, edit or enable one.
+- **Scheduled follow-ups.** A follow-up's instruction is always an excerpt of the user's own
+  composer text, and its run derives its intent scope from that text alone (see
+  [Scheduled follow-ups](#scheduled-follow-ups)). Model output, tool data and quoted data can
+  neither write nor widen it, and background turns cannot schedule anything.
 
 The adversarial suite (`core/muxai/injection_test.go`) runs every case through both provider
 adapters, with a scripted model that obeys the injected text. It covers forwarding mail, spoofing
@@ -636,10 +652,11 @@ typed **rule proposal** card the user approves.
 | Limits | Per-rule caps, cooldown and expiry. A "wait for" rule is one-shot and its proposal names an explicit expiry. A recurring rule names its frequency and grouping. |
 | Authority | Approval binds the revision, profile, accounts, conditions, route, action, AI budget and expiry. Editing any of them creates an inactive revision awaiting approval. |
 
-A rule sends a message only when the user set **Send messages and replies** to Allow; otherwise
-**Draft on match** and background turns leave a draft in the matched conversation, and the user
-sends it with the normal send tap (see [safety.md](safety.md#rules)). Background turns never show
-an approval card: a change in a group set to Ask is left as a draft or skipped with its reason.
+A background turn may send a reply itself within the limits of
+[Sending from background turns](#sending-from-background-turns). **Draft on match** leaves a draft
+in the matched conversation, and the user sends it with the normal send tap (see
+[safety.md](safety.md#rules)). Background turns never show an approval card: any other change in a
+group set to Ask is left as a draft or skipped with its reason.
 
 **Group notifications** needs no model. Matching notifications for the rule's accounts or
 conversations collapse into one group per account or conversation over the coalescing window the
@@ -650,18 +667,41 @@ rule takes over the default notification for a matched item, so it is never show
 
 A background turn runs on a named provider account with:
 
-- Mux tools scoped to the rule's accounts: reads, and changes only in groups the user set to
-  Allow; no Phone or Mac tools;
+- Mux tools scoped to the rule's accounts: reads, sends within
+  [Sending from background turns](#sending-from-background-turns), and other changes only in
+  groups the user set to Allow; never deletes, and no Phone or Mac tools;
 - the matched event and its thread as data, not the whole conversation;
 - at most 3 model calls and 20,000 tokens per run;
 - at most 20 runs a day per rule and 200,000 tokens a day per account (defaults the user can
   lower);
 - a hard limit of 2 minutes, and no rule triggering from its own output.
 
-Its output is a card in the mux assistant chat or a local draft, never a send, a rule change or an
-approval. Before it starts, Core rechecks the account's sign-in health, the budgets and Incognito.
+Its output is a card in the mux assistant chat, a local draft or a send the rule's grant allows,
+never a rule change or an approval. Before it starts, Core rechecks the account's sign-in health, the budgets and Incognito.
 A signed-out, limited or offline provider skips the run with its reason. ChatGPT sign-in and API-key
 accounts may both run background turns.
+
+### Sending from background turns
+
+The user decided that a background turn may send without a tap. The interactive Send setting does
+not apply to it; these rules do:
+
+- **Destinations.** A send runs only when every destination is SMS/RCS through Google Messages,
+  Signal, Telegram, WhatsApp, Messenger or email. Any other network, including the networks that
+  forbid automation, and any chat in Incognito, is not sent; the run reports it and the user can
+  send it by hand.
+- **Deletes.** A background turn never deletes. Delete tools are not offered to it, whatever the
+  Delete setting.
+- **Rate limits.** At most one send to a chat in 10 minutes and 20 across all chats in a rolling
+  day. WhatsApp and Messenger keep human-like use ([safety.md](safety.md#rules),
+  [outbound.md](outbound.md#ban-safety)): background sends on each are at least 2 minutes apart and
+  at most 10 a day. A send over a limit is refused as rate-limited, with the time the next one may
+  run, and is never retried. The send times are kept on the device, so restarting mux or updating
+  the app does not reset the limits; if they cannot be read or saved, the send does not run.
+  Interactive turns and MCP clients never get these sends.
+- **Audit.** Every background send keeps its provenance and its audit entry, marked as sent without
+  a tap. Its result names the network, chat and message, and whether the message can still be
+  deleted for everyone, so the run's report can offer Undo.
 
 ### Event path
 
@@ -698,12 +738,162 @@ or send receipts. While Incognito is in effect for the matched chat, background 
 run: the run log records **Suppressed (Incognito)** without content, and the run is not replayed
 later. Group notifications and Draft on match are local and still run.
 
+## Scheduled follow-ups
+
+The user can ask mux to run again later: "in 2 hours, check whether Alice replied", "tomorrow at
+9:00 summarize my unread mail", or "every weekday at 8:00 list today's meetings". mux saves a
+**scheduled follow-up**. When it is due, Core runs a new mux turn in the mux chat with the user's
+words, posts the result there and notifies the user.
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `mux.schedule_followup` | Saves a follow-up the user asked for in this message. |
+| `mux.list_followups` | Lists the profile's active follow-ups: ID, next run, time zone, recurrence and exact instruction. |
+| `mux.edit_followup` | Changes a follow-up's time, recurrence or instruction, under the same rules as creating one. |
+| `mux.cancel_followup` | Cancels a follow-up by ID. |
+
+All four are in the **Read** [approval group](#tools-and-approvals). It is the one group whose
+default is Allow, so "remind me in 2 hours" never stops on an approval card. The tools change only
+mux's own schedule: nothing reaches another person, account or provider when a follow-up is
+saved, and every run is a background turn under the approval settings. Setting Read to Never
+removes them with the other reads. They exist only in interactive turns in the mux chat: a
+background turn, a rule run, a follow-up's own run and MCP clients never see them.
+
+`mux.schedule_followup` takes structured fields, never a free-text time:
+
+- **When**, exactly one of:
+  - `in_minutes`, a relative time: "in 2 hours" is 120;
+  - `time` (`HH:MM`, 24-hour) with an optional `date` (`today`, `tomorrow` or `YYYY-MM-DD`).
+    Without a date it is the next time that clock time comes: today if it is still ahead, else
+    tomorrow. A date and time already past is refused;
+  - `repeat`, a [recurrence](#recurrence), with `time` for its time of day unless it names its own
+    hours and minutes.
+- **`instruction`**: what mux does when the follow-up runs, quoted from the user's message.
+- **`context`**: optional `conversation_ids`, `item_ids` and `thread_ids` the instruction refers to.
+  Only IDs are stored, never copies of messages, mail or other content.
+
+### The user's own words
+
+The stored instruction is always text the user typed in the message that asked for the follow-up:
+
+- `instruction` must be an exact excerpt of that composer message. Spacing and letter case may
+  differ; Core stores the user's own characters, not the model's. Without `instruction` the whole
+  message is stored. Any other text is refused with "The instruction must quote your message".
+- The message must ask for a later or repeated run: words such as "remind", "later", "again",
+  "follow up", "schedule", "tomorrow", "tonight", "every", "in 2 hours", "at 9" or a weekday.
+  Otherwise the call is refused.
+- An edit through `mux.edit_followup` follows the same rules against the message that asked for
+  the edit. An edit in the [mux profile](#profile) stores what the user typed there.
+- When a follow-up is saved, changed or cancelled, the tool result and a host card in the chat show
+  the exact stored instruction and the time, for example **Follow-up set for Thu, Dec 3 at 09:00
+  (America/Toronto): "summarize my unread mail"**.
+
+So the model, a tool result, an attachment or a summary can never write a follow-up's instruction or
+give it action words the user did not type.
+
+### Times, time zones and daylight saving
+
+Each follow-up stores the absolute instant it is next due, the device's IANA time zone when it was
+saved (for example `America/Toronto`), and the local wall time the user asked for
+(`2026-12-03T09:00`).
+
+- **Relative.** "In 2 hours" is an instant. It runs 120 minutes later, whatever the wall clock does.
+- **Wall time.** "Tomorrow at 9:00" and "every day at 18:00" keep their local wall time in that
+  zone across daylight saving changes:
+  - a wall time that does not exist, because the clocks spring forward past it, runs at the next
+    valid minute: 2:30 on the night 2:00 jumps to 3:00 runs at 3:00;
+  - an ambiguous wall time, which happens twice because the clocks fall back, runs at its first
+    occurrence, before the clocks go back;
+  - each occurrence of a recurring follow-up is resolved on its own, so a skipped or repeated hour
+    never shifts later occurrences.
+- **Time zone changes.** A follow-up keeps its wall time in the zone where it was saved. "Tomorrow
+  at 9:00" saved in Toronto runs at 9:00 Toronto time even if the phone is in Vancouver by then.
+  The Scheduled list names the zone next to the time when it differs from the device's.
+
+### Recurrence
+
+A recurring follow-up uses a small, structured subset of iCalendar `RRULE`:
+
+- `freq`: `daily` or `weekly`.
+- `by_day`: weekdays, `MO` to `SU`. Weekly needs at least one; for daily it limits the days, so
+  "every weekday" is daily on `MO`–`FR`.
+- `by_hour` and `by_minute`: the local times of day. Without them, `time` gives the one time of
+  day; `by_hour` without `by_minute` is on the hour.
+- `until` (a local date, `YYYY-MM-DD`, inclusive) or `count` (the total number of runs). Both are
+  optional; a follow-up cannot have both.
+
+Nothing else: no hourly or monthly rules, intervals or set positions. For example:
+
+| The user says | Recurrence |
+|---|---|
+| Every weekday at 8 | `daily`, `by_day` `MO`–`FR`, `time` `08:00` |
+| Every Monday at 9 | `weekly`, `by_day` `MO`, `time` `09:00` |
+| Every day at 18:00 | `daily`, `time` `18:00` |
+| Every day at 8 and 18, five times | `daily`, `by_hour` `8`, `18`, `count` 5 |
+
+After each run the next occurrence is the first one after that run. When `count` runs are done or
+the next occurrence falls after `until`, the follow-up is done.
+
+### Running
+
+1. At the due time Core claims the follow-up and moves it to its next occurrence, or marks a
+   one-time follow-up done, in one Store write, so it runs at most once even when the alarm and the
+   timer fire together or Core stops mid-run. A run is never retried.
+2. Core posts a host card **Scheduled follow-up: "<instruction>"** in the mux chat. When the run
+   starts more than a minute after its time, the card says so: **Scheduled for 09:00, ran at
+   09:42**.
+3. Core runs a [background turn](#background-ai-turns) on the account selected for the next turn.
+   Its only instruction is the stored text, and its intent scope comes from that text alone. The
+   context IDs reach the model as host data, which it can open with read tools. It has the
+   background limits: 3 model calls, 20,000 tokens and 2 minutes. Each run counts against the
+   account's 200,000 tokens a day, and a follow-up runs at most 20 times a day.
+4. The reply is posted in the mux chat as a follow-up result card, attributed to its account and
+   model, and notifies like other mux messages.
+5. A background turn cannot show an approval card, and it is not offered tools in a group set to
+   Ask. When the run needs such an action, the model names its kind (send a message, save a draft,
+   change the calendar, …) through the run's host tool `mux.needs_tap`. Nothing is done, and the
+   chat says plainly in the host's words: **This needs your tap: mux wanted to <action>. Nothing
+   was done. Reply here to ask for it.** A change the broker refuses for want of a card gets the
+   same note. The user's reply starts an ordinary turn, where the action gets its normal approval
+   card. Sends within [Sending from background turns](#sending-from-background-turns), and other
+   actions in a group the user set to Allow, run as in any background turn, within the
+   instruction's intent scope.
+6. A run that cannot start, because no account is ready, the account needs sign-in, or the daily
+   budget is used up, is skipped. The chat shows **Scheduled follow-up skipped: <reason>** with
+   the instruction. A one-time follow-up is then done; a recurring one waits for its next
+   occurrence.
+
+### Missed times and waking
+
+- **Android.** A follow-up is an exact schedule of Core's timer, like Calendar event reminders:
+  the app wakes the phone with an exact alarm (`setExactAndAllowWhileIdle`). If Android does not
+  allow exact alarms, the app falls back to an inexact alarm (see
+  [apps.md](apps.md#reminders-and-alarms-android)).
+- **Mac and desktop.** Core's timer runs follow-ups while the app is open. Core checks for missed
+  follow-ups when it starts.
+- **Missed.** A follow-up whose time passed while the phone was off or the app was closed runs once
+  at the next wake, marked late. A missed recurring follow-up runs once, then moves to its next
+  occurrence after now; missed occurrences are not replayed.
+
+### Limits and storage
+
+- At most 50 active follow-ups on the device. Recurring times must be at least 15 minutes apart. An
+  instruction holds at most 1,000 characters. The first run must be within a year.
+- Follow-ups live in the Store, in the device-local `most_muxai_followup` table, scoped to the
+  profile the user wrote in. Each holds its ID, profile, instruction, next due instant, time zone,
+  local wall time, recurrence, context IDs, creation time, last run time, run count and state
+  (`active`, `done` or `cancelled`). Like rules, they are excluded from sync, the portable backup,
+  data exports and restore. Done and cancelled follow-ups are deleted after 7 days. The cards they
+  posted stay as ordinary conversation history.
+
 ## Data egress
 
 The mux assistant sends model requests only to the account's provider. Every interactive turn sends the
 eligible history, the files, photos and locations the user attached in it, and tool results to that
-provider; background turns send the matched event and
-their scoped reads. The setup screen states this. Requests go through Core's normal `net/http`
+provider; background turns send the matched event, or a scheduled follow-up's instruction and
+context IDs, and their scoped reads. The setup screen states this. Requests go through Core's normal `net/http`
 with ordinary TLS validation. Incognito, hidden chats and grants limit what a turn can read; they
 never send anything.
 
@@ -716,7 +906,7 @@ never send anything.
 |---|---|
 | Broadcasts | The one contact is the assistant, fixed at setup. |
 | Requests | The contact is fixed at setup; nobody can request a chat. |
-| Wake | The provider holds no connection; turns start from the composer or a rule. |
+| Wake | The provider holds no connection; turns start from the composer, a rule or a scheduled follow-up, which uses Core's own timer. |
 | Directory | The only contact is mux. |
 | Live location receive and send | The assistant has no location to share; device location is a separate tool. The user can still attach a one-time location as data (see [Attachments](#attachments)). |
 | Start by email | The contact is fixed at setup. |

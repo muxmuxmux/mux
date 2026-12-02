@@ -206,6 +206,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		"muxai.rules.paused", "muxai.rules.edit", "muxai.rules.preview", "muxai.rules.approve", "muxai.rules.log", "muxai.rules.clear_log":
 		return c.handleMuxAIRules(method, params)
 
+	case "muxai.followups.list", "muxai.followups.edit", "muxai.followups.cancel":
+		return c.handleMuxAIFollowups(method, params)
+
 	case "networks.list":
 		return c.networkList(), nil
 

@@ -145,7 +145,7 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 	turnID := "bg_" + newMuxAIRandom()
 	bp, err := c.muxAIBroker().Open(toolbroker.Session{Source: toolbroker.SourceMuxAIBackground, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{req.Profile}, Accounts: req.ScopeAccounts,
-			Scopes: slices.Clone(toolbroker.ReadScopes), Policy: c.AssistantApprovalPolicy()}})
+			Scopes: slices.Clone(toolbroker.ReadScopes), Policy: c.BackgroundApprovalPolicy()}})
 	if err != nil {
 		return muxrules.BackgroundResult{}, err
 	}

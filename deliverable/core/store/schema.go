@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 56
+const schemaVersion = 57
 
 const providerFactRevisionVersion = 47
 
@@ -1119,6 +1119,8 @@ CREATE INDEX IF NOT EXISTS most_item_ts_idx ON most_item(ts, id) WHERE relation_
 `,
 	// v56: Hide, Block in mux and Forget (people.md "Hiding, blocking and forgetting").
 	personMarksSchema,
+	// v57: the mux assistant's scheduled follow-ups, device-local (mux-ai.md "Scheduled follow-ups").
+	MuxAIFollowupsSchema,
 }
 
 // personMarksSchema is the user-curated person marks, forgotten identities and the person action
@@ -1293,4 +1295,28 @@ CREATE TABLE IF NOT EXISTS most_blast_recipient (
 );
 CREATE INDEX IF NOT EXISTS most_blast_recipient_blast_idx ON most_blast_recipient(blast_id, position);
 CREATE INDEX IF NOT EXISTS most_blast_recipient_status_idx ON most_blast_recipient(status, network);
+`
+
+// MuxAIFollowupsSchema is the mux assistant's scheduled follow-ups table. muxfollowup.Schema must
+// stay identical (TestStoreMigrationMatchesSchema). It is device-local: excluded from sync, the
+// portable backup, data exports and restore.
+const MuxAIFollowupsSchema = `
+CREATE TABLE IF NOT EXISTS most_muxai_followup (
+	id           TEXT PRIMARY KEY,
+	profile      TEXT NOT NULL,
+	instruction  TEXT NOT NULL,
+	due_ts       INTEGER NOT NULL,
+	zone         TEXT NOT NULL,
+	local_time   TEXT NOT NULL,
+	anchor       TEXT NOT NULL,
+	recurrence   TEXT NOT NULL DEFAULT '',
+	context      TEXT NOT NULL DEFAULT '',
+	created_turn TEXT NOT NULL DEFAULT '',
+	created_ts   INTEGER NOT NULL,
+	updated_ts   INTEGER NOT NULL,
+	last_run_ts  INTEGER NOT NULL DEFAULT 0,
+	runs         INTEGER NOT NULL DEFAULT 0,
+	state        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_muxai_followup_due_idx ON most_muxai_followup(state, due_ts);
 `

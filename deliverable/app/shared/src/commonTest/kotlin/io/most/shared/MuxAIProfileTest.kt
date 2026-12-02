@@ -11,7 +11,7 @@ class MuxAIProfileTest {
     @Test
     fun sectionsShowInTheirFixedOrder() {
         assertEquals(
-            listOf("Accounts and models", "Approvals", "Rules", "Background AI", "Phone and Mac tools", "Conversation", "MCP server"),
+            listOf("Accounts and models", "Approvals", "Rules", "Scheduled", "Background AI", "Phone and Mac tools", "Conversation", "MCP server"),
             muxAIProfileSections(hasConversation = true).map { it.title },
         )
         // Before the mux chat is known there is nothing to count or delete.
@@ -70,7 +70,7 @@ class MuxAIProfileTest {
     fun backgroundLimitsAreTheFixedCaps() {
         assertEquals(listOf(
             "Each run: up to 3 model calls and 20,000 tokens, stopped after 2 minutes",
-            "Each rule: up to 20 runs a day",
+            "Each rule or follow-up: up to 20 runs a day",
             "Each account: up to 200,000 tokens a day",
         ), muxAIBackgroundLimitLines())
     }

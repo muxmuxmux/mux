@@ -31,7 +31,7 @@ func (c *Core) Broker() *tb.Broker { return c.broker }
 
 func (c *Core) newBroker() *tb.Broker {
 	b := tb.New(tb.Options{Now: c.now, Audit: c.mcpAuditSink(), Observer: c.mcpObserve,
-		ProfileGate: c.mcpProfileGate, AutoBlock: c.autoBlock})
+		ProfileGate: c.mcpProfileGate, AutoBlock: c.autoBlock, AutoLimit: c.autoLimit})
 	c.registerMuxReadTools(b)
 	c.registerMuxWriteTools(b)
 	c.registerMuxDraftTools(b)

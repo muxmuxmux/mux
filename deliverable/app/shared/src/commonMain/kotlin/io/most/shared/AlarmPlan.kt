@@ -17,4 +17,4 @@ fun alarmKind(dueTs: Long, exact: Boolean, exactAllowed: Boolean): AlarmKind = w
 fun exactAlarmsLost(exact: Boolean, exactAllowed: Boolean): Boolean = exact && !exactAllowed
 
 /** The Exact alarms row's note while Android does not allow them (views.md "Notification settings"). */
-const val EXACT_ALARMS_OFF_NOTE = "Snoozes, send later and reminders may come late"
+const val EXACT_ALARMS_OFF_NOTE = "Snoozes, send later, reminders and mux follow-ups may come late"

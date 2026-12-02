@@ -82,20 +82,60 @@ func (c *Core) handleApprovalPolicy(method string, params json.RawMessage) (any,
 var noAutomationNetworks = map[string]bool{"whatsapp": true, "messenger": true, "instagram": true,
 	"facebook": true, "linkedin": true, "slack": true, "reddit": true}
 
+// backgroundSendNetworks may take a send from a background turn without a tap (mux-ai.md
+// "Background turns"); email networks join them through isEmailNetwork.
+var backgroundSendNetworks = map[string]bool{"gmessages": true, "signal": true, "telegram": true,
+	"whatsapp": true, "messenger": true}
+
+func backgroundSendable(network string) bool {
+	return backgroundSendNetworks[network] || isEmailNetwork(network)
+}
+
+// BackgroundApprovalPolicy is the policy for the mux assistant's background turns (scheduled
+// follow-ups and reply rules): the user's assistant settings, except that Send is allowed whatever
+// the interactive Send setting says and Delete always asks. autoBlock still limits background
+// sends to backgroundSendNetworks and chats outside Incognito.
+func (c *Core) BackgroundApprovalPolicy() tb.Policy {
+	p := c.AssistantApprovalPolicy().Clone()
+	if p == nil {
+		p = tb.Policy{}
+	}
+	p[tb.GroupSend] = tb.DecisionAllow
+	p[tb.GroupDelete] = tb.DecisionAsk
+	return p
+}
+
 // autoBlock keeps the user's tap for actions that safety.md never lets run by themselves, even in
 // a group the user set to Allow: sends, reactions, edits and deletes on networks that forbid
-// automation, and sends and deletes in a chat that is in Incognito.
-func (c *Core) autoBlock(group tb.Group, rv *tb.Review) string {
+// automation, and sends and deletes in a chat that is in Incognito. A background turn may send
+// only to backgroundSendNetworks; the broker turns any block there into approval_required.
+func (c *Core) autoBlock(src tb.Source, group tb.Group, rv *tb.Review) string {
 	if group != tb.GroupSend && group != tb.GroupOrganize && group != tb.GroupDelete {
 		return ""
 	}
-	for _, n := range rv.Networks {
-		if noAutomationNetworks[n] || networks.BroadcastRefusal(n) != "" {
-			return networkTitle(n) + " needs your tap for every send, reaction, edit and delete"
+	if src == tb.SourceMuxAIBackground && group == tb.GroupSend {
+		if len(rv.Networks) == 0 {
+			return "the destination could not be checked"
+		}
+		for _, n := range rv.Networks {
+			if !backgroundSendable(n) {
+				return networkTitle(n) + " needs your tap for every send from a background run"
+			}
+		}
+	} else {
+		for _, n := range rv.Networks {
+			if noAutomationNetworks[n] || networks.BroadcastRefusal(n) != "" {
+				return networkTitle(n) + " needs your tap for every send, reaction, edit and delete"
+			}
 		}
 	}
 	if group == tb.GroupOrganize {
 		return ""
+	}
+	// A new email has no chat yet, so there is no Incognito choice to honour; any other background
+	// send must name the chats it reaches.
+	if src == tb.SourceMuxAIBackground && len(rv.Conversations) == 0 && !allEmail(rv.Networks) {
+		return "the chat could not be checked"
 	}
 	for _, id := range rv.Conversations {
 		n, err := strconv.ParseInt(id, 10, 64)
@@ -111,4 +151,13 @@ func (c *Core) autoBlock(group tb.Group, rv *tb.Review) string {
 		}
 	}
 	return ""
+}
+
+func allEmail(ns []string) bool {
+	for _, n := range ns {
+		if !isEmailNetwork(n) {
+			return false
+		}
+	}
+	return len(ns) > 0
 }
