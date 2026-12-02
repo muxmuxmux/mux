@@ -1441,6 +1441,36 @@
       "id": "typing-sent-slack-discord-x",
       "description": "Your typing shows on Slack, Discord and X outside Incognito",
       "destination": "inbox"
+    },
+    {
+      "id": "phone-app-role-prompt",
+      "description": "Phone account settings offer to make mux your phone app, and list your SIMs",
+      "destination": "accounts"
+    },
+    {
+      "id": "phone-app-in-call-screen",
+      "description": "As your phone app, mux rings for cellular calls and shows the in-call screen",
+      "destination": "accounts"
+    },
+    {
+      "id": "phone-app-search-dial-pad",
+      "description": "As your phone app, the empty search shows a dial pad that matches contacts",
+      "destination": "inbox"
+    },
+    {
+      "id": "phone-app-live-captions",
+      "description": "Transcribe on the in-call screen shows live captions of your voice",
+      "destination": "accounts"
+    },
+    {
+      "id": "chat-call-shared-ringing-screen",
+      "description": "Chat-network calls ring on the same screen as phone calls",
+      "destination": "inbox"
+    },
+    {
+      "id": "localsend-kde-delivered-seen",
+      "description": "LocalSend messages show Sent while open on the other device and Seen once it is closed there; LocalSend and KDE Connect files show Delivered",
+      "destination": "inbox"
     }
   ]
 }

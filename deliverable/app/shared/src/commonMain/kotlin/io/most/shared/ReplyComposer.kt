@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.mapLatest
@@ -496,11 +497,33 @@ internal fun ReplyComposer(
                 }
             }
             // The toolbar: attachment, emoji and voice icons above the field, which keeps the full width.
+            // While the voice panel is open it takes the toolbar's place and Send's; its transcript
+            // goes into this draft at the cursor, and Send text is this composer's Send (views.md "Voice").
+            val currentDraft by rememberUpdatedState(draft)
+            val currentMentions by rememberUpdatedState(draftMentions)
+            val currentOnDraft by rememberUpdatedState(onDraft)
+            val currentOnMentionDraft by rememberUpdatedState(onMentionDraft)
+            val cursor = remember { intArrayOf(-1) }
+            val sendFromVoice by rememberUpdatedState<() -> Unit>({ sendNow() })
+            val voiceHost = remember {
+                ComposerVoiceHost(
+                    draft = { currentDraft },
+                    cursor = { cursor[0].takeIf { it in 0..currentDraft.length } ?: currentDraft.length },
+                    setDraft = { text ->
+                        val handler = currentOnMentionDraft
+                        if (handler != null) handler(text, currentMentions?.updated(currentDraft, text)) else currentOnDraft(text)
+                    },
+                    send = { sendFromVoice() },
+                )
+            }
             Row(
                 // Bounded width, so the toolbar can tell which icons fit and overflow the rest into "+".
                 Modifier.fillMaxWidth().heightIn(min = 32.dp),
                 verticalAlignment = Alignment.CenterVertically,
-            ) { leading() }
+            ) { CompositionLocalProvider(LocalComposerVoice provides voiceHost) { leading() } }
+            val voiceActive = voiceHost.active.value
+            // Talk mode is the whole composer: no subject, field or Send (talk-mode.md "The talk area").
+            if (voiceHost.talk.value) return@Column
             val multiple = multi?.active == true
             if (multi?.active == true && multi.selected.any { it.email }) {
                 Text("Email subject", style = MaterialTheme.typography.labelSmall,
@@ -512,7 +535,8 @@ internal fun ReplyComposer(
             // The field and Send share one shape, the same radius on every corner, with a small gap.
             Row(verticalAlignment = Alignment.Bottom) {
                 MentionField(api, mentionScope.takeUnless { mentionsBlocked }, draft, draftMentions,
-                    onMentionDraft ?: { text, _ -> onDraft(text) }, Modifier.weight(1f))
+                    onMentionDraft ?: { text, _ -> onDraft(text) }, Modifier.weight(1f), onCursor = { cursor[0] = it })
+                if (voiceActive) return@Row
                 Spacer(Modifier.width(4.dp))
                 val canSend = when {
                     mentionsBlocked -> false

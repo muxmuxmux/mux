@@ -725,6 +725,31 @@ func (c *Core) muxAIDeviceDecision(dc phonetools.Decision) {
 	c.resumeMuxAI(p, d)
 }
 
+// forgetMuxAIChat drops Core's handle on the mux assistant chat when that chat is deleted: it stops
+// a running turn, forgets pending approvals and the cached history, so the next muxai.open makes a
+// fresh chat instead of writing to the deleted one (mux-ai.md "Profile").
+func (c *Core) forgetMuxAIChat(convID int64) {
+	s := &c.muxai
+	s.mu.Lock()
+	if s.history == nil || s.history.ConvID != convID {
+		s.mu.Unlock()
+		return
+	}
+	run := s.running
+	s.mu.Unlock()
+	if run != nil {
+		run.cancel()
+		select {
+		case <-run.done:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	s.mu.Lock()
+	s.history = nil
+	s.pending = map[string]*muxAIPending{}
+	s.mu.Unlock()
+}
+
 // muxAICancel stops the running turn; calls without a result get a synthetic cancelled result.
 func (c *Core) muxAICancel() {
 	s := &c.muxai
@@ -880,6 +905,12 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 	case "muxai.cancel":
 		c.muxAICancel()
 		return nil, nil
+	case "muxai.usage":
+		h, err := c.muxAIHistory()
+		if err != nil {
+			return nil, err
+		}
+		return h.Stats(c.ctx)
 	}
 	return nil, fmt.Errorf("unknown method %s", method)
 }

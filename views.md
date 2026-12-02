@@ -740,7 +740,23 @@ scrolling page.
   - Before anything is typed, search on a network or account shows its saved local contacts in the
     active profile, including people with no chat. More contacts load as you scroll. An empty
     query makes no live network request. Otherwise the results area says what search finds
-    ("Search people, chats and messages"). A search that finds nothing says **No results for
+    ("Search people, chats and messages"). On Android, while `mux` is the phone app (see
+    [phone.md](phone.md#default-phone-app)), the empty All search shows the **dial pad** there
+    instead:
+    - The search opens without the keyboard. The digits typed on the pad go into the search
+      field. Each digit narrows a list of the phone's contacts above the pad (it needs contacts
+      access). A contact matches when one of its phone numbers contains the digits, or when a
+      word of its name starts with letters on those keys (T9: 2 = ABC, … 9 = WXYZ). Number
+      matches come first. Accented letters match their base letter.
+    - Each match shows its name, the matching number and **Call** and **Message**. Tapping the
+      row puts the number in the field. **Call** places the call as the pad's Call does.
+      **Message** hides the pad and searches for the number, so the person and their
+      conversations show as usual.
+    - Below the pad, **Call** places a call to the typed number, as on the dial pad (see
+      [phone.md](phone.md#placing-a-call)). A ⌫ key deletes a digit, and holding it clears them.
+      Holding 0 types +.
+    - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
+      pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
   - Entering and leaving search fade the hub list and the results into each other.
 - **System Back** (gesture or button) in search mode dismisses search in one step, whether the
@@ -928,6 +944,8 @@ a checkmark. Selected recipients stay at the top while searching. Other matching
 search order. Selecting and clearing a row keeps the search controls and results in place. A new
 search starts at the top when its results arrive. Returning from **Select network** keeps the
 list position.
+Beside the plus button, an optional mux button opens the mux assistant's chat, or opens it in Talk mode
+(Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
 
 Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
 Graph connection, Connect, and profile rules use the same search field and person rows.
@@ -1479,7 +1497,9 @@ icon.
 ### Call
 
 The **Call** button collects the ways the user can call the person and hands the call to the app
-that places it. `mux` never places a call itself and never dials on its own.
+that places it. `mux` never dials on its own. When `mux` is the phone app (see
+[phone.md](phone.md#default-phone-app)), a phone number opens `mux`'s own dial pad with the number
+filled in, and the user taps **Call** there.
 
 - The options, in this order:
   - each of the person's phone numbers, from any identity (the phone's contacts, call history,
@@ -1509,7 +1529,7 @@ that places it. `mux` never places a call itself and never dials on its own.
 
   | Option | Link | Opens | Verified |
   |---|---|---|---|
-  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in | Android docs; the same intent as Call back |
+  | Phone | `ACTION_DIAL` with `tel:<number>` | the dialer, number filled in (`mux`'s dial pad when it is the phone app) | Android docs; the same intent as Call back |
   | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
@@ -1555,9 +1575,16 @@ that places it. `mux` never places a call itself and never dials on its own.
   then the time for a missed call or the length when known, then the account when the user has
   several on that network. For example "Missed WhatsApp video call · 2 min ago", "Incoming
   Messenger voice call · 4 min · Work", "Outgoing phone call · 45 s", "Declined Signal voice call
-  · 1 h ago" or "Telegram group call · 12 min". Tapping a
-  phone call offers **Call back**, which opens the dialer and never places the call itself (see
-  [phone.md](phone.md)).
+  · 1 h ago" or "Telegram group call · 12 min". Every call row, the phone's included, has the icon.
+  - **Tapping** a call row calls back where the call happened: a phone call opens the phone app
+    with the number filled in (`ACTION_DIAL`, which reaches `mux` when it is the phone app); another
+    network's call opens the caller's chat in that network's app (the person's Call option link,
+    else the conversation's Open in app link), whose header calls in one tap. A row with neither
+    opens its menu. `mux` never places a call by itself (see [phone.md](phone.md)).
+  - **Long-press** opens a menu: **Call back in <app>** (**Call back** for a phone call),
+    **Message** (a phone call's number in the SMS app; another network's call points the
+    composer at that chat in a person's view), **Copy number** when the number is known, and, for
+    a phone call, **Manage blocked numbers** where Android offers it.
 - A file received by Quick Share or AirDrop (see [nearby-share.md](nearby-share.md)) is a media
   bubble like a chat's, with **Open** and **Show in Files** under it.
 - Chat messages use the channel view's bubbles and long-press menu (see
@@ -2013,6 +2040,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   chat's account. Email, events, and other standalone channels can show their source below the title.
 - In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
+- In the mux assistant's chat, tapping the title or avatar opens the
+  [mux profile](mux-ai.md#profile): the assistant's avatar, name and selected account and model,
+  then its settings. The chat's "…" menu has no account, model or rules items.
 - The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has
   a link (see [Open in app](#open-in-app)).
 - A received group message run starts with the sender's name. The sender's avatar sits alongside
@@ -2036,6 +2066,16 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
   and the first line of its text, or "Original message not loaded" when it is not on this device.
   Tapping the quote scrolls to the quoted message when it is loaded.
+- **Jumbo emoji.** A message whose text is only emoji, one to six of them with spaces ignored, shows
+  them large with no bubble behind them, as Messenger does. The emoji themselves are the bubble.
+  Unicode emoji count as one each, including ZWJ sequences, skin tones, flags and keycaps. So does a
+  network's custom emoji (see [chat customizations](chat-networks.md#chat-customizations)) when the
+  message is only emoji. One emoji shows at 56 sp, two at 48 sp, three at 40 sp, and four to six at
+  32 sp. Animated custom emoji keep moving at that size. Everything around the bubble stays: the
+  network indicator, the sender's name and avatar in groups, the time and delivery status, reactions
+  anchored to the emoji, the long-press menu, the edited mark and the search highlight. A reply
+  (which shows a quote), seven or more emoji, or any text, link or media beside the emoji shows a
+  normal bubble.
 - Reactions show as chips that overlap the bubble's bottom edge, one per emoji with its count when
   more than one person used it, with the emoji large enough to read at a glance. The user's own
   reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
@@ -2198,10 +2238,50 @@ The composer has an attachment button and an emoji button in channel, group and 
   permission the first time), and offers **New event**: a form with title, start, end and
   location. Picking an event or saving the form shows the event before Send, which sends it as an
   `.ics` file.
-- A microphone button sits next to the attachment button where the network takes voice notes.
-  Tapping it records a voice note (asking for the microphone permission the first time) in a
-  dialog with the elapsed time, the input level, **Cancel** and **Send**. Recording stops at the
-  network's maximum length.
+- **Voice.** A microphone button sits at the end of the toolbar of every composer that can send
+  text: chats on every network, SMS, email threads and email bodies, GitHub threads, nearby
+  devices and the mux assistant. Tapping it opens no dialog: the toolbar and Send turn into an
+  inline **voice panel** above the text field, and recording starts (asking for the microphone
+  permission the first time). The panel holds:
+  - a red recording dot, the elapsed time and a live level display: bars that scroll in from the
+    right as the microphone's level is sampled, about ten times a second. While paused the bars
+    stop and the dot turns grey;
+  - the live transcript, which goes straight into the composer's text field as the user speaks.
+    It is **added** at the cursor where recording started, joined to the text around it by a
+    space, and never replaces text already there. The user can edit it in the field at any time;
+    an edit inside the transcript becomes the transcript, and new speech continues after it. An
+    edit to the user's own text around it keeps everything typed so far and adds new speech at the
+    end. Without a speech model the panel says so and offers **Get a speech model**, the same model
+    choice and download that Transcribe offers; the recording works without one;
+  - **Pause** (then **Resume**), **Stop** and **Clear**. Pause stops both the recording and the
+    transcript; Resume continues the same recording. Stop ends the recording and finishes the
+    transcript; nothing is sent. Clear discards the audio and removes only this recording's
+    transcript from the field, leaving text the user typed before or around it, and closes the
+    panel; when there is more than 10 seconds of audio or an edited transcript it asks first;
+  - two send buttons, each sending only on the user's tap:
+    - **Send text** finishes the transcript ("Finishing transcript…"), closes the panel and sends
+      the whole text field with the composer's own Send, so it goes as the reply, email body,
+      scheduled or translated message the composer would send, with any earlier text included.
+    - **Send voice** sends the audio as a voice note (see
+      [chat-networks.md](chat-networks.md#sending-media)), replying to the message being replied
+      to, if any, and removes this recording's transcript from the field, leaving the user's own
+      text. It is disabled, with the reason on hover or long-press, where the chat takes no voice
+      notes ("This chat doesn't take voice messages") or takes them only in a format the app can't
+      record ("This chat takes voice messages only as …"). There the panel records for the
+      transcript alone and keeps no audio file.
+  Recording stops at the network's maximum voice-note length, or after 30 minutes where there is
+  none, and the panel says so. Leaving the app (the app going to the background) pauses the
+  recording. Leaving the chat or switching the Send channel discards the panel; the transcript
+  already in the field stays there. The voice panel sends no typing or recording indicator to the
+  chat, so it needs nothing from Incognito; the system's own microphone indicator shows while it
+  records. Media pauses while it records, and it does not record during a phone call. Audio stays on the device until a send.
+- **Talk.** Beside the microphone, a **Talk** button (a head with sound waves) turns the chat's
+  composer into Talk mode: one large hold-to-talk button that sends on release, with replies read
+  aloud (see [talk-mode.md](talk-mode.md)).
+- **Dictate** below the body of the email compose dialog opens the same panel for the body alone:
+  the subject and recipients are never touched, Send voice is disabled ("Voice notes can't be sent
+  by email"), and **Insert** takes the place of Send text: it finishes the transcript, leaves it
+  in the body and closes the panel. The dialog's own Send sends the email.
 - The emoji button opens one picker with three tabs: **Emoji** (tapping one inserts it into the
   draft), **Stickers** and **GIFs** (tapping one asks to send it). Emoji uses the bundled Unicode 17
   catalog, with category buttons and **Search** for names, keywords and pasted emoji. Search
@@ -2813,7 +2893,9 @@ The groups, in order, and what each page holds:
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) groups saved accounts by type and shows
   their status. Account and import rows open their respective views, where the available recovery
   actions live. **Global settings** opens the shared inbox sync and default history controls.
-  The **Mux** row directly below it opens archive export, scheduled backup and the Export folder
+  The mux assistant's account opens a settings page whose one **mux assistant** row opens the
+  [mux profile](mux-ai.md#profile); its accounts, models, approvals and rules are set only there.
+  The **Mux** row directly below Global settings opens archive export, scheduled backup and the Export folder
   where supported. The **Import from Mux** row in **Imports** opens archive review. On Mac it also
   opens the Import folder and recovery code controls. Both rows show the white Mux mark on its teal
   tile in light and dark themes. LinkedIn, Facebook and Instagram import rows in **Imports** open the

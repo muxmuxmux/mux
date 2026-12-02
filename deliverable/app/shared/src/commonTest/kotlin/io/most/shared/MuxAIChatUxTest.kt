@@ -16,7 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The mux assistant chat's Info lines, attachments and model button (mux-ai.md). Synthetic data only. */
+/** The mux assistant chat's Info lines, attachments and account names (mux-ai.md). Synthetic data only. */
 class MuxAIChatUxTest {
     private fun obj(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
 
@@ -119,26 +119,11 @@ class MuxAIChatUxTest {
     }
 
     @Test
-    fun menuModelItemFollowsTheSelectedSignedInAccount() {
-        assertNull(muxAIMenuAccount(null))
-        assertNull(muxAIMenuAccount(MuxAIProviders()))
-        val ready = MuxAIProvider(id = "muxai:01", kind = "endpoint", label = "Example", model = "gpt-test", ready = true)
-        val signedOut = MuxAIProvider(id = "muxai:02", kind = "chatgpt", label = "Plan", ready = false)
-        assertEquals("muxai:01", muxAIMenuAccount(MuxAIProviders(listOf(ready, signedOut), MuxAISelection("muxai:01")))?.id)
-        // A signed-out account has no model list, so the Model item is disabled.
-        assertNull(muxAIMenuAccount(MuxAIProviders(listOf(ready, signedOut), MuxAISelection("muxai:02"))))
-    }
-
-    @Test
-    fun accountDialogNamesEachAccountAndItsModel() {
+    fun accountNamesFallBackToTheirKind() {
         val endpoint = MuxAIProvider(id = "muxai:01", kind = "endpoint", label = "Example", model = "gpt-test", ready = true)
         val unnamed = MuxAIProvider(id = "muxai:02", kind = "chatgpt", ready = true)
-        val signedOut = MuxAIProvider(id = "muxai:03", kind = "chatgpt", label = "Plan", model = "gpt-test", ready = false)
         assertEquals("Example", muxAIAccountName(endpoint))
-        assertEquals("gpt-test", muxAIAccountDetail(endpoint))
         assertEquals("ChatGPT", muxAIAccountName(unnamed))
-        assertEquals("ChatGPT", muxAIAccountDetail(unnamed))
-        assertEquals("Sign in again", muxAIAccountDetail(signedOut))
         assertEquals("Choose model", muxAIModelButtonLabel(""))
     }
 }

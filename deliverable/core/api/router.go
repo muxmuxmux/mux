@@ -199,7 +199,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		return c.handleLogins(method, params)
 
 	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel",
-		"muxai.models", "muxai.discover_models", "muxai.set_model":
+		"muxai.models", "muxai.discover_models", "muxai.set_model", "muxai.usage":
 		return c.handleMuxAI(method, params)
 
 	case "muxai.rules.list", "muxai.rules.pause", "muxai.rules.resume", "muxai.rules.delete", "muxai.rules.pause_all",
