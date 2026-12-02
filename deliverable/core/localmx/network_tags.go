@@ -141,3 +141,30 @@ func (c *Connector) otherTagged(ctx context.Context, threadID, roomID string, ta
 	}
 	return all, nil
 }
+
+// snapshotsChatState reports whether the network resends a chat's whole mute and marked-unread
+// state on every sync rather than its changes: Signal's storage service (chat-networks.md
+// "Signal"). For such a network only a change acts, so a mute or read made in mux stays.
+func (c *Connector) snapshotsChatState() bool { return c.Network == "signal" }
+
+// networkFlagChanged records a snapshot flag ("mute" or "unread") for a room and reports whether
+// it should be applied: a change of the stored value, or a first value that is set.
+func (c *Connector) networkFlagChanged(ctx context.Context, roomID id.RoomID, flag string, value bool) (bool, error) {
+	typ := "fi.mau.mux.network_" + flag
+	st, err := c.Store.GetState(ctx, string(roomID), typ, "")
+	if err != nil {
+		return false, err
+	}
+	var prev struct {
+		On bool `json:"on"`
+	}
+	known := st != nil && json.Unmarshal(st.Content, &prev) == nil
+	if known && prev.On == value {
+		return false, nil
+	}
+	raw, _ := json.Marshal(map[string]bool{"on": value})
+	if err = c.Store.PutState(ctx, &store.StateEvent{RoomID: string(roomID), Type: typ, Sender: OwnerMXID.String(), Content: raw, TS: time.Now().UnixMilli()}); err != nil {
+		return false, err
+	}
+	return known || value, nil
+}

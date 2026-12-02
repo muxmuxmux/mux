@@ -17,7 +17,7 @@ go.mau.fi/mautrix-linkedin   v0.2611.0  c79135a23c50358d3b4547c2ae4712099ea0158a
 # Slack RTM status observer, forked from mautrix/slack 2a84859bad1d4486069795b3e75b83f5859db6ae.
 go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261201170410-4347874199fe  4347874199fe5e8b5e6ca75d8aea235b3a8e593c  https://github.com/muxmuxmux/slack
 # Signal story callback fork based on upstream v0.2611.0 (77aef41f75c98fc67e8d0d65e5d11797944ed005).
-go.mau.fi/mautrix-signal     v0.2611.1-0.20261201170552-7bc611bf016e  7bc611bf016e0089c2ad9f3895c6a24d116c0334  https://github.com/muxmuxmux/signal
+go.mau.fi/mautrix-signal     v0.2611.1-0.20261202021610-040a171702d7  040a171702d76634c44c7c7ea283810806cac18a  https://github.com/muxmuxmux/signal
 
 # Shared libraries resolved by that release set:
 maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go

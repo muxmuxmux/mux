@@ -138,6 +138,11 @@ func (i *Intent) MarkUnread(ctx context.Context, roomID id.RoomID, unread bool) 
 	if err != nil || convID == 0 {
 		return err
 	}
+	if i.c.snapshotsChatState() {
+		if apply, err := i.c.networkFlagChanged(ctx, roomID, "unread", unread); err != nil || !apply {
+			return err
+		}
+	}
 	if err = i.c.Store.SetConversationUnread(ctx, convID, unread); err != nil {
 		return err
 	}
@@ -472,6 +477,11 @@ func (i *Intent) MuteRoom(ctx context.Context, roomID id.RoomID, until time.Time
 		return err
 	}
 	muted := !until.IsZero() && until.After(time.Now())
+	if i.c.snapshotsChatState() {
+		if apply, err := i.c.networkFlagChanged(ctx, roomID, "mute", muted); err != nil || !apply {
+			return err
+		}
+	}
 	if err = i.c.Store.SetConversationMuted(ctx, convID, muted); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package localmx
 import (
 	"context"
 	"testing"
+	"time"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -138,4 +139,47 @@ func mustConv(t *testing.T, c *Connector, room id.RoomID) int64 {
 		t.Fatalf("no conversation: %v", err)
 	}
 	return convID
+}
+
+// Signal resends its whole chat state on every storage sync: only changes act.
+func TestSnapshotMuteAndUnreadApplyOnlyChanges(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newTestConnector(t)
+	c.Network = "signal"
+	owner, _, _ := c.NewUserIntent(ctx, OwnerMXID, "")
+	room, _ := tagTestRoom(t, c, "16135550104")
+	convID := mustConv(t, c, room)
+	conv := func() *store.Conversation {
+		cv, err := c.Store.GetConversation(ctx, convID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cv
+	}
+	// The user mutes in mux; the first sync saying "not muted" leaves it.
+	_ = c.Store.SetConversationMuted(ctx, convID, true)
+	_ = owner.MuteRoom(ctx, room, time.Time{})
+	if !conv().Muted {
+		t.Fatal("first unmuted snapshot undid the user's mute")
+	}
+	// Muting on the network applies; the user unmutes in mux; the repeated snapshot keeps it unmuted.
+	_ = owner.MuteRoom(ctx, room, time.Now().Add(time.Hour))
+	if !conv().Muted {
+		t.Fatal("network mute not applied")
+	}
+	_ = c.Store.SetConversationMuted(ctx, convID, false)
+	_ = owner.MuteRoom(ctx, room, time.Now().Add(time.Hour))
+	if conv().Muted {
+		t.Fatal("repeated mute snapshot overrode the user's unmute")
+	}
+	// Marked unread on the network applies once; reading in mux sticks across repeats.
+	_ = owner.MarkUnread(ctx, room, true)
+	if conv().UnreadCount == 0 {
+		t.Fatal("network marked-unread not applied")
+	}
+	_ = c.Store.SetConversationUnread(ctx, convID, false)
+	_ = owner.MarkUnread(ctx, room, true)
+	if conv().UnreadCount != 0 {
+		t.Fatal("repeated unread snapshot re-marked the chat")
+	}
 }
