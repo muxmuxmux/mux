@@ -31,13 +31,28 @@ func (c *Core) pollGraphMessenger(allowed bool) {
 	go func() {
 		defer c.sourcesWG.Done()
 		defer c.graphMessenger.Unlock()
-		if err := c.refreshMessengerStories(c.ctx); err != nil {
+		if err := c.refreshMessengerStories(c.ctx, false); err != nil {
 			c.log.Debug().Msg("Messenger Stories storage unavailable")
 		}
 	}()
 }
 
-func (c *Core) refreshMessengerStories(ctx context.Context) error {
+// requestMessengerStoryRefresh is the user's pull: a spaced tray read in the background.
+func (c *Core) requestMessengerStoryRefresh() {
+	if !c.messengerStoriesEnabled(c.ctx) || !c.graphMessenger.TryLock() {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		defer c.graphMessenger.Unlock()
+		if err := c.refreshMessengerStories(c.ctx, true); err != nil {
+			c.log.Debug().Msg("Messenger Stories storage unavailable")
+		}
+	}()
+}
+
+func (c *Core) refreshMessengerStories(ctx context.Context, manual bool) error {
 	accounts, err := c.Store.ListAccountsByNetwork(ctx, "messenger")
 	if err != nil {
 		return err
@@ -50,7 +65,13 @@ func (c *Core) refreshMessengerStories(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		allowed, err := c.graph.MessengerStoryReadStart(ctx, account.ID, false)
+		start := c.graph.MessengerStoryReadStart
+		if manual {
+			start = func(ctx context.Context, account string, _ bool) (bool, error) {
+				return c.graph.MessengerStoryManualStart(ctx, account)
+			}
+		}
+		allowed, err := start(ctx, account.ID, false)
 		if err != nil {
 			return err
 		}

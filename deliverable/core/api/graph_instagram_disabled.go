@@ -22,3 +22,5 @@ func (c *Core) loadInstagramStory(context.Context, int64, string, map[string]boo
 func (c *Core) markInstagramStorySeen(*graph.SeenTarget, networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
 	return networks.WhatsAppReceiptUnavailable
 }
+
+func (c *Core) requestInstagramStoryRefresh() {}

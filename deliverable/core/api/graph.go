@@ -645,6 +645,13 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	case "graph.instagram_stories.refresh":
 		return nil, ok, c.refreshInstagramStories(ctx, true)
 
+	case "graph.stories.refresh":
+		// The user's pull: each polled provider tray reads once in the background under its
+		// manual spacing, backoff and challenge stop; the reply does not wait for providers.
+		c.requestInstagramStoryRefresh()
+		c.requestMessengerStoryRefresh()
+		return nil, ok, nil
+
 	case "graph.story.load":
 		p, err := parse[struct {
 			PersonID  int64  `json:"person_id"`
@@ -659,10 +666,14 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			return nil, ok, err
 		}
 		if strings.HasPrefix(p.Key, "fb:") {
-			return nil, ok, c.loadMessengerStory(ctx, p.PersonID, p.Key, accounts)
+			err = c.loadMessengerStory(ctx, p.PersonID, p.Key, accounts)
+			c.logStoryLoad("messenger", err)
+			return nil, ok, err
 		}
 		if strings.HasPrefix(p.Key, "ig:") {
-			return nil, ok, c.loadInstagramStory(ctx, p.PersonID, p.Key, accounts)
+			err = c.loadInstagramStory(ctx, p.PersonID, p.Key, accounts)
+			c.logStoryLoad("instagram", err)
+			return nil, ok, err
 		}
 		return nil, ok, c.loadTelegramStory(ctx, p.PersonID, p.Key, accounts)
 

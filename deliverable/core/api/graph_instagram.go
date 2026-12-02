@@ -40,6 +40,20 @@ func (c *Core) pollGraphInstagram(allowed bool) {
 	}()
 }
 
+// requestInstagramStoryRefresh is the user's pull: a manual, spaced tray read in the background.
+func (c *Core) requestInstagramStoryRefresh() {
+	if c.graph == nil || c.graph.State() != graph.StateOn || !c.graph.SourceOn(c.ctx, graph.SourceInstagramStories) {
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		if err := c.refreshInstagramStories(c.ctx, true); err != nil {
+			c.log.Debug().Msg("Instagram Stories refresh unavailable")
+		}
+	}()
+}
+
 func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
 	if c.graph == nil || c.graph.State() != graph.StateOn || !c.graph.SourceOn(ctx, graph.SourceInstagramStories) {
 		return nil

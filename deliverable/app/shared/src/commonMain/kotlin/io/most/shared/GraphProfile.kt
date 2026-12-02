@@ -457,8 +457,9 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val window = LocalWindowInfo.current
+        // Opening a Messenger or Instagram story loads its media from the provider (graph.md).
         val pendingMessengerStory = settled?.takeIf {
-            it.network == "messenger" && it.stub && !pager.isScrollInProgress &&
+            (it.network == "messenger" || it.network == "instagram") && it.stub && !pager.isScrollInProgress &&
                 (window.isWindowFocused || platformCapabilities.macSystemSources)
         }
         LaunchedEffect(pendingMessengerStory?.key) {
@@ -564,7 +565,7 @@ internal fun StoryBody(
         if (active && story.text.isNotBlank() && !story.stub) LaunchedEffect(story.key) { onPresented() }
         return
     }
-    val diagnoseVideo = story.network == "whatsapp" && story.kind == "video"
+    val diagnoseVideo = story.kind == "video"
     if (story.blobRef.isBlank()) {
         if (diagnoseVideo && active) LaunchedEffect(story.key) {
             logStoryVideoFailure(StoryVideoFailure.NoBlob, null, story.mime, null, null)
