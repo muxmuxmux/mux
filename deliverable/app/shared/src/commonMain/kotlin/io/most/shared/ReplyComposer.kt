@@ -522,6 +522,8 @@ internal fun ReplyComposer(
                 verticalAlignment = Alignment.CenterVertically,
             ) { CompositionLocalProvider(LocalComposerVoice provides voiceHost) { leading() } }
             val voiceActive = voiceHost.active.value
+            // Talk mode is the whole composer: no subject, field or Send (talk-mode.md "The talk area").
+            if (voiceHost.talk.value) return@Column
             val multiple = multi?.active == true
             if (multi?.active == true && multi.selected.any { it.email }) {
                 Text("Email subject", style = MaterialTheme.typography.labelSmall,

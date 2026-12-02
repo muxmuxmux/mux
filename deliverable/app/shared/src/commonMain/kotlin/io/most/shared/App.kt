@@ -106,6 +106,8 @@ sealed interface Screen {
     @Serializable
     data object VoiceSettings : Screen
     @Serializable
+    data object TalkSettings : Screen
+    @Serializable
     data object People : Screen
     /** Search everyone: the People directory on its own page (views.md "People directory"). */
     @Serializable
@@ -236,6 +238,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
         LocalCalendarOpenParticipantChat provides { id -> push(Screen.Person(id)) },
         LocalCalendarEventEditor provides { form -> push(form) },
+        LocalOpenTalkSettings provides { push(Screen.TalkSettings) },
         LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
         LocalCalendarOpenSource provides { source -> push(Screen.Channel(source.conversationId, source.title)) },
     ) {
@@ -270,6 +273,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onLabels = { push(Screen.Labels) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
+                    onOpenChannel = { id, title -> openHubConversation(Screen.Channel(id, title)) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
                     onMcpServer = { push(Screen.McpServer) },
@@ -422,6 +426,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
+                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() })
                 Screen.People -> PeoplePage(api, onBack = { pop() },
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })

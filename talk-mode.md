@@ -13,8 +13,8 @@ on-device transcript (see [apps.md](apps.md#on-device-language-tools)).
 - The hub's floating buttons can include a mux button beside **+** (Settings → Talk mode →
   **Floating mux button**: **Off**, **Chat button** or **Talk button**; Off by default). **Chat
   button** opens the mux assistant's chat (see [mux-ai.md](mux-ai.md#the-conversation)); **Talk
-  button** opens it with Talk mode on. Without a mux assistant account, either one opens the mux
-  account setup instead.
+  button** opens it with Talk mode on. Without a mux assistant account, either one opens Accounts,
+  where it is added.
 - Talk mode can also turn itself off after a chosen number of idle minutes: no press, no speech
   and nothing read aloud.
 

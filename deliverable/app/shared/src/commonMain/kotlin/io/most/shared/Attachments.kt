@@ -186,6 +186,9 @@ fun ComposerMediaButtons(
     startConversation: (suspend () -> Long)? = null,
     /** Puts a gallery selection's caption on its last file, as the mux assistant needs (mux-ai.md "Attachments"). */
     captionLast: Boolean = false,
+    /** For Talk mode: a group chat says who is speaking; the mux assistant's replies stream (talk-mode.md). */
+    talkGroup: Boolean = false,
+    talkMux: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val profileId = LocalProfiles.current?.scopeId
@@ -220,14 +223,25 @@ fun ComposerMediaButtons(
             voiceDraft = null
         }
     }
+    // Talk mode (talk-mode.md): the floating mux button can open a chat with it on.
+    var talk by remember { mutableStateOf(TalkLaunch.take(conversationId)) }
+    var talkFor by remember { mutableStateOf(conversationId) }
+    // Without a recorder (desktop) there is no talk area, so the composer stays as it is.
+    LaunchedEffect(talk) { voiceHost?.talk?.value = talk && recorder.available }
     LaunchedEffect(conversationId) {
         voice?.close()
         voice = null
+        // Switching the chat or the Send channel leaves Talk mode, unless it was opened in it.
+        if (talkFor != conversationId) {
+            talkFor = conversationId
+            talk = TalkLaunch.take(conversationId)
+        }
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
             voice?.close()
             voiceHost?.active?.value = false
+            voiceHost?.talk?.value = false
         }
     }
 
@@ -349,6 +363,18 @@ fun ComposerMediaButtons(
         }
     }
 
+    val openTalkSettings = LocalOpenTalkSettings.current
+    if (talk && mic) {
+        TalkPanel(api, conversationId, talkGroup, talkMux, recorder, voiceHost,
+            sendability = if (canSend) voiceSendability(media) else VoiceSendability.No("This chat doesn't take voice messages"),
+            maxDurationMs = voiceMaxDurationMs(media),
+            sendVoice = { file -> runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
+            sendText = { text -> runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
+            onExit = { talk = false },
+            onSettings = { openTalkSettings?.invoke() })
+        return
+    }
+
     val session = voice
     val binding = voiceDraft
     if (session != null && binding != null && voiceHost != null) BindVoiceDraft(binding, session, voiceHost)
@@ -370,7 +396,7 @@ fun ComposerMediaButtons(
         // Plain icons with at least 40 dp touch targets (views.md "Composer").
         val slot = 40.dp
         // Emoji and the microphone always stay; the rest fill what is left.
-        val fixed = 1 + (if (mic) 1 else 0)
+        val fixed = 1 + (if (mic) 2 else 0)
         val room = ((maxWidth / slot).toInt() - fixed).coerceAtLeast(0)
         val inline = if (actions.size <= room) actions else actions.take((room - 1).coerceAtLeast(0))
         val overflow = actions.drop(inline.size)
@@ -386,6 +412,10 @@ fun ComposerMediaButtons(
             for (a in inline) tool(a.icon, a.label, a.run)
             if (overflow.isNotEmpty()) tool(Glyphs.Add, "More attachments") { sheet = true }
             tool(Glyphs.Smiley, "Emoji") { pending = Pending.Emoji }
+            if (mic) tool(Glyphs.Talk, "Talk mode") {
+                voice?.close()
+                talk = true
+            }
             if (mic) tool(Glyphs.Mic, "Record voice") {
                 if (voice == null) {
                     onError(null)

@@ -334,7 +334,8 @@ fun GroupScreen(
                     leading = {
                         ComposerMediaButtons(api, target.channel.id, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
-                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it })
+                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
+                            talkGroup = true)
                     },
                     onSchedule = { text, due, original -> pendingSends.schedule(target.channel.id, text, due, original) },
                     pending = pendingSends,

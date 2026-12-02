@@ -64,9 +64,14 @@ class ComposerVoiceHost(
     val setDraft: (String) -> Unit,
     val send: (() -> Unit)?,
     val active: MutableState<Boolean> = mutableStateOf(false),
+    /** Set while Talk mode is on: the composer then shows only the talk area (talk-mode.md). */
+    val talk: MutableState<Boolean> = mutableStateOf(false),
 )
 
 val LocalComposerVoice = compositionLocalOf<ComposerVoiceHost?> { null }
+
+/** Opens Talk settings from the talk area. */
+val LocalOpenTalkSettings = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /**
  * Keeps one session's transcript in a host's draft (views.md "Voice"): at the cursor it started
@@ -230,7 +235,7 @@ internal fun VoicePanel(
 
 /** The live level display: the recent levels as bars, the newest on the right. */
 @Composable
-private fun LevelBars(levels: List<Int>, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+internal fun LevelBars(levels: List<Int>, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
     Canvas(modifier.semantics { contentDescription = "Input level" }) {
         val n = levels.size.coerceAtLeast(1)
         val slot = size.width / n

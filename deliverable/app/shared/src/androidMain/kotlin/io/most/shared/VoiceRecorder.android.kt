@@ -67,9 +67,22 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
         if (granted) begin(format, onStarted, onError) else onError("mux needs the microphone to record")
     }
 
+    private val audio = context.getSystemService(android.media.AudioManager::class.java)
+    // Media pauses while the user speaks (talk-mode.md "Audio, screen and battery").
+    private val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        .setAudioAttributes(android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .setOnAudioFocusChangeListener { }
+        .build()
+
     @SuppressLint("MissingPermission")
     private fun begin(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) {
         cancel()
+        if (inCall(audio)) {
+            onError("Recording isn't available during a call")
+            return
+        }
         val rate = VoicePcm.CAPTURE_RATE
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val r = try {
@@ -117,6 +130,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
             speech.clear()
         }
         worker = Thread({ capture(r, enc) }, "mux-voice").apply { start() }
+        audio.requestAudioFocus(focus)
         onStarted()
     }
 
@@ -163,8 +177,14 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
         }
     }
 
-    override fun pause() { paused = true }
-    override fun resume() { paused = false }
+    override fun pause() {
+        paused = true
+        audio.abandonAudioFocusRequest(focus)
+    }
+    override fun resume() {
+        audio.requestAudioFocus(focus)
+        paused = false
+    }
 
     override val elapsedMs: Long get() = captured * 1000 / VoicePcm.CAPTURE_RATE
 
@@ -175,6 +195,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
     override fun dropSpeechBefore(index: Long) = synchronized(lock) { speech.dropBefore(index) }
 
     private fun halt() {
+        audio.abandonAudioFocusRequest(focus)
         running = false
         worker?.join(2_000)
         worker = null

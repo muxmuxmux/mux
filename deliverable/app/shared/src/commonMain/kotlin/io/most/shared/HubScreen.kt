@@ -133,6 +133,8 @@ fun HubScreen(
     onQa: (() -> Unit)? = null,
     pendingQa: Int = 0,
     onOpenSearchDestination: ((SettingsTarget) -> Unit)? = null,
+    /** Opens a chat by ID, for the floating mux button (talk-mode.md "Entering and leaving"). */
+    onOpenChannel: (Long, String) -> Unit = { _, _ -> },
 ) {
     val qaLabel = onQa?.let { qaPendingLabel(pendingQa) }
     IncognitoSync(api)
@@ -630,8 +632,31 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active && !photos && !calendar && !scheduled) FloatingActionButton(onClick = onNewConversation) {
-            Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+        if (!selection.active && !photos && !calendar && !scheduled) Row(verticalAlignment = Alignment.CenterVertically) {
+            // The optional mux button beside "+" (Settings → Talk mode → Floating mux button).
+            val talkPrefs = api.itemTextState.globalPrefs
+            LaunchedEffect(Unit) { if (talkPrefs == null) api.itemTextState.loadGlobal() }
+            val floating = TalkSettings.from(talkPrefs).floating
+            if (floating != FloatingMux.Off) {
+                androidx.compose.material3.SmallFloatingActionButton(onClick = {
+                    scope.launch {
+                        val id = try { api.muxAIOpen() } catch (e: Exception) { e.rethrowCancellation(); null }
+                        // Without a mux assistant account, Accounts is where one is added (mux-ai.md).
+                        if (id == null) onAccounts()
+                        else {
+                            if (floating == FloatingMux.Talk) TalkLaunch.conversationId = id
+                            onOpenChannel(id, MuxAIName)
+                        }
+                    }
+                }) {
+                    if (floating == FloatingMux.Talk) Icon(Glyphs.Talk, contentDescription = "Talk to mux", modifier = Modifier.size(22.dp))
+                    else NetworkIcon(MuxAINetwork, 22)
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+            }
+            FloatingActionButton(onClick = onNewConversation) {
+                Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+            }
         }
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {

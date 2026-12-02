@@ -2204,7 +2204,7 @@ The composer has an attachment button and an emoji button in channel, group and 
   recording. Leaving the chat or switching the Send channel discards the panel; the transcript
   already in the field stays there. The voice panel sends no typing or recording indicator to the
   chat, so it needs nothing from Incognito; the system's own microphone indicator shows while it
-  records. Audio stays on the device until a send.
+  records. Media pauses while it records, and it does not record during a phone call. Audio stays on the device until a send.
 - **Talk.** Beside the microphone, a **Talk** button (a head with sound waves) turns the chat's
   composer into Talk mode: one large hold-to-talk button that sends on release, with replies read
   aloud (see [talk-mode.md](talk-mode.md)).

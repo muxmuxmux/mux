@@ -441,6 +441,20 @@ object Glyphs {
         }
     }
 
+    /** Talk mode (talk-mode.md): a head in profile with sound waves coming from the mouth. */
+    val Talk: ImageVector = glyph("talk") {
+        stroked(1.8f) {
+            moveTo(13f, 20f); lineTo(13f, 17f); lineTo(11f, 17f)
+            arcTo(2f, 2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 9f, 15f)
+            lineTo(9f, 13.5f); lineTo(7.5f, 13f); lineTo(9f, 10.5f)
+            lineTo(9f, 9.5f)
+            arcTo(5.5f, 5.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20f, 9.5f)
+            curveTo(20f, 12.5f, 18.5f, 14f, 18.5f, 16f); lineTo(18.5f, 20f)
+            moveTo(5.5f, 8f); curveTo(4.5f, 9f, 4.5f, 11f, 5.5f, 12f)
+            moveTo(3f, 6f); curveTo(1f, 8.2f, 1f, 11.8f, 3f, 14f)
+        }
+    }
+
     /** The voice panel's controls (views.md "Voice"): pause, stop and discard. */
     val Pause: ImageVector = glyph("pause") {
         stroked(2.2f) {

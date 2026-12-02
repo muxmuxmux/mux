@@ -397,6 +397,9 @@ class VoiceSession(
         return finish().takeIf { it.isNotEmpty() }
     }
 
+    /** The voice note once the recording stopped, for Talk mode's send after [finish]. */
+    val recordedFile: PickedFile? get() = file
+
     /** A send was refused: the panel stays open, stopped, with the same audio and text. */
     fun sendFailed(message: String?) {
         if (phase == VoicePhase.Sending) phase = VoicePhase.Stopped
