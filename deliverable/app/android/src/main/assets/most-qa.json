@@ -1061,6 +1061,11 @@
       "id": "import-single-account-autoselect",
       "description": "Imports skip the account picker when you have only one account, and pick your linked profile on Instagram and Facebook's export page.",
       "destination": "accounts"
+    },
+    {
+      "id": "story-ring-behind-network-badge",
+      "description": "Story rings no longer cover the network icons on avatars.",
+      "destination": "graph"
     }
   ]
 }
