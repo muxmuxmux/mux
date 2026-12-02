@@ -24,7 +24,7 @@ func (s *Store) ContactProviderFields(ctx context.Context, personID int64, accou
 		WHERE pi.person_id=?
 		UNION ALL
 		SELECT b.identity_id, a.id, a.remote_name, a.network, 'profile', '',
-			CASE WHEN a.network = 'slack' THEN 'profile.status' ELSE 'profile.bio' END, b.body
+			CASE WHEN a.network IN ('slack', 'gmail', 'outlook', 'imap', 'pop3') THEN 'profile.status' ELSE 'profile.bio' END, b.body
 		FROM most_person_identity pi JOIN most_profile_about b ON b.identity_id=pi.identity_id
 		JOIN most_account a ON a.id=b.account_id
 		WHERE pi.person_id=? AND a.network<>'discord' AND b.updated_ts <= ? AND b.body<>''
