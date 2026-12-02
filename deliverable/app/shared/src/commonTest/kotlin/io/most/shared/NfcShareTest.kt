@@ -24,7 +24,7 @@ class NfcShareTest {
     fun httpsLinkIsAnAbbreviatedUriRecord() {
         val m = NdefCodes.message("https://wa.me/15145550100")
         // MB|ME|SR, well-known; type "U"; code 0x04 for https://.
-        assertEquals("D1" + "01" + "0E" + "55" + "04", m.copyOfRange(0, 5).hex())
+        assertEquals("D1" + "01" + "12" + "55" + "04", m.copyOfRange(0, 5).hex()) // payload: 1 + 17 bytes
         assertEquals("wa.me/15145550100", m.copyOfRange(5, m.size).decodeToString())
     }
 
