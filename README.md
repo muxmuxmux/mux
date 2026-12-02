@@ -79,6 +79,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [website.md](website.md) describes the public website, downloads and hosting.
 - [battery.md](battery.md): the wake policy (how often the phone wakes, and why), Settings → Battery &
   background and the wake history.
+- [diagnostics.md](diagnostics.md): the on-device health recorder (slow calls, slow frames, crashes,
+  reconnects, battery drain) and Settings → Developer → Performance & battery.
 - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,
   shown on each person's profile (stories and statuses, facts, life events, connections), as
   birthday notifications, and on a world map.

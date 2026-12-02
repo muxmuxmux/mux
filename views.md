@@ -335,6 +335,9 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **MCP server**, always, a toggle with a checkmark while the server is on. Turning it on
     opens the server panel the first time. Its trailing arrow opens the panel (see
     [mcp-server.md](mcp-server.md#clients-and-grants));
+  - **Diagnostics**, always. It opens one page with **Logs**, **Send feedback** and the
+    performance and battery diagnostics (see
+    [login-and-health.md](login-and-health.md#diagnostics));
   - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot: red (the error colour) while any account is
   [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
@@ -2812,8 +2815,10 @@ The groups, in order, and what each page holds:
 - **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
-- **Developer:** local experimental switches and **Logs**, including the app and network logs
-  and debug level.
+- **Developer:** local experimental switches, **Shake to send feedback** (Android, on by
+  default; see [Feedback](login-and-health.md#feedback)), **Logs**, including the app and network
+  logs and debug level, and **Performance & battery**, the health summary and recent issues (see
+  [diagnostics.md](diagnostics.md#settings--developer--performance--battery)).
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
 ### Storage settings

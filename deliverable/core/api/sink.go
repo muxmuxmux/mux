@@ -246,6 +246,7 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 			evt = evt.Bool("screen_on", d.ScreenOn).Bool("idle", d.Idle).Str("network_type", d.Network)
 		}
 		evt.Msg("Connection dropped")
+		c.diag.Reconnect(bridgeID, string(st.Error))
 	}
 	c.noteConnected(accountID, st.StateEvent == status.StateConnected)
 	if st.StateEvent == status.StateConnected {

@@ -21,6 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -80,6 +81,44 @@ suspend fun Api.logsSetDebug(on: Boolean) {
     client.call("logs.set_debug", buildJsonObject { put("on", on) })
 }
 
+/** The Logs screen's filter for the app process's own log (login-and-health.md "Diagnostic log"). */
+internal const val APP_LOG_FILTER = "app"
+
+private val logcatLine = Regex("""^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+\d+\s+\d+\s+([VDIWEFA])\s+([^:]*?)\s*:\s?(.*)$""")
+
+/**
+ * One line of the app log as an entry: Android logcat "threadtime" lines are split into time, level,
+ * tag and text; any other line (the Mac console) is kept whole at info level.
+ */
+internal fun appLogEntry(line: String): LogEntry {
+    val m = logcatLine.find(line)
+    if (m == null) {
+        val time = line.substringBefore(' ').takeIf { it.length >= 19 && it[4] == '-' && 'T' in it } ?: ""
+        val rest = if (time.isEmpty()) line else line.substringAfter(' ')
+        val level = if (rest.startsWith("err ")) "warn" else "info"
+        return LogEntry(time = time, level = level, network = APP_LOG_FILTER, message = rest.removePrefix("out ").removePrefix("err "))
+    }
+    val (time, letter, tag, text) = m.destructured
+    val level = when (letter) {
+        "V" -> "trace"; "D" -> "debug"; "I" -> "info"; "W" -> "warn"; "E" -> "error"; else -> "fatal"
+    }
+    return LogEntry(time = "T" + time.substringAfter(' '), level = level, network = APP_LOG_FILTER, message = "$tag: $text")
+}
+
+/** The entries the search keeps: message, error or bridge containing [query], ignoring case. */
+internal fun filterLogEntries(entries: List<LogEntry>, query: String): List<LogEntry> {
+    val q = query.trim()
+    if (q.isEmpty()) return entries
+    return entries.filter { e ->
+        e.message.contains(q, ignoreCase = true) || e.error.contains(q, ignoreCase = true) ||
+            e.network.contains(q, ignoreCase = true)
+    }
+}
+
+private fun levelRank(level: String) = when (level) {
+    "trace" -> 0; "debug" -> 1; "info" -> 2; "warn" -> 3; "error" -> 4; else -> 5
+}
+
 /** One entry as a copyable text line. */
 fun LogEntry.asLine(): String = buildString {
     append(time).append(' ').append(level.uppercase())
@@ -114,6 +153,9 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
     var selected by remember { mutableStateOf<LogEntry?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var copied by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var shareStatus by remember { mutableStateOf<String?>(null) }
+    val shareLogs = rememberLogSharer()
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
@@ -122,12 +164,18 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
     }
     LaunchedEffect(filter, warningsOnly, autoRefresh, reload) {
         while (true) {
+            AppForeground.await()
             try {
-                val tail = api.logsTail(filter, warningsOnly)
-                entries = tail.entries
-                debug = tail.debug
+                if (filter == APP_LOG_FILTER) {
+                    entries = readAppLog(1000).map(::appLogEntry).filter { !warningsOnly || levelRank(it.level) >= 3 }
+                } else {
+                    val tail = api.logsTail(filter, warningsOnly)
+                    entries = tail.entries
+                    debug = tail.debug
+                }
                 error = null
             } catch (e: Exception) {
+                e.rethrowCancellation()
                 error = e.message
             }
             if (!autoRefresh) break
@@ -146,9 +194,19 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
             navigationIcon = { BackIconButton(onBack) },
             actions = {
                 TextButton(onClick = {
-                    clipboard.setText(AnnotatedString(entries.joinToString("\n") { it.asLine() }))
+                    clipboard.setText(AnnotatedString(filterLogEntries(entries, query).joinToString("\n") { it.asLine() }))
                     copied = true
                 }) { Text(if (copied) "Copied" else "Copy") }
+                TextButton(onClick = {
+                    scope.launch {
+                        val text = filterLogEntries(entries, query).joinToString("\n", postfix = "\n") { it.asLine() }
+                        shareStatus = when (val r = shareLogs(text, "mux-logs-${isoUtc(nowMillis()).filter { it.isDigit() }}.txt")) {
+                            FeedbackHandoff.Composer -> null
+                            is FeedbackHandoff.Saved -> "Saved to ${r.location}"
+                            is FeedbackHandoff.Failed -> r.message
+                        }
+                    }
+                }) { Text("Share") }
             },
         )
     }) { padding ->
@@ -159,6 +217,7 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
             ) {
                 FilterChip(selected = filter == "", onClick = { filter = "" }, label = { Text("All") })
                 FilterChip(selected = filter == "core", onClick = { filter = "core" }, label = { Text("Core") })
+                FilterChip(selected = filter == APP_LOG_FILTER, onClick = { filter = APP_LOG_FILTER }, label = { Text("App") })
                 for (n in networks) {
                     FilterChip(selected = filter == n, onClick = { filter = n }, label = { Text(networkLabel(n)) })
                 }
@@ -185,6 +244,12 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
                 Switch(checked = autoRefresh, onCheckedChange = { autoRefresh = it })
                 if (!autoRefresh) TextButton(onClick = { reload++ }) { Text("Refresh") }
             }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("Search logs") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            shareStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp)) }
             if (debug) {
                 Text(
                     "Debug detail is on until the app restarts.",
@@ -194,11 +259,11 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             HorizontalDivider(Modifier.padding(top = 4.dp))
-            if (entries.isEmpty() && error == null) {
-                Text("No entries.", modifier = Modifier.padding(12.dp))
-            }
             // Newest first, so a fresh problem is at the top.
-            val shown = remember(entries) { entries.asReversed() }
+            val shown = remember(entries, query) { filterLogEntries(entries, query).asReversed() }
+            if (shown.isEmpty() && error == null) {
+                Text(if (query.isBlank()) "No entries." else "No entries match.", modifier = Modifier.padding(12.dp))
+            }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown) { e ->
                     LogRow(e) { selected = e }
@@ -236,8 +301,8 @@ private fun LogRow(e: LogEntry, onClick: () -> Unit) {
             Text(e.level.uppercase(), color = levelColor(e.level), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             Spacer(Modifier.width(6.dp))
             Text(
-                if (e.network.isBlank()) "Core" else networkLabel(e.network),
-                color = if (e.network.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else networkColor(e.network),
+                when (e.network) { "" -> "Core"; APP_LOG_FILTER -> "App"; else -> networkLabel(e.network) },
+                color = if (e.network.isBlank() || e.network == APP_LOG_FILTER) MaterialTheme.colorScheme.onSurfaceVariant else networkColor(e.network),
                 fontSize = 12.sp,
             )
         }

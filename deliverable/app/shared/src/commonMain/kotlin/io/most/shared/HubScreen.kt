@@ -113,6 +113,8 @@ fun HubScreen(
     onSettings: () -> Unit = {},
     /** The MCP server panel (mcp-server.md "Clients and grants"). */
     onMcpServer: () -> Unit = {},
+    /** Diagnostics: logs, feedback and performance (login-and-health.md "Diagnostics"). */
+    onDiagnostics: () -> Unit = {},
     /** Opens the merge suggestion cards (views.md "Top bar"). */
     onSuggestions: () -> Unit = {},
     /** Opens Connect (views.md "Connect"): the top bar's Connect button. */
@@ -146,7 +148,7 @@ fun HubScreen(
     LaunchedEffect(api) {
         val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
         launch { api.client.events.collect { if (it.type() in AccountListEvents) again.trySend(Unit) } }
-        launch { while (true) { delay(5 * 60_000L); again.trySend(Unit) } }
+        launch { while (true) { delay(5 * 60_000L); AppForeground.await(); again.trySend(Unit) } }
         for (u in again) {
             try { accounts = api.accounts() } catch (e: Exception) { e.rethrowCancellation() }
             delay(2_000) // Google Photos progress arrives often while a part is read
@@ -618,6 +620,8 @@ fun HubScreen(
                             text = { Text("Accounts") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
                             onClick = { overflow = false; leaveSearchFor(onAccounts) })
                         HubMenuItem.McpServer -> McpServerMenuItem(api, scope, onOpen = { leaveSearchFor(onMcpServer) }, onDone = { overflow = false })
+                        HubMenuItem.Diagnostics -> DropdownMenuItem(leadingIcon = menuIcon(SettingsGlyphs.Logs), text = { Text("Diagnostics") },
+                            onClick = { overflow = false; leaveSearchFor(onDiagnostics) })
                         HubMenuItem.Settings -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Settings") },
                             onClick = { overflow = false; leaveSearchFor(onSettings) })
                     }
@@ -1214,12 +1218,12 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
 }
 
 /** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
-enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Accounts, McpServer, Settings }
+enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Accounts, McpServer, Diagnostics, Settings }
 
 /**
  * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
- * Merge suggestions only while suggestion cards are open, Accounts always, then MCP server directly
- * above Settings (mcp-server.md).
+ * Merge suggestions only while suggestion cards are open, Accounts always, then MCP server and
+ * Diagnostics above Settings (mcp-server.md, login-and-health.md "Diagnostics").
  */
 fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> = buildList {
     add(HubMenuItem.Search)
@@ -1228,6 +1232,7 @@ fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> =
     if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
     add(HubMenuItem.Accounts)
     add(HubMenuItem.McpServer)
+    add(HubMenuItem.Diagnostics)
     add(HubMenuItem.Settings)
 }
 

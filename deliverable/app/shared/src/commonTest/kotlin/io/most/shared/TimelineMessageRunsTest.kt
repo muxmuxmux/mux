@@ -20,6 +20,18 @@ class TimelineMessageRunsTest {
     ) = timelineMessageRuns(entries.toList(), albums, unreadId, separator, day)
 
     @Test
+    fun chatTimelineRowsMatchTheTimelineHelpers() {
+        val sent = third.copy(fromMe = true, senderIdentityId = null)
+        val items = listOf(first, second, sent)
+        val rows = chatTimelineRows(items, "signal", firstUnreadId = null, seenPositions = emptyList())
+        val entries = items.map { row(it) }
+        assertEquals(timelineMessageRuns(entries, rows.albums, null), rows.runs)
+        assertEquals(sent, rows.deliveryTail)
+        assertTrue(rows.readers.isEmpty())
+        assertTrue(chatTimelineRows(items, "signal", firstUnreadId = second.id, seenPositions = emptyList()).runs[second.id] == null)
+    }
+
+    @Test
     fun groupsConsecutiveMessagesWithoutChangingMessageRows() {
         assertEquals(mapOf(1L to MessageRunPosition.First, 2L to MessageRunPosition.Middle, 3L to MessageRunPosition.Last),
             placements(row(first), row(second.copy(edited = true)), row(third)))

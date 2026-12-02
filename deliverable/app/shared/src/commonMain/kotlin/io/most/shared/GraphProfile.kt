@@ -319,7 +319,7 @@ private fun StoryThumb(api: Api, s: GraphStory) {
     }
     val img by produceState<ImageBitmap?>(null, s.blobRef) {
         value = runCatching { api.mediaPath("mxc://most.local/${s.blobRef}") }.getOrNull()?.let {
-            if (s.kind == "video") loadVideoFrame(it, 240) else loadImageFile(it, 240)
+            if (s.kind == "video") decodeVideoFrame(it, 240) else decodeImageFile(it, 240)
         }
     }
     img?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }

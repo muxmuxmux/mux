@@ -235,7 +235,7 @@ private fun ReceivedGrid(src: StickerSource, wantStickers: Boolean, onDismiss: (
                 items(list, key = { it.id }) { item ->
                     val bmp by produceState<ImageBitmap?>(null, item.blobRef) {
                         value = src.api.mediaPath("mxc://most.local/${item.blobRef}")?.let {
-                            if (item.isVideo()) loadVideoFrame(it, 240) else loadImageFile(it, 240)
+                            if (item.isVideo()) decodeVideoFrame(it, 240) else decodeImageFile(it, 240)
                         }
                     }
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
@@ -285,7 +285,7 @@ private fun GifTab(src: StickerSource, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(found, key = { it.id }) { g ->
                     val bmp by produceState<ImageBitmap?>(null, g.previewUrl) {
-                        value = services.download(g.previewUrl, "gif-preview.gif")?.let { loadImageFile(it, 240) }
+                        value = services.download(g.previewUrl, "gif-preview.gif")?.let { decodeImageFile(it, 240) }
                     }
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(enabled = src.media.kinds.containsKey("gif")) { confirm = g }, contentAlignment = Alignment.Center) {

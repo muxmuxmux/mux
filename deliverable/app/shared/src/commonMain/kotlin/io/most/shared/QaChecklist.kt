@@ -79,6 +79,11 @@ class QaChecklist(
 
     val pending: List<QaItem> get() = progress.pending
 
+    /** This build's What's new build ID, for feedback reports; null when the build has no manifest. */
+    val buildId: String? = manifestText?.let { text ->
+        runCatching { qaJson.decodeFromString<QaManifest>(text).buildId }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
     init {
         val updated = qaJson.encodeToString(progress)
         if (updated != savedProgress) saveProgress(updated)

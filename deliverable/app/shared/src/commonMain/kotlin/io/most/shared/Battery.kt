@@ -246,6 +246,7 @@ fun BatteryPage(api: Api, nav: SettingsNav) {
     // Live while the page is open (battery.md "Settings → Battery").
     LaunchedEffect(api) {
         while (true) {
+            AppForeground.await()
             try {
                 status = api.batteryStatus()
                 history = api.batteryHistory()

@@ -28,6 +28,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
+	"most/core/diagnostics"
 	"most/core/graph"
 	"most/core/links"
 	"most/core/localmx"
@@ -197,6 +198,10 @@ type Core struct {
 	calls     callTracker
 	sched     scheduler
 	profiles  profileState
+
+	// diag is the on-device health recorder (diagnostics.md).
+	diag *diagnostics.Recorder
+
 	// handles caches the accounts' own handles for Connect (connect.go).
 	handles ownHandles
 	// dmMedia caches, per bridge login, what the network takes in a 1:1 (media.go).
@@ -331,6 +336,7 @@ func New(cfg Config) (*Core, error) {
 	if err := c.openLog(); err != nil {
 		return nil, err
 	}
+	c.diag = diagnostics.New(filepath.Join(c.cfg.DataDir, "logs"), c.now)
 	c.ctx, c.cancel = context.WithCancel(c.log.WithContext(context.Background()))
 	c.keeper.logf = func(accountID, msg string) { c.log.Info().Str("account", accountID).Msg(msg) }
 	if err := c.loadSettings(); err != nil {
@@ -561,6 +567,9 @@ func (c *Core) publish(evt map[string]any) {
 	if err != nil {
 		c.log.Err(err).Msg("Failed to marshal event")
 		return
+	}
+	if typ, ok := evt["type"].(string); ok {
+		c.diag.Event(typ)
 	}
 	(*fn)(data)
 }

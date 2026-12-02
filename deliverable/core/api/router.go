@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -59,7 +60,10 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 		out, _ = json.Marshal(Response{Error: "invalid request: " + err.Error()})
 		return out
 	}
+	started := time.Now()
 	result, err := c.handle(req.Method, req.Params)
+	// Slow calls go to the health recorder (diagnostics.md); their parameters never do.
+	c.diag.Call(req.Method, time.Since(started))
 	resp := Response{OK: err == nil, Result: result}
 	if err != nil {
 		resp.Error = err.Error()
@@ -724,6 +728,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if strings.HasPrefix(method, "replies.") {
 			if result, ok, err := c.handleReplies(method, params); ok {
+				return result, err
+			}
+		}
+		if strings.HasPrefix(method, "diagnostics.") {
+			if result, ok, err := c.handleDiagnostics(method, params); ok {
 				return result, err
 			}
 		}

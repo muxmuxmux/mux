@@ -60,3 +60,29 @@ private fun sameMessageRun(older: Item, olderNetwork: String, newer: Item, newer
     return messageDeliveryLabel(older) == delivery &&
         (delivery != DeliveryLabel.Failed || older.sendError == newer.sendError)
 }
+
+/** What a chat's rows need from the whole timeline, computed once per change of its inputs. */
+internal class ChatTimelineRows(
+    val albums: AlbumIndex,
+    val runs: Map<Long, MessageRunPosition>,
+    val deliveryTail: Item?,
+    val readers: Map<Long, List<GroupReadPosition>>,
+)
+
+/**
+ * The chat's albums, message runs, delivery tail and read receipts for [items], oldest first. The
+ * chat keeps this outside its list's content, which reruns for typing and streamed replies too.
+ */
+internal fun chatTimelineRows(
+    items: List<Item>, network: String, firstUnreadId: Long?, seenPositions: List<GroupReadPosition>,
+): ChatTimelineRows {
+    // Photos and videos sent together show as one album (views.md "Albums").
+    val albums = groupAlbums(items)
+    val entries = items.map { TimelineEntry("item", it.ts, network, it) }
+    return ChatTimelineRows(
+        albums = albums,
+        runs = timelineMessageRuns(entries, albums, firstUnreadId),
+        deliveryTail = chatMessageTail(entries)?.item,
+        readers = visibleChatReadPositions(seenPositions, items, albums),
+    )
+}

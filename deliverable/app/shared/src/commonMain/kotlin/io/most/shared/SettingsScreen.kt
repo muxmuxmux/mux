@@ -314,6 +314,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                         NetworkLogos.colour) { want -> scope.launch { NetworkLogos.set(api, want) } }
                 }
                 SettingsSection.Developer -> DeveloperSettingsRows(api, nav)
+                SettingsSection.Performance -> DiagnosticsPage(api)
                 SettingsSection.About -> AboutRows(
                     onLicence = { nav.go(settingsItem("licence").destination()) },
                     onOpenSource = { nav.go(settingsItem("open-source").destination()) },
