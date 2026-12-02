@@ -405,3 +405,37 @@ func TestMCPCapabilitiesRespectAccountGrant(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPChatActionNeedsItsGrantAndApproval(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx := context.Background()
+	noArchive := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats}})
+	if r := f.call(t, noArchive, "mux.review_chat_action", map[string]any{"profile_id": store.GlobalProfile, "chat_id": idStr(f.signal), "action": "archive"}); r.Error == nil || r.Proposal != nil {
+		t.Fatalf("archive without grant = %+v", r)
+	}
+	p, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: "archiver", Grant: tb.Grant{Profiles: []string{store.GlobalProfile},
+		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatArchive}}})
+	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "chat_id": idStr(f.signal), "action": "archive"})
+	r := f.c.broker.Invoke(ctx, p, "mux.review_chat_action", raw, "")
+	if r.Proposal == nil {
+		t.Fatalf("no proposal: %+v", r.Error)
+	}
+	before, _ := f.s.GetConversation(ctx, f.signal)
+	if before.Archived {
+		t.Fatal("archived before approval")
+	}
+	ref, _ := f.c.broker.Approve(r.Proposal.ID)
+	if out := f.c.broker.ExecuteApproved(ctx, ref); out.Error != nil {
+		t.Fatal(out.Error)
+	}
+	st, err := f.c.threadState(store.ThreadIDOf(before))
+	if err != nil || !st.Archived {
+		t.Fatalf("thread state = %+v %v", st, err)
+	}
+	// Mux AI needs the archive action in the turn's intent, even though the tool's base scope is a read.
+	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-a", Grant: tb.Grant{Profiles: []string{store.GlobalProfile},
+		AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatArchive}}})
+	if x := f.c.broker.Invoke(ctx, ai, "mux.review_chat_action", raw, ""); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
+		t.Fatalf("Mux AI without intent = %+v", x)
+	}
+}

@@ -71,9 +71,19 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session) (*R
 	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
 	argsDigest := canonicalDigest(c.Args)
 
+	needed := slices.Clone(t.Scopes)
+	if t.ActionScopes != nil {
+		extra := t.ActionScopes(c)
+		for _, sc := range extra {
+			if !c.Grant.HasScope(sc) {
+				return fail(Errorf(ErrNotFound, "no such tool action"))
+			}
+		}
+		needed = append(needed, extra...)
+	}
 	b.mu.Lock()
 	if ss.src == SourceMuxAI {
-		for _, sc := range t.Scopes {
+		for _, sc := range needed {
 			if !isReadScope(sc) && !slices.Contains(ss.intent, sc) {
 				b.mu.Unlock()
 				return fail(Errorf(ErrApprovalRequired, "this turn has no user request for that action; ask the user in the Mux AI chat"))

@@ -170,3 +170,135 @@ func networkTitle(network string) string {
 	}
 	return strings.ToUpper(network[:1]) + network[1:]
 }
+
+func (c *Core) registerMuxChatActionTools(b *tb.Broker) {
+	b.MustRegister(tb.RegistryMux, tb.Tool{
+		Name: "mux.review_chat_action", Title: "Propose a chat action",
+		Description: "Proposes archiving, unarchiving or setting a reminder on a chat in Mux. These are Mux's own " +
+			"chat states, not provider actions. Nothing changes until the user approves it.",
+		Scopes:   []tb.Scope{tb.ScopeChats},
+		Approval: tb.ApprovalAlways,
+		Input: schema(pProfile+`,`+pChat+`,"action":{"type":"string","enum":["archive","unarchive","remind"]},`+
+			`"remind_at":{"type":"string","format":"date-time","description":"RFC 3339 time for action remind."},`+
+			`"request_id":{"type":"string"}`, "profile_id", "chat_id", "action"),
+		ActionScopes: func(call *tb.Call) []tb.Scope {
+			var in struct {
+				Action string `json:"action"`
+			}
+			_ = json.Unmarshal(call.Args, &in)
+			if in.Action == "remind" {
+				return []tb.Scope{tb.ScopeChatReminder}
+			}
+			return []tb.Scope{tb.ScopeChatArchive}
+		},
+		Prepare: c.prepareChatAction,
+		Execute: c.executeChatAction,
+	})
+}
+
+type chatActionArgs struct {
+	ProfileID string `json:"profile_id"`
+	ChatID    string `json:"chat_id"`
+	Action    string `json:"action"`
+	RemindAt  string `json:"remind_at"`
+	RequestID string `json:"request_id"`
+}
+
+type chatAction struct {
+	args     chatActionArgs
+	threadID string
+	conv     *store.Conversation
+	dueMS    int64
+}
+
+// resolveChatAction checks the action grant and that the whole Mux thread is inside the grant:
+// archiving a merged thread changes every conversation in it.
+func (c *Core) resolveChatAction(ctx context.Context, call *tb.Call) (*chatAction, error) {
+	var in chatActionArgs
+	if err := call.Decode(&in); err != nil {
+		return nil, err
+	}
+	need := map[string]tb.Scope{"archive": tb.ScopeChatArchive, "unarchive": tb.ScopeChatArchive, "remind": tb.ScopeChatReminder}[in.Action]
+	if need == "" {
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "action must be archive, unarchive or remind")
+	}
+	if !call.Grant.HasScope(need) {
+		return nil, tb.Errorf(tb.ErrNotFound, "no such tool action")
+	}
+	s, err := c.mcpScopeFor(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	conv, err := c.scopedConv(ctx, s, in.ChatID)
+	if err != nil {
+		return nil, err
+	}
+	tid := store.ThreadIDOf(conv)
+	kind, id, _ := store.ParseThreadID(tid)
+	switch {
+	case kind == 'p':
+		convs, _, err := c.reads.PersonConversations(ctx, id)
+		if err != nil {
+			return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "chat is unavailable")
+		}
+		for _, cv := range convs {
+			if !s.conv(cv) {
+				return nil, tb.Errorf(tb.ErrUnsupported, "this chat is merged with chats outside the client's access")
+			}
+		}
+	case id != conv.ID:
+		return nil, tb.Errorf(tb.ErrUnsupported, "this chat is merged with other chats")
+	}
+	a := &chatAction{args: in, threadID: tid, conv: conv}
+	if in.Action == "remind" {
+		t, err := time.Parse(time.RFC3339, in.RemindAt)
+		if err != nil || !t.After(c.now()) {
+			return nil, tb.Errorf(tb.ErrInvalidArgument, "remind_at must be a future RFC 3339 time")
+		}
+		a.dueMS = t.UnixMilli()
+	}
+	return a, nil
+}
+
+func (c *Core) prepareChatAction(ctx context.Context, call *tb.Call) (*tb.Review, error) {
+	a, err := c.resolveChatAction(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	d, _ := json.Marshal(map[string]any{"action": a.args.Action, "chat_id": idStr(a.conv.ID), "chat": a.conv.Title,
+		"network": a.conv.Network, "account_id": a.conv.AccountID, "remind_at": a.args.RemindAt})
+	verb := map[string]string{"archive": "Archive", "unarchive": "Unarchive", "remind": "Set a reminder on"}[a.args.Action]
+	return &tb.Review{Summary: verb + " " + strings.TrimSpace(a.conv.Title+" in Mux"), Detail: d}, nil
+}
+
+func (c *Core) executeChatAction(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
+	if !call.Approved {
+		return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+	}
+	a, err := c.resolveChatAction(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	now := c.now().UnixMilli()
+	switch a.args.Action {
+	case "archive":
+		err = c.Store.ArchiveThreadAt(ctx, a.threadID, now)
+	case "unarchive":
+		err = c.Store.UnarchiveThread(ctx, a.threadID)
+	case "remind":
+		if _, err = c.Store.ClearReminder(ctx, a.threadID); err == nil {
+			if err = c.Store.SetReminderAt(ctx, a.threadID, a.dueMS, true, true, now); err == nil {
+				err = c.Store.ArchiveThreadAt(ctx, a.threadID, now)
+			}
+		}
+		if err == nil {
+			c.remindersChanged()
+		}
+	}
+	if err != nil {
+		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the change was not saved")
+	}
+	c.publishHubChanged()
+	r := &tb.Result{}
+	return r, r.SetData(map[string]any{"status": "done", "action": a.args.Action, "chat_id": idStr(a.conv.ID)})
+}

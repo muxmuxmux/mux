@@ -34,6 +34,7 @@ func (c *Core) newBroker() *tb.Broker {
 	c.registerMuxReadTools(b)
 	c.registerMuxWriteTools(b)
 	c.registerMuxDraftTools(b)
+	c.registerMuxChatActionTools(b)
 	return b
 }
 
