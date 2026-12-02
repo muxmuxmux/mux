@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-fwmc
+statement: On the Mac, Accounts distinguishes a declined grant, a restricted grant, a failed request, and a local Core connection problem.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Accounts distinguishes a declined grant, a restricted grant, a failed request, and a local Core connection problem.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-7rwp
+statement: A sign-in flow listed on the Mac is not treated as proof that a provider has accepted a live sign-in on this Mac.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: A listed flow is not proof that a provider has accepted a live sign-in on this Mac.

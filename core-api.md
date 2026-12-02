@@ -133,10 +133,10 @@ and `archive.current.items` with `profile_id`, `after` and `limit`. Conversation
 an optional live `conversation_id` for exact-scoped matches. Items take an
 `archive_conversation_id`. Read results carry a next cursor when more rows are available.
 
-### Mux AI ChatGPT sign-in
+### mux assistant ChatGPT sign-in
 
-These methods drive [Sign in with ChatGPT](mux-ai.md#chatgpt-sign-in) for a Mux AI provider account.
-Every method takes `account_id`, the Mux AI account the sign-in belongs to. It is at most 64
+These methods drive [Sign in with ChatGPT](mux-ai.md#chatgpt-sign-in) for a mux assistant provider account.
+Every method takes `account_id`, the mux assistant account the sign-in belongs to. It is at most 64
 letters, digits, `.`, `_`, `:` or `-`.
 
 - `muxai.chatgpt.begin` binds the loopback listener and returns `authorize_url` and
@@ -156,19 +156,24 @@ letters, digits, `.`, `_`, `:` or `-`.
   either way.
 
 The `account_id` is the provider ID `muxai.new_chatgpt` mints. After a successful `wait`, Core adds
-or re-readies that Mux AI provider, labelled with the email and plan. `muxai.remove` of a ChatGPT
+or re-readies that mux assistant provider, labelled with the email and plan. `muxai.remove` of a ChatGPT
 provider signs it out first.
 A `begin` that cannot bind a loopback port fails with "Another app is using the sign-in port. Close
 it and try again." Every change to an account's sign-in emits `muxai.chatgpt.changed` with
 `account_id`. No response or event carries a token.
 
-### Mux AI
+### mux assistant
 
-These methods serve the [Mux AI](mux-ai.md) conversation, its provider accounts and its rules.
-Sending in the Mux AI conversation uses the ordinary `channel.send`: Core stores the text as the
-user's instruction and starts a turn. No response or event carries a credential.
+These methods serve the [mux assistant](mux-ai.md) conversation, its provider accounts and its rules.
+Sending in the mux assistant conversation uses the ordinary `channel.send`: Core stores the text as the
+user's instruction and starts a turn. `channel.send_media` (kinds `image` and `file`, with an
+optional `caption`) and `channel.send_location` (`lat`, `lng`, `name` and an optional `accuracy_m`)
+store an attachment as quoted data; a non-empty caption is then stored as the instruction and
+starts a turn (see [Attachments](mux-ai.md#attachments)). Both refuse while a turn runs.
+`channel.features` for the conversation lists `media` with `image` and `file` and `location`. No
+response or event carries a credential.
 
-- `muxai.open` creates the Mux AI account and conversation when missing and returns
+- `muxai.open` creates the mux assistant account and conversation when missing and returns
   `conversation_id`.
 - `muxai.providers` returns `providers` and `selected`. Each provider has `id`, `kind` (`chatgpt` or
   `endpoint`), `label`, `base_url`, `model`, `ready` and `created_ts`. `selected` holds
@@ -197,10 +202,16 @@ user's instruction and starts a turn. No response or event carries a credential.
 The conversation's items carry the history entry in the payload's `muxai`: `id`, `kind` (`user`,
 `assistant`, `tool_call`, `tool_result`, `compaction` or `card`), `trust` and `text`. Tool items add
 `call_id`, `tool`, `args`, `result` and `is_error`. Assistant items and rule run cards add
-`account_id`, `provider`, `model` and `model_withheld`. User and assistant entries are `message`
-items with `msgtype` and `body`; the rest are `muxai_card` items. A card's `result` names the card:
-`approval`, `error`, `usage`, `sign_in`, `not_eligible`, `rule_run` or `unrequested` (the note
-that Mux AI wanted an action the user did not ask for; it has no controls). An approval card adds `state`
+`account_id`, `provider`, `model` and `model_withheld`. An assistant item, or the first tool call of
+a model call that wrote no text, adds `usage`: `input_tokens`, `output_tokens`, `total_tokens`, and
+`cached_tokens` and `reasoning_tokens` when the provider reports them. An attachment is a `user`
+entry with trust `quoted_data` and `attachment`: `kind` (`image`, `file` or `location`), `name`,
+`mime`, `size`, `blob`, and for a location `location` with `lat`, `lon`, `accuracy_m` and `label`.
+User and assistant entries are `message` items with `msgtype` and `body`; an attachment's item is an
+`m.image`, `m.file` or `m.location` message like in other chats. The rest are `muxai_card` items. A
+card's `result` names the card: `approval`, `error`, `usage`, `sign_in`, `not_eligible`,
+`rule_run`, `unrequested` (the note that the mux assistant wanted an action the user did not ask
+for; it has no controls) or `attachment_note` (the note that the model cannot read an attachment). An approval card adds `state`
 (`pending`, `approved`, `declined` or `expired`) and `approval` with `id`, `tool`, `action`,
 and `proposal` (`summary` and `detail`). A rule run card adds `rule_id` and
 `revision`.

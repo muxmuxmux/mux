@@ -8,5 +8,5 @@ sources:
 - doc: views.md
   section: /views/person-view
   quote: |-
-    - It always includes the person's 1:1 chats on every network, 1:1 emails, and 1:1 events and
-      meetings.
+    It shows every item of the person thread: the person's 1:1 chats on every network, 1:1 emails,
+      and 1:1 events and meetings, collapsed by activity and sorted by `ts`.

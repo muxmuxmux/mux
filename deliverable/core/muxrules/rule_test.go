@@ -143,7 +143,7 @@ func TestConditionMatching(t *testing.T) {
 	self := ev
 	self.Network = "muxai"
 	if spec.Matches(self) {
-		t.Fatal("Mux AI's own output must not trigger a rule")
+		t.Fatal("the mux assistant's own output must not trigger a rule")
 	}
 }
 

@@ -127,9 +127,12 @@ object MediaViewerState {
     }
 }
 
-/** The viewer, placed once at the app's root. */
+/**
+ * The viewer, placed once at the app's root. It sits outside the screens' providers, so the app
+ * passes the active profile, which Forward sends like a chat's Forward.
+ */
 @Composable
-fun MediaViewerHost(api: Api) {
+fun MediaViewerHost(api: Api, profileId: String?) {
     val first = MediaViewerState.start ?: return
     // The conversation's pictures, oldest first, newest last; a file is shown alone.
     val given = MediaViewerState.list
@@ -166,7 +169,7 @@ fun MediaViewerHost(api: Api) {
                 val availability = media.photo?.let { photoStates[media.key] ?: photoAvailability(it, opened = null) }
                 key(media.key) {
                     val top = Modifier.align(Alignment.TopCenter)
-                    ViewerTopBar(api, media, availability, if (photoGallery) {
+                    ViewerTopBar(api, media, availability, profileId, if (photoGallery) {
                         top.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     } else top)
                     media.photo?.let { photo ->
@@ -180,7 +183,7 @@ fun MediaViewerHost(api: Api) {
 }
 
 @Composable
-private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvailability?, modifier: Modifier) {
+private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvailability?, profileId: String?, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     var forwarding by remember { mutableStateOf(false) }
@@ -245,7 +248,7 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvaila
     if (forwarding && item != null) {
         ForwardDialog(api, onPick = { t ->
             forwarding = false
-            scope.launch { note = runAction { api.forward(item.nativeId, t.conversationId) } ?: "Forwarded" }
+            scope.launch { note = runAction { api.forward(item.nativeId, t.conversationId, profileId) } ?: "Forwarded" }
         }, onDismiss = { forwarding = false })
     }
 }

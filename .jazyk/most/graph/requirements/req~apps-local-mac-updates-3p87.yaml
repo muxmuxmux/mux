@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-3p87
+statement: The local updater installer verifies that the installed bundle matches a signed source release before enabling updates.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    The installer verifies that the installed bundle matches a signed source release before
+    enabling updates.

@@ -176,7 +176,7 @@ func (c *Core) resolveThread(p threadParams) (string, error) {
 	if p.ConversationID == 0 {
 		return "", errors.New("thread_id or conversation_id is required")
 	}
-	conv, err := c.Store.GetConversation(c.ctx, p.ConversationID)
+	conv, err := c.reads.GetConversation(c.ctx, p.ConversationID)
 	if err != nil {
 		return "", err
 	} else if conv == nil {

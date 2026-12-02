@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:sync-user-curated-state-p2-5jtp
 message: req:sync-user-curated-state-p2-5jtp's quote no longer locates in sync.md#/sync-between-devices/user-curated-state-p2
+lifecycle: resolved

@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-reminders-and-alarms-77c6
-statement: After a reboot or an app update, a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` starts the service, which asks the core for its next due time and sets the alarm, and the core fires at once what came due while the phone was off.
+statement: After a reboot or an app update, a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` starts the service, which asks the core for its next due time and sets the alarm, and the core fires what came due while the phone was off.
 entities:
 - ent:android-app
 - ent:foreground-service

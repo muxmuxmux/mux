@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-public-mac-downloads-k7vq
+statement: The public macOS release is built from the clean, reviewed source revision with `MUX_MACOS_VERSION` set to the public version.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/public-mac-downloads
+  quote: |-
+    Build from the clean, reviewed source revision with `MUX_MACOS_VERSION` set to the public
+    version.

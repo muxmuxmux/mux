@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-gha4
+statement: The Android app tolerates Android deferring the timer job under resource or quota limits.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: Android may defer the job under resource or quota limits.

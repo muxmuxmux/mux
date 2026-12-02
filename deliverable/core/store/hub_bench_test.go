@@ -62,3 +62,51 @@ func BenchmarkListThreads(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkGetThread times one thread's row on the same store, as each chat open asks for it.
+func BenchmarkGetThread(b *testing.B) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(b.TempDir(), "most.db")+"?_foreign_keys=on&_txlock=immediate&_busy_timeout=5000&_journal_mode=WAL")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { db.Close() })
+	s := New(db)
+	if err = s.Upgrade(ctx); err != nil {
+		b.Fatal(err)
+	}
+	if err = s.UpsertAccount(ctx, &Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"}); err != nil {
+		b.Fatal(err)
+	}
+	var last int64
+	for i := range 1500 {
+		native := fmt.Sprintf("!c%d:most.local", i)
+		id, _, err := s.EnsureConversation(ctx, native, "whatsapp:1", "group")
+		if err != nil {
+			b.Fatal(err)
+		}
+		for j := range 10 {
+			if _, err = s.InsertItem(ctx, &Item{AccountID: "whatsapp:1", ConversationID: id, Kind: "message",
+				NativeID: fmt.Sprintf("%s/%d", native, j), TS: int64(1_700_000_000_000 + i*1000 + j), Summary: "hello"}, false); err != nil {
+				b.Fatal(err)
+			}
+		}
+		last = id
+	}
+	tid := ConversationThreadID(last)
+	b.Run("one thread", func(b *testing.B) {
+		for b.Loop() {
+			if t, err := s.GetThread(ctx, tid); err != nil || t == nil {
+				b.Fatal(t, err)
+			}
+		}
+	})
+	// What GetThread did before: list every thread, then pick one.
+	b.Run("whole list", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := s.ListThreads(ctx, HubFilter{IncludeArchived: true}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

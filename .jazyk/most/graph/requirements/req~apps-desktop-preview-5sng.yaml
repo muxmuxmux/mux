@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-5sng
+statement: Android-only controls are hidden where their capability is unavailable.
+entities:
+- ent:ui
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Android-only controls are hidden where their capability is unavailable.

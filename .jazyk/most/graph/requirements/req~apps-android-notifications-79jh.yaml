@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-79jh
+statement: No action is taken after a stale tap on a multi-send failure notification or an uncertain delivery.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: No action is taken after a stale tap or an uncertain delivery.
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: For conversations with multiple member pictures in the app, the private notification and conversation shortcut show the same arrangement of up to four members. A chosen conversation photo takes precedence.

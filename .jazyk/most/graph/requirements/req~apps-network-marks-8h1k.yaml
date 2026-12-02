@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-network-marks-8h1k
+statement: The Bitchat mark uses the BIT lettering from Bitchat's public-domain app artwork.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: apps.md
+  section: /apps/network-marks
+  quote: Bitchat uses the BIT lettering from its public-domain app artwork.

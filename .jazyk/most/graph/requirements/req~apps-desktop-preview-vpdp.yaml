@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-vpdp
+statement: The Swift host checks the peer user, keeps the socket in a private directory and holds an exclusive store lock.
+entities:
+- ent:swift-host
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: The host checks the peer user, keeps the socket in a private directory and holds an exclusive store lock.

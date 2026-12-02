@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-t8h8
+statement: Promotion of a revision to the local updater is explicit.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    Promotion is
+    explicit.

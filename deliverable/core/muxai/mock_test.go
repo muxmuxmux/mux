@@ -248,7 +248,7 @@ func newTurn(p Provider, s Session, reg Registry, prompt string) *Turn {
 			Intent: DeriveIntent(prompt)},
 		Provider:     p,
 		Model:        "test-model",
-		Instructions: "You are Mux AI.",
+		Instructions: "You are mux.",
 		Registries:   Registries{reg},
 		Session:      s,
 	}

@@ -198,13 +198,13 @@ var sourceCapabilities = map[string]Capabilities{
 	},
 }
 
-// MuxAICapabilities describes Mux AI (mux-ai.md "Network declarations"): one fixed contact, the
+// MuxAICapabilities describes the mux assistant (mux-ai.md "Network declarations"): one fixed contact, the
 // assistant, and one conversation; provider accounts are credentials behind it.
 var MuxAICapabilities = Capabilities{
-	Broadcasts:          No("Mux AI's one contact is the assistant, fixed at setup"),
+	Broadcasts:          No("the one contact is the assistant, fixed at setup"),
 	Requests:            No("the contact is fixed at setup; nobody can request a chat"),
 	Wake:                No("the provider holds no connection; turns start from the composer or a rule"),
-	Directory:           No("the only contact is Mux AI"),
+	Directory:           No("the only contact is mux"),
 	LiveLocationReceive: No("the assistant has no location to share"),
 	LiveLocationSend:    No("device location is a separate per-use tool, never a share"),
 	StartByEmail:        No("the contact is fixed at setup"),

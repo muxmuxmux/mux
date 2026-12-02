@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-xrgw
+statement: The login-item helper is never an app of its own, so quit requests for mux always reach the app.
+entities:
+- ent:login-item-helper
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: The helper is never an app of its own, so quit requests for mux always reach the app.

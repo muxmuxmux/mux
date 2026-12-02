@@ -102,6 +102,8 @@ data class GPhotosStatus(
     val exports: List<GPhotosExport> = emptyList(),
     val settings: GPhotosSettings = GPhotosSettings(),
     val metered: Boolean = false,
+    /** Battery Saver is on, or the battery is low and not charging: downloads wait (google-photos.md "Battery"). */
+    @kotlinx.serialization.SerialName("battery_low") val batteryLow: Boolean = false,
     val busy: Boolean = false,
     val waiting: Int = 0,
     /** The stored session (google-photos.md "The stored Google session"), or null when signed out. */
@@ -413,7 +415,7 @@ fun GooglePhotosPage(api: Api) {
         p.fraction?.let { f -> LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
             ?: LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text((if (s.metered && s.settings.wifiOnly) "Waiting for Wi-Fi · " else "") + p.label, style = MaterialTheme.typography.bodySmall,
+            Text((s.downloadsWaitFor()?.let { "Waiting for $it · " } ?: "") + p.label, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             TextButton(onClick = { act { api.gphotosCancel() } }) { Text("Stop") }
         }
@@ -528,4 +530,11 @@ fun GooglePhotosPage(api: Api) {
             confirmButton = { Button(onClick = { confirmForget = false; act { api.gphotosForget() } }) { Text("Forget") } },
             dismissButton = { OutlinedButton(onClick = { confirmForget = false }) { Text("Cancel") } })
     }
+}
+
+/** Why downloads wait now, as the status line names it, or null while they may run. */
+fun GPhotosStatus.downloadsWaitFor(): String? = when {
+    metered && settings.wifiOnly -> "Wi-Fi"
+    batteryLow -> "battery"
+    else -> null
 }

@@ -423,6 +423,24 @@ object Glyphs {
         }
     }
 
+    /** The mux assistant's model picker: a four-point spark with a small one beside it. */
+    val Model: ImageVector = glyph("model") {
+        stroked(1.8f) {
+            moveTo(10f, 4f)
+            curveTo(10.6f, 8.2f, 11.8f, 9.4f, 16f, 10f)
+            curveTo(11.8f, 10.6f, 10.6f, 11.8f, 10f, 16f)
+            curveTo(9.4f, 11.8f, 8.2f, 10.6f, 4f, 10f)
+            curveTo(8.2f, 9.4f, 9.4f, 8.2f, 10f, 4f)
+            close()
+            moveTo(17f, 14.5f)
+            curveTo(17.3f, 16.4f, 17.6f, 16.7f, 19.5f, 17f)
+            curveTo(17.6f, 17.3f, 17.3f, 17.6f, 17f, 19.5f)
+            curveTo(16.7f, 17.6f, 16.4f, 17.3f, 14.5f, 17f)
+            curveTo(16.4f, 16.7f, 16.7f, 16.4f, 17f, 14.5f)
+            close()
+        }
+    }
+
     val Mic: ImageVector = glyph("mic") {
         stroked(1.8f) {
             moveTo(9.5f, 6f)

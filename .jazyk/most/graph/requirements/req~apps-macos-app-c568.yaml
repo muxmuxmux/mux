@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-app-c568
+statement: Without Launch at Login, while mux runs on macOS it starts the login-item helper again whenever it cannot reach it.
+entities:
+- ent:macos-app
+- ent:login-item-helper
+sources:
+- doc: apps.md
+  section: /apps/macos-app
+  quote: while mux runs it starts the helper again whenever it cannot reach it
+- doc: apps.md
+  section: /apps/macos-app
+  quote: again whenever it cannot reach it, and the helper stops on its own shortly after mux

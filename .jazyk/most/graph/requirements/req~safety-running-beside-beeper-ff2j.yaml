@@ -10,4 +10,4 @@ sources:
   section: /account-safety/running-beside-beeper
   quote: |-
     - Google Messages stays in Beeper until the user approves the pairing test. If the test shows a
-      single active session, switching is one step: unpair Beeper, then pair `most`.
+      single active session, switching is one step: unpair Beeper, then pair `mux`.

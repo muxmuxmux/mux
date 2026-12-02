@@ -45,6 +45,8 @@ internal data class FileImportStatus(
     val exportDetail: String = "",
     val exportArchiveKey: String = "",
     val folderIssue: String = "",
+    val skippedRows: Int = 0,
+    val skippedSections: String = "",
 ) {
     val needsAttention: Boolean get() = exportIssue.isNotBlank() || folderIssue.isNotBlank()
 
@@ -86,6 +88,7 @@ internal data class FileImportStatus(
             }
             if (messages > 0) add("$messages ${if (messages == 1) "message" else "messages"}")
             if (invitations > 0) add("$invitations ${if (invitations == 1) "invitation" else "invitations"}")
+            addAll(skippedImportParts(skippedRows, skippedSections))
         }
         return (records + friendlyTime(at, MinuteClock.now)).joinToString(" · ")
     }
@@ -429,4 +432,17 @@ private fun ProviderArchiveRow(entry: ProviderArchiveEntry, status: FileImportSt
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** Describes rows and sections the last archive import left out; earlier data for a skipped section is kept. */
+internal fun skippedImportParts(rows: Int, sections: String): List<String> = buildList {
+    if (rows > 0) add("$rows ${if (rows == 1) "row" else "rows"} skipped")
+    sections.split(',').mapNotNull {
+        when (it) {
+            "connections.csv" -> "connections"
+            "messages.csv" -> "messages"
+            "invitations.csv" -> "invitations"
+            else -> null
+        }
+    }.takeIf { it.isNotEmpty() }?.let { add("couldn’t read ${it.joinToString(", ")}") }
 }

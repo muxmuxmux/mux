@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-7dga
+statement: The Android timer job asks the core to fire due work and re-arms the alarm for the next wake.
+entities:
+- ent:android-app
+- ent:core
+edges:
+- a: ent:android-app
+  b: ent:core
+  type: dependency
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The timer job asks Core to fire due work and re-arms the next wake.
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: It also requests the existing foreground service for notifications and connections. The timer job asks Core to fire due work and re-arms the next wake.

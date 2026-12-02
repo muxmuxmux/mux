@@ -87,6 +87,9 @@ type Turn struct {
 	Eligible func(Item) bool
 	// Estimator calibrates payload estimates; shared across turns of a conversation.
 	Estimator *Estimator
+	// LoadAttachment reads an attached file for a request. Nil sends every attached file as
+	// unreadable; locations need no loading.
+	LoadAttachment AttachmentLoader
 	// ApprovalTTL bounds a pending approval. 0 = 10 minutes.
 	ApprovalTTL time.Duration
 	Now         func() time.Time
@@ -169,7 +172,7 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 	if strings.TrimSpace(t.Model) == "" {
 		// A provider answers an empty model with a bare 400; say what is missing instead.
 		return res(StatusFailed, &ProviderError{Class: ErrBadRequest, Code: "model_missing",
-			Message: "No model is chosen for this Mux AI account. Choose one in its settings."}, nil)
+			Message: "No model is chosen for this mux assistant account. Choose one in its settings."}, nil)
 	}
 	if t.Estimator == nil {
 		t.Estimator = &Estimator{}
@@ -220,6 +223,7 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			}
 			return res(StatusFailed, err, nil)
 		}
+		payload = prepareAttachments(ctx, t.Provider, payload, t.LoadAttachment)
 		req := Request{Instructions: t.Instructions, Items: payload, Tools: wireTools(tools),
 			Model: t.Model, MaxOutput: t.MaxOutput}
 		var text []byte
@@ -274,10 +278,14 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 		if len(calls) == 0 {
 			return res(StatusCompleted, nil, nil)
 		}
-		for _, c := range calls {
+		for i, c := range calls {
 			it := Item{ID: newID("call_"), Kind: KindToolCall, Trust: TrustModelOutput, CallID: c.CallID,
 				Tool: c.Tool, Args: c.Args, AccountID: t.Principal.Account, Provider: t.Provider.Name(),
 				Model: done.Model, ModelWithheld: done.Model == ""}
+			if i == 0 && len(text) == 0 {
+				// A call that wrote no reply keeps its usage on its first tool call.
+				it.Usage = usageOf(done)
+			}
 			if it.CallID == "" {
 				it.CallID = newID("c_")
 			}
@@ -312,11 +320,20 @@ func wireTools(ds []ToolDescriptor) []ToolSpec {
 func (t *Turn) appendAssistant(ctx context.Context, text string, done Event, partial bool) error {
 	it := Item{ID: newID("msg_"), Kind: KindAssistant, Trust: TrustModelOutput, Text: text,
 		AccountID: t.Principal.Account, Provider: t.Provider.Name(), Model: done.Model,
-		ModelWithheld: done.Model == ""}
+		ModelWithheld: done.Model == "", Usage: usageOf(done)}
 	if partial {
 		it.Text += "\n\n(cancelled)"
 	}
 	return t.Session.Append(ctx, it)
+}
+
+// usageOf is a model call's reported usage, or nil when the provider reported none.
+func usageOf(done Event) *Usage {
+	if !done.Usage.reported() {
+		return nil
+	}
+	u := done.Usage.withTotal()
+	return &u
 }
 
 // cancelled writes a synthetic result for every call that has none, so the next turn's payload
@@ -375,7 +392,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 				return nil, err
 			}
 			continue
-		case t.Principal.Background && (d.Class != ClassRead || d.Device):
+		case t.Principal.Background && (d.Device || (d.Class != ClassRead && !d.AutoApproved)):
 			if err := t.Session.Append(ctx, syntheticResult(call, "not_permitted",
 				"Background turns can only read.")); err != nil {
 				return nil, err
@@ -383,7 +400,7 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			continue
 		case d.NeedsApproval() && !t.Principal.Intent.Allows(d.Action):
 			// Outside what the user asked for: refused with no proposal and no approval card.
-			// A note the user cannot act on says what Mux AI wanted; only the user's next
+			// A note the user cannot act on says what the mux assistant wanted; only the user's next
 			// message can ask for it (mux-ai.md "Prompt-injection safety").
 			if err := t.Session.Append(ctx, syntheticResult(call, "approval_required",
 				"The user did not ask for this action. Nothing was done and no approval was offered. "+
@@ -391,13 +408,13 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 				return nil, err
 			}
 			note := Item{ID: newID("note_"), Kind: KindCard, Trust: TrustHostCard,
-				Text: "Mux AI wanted to " + actionPhrase(d) + ". Reply to ask for it if you want it."}
+				Text: "mux wanted to " + actionPhrase(d) + ". Reply to ask for it if you want it."}
 			note.Result, _ = json.Marshal(map[string]string{"card": "unrequested", "tool": call.Tool})
 			if err := t.Session.Append(ctx, note); err != nil {
 				return nil, err
 			}
 			continue
-		case d.NeedsApproval():
+		case d.NeedsApproval() && !d.AutoApproved:
 			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
 				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
 				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
@@ -555,7 +572,7 @@ func CloseOpenCalls(ctx context.Context, s Session, class, msg string) error {
 	return nil
 }
 
-// actionPhrase names an action for the note shown when Mux AI wanted something the user did not
+// actionPhrase names an action for the note shown when the mux assistant wanted something the user did not
 // ask for. It never quotes the call's arguments, which may carry injected text.
 func actionPhrase(d ToolDescriptor) string {
 	switch {

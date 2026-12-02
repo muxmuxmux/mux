@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-x48t
+statement: A chosen conversation photo takes precedence over the member collage in notifications.
+entities:
+- ent:android-app
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: A chosen conversation photo takes precedence.
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: A chosen conversation photo takes precedence. Member photos come from local storage and a missing photo uses that member's letter.

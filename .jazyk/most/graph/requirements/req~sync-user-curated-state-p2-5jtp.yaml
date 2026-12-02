@@ -9,6 +9,6 @@ sources:
 - doc: sync.md
   section: /sync-between-devices/user-curated-state-p2
   quote: |-
-    At P2, `most` syncs these op logs as encrypted, append-only files through any blob store: iCloud
+    At P2, `mux` syncs these op logs as encrypted, append-only files through any blob store: iCloud
     Drive, a Google Drive app folder, or a self-hosted WebDAV server. Conflicts resolve last-writer-wins
     per key.

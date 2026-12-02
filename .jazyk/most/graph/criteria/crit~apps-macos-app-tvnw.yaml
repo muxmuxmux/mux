@@ -9,3 +9,4 @@ provenance:
     from:
     - req:apps-macos-app-z4qs
     reasoning: Connections survive window close.
+stale: true

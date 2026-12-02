@@ -71,6 +71,8 @@ data class DiagnosticSummary(
     val methods: List<DiagnosticMethod> = emptyList(),
     val events: List<DiagnosticEvent> = emptyList(),
     val reconnects: Map<String, Int> = emptyMap(),
+    /** Bytes large downloads fetched since the core started, by source ("google_photos"). */
+    val transfers: Map<String, Long> = emptyMap(),
     @SerialName("issue_counts") val issueCounts: Map<String, Int> = emptyMap(),
     @SerialName("drain_screen_off") val drainScreenOff: DiagnosticDrain? = null,
     @SerialName("drain_screen_on") val drainScreenOn: DiagnosticDrain? = null,
@@ -136,6 +138,8 @@ fun diagnosticSummaryLines(s: DiagnosticSummary): List<String> = buildList {
     add("Battery, screen on: ${diagnosticDrainLine(s.drainScreenOn)}")
     add("Reconnects: " + if (s.reconnects.isEmpty()) "none" else s.reconnects.entries.sortedByDescending { it.value }
         .joinToString { "${networkLabel(it.key)} ${it.value}" })
+    if (s.transfers.isNotEmpty()) add("Downloads: " + s.transfers.entries.sortedByDescending { it.value }
+        .joinToString { "${transferSourceLabel(it.key)} ${formatBytes(it.value)}" })
     val slow = s.methods.filter { it.slow > 0 }
     add("Slow calls: " + if (slow.isEmpty()) "none" else slow.joinToString { "${it.method} ${it.slow}× (max ${it.maxMs} ms)" })
 }
@@ -237,4 +241,20 @@ object DiagnosticsScreen {
     internal fun shown(screen: Screen) {
         current = screen::class.simpleName.orEmpty()
     }
+}
+
+private fun transferSourceLabel(source: String): String = when (source) {
+    "google_photos" -> "Google Photos"
+    else -> source
+}
+
+/** Bytes as "512 B", "3.4 MB" or "1.2 GB" (decimal units). */
+fun formatBytes(bytes: Long): String {
+    if (bytes < 1000) return "$bytes B"
+    val units = listOf("kB", "MB", "GB", "TB")
+    var v = bytes / 1000.0
+    var i = 0
+    while (v >= 1000 && i < units.lastIndex) { v /= 1000; i++ }
+    val tenths = kotlin.math.round(v * 10).toLong()
+    return "${tenths / 10}.${tenths % 10} ${units[i]}"
 }

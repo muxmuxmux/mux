@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-93ve
+statement: Notification collage member photos come from local storage, and a missing photo uses that member's letter.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Member photos come from local storage and a missing photo uses that member's letter.
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Member photos come from local storage and a missing photo uses that member's letter. Each message keeps its sender's own picture. The public lock-screen version stays free of pictures.

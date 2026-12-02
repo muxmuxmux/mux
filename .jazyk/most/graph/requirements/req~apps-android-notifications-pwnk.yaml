@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-pwnk
+statement: Incognito read-receipt suppression also applies to the notification's Mark read action.
+entities:
+- ent:android-app
+- ent:incognito-mode
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Incognito receipt suppression also applies to this action.
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: '**Mark read** clears the local mark and dismisses the notification. Incognito receipt suppression also applies to this action.'

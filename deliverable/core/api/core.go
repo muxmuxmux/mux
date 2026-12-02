@@ -33,6 +33,7 @@ import (
 	"most/core/links"
 	"most/core/localmx"
 	"most/core/loginseal"
+	"most/core/muxai"
 	"most/core/networks"
 	"most/core/outbound"
 	"most/core/people"
@@ -186,7 +187,7 @@ type Core struct {
 	receiptWorkMu   sync.Mutex
 	receiptWork     sync.WaitGroup
 
-	// broker is the shared tool broker for MCP clients, Mux AI and device tools (mcp-server.md).
+	// broker is the shared tool broker for MCP clients, the mux assistant and device tools (mcp-server.md).
 	broker *toolbroker.Broker
 	mcp    mcpHost
 
@@ -294,7 +295,7 @@ type Core struct {
 	calendarAudienceReviews calendarAudienceReviews
 	personMultiSendReviews  personMultiSendReviews
 
-	// chatgpt holds Mux AI's ChatGPT sign-ins (mux-ai.md "ChatGPT sign-in").
+	// chatgpt holds the mux assistant's ChatGPT sign-ins (mux-ai.md "ChatGPT sign-in").
 	chatgpt chatgptRegistry
 }
 
@@ -332,7 +333,7 @@ func New(cfg Config) (*Core, error) {
 		reminderWake:  make(chan struct{}, 1),
 		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
-	// Mux AI reaches ChatGPT sign-ins through the registry that owns their refresh lock.
+	// The mux assistant reaches ChatGPT sign-ins through the registry that owns their refresh lock.
 	c.muxai.chatgpt = c.chatgptForInference
 	c.phone = phonetools.New(phonetools.Options{Emit: c.publish})
 	if err := c.openLog(); err != nil {
@@ -364,6 +365,9 @@ func New(cfg Config) (*Core, error) {
 	}
 	if err = c.Store.ClearDiscordPresence(c.ctx); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to clear cached Discord presence")
+	}
+	if err = muxai.RenameLegacyTitle(c.ctx, c.Store); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to rename the mux assistant chat")
 	}
 	if c.readDB, err = openReadPool(filepath.Join(cfg.DataDir, "most.db")); err != nil {
 		_ = c.db.Close()

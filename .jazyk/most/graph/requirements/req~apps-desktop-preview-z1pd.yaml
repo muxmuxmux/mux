@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-z1pd
+statement: On Apple Silicon, `deliverable/scripts/build-macos.sh` builds a local app bundle and `deliverable/scripts/smoke-macos.py <path-to-mux.app>` runs the offline synthetic smoke test.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and `deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.

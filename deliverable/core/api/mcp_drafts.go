@@ -36,19 +36,19 @@ func draftRecord(d *mcpserver.Draft, profile string) tb.Record {
 
 func (c *Core) registerMuxDraftTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.list_drafts", Title: "List drafts", Scopes: []tb.Scope{tb.ScopeDrafts}, Annotations: readOnly,
+		Name: "mux.list_drafts", Group: tb.GroupRead, Title: "List drafts", Scopes: []tb.Scope{tb.ScopeDrafts}, Annotations: readOnly,
 		Description: "Lists the drafts this client saved in the profile, newest first.",
 		Input:       schema(pProfile+`,"kind":{"type":"string","enum":["message","email"]},`+pPage, "profile_id"),
 		Run:         c.mcpListDrafts,
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.get_draft", Title: "Get draft", Scopes: []tb.Scope{tb.ScopeDrafts}, Annotations: readOnly,
+		Name: "mux.get_draft", Group: tb.GroupRead, Title: "Get draft", Scopes: []tb.Scope{tb.ScopeDrafts}, Annotations: readOnly,
 		Description: "Returns one of this client's drafts with its revision.",
 		Input:       schema(pProfile+`,"draft_id":{"type":"string"}`, "profile_id", "draft_id"),
 		Run:         c.mcpGetDraft,
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.save_draft", Title: "Save draft", Scopes: []tb.Scope{tb.ScopeDraftsWrite}, Approval: tb.ApprovalAgent,
+		Name: "mux.save_draft", Group: tb.GroupOrganize, Title: "Save draft", Scopes: []tb.Scope{tb.ScopeDraftsWrite}, Approval: tb.ApprovalAgent,
 		Description: "Saves a local draft owned by this client. It is never sent; the user can send it from Mux. " +
 			"Pass draft_id and expected_revision to replace an existing draft.",
 		Input: schema(pProfile+`,"kind":{"type":"string","enum":["message","email"]},"body":{"type":"string","minLength":1},`+
@@ -61,7 +61,7 @@ func (c *Core) registerMuxDraftTools(b *tb.Broker) {
 		},
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.delete_draft", Title: "Delete draft", Scopes: []tb.Scope{tb.ScopeDraftsWrite}, Approval: tb.ApprovalAgent,
+		Name: "mux.delete_draft", Group: tb.GroupDelete, Title: "Delete draft", Scopes: []tb.Scope{tb.ScopeDraftsWrite}, Approval: tb.ApprovalAgent,
 		Annotations: tb.Annotations{Destructive: true},
 		Description: "Deletes one of this client's drafts at the expected revision.",
 		Input:       schema(pProfile+`,"draft_id":{"type":"string"},"expected_revision":{"type":"integer"}`, "profile_id", "draft_id", "expected_revision"),

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-desktop-preview-6097
+statement: On the Mac, Messenger, Instagram, X and Reddit can use an isolated web sign-in window for their cookie flows.
+entities:
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/macos-app/desktop-preview
+  quote: Messenger, Instagram, X and Reddit can use an isolated web sign-in window for their cookie flows.

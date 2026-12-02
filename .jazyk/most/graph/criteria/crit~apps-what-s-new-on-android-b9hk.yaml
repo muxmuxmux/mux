@@ -1,0 +1,10 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:apps-what-s-new-on-android-b9hk
+requirement: req:apps-what-s-new-on-android-3dv9
+statement: A packaged manifest with `schemaVersion` 1, `buildId` `2026-11-26-01`, and one item `calendar-period-controls` described as "Change Calendar periods with clearer controls" with destination `calendar` yields one What's new update linking to Calendar.
+kind: positive
+source:
+  doc: apps.md
+  section: /apps/android-app/what-s-new-on-android
+  quote: '"buildId": "2026-11-26-01",'

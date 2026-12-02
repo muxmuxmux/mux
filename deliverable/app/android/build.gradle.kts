@@ -64,6 +64,17 @@ android {
         release {
             isMinifyEnabled = false
         }
+        // The Baseline Profile generator's target: the release build as a separate package
+        // (io.most.app.benchmark) with its own data, signed with the debug key, so it never
+        // replaces or reads the installed app.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+            isProfileable = true
+        }
     }
 
     externalNativeBuild {
@@ -113,6 +124,8 @@ dependencies {
     implementation("org.apache.commons:commons-lang3:3.20.0")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-compose:1.10.1")
+    // Installs src/main/baseline-prof.txt on sideloaded installs too (the Baseline Profile).
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")

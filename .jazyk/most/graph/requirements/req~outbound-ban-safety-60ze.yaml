@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: outbound.md
   section: /outbound-features/broadcasts/ban-safety
-  quote: 'A broadcast never sends to an identity the user has no prior conversation with: the recipient''s'
+  quote: Existing one-off broadcast history keeps its original recipient behavior.

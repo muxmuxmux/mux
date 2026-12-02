@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-n2ks
+statement: The local updater looks up the signing identity in the Mac's Keychain and uses the same signing script `deliverable/scripts/sign-macos-developer-id.sh` as the public package.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    The updater looks up the signing identity in the Mac's Keychain and uses the same
+    [signing script](deliverable/scripts/sign-macos-developer-id.sh) as the public package.

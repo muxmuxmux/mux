@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-local-mac-updates-d2b5
+statement: On adopting Developer ID, the local updater checks the signed source and schema, swaps the verified bundle, updates its receipt, and keeps the previous bundle for rollback.
+entities:
+- ent:local-updater
+sources:
+- doc: apps.md
+  section: /apps/macos-app/local-mac-updates
+  quote: |-
+    The updater checks the signed source and schema, swaps the
+    verified bundle, updates its receipt, and keeps the previous bundle for rollback.

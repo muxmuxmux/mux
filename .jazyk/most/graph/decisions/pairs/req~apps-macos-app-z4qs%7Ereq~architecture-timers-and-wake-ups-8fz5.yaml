@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:apps-macos-app-z4qs~req:architecture-timers-and-wake-ups-8fz5
-verdict: consistent
-statements:
-  req:apps-macos-app-z4qs: 3b8f1fcaa675ebdf
-  req:architecture-timers-and-wake-ups-8fz5: f51c8692fc65c2a9

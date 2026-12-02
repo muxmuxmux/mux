@@ -13,13 +13,13 @@ import (
 
 func (c *Core) registerMuxGraphReadTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.get_graph_state", Title: "Get Graph state", Scopes: []tb.Scope{tb.ScopeGraph}, Annotations: readOnly,
+		Name: "mux.get_graph_state", Group: tb.GroupRead, Title: "Get Graph state", Scopes: []tb.Scope{tb.ScopeGraph}, Annotations: readOnly,
 		Description: "Says whether Graph is on and which views this client may query. With Graph off there is no data.",
 		Input:       schema(pProfile, "profile_id"),
 		Run:         c.mcpGraphState,
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.query_graph", Title: "Query Graph", Scopes: []tb.Scope{tb.ScopeGraph, tb.ScopePeople}, Annotations: readOnly,
+		Name: "mux.query_graph", Group: tb.GroupRead, Title: "Query Graph", Scopes: []tb.Scope{tb.ScopeGraph, tb.ScopePeople}, Annotations: readOnly,
 		Description: "Returns a person's strongest connections (view \"connections\"): the connected people, a strength and the kinds of link. No evidence or locations.",
 		Input:       schema(pProfile+`,"view":{"type":"string","enum":["connections"]},"person_id":{"type":"string"},`+pPage, "profile_id", "view", "person_id"),
 		Run:         c.mcpQueryGraph,
