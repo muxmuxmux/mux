@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261201-instagram-facebook-stories",
+  "buildId": "android-20261201-linkedin-request-export-me-multisend",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -971,6 +971,26 @@
       "id": "facebook-story-media-and-seen",
       "description": "Load Facebook story photos and videos and mark stories seen",
       "destination": "graph"
+    },
+    {
+      "id": "linkedin-request-export",
+      "description": "LinkedIn's import guide offers Request export when no archive is ready",
+      "destination": "accounts"
+    },
+    {
+      "id": "meta-create-export",
+      "description": "Facebook and Instagram guides offer Create export when no export is ready",
+      "destination": "accounts"
+    },
+    {
+      "id": "me-multisend-icons-and-draft",
+      "description": "Me multi-send fits its network icons and clears the draft after sending",
+      "destination": "inbox"
+    },
+    {
+      "id": "me-multisend-localsend-retry",
+      "description": "Refused LocalSend sends from Me show a short cause and offer Retry",
+      "destination": "inbox"
     }
   ]
 }
