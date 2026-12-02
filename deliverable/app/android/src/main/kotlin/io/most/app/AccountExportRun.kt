@@ -34,7 +34,8 @@ internal class AccountExportRun(
     private val pageNavigation: () -> Int,
     private val scope: CoroutineScope,
     private val claimRequest: suspend (String) -> Boolean,
-    private val saveAcceptance: suspend (PageSnapshot, Boolean?) -> Unit,
+    /** The final flag is true for a Create export receipt, which is watched once and never enrolls monthly requests. */
+    private val saveAcceptance: suspend (PageSnapshot, Boolean?, Boolean) -> Unit,
     private val saveReady: suspend (PageSnapshot, Boolean) -> Unit,
     private val authorizeDownload: () -> Unit,
     private val saveConnection: suspend (PageSnapshot) -> Unit,
@@ -56,6 +57,9 @@ internal class AccountExportRun(
     private var run = 0
     private var replacementRequest: String? = null
     private var allowAllInformation = false
+    /** Set only by Create export in the verified No export ready state, for this one request. */
+    private var acceptWhenConfirmed = false
+    private var watchOnly = false
     private var submittedMetaScope: Boolean? = null
     private var unchanged = 0
     private var awaitingReadySnapshot = false
@@ -79,10 +83,17 @@ internal class AccountExportRun(
 
     fun start(includeAllInformation: Boolean = false) = requestNewExport(includeAllInformation)
 
-    /** This is called only by the deliberately confirmed Request new export list item. */
-    fun requestNewExport(includeAllInformation: Boolean = false) {
+    /**
+     * This is called only by the deliberately confirmed Request new export list item, or by Create
+     * export when no export is ready. [createExport] saves the provider's verified receipt without
+     * a second tap as a watch for this one export, so the background check can import it later
+     * without enrolling monthly requests.
+     */
+    fun requestNewExport(includeAllInformation: Boolean = false, createExport: Boolean = false) {
         if (!canReadPage() || !accountVerified() || phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) return
         run++
+        acceptWhenConfirmed = createExport
+        watchOnly = createExport
         val expectedRun = run
         recoveryMessage = null
         phase = ExportRunPhase.Saving
@@ -130,6 +141,7 @@ internal class AccountExportRun(
     fun stop() {
         if (phase != ExportRunPhase.Running) return
         requestAuthorized = false
+        acceptWhenConfirmed = false
         run++
         review("Automation stopped. Continue on the provider page.")
         observe()
@@ -229,12 +241,12 @@ internal class AccountExportRun(
             }
             scope.launch {
                 try {
-                    saveAcceptance(page, submittedMetaScope)
+                    saveAcceptance(page, submittedMetaScope, watchOnly)
                     requestAuthorized = false
                     requestReceiptConfirmed = true
                     android.util.Log.i("MuxProviderExport", "${guide.network} request receipt saved")
                     phase = ExportRunPhase.Waiting
-                    status = "The provider confirmed the export request."
+                    status = "${guide.provider} is preparing your export. Mux will check back."
                     onAccepted()
                     observe()
                 } catch (error: CancellationException) {
@@ -371,6 +383,12 @@ internal class AccountExportRun(
                         ExportRunPhase.AwaitDownload -> downloadNeeded
                         ExportRunPhase.Review -> "The provider hasn’t confirmed the new request. Mux won’t repeat it automatically."
                         else -> step.message
+                    }
+                    if (phase == ExportRunPhase.AcceptRequest && acceptWhenConfirmed) {
+                        // One automatic attempt; a failed save leaves Save confirmed request to the user.
+                        acceptWhenConfirmed = false
+                        acceptRequest()
+                        return@snapshot
                     }
                 }
                 is GuidedExportStep.Click -> {

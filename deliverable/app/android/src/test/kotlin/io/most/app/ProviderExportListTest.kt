@@ -230,6 +230,53 @@ class ProviderExportListTest {
         assertEquals(ProviderExportState.Unknown, scanProviderExports(li, "Alice Example", arbitrary).state)
     }
 
+    // Accounts Center with an empty Current activity tab: no "No exports" copy, only the tabs and Create export.
+    private val ig = AccountExportGuide.Instagram
+    private val create = PageControl(3, "button", "Create export")
+    private fun activity(current: Boolean?, text: String = "") = PageSnapshot(
+        controls = listOfNotNull(create,
+            current?.let { PageControl(4, "tab", "Current activity", checked = it) },
+            current?.let { PageControl(5, "tab", "Past activity", checked = !it) }),
+        text = "Export your information\nCreate export\nCurrent activity\nPast activity$text", url = ig.url)
+
+    @Test fun emptyCurrentActivityTabIsAVerifiedEmptyList() {
+        for (page in listOf(activity(current = true), activity(current = null))) {
+            for (result in listOf(scanProviderExports(ig, "Alice Example", page),
+                scanProviderExports(ig, "Alice Example", ProviderExportDocument(1, page)))) {
+                assertEquals(ProviderExportState.NoExports, result.state)
+                assertTrue(result.requestAllowed)
+                assertEquals(create, result.requestControl)
+                assertTrue(result.entries.isEmpty())
+            }
+        }
+        // An empty Past activity tab can hide a running export on the other tab.
+        for (page in listOf(activity(current = false), activity(current = true, text = "\nAlice Example (Instagram)"),
+            activity(current = true).copy(controls = activity(current = true).controls - create),
+            activity(current = true).copy(controls = activity(current = true).controls + PageControl(6, "button", "Download")),
+            activity(current = true).copy(text = "Export your information\nCreate export"))) {
+            val result = scanProviderExports(ig, "Alice Example", ProviderExportDocument(1, page))
+            assertNotEquals(ProviderExportState.NoExports, result.state)
+            assertFalse(result.requestAllowed)
+        }
+    }
+
+    @Test fun expiredOnlyListIsVerifiedWhateverItsFormat() {
+        for (format in listOf("Export to Device · Once · JSON", "Export to Device · Once · HTML")) {
+            val expired = ProviderExportCardSnapshot(
+                "Alice Example (Instagram)\nAvailable information\n$format\nRequested on 10/27/26\nExpired", "Past activity")
+            val page = activity(current = false, text = "\n" + expired.text)
+            val result = scanProviderExports(ig, "Alice Example", ProviderExportDocument(1, page, listOf(expired)))
+            assertEquals(ProviderExportState.Unavailable, result.state)
+            assertEquals("2026-10-27", result.entries.single().providerDate)
+            assertNull(result.entries.single().control)
+            assertTrue(result.requestAllowed)
+        }
+        val html = ProviderExportCardSnapshot(
+            "Alice Example (Instagram)\nAvailable information\nExport to Device · Once · HTML\nRequested on 10/27/26", "Past activity")
+        assertEquals(ProviderExportState.Unknown, scanProviderExports(ig, "Alice Example",
+            ProviderExportDocument(1, activity(current = false, text = "\n" + html.text), listOf(html))).state)
+    }
+
     @Test fun metaCreateNavigationIsIndependentOfReadyPriorityButNeverAReviewSubmit() {
         val document = metaDocument()
         val ready = scanProviderExports(fb, "Alice Example", document)

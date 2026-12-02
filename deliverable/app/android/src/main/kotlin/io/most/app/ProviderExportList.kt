@@ -62,6 +62,21 @@ private val metaFormat = "Export to Device · Once · JSON"
 private val metaPreparing = "Your information is being prepared for export."
 private val emptyMarkers = setOf("No exports", "No exports available", "No downloads available")
 private val linkedInPendingMarkers = setOf("Request pending", "Request in progress")
+private val metaExpiredMarkers = setOf("Unavailable", "Expired", "Download expired")
+private val metaActivityTabs = setOf("Current activity", "Past activity")
+
+/**
+ * Meta shows no "No exports" copy for an empty list, only an empty Current activity tab. When the
+ * tabs are exposed as controls, Current activity has to be the selected one, so an empty Past
+ * activity tab never hides a running export.
+ */
+private fun metaCurrentActivityShown(page: PageSnapshot, lines: List<String>): Boolean {
+    if ("Current activity" !in lines) return false
+    val tabs = page.controls.filter { it.label.exportLine() in metaActivityTabs }
+    if (tabs.isEmpty()) return true
+    return tabs.singleOrNull { it.label.exportLine() == "Current activity" }?.checked == true &&
+        tabs.none { it.label.exportLine() == "Past activity" && it.checked == true }
+}
 
 private fun semanticCard(guide: AccountExportGuide, text: String): String {
     if (guide != AccountExportGuide.LinkedIn) return text.exportLines().filter { it !in exportActions }.joinToString("\n")
@@ -221,11 +236,13 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
                 val cardLines = card.text.exportLines()
                 val dates = cardLines.filter { it.startsWith("Requested on ") }
                 date = dates.singleOrNull()?.removePrefix("Requested on ")?.let(::parseMetaReceiptDate)?.toString()
-                if (profile !in cardLines || metaFormat !in cardLines || dates.size > 1 || dates.isNotEmpty() && date == null)
+                val expired = cardLines.any { it in metaExpiredMarkers }
+                // An expired row never enables an action, so its original format does not matter.
+                if (profile !in cardLines || metaFormat !in cardLines && !expired || dates.size > 1 || dates.isNotEmpty() && date == null)
                     ProviderExportState.Unknown
-                else if (card.section == "Requested" && card.statusText == metaPreparing && date != null)
+                else if (metaFormat in cardLines && card.section == "Requested" && card.statusText == metaPreparing && date != null)
                     ProviderExportState.Processing
-                else if (cardLines.any { it in setOf("Unavailable", "Expired", "Download expired") }) ProviderExportState.Unavailable
+                else if (expired) ProviderExportState.Unavailable
                 else ProviderExportState.Unknown
             }
         }
@@ -243,7 +260,7 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
     if (entries.isNotEmpty() && lines.any { it in emptyMarkers }) return unknown("conflicting_empty_state", ProviderExportState.Ambiguous)
     val knownEmpty = if (guide == AccountExportGuide.LinkedIn)
         linkedInRequestOption(page) != null || linkedInLargerArchiveSelection(page) != null
-    else lines.any { it in emptyMarkers } && metaNewExportRequest(page) != null &&
+    else (lines.any { it in emptyMarkers } || metaCurrentActivityShown(page, lines)) && metaNewExportRequest(page) != null &&
         page.controls.none { it.label.exportLine() == "Download" } &&
         lines.none { it.endsWith(" (Facebook)") || it.endsWith(" (Instagram)") }
     if (entries.isEmpty() && !knownEmpty) return unknown("unrecognized_exports")
@@ -282,7 +299,7 @@ internal object ProviderExportList {
 function line(s){return (s||'').replace(/[\s\u00a0]+/g,' ').trim();}
 function visible(e){if(!e||e.closest('[inert],[aria-hidden=true]'))return false;if(typeof e.checkVisibility==='function'&&!e.checkVisibility({opacityProperty:true,visibilityProperty:true,contentVisibilityAuto:true}))return false;var r=e.getBoundingClientRect();if(!r.width||!r.height)return false;
 for(var p=e;p;p=p.parentElement){var c=getComputedStyle(p);if(c.visibility!=='visible'||Number(c.opacity)===0||c.contentVisibility==='hidden')return false;}return true;}
-var selector='button,a[href],input[type=checkbox],input[type=radio],select,[role=button],[role=checkbox],[role=radio],[role=option],[role=combobox],[role=listbox],[role=menuitemradio],[role=link]';
+var selector='button,a[href],input[type=checkbox],input[type=radio],select,[role=button],[role=checkbox],[role=radio],[role=option],[role=combobox],[role=listbox],[role=menuitemradio],[role=link],[role=tab]';
 var els=Array.from(document.querySelectorAll(selector)).filter(function(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0;});
 function name(e){var l=e.getAttribute('aria-label');if(l)return l;var by=e.getAttribute('aria-labelledby');if(by){var t=by.split(' ').map(function(id){var x=document.getElementById(id);return x?x.innerText:'';}).join(' ');if(t.trim())return t;}if(e.id){var lab=Array.from(e.labels||[])[0];if(lab)return lab.innerText;}var p=e.closest('label');if(p)return p.innerText;return e.innerText||e.value||'';}
 function role(e){var r=e.getAttribute('role');if(r)return r;var t=e.tagName.toLowerCase();if(t==='a')return 'link';if(t==='select')return 'select';if(t==='input')return e.type;return t;}
@@ -321,7 +338,7 @@ if(network==='linkedin'){
  var suffix=' ('+provider+')',profiles=nodes.filter(function(e){var raw=e.innerText||'',t=line(raw);return visible(e)&&t.endsWith(suffix)&&raw.split(/\r?\n/).map(line).filter(Boolean).length===1&&t.length<240&&!Array.from(e.children).some(function(c){return line(c.innerText)===t;});});
  for(var profile of profiles){var expected=line(profile.innerText);if(expected!==expectedName+suffix){doc.issue='changed_account';return doc;}
   var found=null;
-  for(var p=profile.parentElement;p&&p!==document.body.parentElement;p=p.parentElement){var lines=(p.innerText||'').split(/\r?\n/).map(line).filter(Boolean);if(lines.filter(function(s){return s===expected;}).length!==1||lines.filter(function(s){return s==='Export to Device · Once · JSON';}).length!==1)continue;
+  for(var p=profile.parentElement;p&&p!==document.body.parentElement;p=p.parentElement){var lines=(p.innerText||'').split(/\r?\n/).map(line).filter(Boolean),formats=lines.filter(function(s){return s==='Export to Device · Once · JSON';}).length,expired=lines.some(function(s){return ['Unavailable','Expired','Download expired'].includes(s);});if(lines.filter(function(s){return s===expected;}).length!==1||formats>1||formats===0&&!expired)continue;
    var region=section(p),ids=controls(p),downloads=ids.filter(function(i){return line(name(els[i]))==='Download';});
    if(region.name==='Available downloads'&&downloads.length===1&&(lines[lines.indexOf(expected)+1]!=='Available information'||lines[lines.indexOf(expected)+2]!=='Export to Device · Once · JSON')){doc.issue='unrecognized_export';return doc;}
    if(region.name==='Available downloads'&&downloads.length!==1){if(downloads.length>1){doc.issue='ambiguous';return doc;}continue;}

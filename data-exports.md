@@ -8,7 +8,7 @@ recent successful import remains visible after its link expires. Only timestamps
 ranges shown by the provider appear as provider dates. Import times and totals come from the
 last verified local import. **Continue import**, **Check status**, and **Retry** can check or
 resume an existing archive. They leave archive creation to a separate **Request new export**
-action and its confirmation. Only the periodic job can submit a previously enabled and due
+action and its confirmation, or to **Create export** when no export is ready. Only the periodic job can submit a previously enabled and due
 monthly request. A first-use or reopened browser that loses a ready page asks to check the
 provider again without switching to the request workflow.
 Sign-in and download problems stay with the account. The status distinguishes a missing
@@ -192,9 +192,25 @@ the guide asks the user to close the file dialog on the provider page. Mux autom
 checks the list after the dialog closes and restores the exact bound receipt when verified.
 An unscoped file Download control cannot authorize another export.
 
+In Meta's Accounts Center, an empty selected **Current activity** tab beside a unique **Create
+export** control is a verified empty list, as is a list whose only rows for the linked profile
+are expired or unavailable. Expired rows are recognized whatever format they were requested in.
+Once the same listing has been observed twice, the guide shows **No export ready** with a single
+**Create export** action instead of rows or a verification failure. Selecting it starts the
+request workflow below without a further confirmation. Mux drives the provider's form for the
+linked profile with **Export to device**, **JSON**, **All time** and Meta's default **All
+available information**, which includes the **Followers and following** lists the importer reads.
+When the provider shows the new request in its list, Mux saves the receipt itself and the guide
+shows that the provider is preparing the export and that Mux will check back. While any export is
+processing and none is ready, the guide shows that same message in place of the rows. The saved
+receipt is a watch for that export only: the background export check looks at the provider list
+again later and imports the export when it is ready. It never enables monthly follow-up requests,
+and it leaves an existing monthly setup unchanged.
+
 The guide includes one **Request new export** list item when the provider exposes a
 verified request control. Only deliberately selecting it and
-confirming the request starts the provider’s request workflow. After a failed LinkedIn
+confirming the request, or selecting **Create export** when no export is ready, starts the
+provider’s request workflow. After a failed LinkedIn
 download, **Back to exports** restores access to a separate replacement request if the provider
 still offers it. Login, routing, checking, scanning, continuing, retrying and parser recovery
 never submit a new export. A provider that does not expose a verified request control stays

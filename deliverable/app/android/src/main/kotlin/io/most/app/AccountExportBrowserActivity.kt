@@ -164,6 +164,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var refreshHistory: () -> Unit = {}
     private var pendingExplicitRequest = false
     private var pendingRequestAllInformation = false
+    private var pendingAcceptWhenConfirmed = false
     private var requestRouteDeadline = 0L
 
 
@@ -397,9 +398,10 @@ class AccountExportBrowserActivity : ComponentActivity() {
         val run = AccountExportRun(guide, accountName, mode, policy, web,
             canReadPage = ::canReadProviderPage, pageNavigation = { navigation }, scope = lifecycleScope,
             claimRequest = { claimLinkedInArchiveRequest(applicationContext, accountId, it) },
-            saveAcceptance = { page, metaScope ->
+            saveAcceptance = { page, metaScope, watchOnly ->
                 check(accountId.isNotBlank())
-                if (guide == AccountExportGuide.LinkedIn) acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString)
+                if (guide == AccountExportGuide.LinkedIn) acceptLinkedInExport(applicationContext, accountId, web.settings.userAgentString, connectedOnly = watchOnly)
+                else if (watchOnly) check(MetaMonthlyExports.watchRequested(applicationContext, accountId, guide, accountName, page))
                 else check(metaScope != null && MetaMonthlyExports.accept(applicationContext, accountId, guide, accountName, metaScope, page))
             },
             authorizeDownload = {
@@ -762,7 +764,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         if (pendingExplicitRequest) {
                                             if (listing.requestAllowed && listing.state !in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
                                                 pendingExplicitRequest = false
-                                                run.requestNewExport(pendingRequestAllInformation)
+                                                run.requestNewExport(pendingRequestAllInformation, pendingAcceptWhenConfirmed)
                                             } else if (android.os.SystemClock.elapsedRealtime() > requestRouteDeadline) {
                                                 pendingExplicitRequest = false
                                                 notice = "The provider’s request controls couldn’t be verified. No export was requested."
@@ -805,6 +807,20 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     var confirmingOption by remember { mutableStateOf(false) }
                     var includeAllInformation by remember { mutableStateOf(false) }
                     val typing = WindowInsets.isImeVisible || WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                    // Request new export confirms in a dialog; Create export in the verified No export ready state is the confirmation.
+                    fun startRequest(allInformation: Boolean, acceptWhenConfirmed: Boolean) {
+                        if (!rowActionPending && !pendingExplicitRequest && !historyLoading && historyIssue == null && !completedFilesDialogOpen &&
+                            run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) && exportList?.requestAllowed == true &&
+                            accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) && !run.uncertainHandoff && !MetaReadyPickup.hasBoundPickup(web)) {
+                            activeReimport = null
+                            clearReceiptBindings()
+                            pendingExplicitRequest = true
+                            pendingRequestAllInformation = allInformation
+                            pendingAcceptWhenConfirmed = acceptWhenConfirmed
+                            requestRouteDeadline = android.os.SystemClock.elapsedRealtime() + 30_000L
+                            openGuide()
+                        }
+                    }
                     val accountInstruction = if (accountName.isBlank()) "Sign in on the provider page with the account you connected to Mux."
                         else "Sign in on the provider page with the same account as $accountName in Mux."
                     Column(Modifier.safeDrawingPadding().imePadding()) {
@@ -890,7 +906,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             issue = issue, exportListObserved = listing != null, mayRecheckFile = mayRecheckFile,
                             requestInProgress = run.requestInProgress, activeProgress = foregroundProgress,
                             currentPageObserved = currentObservation != null,
-                            listingFailureSettled = currentObservation?.let { it.settled && it.state == listing?.state } == true)
+                            listingSettled = currentObservation?.let { it.settled && it.state == listing?.state } == true,
+                            provider = guide.provider, requestAllowed = listing?.requestAllowed == true)
                         // IME visibility changes only the guide's measured space, preserving the same WebView and list scroll.
                         val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
                             .clearAndSetSemantics { invisibleToUser() }
@@ -916,6 +933,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                         ProviderGuideAction.ContinueFile -> if (MetaReadyPickup.mayRecheckFile(web)) run.continueImport()
                                         ProviderGuideAction.StopRequest -> run.stop()
                                         ProviderGuideAction.SaveRequest -> run.acceptRequest()
+                                        // Meta's default All available information includes Followers and following.
+                                        ProviderGuideAction.CreateExport -> startRequest(allInformation = guide != AccountExportGuide.LinkedIn, acceptWhenConfirmed = true)
                                     }
                                 }
                             }
@@ -954,16 +973,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             TextButton(modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("provider-export-confirm-request"), onClick = {
                                 if (!confirmingOption) return@TextButton
                                 confirmingOption = false
-                                if (!rowActionPending && !pendingExplicitRequest && !historyLoading && historyIssue == null && !completedFilesDialogOpen &&
-                                    run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) && exportList?.requestAllowed == true &&
-                                    accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) && !run.uncertainHandoff && !MetaReadyPickup.hasBoundPickup(web)) {
-                                    activeReimport = null
-                                    clearReceiptBindings()
-                                    pendingExplicitRequest = true
-                                    pendingRequestAllInformation = includeAllInformation
-                                    requestRouteDeadline = android.os.SystemClock.elapsedRealtime() + 30_000L
-                                    openGuide()
-                                }
+                                startRequest(includeAllInformation, acceptWhenConfirmed = false)
                             }) { Text("Request new export") }
                         },
                         dismissButton = { TextButton(onClick = { confirmingOption = false }) { Text("Cancel") } },

@@ -220,6 +220,7 @@ internal enum class ProviderGuideAction(val label: String) {
     ContinueFile("Continue"),
     StopRequest("Stop"),
     SaveRequest("Save confirmed request"),
+    CreateExport("Create export"),
 }
 
 internal sealed interface ProviderImportGuide {
@@ -255,7 +256,9 @@ internal fun providerImportGuide(
     requestInProgress: Boolean = false,
     activeProgress: String? = null,
     currentPageObserved: Boolean = true,
-    listingFailureSettled: Boolean = false,
+    listingSettled: Boolean = false,
+    provider: String = "The provider",
+    requestAllowed: Boolean = false,
 ): ProviderImportGuide {
     fun instruction(text: String, action: ProviderGuideAction? = null) = ProviderImportGuide.Instruction(text, action)
     if (!pageFailed && pageMessage != null) return instruction(pageMessage)
@@ -292,9 +295,17 @@ internal fun providerImportGuide(
     if (context.localHistoryIssue != null) return instruction("Import history couldn’t be checked.", ProviderGuideAction.RetryHistory)
     if (!exportListObserved) return instruction("Checking existing exports…")
     if (context.listingState in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) {
-        return if (listingFailureSettled) {
+        return if (listingSettled) {
             instruction("The export list couldn’t be verified.", ProviderGuideAction.BackToExports)
         } else instruction("Checking existing exports…")
+    }
+    if (context.listingState == ProviderExportState.Processing)
+        return instruction("$provider is preparing your export. Mux will check back.")
+    // An empty list and a list of only expired exports are both verified: nothing is ready to import.
+    if (context.listingState in setOf(ProviderExportState.NoExports, ProviderExportState.Unavailable) &&
+        providerRequestPresentation(context, requestAllowed).enabled) {
+        return if (listingSettled) instruction("No export ready.", ProviderGuideAction.CreateExport)
+            else instruction("Checking existing exports…")
     }
     return ProviderImportGuide.Exports
 }
