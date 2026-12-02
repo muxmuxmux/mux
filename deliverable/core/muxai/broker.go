@@ -85,6 +85,8 @@ type Proposal struct {
 	ID      string          `json:"id"`
 	Summary string          `json:"summary"`
 	Detail  json.RawMessage `json:"detail,omitempty"`
+	// Group is the action group, for the card's "Always allow" (mux-ai.md "Approval settings").
+	Group string `json:"group,omitempty"`
 }
 
 func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescriptor, error) {
@@ -186,7 +188,7 @@ func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, 
 	if !ok {
 		return Proposal{}, errors.New("the proposal is gone")
 	}
-	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail}, nil
+	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(p.Group)}, nil
 }
 
 func (r *BrokerRegistry) Approve(id string) (string, error) { return r.Broker.Approve(id) }

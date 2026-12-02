@@ -143,7 +143,7 @@ data class MuxAIItem(
 )
 
 @Serializable
-data class MuxAIProposal(val id: String = "", val summary: String = "", val detail: JsonElement? = null)
+data class MuxAIProposal(val id: String = "", val summary: String = "", val detail: JsonElement? = null, val group: String = "")
 
 @Serializable
 data class MuxAIApproval(
@@ -418,7 +418,23 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
                         busy = false
                     }
                 }
-                Button(enabled = !busy, onClick = { decide(true) }) { Text("Approve") }
+                Button(enabled = !busy, onClick = { decide(true) }) { Text("Allow once") }
+                // Always allow sets the card's group to Allow, then approves this card (mux-ai.md "Approval settings").
+                val group = v.approval.proposal?.group.orEmpty()
+                alwaysAllowLabel(group)?.let { label ->
+                    OutlinedButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                api.setApprovalDecision(group, "allow")
+                                api.muxAIDecide(v.approval.id, true); error = null; chat?.started()
+                            } catch (e: Exception) {
+                                e.rethrowCancellation(); error = e.message
+                            }
+                            busy = false
+                        }
+                    }) { Text(label) }
+                }
                 OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Decline") }
             }
         } else {
@@ -695,6 +711,7 @@ fun MuxAISettingsSection(api: Api, onRules: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp)) }
         SettingsRow("Add another account", "Sign in with ChatGPT or an OpenAI-compatible endpoint", onClick = { adding = true })
         SettingsRow("Rules", "Rules and their run log, kept only on this device", onClick = onRules)
+        AssistantApprovalSettings(api)
     }
     if (adding) MuxAISetupSheet(api, onDismiss = { adding = false }, onAdded = { adding = false; act { } })
     signingIn?.let { id ->
