@@ -232,6 +232,7 @@ fun PersonScreen(
     }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val blocking = remember(api, scope, personId, profileId) { ChatBlockingActions(api, scope) }
     blocking.Dialog()
@@ -284,7 +285,11 @@ fun PersonScreen(
         changedSources.clear()
         val refreshAll = refreshAllDispatches.value
         refreshAllDispatches.value = false
-        val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
+        // Only a person merged away or deleted closes the view; any other failure keeps it with Retry.
+        val p = try { api.person(personId, profileId) } catch (e: CoreError) {
+            if (e.isNoSuchPerson()) { gone = true; return }
+            throw e
+        }
         person = p
         emails = try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
         if (honorEmailSelection) {
@@ -377,7 +382,11 @@ fun PersonScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { reload(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+            try { reload(); error = null; loadFailed = false } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message
+                loadFailed = true
+            }
             delay(400)
         }
     }
@@ -637,7 +646,12 @@ fun PersonScreen(
                     }
                 }
             } }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+            error?.let {
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f, fill = false))
+                    if (loadFailed) TextButton(onClick = { refresh.trySend(Unit) }) { Text("Retry") }
+                }
+            }
             if (typed && person != null && typedOption?.canCompose != true) {
                 Text(NoEmailAccount, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             }

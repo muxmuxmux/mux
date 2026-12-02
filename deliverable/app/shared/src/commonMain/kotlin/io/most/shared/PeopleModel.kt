@@ -417,6 +417,12 @@ suspend fun Api.person(personId: Long, profileId: String = ""): PersonDetail =
         if (profileId.isNotBlank()) put("profile_id", profileId)
     })
 
+/** person.get's answer for a person that was merged into another one or no longer exists. */
+internal const val NoSuchPersonError = "no such person"
+
+/** Whether the core said the person is gone, rather than failing to read them for now. */
+internal fun Throwable.isNoSuchPerson(): Boolean = this is CoreError && message == NoSuchPersonError
+
 /**
  * What a timeline page shows (views.md "Search in conversation"): only some networks, only items
  * matching a full-text query, and either the newest items before beforeTs or the oldest from afterTs.
