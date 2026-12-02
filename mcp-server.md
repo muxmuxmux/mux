@@ -66,22 +66,22 @@ They create a proposal, and the user carries it out from Mux.
 | `search_contacts` | query, [account_ids], page | people | Local identities and People |
 | `get_person` | person_id | people | Scoped identities and links |
 | `list_routes` | person_id, [account_id, purpose], page | people + accounts | The person's current exact eligible routes |
-| `list_stories` | [account_ids, person_id, group_id], page | stories | Cached story and status metadata |
-| `get_story` | account_id, story_id, [group_id] | stories | Cached projection, only where a local read sends no view receipt |
-| `list_calendars` | [account_id], page | calendar | Granted calendars and whether each is writable |
-| `list_calendar_events` | calendar_id, start, end, [query], page | calendar | Bounded event and occurrence projections |
-| `get_calendar_event` | calendar_id, event_id, [occurrence_id] | calendar | One event, with a separately scoped attendee projection |
+| `list_stories` | [account_ids, person_id], page | stories | Captions and metadata of stories cached in the last 48 hours; a local read with no view receipt |
+| `get_story` | account_id, story_id | stories | One cached story's caption and metadata, without media |
+| `list_calendars` | [account_id], page | calendar | Granted calendars with events from 30 days ago to a year ahead, each with a `calendar_ref` |
+| `list_calendar_events` | calendar_ref, start, end, [query], page | calendar | Occurrences starting in a range of at most 92 days; attendee counts only |
+| `get_calendar_event` | calendar_ref, event_ref | calendar | One occurrence; attendee names and addresses only with the People grant |
 | `review_calendar_create` | calendar_id, title, start, end, timezone, [all_day, notes, attendee_refs] | calendar.create | Proposal: event, organizer, exact guests and optional direct notice routes |
 | `search_email` | [query, account_ids, folders, time_range], page | email | Stored email; needs a query or a bounded date range |
 | `get_email` | account_id, item_id | email | Local sanitized text and permitted headers; no remote images |
 | `list_attachments` | item_ref, page | the item's domain | Cached attachment metadata, without provider download links |
 | `download_attachment` | item_ref, attachment_id | the item's domain + attachments | Later phase: bounded cached content; no device paths or arbitrary URLs |
-| `get_graph_state` | none | graph | Graph state and allowed views; Graph off returns no data |
-| `query_graph` | view, [person_id, query, time_range], page | graph + the evidence's domains | Allowlisted connection and circle projections, without exact addresses, map locations or protected provenance |
+| `get_graph_state` | none | graph | Graph state and the views this client may query; Graph off returns no data |
+| `query_graph` | view (`connections`), person_id, page | graph + people, and a grant of all accounts | A person's connected people with a strength and link kinds, without evidence, addresses, map locations or provenance |
 | `list_drafts` / `get_draft` | [kind], page / draft_id | drafts | The client's own drafts |
 | `save_draft` | kind, body, [route_ref, subject, draft_id, expected_revision] | drafts.write | A local draft owned by the client, kept in the server's own database (at most 50); no provider write |
 | `delete_draft` | draft_id, expected_revision | drafts.write | Deletes a draft the client owns |
-| `list_blasts` / `get_blast` | page / blast_id | blasts | Saved audience and status, without out-of-scope targets |
+| `list_blasts` / `get_blast` | page / blast_id | blasts | Saved audiences with only the members inside the grant, without counting the others; no reply previews |
 | `review_blast_save` | name, audience_route_refs, [blast_id, expected_revision] | blasts.write | Proposal: local audience change |
 | `review_blast_send` | blast_id, expected_revision, body | blasts.send + every route's grant | Proposal: exact audience and content under the existing throttles and ban limits |
 | `review_send_message` | route_ref, body, [reply_to_id, draft_id, expected_revision] | chat.send | Proposal: exact channel and account |

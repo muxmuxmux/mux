@@ -698,3 +698,19 @@ func TestMCPStoryReadsAreLocalAndScoped(t *testing.T) {
 		t.Fatal("story read sent a receipt")
 	}
 }
+
+func TestMCPGraphNeedsAllAccounts(t *testing.T) {
+	f := newMCPFixture(t)
+	limited := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{"signal:me"}, Scopes: []tb.Scope{tb.ScopeGraph, tb.ScopePeople}})
+	r := f.call(t, limited, "mux.get_graph_state", map[string]any{"profile_id": store.GlobalProfile})
+	if r.Error != nil || !strings.Contains(string(r.Data), `"views":[]`) {
+		t.Fatalf("state = %s %v", r.Data, r.Error)
+	}
+	if x := f.call(t, limited, "mux.query_graph", map[string]any{"profile_id": store.GlobalProfile, "view": "connections", "person_id": "1"}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("limited grant queried Graph: %+v", x.Error)
+	}
+	all := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeGraph, tb.ScopePeople}})
+	if x := f.call(t, all, "mux.query_graph", map[string]any{"profile_id": store.GlobalProfile, "view": "connections", "person_id": "1"}); x.Error == nil || x.Error.Class != tb.ErrUnsupported {
+		t.Fatalf("Graph off = %+v", x.Error)
+	}
+}
