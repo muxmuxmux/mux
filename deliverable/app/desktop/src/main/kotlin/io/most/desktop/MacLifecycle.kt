@@ -23,8 +23,9 @@ import java.awt.desktop.QuitStrategy
 /**
  * How mux and its host quit together (apps.md "macOS app"). The host never becomes an app of its
  * own, so every quit request for mux reaches this process: Cmd-Q, the Dock's Quit, a quit sent
- * to the bundle ID, and logout, restart and shutdown. Each one stops the host first, unless the
- * user turned on Launch at Login, which keeps it syncing on its own. A quit is never cancelled.
+ * to the bundle ID, logout, restart, shutdown and SIGTERM. Each one stops the host first, unless
+ * the user turned on Launch at Login, which keeps it syncing on its own. A quit is never cancelled.
+ * Closing the window only hides it.
  */
 internal object MacLifecycle {
     /** Whether the host is registered to launch at login; read from the Sync menu's state. */
@@ -74,7 +75,7 @@ internal object MacLifecycle {
         }
     }
 
-    /** The window's close: mux quits, and the host with it unless Launch at Login is on. */
+    /** Quits mux, and the host with it unless Launch at Login is on (the synthetic window's close). */
     fun quit(client: HostClient, synthetic: Boolean, exit: () -> Unit) {
         if (stopsHostOnQuit(launchAtLogin, synthetic)) stopHost(client)
         exit()
