@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:battery-axc2
-statement: most keeps its wake-up decisions in one place, the wake policy, a pure function in the core at `deliverable/core/wakepolicy`.
+statement: '`mux` keeps its wake-up decisions in one place, the wake policy, a pure function in the core at `deliverable/core/wakepolicy`.'
 entities:
 - ent:most
 - ent:wake-policy
@@ -15,4 +15,9 @@ sources:
   section: /battery
   quote: |-
     `mux` keeps its wake-ups in one place, the **wake
+    policy**, a pure function in the core (`deliverable/core/wakepolicy`).
+- doc: battery.md
+  section: /battery
+  quote: |-
+    Every wake-up of a sleeping phone costs battery. `mux` keeps its wake-ups in one place, the **wake
     policy**, a pure function in the core (`deliverable/core/wakepolicy`).

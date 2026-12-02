@@ -280,12 +280,17 @@ sections:
       **Delete chat…** asks for confirmation: "Delete this chat on WhatsApp and on this device?", and in a
       group, "You will leave the group." After a delete the view closes.
 
+      A chat whose network delivered a theme or chat colour offers **Use network theme**, a check item
+      that is on by default. Turning it off shows that chat in mux's own colours. The choice is kept per
+      chat on this device (the chat preference `network_theme`, `off` when turned off). Nicknames and the
+      quick reaction stay either way. See [chat customizations](chat-networks.md#chat-customizations).
+
       An eligible direct chat offers **Block…** or **Unblock…** in the header menu. In an unblocked
       paired Google Messages chat, **Report…** opens a choice between **Block** and **Block and report
       spam**. In a person conversation, the same dialog identifies each available network and account,
       and acts on the one route selected. The user confirms the selected action. See [Block and report
       spam](chat-networks.md#block-and-report-spam).
-    hash: 981d264d56a3eb28
+    hash: bd14db337f522ba2
   /views/channel-view/chat-status-bar:
     title: Chat status bar
     kind: heading
@@ -398,7 +403,9 @@ sections:
       user taps an action.
 
       - A quick-reaction row: 👍 ❤️ 😂 😮 😢 🙏. Tapping one reacts with it, or removes it when it is
-        already the user's reaction.
+        already the user's reaction. Where the chat has its own quick reaction on its network (see
+        [chat customizations](chat-networks.md#chat-customizations)), it takes the first place instead of
+        👍, and an emoji already in the row is not repeated.
       - **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
         button. The next message sent is a reply to it.
       - **Edit** (own text messages) puts the text into the composer with an "Editing" bar; sending
@@ -429,7 +436,7 @@ sections:
         policy. **Mark as read** clears it immediately.
       - **Info** shows the message's exact sent date and time ("Mon 23 Nov 2026, 14:05:32"), its status,
         and the network and account it is on. It is the only place that shows an exact time.
-    hash: 178dc8bd6b68c7c1
+    hash: 6599e9eb6a0e12af
   /views/channel-view/pending-scheduled-messages:
     title: Pending scheduled messages
     kind: heading
@@ -738,6 +745,11 @@ sections:
              tile shows "Loading…" until then, or "No icon" when the site has none. A risk note sits under
              the grid: "Any website can use another company's logo as its icon. Website icons are shown
              only for authenticated mail, and never for a domain that imitates one you already write to."
+             When the grid offers a brand logo, a note above it reads: "Brand logo: published by the
+             sender's domain and shown only when the email passes the domain's authentication checks. It
+             is the automatic picture; you can pick another one here." Automatic keeps the brand logo
+             ahead of the website icon; the website icon, Initials and the person's other pictures stay
+             available to pin.
         2. **Your photo**, while the current choice is a photo of the user's own.
         3. **Automatic**, which restores the default: the best available network picture, then a sender
            logo (see [sender-logos.md](sender-logos.md#picture-priority)), then the Google Photos
@@ -772,7 +784,7 @@ sections:
 
         **Use photo** stores the crop as the person's own photo, which wins over every other picture.
       - Tapping a candidate, or Use photo, applies at once and closes the screen.
-    hash: 278481b154080536
+    hash: a0407f3e3d64a8e6
   /views/contact-profile/compare-people:
     title: Compare people
     kind: heading
@@ -1614,7 +1626,7 @@ sections:
     raw: |
       ### Network branding
 
-      Network identity is shown by each network's icon. Mux AI uses the mux mark in both styles,
+      Network identity is shown by each network's icon. mux uses the mux mark in both styles,
       with a white mark on mux teal (#17645A) in colour mode.
 
       - Text labels for networks use the normal secondary text colour, never the network's brand colour.
@@ -1687,7 +1699,7 @@ sections:
         "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on the channel
         view's header, the Send dropdown's entries and the channel rail, which then has one
         entry per account of that network. With a single account per network, nothing extra shows.
-    hash: 7ba6692169d02c0d
+    hash: 9af6db918d72e503
   /views/hub-list/network-pins-and-archives:
     title: Network pins and archives
     kind: heading
@@ -1877,7 +1889,8 @@ sections:
 
           A person appears once, in the first tier that includes them. A pinned person gets no extra
           tile. Their pin shows their story ring and preview, but the whole pin opens the chat, even when
-          they have a story. Their stories stay reachable from the chat's avatar. The story viewer opened
+          they have a story. Their stories stay reachable from their contact profile, which the chat's
+          header opens. The story viewer opened
           from the strip plays only unpinned tiles. Viewed stories have a dimmer ring. A status or online
           tile never carries a provider receipt. The strip uses the active profile's accounts and is
           absent during selection, searching or filtering. With no pins, the row appears when any later
@@ -1905,7 +1918,7 @@ sections:
         [data-model.md](data-model.md)) so they can later sync between devices (see [sync.md](sync.md)).
       - A network's own pinned or favourite flag on a chat is kept on the conversation, and its changes
         reach the hub pins. See [Network pins and archives](#network-pins-and-archives).
-    hash: 35d9aae7252fc3a4
+    hash: f94648a24b228abf
   /views/hub-list/pinning/story-viewer-header:
     title: Story viewer header
     kind: heading
@@ -2628,16 +2641,15 @@ sections:
 
       - The header shows a known provider-supplied About line and an active story preview under the
         name when available. Story previews show the text or caption, or the kind of media if it has
-        no caption. The preview opens the story. The person's networks stay reachable through **Open in <Network>**
-        in the "…" menu, the Send dropdown and the timeline's swipe-left reveal. A story ring on the
-        avatar opens the viewer. Tapping the name opens the profile.
+        no caption. The person's networks stay reachable through **Open in <Network>**
+        in the "…" menu, the Send dropdown and the timeline's swipe-left reveal.
       - In any chat with one person, the person view or a network's own one-to-one chat, the header
-        avatar shows the story ring while that contact has an active story. Tapping it then opens the
-        story viewer at their first unviewed story. Without a ring the avatar keeps its usual action.
-        This is how a pinned chat reaches its person's stories. Group chats show the group's picture
-        and have no story action.
+        avatar shows the story ring while that contact has an active story. The ring and the preview
+        only mark the story: tapping the avatar, the name or the preview always opens the
+        [contact profile](#contact-profile), which shows the stories. Group chats show the group's
+        picture and have no story action.
       - The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
-    hash: 85c00668b66e5336
+    hash: 0f73a79890189eda
   /views/person-view/open-in-app:
     title: Open in app
     kind: heading
@@ -3135,14 +3147,16 @@ sections:
           rail's Tracking entry, search covers the tracking chats.
       - **Network results** (people the networks return as the user types, see
         [directory.md](directory.md#live-search)) are ranked together across accounts as they arrive.
-        Each shows its network's glyph and **Message** for the exact network account. Tapping its name
-        opens the available person. A result can show its verified picture already saved on this device.
+        Each shows its network's glyph and picture, with no **Message** button: tapping the result opens
+        the person's conversation, with the composer on the exact network account, or their contact
+        profile when nothing can be written (see [Opening a person](#opening-a-person)). A result can
+        show its verified picture already saved on this device.
         A network still searching, one whose budget is spent (**Search <network> for "<query>"**) and
         one backing off each have a one-line note in this section.
       - Results stay scoped to the active profile as described in
         [Search and filters](#search-and-filters); **All** searches across profiles.
       - A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
-    hash: beb952899d70889d
+    hash: 844a5441589941cb
   /views/search/hub-search/ranking:
     title: Ranking
     kind: heading
@@ -3226,15 +3240,16 @@ sections:
          Tapping one lists their channels as in [New conversation](#new-conversation): **Open** an
          existing chat or **Message** on a network with no conversation yet.
       3. **More on <network>**: live results from each logged-in network that can search, as they arrive,
-         with a small spinner per pending network. Each offers **Message** and **Add to…** (which opens the
-         Edit screen of a chosen person with the result checked). While a custom profile is active, only
+         with a small spinner per pending network. Tapping one opens the person as in
+         [Opening a person](#opening-a-person); there is no **Message** button. Each offers **Add to…**
+         (which opens the Edit screen of a chosen person with the result checked). While a custom profile is active, only
          that profile's member accounts are asked; while Global is active, only the accounts no custom
          profile claims. **All** asks every account (see
          [Search and filters](#search-and-filters)). When the network's budget is spent the
          section shows **Search <network> for "<query>"**, and a network that is backing off says so in
          one line.
       4. **Messages**: matching items.
-    hash: 4f34b3ec67d59e80
+    hash: fdeeb3cd6ddc0e7d
   /views/settings:
     title: Settings
     kind: heading

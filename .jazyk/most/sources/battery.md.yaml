@@ -259,8 +259,9 @@ sections:
     raw: |
       ## Stretched checks and Telegram
 
-      Telegram closes a socket idle for about 115 s. With the check stretched past that, the connection
-      drops between checks; this is the accepted trade-off:
+      Telegram closes a socket idle for about 115 s. Its check is therefore never 100 s to 5 minutes
+      apart (see Idle timeouts above). With the check stretched to 5 minutes or more, the connection drops
+      between checks; this is the accepted trade-off:
 
       - At the next check the ping goes unanswered and the connection reconnects with a fresh client (see
         [chat-networks.md](chat-networks.md#telegram-keepalive)). The network catches up: Telegram's
@@ -271,8 +272,9 @@ sections:
       - Messages therefore arrive up to one interval late while the phone is unused. They arrive at once
         when the screen turns on, because turning the screen on runs a wake check.
       - Each reconnect costs a TCP connect and a catch-up: several kilobytes and round trips. At a 10-minute
-        interval that is 6 reconnects an hour, against 60 pings an hour at 60 s.
-    hash: 7e726a70aad28e81
+        interval that is 6 reconnects an hour, against 60 pings an hour at 60 s. At 2 minutes it would be
+        30 reconnects an hour, against 36 pings an hour at 100 s, which is why that band is skipped.
+    hash: 8e0ac5c4111f5987
   /battery/the-cap:
     title: The cap
     kind: heading
@@ -330,13 +332,20 @@ sections:
         checks: its own interval is the cap ("All Telegram chats muted → Telegram checked every 10 min").
         Rules 1 to 4 still apply to it. The phone wakes at the shortest interval of the accounts that need
         a check; each check reaches every connection.
+      - **Idle timeouts:** a network whose server closes an idle connection after about two minutes
+        (Telegram, about 115 s) is never checked between 100 s and 5 minutes apart. An interval in that
+        band, stretched or the muted cap, becomes 100 s for its accounts ("Telegram closes idle
+        connections after about 2 min → Telegram checked every 100 s"). Just past the timeout every
+        check would find the connection closed and reconnect, which costs more than the extra pings; from
+        5 minutes on the reconnects are few enough to save. Only Telegram is in the table: the other
+        networks' drops on the test phone were network changes and Doze, not idle timeouts.
       - A signal that applies to nothing (Night outside its hours, Battery Saver off) is still listed,
         inactive, so the page shows what is considered. Under rules 1 to 4 the stretching signals are
         listed inactive with "(not while App open)" and the like.
       - The shared UI's tests read the policy's own decisions for a few input combinations from a fixture
         file the Go tests generate (`go test ./wakepolicy -update`) and fail on when it is stale, so the
         page and the policy cannot drift apart.
-    hash: 8b2ef7c44a7b8cdd
+    hash: 8b7f5260821de6eb
   /battery/the-policy/exact-schedules:
     title: Exact schedules
     kind: heading
@@ -367,6 +376,10 @@ sections:
       pass is kept, so a restart of `mux` does not start a pass before the 30 minutes are up.
     hash: a593131807a43115
 coverage:
+  /battery:
+    state: covered
+    note: req:battery-axc2 (re-quoted for the renamed `mux`), req:battery-29pa and req:battery-zt84 carry the section. "Every wake-up of a sleeping phone costs battery." is rationale motivating the wake policy and imposes no obligation of its own.
+    claimedBy: g79
   /battery/alarms-on-android:
     state: covered
     note: 'Each bullet extracted: exact alarm (4fpx), inexact alarm (5rp8), 4/7 timing (ysxb), counting from last check (fz0k), One UI unverified (qnmw), exact before inexact (hqdh), early check (yf6e), announcements (41x1), single alarm (mb7h), wake policy log (pvjm), device state log (fn2r), timers.next exact (bhgs), Doze limits (r48j).'
@@ -375,6 +388,10 @@ coverage:
     state: covered
     note: Bullets req:battery-core-api-g4qe, -nn0c, -wkq0, -3e9y, -dpz6.
     claimedBy: g20
+  /battery/inputs:
+    state: covered
+    note: Each table row and sentence is carried by the existing req:battery-inputs-* requirements; the changed Do Not Disturb row is re-quoted on req:battery-inputs-6p4c for the `mux` rename.
+    claimedBy: g79
   /battery/kinds-of-wake-up:
     state: covered
     note: req:battery-kinds-of-wake-up-0dpe (three kinds), -ga91 (exact schedules), -dy9c (connection check), -wmtp (polls).
@@ -391,10 +408,6 @@ coverage:
     state: covered
     note: 'Preference scope: req:battery-settings-g7vq; Wake-ups slider: pznq; Instant: ttrk; Balanced: vjz7; Battery saver: c61v; Longest interval: zvrw; Night: ya1z; Keep nearby features: 0af3 (its continuation line is only a cross-reference link).'
     claimedBy: g10
-  /battery/stretched-checks-and-telegram:
-    state: covered
-    note: Lead-in trade-off (nd16), reconnect (jerw), catch-up (ahs0), dedup (0sb1), under-an-hour notify (8x3k), up to one interval late (9cgh), screen-on wake check (mv7x), reconnect cost (bc8g). The "see chat-networks.md" links are navigation.
-    claimedBy: g18
   /battery/the-cap:
     state: covered
     note: req:battery-the-cap-7nyw (10-minute cap or lower Longest interval), req:battery-the-cap-7xqs (dropped connection catches up within cap).
@@ -407,3 +420,7 @@ coverage:
     state: covered
     note: Always-on-time sentence by req:battery-exact-schedules-qaqr; Tracking's reminders by 1fkd.
     claimedBy: g15
+  /battery/the-policy/polls:
+    state: covered
+    note: Rows and sentences carried by req:battery-polls-pf3c, -2mpt, -r2bf, -ztv8, -3gts, -02he; the changed restart sentence is re-quoted on req:battery-polls-nh60 for the `mux` rename.
+    claimedBy: g79
