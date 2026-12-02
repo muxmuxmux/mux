@@ -20,7 +20,7 @@ func TestTurnStreamsAndRunsAReadTool(t *testing.T) {
 			reg := &fakeRegistry{t: t}
 			turn := newTurn(adapters(m)[name], s, reg, "Echo ping for me")
 			var deltas strings.Builder
-			turn.Hooks.OnDelta = func(d string) { deltas.WriteString(d) }
+			turn.Hooks.OnDelta = func(_, d string) { deltas.WriteString(d) }
 			res := turn.Run(context.Background())
 			if res.Status != StatusCompleted || res.Err != nil {
 				t.Fatalf("status %s err %v", res.Status, res.Err)
