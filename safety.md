@@ -22,7 +22,8 @@ those accounts.
   by the user's explicit tap on its chat chip or notification choice; `mux` never sends one by
   itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
   the share the user started with Share, end at its chosen time or on Stop, and never start by
-  themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
+  themselves: no mux assistant tool, reply rule or MCP tool can start one, and a share left by a
+  crash or reboot is stopped, never resumed; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
 - An MCP client or the mux assistant sends or changes something by itself only in an action group the user
   set to **Allow** in its approval settings (the mux assistant's profile, or the client's own settings for
   an MCP client). By default reading, changes that stay inside mux (drafts, archive,
@@ -400,6 +401,21 @@ those accounts.
   Android's settings, and reads only notifications that the Quick Share packages post: title,
   text and time. It drops every other notification unread, never logs notification text and never
   dismisses or acts on a notification.
+
+## Messenger encrypted history
+
+The restore of Messenger's encrypted chat history (see
+[chat-networks.md](chat-networks.md#messenger-encrypted-history)) was approved by the user on
+2026-12-02, including enrolling `mux` as a device of the account's secure storage backup and
+uploading the user's own encrypted DMs sent from `mux` to it afterwards.
+
+- PIN attempts are limited by Messenger, and running out may make the backup unrecoverable. Each
+  attempt is one explicit tap. `mux` never retries one, never sends one by itself and never sends
+  one when Messenger reports no attempts left. With 2 or fewer left the user confirms first.
+- The PIN is never stored or logged; its bytes are zeroed after the attempt.
+- Pacing: one history page (up to 25 messages) at a time per account, at least 20 seconds apart,
+  and at most 300 pages per account per day. The job runs only while the account is connected and
+  resumes the next day once the daily cap is reached.
 
 ## Person actions on a network
 

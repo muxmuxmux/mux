@@ -138,7 +138,7 @@ private fun FriendsVoicesSettings(on: Boolean, onChange: (Boolean) -> Unit) {
             received = 0; error = null
             scope.launch {
                 try { engine.download { received = it }; installed = engine.modelInstalled() } catch (e: Exception) {
-                    e.rethrowCancellation(); error = e.message ?: "Download failed"
+                    e.rethrowCancellation(); error = voiceCloneProblem(e, "The download failed. Try again.")
                 } finally { received = -1 }
             }
         }) { Text("Get the model") }

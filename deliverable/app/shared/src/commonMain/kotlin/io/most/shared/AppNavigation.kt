@@ -38,6 +38,9 @@ sealed interface NavRequest {
     /** The rule choices opened by a one-time code notification's Not a code action. */
     data class CodeCorrection(val itemId: Long) : NavRequest
 
+    /** The running live location shares (the live location notification, location-sharing.md "Sending"). */
+    data object LiveShares : NavRequest
+
     /** A place in Settings by its route key ("codes", "battery"…), see SettingsRoutes.kt. */
     data class Settings(val route: String) : NavRequest
 }
@@ -88,6 +91,7 @@ fun applyNavRequest(
             if (top !is Screen.Blast || top.id != r.id) stack.push(Screen.Blast(r.id, r.itemId))
         }
         is NavRequest.Hub -> stack.popToRoot()
+        NavRequest.LiveShares -> if (stack.top.screen != Screen.LiveShares) stack.push(Screen.LiveShares)
         is NavRequest.Person -> if (stack.top.screen != Screen.Person(r.personId)) stack.push(Screen.Person(r.personId))
         is NavRequest.Profile -> if (stack.top.screen != Screen.Profile(r.personId)) stack.push(Screen.Profile(r.personId))
         is NavRequest.EmailExportImport -> {

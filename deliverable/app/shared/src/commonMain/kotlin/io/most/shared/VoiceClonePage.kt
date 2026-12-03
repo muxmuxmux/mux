@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,9 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
     var installed by remember { mutableStateOf(engine.modelInstalled()) }
     var downloaded by remember { mutableLongStateOf(-1L) }
     var language by remember(personId) { mutableStateOf<String?>(null) }
+    var attempt by remember(personId) { mutableIntStateOf(0) }
+    var loadFailed by remember(personId) { mutableStateOf(false) }
+    var missing by remember(personId) { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var building by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf(false) }
@@ -84,13 +88,20 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
 
     DisposableEffect(engine) { onDispose { engine.stop(); engine.release() } }
 
-    LaunchedEffect(personId) {
-        val p = try { api.person(personId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; return@LaunchedEffect }
+    LaunchedEffect(personId, attempt) {
+        loadFailed = false
+        val p = try { api.person(personId) } catch (e: Exception) {
+            e.rethrowCancellation(); voiceCloneProblem(e, "Couldn't load the contact."); loadFailed = true; return@LaunchedEffect
+        }
         person = p
-        val list = try { api.personVoiceNotes(personId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+        val list = try { api.personVoiceNotes(personId) } catch (e: Exception) {
+            e.rethrowCancellation(); voiceCloneProblem(e, "Couldn't load voice clips."); loadFailed = true; return@LaunchedEffect
+        }
         val resolved = mutableMapOf<String, String>()
         for (n in list) api.mediaPath("mxc://most.local/${n.item.blobRef}")?.let { resolved[clipKey(n.item)] = it }
         paths = resolved
+        // Notes whose audio file is gone can't be played or used (talk-mode.md "The Voice clone page").
+        missing = list.count { clipKey(it.item) !in resolved }
         notes = list.filter { clipKey(it.item) in resolved }
         // The person's usual language, from their recent texts (talk-mode.md "Languages").
         val ids = p.identities.map { it.id }.toSet()
@@ -119,7 +130,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             if (c.key in quality || c.key in failed) continue
             val path = pathOf(c) ?: continue
             try { quality[c.key] = engine.analyze(path) } catch (e: Exception) {
-                e.rethrowCancellation(); failed[c.key] = e.message ?: "Couldn't check this clip"
+                e.rethrowCancellation(); failed[c.key] = voiceCloneProblem(e, "Couldn't check this clip.")
             }
         }
         if (selection == null) {
@@ -144,7 +155,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                 engine.stop()
                 voice = engine.build(personId, p.identities.map { it.id }, p.displayName, consentAt, chosen)
             } catch (e: Exception) {
-                e.rethrowCancellation(); error = e.message ?: "Couldn't build the voice"
+                e.rethrowCancellation(); error = voiceCloneProblem(e, "Couldn't build the voice. Try again.")
             } finally { building = false }
         }
     }
@@ -212,7 +223,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                             downloaded = 0; error = null
                             scope.launch {
                                 try { engine.download { downloaded = it }; installed = engine.modelInstalled() } catch (e: Exception) {
-                                    e.rethrowCancellation(); error = e.message ?: "Download failed"
+                                    e.rethrowCancellation(); error = voiceCloneProblem(e, "The download failed. Try again.")
                                 } finally { downloaded = -1 }
                             }
                         }) { Text("Get the model") }
@@ -267,7 +278,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                                             samples = engine.samples(personId)
                                             val keys = selection.orEmpty() + clipKey(s)
                                             selection = keys; engine.setSelection(personId, keys)
-                                        } catch (e: Exception) { error = e.message ?: "Couldn't keep the sample" }
+                                        } catch (e: Exception) { error = voiceCloneProblem(e, "Couldn't keep the sample.") }
                                     }
                                 }) { Text("Stop and keep") }
                                 TextButton(onClick = { recording = false; recorder.cancel() }) { Text("Cancel") }
@@ -288,9 +299,17 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             item { Text("Clips from their chats", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             val chatClips = clips.filter { it.item != null }
             when {
+                loadFailed -> item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Couldn't load voice clips. Try again.", color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = { attempt++ }) { Text("Retry") }
+                    }
+                }
                 notes == null -> item { Text("Loading…") }
                 chatClips.isEmpty() -> item {
-                    Text("No voice notes from $name are on this device.", style = MaterialTheme.typography.bodySmall)
+                    Text(if (missing > 0) "$name's ${if (missing == 1) "voice note has" else "$missing voice notes have"} no audio on this device."
+                        else "No voice notes from $name are on this device.", style = MaterialTheme.typography.bodySmall)
                 }
                 else -> items(chatClips, key = { it.key }) { c ->
                     ClipRow(c, pathOf(c), c.key in selection.orEmpty(), quality[c.key], failed[c.key], installed, player,

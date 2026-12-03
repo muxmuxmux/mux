@@ -256,11 +256,25 @@ func group(members []member, ops []Op) *grouping {
 		}
 		return false
 	}
+	// A name link never joins anyone to the user: a namesake of the user's own card stays apart.
+	// Keys sort before or after the name keys, so the user's side is found from every other key.
+	selfSide := selfByKeys(members)
+	hasSelf := func(a int) bool {
+		if selfSide[a] {
+			return true
+		}
+		for _, x := range comp[find(a)] {
+			if members[x].Self {
+				return true
+			}
+		}
+		return false
+	}
 	for _, k := range keys {
 		ids := byKey[k]
 		if strings.HasPrefix(k, nameKeyPrefix) {
 			for _, other := range ids[1:] {
-				if !dismissedBetween(ids[0], other) {
+				if !dismissedBetween(ids[0], other) && !hasSelf(ids[0]) && !hasSelf(other) {
 					union(ids[0], other)
 				}
 			}
@@ -369,4 +383,46 @@ func (g *grouping) wasDismissed(a, b []int) bool {
 		}
 	}
 	return false
+}
+
+// selfByKeys marks the members that share a key other than a name key, directly or through
+// others, with a member that is the user.
+func selfByKeys(members []member) []bool {
+	parent := make([]int, len(members))
+	for i := range parent {
+		parent[i] = i
+	}
+	find := func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	holder := map[string]int{}
+	for i, m := range members {
+		for _, k := range m.Keys {
+			if strings.HasPrefix(k, nameKeyPrefix) {
+				continue
+			}
+			if j, ok := holder[k]; ok {
+				if ri, rj := find(i), find(j); ri != rj {
+					parent[ri] = rj
+				}
+			} else {
+				holder[k] = i
+			}
+		}
+	}
+	selfRoot := map[int]bool{}
+	for i, m := range members {
+		if m.Self {
+			selfRoot[find(i)] = true
+		}
+	}
+	out := make([]bool, len(members))
+	for i := range members {
+		out[i] = selfRoot[find(i)]
+	}
+	return out
 }

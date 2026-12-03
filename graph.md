@@ -666,7 +666,10 @@ A world map of where people live.
   without clearing the map. On opening the Map, optional photos start after the first visible
   contact marker has drawn, or once the people layer has finished with no visible marker. Explicit
   photo requests can start immediately. Tiles and live positions load independently. Refreshes
-  keep the available layers until replacements arrive. Once
+  keep the available layers until replacements arrive. When people change (a sync adds or merges
+  people, or a group's members change), an open Map and Graph page refresh once the changes
+  settle: 15 seconds after the last one, and at least once a minute while a first sync keeps
+  changing them. Once
   you pan or zoom, background results leave the camera where you put it. A failed read retries
   after 1, 2 and 4 seconds while the map is open.
   A visibility change during a read restarts marker paging from the first page. A one-shot
@@ -692,7 +695,9 @@ A world map of where people live.
 - **Layer controls.** Two icon toggles float at the lower left. **Photos** shows the photos
   (see [Layers](#layers)). **Guesses** includes people whose place is a guess (see
   [Where people live](#where-people-live)). Each shows its selected state and has a tooltip.
-  Both are off by default and remember your choice for the next time the Map opens.
+  Photos is off by default and Guesses is on, so a fresh install whose people are placed only
+  by their phone numbers still shows them. Both remember your choice for the next time the Map
+  opens.
 - **Floating controls.** Both bottom control groups stay above the measured location card,
   including while switching contacts or changing detail. The right stack scrolls when space
   is short. Over the map's bottom right corner, a vertical stack of round buttons on a
@@ -760,8 +765,8 @@ the source. The candidates are then combined into one place per person with one 
   | A move they wrote about ("I moved to Lisbon", see [Facts from text](#facts-from-text)) | Facts from your messages or emails | City | 0.6 | "She wrote it on WhatsApp · 2 Dec" |
   | Their GitHub profile's location | GitHub people | City, region or country, as it matches | 0.6 for a city, 0.5 for a region or country | "From their GitHub profile" |
   | The location a LinkedIn identity carries, when a connector or import holds one | Places on profiles | As it matches | 0.6 for a city, 0.5 otherwise | "From their LinkedIn profile" |
-  | A phone number's North American area code, by libphonenumber's offline prefix data | Places from phone numbers | City when the prefix names one ("Ottawa, ON"), else region | 0.3 for a city, 0.35 for a region | "Area code 613" |
-  | Any phone number's country code | Places from phone numbers | Country | 0.4 | "Country code +421" |
+  | A phone number's North American area code, by libphonenumber's offline prefix data | Places from phone numbers | City when the prefix names one ("Ottawa, ON"), else region | 0.3 for a city, 0.35 for a region | "Guessed from phone number: area code 613" |
+  | Any phone number's country code | Places from phone numbers | Country | 0.4 | "Guessed from phone number: country code +421" |
   | Live and static locations the person sent in a chat in the last 2 years, matched to the nearest gazetteer city within 50 km | Shared locations | City | 0.25, or 0.4 when sent on 2 or more days | "Shared a location in Lisbon · 2 Dec" |
   | Phone calendar events with a location that the person attended with the user | Phone calendar | City | 0.15, plus 0.1 per further event in that city, at most 0.45 | "At 2 events with you in Lisbon" |
   | A place another extractor found, such as an email signature's city or address (a `located_in` claim) | The extractor's own source | As found | The claim's confidence | The claim's evidence |
@@ -801,8 +806,10 @@ the source. The candidates are then combined into one place per person with one 
   - **likely**: the face with a dashed ring;
   - **guess**: the face slightly faded inside a wide, soft halo.
 
-  A region or country place is drawn at its point like a city, with the same styling, and the
-  [Guesses](#map) toggle shows the guesses when selected. A shared picture of the Map shows
+  A region or country place is drawn at its point like a city, with the same styling, so a
+  guess from a country code sits at the country's point, never at a made-up street or city.
+  The [Guesses](#map) toggle, on by default, shows the guesses while selected. A guess's map
+  card and Lives in row name its evidence ("Guessed from phone number: country code +421"). A shared picture of the Map shows
   people at their city or coarser place, never an exact one.
 - **On the profile**, About's **Lives in** row shows the place, its tier and its source ("Ottawa ·
   likely · From their GitHub profile"). Tapping it opens the **location picker**, a sheet like
@@ -937,9 +944,13 @@ intent and sends nothing anywhere itself.
   names and alternate names; with a country written on the card (its name, or its two- or
   three-letter code) only places in that country count; the most populous match wins. A free-text
   place, such as a calendar event's location, is tried part by part from its last comma-separated
-  part to its first.
+  part to its first. A last part that names a country, or the card's own country, limits the match
+  to that country, so a small town is never placed at a namesake abroad. The first part of a
+  longer address with a number in it is the street ("12 Paris Road"), never the city, and a word
+  taken out of a longer part needs at least four letters, so "St" or "Rue" never matches a town.
 - **Coordinates to a city.** A point is matched to the nearest gazetteer place within 50 km.
-- A city the gazetteer does not know is left off the map.
+- A city the gazetteer does not know is left off the map, except that a card address naming a
+  country places the person in that country.
 
 ### In town and trips
 

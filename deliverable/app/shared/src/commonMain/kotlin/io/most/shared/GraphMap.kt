@@ -135,8 +135,8 @@ data class GraphMapData(
     val geocode: GeocodeStatus = GeocodeStatus(),
     /** The Photos toggle's remembered state: off until turned on (graph.md "Layers"). */
     val photosOn: Boolean = false,
-    /** The Guesses toggle's remembered state: off until turned on (graph.md "Map"). */
-    val guessesOn: Boolean = false,
+    /** The Guesses toggle's remembered state: on until turned off (graph.md "Map"). */
+    val guessesOn: Boolean = true,
 )
 
 @Serializable
@@ -569,7 +569,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val matchedIds = remember(matches) { matches.mapTo(HashSet()) { it.personId } }
     // The Guesses toggle (graph.md "Map"): this screen's tap, else the remembered choice.
     var guessesChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val guessesOn = guessesChoice ?: (data?.guessesOn ?: false)
+    val guessesOn = guessesChoice ?: (data?.guessesOn ?: true)
     var openingPhotos by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // A tapped person's card, with Directions (graph.md "Directions"), and what the maps app said.
     var personCard by remember { mutableStateOf<MapPersonCard?>(null) }
@@ -853,7 +853,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             } else null
             val before = data?.people.orEmpty()
             val loaded = readWorldMarkers(viewport, previous = before, fetch = { revision, offset, limit, bounds ->
-                retryMapRequest { api.worldMarkerPage(revision, offset, limit, bounds, guessesChoice ?: (data?.guessesOn == true)) }
+                retryMapRequest { api.worldMarkerPage(revision, offset, limit, bounds, guessesChoice ?: (data?.guessesOn != false)) }
             }) { state, markers, _ ->
                 val current = data ?: GraphMapData(state = state)
                 if (state != "on") {

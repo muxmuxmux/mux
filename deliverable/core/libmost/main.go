@@ -12,6 +12,7 @@ package main
 
 /*
 #include <stdlib.h>
+#include <string.h>
 
 typedef void (*most_event_cb)(const char *json);
 typedef char *(*most_archive_cookies_cb)(const char *url, const char *profile);
@@ -104,7 +105,9 @@ func most_call(requestJSON *C.char) *C.char {
 	if c == nil {
 		return result(api.Response{Error: "core is not running; call most_init first"})
 	}
-	return C.CString(string(c.Call([]byte(C.GoString(requestJSON)))))
+	// GoBytes copies the request once into a buffer Call can zero; a string copy could not be
+	// (chat-networks.md "Messenger encrypted history").
+	return C.CString(string(c.Call(C.GoBytes(unsafe.Pointer(requestJSON), C.int(C.strlen(requestJSON))))))
 }
 
 //export most_set_event_callback

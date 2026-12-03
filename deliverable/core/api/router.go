@@ -60,6 +60,10 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 		out, _ = json.Marshal(Response{Error: "invalid request: " + err.Error()})
 		return out
 	}
+	if req.Method == "messenger_history.restore" {
+		// The request carries a PIN (chat-networks.md "Messenger encrypted history").
+		defer clear(reqJSON)
+	}
 	started := time.Now()
 	result, err := c.handle(req.Method, req.Params)
 	// Slow calls go to the health recorder (diagnostics.md); their parameters never do.
@@ -750,6 +754,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			if result, ok, err := c.handleKDEConnect(method, params); ok {
 				return result, err
 			}
+		}
+		if strings.HasPrefix(method, "messenger_history.") {
+			return c.handleMessengerHistory(method, params)
 		}
 		if strings.HasPrefix(method, "account_history.") {
 			return c.handleAccountHistory(method, params)

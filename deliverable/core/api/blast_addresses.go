@@ -89,6 +89,15 @@ func (c *Core) validateExactBlastAddress(ctx context.Context, lane *store.Broadc
 	} else if !all && !allowed[route.AccountID] {
 		return route, bad
 	}
+	if route.Kind == directIdentity {
+		// The exact identity must still be the person's and known to this account directly.
+		for _, ii := range person.Identities {
+			if ii.Network == route.Network && ii.NativeID == route.Address && identityRouteKnown(ii, route.AccountID) {
+				return route, nil
+			}
+		}
+		return route, bad
+	}
 	addresses, err := c.directPersonAddresses(ctx, person, lane.ProfileID, allowed, all)
 	if err != nil {
 		return route, err

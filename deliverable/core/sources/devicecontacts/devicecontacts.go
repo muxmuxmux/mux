@@ -180,8 +180,10 @@ func addressRegions(addrs []Address) []string {
 			}
 		}
 		if cc == "" && strings.TrimSpace(a.Formatted) != "" {
-			if p, ok := geo.Locate(a.Formatted); ok {
+			if p, c, ok := geo.LocateIn(a.Formatted, ""); ok {
 				cc = p.Country
+			} else {
+				cc = c
 			}
 		}
 		if cc != "" && !slices.Contains(out, cc) {

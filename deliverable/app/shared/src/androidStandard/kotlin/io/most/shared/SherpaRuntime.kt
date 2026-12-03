@@ -9,6 +9,6 @@ import java.util.concurrent.Executors
  * [jniFloatCallback]; the library itself is loaded once by the vendored API's companion objects.
  */
 object SherpaRuntime {
-    /** The one thread every sherpa-onnx synthesis runs on. */
-    val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> java.lang.Thread(r, "sherpa-tts") }
+    /** The one thread every sherpa-onnx synthesis runs on; made on first use, never at app start. */
+    val executor: ExecutorService by lazy { Executors.newSingleThreadExecutor { r -> java.lang.Thread(r, "sherpa-tts") } }
 }

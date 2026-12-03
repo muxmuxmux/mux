@@ -490,6 +490,12 @@ class MainActivity : ComponentActivity() {
      * routed is not routed twice.
      */
     private fun route(intent: Intent) {
+        if (intent.action == io.most.shared.LiveActionShowShares) {
+            // Once: a restored activity gets the same intent again.
+            intent.action = null
+            AppNavigation.request(io.most.shared.NavRequest.LiveShares)
+            return
+        }
         val tap = intent.getStringExtra(Notifications.EXTRA_TAP) ?: return
         val prefs = getSharedPreferences("most", Context.MODE_PRIVATE)
         if (tap != Notifications.TAP_SHORTCUT && prefs.getString("last_tap", null) == tap) return

@@ -339,6 +339,9 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Incognito**, a toggle (below);
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
+  - **Sharing live location**, only while the user shares a live location, with a green badge
+    holding the number of shares. It opens the list of running shares with **Stop** and **Stop
+    all** (see [location-sharing.md](location-sharing.md#sending));
   - **Merge suggestions**, only while there are open merge suggestions, with a green badge after
     its name holding their number (the same count as the suggestion cards on the
     [Merge suggestions page](#merge-suggestions-page)).
@@ -756,9 +759,13 @@ scrolling page.
       row puts the number in the field. **Call** places the call as the pad's Call does.
       **Message** hides the pad and searches for the number, so the person and their
       conversations show as usual.
-    - Below the pad, **Call** places a call to the typed number, as on the dial pad (see
-      [phone.md](phone.md#placing-a-call)). A ⌫ key deletes a digit, and holding it clears them.
-      Holding 0 types +.
+    - The pad spans the full width of the screen. The typed number shows large at the top of the
+      pad with a ⌫ key beside it, which deletes a digit (holding it clears them). The matching
+      contacts sit between the number and the keys. The 12 keys form a 3 × 4 grid of equal,
+      large keys, each at least 64 dp tall, with the letters under each digit. Holding 0 types +.
+    - Below the keys, a large green **Call** places a call to the typed number, as on the dial pad
+      (see [phone.md](phone.md#placing-a-call)). Beside it, **Message** hides the pad and searches
+      for the typed number, as a match's **Message** does.
     - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
       pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
@@ -829,9 +836,14 @@ and assistant provider rows in Accounts follow the same appearance setting.
 - **Avatar badges.** An avatar on one network has that network's icon as its badge at the
   bottom right. An avatar that spans several networks has a **network cluster** instead: small
   round network icons along the avatar's bottom-right edge, overlapping like a fanned stack, each
-  with the thin surface-coloured ring. Hub rows (Archived included), search's people and chat
-  results and person rows in search and merge use it.
+  with the thin surface-coloured ring. Hub rows (Archived included), the person view's header,
+  search's people and chat results and person rows in search and merge use it.
+  - A person's avatar spans every network they can be reached on in the active profile, not only
+    the networks with a conversation: a network counts when an account of it in the profile knows
+    one of the person's identities, other than from a live search or lookup. After a merge or a
+    new account, the person's row and header show the added networks.
   - The networks are ordered by their latest activity, most recent first; the first sits on top.
+    Networks without a conversation follow those with one.
   - An avatar of 40 dp or more shows up to 4 icons. With 5 or more networks it shows the first 3
     and a "+N" badge of the same size for the rest. An avatar of 32 to 39 dp shows up to 3 icons,
     otherwise the first 2 and "+N". A smaller avatar shows up to 2, otherwise the first one and
@@ -1626,8 +1638,15 @@ Phone calls and imported SMS are history sources. SMS/RCS sending in the compose
 eligible in-app account such as paired Google Messages.
 
 - **Select multiple** at the top of **Send on** changes the available network rows to checkboxes.
+  It appears whenever the person has eligible routes on two or more networks in the active
+  profile, even when the person view was opened from a hub filtered to one network: the filter
+  narrows the timeline, never the routes a message can go to.
   Choose one exact account and chat or address for each network. Eligible routes include direct
-  chats, configured email, paired Google Messages, and exact Google Chat email addresses. The
+  chats, configured email, paired Google Messages, and exact Google Chat email addresses. They
+  also include a network where the person has no chat yet, when an account of that network in the
+  profile knows the person's identity there directly, not from a live search or lookup: the send
+  starts that one-to-one chat on that exact account and identity (see
+  [outbound.md](outbound.md#sending-status-and-retry)). The
   round Send button shows the selected network marks. One tap on Send queues the draft on the selected routes. The
   checkboxes keep their selections after a successful send and reset when the person or profile
   changes.
@@ -2284,10 +2303,12 @@ The composer has an attachment button and an emoji button in channel, group and 
     moves the map back to the user.
   - **Share live location**, only where the network keeps a live location moving (Telegram and Matrix, see
     [location-sharing.md](location-sharing.md#sending)): the user's point and the durations
-    **15 min**, **1 h** and **8 h** (1 h picked).
+    **15 min**, **1 h** and **8 h** (1 h picked), and **Until I stop** where the network keeps one
+    with no end (Telegram). While Incognito is on it carries a warning that sharing sends the
+    location until it ends.
   - The map takes the space that is left, so the choices and the primary button always stay on
     screen, above the keyboard and the navigation bar. The primary button is **Send** for a point
-    and **Share for 1 h** (the picked duration) for live. Nothing is sent before it; the sheet
+    and **Share for 1 h** (the picked duration, **Share until I stop** for no end) for live. Nothing is sent before it; the sheet
     closes once it has sent.
 - **Contact** picks one phone contact and sends it as a contact card.
 - **Event** lists the user's upcoming events from the device calendar (asking for the calendar
@@ -2953,6 +2974,9 @@ The groups, in order, and what each page holds:
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) groups saved accounts by type and shows
   their status. Account and import rows open their respective views, where the available recovery
   actions live. **Global settings** opens the shared inbox sync and default history controls.
+  A Messenger account's settings hold **Restore encrypted chat history**, a PIN dialog with the
+  attempts Messenger reports left and the restore's progress (see
+  [login-and-health.md](login-and-health.md#account-settings)).
   The mux assistant's account opens a settings page whose one **mux assistant** row opens the
   [mux profile](mux-ai.md#profile); its accounts, models, approvals and rules are set only there.
   The **Mux** row directly below Global settings opens archive export, scheduled backup and the Export folder
@@ -3039,7 +3063,7 @@ The groups, in order, and what each page holds:
   icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
   across restarts.
 - **Developer:** local experimental switches, **Shake to send feedback** (Android, on by
-  default; see [Feedback](login-and-health.md#feedback)), **Logs**, including the app and network
+  default) and its **Shake sensitivity** (Low, Normal or High; see [Feedback](login-and-health.md#feedback)), **Logs**, including the app and network
   logs and debug level, and **Performance & battery**, the health summary and recent issues (see
   [diagnostics.md](diagnostics.md#settings--developer--performance--battery)).
 - **About:** the app's name and what it is, and its licences (see [About](#about)).

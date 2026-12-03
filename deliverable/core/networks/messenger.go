@@ -22,6 +22,11 @@ func newMessenger(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Encrypted history is used only once a login is enrolled in its secure storage backup, which
+	// happens from account settings, never at sign-in (chat-networks.md "Messenger encrypted
+	// history").
+	cfg.E2EEBackfill = true
+	connector.DisableLoginHistoryPIN = true
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}

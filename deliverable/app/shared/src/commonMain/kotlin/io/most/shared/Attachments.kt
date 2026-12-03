@@ -485,6 +485,7 @@ fun ComposerMediaButtons(
             }
         }, onDismiss = { pending = null })
         Pending.Location -> LocationSheet(services, locationOptions(media), sending,
+            untilStopped = media?.liveLocationUntilStopped == true, incognito = IncognitoState.on,
             onSendPoint = { lat, lng, label -> send { api.sendLocation(it, lat, lng, label) } },
             onShareLive = { lat, lng, d ->
                 send { conv ->
