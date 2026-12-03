@@ -93,7 +93,7 @@ class NetworkSpecsTest {
      */
     private val codeSamples = mapOf(
         "whatsapp" to listOf("+16135550101", "", "16135550101", "https://wa.me/16135550101"),
-        "messenger" to listOf("", "alice.example", "100004", "https://m.me/alice.example"),
+        "messenger" to listOf("", "alice.example", "100004", "https://www.messenger.com/t/100004"),
         "instagram" to listOf("", "alice.example", "1", "https://www.instagram.com/alice.example"),
         "telegram" to listOf("", "alice_example", "42", "https://t.me/alice_example"),
         "signal" to listOf("+16135550101", "", "uuid", "https://signal.me/#p/+16135550101"),

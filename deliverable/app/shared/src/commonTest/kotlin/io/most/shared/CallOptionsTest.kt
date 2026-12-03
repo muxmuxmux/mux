@@ -24,7 +24,7 @@ class CallOptionsTest {
         assertEquals("https://signal.me/#p/+15145550100", by.getValue("signal").link)
         assertEquals("https://t.me/alice_example", by.getValue("telegram").link)
         assertEquals("@alice_example", by.getValue("telegram").handle)
-        assertEquals("https://m.me/100004", by.getValue("messenger").link)
+        assertEquals("https://www.messenger.com/t/100004", by.getValue("messenger").link)
         assertEquals("Alice Example", by.getValue("messenger").handle)
         // An app option only opens the chat; only the dialer gets a number, and it never dials.
         assertTrue(opts.filter { it.network != "phone" }.all { it.dial.isEmpty() })

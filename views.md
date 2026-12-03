@@ -1600,7 +1600,7 @@ avatar and name, a grid of round toggle buttons, and one red End button (see
   | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
-  | Messenger | `https://m.me/<username or id>` | the chat | unverified (numeric IDs are not documented) |
+  | Messenger | `https://www.messenger.com/t/<id>`, else `https://www.messenger.com/t/<username>` (the Connect code's link, see [Connect](#connect)) | the chat | Messenger claims `/t/*` in `assetlinks.json`; on the phone: unverified |
   | Instagram | `https://ig.me/m/<username>` | the chat | link: Instagram docs |
   | Matrix | `https://matrix.to/#/<Matrix ID>` | the user in a Matrix client, which offers the chat | unverified |
   | Slack | `slack://user?team=<team ID>&id=<user ID>` | the DM, with its huddle button | link: Slack docs (deep linking) |
@@ -3618,15 +3618,14 @@ in the hub's top bar, beside the "…" menu (one tap).
     never registers as a payment service, so Google Wallet and other payment cards keep working,
     and outside this screen no reader can select it. Android runs card emulation only while the
     screen is on and the phone is unlocked.
-  - **Reading.** While the camera scans (Connect, not share mode, and no scan card open), an NDEF
+  - **Reading.** While the camera scans (Connect, not share mode), an NDEF
     tag or another phone that the phone touches is read like a scanned QR code: its URI or text
-    record, or a vCard record, opens the same card. Reading uses the system's foreground tag
+    record, or a vCard record, opens the same result sheet. Reading uses the system's foreground tag
     dispatch, not reader mode, because reader mode turns card emulation off and the phone would
     stop offering its own code. So between two phones both on this screen, whichever phone's NFC
     controller polls first reads the other, and often both do **[unverified]**. Share mode sends
-    the contact's code but does not read, as it does not scan. In share mode, and while a scan card
-    is open, a tag the phone touches is ignored, and the system does not open it over the screen
-    either.
+    the contact's code but does not read, as it does not scan. In share mode a tag the phone
+    touches is ignored, and the system does not open it over the screen either.
   - **Indicator.** Under the chips, a small line with an NFC mark says "Tap phones to share". When
     NFC is turned off it says "NFC is off" instead, with a **Turn on NFC** button that opens the
     system's NFC settings, and it follows NFC being turned on or off. A device without NFC or
@@ -3640,8 +3639,14 @@ in the hub's top bar, beside the "…" menu (one tap).
   - Signal: the account's username link, `https://signal.me/#eu/…`, the code Signal itself shows
     under Profile → QR code or link, read from the account record the device already synced; or
     `https://signal.me/#p/<number>` (E.164) when the account has no username;
-  - Messenger: `https://m.me/<username or id>`, which opens a Messenger chat (a
-    `facebook.com/profile.php` link opens the Facebook profile instead);
+  - Messenger: `https://www.messenger.com/t/<id>`, the account's numeric ID, or
+    `https://www.messenger.com/t/<username>` without one. Messenger claims `messenger.com/t/` as an
+    app link on both systems: on iPhone through the association file Apple's CDN serves for
+    `www.messenger.com`, and on Android through its `assetlinks.json` for `com.facebook.orca`.
+    `m.me` is not used: Apple's CDN has no association file for `m.me` (it fails to fetch it, so
+    an iPhone opens `m.me` in Safari, which offers the App Store instead of the installed app), and
+    Meta documents `m.me` only for Pages. A `facebook.com/profile.php` link opens the Facebook
+    profile instead of a chat;
   - LinkedIn: `https://www.linkedin.com/in/<slug>?fromQR=1`, the form LinkedIn's own QR code holds,
     with the account's public profile slug. The connector knows only the member ID, which no
     profile link accepts, so the core reads the slug once with the account's own session (one
@@ -3702,7 +3707,14 @@ in the hub's top bar, beside the "…" menu (one tap).
   - **Copy link** puts the link, or the bare number or address, on the clipboard as a normal clip.
 - **Which apps open the codes.** What each code does when scanned, from the networks' documentation;
   none of it has been tried on a phone yet, and no network documents what its in-app scanner does
-  with a plain link:
+  with a plain link. A network's code is an `https` link on a host whose app-link files (the
+  association file Apple's CDN serves, and `assetlinks.json`) claim that path for the network's
+  app, so a phone with the app opens it there, and one without opens the web page. Codes never use
+  an app's own scheme, which does nothing on a phone without the app. As of 2026-12-03 every code
+  host is claimed this way: `wa.me`, `t.me`, `signal.me`, `www.messenger.com/t/`,
+  `www.instagram.com`, `x.com`, `www.linkedin.com/in/`, `discord.com/users/`,
+  `www.reddit.com/user/`, `github.com` and `matrix.to` (fragment links, by Element). Bitchat's code
+  is the exception: it has no web link.
 
   | Code | Phone camera or Lens | The app's own scanner | Opens | Limits | Verified |
   |---|---|---|---|---|---|
@@ -3711,7 +3723,7 @@ in the hub's top bar, beside the "…" menu (one tap).
   | Telegram `t.me/+<number>` | opens Telegram | not documented | a chat | only when the user's privacy settings let others find them by number | docs; setting name: unverified |
   | Signal username link `signal.me/#eu/…` | opens Signal | Signal's own code | a chat | stops working when the user resets their link | docs |
   | Signal `signal.me/#p/<number>` | opens Signal | not documented | a chat | "Who can find me by my number" must allow it | setting: docs; link form: unverified |
-  | Messenger `m.me/<username or id>` | opens Messenger | not documented | a chat | numeric personal IDs are not documented | unverified |
+  | Messenger `messenger.com/t/<id or username>` | opens Messenger (the app claims `/t/*` on iPhone and Android) | not documented | a chat | none | app-link files: Apple's CDN and `assetlinks.json`, checked 2026-12-03; on a phone: unverified |
   | LinkedIn `linkedin.com/in/<slug>?fromQR=1` | opens LinkedIn | LinkedIn's own code holds this URL | the profile, with Connect | a public profile slug | the code's URL: decoded from LinkedIn's own code; slug: docs |
   | Instagram `instagram.com/<username>` | opens Instagram | not documented for plain links | the profile | a private account shows little | unverified |
   | X `x.com/<username>`, `x.com/intent/user?user_id=` | opens X | X has no scanner | the profile | none | intent link: docs |
@@ -3727,9 +3739,13 @@ in the hub's top bar, beside the "…" menu (one tap).
   Share mode does not scan, so its background is dark instead of the camera: the screen is held out
   for someone else to scan a friend's details, and a scan there would leave it unclear whose details
   it belongs to.
-- **Scanning.** Any QR code is read, also while the user's own code is shown. A recognised code
-  opens a card at the bottom of the screen; while it is open the code card shrinks and the chips
-  hide, so the two never overlap and the user's code stays scannable above it:
+- **Scanning.** Any QR code is read, also while the user's own code is shown. A code that doesn't
+  open a person (see Opening the person below) opens a **result sheet**: a modal bottom sheet over
+  the screen. It is never part of the screen's layout, so the camera preview, the code card and
+  the chips keep their size and place while it is open, and nothing moves. Swiping the sheet down
+  or tapping outside it closes it. The camera keeps scanning underneath: a different code replaces
+  the sheet's, while the code it shows is ignored, also for 5 seconds after it closes. The codes
+  read:
   - `wa.me/<number>` and `api.whatsapp.com/send?phone=`: WhatsApp, the number;
   - `t.me/<username>`, `t.me/+<number>`, `tg://resolve?domain=` and `tg://resolve?phone=`:
     Telegram;
@@ -3738,36 +3754,62 @@ in the hub's top bar, beside the "…" menu (one tap).
     `x.com/<username>`, `twitter.com/<username>` and `x.com/intent/user?user_id=`: X;
     `discord.com/users/<id>`: Discord, and
     `discord.gg/<code>` or `discord.com/invite/<code>`: a Discord invite;
-    `facebook.com/profile.php?id=`, `m.me/<id>`: Messenger; `github.com/<login>`: GitHub;
-    `reddit.com/user/<name>`: Reddit; `matrix.to/#/@<user>:<server>` and the Matrix URI
+    `facebook.com/profile.php?id=`, `facebook.com/<username>`, `m.me/<username or id>` and
+    `messenger.com/t/<username or id>`: Messenger; `github.com/<login>`: GitHub;
+    `reddit.com/user/<name>` and `reddit.com/u/<name>`: Reddit; `matrix.to/#/@<user>:<server>` and the Matrix URI
     `matrix:u/<user>:<server>`: a Matrix user, and `matrix.to/#/#<alias>`, `matrix.to/#/!<room>`,
     `matrix:r/…` or `matrix:roomid/…`: a Matrix room invite; `xmpp:<address>`: an XMPP address;
   - `mailto:`, `tel:`, `sms:` and `smsto:`: an email address or a phone number;
   - vCard (2.1, 3.0, 4.0) and MECARD: a contact with a name, phones, emails and URLs;
   - `bitchat://verify?…`: a Bitchat peer, with its fingerprint; the core checks the signature and
-    the card says whether it is valid;
+    the sheet says whether it is valid;
   - any other `http` or `https` URL: a link; anything else: plain text.
-- **The card** shows the network glyph, the name or handle, and the existing person it matches by
-  phone, email, network ID, username or Bitchat fingerprint, looked up on the device. Its actions:
+  `mux` has no code format of its own: its codes are the networks' links above. An NFC tag or
+  phone read on this screen is handled the same way (see Tap to share above).
+- **Opening the person.** A recognised code that matches exactly one person opens that person's
+  profile right away, instead of the sheet. Back returns to Connect, which scans again; the code
+  whose person opened last shows its sheet when scanned again, so it does not reopen the profile
+  while it is still in front of the camera. A Bitchat code always shows its sheet, which says
+  whether it verifies. A code matches a person by the phone, email, network ID or
+  username of one of their identities, a Bitchat fingerprint, or the code's canonical key: a live
+  identity's own handle or ID, or the same profile link or IM address on one of the user's contact
+  cards (see [people.md](people.md#connect-codes) and
+  [Identifier matching](people.md#identifier-matching)). A LinkedIn link whose slug is on a
+  contact's card opens that contact. The match is looked up on the device only. A code that
+  matches several people opens the sheet, which lists them.
+- **The result sheet** shows the network glyph, the name or handle, and the existing people it matches,
+  each opening their profile. Its actions:
   - **Add to contact…** saves the code as a card on the device, linked to a person the user picks
     from a search, or as a new contact when they pick none (see [people.md](people.md#connect-codes));
   - **Message on <network>** starts the 1:1 on that network (see
     [New conversation](#new-conversation)), only when the user taps it, and opens the chat. For a
     phone number (a `tel:` or `sms:` code, or a contact card) it is offered on each logged-in
     network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. The tap looks the
-    number up on that network; when it has no account there the card says so ("Not on Signal").
+    number up on that network; when it has no account there the sheet says so ("Not on Signal").
     Signal's lookup is one contact discovery request (see
     [directory.md](directory.md#signal-contact-discovery)). For an email address (a `mailto:` code,
     a bare address, a Google Chat code or a contact card's email) it is offered on each logged-in
     network whose connector starts a 1:1 from an email (the core's `start_by_email` capability):
     Google Chat. Google Chat has no lookup that only checks an address, so the tap asks Google
-    to open the DM with that address, and when Google refuses the card says it couldn't start the
+    to open the DM with that address, and when Google refuses the sheet says it couldn't start the
     chat. A profile link
     that names only a username the network can't look up (a LinkedIn or Instagram profile) offers
     no **Message on**;
-  - **Open link** opens a URL in the browser;
-  - **Close** dismisses the card, and scanning resumes. The same code is not shown again right
-    after it was closed.
-- Nothing is sent and no chat is started on a scan; the only network call is the tapped **Message
-  on <network>**.
+  - **Open profile**, when the code matches no one and names someone its network can identify. A
+    network ID the code carries (a Discord user ID, a Messenger or X numeric ID, a LinkedIn member
+    ID) is recorded on the device as that network's identity, "Looked up by you", with no request.
+    A phone number (`wa.me`, `t.me/+`, `signal.me/#p/`) or username (`t.me/<username>`, X) is
+    looked up once on a logged-in account through the network's identifier lookup, as in
+    [New conversation](#new-conversation), under the directory's lookup budget, gap and backoff
+    (see [directory.md](directory.md#rate-limits)). The profile then opens; its **Merge with…**
+    joins it to an existing contact, and the sheet's **Add to contact…** stays available after Back.
+    When the lookup finds no one the sheet says so ("Not on Telegram"), and when the network is
+    limiting lookups it says to try again later. A code the network can't look up (a LinkedIn
+    slug, an Instagram, GitHub or Reddit username, a Matrix or XMPP address), or one whose network
+    has no logged-in account, has no **Open profile**;
+  - **Open link** opens the URL through the app's link handling (see [links.md](links.md)), so a
+    suspicious link shows the warning sheet first;
+  - **Close**, like a swipe down or a tap outside, closes the sheet.
+- Nothing is sent and no chat is started on a scan; the only network calls are a tapped **Message
+  on <network>** and a tapped **Open profile**'s lookup.
 

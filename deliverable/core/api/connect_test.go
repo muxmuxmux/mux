@@ -239,3 +239,64 @@ func TestConnectMessageByEmail(t *testing.T) {
 		t.Fatalf("Google Chat without an account: %q", msg)
 	}
 }
+
+// A scanned profile link opens the person whose identity verifies that key, or whose contact card
+// carries the same link (views.md "Connect", people.md "Connect codes").
+func TestConnectMatchByCanonicalKey(t *testing.T) {
+	c, _ := newBareCore(t)
+	li := connectIdentity(t, c, "linkedin", "ACoAAB1", "Alice Example", "alice-example")
+	card := connectIdentity(t, c, "androidcontacts", "c1", "Bob Example", "")
+	details, _ := json.Marshal(map[string]any{"contact_details": []map[string]string{
+		{"kind": "website", "value": "https://github.com/bob-example"},
+		{"kind": "im", "value": "xmpp:bob@example.org"},
+	}})
+	if _, err := c.Store.DB.Exec(`UPDATE most_identity SET extra = ? WHERE id = ?`, string(details), card); err != nil {
+		t.Fatal(err)
+	}
+	fb := connectIdentity(t, c, "messenger", "100004", "Carol Example", "carol.example")
+
+	match := func(params map[string]any) []int64 {
+		var m ConnectMatch
+		_ = json.Unmarshal(call(t, c, "connect.match", params), &m)
+		var ids []int64
+		for _, p := range m.Persons {
+			ids = append(ids, p.ID)
+		}
+		return ids
+	}
+	one := func(name string, got []int64, want int64) {
+		t.Helper()
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s: got %v, want [%d]", name, got, want)
+		}
+	}
+	one("linkedin link", match(map[string]any{"urls": []string{"https://www.linkedin.com/in/Alice-Example?fromQR=1"},
+		"refs": []map[string]string{{"network": "linkedin", "username": "Alice-Example"}}}), personOf(t, c, li))
+	one("card website", match(map[string]any{"urls": []string{"https://github.com/Bob-Example"}}), personOf(t, c, card))
+	one("card IM", match(map[string]any{"urls": []string{"xmpp:bob@example.org"}}), personOf(t, c, card))
+	one("facebook vanity", match(map[string]any{"urls": []string{"https://www.facebook.com/carol.example"},
+		"refs": []map[string]string{{"network": "messenger", "username": "carol.example"}}}), personOf(t, c, fb))
+	if got := match(map[string]any{"urls": []string{"https://www.linkedin.com/in/someone-else"}}); len(got) != 0 {
+		t.Errorf("unrelated link matched %v", got)
+	}
+}
+
+// Open profile records the identity a code names only on a logged-in network, and never by a
+// search's first result.
+func TestConnectOpenNeedsALoggedInNetwork(t *testing.T) {
+	c, _ := newBareCore(t)
+	if msg := callErr(c, "connect.open", map[string]any{"network": "discord", "native_id": "80351110224678912"}); msg == "" {
+		t.Fatal("a Discord identity was recorded with no Discord account")
+	}
+	var n int
+	_ = c.Store.DB.QueryRow(`SELECT COUNT(*) FROM most_identity WHERE network = 'discord'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d Discord identities recorded", n)
+	}
+	if msg := callErr(c, "connect.open", map[string]any{"network": "telegram", "identifier": "@boldb"}); msg == "" {
+		t.Fatal("a Telegram lookup ran with no Telegram account")
+	}
+	if msg := callErr(c, "connect.open", map[string]any{"network": "googlechat", "identifier": "bob@example.com"}); !strings.Contains(msg, "no profile") {
+		t.Fatalf("an email was looked up: %q", msg)
+	}
+}

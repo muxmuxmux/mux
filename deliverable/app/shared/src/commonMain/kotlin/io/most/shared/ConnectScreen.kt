@@ -67,11 +67,37 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The pref that remembers the last picked chip (views.md "Connect"). */
 private const val ConnectChipPref = "connect.chip"
+
+/** The code whose person opened last, which shows its sheet instead when scanned again. */
+private object LastOpenedScan { var raw: String? = null }
+
+/** Reports where Connect's parts are laid out, for the layout tests: "camera", "code", "chips", "sheet". */
+val LocalConnectLayoutProbe = staticCompositionLocalOf<((String, Rect) -> Unit)?> { null }
+
+/** The camera scanner Connect shows; tests swap in one that delivers codes. */
+val LocalConnectScanner = staticCompositionLocalOf<@Composable (Modifier, (String) -> Unit, (String?, Boolean) -> Unit, Int) -> Unit> {
+    { modifier, onCode, onUnavailable, askAgain ->
+        QrScanner(modifier, paused = false, askAgain = askAgain, onCode = onCode, onUnavailable = onUnavailable)
+    }
+}
+
+@Composable
+private fun Modifier.connectProbe(tag: String): Modifier {
+    val probe = LocalConnectLayoutProbe.current ?: return this
+    return onGloballyPositioned { probe(tag, Rect(it.positionInRoot(), it.size.toSize())) }
+}
 
 private fun chipGlyph(network: String): ImageVector = when (network) {
     "contact", "phone" -> Glyphs.Contact
@@ -140,6 +166,7 @@ fun ConnectScreen(
     var scan by remember { mutableStateOf<Scanned?>(null) }
     var match by remember { mutableStateOf<ConnectMatch?>(null) }
     var targets by remember { mutableStateOf<List<MessageTarget>>(emptyList()) }
+    var openTarget by remember { mutableStateOf<MessageTarget?>(null) }
     var dismissed by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -184,8 +211,22 @@ fun ConnectScreen(
         val s = scan ?: return@LaunchedEffect
         match = null
         targets = emptyList()
-        try { match = api.connectMatch(s) } catch (e: Exception) { e.rethrowCancellation() }
-        try { targets = messageTargets(s, api.chatCapabilities()) } catch (e: Exception) { e.rethrowCancellation() }
+        openTarget = null
+        val m = try { api.connectMatch(s) } catch (e: Exception) { e.rethrowCancellation(); null }
+        // One matching person opens their profile instead of the card.
+        if (m != null && opensProfileDirectly(s, m, LastOpenedScan.raw)) {
+            LastOpenedScan.raw = s.raw
+            dismissed = s.raw
+            scan = null
+            onOpenPerson(m.persons.first().id)
+            return@LaunchedEffect
+        }
+        match = m
+        try {
+            val caps = api.chatCapabilities()
+            targets = messageTargets(s, caps)
+            if (m?.persons.isNullOrEmpty()) openTarget = openProfileTarget(s, caps)
+        } catch (e: Exception) { e.rethrowCancellation() }
     }
     fun close() {
         dismissed = scan?.raw
@@ -197,11 +238,14 @@ fun ConnectScreen(
         scope.launch { try { if (!share) api.setPref(0, ConnectChipPref, key) } catch (e: Exception) { e.rethrowCancellation() } }
     }
 
-    // Tap to share offers the shown code over NFC; a tag read while the camera scans opens the same card.
-    val shownContent = codes?.let { list -> (list.firstOrNull { it.key == picked } ?: list.firstOrNull())?.content }?.ifEmpty { null }
-    val nfc = rememberNfcTapShare(shownContent, reading = !share && scan == null) { raw ->
-        if (scan == null && raw != dismissed) scan = parseScan(raw)
+    // The camera keeps scanning under an open sheet: another code replaces it, the same one is ignored.
+    fun accept(raw: String) {
+        if (raw != scan?.raw && raw != dismissed) scan = parseScan(raw)
     }
+    // Tap to share offers the shown code over NFC; a tag read while the camera scans opens the same sheet.
+    val shownContent = codes?.let { list -> (list.firstOrNull { it.key == picked } ?: list.firstOrNull())?.content }?.ifEmpty { null }
+    val nfc = rememberNfcTapShare(shownContent, reading = !share) { raw -> accept(raw) }
+    val scanner = LocalConnectScanner.current
 
     // Everything floats over the camera, so the bars and text are light on a dark, see-through backdrop.
     Scaffold(
@@ -222,9 +266,8 @@ fun ConnectScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // The camera fills the whole screen, edge to edge behind the top bar.
             if (!share) {
-                QrScanner(Modifier.fillMaxSize(), paused = scan != null, askAgain = askAgain,
-                    onCode = { raw -> if (scan == null && raw != dismissed) scan = parseScan(raw) },
-                    onUnavailable = { reason, canAsk -> cameraNote = reason; cameraCanAsk = canAsk })
+                scanner(Modifier.fillMaxSize().connectProbe("camera"), { raw -> accept(raw) },
+                    { reason, canAsk -> cameraNote = reason; cameraCanAsk = canAsk }, askAgain)
             }
             val screenHeight = maxHeight
             Column(Modifier.fillMaxSize().padding(padding)) {
@@ -241,9 +284,9 @@ fun ConnectScreen(
                             else "No codes yet. Log in to an account to show your code.")
                         else -> {
                             val code = list.firstOrNull { it.key == picked } ?: list.first()
-                            // While a scan's card is open the code shrinks so both fit, and stays scannable.
-                            val qrMax = if (scan != null) minOf(180.dp, screenHeight * 0.25f) else screenHeight * 0.5f
-                            CodeCard(code, ownerName, ownerAvatar, api, qrMax, own = !share,
+                            // The result sheet floats over the screen, so the code keeps its size and place.
+                            val qrMax = screenHeight * 0.5f
+                            CodeCard(code, ownerName, ownerAvatar, api, qrMax, own = !share, modifier = Modifier.connectProbe("code"),
                                 onShare = {
                                     shareCode(QrSharePayload(slot = code.network, content = code.content,
                                         title = ownerName.ifBlank { if (share) "" else "My code" },
@@ -251,16 +294,14 @@ fun ConnectScreen(
                                         text = shareText(code, ownerName, own = !share)))
                                 },
                                 onCopy = { clipboard.setText(AnnotatedString(copyValue(code))) })
-                            if (scan == null) {
-                                NetworkChipWave(list, code.key, onPick = { pick(it) })
-                                if (nfc != null && code.content.isNotEmpty()) NfcIndicator(nfc)
-                            }
+                            Box(Modifier.connectProbe("chips")) { NetworkChipWave(list, code.key, onPick = { pick(it) }) }
+                            if (nfc != null && code.content.isNotEmpty()) NfcIndicator(nfc)
                         }
                     }
                     notice?.let {
                         OverlayText(it, color = MaterialTheme.colorScheme.errorContainer)
                     }
-                    if (!share && scan == null) {
+                    if (!share) {
                         val note = cameraNote
                         if (note == null) OverlayText("Point the camera at any QR code")
                         else {
@@ -269,9 +310,11 @@ fun ConnectScreen(
                         }
                     }
                 }
-                scan?.let { s ->
-                    ScanCard(s, match, targets, busy, api,
-                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).heightIn(max = screenHeight * 0.55f),
+            }
+            scan?.let { s ->
+                ScanSheet(onDismiss = { close() }) {
+                    ScanCard(s, match, targets, openTarget, busy, api, error = notice,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).connectProbe("sheet"),
                         onOpenPerson = onOpenPerson,
                         onAdd = { adding = true },
                         onMessage = { t ->
@@ -286,7 +329,21 @@ fun ConnectScreen(
                                 } finally { busy = false }
                             }
                         },
-                        onOpen = { url -> openUrl(url) },
+                        onOpenProfile = { t ->
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val person = api.connectOpen(t)
+                                    notice = null
+                                    LastOpenedScan.raw = s.raw
+                                    onOpenPerson(person)
+                                } catch (e: Exception) {
+                                    e.rethrowCancellation(); notice = e.message
+                                } finally { busy = false }
+                            }
+                        },
+                        // http(s) links go through the app's link handling, so a suspicious one warns first.
+                        onOpen = { url -> if (url.startsWith("http://") || url.startsWith("https://")) Links.tap(url) else openUrl(url) },
                         onClose = { close() })
                 }
             }
@@ -392,11 +449,12 @@ private fun CodeCard(
     api: Api,
     qrMax: Dp,
     own: Boolean,
+    modifier: Modifier = Modifier,
     onShare: () -> Unit,
     onCopy: () -> Unit,
 ) {
     Card(
-        Modifier.fillMaxWidth(),
+        modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White, contentColor = Color.Black),
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
@@ -443,18 +501,33 @@ private fun CodeCard(
     }
 }
 
+/**
+ * The result sheet (views.md "Connect", "Scanning"): a modal bottom sheet over the screen, never in
+ * its layout, so the camera and the code keep their size and place. A swipe down or a tap outside
+ * closes it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScanSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) { content() }
+}
+
 /** The card a recognised scan opens (views.md "Connect"). */
 @Composable
 private fun ScanCard(
     s: Scanned,
     match: ConnectMatch?,
     targets: List<MessageTarget>,
+    openTarget: MessageTarget?,
     busy: Boolean,
     api: Api,
+    error: String?,
     modifier: Modifier,
     onOpenPerson: (Long) -> Unit,
     onAdd: () -> Unit,
     onMessage: (MessageTarget) -> Unit,
+    onOpenProfile: (MessageTarget) -> Unit,
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -469,6 +542,8 @@ private fun ScanCard(
                 }
                 IconButton(onClick = onClose) { Icon(Glyphs.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
             }
+            // A failed tap (Not on Telegram) says so here, on top of the screen.
+            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             val details = (s.phones + s.emails).filter { it != s.title }
             if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -487,6 +562,9 @@ private fun ScanCard(
             }
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (openTarget != null) Button(onClick = { onOpenProfile(openTarget) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open profile")
+                }
                 if (s.savable) Button(onClick = onAdd, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Add to contact…") }
                 for (t in targets) {
                     FilledTonalButton(onClick = { onMessage(t) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
