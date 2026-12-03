@@ -87,8 +87,9 @@ Google Chat is a separate service that uses email addresses, and has no phone-nu
 A number that is not saved can be saved as a phone contact (see
 [contacts.md](contacts.md#saving-and-editing-phone-contacts)) from:
 
-- the dial pad in mux's search, for a typed number that no phone contact holds: **Create
-  contact** and **Add to existing contact**;
+- the dial pad, both in mux's search and the dial pad opened as the phone app, for a typed number
+  that no phone contact holds: **Create contact** and **Add to existing contact**. The phone app's
+  dial pad opens them in mux;
 - a call history row's menu for a number not saved as a phone contact, and the in-call screen's
   **More** for an unknown caller: the same two actions. The in-call screen opens them in mux;
 - the contact profile's menu of a person with a number or address but no phone contact, such as
