@@ -146,15 +146,42 @@ class AppUpdateTest {
         var feed: String,
         var metered: Boolean = false,
         var downloaded: Pair<String, ApkArchive>?,
+        override var sdkInt: Int = 34,
     ) : AppUpdateHost, AppUpdateNetwork, AppUpdateFiles, AppUpdatePrefs {
         var clock = 1_000_000_000L
         var file: Pair<String, ApkArchive>? = null
         val fetched = mutableListOf<String>()
         var downloads = 0
         var installs = 0
+        val sessions = mutableListOf<InstallSession>()
+        /** What the fake installer reports after a commit, as Android's callback would. */
+        var installerReports = InstallerStatus.Success
+        /** The report waiting to be delivered, with whether its install was automatic. */
+        var pendingReport: Pair<InstallerStatus, Boolean>? = null
+        val notified = mutableListOf<Pair<String, String>>()
         override fun installed() = installedApp
         override fun now() = clock
-        override suspend fun install(): Boolean { installs++; return true }
+        override suspend fun install(automatic: Boolean): Boolean {
+            installs++
+            sessions += AppUpdatePolicy.installSession(sdkInt, automatic)
+            pendingReport = installerReports to automatic
+            return true
+        }
+        override fun notifyUpdated(version: String, pageUrl: String) { notified += version to pageUrl }
+
+        /** Delivers the installer's report the way AppUpdateInstallReceiver does; the action taken. */
+        fun deliver(u: AppUpdater): InstallerAction? {
+            val (status, automatic) = pendingReport ?: return null
+            pendingReport = null
+            val action = AppUpdatePolicy.installerReply(status, automatic)
+            when (action) {
+                InstallerAction.WaitForTap -> u.onConfirmationRequired()
+                InstallerAction.Installed -> u.onInstallResult(true, null)
+                InstallerAction.Failed -> u.onInstallResult(false, null)
+                InstallerAction.ShowConfirmation -> {}
+            }
+            return action
+        }
         override suspend fun fetchText(url: String): String {
             fetched += url
             return if (url == AppUpdatePolicy.FEED_URL) feed else """{"body": "Notes for Alice"}"""
@@ -169,6 +196,9 @@ class AppUpdateTest {
         override var lastCheckMs: Long? = null
         override var lastManifest: String? = null
         override var dismissedCode: Long? = null
+        override var autoInstall = true
+        override var autoInstalling: String? = null
+        override var confirmCode: Long? = null
     }
 
     private fun fakes() = Fakes(installedApp = installed, feed = fixture, downloaded = apkSha to apk())
@@ -181,9 +211,10 @@ class AppUpdateTest {
         assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
         assertEquals("Notes for Alice", u.state.value.notes)
         assertTrue(u.state.value.showCard)
-        assertEquals(0, f.installs, "never installs without the user's tap")
+        assertEquals(0, f.installs, "a check alone never installs")
         u.install()
         assertEquals(1, f.installs)
+        assertEquals(InstallSession.UserAction.Default, f.sessions.single().userAction, "a tapped install lets Android ask")
         u.onInstallResult(success = false, message = "cancelled")
         assertFalse(f.exists(), "the file is deleted after a failed install")
     }
@@ -236,7 +267,7 @@ class AppUpdateTest {
     @Test fun disabledUpdaterNeverTouchesTheNetwork() = runTest {
         for (f in listOf(fakes().apply { debuggable = true }, fakes().apply { direct = false })) {
             val u = updater(f)
-            u.restore(); u.periodic(); u.check(); u.download(); u.install()
+            u.restore(); u.periodic(); u.check(); u.download(); u.install(); u.autoInstall { idle() }
             assertTrue(f.fetched.isEmpty())
             assertEquals(0, f.downloads)
             assertEquals(0, f.installs)
@@ -266,5 +297,147 @@ class AppUpdateTest {
         u.dismiss()
         assertFalse(u.state.value.showCard)
         updater(f).also { it.check() }.let { assertFalse(it.state.value.showCard) }
+    }
+
+    // Automatic installs (apps.md "Direct Android updates").
+
+    private val t = 2_000_000_000L
+    /** A phone with the screen off and nothing running: safe to restart mux. */
+    private fun idle(sdk: Int = 34) = InstallConditions(sdkInt = sdk, nowMs = t)
+
+    @Test fun deferGateWaitsForEverythingARestartWouldInterrupt() {
+        assertNull(AppUpdatePolicy.deferReason(idle()))
+        assertNull(AppUpdatePolicy.deferReason(idle(sdk = 31)))
+        assertNotNull(AppUpdatePolicy.deferReason(idle(sdk = 30)), "Android 11 always asks")
+        val busy = listOf(
+            idle().copy(callActive = true),
+            idle().copy(sendsInFlight = 1),
+            idle().copy(sendsInFlight = null),
+            idle().copy(recording = true),
+            idle().copy(jobs = listOf("Google Photos import")),
+            idle().copy(jobs = listOf("backup", "account export")),
+        )
+        for (c in busy) assertNotNull(AppUpdatePolicy.deferReason(c), "must wait: $c")
+        assertEquals("A message is still sending", AppUpdatePolicy.deferReason(idle().copy(sendsInFlight = 2)))
+        assertEquals("Backup, account export in progress", AppUpdatePolicy.deferReason(idle().copy(jobs = listOf("backup", "account export"))))
+    }
+
+    @Test fun deferGatePrefersScreenOffOrIdle() {
+        val inUse = idle().copy(screenOn = true, foreground = true, lastInputMs = t - 30_000)
+        assertEquals("mux is in use", AppUpdatePolicy.deferReason(inUse))
+        assertEquals("mux is in use", AppUpdatePolicy.deferReason(inUse.copy(lastInputMs = null)))
+        assertNotNull(AppUpdatePolicy.deferReason(inUse.copy(lastInputMs = t - AppUpdatePolicy.IDLE_MS + 1)))
+        assertNull(AppUpdatePolicy.deferReason(inUse.copy(lastInputMs = t - AppUpdatePolicy.IDLE_MS)), "on screen but idle")
+        assertNull(AppUpdatePolicy.deferReason(inUse.copy(screenOn = false)), "screen off")
+        assertNull(AppUpdatePolicy.deferReason(inUse.copy(foreground = false)), "another app is in front")
+        // The screen being off never overrides a call, a send or running work.
+        assertNotNull(AppUpdatePolicy.deferReason(inUse.copy(screenOn = false, callActive = true)))
+        assertNotNull(AppUpdatePolicy.deferReason(inUse.copy(screenOn = false, sendsInFlight = 1)))
+    }
+
+    @Test fun sessionParamsAskAndroidToSkipTheConfirmationOnlyWhenAutomatic() {
+        val auto = AppUpdatePolicy.installSession(sdkInt = 34, automatic = true)
+        assertEquals(InstallSession.UserAction.NotRequired, auto.userAction)
+        assertFalse(auto.requestUpdateOwnership, "ownership applies only to first installs; mux only updates itself")
+        assertEquals(InstallSession.UserAction.NotRequired, AppUpdatePolicy.installSession(31, automatic = true).userAction)
+        assertEquals(InstallSession.UserAction.Default, AppUpdatePolicy.installSession(30, automatic = true).userAction)
+        assertEquals(InstallSession.UserAction.Default, AppUpdatePolicy.installSession(36, automatic = false).userAction)
+        assertFalse(AppUpdatePolicy.installSession(36, automatic = false).requestUpdateOwnership)
+    }
+
+    @Test fun installerReplyNeverPopsAScreenForAnAutomaticInstall() {
+        assertEquals(InstallerAction.WaitForTap, AppUpdatePolicy.installerReply(InstallerStatus.PendingUserAction, automatic = true))
+        assertEquals(InstallerAction.ShowConfirmation, AppUpdatePolicy.installerReply(InstallerStatus.PendingUserAction, automatic = false))
+        assertEquals(InstallerAction.Installed, AppUpdatePolicy.installerReply(InstallerStatus.Success, automatic = true))
+        assertEquals(InstallerAction.Failed, AppUpdatePolicy.installerReply(InstallerStatus.Failure, automatic = true))
+    }
+
+    @Test fun readyUpdateInstallsSilentlyOnlyWhenIdle() = runTest {
+        val f = fakes()
+        val u = updater(f)
+        u.periodic()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        u.autoInstall { idle().copy(sendsInFlight = 1) }
+        assertEquals(0, f.installs, "a send in flight holds the install")
+        assertEquals("A message is still sending", u.state.value.waiting)
+        assertEquals("Installs by itself when mux is idle. Waiting: a message is still sending.", autoInstallNote(u.state.value))
+        u.autoInstall { error("Core is not answering") }
+        assertEquals(0, f.installs, "an unreadable state waits")
+        u.autoInstall { idle() }
+        assertEquals(1, f.installs)
+        assertEquals(InstallSession.UserAction.NotRequired, f.sessions.single().userAction)
+        assertEquals(AppUpdateState.Status.Installing, u.state.value.status)
+        assertNull(u.state.value.waiting)
+        assertEquals("2030010100|9.8.7|${f.clock}", f.autoInstalling)
+        // Android replaces the app and starts it again on the new version: one quiet notification.
+        f.installedApp = installed.copy(versionCode = 2030010100)
+        updater(f).restore()
+        assertEquals(listOf("9.8.7" to "https://github.com/muxmuxmux/mux/releases/tag/v9.8.7"), f.notified)
+        assertNull(f.autoInstalling)
+        updater(f).restore()
+        assertEquals(1, f.notified.size, "announced once")
+    }
+
+    @Test fun pendingUserActionFallsBackToTheCardAndTap() = runTest {
+        val f = fakes().apply { installerReports = InstallerStatus.PendingUserAction }
+        val u = updater(f)
+        u.periodic()
+        u.autoInstall { idle() }
+        assertEquals(1, f.installs)
+        assertEquals(InstallerAction.WaitForTap, f.deliver(u))
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        assertTrue(u.state.value.confirm)
+        assertTrue(u.state.value.showCard)
+        assertTrue(f.exists(), "the verified file stays for the tap")
+        assertNull(f.autoInstalling)
+        assertEquals("Android asked to confirm this update. Tap Install.", autoInstallNote(u.state.value))
+        // Later ticks do not try this version again; the tap installs it with Android's confirmation.
+        u.autoInstall { idle() }
+        assertEquals(1, f.installs)
+        u.install()
+        assertEquals(2, f.installs)
+        assertEquals(InstallSession.UserAction.Default, f.sessions.last().userAction)
+        assertEquals(InstallerAction.ShowConfirmation, f.deliver(u))
+        // The choice survives a restart.
+        val again = updater(f).also { it.restore() }
+        assertTrue(again.state.value.confirm)
+        again.autoInstall { idle() }
+        assertEquals(2, f.installs)
+    }
+
+    @Test fun switchOffOldAndroidOrDismissedKeepTheTap() = runTest {
+        for ((name, f) in listOf(
+            "switch off" to fakes().apply { autoInstall = false },
+            "Android 11" to fakes().apply { sdkInt = 30 },
+        )) {
+            val u = updater(f)
+            u.periodic()
+            u.autoInstall { idle(f.sdkInt) }
+            assertEquals(0, f.installs, name)
+            assertEquals(AppUpdateState.Status.Ready, u.state.value.status, name)
+            assertNull(autoInstallNote(u.state.value), name)
+        }
+        assertFalse(updater(fakes().apply { sdkInt = 30 }).state.value.silentSupported, "no switch below Android 12")
+        val f = fakes()
+        val u = updater(f)
+        u.periodic()
+        u.dismiss()
+        u.autoInstall { idle() }
+        assertEquals(0, f.installs, "Not now holds that version")
+        u.setAutoInstall(false)
+        assertFalse(f.autoInstall)
+        assertFalse(u.state.value.autoInstall)
+    }
+
+    @Test fun failedAutomaticInstallClearsItsMarker() = runTest {
+        val f = fakes().apply { installerReports = InstallerStatus.Failure }
+        val u = updater(f)
+        u.periodic()
+        u.autoInstall { idle() }
+        assertEquals(InstallerAction.Failed, f.deliver(u))
+        assertNull(f.autoInstalling)
+        assertEquals(AppUpdateState.Status.Failed, u.state.value.status)
+        updater(f).restore()
+        assertTrue(f.notified.isEmpty())
     }
 }

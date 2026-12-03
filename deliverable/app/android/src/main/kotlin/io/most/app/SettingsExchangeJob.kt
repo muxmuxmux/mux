@@ -18,7 +18,7 @@ class SettingsExchangeJob : JobService() {
         if (params.jobId != SettingsExchangeAndroid.JobId || transfer != null) return false
         transfer = scope.launch {
             try {
-                SettingsExchangeAndroid.sync(applicationContext)
+                io.most.shared.AppBusy.during("settings exchange") { SettingsExchangeAndroid.sync(applicationContext) }
             } finally {
                 if (transfer == currentCoroutineContext()[Job]) {
                     transfer = null

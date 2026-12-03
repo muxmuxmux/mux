@@ -166,7 +166,8 @@ android {
     }
 }
 
-// The direct edition alone may ask to install its own updates (REQUEST_INSTALL_PACKAGES).
+// The direct edition alone may install its own updates (REQUEST_INSTALL_PACKAGES, and on Android 12+
+// without a prompt, UPDATE_PACKAGES_WITHOUT_USER_ACTION).
 androidComponents {
     onVariants { variant ->
         if (direct) variant.sources.manifests.addStaticManifestFile("src/direct/AndroidManifest.xml")

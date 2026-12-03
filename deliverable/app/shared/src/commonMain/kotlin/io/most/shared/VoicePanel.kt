@@ -143,6 +143,7 @@ internal fun VoicePanel(
     /** Shown when the panel has no draft to write into; otherwise the transcript is in the composer. */
     showTranscript: Boolean = false,
 ) {
+    HoldAppBusy("voice note")
     LaunchedEffect(session) {
         var n = 0
         while (isActive && session.phase != VoicePhase.Closed) {
