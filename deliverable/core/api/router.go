@@ -214,6 +214,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "muxai.followups.list", "muxai.followups.edit", "muxai.followups.cancel":
 		return c.handleMuxAIFollowups(method, params)
 
+	case "muxai.background.get", "muxai.background.set":
+		return c.handleMuxAIBackground(method, params)
+
 	case "networks.list":
 		return c.networkList(), nil
 

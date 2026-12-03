@@ -67,15 +67,6 @@ class MuxAIProfileTest {
     }
 
     @Test
-    fun backgroundLimitsAreTheFixedCaps() {
-        assertEquals(listOf(
-            "Each run: up to 3 model calls and 20,000 tokens, stopped after 2 minutes",
-            "Each rule or follow-up: up to 20 runs a day",
-            "Each account: up to 200,000 tokens a day",
-        ), muxAIBackgroundLimitLines())
-    }
-
-    @Test
     fun mcpRowShowsTheServerState() {
         assertEquals("On", muxAIMcpSummary(true))
         assertEquals("Off", muxAIMcpSummary(false))

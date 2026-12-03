@@ -54,7 +54,9 @@ those accounts.
   - **Limits.** At most one send to a chat in 10 minutes and 20 sends in a rolling day in all, and
     on WhatsApp and Messenger each, sends at least 2 minutes apart and at most 10 a day (see
     [outbound.md](outbound.md#ban-safety)). A send over a limit is not sent. A send whose outcome
-    is uncertain is never retried.
+    is uncertain is never retried. These limits hold whatever the mux assistant's
+    [Background AI setting](mux-ai.md#background-ai-setting) is, including **No limits**, which
+    removes only the background turns' run and token budgets.
   - **Log and undo.** Every background send posts a card in the mux chat that notifies, naming the
     chat and network from mux's own data and the start of the text. Where the network can delete
     a sent message for everyone, the card offers **Delete for everyone**, with the usual
