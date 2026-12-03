@@ -28,7 +28,9 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   are off by default. A calendar account's settings (Accounts, then the account) list its calendars,
   each with a **Show** switch; a change syncs at once.
 - **Window.** Each sync reads every event instance from 30 days ago to 14 days ahead. Instances in
-  that window that are no longer on the phone are removed; older instances stay as history. A
+  that window that are no longer on the phone are removed; older instances stay as history.
+  The graph history pass also reads older instances, back 3 years, but keeps only who attended
+  together, never the events themselves (see [directory.md](directory.md#history-pass)). A
   calendar switched off, or an account removed from the phone, loses all its events.
 - **Working locations.** When Android supplies the exact working-location extended property,
   the inbox sync, Calendar views and event picker omit the matching entry. A recurring exception
