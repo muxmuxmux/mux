@@ -20,7 +20,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
-import io.most.shared.AudioRouteUi
 import io.most.shared.CallPhase
 import io.most.shared.callTitle
 import kotlinx.coroutines.CoroutineScope
@@ -61,9 +60,22 @@ class MuxInCallService : InCallService() {
         if (CellularCalls.current().isEmpty()) CallNotifications.cancel(this)
     }
 
+    @Deprecated("Android 14 reports call endpoints too; both keep the screen in step")
     override fun onCallAudioStateChanged(audioState: CallAudioState?) {
-        super.onCallAudioStateChanged(audioState)
+        @Suppress("DEPRECATION") super.onCallAudioStateChanged(audioState)
         CellularCalls.onAudioStateChanged()
+    }
+
+    @androidx.annotation.RequiresApi(34)
+    override fun onCallEndpointChanged(callEndpoint: android.telecom.CallEndpoint) {
+        super.onCallEndpointChanged(callEndpoint)
+        CellularCalls.onEndpointChanged(callEndpoint)
+    }
+
+    @androidx.annotation.RequiresApi(34)
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: MutableList<android.telecom.CallEndpoint>) {
+        super.onAvailableCallEndpointsChanged(availableEndpoints)
+        CellularCalls.onAvailableEndpointsChanged(availableEndpoints.toList())
     }
 
     private fun ensureWatching() {
@@ -148,8 +160,7 @@ object CallNotifications {
                 .setWhen(primary.connectedAt ?: System.currentTimeMillis())
                 .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, action("end", 3)))
                 .addAction(0, if (ui.muted) "Unmute" else "Mute", action(if (ui.muted) "unmute" else "mute", 4))
-                .addAction(0, if (ui.route == AudioRouteUi.Speaker) "Phone" else "Speaker",
-                    action(if (ui.route == AudioRouteUi.Speaker) "earpiece" else "speaker", 5))
+                .addAction(0, if (ui.audio.speakerOn) "Speaker off" else "Speaker", action("speaker", 5))
                 .setOngoing(true)
         }
         b.setSmallIcon(NotificationIcons.smallIcon(io.most.shared.PhoneNetwork))
@@ -176,8 +187,7 @@ class CallActionReceiver : BroadcastReceiver() {
             "end" -> CellularCalls.end(id)
             "mute" -> CellularCalls.mute(true)
             "unmute" -> CellularCalls.mute(false)
-            "speaker" -> CellularCalls.route(AudioRouteUi.Speaker)
-            "earpiece" -> CellularCalls.route(AudioRouteUi.Earpiece)
+            "speaker" -> CellularCalls.toggleSpeaker()
         }
     }
 }
