@@ -2,6 +2,7 @@ package muxai
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"most/core/toolbroker"
@@ -194,5 +195,17 @@ func (s IntentScope) WithoutSends() IntentScope {
 	}
 	out.Denied[string(toolbroker.ScopeChatSend)] = true
 	out.Denied[string(toolbroker.ScopeEmailSend)] = true
+	return out
+}
+
+// Keys lists the actions the intent allows, sorted, for diagnostics.
+func (s IntentScope) Keys() []string {
+	out := make([]string, 0, len(s.Actions))
+	for k, v := range s.Actions {
+		if v {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
 	return out
 }

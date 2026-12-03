@@ -72,6 +72,9 @@ type Hooks struct {
 	OnToolCall   func(it Item)
 	OnToolResult func(it Item)
 	OnApproval   func(a Approval)
+	// OnUnrequested reports a call refused because the user's words did not ask for it: the
+	// tool, the action it needed and the actions the turn's intent has. No message text.
+	OnUnrequested func(tool, action string, intent []string)
 }
 
 // Turn configures one turn.
@@ -455,6 +458,9 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 					"approval was offered. Do not say that mux blocked or refused the user. In one short sentence, "+
 					"offer to do it if they ask directly, for example \"read it aloud\" or \"send it\".")); err != nil {
 				return nil, err
+			}
+			if t.Hooks.OnUnrequested != nil {
+				t.Hooks.OnUnrequested(call.Tool, d.Action, t.Principal.Intent.Keys())
 			}
 			note := Item{ID: newID("note_"), Kind: KindCard, Trust: TrustHostCard,
 				Text: "mux wanted to " + actionPhrase(d) + ". Reply to ask for it if you want it."}

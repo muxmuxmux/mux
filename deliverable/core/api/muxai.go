@@ -501,6 +501,11 @@ func newMuxAIRandom() string {
 func (c *Core) wireMuxAIHooks(turn *muxai.Turn) {
 	convID := c.muxai.history.ConvID
 	turn.Hooks = muxai.Hooks{
+		OnUnrequested: func(tool, action string, intent []string) {
+			// Names only, never the user's text or the call's arguments.
+			c.log.Info().Str("class", "muxai_unrequested").Str("tool", tool).Str("action", action).
+				Strs("intent", intent).Msg("mux assistant call refused: the user's words did not ask for it")
+		},
 		OnDelta: func(itemID, text string) {
 			c.publish(map[string]any{"type": "muxai.delta", "conversation_id": convID,
 				"turn_id": turn.Principal.TurnID, "item_id": itemID, "text": text})
