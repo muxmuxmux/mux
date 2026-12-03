@@ -3278,6 +3278,22 @@ The About page says what `mux` is and meets the AGPL's offer of source. It shows
 - **Report an issue** opens https://github.com/smotanacom/most/issues in the browser.
 - **Open-source licences:** opens the list of every third-party component bundled in the APK.
 
+**Updates** (the sideloaded direct Android edition only; see
+[Direct Android updates](apps.md#direct-android-updates)). The Play and F-Droid editions and the
+desktop app show none of these rows:
+
+- **Check for updates** checks the public release feed now and shows the result under it ("mux is
+  up to date", "Checked 2 h ago", or the error).
+- **Automatically check for updates**, on by default, a switch kept on this device. Off, mux checks
+  only when the user taps Check for updates.
+- While an update is known, an **Update available: 1.2.0** card sits at the top of About and of the
+  hub, with the release notes and one action: **Download**, **Download (uses mobile data)** on a
+  metered network, or **Install** once the verified APK is ready. A failed check shows the error on
+  the card ("The download did not match the release; it was deleted") and never offers Install.
+  **Not now** hides the card until the next version.
+- A debuggable build shows only "Updates are off for development builds" in place of these rows,
+  and no card.
+
 The **Open-source licences** screen groups the components by kind: the Go modules compiled into the
 core (the mautrix bridges, mautrix-go, gotd, whatsmeow, signalmeow and the rest), the Android and
 Kotlin libraries, the native libraries (libsignal-ffi, whisper.cpp), and the data, models and
