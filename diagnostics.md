@@ -28,6 +28,10 @@ only classes and methods.
 - The newest 500 issues are kept in memory and appended to a rolling file beside the logs
   (`logs/diagnostics.jsonl`). When the file passes 256 KiB it rolls to `diagnostics.1.jsonl`,
   replacing the older roll. The core reads them back at start, so the history survives restarts.
+- A hub list that takes 500 ms or more also logs where its time went ("Hub list slow"): the
+  milliseconds of each step (the query, membership, mentions, tracking, people and pins, sender
+  pictures, photos and titles, decoration, sorting, group avatars, thread members and calendar
+  avatars) and the number of rows, never their content.
 - Counters (calls and slow calls per method, events per type, reconnects per network, wake-ups,
   and the bytes Google Photos' Takeout downloads fetched) count since the core started and stay in
   memory.
