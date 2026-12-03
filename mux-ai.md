@@ -701,9 +701,10 @@ the device in the Store's meta. Core reads it when it evaluates a rule, when a r
 a follow-up comes due, so a change applies to the next run; a run already going keeps the bounds it
 started with.
 
-- **Off.** No background turns. Rules are not evaluated: no rule claims an item and none of their
-  actions run, including **Group notifications** and **Draft on match**, so notifications show as
-  usual. A scheduled follow-up that comes due while Off does not run (see [Running](#running)).
+- **Off.** No background AI turns. A rule's background AI turn does not start; the run log records
+  it as skipped because Background AI is off. **Group notifications** and **Draft on match** use no
+  model, so they keep running, as they do in Incognito. A scheduled follow-up that comes due while
+  Off does not run (see [Running](#running)).
   Skipped runs are never queued for later, and turning the setting back on replays nothing.
 - **With limits.** The default, and what applies until the user changes it. Each limit is an
   editable whole number:
