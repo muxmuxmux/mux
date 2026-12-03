@@ -137,10 +137,12 @@ while the account's **Sync contacts** is not **Off**.
 |---|---|---|---|
 | WhatsApp | The groups the account is in, with their members and member count, in one request (whatsmeow `GetJoinedGroups`) | Once chat sync settles after pairing, then with each weekly pass | 1 a day |
 | WhatsApp | Which address-book numbers have WhatsApp (whatsmeow `IsOnWhatsApp`, which also records each found account's privacy ID), only for card numbers no WhatsApp identity carries yet | Every 6 hours while such numbers are left | 20 numbers per request, at least 10 minutes apart, 60 numbers a day; each number asked at most once every 30 days |
+| WhatsApp | Who wrote in each group and when: the sender and time of every message in the history WhatsApp sent when the phone was linked, which the WhatsApp bridge keeps for later backfill, read from its database without the message text | Daily | none (read locally) |
 | Messenger | The friends list (messagix `GetContactsTask`), one request: first a test of 20, then the whole list (up to 2,000) an hour after the test succeeded | Once after login settles, then every 30 days | 2 requests a day |
 
 - A roster group is stored whether or not it has a chat in `mux`: its name, its member count, its
-  members, and when each was first and last seen (see [data-model.md](data-model.md#rosters)). A
+  members, when each was first and last seen, and, from history, how many messages each wrote and
+  when the first and last was (see [data-model.md](data-model.md#rosters)). A
   group the account has left keeps its rows, marked as left. No portal is created, nothing is
   joined, and no message is read.
 - Roster members become identities the way directory entries do, with an `identity_source` of origin
