@@ -666,7 +666,10 @@ A world map of where people live.
   without clearing the map. On opening the Map, optional photos start after the first visible
   contact marker has drawn, or once the people layer has finished with no visible marker. Explicit
   photo requests can start immediately. Tiles and live positions load independently. Refreshes
-  keep the available layers until replacements arrive. Once
+  keep the available layers until replacements arrive. When people change (a sync adds or merges
+  people, or a group's members change), an open Map and Graph page refresh once the changes
+  settle: 15 seconds after the last one, and at least once a minute while a first sync keeps
+  changing them. Once
   you pan or zoom, background results leave the camera where you put it. A failed read retries
   after 1, 2 and 4 seconds while the map is open.
   A visibility change during a read restarts marker paging from the first page. A one-shot
