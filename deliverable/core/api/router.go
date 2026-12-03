@@ -579,6 +579,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.deviceState(p), nil
 
+	case "hub.refresh":
+		return c.hubRefresh(), nil
+
 	case "media.path":
 		p, err := parse[struct {
 			URI string `json:"uri"`

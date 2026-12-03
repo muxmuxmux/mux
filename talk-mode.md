@@ -10,7 +10,8 @@ on-device transcript (see [apps.md](apps.md#on-device-language-tools)).
 - Every composer that has the microphone also has a **Talk** button beside it: a head with sound
   waves. Tapping it turns Talk mode on for that chat; tapping it again, or Back, turns it off.
   Leaving the chat, or the app going to the background, turns it off too.
-- The hub's floating buttons can include a mux button beside **+** (Settings → Talk mode →
+- The hub's floating buttons can include a mux button at the top of the stack, above **+** and the
+  dial pad (see [views.md](views.md#hub-buttons); Settings → Talk mode →
   **Floating mux button**: **Off**, **Chat button** or **Talk button**; Off by default). **Chat
   button** opens the mux assistant's chat (see [mux-ai.md](mux-ai.md#the-conversation)); **Talk
   button** opens it with Talk mode on. Without a mux assistant account, either one opens Accounts,

@@ -141,7 +141,7 @@ Without the role, everything above works as described and the phone's own dialer
 
 ### Placing a call
 
-- `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the empty search; see
+- `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the hub's **Dial pad** button; see
   [views.md](views.md#hub-search)) places the call with `TelecomManager.placeCall` when the user taps
   **Call**.
 - **SIM choice:** with one SIM, or when Android has a default SIM for calls, the call uses it. With

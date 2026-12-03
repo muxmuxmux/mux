@@ -28,7 +28,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +42,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.flow.first
@@ -55,6 +55,9 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -378,7 +381,10 @@ fun HubScreen(
     // opens without the keyboard, which a tap on the field brings up for letters.
     val phoneRole by PhoneAppHook.role.collectAsState()
     var dialPadHidden by remember(session.active) { mutableStateOf(false) }
-    val dialPad = phoneRole == PhoneRoleState.Held && !dialPadHidden && channel == null && session.type == null &&
+    // The Dial pad button opens search with the pad; Search opens it with the keyboard (views.md "Hub buttons").
+    var dialPadRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(session.searching) { if (!session.searching) dialPadRequested = false }
+    val dialPad = phoneRole == PhoneRoleState.Held && dialPadRequested && !dialPadHidden && channel == null && session.type == null &&
         (session.query.isEmpty() || isDialPadQuery(session.query))
     val dialPadNow by rememberUpdatedState(dialPad)
     fun openSearch() { search.animateTo(scope, true); session.open() }
@@ -390,6 +396,22 @@ fun HubScreen(
         if (session.searching && !dialPadNow && focus.requestFocus()) keyboard?.show()
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
+    // The floating buttons and pull-to-refresh (views.md "Hub buttons").
+    val dialer = rememberDialer()
+    val talkPrefs = api.itemTextState.globalPrefs
+    LaunchedEffect(Unit) { if (talkPrefs == null) api.itemTextState.loadGlobal() }
+    val floatingMux = TalkSettings.from(talkPrefs).floating
+    val canDial = platformCapabilities.dialPad && (phoneRole == PhoneRoleState.Held || dialer != null)
+    val hubButtonList = hubButtons(canDial, floatingMux)
+    val showHubButtons = !selection.active && !photos && !calendar && !scheduled
+    val hubButtonsHide = remember { HubButtonsScrollHide() }
+    LaunchedEffect(session.searching, channel) { hubButtonsHide.show() }
+    val refresher = remember { HubRefresher() }
+    val refreshing = refresher.refreshing
+    val refreshState = rememberPullToRefreshState()
+    fun refreshHub() = refresher.start(scope, refresh = { api.hubRefresh() }, done = { refresh.trySend(Unit) })
+    val refreshHubNow by rememberUpdatedState(::refreshHub)
+    LaunchedEffect(Unit) { HubRefreshRequests.requests.collect { refreshHubNow() } }
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
     var trackingChips by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(session.searching, calendar) {
@@ -604,6 +626,9 @@ fun HubScreen(
                 if (c != null) RailTitle(c) else Wordmark()
             }
         }, actions = {
+            if (platformCapabilities.refreshButton) IconButton(onClick = { refreshHub() }, enabled = !refreshing) {
+                Icon(MenuGlyphs.Refresh, contentDescription = "Refresh", modifier = Modifier.size(22.dp))
+            }
             if (onConnect != null) IconButton(onClick = onConnect) {
                 Icon(Glyphs.PersonAdd, contentDescription = "Connect", modifier = Modifier.size(22.dp))
             }
@@ -650,32 +675,26 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active && !photos && !calendar && !scheduled) Row(verticalAlignment = Alignment.CenterVertically) {
-            // The optional mux button beside "+" (Settings → Talk mode → Floating mux button).
-            val talkPrefs = api.itemTextState.globalPrefs
-            LaunchedEffect(Unit) { if (talkPrefs == null) api.itemTextState.loadGlobal() }
-            val floating = TalkSettings.from(talkPrefs).floating
-            if (floating != FloatingMux.Off) {
-                androidx.compose.material3.SmallFloatingActionButton(onClick = {
-                    scope.launch {
-                        val id = try { api.muxAIOpen() } catch (e: Exception) { e.rethrowCancellation(); null }
-                        // Without a mux assistant account, Accounts is where one is added (mux-ai.md).
-                        if (id == null) onAccounts()
-                        else {
-                            if (floating == FloatingMux.Talk) TalkLaunch.conversationId = id
-                            onOpenChannel(id, MuxAIName)
-                        }
+        if (showHubButtons) HubButtonStack(hubButtonList, hubButtonsHide.visible, onClick = { button ->
+            when (button) {
+                HubButton.Search -> { dialPadRequested = false; openSearch() }
+                HubButton.New -> onNewConversation()
+                HubButton.DialPad -> if (phoneRole == PhoneRoleState.Held) {
+                    dialPadRequested = true
+                    dialPadHidden = false
+                    openSearch()
+                } else dialer?.invoke("")
+                HubButton.Mux -> scope.launch {
+                    val id = try { api.muxAIOpen() } catch (e: Exception) { e.rethrowCancellation(); null }
+                    // Without a mux assistant account, Accounts is where one is added (mux-ai.md).
+                    if (id == null) onAccounts()
+                    else {
+                        if (floatingMux == FloatingMux.Talk) TalkLaunch.conversationId = id
+                        onOpenChannel(id, MuxAIName)
                     }
-                }) {
-                    if (floating == FloatingMux.Talk) Icon(Glyphs.Talk, contentDescription = "Talk to mux", modifier = Modifier.size(22.dp))
-                    else NetworkIcon(MuxAINetwork, 22)
                 }
-                androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
             }
-            FloatingActionButton(onClick = onNewConversation) {
-                Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
-            }
-        }
+        }, mux = { MuxAssistantAvatar(api, size = HubButtonSize.value.toInt(), badge = false) })
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -694,8 +713,10 @@ fun HubScreen(
                 if (profiles?.loaded != false) {
                     key(api, profileId) { ScheduledList(api, profileId, onOpenScheduled) }
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
-            } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
-                onShown = { session.open() },
+            } else Box(Modifier.fillMaxSize().nestedScroll(hubButtonsHide)
+                .pullToRefresh(refreshing, refreshState, enabled = !session.searching && !selection.active) { refreshHub() }) {
+            PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
+                onShown = { session.open() }, revealByPull = false,
                 dismissSwipe = searchDismissSwipe.takeIf { session.searching }, keepHeaderOnDismiss = keepSearchHeader,
                 onSwipeDismiss = { exitSearch(afterSwipe = true) },
                 header = {
@@ -842,7 +863,8 @@ fun HubScreen(
                         }
                     }
                     val now = MinuteClock.now
-                    LazyColumn(pullable, state = listState) {
+                    LazyColumn(pullable, state = listState,
+                        contentPadding = PaddingValues(bottom = if (showHubButtons) hubButtonsClearance(hubButtonList.size) else 0.dp)) {
                         if (pins.isNotEmpty() || stripStories.isNotEmpty() || stripNearby.isNotEmpty() || stripSteam.isNotEmpty() ||
                             stripOnline.isNotEmpty()) item(key = "pin-strip") {
                             PinStrip(pins, api,
@@ -933,6 +955,8 @@ fun HubScreen(
                 }
             }
             }
+            }
+            PullToRefreshDefaults.Indicator(refreshState, refreshing, Modifier.align(Alignment.TopCenter))
             }
         }
         }
