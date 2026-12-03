@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-multisend-routes-map-guesses",
+  "buildId": "android-20261203-voice-graph-dialpad",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1776,6 +1776,31 @@
       "id": "map-guesses-default-on",
       "description": "Open Map: people known only by phone number appear faded with a halo, and their card says Guessed from phone number",
       "destination": "graph"
+    },
+    {
+      "id": "messenger-voice-arrives",
+      "description": "A voice message someone sends you on Messenger arrives as a playable voice note",
+      "destination": "inbox"
+    },
+    {
+      "id": "voice-clone-empty-retry",
+      "description": "Voice clone shows an empty clip list with Retry instead of an error",
+      "destination": "graph"
+    },
+    {
+      "id": "contacts-name-link",
+      "description": "Contacts on Messenger and WhatsApp link to their address-book entries more reliably",
+      "destination": "graph"
+    },
+    {
+      "id": "map-no-big-group-strangers",
+      "description": "Map keeps strangers from big groups off and places addresses in the right country",
+      "destination": "graph"
+    },
+    {
+      "id": "dialpad-full-width",
+      "description": "The dial pad spans the full screen width with larger keys, plus Call and Message buttons",
+      "destination": "inbox"
     }
   ]
 }
