@@ -982,7 +982,8 @@ fun PersonScreen(
             },
         )
     }
-    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
+    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }, showSubject = true) }
+    ScreenNotices(pendingSends.snackbar)
 }
 
 @Composable

@@ -359,7 +359,7 @@ fun BlastScreen(
     }
 
     emailReport?.let { target ->
-        EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { refresh.trySend(Unit) })
+        EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { refresh.trySend(Unit) }, showSubject = true)
     }
     discard?.let { (broadcastId, route) ->
         DiscardFailedSendDialog(

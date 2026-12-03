@@ -63,4 +63,16 @@ object UiState {
     /** The Blast timeline open on screen, independent of the original conversation's read state. */
     @Volatile
     var visibleBlastId: Long? = null
+
+    /**
+     * Short confirmations for the active screen's snackbar, such as a Report that closed the screen
+     * it was opened from (email.md "Report an email").
+     */
+    val notices = kotlinx.coroutines.channels.Channel<ScreenNotice>(capacity = 8)
 }
+
+/**
+ * A confirmation that is shown only while it is fresh, so it never surfaces out of context later.
+ * [leaving] is the conversation whose view closes because of it, which leaves it to the next screen.
+ */
+data class ScreenNotice(val text: String, val at: Long, val leaving: Long? = null)

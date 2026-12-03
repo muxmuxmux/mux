@@ -154,6 +154,7 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 	}
 	byValidity := map[uint32][]uint32{}
 	removed := false
+	marks := map[int64]ReportedEmail{}
 	for _, t := range pick {
 		p := t.p
 		if p.UID != 0 {
@@ -164,6 +165,7 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 			if err = st.DeleteItem(ctx, t.it.ID); err != nil {
 				return err
 			}
+			marks[t.it.ID] = removedMark(t.it, p, action)
 			removed = true
 			continue
 		case ActionArchive:
@@ -203,6 +205,10 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 	}
 	if removed {
 		st.MarkThreadsDirty()
+		// A later Report on one of these shows where it went (email.md, Report an email).
+		if err = recordRemoved(ctx, st, a.opts.AccountID, marks); err != nil {
+			return err
+		}
 	}
 	switch action {
 	case ActionUnread:

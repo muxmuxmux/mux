@@ -1084,6 +1084,11 @@ func (a *Account) finishConversations(ctx context.Context, touched map[int64]boo
 
 func (a *Account) finishConversationsLocked(ctx context.Context, touched map[int64]bool) error {
 	st := a.opts.Store
+	var hidden map[string]bool
+	if IsGenericMailNetwork(a.opts.Provider.Network) && len(touched) > 0 {
+		// Messages hidden in mux from Report leave the Inbox here only (email.md, Report an email).
+		hidden, _ = hiddenEmails(ctx, st, a.opts.AccountID)
+	}
 	for convID := range touched {
 		items, err := st.ConversationItems(ctx, convID)
 		if err != nil {
@@ -1117,7 +1122,7 @@ func (a *Account) finishConversationsLocked(ctx context.Context, touched map[int
 					unread++
 				}
 			}
-			if hasFlag(p.Labels, `\Inbox`) {
+			if hasFlag(p.Labels, `\Inbox`) && !hidden[it.NativeID] {
 				inbox = true
 			}
 		}

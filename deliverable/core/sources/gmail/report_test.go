@@ -20,12 +20,12 @@ func TestReportOutlookArchiveKeepsTheLocalMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts := h.acc.ReportMailActions(it, p); !opts.Archive || opts.Spam || opts.SpamIncludesArchive {
+	if opts := h.acc.ReportMailActions(ctx, it, p); !opts.Archive || opts.Spam || opts.SpamIncludesArchive {
 		t.Fatalf("invalid Outlook report options: %+v", opts)
 	}
 	old := *p
 	old.UIDValidity++
-	if opts := h.acc.ReportMailActions(it, &old); opts.Archive || opts.Spam || opts.SpamIncludesArchive {
+	if opts := h.acc.ReportMailActions(ctx, it, &old); opts.Archive || opts.Spam || opts.SpamIncludesArchive {
 		t.Fatal("a changed mailbox validity still offered report moves")
 	}
 	applied, err := h.acc.ApplyReportMailAction(ctx, it, ActionArchive)
