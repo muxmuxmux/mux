@@ -54,7 +54,9 @@ those accounts.
   - **Limits.** At most one send to a chat in 10 minutes and 20 sends in a rolling day in all, and
     on WhatsApp and Messenger each, sends at least 2 minutes apart and at most 10 a day (see
     [outbound.md](outbound.md#ban-safety)). A send over a limit is not sent. A send whose outcome
-    is uncertain is never retried.
+    is uncertain is never retried. These limits hold whatever the mux assistant's
+    [Background AI setting](mux-ai.md#background-ai-setting) is, including **No limits**, which
+    removes only the background turns' run and token budgets.
   - **Log and undo.** Every background send posts a card in the mux chat that notifies, naming the
     chat and network from mux's own data and the start of the text. Where the network can delete
     a sent message for everyone, the card offers **Delete for everyone**, with the usual
@@ -402,6 +404,21 @@ those accounts.
   text and time. It drops every other notification unread, never logs notification text and never
   dismisses or acts on a notification.
 
+## Messenger encrypted history
+
+The restore of Messenger's encrypted chat history (see
+[chat-networks.md](chat-networks.md#messenger-encrypted-history)) was approved by the user on
+2026-12-02, including enrolling `mux` as a device of the account's secure storage backup and
+uploading the user's own encrypted DMs sent from `mux` to it afterwards.
+
+- PIN attempts are limited by Messenger, and running out may make the backup unrecoverable. Each
+  attempt is one explicit tap. `mux` never retries one, never sends one by itself and never sends
+  one when Messenger reports no attempts left. With 2 or fewer left the user confirms first.
+- The PIN is never stored or logged; its bytes are zeroed after the attempt.
+- Pacing: one history page (up to 25 messages) at a time per account, at least 20 seconds apart,
+  and at most 300 pages per account per day. The job runs only while the account is connected and
+  resumes the next day once the daily cap is reached.
+
 ## Person actions on a network
 
 Blocking, unblocking, reporting, deleting or closing a chat and removing a connection on a network
@@ -567,6 +584,50 @@ Beeper keeps running in parallel until the user decides to switch.
 | XMPP messages are not end-to-end encrypted in `mux` | Contacts who use OMEMO can't be read in `mux` | The login step says so; encrypted messages show a notice; OMEMO waits for a maintained Go library (see [xmpp.md](xmpp.md#encryption-omemo)) |
 | Maintenance | Ongoing time | Connectors stay upstream; `mux` owns only `localmx`, sources, store and UI |
 
+## Screen sharing
+
+Chats, mail and codes stay off a shared, recorded or cast screen by default.
+**Settings → Privacy & security → Hide mux from screen sharing** is on by default (see
+[views.md](views.md#sections)). It is a setting of this device. It is stored locally and is not
+in backups, sign-in files or the settings exchange. Changing it takes effect at once, in every open
+mux window, without a restart.
+
+- **Android 15 and later.** While the setting is on, mux marks the root view of every window it
+  shows as sensitive content (`View.setContentSensitivity(CONTENT_SENSITIVITY_SENSITIVE)`, API 35).
+  This covers its activities and its dialogs, sheets and menus. Android then hides those windows
+  from screen sharing, screen recording and casting through MediaProjection. The user's own
+  screenshots still capture mux. Android may exempt some capture sessions, such as one started by
+  the system or by an app holding a streaming role, and it may blank the whole window rather
+  than only the sensitive view **[unverified]**. On an Android 15 emulator, `adb shell screenrecord`
+  still records mux with the setting on. It captures the display from the shell rather than through
+  MediaProjection **[unverified]**, so it does not show the sharing behavior.
+- **Android 14 and earlier.** Android offers no way to hide an app only from sharing. The page
+  shows a second switch, **Also block screenshots**, off by default. Its note says that on this
+  Android version blocking screenshots is the only way to hide mux from screen sharing. Turning it
+  on sets `FLAG_SECURE` on mux's windows. This blanks mux in screen sharing and recordings and
+  blocks the user's own screenshots of mux. With it off, nothing is hidden from sharing on these
+  versions, and the main switch's note says so.
+- **Recent apps.** While the setting is on, on Android 13 and later, mux also asks Android not to
+  keep a screenshot of it for the Recents screen (`Activity.setRecentsScreenshotEnabled(false)`,
+  API 33). Once mux is in the background, its Recents card is blank. Opening Recents straight from
+  mux can still show the live window while it animates. On Android 12 and earlier, Recents hides
+  mux only when **Also block screenshots** is on.
+- **Mac.** While the setting is on, every mux window, including its dialogs and popups, has its
+  `NSWindow` sharing type set to none. Screen sharing, recording and other apps' captures do not
+  see these windows. On macOS 27 this also leaves mux out of the user's own screenshots: a
+  `screencapture` of the screen omits the window, and a capture of the window alone fails. The
+  setting's note says this. Whether every ScreenCaptureKit-based sharing app honors it on every
+  macOS version is **[unverified]**.
+- **Mac screenshots.** **Help → Show mux in Screenshots for 1 Minute** lets the user take their
+  own screenshot without changing the setting: windows go back to the read-only sharing type for
+  one minute, then hide again if the setting is still on.
+- **Turning it off** restores normal capture on every platform. Windows are no longer marked
+  sensitive, `FLAG_SECURE` is cleared, Recents keeps its screenshot again and Mac windows go back
+  to the read-only sharing type. Screens that always block screenshots keep doing so, for example
+  the recovery code screens of portable backups.
+- A new window can show for a moment before it is marked, for example a dialog's first frame.
+  Whether that frame can reach a capture is **[unverified]**.
+
 
 ## Portable backups
 
@@ -604,11 +665,16 @@ is a protected right. [Friends' voices](talk-mode.md#friends-voices) therefore f
   app storage. They are never uploaded, synced or shared. They are not part of portable backups,
   the sign-in file, the settings exchange, diagnostics, Android backup or any export. The MCP
   server, phone tools and the mux assistant cannot list, play or use them.
-- **Only for listening.** A cloned voice only reads messages the person sent, to the user, in Talk
-  mode. It is never used for anything sent: voice notes, calls, Blasts, replies or the mux
-  assistant. No action renders a cloned voice to a file or shares it.
-- **Only their own words.** It reads the person's exact message text, never translations,
-  summaries, descriptions or generated text.
+- **Only for listening.** A friend's cloned voice only reads messages that friend sent, to the user,
+  in Talk mode. No cloned voice is ever used for anything sent: voice notes, calls, Blasts or
+  replies. No action renders a cloned voice to a file or shares it.
+- **The user's own voice for mux.** By the user's explicit decision (December 2026), the mux
+  assistant may read its replies to the user in a synthetic copy of the user's own voice. Only a
+  voice built on the user's own profile can be mux's voice. A friend's voice can never be chosen
+  for mux, and the app enforces it.
+- **Only their own words.** A friend's voice reads only that friend's exact message text, never
+  translations, summaries, descriptions or generated text. The user's own voice reads only the mux
+  assistant's replies to the user.
 - **Always labelled.** While a cloned voice speaks, the talk area says "Synthetic voice" with the
   person's name.
 - **Easy to remove.** Each voice can be turned off or deleted on its page. **Delete all synthetic

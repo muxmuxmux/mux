@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -154,7 +153,7 @@ class MainActivity : ComponentActivity() {
         legacyPhotos = savedInstanceState?.getBoolean("backup.legacyPhotos") == true
         DataArchivePanel.initialize(applicationContext)
         if (!AndroidCore.hasStore(this)) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            ScreenShareGuard.requireSecure(this, true)
             setContent {
                 LaunchedEffect(DataArchivePanel.restored) {
                     if (DataArchivePanel.restored) startMain(savedInstanceState)
@@ -183,7 +182,7 @@ class MainActivity : ComponentActivity() {
         if (mainOpened) return
         mainOpened = true
         PortableBackup.code = ""
-        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ScreenShareGuard.requireSecure(this, false)
         // Hooks the screens use; none of them needs the core. Some are read while composing (the
         // Calendar channel), so they are in place before the first frame.
         settingsExchange.bind()
@@ -205,6 +204,12 @@ class MainActivity : ComponentActivity() {
                 startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.parse("package:$packageName")))
             }
+        }
+        // The hub's pull-to-refresh re-reads the phone's own providers (views.md "What refresh does").
+        io.most.shared.DeviceRefreshHook.refresh = {
+            PhoneCalendar.refresh()
+            CallHistory.refresh()
+            PhoneSms.refresh(applicationContext)
         }
         if (PhoneRole.available(this)) {
             io.most.shared.PhoneAppHook.requestRole = {

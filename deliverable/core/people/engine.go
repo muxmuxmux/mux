@@ -440,7 +440,32 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			r.searchOnly = nonLive == 0
 		}
 	}
-	return rows.Err()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	// An identity with no provenance at all, in no conversation and no item, is only an incidental
+	// observation (a WhatsApp push name synced from a big group): a directory identity, never an
+	// engaged person (people.md "Tiers and directory identities").
+	orows, err := db.QueryContext(ctx, `SELECT i.id FROM most_identity i
+		WHERE NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_conversation_identity ci WHERE ci.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_item_identity ii WHERE ii.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_item it WHERE it.sender_identity_id = i.id)`)
+	if err != nil {
+		return err
+	}
+	defer orows.Close()
+	for orows.Next() {
+		var id int64
+		if err = orows.Scan(&id); err != nil {
+			return err
+		}
+		if i, ok := snap.byID[id]; ok && !IsContactNetwork(snap.idents[i].Ref.Network) && !snap.idents[i].known {
+			snap.idents[i].dirOnly = true
+		}
+	}
+	return orows.Err()
 }
 
 // nameKeyPrefix marks the match key of a unique full name shared with a contact card.
@@ -459,9 +484,45 @@ func fullName(name string) string {
 }
 
 // addNameKeys gives a contact card and the chat or email identities whose full name equals the
-// card's a shared name key, when the match is unique (people.md rule 3): exactly one card has the
-// name, and no network has two identities with it.
+// card's a shared name key, when the match is unique (people.md rule 3): the cards with the name are
+// one person by their phone and email keys, and each network has one identity with the name outside
+// that person. A network that already has an identity of the name in that person links only a
+// keyless one (a WhatsApp privacy ID without its phone number), never a namesake with a number.
 func addNameKeys(idents []identRow) {
+	parent := make([]int, len(idents))
+	for i := range parent {
+		parent[i] = i
+	}
+	find := func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	strong := func(i int) bool {
+		for _, k := range idents[i].Keys {
+			if strings.HasPrefix(k, "phone:") || strings.HasPrefix(k, "email:") {
+				return true
+			}
+		}
+		return false
+	}
+	holder := map[string]int{}
+	for i := range idents {
+		for _, k := range idents[i].Keys {
+			if !strings.HasPrefix(k, "phone:") && !strings.HasPrefix(k, "email:") {
+				continue
+			}
+			if j, ok := holder[k]; ok {
+				if ri, rj := find(i), find(j); ri != rj {
+					parent[ri] = rj
+				}
+			} else {
+				holder[k] = i
+			}
+		}
+	}
 	cards := map[string][]int{}
 	others := map[string]map[string][]int{} // name → network → identities
 	for i := range idents {
@@ -488,15 +549,38 @@ func addNameKeys(idents []identRow) {
 		others[n][net] = append(others[n][net], i)
 	}
 	for n, cs := range cards {
-		if len(cs) != 1 || len(others[n]) == 0 {
+		if len(others[n]) == 0 {
 			continue
 		}
-		// A network with two identities of the name links neither; other networks still link.
+		// Duplicate cards (a SIM and a Google copy) that share a phone or email are one card here.
+		root := find(cs[0])
+		one := true
+		for _, c := range cs[1:] {
+			if find(c) != root {
+				one = false
+				break
+			}
+		}
+		if !one {
+			continue
+		}
+		// A network with two identities of the name outside the card's person links neither; other
+		// networks still link.
 		var linked []int
 		for _, ids := range others[n] {
-			if len(ids) == 1 {
-				linked = append(linked, ids[0])
+			var outside []int
+			inside := false
+			for _, i := range ids {
+				if find(i) == root {
+					inside = true
+				} else {
+					outside = append(outside, i)
+				}
 			}
+			if len(outside) != 1 || (inside && strong(outside[0])) {
+				continue
+			}
+			linked = append(linked, outside[0])
 		}
 		if len(linked) == 0 {
 			continue

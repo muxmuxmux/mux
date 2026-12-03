@@ -30,6 +30,9 @@ type Capabilities struct {
 	// Wake: whether the core checks the connection after the phone wakes (Wake, battery.md), or
 	// why the connector needs none.
 	Wake Capability `json:"wake"`
+	// Refresh: what the hub's pull-to-refresh does for the network (views.md "What refresh
+	// does"), or why it does nothing there.
+	Refresh Capability `json:"refresh"`
 	// Directory: whether the account's contacts or a user search feed the directory
 	// (directory.md "Directory sources").
 	Directory Capability `json:"directory"`
@@ -107,7 +110,7 @@ const noPresenceBroadcast = "mux never sends the user's own presence on this net
 
 // fields lists the capabilities by name, for the tests and the docs.
 func (c Capabilities) fields() map[string]Capability {
-	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory,
+	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "refresh": c.Refresh, "directory": c.Directory,
 		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail, "realtime_custom_status": c.CustomStatus, "stories": c.Stories,
 		"presence_broadcast": c.PresenceBroadcast, "incoming_calls": c.IncomingCalls, "chat_customization": c.ChatCustomization,
 		"typing_receive": c.TypingReceive, "typing_send": c.TypingSend,
@@ -164,6 +167,7 @@ var IncomingMailCapabilities = Capabilities{
 	Broadcasts:          No("SMTP is available for individual email only"),
 	Requests:            No("native email has no message requests"),
 	Wake:                Yes("recheck the connection or poll after device wake (email.md)"),
+	Refresh:             Yes("checks every mail account now: Gmail history, an IMAP or POP3 poll, at most every 30 seconds"),
 	Directory:           Yes("correspondents appear as messages sync (email.md)"),
 	LiveLocationReceive: No("the email protocols do not carry live locations"),
 	LiveLocationSend:    No("the email protocols do not carry live locations"),
@@ -187,6 +191,7 @@ var SteamCapabilities = Capabilities{
 	Broadcasts:          No("Steam supports individual text replies only"),
 	Requests:            Yes("incoming friend requests from the Android Friends roster"),
 	Wake:                No("the Android Steam session reconnects itself"),
+	Refresh:             No("the Android Steam session reconnects and catches up itself"),
 	Directory:           Yes("Steam delivers confirmed Friends, persona names and live activity through the logged-in session"),
 	LiveLocationReceive: No("Steam Friends text has no live location"),
 	LiveLocationSend:    No("Steam Friends text has no live location"),
@@ -209,6 +214,7 @@ var MacMessagesCapabilities = Capabilities{
 	Broadcasts:          No("iMessage reads history from Messages"),
 	Requests:            No("the Messages store supplies local history"),
 	Wake:                No("the Mac host checks the local store"),
+	Refresh:             No("the Mac host reads the local Messages store as it changes"),
 	Directory:           No("local chats supply their own participants"),
 	LiveLocationReceive: No("the Mac source imports plain message content"),
 	LiveLocationSend:    No("sending stays in Messages"),
@@ -236,6 +242,7 @@ var sourceCapabilities = map[string]Capabilities{
 		Broadcasts:          No("Phone SMS reads device history; send from the default SMS app"),
 		Requests:            No("the Android SMS provider holds sent and received messages"),
 		Wake:                No("the Android provider reports changes locally"),
+		Refresh:             Yes("the app re-reads the phone's SMS provider"),
 		Directory:           No("SMS rows supply only their correspondent"),
 		LiveLocationReceive: No("plain SMS has no live location event"),
 		LiveLocationSend:    No("Phone SMS opens the default SMS app to compose"),
@@ -261,6 +268,7 @@ var MuxAICapabilities = Capabilities{
 	Broadcasts:          No("the one contact is the assistant, fixed at setup"),
 	Requests:            No("the contact is fixed at setup; nobody can request a chat"),
 	Wake:                No("the provider holds no connection; turns start from the composer or a rule"),
+	Refresh:             No("nothing to fetch: turns start from the composer or a rule"),
 	Directory:           No("the only contact is mux"),
 	LiveLocationReceive: No("the assistant has no location to share"),
 	LiveLocationSend:    No("device location is a separate per-use tool, never a share"),
@@ -282,7 +290,9 @@ var MuxAICapabilities = Capabilities{
 // Reasons shared by several networks.
 const (
 	ownKeepalive = "the connector keeps its connection alive and reconnects itself (chat-networks.md)"
-	chatsOnly    = "no directory source: people become identities as their chats sync (directory.md)"
+	// ownRefresh is why a pull adds nothing for a connector that keeps its own connection.
+	ownRefresh = "the connector keeps its connection and catches up itself; a pull requests no sync, so it never bursts history requests"
+	chatsOnly  = "no directory source: people become identities as their chats sync (directory.md)"
 	// Live location reasons (location-sharing.md "What each connector does").
 	noLiveNetwork = "the network has no live location"
 	noLiveBridged = "the connector bridges no live location"
@@ -299,6 +309,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
 		Requests:            Yes(`"Not in contacts" chats (requests.md)`),
 		Wake:                Yes("wakeWhatsApp"),
+		Refresh:             Yes("the wake connection check only, at most every 5 minutes (safety.md)"),
 		Directory:           Yes("the address book WhatsApp synced, search, phone lookup"),
 		LiveLocationReceive: No("the connector bridges only the start; mux follows later positions only if WhatsApp sends them to linked devices [unverified]"),
 		LiveLocationSend:    No("how WhatsApp delivers updates is [unverified]; a one-time location is sent instead"),
@@ -320,6 +331,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            Yes(`"Not in contacts" chats (requests.md)`),
 		Wake:                Yes(`wakeTelegram (chat-networks.md "Telegram keepalive")`),
+		Refresh:             Yes("the wake connection check, at most every minute; a reconnect catches up as after a wake"),
 		Directory:           Yes("contacts, search, phone and username lookup"),
 		LiveLocationReceive: Yes("mux reads the live location edits the connector drops, from the login's gotd updates"),
 		LiveLocationSend:    Yes("telegramLive: inputMediaGeoLive, then editMessage updates and stopped"),
@@ -341,6 +353,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
 		Requests:            Yes("message requests, accept and delete"),
 		Wake:                Yes("wakeMessenger"),
+		Refresh:             Yes("the wake connection check only, at most every 5 minutes (safety.md)"),
 		Directory:           Yes("search while typing, the friends export"),
 		LiveLocationReceive: No("the connector bridges only the start, as a notice; updates stay in Messenger"),
 		LiveLocationSend:    No(noLiveSend),
@@ -362,6 +375,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
 		Requests:            Yes("message requests, accept and delete"),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           Yes("search while typing, on the strict default limits"),
 		LiveLocationReceive: No("the connector bridges only the start, as a notice; updates stay in Instagram"),
 		LiveLocationSend:    No(noLiveSend),
@@ -383,6 +397,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            No("Google Messages has no request concept (requests.md)"),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           Yes("the paired phone's contacts, phone and email lookup"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveSend),
@@ -404,6 +419,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            Yes("message requests, accept and delete"),
 		Wake:                Yes(`wakeSignal, one /v1/keepalive on the websocket (chat-networks.md "Signal")`),
+		Refresh:             Yes("the wake connection check, at most every minute; a reconnect catches up as after a wake"),
 		Directory:           Yes(`one phone lookup by contact discovery per scan or search; no listing or search (directory.md "Signal contact discovery")`),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
@@ -425,6 +441,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            Yes("message requests, accepted by mux's own call"),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           Yes("typeahead search while typing, the Connections.csv export"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
@@ -446,6 +463,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            No("the client library has no Slack Connect invitation call (requests.md)"),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           Yes("workspace members (Directory), email lookup"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
@@ -468,6 +486,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          No("Discord chats never get broadcasts"),
 		Requests:            Yes("message and friend requests (Requests, AnswerRequest)"),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           No(chatsOnly),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
@@ -489,6 +508,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            Yes("chat requests (Requests, AnswerRequest)"),
 		Wake:                No(`the connector keeps a long-poll /sync running (chat-networks.md "Reddit")`),
+		Refresh:             No(`the connector keeps a long-poll /sync running (chat-networks.md "Reddit")`),
 		Directory:           No(chatsOnly),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
@@ -510,6 +530,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          No("X chats never get broadcasts"),
 		Requests:            Yes("message requests, accept and delete"),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           Yes("@handle lookup"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
@@ -531,6 +552,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          No("LINE chats never get broadcasts"),
 		Requests:            Yes(`group invitations arrive as message requests (chat-networks.md "LINE")`),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           No("no directory sync and no live search (directory.md)"),
 		LiveLocationReceive: No(noLiveBridged + " [unverified]"),
 		LiveLocationSend:    No(noLiveSend),
@@ -552,6 +574,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
 		Requests:            Yes(`space invitations, accepted by joining and declined by leaving (InvitesAsRequests, requests.md)`),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           No("the connector lists no contacts and has no user search (directory.md)"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
@@ -573,6 +596,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            Yes("room invitations from the sync, read-only: mux never accepts or declines them; Open in app (matrixRequests, requests.md)"),
 		Wake:                Yes(`wakeMatrix (matrix.md "Sync and battery")`),
+		Refresh:             Yes("the wake connection check, at most every minute; a reconnect catches up as after a wake"),
 		Directory:           No("mux never queries an identity server (matrix.md)"),
 		LiveLocationReceive: Yes("MSC3489 beacon_info and beacons, stable and unstable names, in mux's Matrix connector"),
 		LiveLocationSend:    Yes("matrixLive: a beacon_info state event, beacons, and beacon_info with live false"),
@@ -594,6 +618,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          No("IRC chats never get broadcasts"),
 		Requests:            No("a query from anyone opens as a chat; IRC has no requests"),
 		Wake:                Yes("wakeIRC, while a connection is open (irc.md)"),
+		Refresh:             Yes("the wake connection check, at most every minute; a reconnect catches up as after a wake"),
 		Directory:           No(chatsOnly),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
@@ -615,6 +640,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            No("subscription requests are not answered (xmpp.md)"),
 		Wake:                No(ownKeepalive),
+		Refresh:             No(ownRefresh),
 		Directory:           No(chatsOnly),
 		LiveLocationReceive: No("the connector drops pubsub events, which carry XEP-0080 positions"),
 		LiveLocationSend:    No("a PEP publish reaches every presence subscriber, not one chat"),
@@ -636,6 +662,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          No("Bonjour chats never get broadcasts"),
 		Requests:            No("peers on the Wi-Fi have no requests"),
 		Wake:                No(`runs on the Wi-Fi link only while the app wants it (xmpp.md "Bonjour chat")`),
+		Refresh:             No(`runs on the Wi-Fi link only while the app wants it (xmpp.md "Bonjour chat")`),
 		Directory:           No("peers appear as the Wi-Fi announces them"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),

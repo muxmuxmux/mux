@@ -40,6 +40,8 @@ func (c *Core) muxAIRules() (*muxrules.Service, error) {
 			Drafts:    muxAIDrafts{c},
 			Runner:    muxAIRunner{c},
 			UserText:  c.muxAITurnText,
+			// Read on every evaluation and run (mux-ai.md "Background AI setting").
+			Background: c.muxAIBackground,
 		})
 		if r.err == nil {
 			r.err = muxrules.RegisterTools(c.muxAIBroker(), r.svc)

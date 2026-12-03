@@ -49,7 +49,52 @@ Extra history is currently available for Matrix and Reddit chats whose exact log
 and already has a history anchor. The provider controls retention, visibility and decryption.
 Each request is for one page, up to 25 messages. A provider cursor is kept for the next page.
 Older pages do not create unread counts or arrival notifications. Other providers keep their
-existing behavior.
+existing behavior. Messenger's encrypted chats have their own restore, described below.
+
+### Messenger encrypted history
+
+A newly linked Messenger device sees only the end-to-end encrypted messages that arrive after it
+was linked. Messenger keeps older encrypted messages in its secure storage backup, which is
+unlocked with the user's six-digit PIN. mautrix-meta (`pkg/messagix/securehistory`) implements the
+restore an official client runs on a new device. On 2026-12-02 the user approved running it from
+`mux`, including enrolling `mux` as a device of the backup and, after that, the connector's upload
+of the user's own encrypted DMs sent from `mux` to the backup.
+
+- **Entry point.** Messenger account settings has **Restore encrypted chat history** (see
+  [login-and-health.md](login-and-health.md#account-settings)). `mux` never asks for the PIN during
+  sign-in: the connector's sign-in PIN step stays off, so the restore has one path with one set of
+  safeguards.
+- **Status.** Opening the restore asks Messenger whether the account has a PIN backup and how many
+  PIN attempts it has left (the backup lookup and the Vesta login init query; neither uses an
+  attempt). An account without a backup says so and offers nothing more.
+- **One attempt per tap.** Each tap on **Restore** sends exactly one PIN attempt, the OPAQUE login
+  against Meta's HSM-backed Vesta service. `mux` never retries, queues or repeats an attempt, and
+  never sends one while another is running. A wrong PIN shows the attempts left that Messenger
+  reports. When Messenger reports 2 or fewer before an attempt, the user must first tick
+  "I understand history may be lost". When it reports none, no attempt is offered and the row says
+  to reset the PIN in Messenger on a device where the chats are available. Whether a wrong PIN the
+  client itself detects uses an attempt is **[unverified]**; `mux` assumes it does.
+- **The PIN** is never stored, logged, put in diagnostics or sent anywhere except into the OPAQUE
+  exchange. The core copies it into a byte buffer that is zeroed when the attempt ends and also
+  zeroes the request bytes it arrived in. The dialog clears its field as soon as the attempt is
+  sent.
+- **Enrollment.** A correct PIN recovers the backup's keys, and `mux`'s linked Messenger device is
+  added to the backup as a new device (`EBAddDeviceMutation`), as an official client does. The
+  device state lives in the login's metadata. Encrypted history is used only after Messenger
+  confirms the enrollment; until then the connector behaves as before. From then on, encrypted DMs
+  the user sends from `mux` are also uploaded to the backup, as an official client does.
+- **Restoring.** After enrollment a background job pages backwards through each encrypted Messenger
+  chat that `mux` already has, most recent activity first, through the connector's ordinary history
+  fetch. That includes the chat's older unencrypted history when Messenger links one. Each page is
+  up to 25 messages, kept to the [Meta pacing](safety.md#messenger-encrypted-history). The job never
+  creates a chat `mux` does not have. Restored messages are older history: no unread counts, no
+  notifications, and the chat's last activity does not move. A message `mux` already has, from live
+  sync or an earlier page, is matched by its message ID and is not added again. Media is fetched
+  only when it is opened.
+- **Progress.** The restore row shows chats done out of the total and the number of messages
+  restored. It survives a restart. **Stop** pauses the job; **Resume** continues where it stopped.
+  An error ends the current chat's pass with a status line, and the job moves on to the next chat.
+  While the account is not connected the job waits.
 
 ## Message features
 

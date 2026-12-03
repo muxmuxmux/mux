@@ -246,7 +246,8 @@ card's `result` names the card: `approval`, `error`, `usage`, `sign_in`, `not_el
 for; it has no controls), `attachment_note` (the note that the model cannot read an attachment),
 or one of the [scheduled follow-up](mux-ai.md#scheduled-follow-ups) cards: `followup` (set,
 changed or cancelled), `followup_due` (a run starting), `followup_run` (its result),
-`followup_skipped` and `needs_tap` (what a background run needs the user's tap for; it has no
+`followup_skipped` (with `reason` `background_ai_off` when the
+[Background AI setting](mux-ai.md#background-ai-setting) is Off) and `needs_tap` (what a background run needs the user's tap for; it has no
 controls). An approval card adds `state`
 (`pending`, `approved`, `declined` or `expired`) and `approval` with `id`, `tool`, `action`,
 and `proposal` (`summary` and `detail`). A rule run card adds `rule_id` and
@@ -330,6 +331,31 @@ default is Everything.
 `muxai.followups.changed` carries `profile_id` whenever a follow-up is saved, edited, cancelled or
 runs. Follow-ups use the core's timer: they are exact schedules in `timers.next`.
 
+#### Background AI
+
+The methods behind the mux profile's **Background AI** section (see
+[Background AI setting](mux-ai.md#background-ai-setting)). The setting is device-wide.
+
+- `muxai.background.get` returns:
+  - `mode`: `off`, `limited` (With limits) or `unlimited` (No limits);
+  - `limits`: `run_calls`, `run_tokens`, `run_minutes`, `daily_runs` (for each rule or follow-up)
+    and `account_daily_tokens`, the values With limits uses;
+  - `defaults` and `maximums` in the same shape; every limit's minimum is 1;
+  - `run`: the bounds the next run gets in this mode, `calls`, `tokens` (0 for no token bound) and
+    `minutes`;
+  - `usage` for the user's local day: `day` (`YYYY-MM-DD`), `accounts` (each `id` and `tokens`),
+    and `rules` and `followups` (each `id` and `runs`).
+
+  Without a stored setting it returns `limited` with the defaults.
+- `muxai.background.set` takes `mode` and an optional `limits` with all five fields; without
+  `limits` the stored ones stay. A mode other than the three, or a limit that is not a whole number
+  from 1 to its maximum, is refused with a message naming the field and its range, and nothing
+  changes. It saves the setting in the Store's meta and returns the same as `muxai.background.get`.
+
+`muxai.background.changed` carries `mode` and `limits` whenever the setting is saved. The send
+limits of [Sending from background turns](mux-ai.md#sending-from-background-turns) are not part of
+this setting and apply in every mode.
+
 ### Required queries
 
 - `data.source_coverage(profile_id, account_id?)` returns committed revision, schema, coverage and
@@ -348,11 +374,13 @@ The API answers at least these queries:
   archived ones (`archived_only`), the ones with a pending snooze, hidden or not (`snoozed_only`), and
   the muted ones (`muted_only`)
 - a person timeline
-- a person's own voice notes for their Voice clone page (see
-  [talk-mode.md](talk-mode.md#the-voice-clone-page)): `person.voice_notes(person_id, limit?)`
-  returns, newest first, the voice notes whose sender identity belongs to the person and that are
-  not the user's own, with stored audio only. Each has the item, its network and its chat's title.
-  The method is in-app only. The MCP server and phone tools do not expose it.
+- a person's own clips for their Voice clone page (see
+  [talk-mode.md](talk-mode.md#the-voice-clone-page)): `person.voice_clips(person_id, limit?)`
+  returns, newest first, the voice notes, audio files, videos and stories whose sender identity
+  belongs to the person and that are not the user's own. Each has the item, its `source` (`voice`,
+  `video` or `story`), its network, its chat's title, and whether its media is on the device. With
+  `own`, it returns the user's own sent clips instead, for the user's own voice. The method is
+  in-app only. The MCP server and phone tools do not expose it.
 - a channel view of one conversation
 - a chat's room state for [Chat info](views.md#chat-info): `conversation.chat_state(conversation_id,
   profile_id?)` returns `topic`, `disappearing` (`type`, `timer_ms`) or none, `admins_only`, and

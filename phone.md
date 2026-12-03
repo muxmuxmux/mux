@@ -141,9 +141,12 @@ Without the role, everything above works as described and the phone's own dialer
 
 ### Placing a call
 
-- `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the empty search; see
+- `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the hub's **Dial pad** button; see
   [views.md](views.md#hub-search)) places the call with `TelecomManager.placeCall` when the user taps
   **Call**.
+- The dial pad spans the full width of the screen: the typed number with ⌫ at the top, the 12 keys
+  in a 3 × 4 grid of equal keys at least 64 dp tall with the letters under the digits, and a large
+  green **Call** below them (see [views.md](views.md#hub-search)).
 - **SIM choice:** with one SIM, or when Android has a default SIM for calls, the call uses it. With
   several SIMs and no default, a sheet asks which SIM to use. The user can also hold **Call** to
   pick a SIM.
@@ -201,7 +204,8 @@ middle part scrolls, and **End** stays in place.
     number).
 - **Bottom:** one large red **End** button, centred.
 - **Keypad** replaces the grid where it was. The touch tones typed so far show above it, and
-  **Hide** returns to the grid.
+  **Hide** returns to the grid. It uses the same keys as the dial pad: a 3 × 4 grid that spans
+  the screen's width, with keys at least 64 dp tall.
 - **Two calls:** a compact card above the grid lists both calls, each with its name and its state
   ("On hold", the running time), with **Swap** and **Merge** when the network allows them. A merged
   call shows "Conference call" with the number of people. **Manage conference** lists them, and

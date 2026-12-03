@@ -58,9 +58,10 @@ class VoiceCloneTest {
     }
 
     @Test
-    fun voiceCloneIsInTheMenuForOtherPeopleOnly() {
+    fun voiceCloneIsInTheMenuWhereAvailable() {
         assertTrue(profileMenu(ProfileMenuState(canVoiceClone = true)).any { ProfileAction.VoiceClone in it })
-        assertFalse(profileMenu(ProfileMenuState(canVoiceClone = true, isSelf = true, hasThread = false)).any { ProfileAction.VoiceClone in it })
+        // On the user's own profile it builds their own voice for mux.
+        assertTrue(profileMenu(ProfileMenuState(canVoiceClone = true, isSelf = true, hasThread = false)).any { ProfileAction.VoiceClone in it })
         assertFalse(profileMenu(ProfileMenuState(canVoiceClone = false)).any { ProfileAction.VoiceClone in it })
         assertEquals("Voice clone", ProfileAction.VoiceClone.label)
     }

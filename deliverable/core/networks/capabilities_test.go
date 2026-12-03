@@ -25,6 +25,11 @@ func TestEveryNetworkDeclaresEveryCapability(t *testing.T) {
 		if (n.Wake != nil) != n.Caps.Wake.Supported {
 			t.Errorf("%s: Wake hook set = %v, but Caps.Wake.Supported = %v", id, n.Wake != nil, n.Caps.Wake.Supported)
 		}
+		// A pull runs the wake check, so a bridge network refreshes exactly when it has one
+		// (views.md "What refresh does").
+		if (n.Wake != nil) != n.Caps.Refresh.Supported {
+			t.Errorf("%s: Wake hook set = %v, but Caps.Refresh.Supported = %v", id, n.Wake != nil, n.Caps.Refresh.Supported)
+		}
 		if n.Reset != nil && n.Wake == nil {
 			t.Errorf("%s registers Reset without Wake: the core resets only logins whose wake check went unanswered, so it would never run", id)
 		}

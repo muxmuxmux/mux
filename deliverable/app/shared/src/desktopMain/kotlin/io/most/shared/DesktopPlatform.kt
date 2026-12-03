@@ -193,3 +193,7 @@ actual fun encodeQr(text: String): QrMatrix? = runCatching {
 internal actual suspend fun logStoryVideoFailure(
     stage: StoryVideoFailure, path: String?, mime: String, what: Int?, extra: Int?,
 ) = Unit
+
+/** Friends' voices are Android only (talk-mode.md "Platforms"). */
+@Composable actual fun rememberClipPicker(onPicked: (PickedFile?) -> Unit, onError: (String) -> Unit): (ClipPick) -> Unit =
+    { onError(Unavailable) }

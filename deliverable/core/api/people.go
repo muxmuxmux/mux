@@ -131,8 +131,10 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 	if change.Empty() {
 		return
 	}
-	if c.graph != nil && (change.Persons || len(change.Avatars) > 0) {
+	// New or regrouped people, and changed group members, change Graph's people, edges and places.
+	if c.graph != nil && (change.Persons || len(change.Avatars) > 0 || len(change.Conversations) > 0) {
 		c.graph.MainChanged()
+		c.graphPeopleChanged()
 	}
 	if len(change.Avatars) > 0 {
 		c.publish(map[string]any{"type": "person.avatars_changed", "person_ids": change.Avatars})
@@ -147,6 +149,36 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 	if change.Persons || change.SuggestionsChanged {
 		c.publishPeopleSuggestions(c.discoveryHidden(c.ctx))
 	}
+}
+
+// Open Graph and Map screens refresh once people changes settle: graphSettleQuiet after the last
+// change, and at least every graphSettleMax while a long first sync keeps changing them (graph.md
+// "Map loading").
+var graphSettleQuiet, graphSettleMax = 15 * time.Second, time.Minute
+
+func (c *Core) graphPeopleChanged() {
+	c.graphSettleMu.Lock()
+	defer c.graphSettleMu.Unlock()
+	now := time.Now()
+	if c.graphSettleFirst.IsZero() {
+		c.graphSettleFirst = now
+	}
+	delay := min(graphSettleQuiet, max(c.graphSettleFirst.Add(graphSettleMax).Sub(now), 0))
+	if c.graphSettleTimer == nil {
+		c.graphSettleTimer = time.AfterFunc(delay, c.graphPeopleSettled)
+	} else {
+		c.graphSettleTimer.Reset(delay)
+	}
+}
+
+func (c *Core) graphPeopleSettled() {
+	c.graphSettleMu.Lock()
+	c.graphSettleFirst = time.Time{}
+	c.graphSettleMu.Unlock()
+	if c.ctx.Err() != nil || c.graph == nil {
+		return
+	}
+	c.graphChanged()
 }
 
 // selfChanged publishes a change to the user's own identities: Graph's cached people are stale too.
@@ -594,17 +626,18 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		res, err := c.handlePersonMultiSend(method, params)
 		return res, ok, err
 
-	case "person.voice_notes":
+	case "person.voice_clips":
 		// The Voice clone page's clips (talk-mode.md "The Voice clone page"); in-app only.
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
+			Own      bool  `json:"own"`
 			Limit    int   `json:"limit"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		notes, err := c.Store.PersonVoiceNotes(ctx, p.PersonID, p.Limit)
-		return notes, ok, err
+		clips, err := c.Store.PersonVoiceClips(ctx, p.PersonID, p.Own, p.Limit)
+		return clips, ok, err
 
 	case "person.activity_networks":
 		p, err := parse[struct {

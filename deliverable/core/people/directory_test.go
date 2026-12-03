@@ -96,9 +96,18 @@ func TestTiers(t *testing.T) {
 	chat := f.chatIdent("whatsapp:1", "whatsapp", "16135550001", "Adam Roe", "phone:+16135550001")
 	card := f.ident("androidcontacts", "device/1", "Eve Ford")
 	dir := f.dirIdent("linkedin:me", store.OriginDirectory, "connection", "linkedin", "ACoAA1", "Nadja Ford")
+	// An identity from before provenance keeps its tier through its history: a message it sent.
 	legacy := f.ident("messenger", "7", "Sofia Kovac")
+	legacyConv := f.conv("messenger:me", "!legacy")
+	if _, err := f.s.InsertItem(f.ctx, &store.Item{AccountID: "messenger:me", ConversationID: legacyConv, Kind: "message",
+		NativeID: "$legacy", TS: 1000, Summary: "hi", SenderIdentityID: &legacy}, false); err != nil {
+		t.Fatal(err)
+	}
+	// A push name the network synced, with no provenance, conversation or item, is an incidental
+	// observation: a directory identity (people.md "Tiers and directory identities").
+	observed := f.ident("whatsapp", "421905000199", "Peter Observed", "phone:+421905000199")
 	f.recompute()
-	for id, want := range map[int64]string{chat: TierEngaged, card: TierCard, dir: TierDirectory, legacy: TierEngaged} {
+	for id, want := range map[int64]string{chat: TierEngaged, card: TierCard, dir: TierDirectory, legacy: TierEngaged, observed: TierDirectory} {
 		if got := f.tier(id); got != want {
 			t.Errorf("identity %d tier %q, want %q", id, got, want)
 		}

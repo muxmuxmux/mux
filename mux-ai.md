@@ -428,9 +428,13 @@ account** or "<account> · Sign in again" when that is the state. The sections f
    auto-send setting.
 4. **Scheduled.** The active [scheduled follow-ups](#scheduled-follow-ups): when each runs next,
    its recurrence and its exact instruction, with **Edit** (time and text) and **Cancel**.
-5. **Background AI.** The limits of [background AI turns](#background-ai-turns), read-only: 3
-   model calls, 20,000 tokens and 2 minutes per run, 20 runs a day per rule or follow-up, and
-   200,000 tokens a day per account. A rule's own approved limits can only be lower.
+5. **Background AI.** The [Background AI setting](#background-ai-setting): **Off**, **With limits**
+   or **No limits**. With limits shows each limit as an editable number next to today's usage, for
+   example "12 of 200,000 tokens today". Off says plainly that rules and scheduled follow-ups do
+   not run. No limits says that each run still stops at a chat reply's bounds, 20 model calls and
+   10 minutes, and that the provider's own rate limits still apply. Every choice says "Sending
+   limits that protect your accounts still apply." The values, their allowed ranges and the usage
+   come from Core (`muxai.background.get`); the app keeps no copy of them.
 6. **Phone and Mac tools.** How device tools ask: each per-use action on the device's own card,
    naming the provider and model that receive its value, only in a chat turn whose message asks for
    it, never in a background turn. Whether they ask is the **Phone tools** row in Approvals (see
@@ -679,15 +683,56 @@ A background turn runs on a named provider account with:
   [Sending from background turns](#sending-from-background-turns), and no other changes; never
   deletes, and no Phone or Mac tools;
 - the matched event and its thread as data, not the whole conversation;
-- at most 3 model calls and 20,000 tokens per run;
-- at most 20 runs a day per rule and 200,000 tokens a day per account (defaults the user can
-  lower);
-- a hard limit of 2 minutes, and no rule triggering from its own output.
+- the per-run bounds and daily caps of the [Background AI setting](#background-ai-setting), which
+  by default are 3 model calls, 20,000 tokens and 2 minutes per run, 20 runs a day per rule and
+  200,000 tokens a day per account;
+- no rule triggering from its own output.
 
 Its output is a card in the mux assistant chat, a local draft or a send the rule's grant allows,
-never a rule change or an approval. Before it starts, Core rechecks the account's sign-in health, the budgets and Incognito.
+never a rule change or an approval. Before it starts, Core rechecks the Background AI setting, the
+account's sign-in health, the budgets and Incognito.
 A signed-out, limited or offline provider skips the run with its reason. ChatGPT sign-in and API-key
 accounts may both run background turns.
+
+### Background AI setting
+
+The mux profile's **Background AI** section holds one setting with three choices. It is stored on
+the device in the Store's meta. Core reads it when it evaluates a rule, when a run starts and when
+a follow-up comes due, so a change applies to the next run; a run already going keeps the bounds it
+started with.
+
+- **Off.** No background AI turns. A rule's background AI turn does not start; the run log records
+  it as skipped because Background AI is off. **Group notifications** and **Draft on match** use no
+  model, so they keep running, as they do in Incognito. A scheduled follow-up that comes due while
+  Off does not run (see [Running](#running)).
+  Skipped runs are never queued for later, and turning the setting back on replays nothing.
+- **With limits.** The default, and what applies until the user changes it. Each limit is an
+  editable whole number:
+
+  | Limit | Default | Allowed |
+  |---|---|---|
+  | Model calls per run | 3 | 1 to 20 |
+  | Tokens per run | 20,000 | 1 to 1,000,000 |
+  | Minutes per run | 2 | 1 to 10 |
+  | Runs a day for each rule or follow-up | 20 | 1 to 1,000 |
+  | Tokens a day for each provider account | 200,000 | 1 to 10,000,000 |
+
+  Days are the user's local days. Next to each limit the profile shows today's usage: the tokens
+  each provider account used, and the runs of the busiest rule or follow-up, for example "5 of 20
+  runs today". A value that is not a whole number in its allowed range is refused with the range,
+  and nothing changes.
+- **No limits.** No daily run caps and no token budgets on background turns. Each run still stops
+  at the bounds of an interactive reply, 20 model calls and 10 minutes (see
+  [How a turn runs](#how-a-turn-runs)), so a runaway loop cannot go on. The provider's own rate
+  limits still apply. Usage is still counted and shown.
+
+A rule's own approved limits below the defaults (fewer model calls, tokens or runs a day) still
+apply when they are lower than the setting's. A rule whose limits are the defaults follows the
+setting.
+
+The limits of [Sending from background turns](#sending-from-background-turns) apply in every
+choice, unchanged: they protect the user's accounts. The section says so: "Sending limits that
+protect your accounts still apply."
 
 ### Sending from background turns
 
@@ -744,8 +789,8 @@ tap. The interactive Send setting does not apply to it; these rules do:
 1. Connector ingestion commits the item and wakes the rule dispatcher. Rules see only live
    incoming items: backfill, imports, restored history and the user's own items are skipped.
    After an outage Core catches up on at most the last hour.
-2. In one transaction Core claims the match by rule revision and item, records the decision and
-   reserves the budget. A one-shot rule claims once and never moves on to a later item after a
+2. In one transaction Core claims the match by rule revision and item, records the decision and,
+   With limits, reserves the budget. A one-shot rule claims once and never moves on to a later item after a
    failed or uncertain action. Overlapping rules on the same item act once per action kind.
 3. Deterministic actions run without a model, even offline. Background turns run inside Core's
    existing service, without new wakeups.
@@ -885,8 +930,9 @@ the next occurrence falls after `until`, the follow-up is done.
 3. Core runs a [background turn](#background-ai-turns) on the account selected for the next turn.
    Its only instruction is the stored text, and its intent scope comes from that text alone. The
    context IDs reach the model as host data, which it can open with read tools. It has the
-   background limits: 3 model calls, 20,000 tokens and 2 minutes. Each run counts against the
-   account's 200,000 tokens a day, and a follow-up runs at most 20 times a day.
+   per-run bounds of the [Background AI setting](#background-ai-setting). With limits, each run
+   counts against the account's daily tokens, and a follow-up runs at most its daily runs limit
+   (by default 200,000 tokens and 20 runs).
 4. The reply is posted in the mux chat as a follow-up result card, attributed to its account and
    model, and notifies like other mux messages.
 5. A background turn cannot show an approval card, and it is not offered tools in a group set to
@@ -902,10 +948,15 @@ the next occurrence falls after `until`, the follow-up is done.
    An instruction that only asks to be reminded ("remind me to send Bob the report") does not ask
    mux to send. Other actions in a group the user set to Allow run as in any background turn,
    within the instruction's intent scope.
-6. A run that cannot start, because no account is ready, the account needs sign-in, or the daily
-   budget is used up, is skipped. The chat shows **Scheduled follow-up skipped: <reason>** with
+6. A run that cannot start, because no account is ready, the account needs sign-in, or a daily
+   limit is used up, is skipped. The chat shows **Scheduled follow-up skipped: <reason>** with
    the instruction. A one-time follow-up is then done; a recurring one waits for its next
    occurrence.
+
+While [Background AI](#background-ai-setting) is **Off**, a follow-up that comes due is claimed as
+in step 1 and nothing else runs: no turn, no due card. A recurring follow-up moves to its next
+occurrence and a one-time follow-up is done. The chat shows **Skipped: background AI is off** with
+the instruction, as a card that does not notify. Skipped runs are never queued and run later.
 
 ### Missed times and waking
 

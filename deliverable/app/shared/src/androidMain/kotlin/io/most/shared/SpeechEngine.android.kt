@@ -141,8 +141,11 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
     }
 }
 
-/** Decodes a stored audio file with the platform decoders into 16 kHz mono float samples. */
-internal object AudioDecoder {
+/** A stored file with no sound track, such as a silent video. */
+class NoAudioTrackException : IllegalStateException("The file has no sound")
+
+/** Decodes a stored audio or video file with the platform decoders into 16 kHz mono float samples. */
+object AudioDecoder {
     private const val RATE = 16_000
     private const val MAX_SECONDS = 30 * 60
 
@@ -152,7 +155,7 @@ internal object AudioDecoder {
         try {
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IllegalStateException("The voice note has no audio track")
+            } ?: throw NoAudioTrackException()
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)

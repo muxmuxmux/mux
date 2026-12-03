@@ -109,20 +109,6 @@ fun muxAIContextLine(s: MuxAIStats, time: (Long) -> String): String {
     else "Last summarized ${time(s.lastSummaryTs)} · $messages since"
 }
 
-// Background AI limits, as Core enforces them (core/muxrules/rule.go); not settings.
-internal const val MuxAIRunMaxCalls = 3
-internal const val MuxAIRunMaxTokens = 20_000L
-internal const val MuxAIRunMaxMinutes = 2
-internal const val MuxAIRuleDailyRuns = 20
-internal const val MuxAIAccountDailyTokens = 200_000L
-
-/** The Background AI section's read-only limits. */
-fun muxAIBackgroundLimitLines(): List<String> = listOf(
-    "Each run: up to $MuxAIRunMaxCalls model calls and ${muxAITokens(MuxAIRunMaxTokens)} tokens, stopped after $MuxAIRunMaxMinutes minutes",
-    "Each rule or follow-up: up to $MuxAIRuleDailyRuns runs a day",
-    "Each account: up to ${muxAITokens(MuxAIAccountDailyTokens)} tokens a day",
-)
-
 /** The MCP server row's state: On, Off, or nothing while unknown. */
 fun muxAIMcpSummary(enabled: Boolean?): String = when (enabled) {
     true -> "On"
@@ -204,13 +190,7 @@ fun MuxAssistantProfileScreen(api: Api, onBack: () -> Unit, onMcpServer: () -> U
                             MuxAIProfileSection.Approvals -> AssistantApprovalSettings(api)
                             MuxAIProfileSection.Rules -> MuxAIRulesPanel(api, profileId, titled = false)
                             MuxAIProfileSection.Scheduled -> MuxAIScheduledPanel(api, profileId)
-                            MuxAIProfileSection.Background -> {
-                                MuxAIProfileNote("Rules can run mux on a matched message, and scheduled follow-ups at their time. " +
-                                    "A run posts a card in the mux chat or leaves a draft; it never sends, changes a rule or " +
-                                    "asks for approval.")
-                                for (line in muxAIBackgroundLimitLines()) MuxAIProfileLine(line)
-                                MuxAIProfileNote("These limits are fixed. A rule's own approved limits can only be lower.")
-                            }
+                            MuxAIProfileSection.Background -> MuxAIBackgroundPanel(api, providers)
                             MuxAIProfileSection.Devices -> {
                                 MuxAIProfileNote("Phone and Mac tools run only in a chat turn whose message asks for a device " +
                                     "action, never in a rule's background run. Each use asks on the device's own card, which " +

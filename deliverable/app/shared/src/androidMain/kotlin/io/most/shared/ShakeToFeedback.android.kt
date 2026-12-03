@@ -34,7 +34,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import java.io.ByteArrayOutputStream
-import kotlin.math.sqrt
 
 // Shake to send feedback (login-and-health.md "Feedback").
 
@@ -70,12 +69,11 @@ actual fun ShakeToFeedback(enabled: Boolean) {
         val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val accelerometer = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         if (sensors == null || accelerometer == null) return@DisposableEffect onDispose {}
-        val detector = ShakeDetector()
+        val detector = ShakeDetector(FeedbackSettings.sensitivity)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
-                val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
-                if (!detector.sample(g, event.timestamp / 1_000_000)) return
+                detector.sensitivity = FeedbackSettings.sensitivity
+                if (!detector.sample(event.values[0], event.values[1], event.values[2], event.timestamp / 1_000_000)) return
                 // Re-checked at the moment of the shake: never from the background or over the lock screen.
                 val stillUsable = screenUsable(context) && view.isAttachedToWindow && view.hasWindowFocus()
                 if (!stillUsable || !shakeMayOpen(true, imeVisible, VideoPlayback.active, FeedbackHost.isOpen)) return
@@ -83,7 +81,8 @@ actual fun ShakeToFeedback(enabled: Boolean) {
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
-        sensors.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        // About 50 samples a second, enough to see each change of direction; only while mux is in front.
+        sensors.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_GAME)
         onDispose { sensors.unregisterListener(listener) }
     }
 }

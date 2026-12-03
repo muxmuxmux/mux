@@ -48,6 +48,7 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 | `broadcasts` | A broadcast may send on the network; a refusal's reason is what the review shows (see [outbound.md](outbound.md#ban-safety)). |
 | `requests` | The network's pending requests reach the Requests view (see [requests.md](requests.md)). |
 | `wake` | The core checks the connection after the phone wakes, or the reason it needs none (see [battery.md](battery.md)). |
+| `refresh` | What the hub's pull-to-refresh does for the network, or why it does nothing there (see [views.md](views.md#what-refresh-does)). A bridged network refreshes exactly when it has the `wake` check. |
 | `directory` | The account's contacts or a user search feed the directory (see [directory.md](directory.md#directory-sources)). |
 | `live_location_receive` | A received live location keeps moving in the chat and on the Map (see [location-sharing.md](location-sharing.md#what-each-connector-does)). |
 | `live_location_send` | **Share live location** is offered: a start, updates and a stop (see [location-sharing.md](location-sharing.md#sending)). Where it is not, chats that take locations offer **Send current location**. |

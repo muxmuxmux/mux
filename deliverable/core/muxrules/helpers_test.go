@@ -86,7 +86,8 @@ type fixture struct {
 	incCalls  int
 	incHook   func(call int) bool
 	health    Health
-	tokens    int
+	// bg is the Background AI setting the service reads on every evaluation and run.
+	bg Background
 }
 
 func openDB(t *testing.T, path string) *sql.DB {
@@ -106,7 +107,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t, path: filepath.Join(t.TempDir(), "most.db"), clk: &clock{t: t0},
 		notifier: &fakeNotifier{}, drafts: &fakeDrafts{},
 		runner:    &fakeRunner{res: BackgroundResult{Provider: "openai", Model: "gpt-test", Tokens: 1200}},
-		incognito: map[string]bool{}, health: HealthOK}
+		incognito: map[string]bool{}, health: HealthOK, bg: DefaultBackground()}
 	f.db = openDB(t, f.path)
 	f.svc = f.newService(f.db)
 	return f
@@ -135,7 +136,8 @@ func (f *fixture) newService(db *sql.DB) *Service {
 			return "", false
 		},
 		Notifier: f.notifier, Drafts: f.drafts, Runner: f.runner,
-		Now: f.clk.now, Location: time.UTC, AccountDailyTokens: f.tokens,
+		Now: f.clk.now, Location: time.UTC,
+		Background: func(context.Context) Background { return f.bg },
 	})
 	if err != nil {
 		f.t.Fatal(err)

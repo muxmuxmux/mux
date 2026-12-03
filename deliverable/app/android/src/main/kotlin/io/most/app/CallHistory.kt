@@ -73,6 +73,12 @@ object CallHistory {
         }
     }
 
+    /** The hub's pull-to-refresh (views.md "What refresh does"): reads the call log again now. */
+    fun refresh() {
+        if (!::app.isInitialized || !granted(app)) return
+        schedule(delayMs = 0)
+    }
+
     /** The periodic sync of the service; does nothing without access. */
     fun periodic(context: Context) {
         if (!available(context)) return

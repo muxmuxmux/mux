@@ -117,6 +117,7 @@ type Core struct {
 	shutdownOnce     sync.Once
 	historyMu        sync.Mutex
 	historyRunning   bool
+	encHist          encHistoryRuntime
 	steamMu          sync.Mutex
 	muxai            muxAIState
 	muxaiRules       muxAIRulesState
@@ -213,8 +214,12 @@ type Core struct {
 	people *people.Engine
 	// peopleReads answers people search over the read pool, so search never waits for a
 	// recomputation or another writer (architecture.md "The UI's reads").
-	peopleReads          *people.Engine
-	peopleDirty          chan struct{}
+	peopleReads *people.Engine
+	peopleDirty chan struct{}
+	// graphSettle publishes graph.changed once people changes settle (graphPeopleChanged).
+	graphSettleMu        sync.Mutex
+	graphSettleFirst     time.Time
+	graphSettleTimer     *time.Timer
 	discoveryDirty       chan struct{}
 	peopleWG             sync.WaitGroup
 	suggestionRefresh    singleflight.Group
@@ -254,8 +259,10 @@ type Core struct {
 	gphotos gphotosRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
-	drafts           drafts
-	reminderWake     chan struct{}
+	drafts       drafts
+	reminderWake chan struct{}
+	// refresher paces the hub's pull-to-refresh (hub_refresh.go).
+	refresher        hubRefresher
 	reminderMu       sync.Mutex
 	summaryMu        sync.Mutex // one profile-summary pass at a time
 	noticeCategoryMu sync.Mutex
@@ -333,6 +340,7 @@ func New(cfg Config) (*Core, error) {
 
 	c := &Core{rootLock: rootLock, cfg: cfg, startedAt: time.Now(), bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
 		reminderWake:  make(chan struct{}, 1),
+		encHist:       encHistoryRuntime{wake: make(chan struct{}, 1)},
 		broadcastWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
 	// The mux assistant reaches ChatGPT sign-ins through the registry that owns their refresh lock.
@@ -675,6 +683,9 @@ func (c *Core) startAll() {
 	go c.reminderLoop()
 	c.peopleWG.Add(1)
 	go c.calendarSubscriptionLoop()
+	// Messenger's encrypted history restore resumes where it stopped (chat-networks.md).
+	c.peopleWG.Add(1)
+	go c.encHistoryLoop()
 	c.broadcasts = outbound.NewRunner(c.Store, (*broadcastSender)(c))
 	c.peopleWG.Add(1)
 	go c.broadcastLoop()
@@ -759,7 +770,9 @@ func (c *Core) startBridge(networkID string) error {
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)
 	}
-	if supportsOlderHistory(networkID) {
+	// Messenger pages its encrypted history restore 25 messages at a time (chat-networks.md
+	// "Messenger encrypted history"); the queue itself stays off.
+	if supportsOlderHistory(networkID) || networkID == "messenger" {
 		bcfg.Backfill.Queue.BatchSize = 25
 		bcfg.Backfill.Queue.MaxBatches = -1
 	}

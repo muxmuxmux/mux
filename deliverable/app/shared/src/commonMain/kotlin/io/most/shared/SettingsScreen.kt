@@ -416,6 +416,27 @@ private fun ProductPicturesSwitch(api: Api) {
 const val PRODUCT_PICTURES_NOTE = "Order and parcel chats show the item pictures of shop emails that passed DMARC. " +
     "Fetched once from the shop's own image servers, without cookies. Off: only pictures inside the email"
 
+/**
+ * Hide mux from screen sharing (safety.md "Screen sharing"), a device setting, and on Android 14 and
+ * earlier Also block screenshots. Nothing shows where the platform cannot hide mux.
+ */
+@Composable
+private fun ScreenShareSection() {
+    val kind = ScreenSharePrivacy.platform?.kind ?: return
+    val settings = ScreenSharePrivacy.settings
+    SettingsHeader("Screen sharing")
+    SettingsSwitchRow(settingsItem("hide-screen-sharing").label, screenShareHideNote(kind), settings.hide) {
+        ScreenSharePrivacy.setHide(it)
+    }
+    if (showsBlockScreenshots(kind)) {
+        SettingsSwitchRow(settingsItem("block-screenshots").label, BLOCK_SCREENSHOTS_NOTE,
+            settings.hide && settings.blockScreenshots, enabled = settings.hide) {
+            ScreenSharePrivacy.setBlockScreenshots(it)
+        }
+    }
+    HorizontalDivider()
+}
+
 /** Privacy & security: Incognito, links, email images and logos, and shortcuts to the privacy of codes and nearby networks. */
 @Composable
 private fun PrivacyPage(api: Api, nav: SettingsNav) {
@@ -446,6 +467,7 @@ private fun PrivacyPage(api: Api, nav: SettingsNav) {
         }
     }
     HorizontalDivider()
+    ScreenShareSection()
     SettingsHeader("Email")
     SettingsRow(settingsItem("remote-images").label, "Blocked in emails until you allow them for a sender, from the email itself")
     ProductPicturesSwitch(api)

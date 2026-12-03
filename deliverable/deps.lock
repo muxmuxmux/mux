@@ -19,8 +19,11 @@ github.com/muxmuxmux/telegram  v0.2611.1-0.20261202215312-403b5fddaf39  403b5fdd
 # the read-only chatcustom observer for chat themes, chat emoji and nicknames, Messenger and
 # Instagram calls bridged as call messages (mux/incoming-calls, a signed merge of mux/chat-customizations),
 # and Instagram block-and-report, the delete-thread mutation with should_move_future_requests_to_spam
-# (mux/person-actions, a signed merge of mux/incoming-calls).
-go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202215312-1b418b02d716  1b418b02d71675593b2269a2b1b251b7beceab51  https://github.com/muxmuxmux/meta
+# (mux/person-actions, a signed merge of mux/incoming-calls), encrypted Messenger and Instagram voice
+# messages that keep their original audio when ffmpeg is unavailable (mux/voice-without-ffmpeg), and the
+# secure-storage PIN restore of encrypted Messenger history (mux/secure-history-pin, which merges
+# mux/voice-without-ffmpeg).
+go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261203050450-019222791d3a  019222791d3a0a7326e99e2d144a506f2545e558  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 # Member headline and pronouns on ghost profiles, members' public profile slugs as
 # linkedin-public: identifiers, first-degree participants as linkedin-degree:1, and the public

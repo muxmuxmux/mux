@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -149,24 +150,64 @@ func City(city, country string) (Place, bool) {
 // from its last comma-separated part to its first. A part may carry a postal code before or after
 // the city, which is dropped.
 func Locate(text string) (Place, bool) {
+	p, _, ok := LocateIn(text, "")
+	return p, ok
+}
+
+// LocateIn is Locate within a country: the one given (a name or code), else one the text names as
+// its last part. A city elsewhere never matches. It also returns that country's code, so a town the
+// gazetteer does not know still says its country. The first part of a longer address with a number
+// in it is the street ("12 Paris Road"), never the city, and a word taken out of a longer part
+// needs at least four letters, so "St" or "Rue" is never a town.
+func LocateIn(text, country string) (Place, string, bool) {
 	parts := strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == '\n' || r == ';' || r == '·' })
-	country := ""
-	for i := len(parts) - 1; i >= 0; i-- {
-		part := strings.TrimSpace(parts[i])
-		if part == "" {
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	cc := ""
+	if country != "" {
+		cc = CountryCode(country)
+	}
+	last := len(parts)
+	for last > 0 && parts[last-1] == "" {
+		last--
+	}
+	if last > 1 {
+		if c := CountryCode(parts[last-1]); c != "" {
+			if cc == "" {
+				cc = c
+			}
+			last--
+		}
+	}
+	streetFirst := 0
+	if n := nonEmpty(parts[:last]); n > 1 && strings.IndexFunc(parts[0], unicode.IsDigit) >= 0 {
+		streetFirst = 1
+	}
+	for i := last - 1; i >= streetFirst; i-- {
+		if parts[i] == "" {
 			continue
 		}
-		if country == "" && i == len(parts)-1 && CountryCode(part) != "" && len(parts) > 1 {
-			country = part
-			continue
-		}
-		for _, cand := range candidates(part) {
-			if p, ok := City(cand, country); ok {
-				return p, true
+		for j, cand := range candidates(parts[i]) {
+			if j > 0 && utf8.RuneCountInString(Fold(cand)) < 4 {
+				continue
+			}
+			if p, ok := City(cand, cc); ok && (cc == "" || p.Country == cc) {
+				return p, cc, true
 			}
 		}
 	}
-	return Place{}, false
+	return Place{}, cc, false
+}
+
+func nonEmpty(parts []string) int {
+	n := 0
+	for _, p := range parts {
+		if p != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // candidates are a part with digits (postal codes) dropped, and its trailing and leading words.

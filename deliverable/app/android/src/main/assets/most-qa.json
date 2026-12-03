@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-networks-live-location-play",
+  "buildId": "android-20261203-hide-from-screen-share",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1766,6 +1766,91 @@
       "id": "live-shares-list",
       "description": "While sharing, open More → Sharing live location and stop a share there",
       "destination": "inbox"
+    },
+    {
+      "id": "multi-send-starts-chat",
+      "description": "Open someone with a WhatsApp chat and a Messenger contact but no Messenger chat, tap Send's arrow and Select multiple: Messenger is offered, and sending starts the chat",
+      "destination": "inbox"
+    },
+    {
+      "id": "map-guesses-default-on",
+      "description": "Open Map: people known only by phone number appear faded with a halo, and their card says Guessed from phone number",
+      "destination": "graph"
+    },
+    {
+      "id": "messenger-voice-arrives",
+      "description": "A voice message someone sends you on Messenger arrives as a playable voice note",
+      "destination": "inbox"
+    },
+    {
+      "id": "voice-clone-empty-retry",
+      "description": "Voice clone shows an empty clip list with Retry instead of an error",
+      "destination": "graph"
+    },
+    {
+      "id": "contacts-name-link",
+      "description": "Contacts on Messenger and WhatsApp link to their address-book entries more reliably",
+      "destination": "graph"
+    },
+    {
+      "id": "map-no-big-group-strangers",
+      "description": "Map keeps strangers from big groups off and places addresses in the right country",
+      "destination": "graph"
+    },
+    {
+      "id": "dialpad-full-width",
+      "description": "The dial pad spans the full screen width with larger keys, plus Call and Message buttons",
+      "destination": "inbox"
+    },
+    {
+      "id": "messenger-encrypted-history-restore",
+      "description": "Restore older Messenger encrypted chats with your secure storage PIN",
+      "destination": "accounts"
+    },
+    {
+      "id": "shake-deliberate",
+      "description": "Shake to send feedback now needs a deliberate back-and-forth shake, with a sensitivity setting",
+      "destination": "settings"
+    },
+    {
+      "id": "map-profile-locations",
+      "description": "Map places people from the locations on their LinkedIn and X profiles",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-refresh-after-sync",
+      "description": "Map and Graph fill in after the first sync instead of staying empty",
+      "destination": "graph"
+    },
+    {
+      "id": "mux-background-ai-setting",
+      "description": "Choose how much mux works in the background: off, with your limits, or without limits",
+      "destination": "settings"
+    },
+    {
+      "id": "hub-pull-to-refresh",
+      "description": "Hub: pull down refreshes every account (spinner up to 15 s); a second pull within 30 s just flashes it",
+      "destination": "inbox"
+    },
+    {
+      "id": "hub-button-stack",
+      "description": "Hub: Search, +, Dial pad and mux buttons stack at the bottom right at one size and hide while scrolling",
+      "destination": "inbox"
+    },
+    {
+      "id": "voice-clone-sources",
+      "description": "Voice clone can use videos, stories and files from the device",
+      "destination": "graph"
+    },
+    {
+      "id": "mux-own-voice",
+      "description": "mux can read its replies in your own synthetic voice (Talk settings → mux's voice)",
+      "destination": "settings"
+    },
+    {
+      "id": "hide-from-screen-share",
+      "description": "Hide mux from screen sharing and recording, on by default (Settings → Privacy & security)",
+      "destination": "settings"
     }
   ]
 }

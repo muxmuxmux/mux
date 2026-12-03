@@ -341,3 +341,33 @@ actual fun loadVideoFrame(path: String, maxSize: Int): ImageBitmap? = if (isCont
         r.release()
     }
 }.getOrNull()
+
+/** The Voice clone page's device pickers (talk-mode.md "The Voice clone page"): any audio or video file, or a gallery video. */
+@Composable
+actual fun rememberClipPicker(onPicked: (PickedFile?) -> Unit, onError: (String) -> Unit): (ClipPick) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun deliver(uri: Uri?) {
+        if (uri == null) { onPicked(null); return }
+        scope.launch {
+            try {
+                onPicked(withContext(Dispatchers.IO) { context.copyPicked(uri) })
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                onError("The file cannot be read")
+            }
+        }
+    }
+    val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { deliver(it) }
+    val video = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { deliver(it) }
+    return { pick ->
+        try {
+            when (pick) {
+                ClipPick.Audio -> document.launch(arrayOf("audio/*", "video/*"))
+                ClipPick.Video -> video.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            }
+        } catch (e: ActivityNotFoundException) {
+            onError("No app on this phone can do that")
+        }
+    }
+}

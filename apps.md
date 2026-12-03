@@ -216,6 +216,8 @@ The F-Droid edition of **mux** uses the same on-device inbox and Android applica
 It uses ZXing for camera QR scanning and the app's own Bonjour glyph. Photo cropping remains
 manual, with no automatic face suggestions. Speech transcription uses Whisper, and on-device
 translation is limited to the included OPUS-MT language pairs. The LINE connector is omitted.
+Talk mode reads with the system voices, without mux voices or friends' voices, and F-Droid
+itself delivers updates.
 
 The build recipe and publication gates are tracked in [F-Droid readiness](plan/fdroid-readiness.md).
 

@@ -1053,8 +1053,8 @@ func TestNameWords(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	f := newFixture(t)
-	a := f.ident("whatsapp", "16135550123", "Nadjá", "phone:+16135550123")
-	f.ident("gmail", "eve@example.com", "Eve", "email:eve@example.com")
+	a := f.chatIdent("whatsapp:1", "whatsapp", "16135550123", "Nadjá", "phone:+16135550123")
+	f.chatIdent("gmail:1", "gmail", "eve@example.com", "Eve", "email:eve@example.com")
 	f.recompute()
 	for _, q := range []string{"nadja", "555-0123", "16135550123"} {
 		res, err := f.e.Search(f.ctx, q, 10)
