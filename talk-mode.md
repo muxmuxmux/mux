@@ -66,8 +66,9 @@ A release never leaves the talk area at "Sending…":
 The speech model takes a few seconds to load into memory the first time (longer for the small
 model), so mux loads it ahead of the first press:
 
-- Loading starts in the background as soon as the microphone or Talk button is on screen (any
-  chat's composer, the mux chat included) and when Talk mode opens. With a mux voice chosen,
+- Loading starts in the background when Talk mode opens, when the mux chat opens, and when the
+  user presses the microphone in any composer (recording starts at once while it loads). Having
+  the microphone on screen loads nothing, because the model is large. With a mux voice chosen,
   opening Talk mode also loads that voice.
 - While it loads, the talk area says "Loading speech… hold to talk" (or "tap to talk"). Pressing
   works at once: the recording starts, and the transcript follows when the model is ready. A
