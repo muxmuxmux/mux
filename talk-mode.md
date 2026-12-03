@@ -212,7 +212,8 @@ user's tap, English only. They are Android only, and the F-Droid edition has non
   [apps.md](apps.md#text-to-speech-sherpa-onnx).
 - **Words outside the dictionary.** The dictionary has about 168,000 English words. A word it
   doesn't have (a rare name, slang, a typo) can't be pronounced by the mux voices, so a sentence
-  with such a word is read with the system voice instead and nothing is left out.
+  with such a word is read with the system voice instead and nothing is left out. mux logs only how
+  many sentences went to the system voice, never the words.
 - **When it is offered.** The first time Talk mode opens, the talk area offers **Get mux voices
   (48 MB)** with **Not now**; Talk settings offer the same row until it is done. Nothing downloads
   before the user's tap, and until it is done replies use the system voice.

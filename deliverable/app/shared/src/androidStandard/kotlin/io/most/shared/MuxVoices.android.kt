@@ -155,7 +155,11 @@ private class PiperSpeechOutput(private val dir: File, context: Context) : Speec
 
     private fun speakNow(text: String, voice: String, rate: Float, gen: Int) {
         val known = words()
-        for (part in planMuxSpeech(text) { it in known }) {
+        val plan = planMuxSpeech(text) { it in known }
+        // Only a count, never the words (talk-mode.md "Words outside the dictionary").
+        val fallbacks = plan.count { !it.mux }
+        if (fallbacks > 0) voiceLog("mux voice system_fallback_parts=$fallbacks of ${plan.size}")
+        for (part in plan) {
             if (generation.get() != gen) return
             if (part.mux) synthesize(part.text, voice, rate, gen)
             else speakWithFallback(part.text, rate, gen)

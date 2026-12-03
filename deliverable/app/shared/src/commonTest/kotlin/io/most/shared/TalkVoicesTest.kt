@@ -151,4 +151,64 @@ class TalkVoicesTest {
         assertEquals(false, TalkSettings.from(mapOf(TalkSettings.CLONED to "off")).clonedVoices)
         assertEquals(true, TalkSettings.from(null).clonedVoices)
     }
+
+    // ---- mux voices as the third engine (talk-mode.md "mux voices") ----
+
+    private class MuxSide(installed: Boolean = true) {
+        val system = FakeSpeechOutput()
+        val mux = FakeSpeechOutput()
+        var installed = installed
+        val speech = TalkSpeechRouter(system, { mux }, { installed })
+    }
+
+    @Test
+    fun repliesGoToTheMuxVoiceOnceInstalledAndToTheSystemVoiceBefore() {
+        val m = MuxSide()
+        val r = TalkVoiceRouter(m.speech, FakeVoiceEngine(), CoroutineScope(Dispatchers.Unconfined), identify)
+        r.speak("See you at the station", "", 1f, 1f)
+        m.mux.finishAll()
+        m.installed = false
+        r.speak("See you at the station", "", 1f, 1f)
+        assertEquals(listOf("See you at the station"), m.mux.spoken)
+        assertEquals(listOf("See you at the station"), m.system.spoken)
+    }
+
+    @Test
+    fun aChosenSystemVoiceStaysTheSystemVoice() {
+        val m = MuxSide()
+        val r = TalkVoiceRouter(m.speech, FakeVoiceEngine(), CoroutineScope(Dispatchers.Unconfined), identify)
+        r.speak("Running late", TalkSettings.SYSTEM_VOICE, 1f, 1f)
+        assertEquals(listOf("Running late"), m.system.spoken)
+        assertTrue(m.mux.spoken.isEmpty())
+    }
+
+    @Test
+    fun aClonedVoiceStillWinsAndItsFallbackUsesTheMuxVoice() {
+        val m = MuxSide()
+        val engine = FakeVoiceEngine()
+        val r = TalkVoiceRouter(m.speech, engine, CoroutineScope(Dispatchers.Unconfined), identify)
+        r.speakAs(alice, "See you at the station", "mux:john", 1f, 1f, {}, {})
+        assertEquals(listOf("Alice: See you at the station"), engine.spoken, "English in Alice's own voice")
+        engine.finishAll()
+        // Slovak isn't a language the cloned voice speaks: the chosen mux voice reads it.
+        r.speakAs(alice, "Uvidime sa", "mux:john", 1f, 1f, {}, {})
+        assertEquals(listOf("Uvidime sa"), m.mux.spoken)
+        m.mux.finishAll()
+        // A failed synthesis falls back to the same voice choice.
+        engine.fails = true
+        r.speakAs(alice, "See you at the station", "mux:john", 1f, 1f, {}, {})
+        assertEquals(listOf("Uvidime sa", "See you at the station"), m.mux.spoken)
+    }
+
+    @Test
+    fun stopSilencesEveryEngine() {
+        val m = MuxSide()
+        val engine = FakeVoiceEngine()
+        val r = TalkVoiceRouter(m.speech, engine, CoroutineScope(Dispatchers.Unconfined), identify)
+        r.speak("One", "", 1f, 1f)
+        r.stop()
+        assertEquals(1, m.mux.stops)
+        assertEquals(1, m.system.stops)
+        assertEquals(1, engine.stops)
+    }
 }
