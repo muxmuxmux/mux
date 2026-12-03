@@ -450,8 +450,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
             out.play()
             val config = GenerationConfig(speed = rate.coerceIn(0.5f, 2f), referenceAudio = reference, referenceSampleRate = RATE,
                 numSteps = 3)
-            engine.generateWithConfigAndCallback(text, config, chunkCallback { chunk ->
-                if (generation.get() != gen) return@chunkCallback 0
+            engine.generateWithConfigAndCallback(text, config, jniFloatCallback { chunk ->
+                if (generation.get() != gen) return@jniFloatCallback 0
                 out.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
                 written += chunk.size
                 1
@@ -502,19 +502,6 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
         tmp.writeText(MostJson.encodeToString(s, value))
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
     }
-
-    /**
-     * sherpa-onnx's JNI calls the callback's `invoke([F)Ljava/lang/Integer;`. A Kotlin 2 lambda is
-     * compiled with invokedynamic and has only `invoke(Object)Object`, so the lookup would fail with
-     * NoSuchMethodError; this class has the exact method. The cast only changes the static type:
-     * both are Function1 once erased.
-     */
-    private class ChunkCallback(private val f: (FloatArray) -> Int) : (FloatArray) -> Int? {
-        override fun invoke(samples: FloatArray): Int? = f(samples)
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun chunkCallback(f: (FloatArray) -> Int): (FloatArray) -> Int = ChunkCallback(f) as (FloatArray) -> Int
 
     companion object {
         private const val RATE = 16_000
