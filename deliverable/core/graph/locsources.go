@@ -80,7 +80,14 @@ func placeOfCardClaim(c *claim) (LocationPlace, string, bool) {
 			return regionPlace(p), PrecisionRegion, true
 		}
 	}
-	if co := c.str("country"); co != "" {
+	co := c.str("country")
+	if co == "" {
+		// A formatted-only address in a town the gazetteer does not know still names its country.
+		if f := c.str("formatted"); f != "" {
+			_, co, _ = geo.LocateIn(f, "")
+		}
+	}
+	if co != "" {
 		if p, ok := geo.Country(co); ok {
 			return countryPlace(p), PrecisionCountry, true
 		}

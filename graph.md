@@ -937,9 +937,13 @@ intent and sends nothing anywhere itself.
   names and alternate names; with a country written on the card (its name, or its two- or
   three-letter code) only places in that country count; the most populous match wins. A free-text
   place, such as a calendar event's location, is tried part by part from its last comma-separated
-  part to its first.
+  part to its first. A last part that names a country, or the card's own country, limits the match
+  to that country, so a small town is never placed at a namesake abroad. The first part of a
+  longer address with a number in it is the street ("12 Paris Road"), never the city, and a word
+  taken out of a longer part needs at least four letters, so "St" or "Rue" never matches a town.
 - **Coordinates to a city.** A point is matched to the nearest gazetteer place within 50 km.
-- A city the gazetteer does not know is left off the map.
+- A city the gazetteer does not know is left off the map, except that a card address naming a
+  country places the person in that country.
 
 ### In town and trips
 

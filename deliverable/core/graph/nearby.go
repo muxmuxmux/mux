@@ -158,7 +158,7 @@ func (g *Graph) homes(ctx context.Context, hidden map[string]bool) ([]home, *peo
 }
 
 // geoOfClaim matches an address claim to the gazetteer: its city (in its country), else its
-// formatted text.
+// formatted text, within the card's country when it has one.
 func geoOfClaim(c *claim) (geo.Place, bool) {
 	if city := c.str("city"); city != "" {
 		if p, ok := geo.City(city, c.str("country")); ok {
@@ -169,7 +169,8 @@ func geoOfClaim(c *claim) (geo.Place, bool) {
 		}
 	}
 	if f := c.str("formatted"); f != "" {
-		return geo.Locate(f)
+		p, _, ok := geo.LocateIn(f, c.str("country"))
+		return p, ok
 	}
 	return geo.Place{}, false
 }
