@@ -59,7 +59,7 @@ where their capability is unavailable. The Mac and Android link and sync indepen
 The Swift host is the single Core owner for the Mac store. It loads the existing C ABI in
 its own process and forwards typed JSON calls and events over a private per-user Unix
 socket. The host checks the peer user, keeps the socket in a private directory and holds
-an exclusive store lock. The Keychain holds the secret-wrapping key. A fresh Mac preview
+an exclusive store lock. The login Keychain holds the secret store's data key (see [data-model.md](data-model.md#secrets)). A fresh Mac preview
 store uses an independent data directory. The user may enable launch at login from the app.
 
 The Mac offers the Core sign-in flows its host can complete. The shared Accounts screen
