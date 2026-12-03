@@ -92,14 +92,57 @@ class EmailReportTest {
     }
 
     @Test
-    fun pop3AndImapOfferOnlyALocalHideAndSayWhy() {
+    fun pop3OffersOnlyALocalHideAndSaysWhy() {
         val pop3 = emailReportChoices(EmailReportOptions(mute = true, hide = true, provider = "pop3", threadSize = 2))
         assertEquals(listOf("mute", "hide"), pop3.map { it.id })
         val hide = pop3.last()
         assertEquals("Hide this thread (2 emails) in mux", hide.title)
         assertTrue(hide.description.contains("POP3 has no server folders"))
-        val imap = emailReportChoices(EmailReportOptions(hide = true, provider = "imap")).single()
-        assertTrue(imap.description.contains("never moves mail on the server"))
+    }
+
+    @Test
+    fun imapChoicesSayBeforehandWhetherTheServerOrMuxActs() {
+        val server = emailReportChoices(EmailReportOptions(archive = true, spam = true, provider = "imap",
+            spamRoute = "server", archiveRoute = "server", threadSize = 2)).associateBy { it.id }
+        assertEquals("This thread (2 emails) moves to the server’s Junk folder.", server.getValue("spam").description)
+        assertEquals("This thread (2 emails) moves to the server’s Archive folder.", server.getValue("archive").description)
+        val local = emailReportChoices(EmailReportOptions(spam = true, provider = "imap", spamRoute = "local")).single()
+        assertEquals("This server has no Junk folder, so mux hides this email on this device. The mail stays on the server.", local.description)
+    }
+
+    @Test
+    fun notSpamIsOfferedOnlyWhenTheServerStillShowsTheEmailInJunk() {
+        val inSpam = emailReportChoices(EmailReportOptions(already = listOf("spam"), notSpam = true))
+        assertEquals(listOf("notspam"), inSpam.map { it.id })
+        assertTrue(inSpam.single().description.contains("Best effort"))
+        assertTrue(emailReportChoices(EmailReportOptions(already = listOf("spam"))).isEmpty())
+        assertEquals("Moved to Inbox", emailReportConfirmation(setOf("notspam")))
+    }
+
+    @Test
+    fun theConfirmationSaysWhichImapRouteHappened() {
+        assertEquals("Moved to Junk on the server",
+            emailReportConfirmation(setOf("spam"), mapOf("spam" to EmailReportOutcome("spam", "done", "Moved to Junk on the server"))))
+        assertEquals("Hidden in mux: this server has no Archive folder · Muted",
+            emailReportConfirmation(setOf("archive", "mute"),
+                mapOf("archive" to EmailReportOutcome("archive", "done", "Hidden in mux: this server has no Archive folder"))))
+        // Other details never replace the wording.
+        assertEquals("Archived", emailReportConfirmation(setOf("archive"),
+            mapOf("archive" to EmailReportOutcome("archive", "done", "the server applied the change; the local copy will refresh"))))
+    }
+
+    @Test
+    fun aViewClosesOnlyWhenTheReportedThreadWasAllItShowed() {
+        val thread = 10L
+        val whatsApp = 20L
+        // A person view with one email thread and nothing else pops back.
+        assertTrue(emailReportClosesView(leftInbox = true, actedConversationId = thread, viewConversationIds = setOf(thread)))
+        // The same person with a WhatsApp chat too stays and shows the chat.
+        assertFalse(emailReportClosesView(leftInbox = true, actedConversationId = thread, viewConversationIds = setOf(thread, whatsApp)))
+        // Mute alone, or a thread still in the Inbox, never closes the view.
+        assertFalse(emailReportClosesView(leftInbox = false, actedConversationId = thread, viewConversationIds = setOf(thread)))
+        // A view that does not opt in (Blast) never closes.
+        assertFalse(emailReportClosesView(leftInbox = true, actedConversationId = thread, viewConversationIds = null))
     }
 
     @Test

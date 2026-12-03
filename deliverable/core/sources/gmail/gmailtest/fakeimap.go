@@ -60,6 +60,17 @@ type IMAP struct {
 	auths   []string
 	// searches are the lookback searches received.
 	searches []string
+
+	// generic makes it a plain IMAP server (no X-GM-*): INBOX, Sent, Junk and Archive. SpecialUse
+	// marks Junk and Archive with their RFC 6154 attributes; NoMove leaves out the MOVE extension
+	// and UIDPlus adds UIDPLUS. Set them before the client connects.
+	generic    bool
+	SpecialUse bool
+	NoMove     bool
+	UIDPlus    bool
+	// folders hold the messages moved or copied out of the followed mailbox, by mailbox name.
+	folders  map[string]*[]*Msg
+	expunges []string
 }
 
 // Msg is one message in All Mail.
@@ -91,10 +102,15 @@ type fakeConn struct {
 	told    int
 	missed  []string
 	inInbox bool
+	// folder is the selected mailbox when it is one of the moved-to folders.
+	folder string
 }
 
 // box is the selected mailbox's message list.
 func (c *fakeConn) box() *[]*Msg {
+	if c.folder != "" {
+		return c.f.folderBox(c.folder)
+	}
 	if c.inDrafts {
 		return &c.f.drafts
 	}
@@ -145,6 +161,10 @@ func (f *IMAP) RenumberInbox(validity uint32, firstUID uint32) {
 func newIMAP(t *testing.T, ln net.Listener, user, pass string) *IMAP {
 	f := &IMAP{t: t, ln: ln, user: user, pass: pass, nextUID: 100, validity: 7, conns: map[*fakeConn]bool{},
 		Idling: make(chan struct{}, 16)}
+	// The Spam and Junk folders exist from the start, so selecting one never shows the Inbox.
+	for _, name := range []string{"[Gmail]/Spam", "Junk Email", "Junk"} {
+		f.folderBox(name)
+	}
 	go f.serve()
 	t.Cleanup(func() {
 		_ = ln.Close()
@@ -155,6 +175,48 @@ func newIMAP(t *testing.T, ln net.Listener, user, pass string) *IMAP {
 		f.mu.Unlock()
 	})
 	return f
+}
+
+// folderBox is one moved-to folder's list; INBOX (or Gmail's All Mail) is the followed mailbox.
+// Callers hold f.mu.
+func (f *IMAP) folderBox(name string) *[]*Msg {
+	if strings.EqualFold(name, "INBOX") || name == "[Gmail]/All Mail" {
+		return &f.msgs
+	}
+	if f.folders == nil {
+		f.folders = map[string]*[]*Msg{}
+	}
+	if f.folders[name] == nil {
+		f.folders[name] = &[]*Msg{}
+	}
+	return f.folders[name]
+}
+
+// NewGeneric starts a fake plain IMAP server over TLS (no Gmail extensions).
+func NewGeneric(t *testing.T, user, pass string, config *tls.Config) *IMAP {
+	f := NewTLS(t, user, pass, config)
+	f.mu.Lock()
+	f.generic = true
+	f.mu.Unlock()
+	return f
+}
+
+// Folder returns a copy of a moved-to folder's messages.
+func (f *IMAP) Folder(name string) []Msg {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []Msg{}
+	for _, m := range *f.folderBox(name) {
+		out = append(out, *m)
+	}
+	return out
+}
+
+// Expunges lists the EXPUNGE and UID EXPUNGE commands received.
+func (f *IMAP) Expunges() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.expunges...)
 }
 
 // NewOutlook starts a fake Outlook server that accepts XOAUTH2 for one user with token.
@@ -237,6 +299,18 @@ func (c *fakeConn) xoauth2(b64 string) bool {
 
 func (f *IMAP) capabilities() string {
 	caps := "IMAP4rev1 IDLE MOVE X-GM-EXT-1"
+	if f.generic {
+		caps = "IMAP4rev1 IDLE"
+		if !f.NoMove {
+			caps += " MOVE"
+		}
+		if f.UIDPlus {
+			caps += " UIDPLUS"
+		}
+		if f.SpecialUse {
+			caps += " SPECIAL-USE"
+		}
+	}
 	if f.outlook {
 		caps = "IMAP4rev1 IDLE MOVE UIDPLUS AUTH=XOAUTH2 SASL-IR"
 	}
@@ -496,6 +570,16 @@ func (c *fakeConn) run() {
 					"* LIST (\\HasNoChildren) \"/\" \"Projects\"\r\n" + tag + " OK LIST completed.\r\n")
 				continue
 			}
+			if c.f.generic {
+				junk, archive, sent := "", "", ""
+				if c.f.SpecialUse {
+					junk, archive, sent = ` \Junk`, ` \Archive`, ` \Sent`
+				}
+				c.write("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n* LIST (\\HasNoChildren" + sent + ") \"/\" \"Sent\"\r\n" +
+					"* LIST (\\HasNoChildren" + junk + ") \"/\" \"Junk\"\r\n* LIST (\\HasNoChildren" + archive + ") \"/\" \"Archive\"\r\n" +
+					tag + " OK listed\r\n")
+				continue
+			}
 			c.write("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n* LIST (\\HasChildren \\Noselect) \"/\" \"[Gmail]\"\r\n" +
 				"* LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/All Mail\"\r\n* LIST (\\Trash \\HasNoChildren) \"/\" \"[Gmail]/Trash\"\r\n" +
 				"* LIST (\\Junk \\HasNoChildren) \"/\" \"[Gmail]/Spam\"\r\n* LIST (\\Drafts \\HasNoChildren) \"/\" \"[Gmail]/Drafts\"\r\n* LIST (\\HasNoChildren) \"/\" \"Work\"\r\n" +
@@ -504,7 +588,14 @@ func (c *fakeConn) run() {
 			c.f.mu.Lock()
 			c.inDrafts = len(args) > 0 && strings.Contains(args[0], "Drafts")
 			c.inSent = c.f.outlook && len(args) > 0 && strings.Contains(c.arg(args[0]), "Sent Items")
+			c.folder = ""
+			if len(args) > 0 && !c.inDrafts && !c.inSent && c.f.folders[c.arg(args[0])] != nil {
+				c.folder = c.arg(args[0])
+			}
 			n, v, next := len(*c.box()), c.f.validity, c.f.nextUID
+			if c.folder != "" {
+				v = 11
+			}
 			if c.inDrafts {
 				v = 3
 			}
@@ -513,7 +604,7 @@ func (c *fakeConn) run() {
 			}
 			c.told = n
 			c.missed = nil
-			c.inInbox = !c.inDrafts && !c.inSent
+			c.inInbox = !c.inDrafts && !c.inSent && c.folder == ""
 			c.f.mu.Unlock()
 			selected = true
 			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
@@ -607,6 +698,7 @@ func (c *fakeConn) run() {
 					uidSet = args[k+1]
 				}
 			}
+			deleted := slices.ContainsFunc(args, func(a string) bool { return strings.EqualFold(a, "DELETED") })
 			// Gmail's X-GM-THRID: every message of one thread.
 			var thrid uint64
 			for k := 0; k+1 < len(args); k++ {
@@ -628,6 +720,9 @@ func (c *fakeConn) run() {
 					continue
 				}
 				if thrid != 0 && m.ThrID != thrid {
+					continue
+				}
+				if deleted && !slices.Contains(m.Flags, `\Deleted`) {
 					continue
 				}
 				if uidSet != "" && !inSet(uidSet, m.UID, c.f.nextUID) {
@@ -666,14 +761,23 @@ func (c *fakeConn) run() {
 			c.store(uid, args[0], strings.ToUpper(args[1]), strings.Join(args[2:], " "))
 			c.write(tag + " OK stored\r\n")
 		case "MOVE":
-			if len(args) < 2 {
+			if len(args) < 2 || (c.f.generic && c.f.NoMove) {
 				c.write(tag + " BAD move\r\n")
 				continue
 			}
-			for _, seq := range c.f.remove(c.box(), c.matching(uid, args[0]), args[1]) {
+			idx := c.matching(uid, args[0])
+			c.f.copyTo(c.box(), idx, c.arg(args[1]))
+			for _, seq := range c.f.remove(c.box(), idx, args[1]) {
 				c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 			}
 			c.write(tag + " OK moved\r\n")
+		case "COPY":
+			if len(args) < 2 {
+				c.write(tag + " BAD copy\r\n")
+				continue
+			}
+			c.f.copyTo(c.box(), c.matching(uid, args[0]), c.arg(args[1]))
+			c.write(tag + " OK copied\r\n")
 		case "APPEND":
 			// APPEND mailbox [(flags)] [date] literal
 			if len(args) < 2 || !strings.Contains(args[0], "Drafts") {
@@ -695,6 +799,17 @@ func (c *fakeConn) run() {
 			}
 			c.write(fmt.Sprintf("%s OK [APPENDUID 3 %d] appended\r\n", tag, newUID))
 		case "EXPUNGE":
+			set := ""
+			if uid {
+				if !c.f.UIDPlus || len(args) == 0 {
+					c.write(tag + " BAD UID EXPUNGE needs UIDPLUS\r\n")
+					continue
+				}
+				set = args[0]
+			}
+			for _, seq := range c.f.expunge(c.box(), set) {
+				c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
+			}
 			c.write(tag + " OK expunged\r\n")
 		case "IDLE":
 			c.f.mu.Lock()
@@ -989,6 +1104,46 @@ func (f *IMAP) Expunge(uid uint32) {
 	for _, c := range idlers {
 		c.write(fmt.Sprintf("* %d EXPUNGE\r\n", seq))
 	}
+}
+
+// copyTo copies messages of box to the named mailbox with new UIDs. A copy into Gmail's INBOX is in
+// All Mail with the Inbox label.
+func (f *IMAP) copyTo(box *[]*Msg, idx []int, dest string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	target := f.folderBox(dest)
+	for _, i := range idx {
+		m := *(*box)[i]
+		m.UID = f.nextUID
+		f.nextUID++
+		m.Flags = slices.DeleteFunc(append([]string(nil), m.Flags...), func(x string) bool { return x == `\Deleted` })
+		if target == &f.msgs && !f.generic && !f.outlook && !slices.Contains(m.Labels, `\Inbox`) {
+			m.Labels = append(append([]string(nil), m.Labels...), `\Inbox`)
+		}
+		*target = append(*target, &m)
+	}
+}
+
+// expunge removes the box's \Deleted messages (only those in the UID set when one is given) and
+// returns their sequence numbers.
+func (f *IMAP) expunge(box *[]*Msg, uidSet string) []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if uidSet == "" {
+		f.expunges = append(f.expunges, "EXPUNGE")
+	} else {
+		f.expunges = append(f.expunges, "UID EXPUNGE "+uidSet)
+	}
+	var seqs []int
+	for i := len(*box) - 1; i >= 0; i-- {
+		m := (*box)[i]
+		if !slices.Contains(m.Flags, `\Deleted`) || uidSet != "" && !inSet(uidSet, m.UID, f.nextUID) {
+			continue
+		}
+		*box = append((*box)[:i], (*box)[i+1:]...)
+		seqs = append(seqs, i+1)
+	}
+	return seqs
 }
 
 // Moved lists "uid mailbox" for every message moved out of All Mail.

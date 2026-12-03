@@ -386,8 +386,13 @@ fun GroupScreen(
             }
         }
     }
-    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }, showSubject = true) }
-    ScreenNotices(pendingSends.snackbar)
+    // A group view closes when the reported thread was its only conversation on any network.
+    val viewIds = g?.conversations?.map { it.id }?.toSet().orEmpty()
+    emailReport?.let { target ->
+        EmailReportDialog(api, target, onDismiss = { emailReport = null }, showSubject = true,
+            viewConversationIds = viewIds.takeIf { it.isNotEmpty() }, onCloseView = onBack)
+    }
+    ScreenNotices(pendingSends.snackbar, viewIds)
 }
 
 @Composable

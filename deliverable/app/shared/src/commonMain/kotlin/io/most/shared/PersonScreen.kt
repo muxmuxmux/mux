@@ -982,8 +982,13 @@ fun PersonScreen(
             },
         )
     }
-    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }, showSubject = true) }
-    ScreenNotices(pendingSends.snackbar)
+    // A person view closes when the reported thread was its only conversation on any network.
+    val viewIds = shownChannels.map { it.id }.toSet()
+    emailReport?.let { target ->
+        EmailReportDialog(api, target, onDismiss = { emailReport = null }, showSubject = true,
+            viewConversationIds = viewIds.takeIf { it.isNotEmpty() }, onCloseView = onBack)
+    }
+    ScreenNotices(pendingSends.snackbar, viewIds)
 }
 
 @Composable

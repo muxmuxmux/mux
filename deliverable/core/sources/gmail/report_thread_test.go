@@ -40,7 +40,7 @@ func TestReportGmailArchiveCoversTheProviderThreadOnly(t *testing.T) {
 	if !opts.Archive || !opts.Spam || !opts.SpamIncludesArchive || opts.ThreadSize != 2 || opts.Archived || opts.Hide {
 		t.Fatalf("thread options: %+v", opts)
 	}
-	applied, err := h.acc.ApplyReportMailAction(ctx, first, ActionArchive)
+	applied, _, err := h.acc.ApplyReportMailAction(ctx, first, ActionArchive)
 	if err != nil || !applied {
 		t.Fatalf("archive: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestReportGmailSpamMovesTheThreadAndRemembersIt(t *testing.T) {
 	ctx := context.Background()
 	h, first, uids := gmailThreads(t)
 	convID := first.ConversationID
-	applied, err := h.acc.ApplyReportMailAction(ctx, first, ActionSpam)
+	applied, _, err := h.acc.ApplyReportMailAction(ctx, first, ActionSpam)
 	if err != nil || !applied {
 		t.Fatalf("spam: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestReportGmailSpamMovesTheThreadAndRemembersIt(t *testing.T) {
 	if other, _ := ReportedState(ctx, h.st, AccountID(me), first.ID, convID+100); other != nil {
 		t.Fatal("a record matched another conversation")
 	}
-	if applied, err = h.acc.ApplyReportMailAction(ctx, first, ActionSpam); applied || err == nil || len(h.f.Moved()) != 2 {
+	if applied, _, err = h.acc.ApplyReportMailAction(ctx, first, ActionSpam); applied || err == nil || len(h.f.Moved()) != 2 {
 		t.Fatal("a replay moved mail again")
 	}
 }
@@ -100,7 +100,7 @@ func TestReportGmailFailureRestoresTheInboxView(t *testing.T) {
 	// The message left All Mail on the server: nothing is changed and the thread stays in the Inbox.
 	h.f.Expunge(uids[0])
 	h.f.Expunge(uids[1])
-	applied, err := h.acc.ApplyReportMailAction(ctx, first, ActionArchive)
+	applied, _, err := h.acc.ApplyReportMailAction(ctx, first, ActionArchive)
 	if applied || err == nil {
 		t.Fatal("archive of a vanished thread was reported as applied")
 	}
@@ -179,7 +179,7 @@ func TestReportOutlookArchiveMovesTheThreadsInboxMessages(t *testing.T) {
 	if opts := h.acc.ReportMailActions(ctx, items[1], p); !opts.Archive || opts.Spam || opts.ThreadSize != 2 {
 		t.Fatalf("Outlook thread options: %+v", opts)
 	}
-	if applied, err := h.acc.ApplyReportMailAction(ctx, items[1], ActionArchive); err != nil || !applied {
+	if applied, _, err := h.acc.ApplyReportMailAction(ctx, items[1], ActionArchive); err != nil || !applied {
 		t.Fatalf("archive: %v", err)
 	}
 	moved := h.f.Moved()
@@ -268,7 +268,8 @@ func TestGenericIMAPThreadsFollowTheReplyChainThenSubjectAndParticipants(t *test
 	}
 	first := addedBy(t, sink, "plans-1@example.com")
 	p, _ := DecodePayload(first.Payload)
-	if opts := a.ReportMailActions(context.Background(), first, p); !opts.Hide || opts.Archive || opts.Spam || opts.ThreadSize != 3 {
+	// Not connected: no server route is known yet, and IMAP has no POP3-style Hide choice.
+	if opts := a.ReportMailActions(context.Background(), first, p); opts.Hide || opts.Archive || opts.Spam || opts.ThreadSize != 3 {
 		t.Fatalf("generic IMAP report options: %+v", opts)
 	}
 }
@@ -302,10 +303,10 @@ func TestPOP3ReportHidesTheThreadInMuxOnly(t *testing.T) {
 	if !got.Hide || got.Archive || got.Spam || got.ThreadSize != 2 {
 		t.Fatalf("POP3 report options: %+v", got)
 	}
-	if applied, err := a.ApplyReportMailAction(ctx, first, ActionArchive); applied || err == nil {
+	if applied, _, err := a.ApplyReportMailAction(ctx, first, ActionArchive); applied || err == nil {
 		t.Fatal("POP3 claimed a server archive")
 	}
-	if applied, err := a.ApplyReportMailAction(ctx, first, ActionHide); !applied || err != nil {
+	if applied, _, err := a.ApplyReportMailAction(ctx, first, ActionHide); !applied || err != nil {
 		t.Fatalf("hide: %v", err)
 	}
 	conv, _ := st.GetConversation(ctx, plans)

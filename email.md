@@ -186,7 +186,7 @@ mark and the accessible name **Report email**. The popup checks the
 selected message and its receiving account. The choices start unchecked. **Apply** runs only the
 selected actions and reports their outcomes separately.
 
-- **Scope.** Archive, Report spam and Hide act on the provider thread of the selected email,
+- **Scope.** Archive, Report spam, Not spam and Hide act on the provider thread of the selected email,
   never on other threads. Gmail's thread is its `X-GM-THRID`. Outlook, IMAP and POP3 threads are
   the reply chain on the same account (`Message-ID`, `In-Reply-To`, `References`); a message with
   none of those headers joins by its normalized subject only together with the same participants
@@ -206,10 +206,26 @@ selected actions and reports their outcomes separately.
   folder, retaining the local messages. **Report spam** moves every message of a Gmail thread to
   Spam. It requires the account's Spam mailbox and server support for IMAP UID MOVE. Outlook Junk
   is outside the popup's supported routes.
-- **Hide this thread in mux** is the choice for IMAP and POP3 accounts. These accounts never move
-  or delete mail on the server, and POP3 has no server folders at all, so the popup says so: the
-  thread leaves the `mux` Inbox on this device and the mail stays on the server. A new message in
-  the thread brings it back.
+- **Generic IMAP** finds its Junk and Archive folders only by their RFC 6154 special-use
+  attributes (`\Junk`, `\Archive`) in the server's folder list, never by name. **Report spam**
+  moves the thread's Inbox messages to the `\Junk` folder and **Archive** moves them to the
+  `\Archive` folder. The move uses IMAP `UID MOVE` where the server offers MOVE. Otherwise `mux`
+  copies the messages, marks the originals `\Deleted` and removes them with `UID EXPUNGE` where
+  the server offers UIDPLUS, or with `EXPUNGE` only when no other Inbox message is already
+  marked `\Deleted`; if one is, the action fails before anything is copied. A server without the
+  folder gets the local fallback instead: the thread is hidden in `mux` on this device and the mail
+  stays on the server. The choice's description says beforehand which will happen, and the result
+  says which happened: "Moved to Junk on the server" or "Hidden in mux: this server has no Junk
+  folder" (likewise for Archive).
+- **Hide this thread in mux** is the choice for POP3 accounts. POP3 has no server folders and
+  `mux` never deletes POP3 mail, so the popup says so: the thread leaves the `mux` Inbox on this
+  device and the mail stays on the server. A new message in the thread brings it back.
+- **Not spam** appears for an email `mux` moved to Spam or Junk on an IMAP server (Gmail's
+  `[Gmail]/Spam` included) while the server still shows it in its `\Junk` mailbox, found by its
+  `Message-ID`. It moves the message back to the Inbox with a standard IMAP move, and the next
+  sync brings it back into `mux`. This is best effort: Gmail does not document how a move out of
+  Spam affects its spam filtering **[unverified]**, and other servers may treat it only as a
+  folder move.
 - When Gmail's **Report spam** is selected, the available Archive option becomes checked and
   disabled. Its description explains that moving to Spam removes the thread from Inbox. Clearing
   Spam restores the user's previous Archive choice. **Apply** issues one move to Spam for these
@@ -217,19 +233,19 @@ selected actions and reports their outcomes separately.
   mailbox and thread before changing it. The thread leaves the Inbox view at once and returns if
   the server does not confirm the change. A confirmed action is kept when another action fails.
 - **After Apply.** When every selected action succeeds, the popup closes and a short
-  confirmation appears ("Reported as spam", "Archived", "Hidden in mux", "Unsubscribed" or
-  "Muted"). If the thread was the email channel's only content left in the Inbox, the channel
-  view closes too and returns to the previous screen; a person or group view stays and shows what
-  remains. When an action fails or its outcome is unconfirmed, the popup stays open with each
-  action's result, and failed actions can be selected again.
+  confirmation appears ("Reported as spam", "Archived", "Hidden in mux", "Moved to Inbox",
+  "Unsubscribed" or "Muted"). When the thread left the Inbox and the view has nothing else to
+  show, the view closes and returns to the previous screen: an email channel view always, and a
+  person or group view when that thread was its only conversation on any network. A person or
+  group view with other chats or threads stays and shows what remains. When an action fails or
+  its outcome is unconfirmed, the popup stays open with each action's result, and failed actions
+  can be selected again.
 - **Already handled.** Reporting an email that `mux` already moved to Spam or Trash, that left
   the Inbox, or whose sender is already unsubscribed shows that state ("Already reported as
   spam", "Already in Trash", "Already archived", "Unsubscribed") instead of an error, and offers
   only the actions that still apply, such as Mute. An email that is no longer in `mux` for
-  another reason says "This email is no longer in this mailbox". `mux` offers no **Not spam** or
-  **Block sender** here: Gmail does not document moving a message out of Spam over IMAP
-  **[unverified]**, Outlook Junk is outside the popup's routes, and `mux` has no block of its own
-  for email (see [Unsubscribe](#confirmation-and-after)).
+  another reason says "This email is no longer in this mailbox". `mux` offers no **Block sender**
+  here: it has no block of its own for email (see [Unsubscribe](#confirmation-and-after)).
 - **Errors.** Only a real failure, such as an unreadable stored email or a mismatched account,
   shows "Couldn't check the available actions" with what failed and a **Retry** button.
 
@@ -828,8 +844,9 @@ tokens rotate.
   never falls back to incoming credentials or a different security mode.
 - With SMTP configured, the account is available in Compose within its profile and can reply
   to email. The recipient address can come from any source. Without SMTP, the account receives
-  mail only. Removing outgoing settings leaves incoming sync active. These accounts never move
-  or delete mail on the server and are excluded from broadcasts. Removing the account removes
+  mail only. Removing outgoing settings leaves incoming sync active. These accounts never delete mail on
+  the server, and only an IMAP account moves it, from Report (see
+  [Report an email](#report-an-email)). They are excluded from broadcasts. Removing the account removes
   its local copy and both sign-ins.
 - IMAP follows Inbox by UID and UIDVALIDITY and reads the discovered Sent mailbox, if present.
   It uses IDLE where available and reconnects when needed. A server without IDLE is checked every

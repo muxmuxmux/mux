@@ -254,7 +254,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }, onForgotten = { onBack() })
     }
     personActions.Dialog()
-    ScreenNotices(pendingSends.snackbar, conversationId)
+    ScreenNotices(pendingSends.snackbar, setOf(conversationId))
     var selectedScheduledId by rememberSaveable(conversationId, scheduledId) { mutableStateOf(scheduledId) }
     var scheduledPanel by remember { mutableStateOf<ScheduledSend?>(null) }
     LaunchedEffect(api, conversationId, selectedScheduledId) {
@@ -758,7 +758,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     emailReport?.let { target ->
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() },
             // The thread was this view's only content: return to the previous screen (email.md "Report an email").
-            onSucceeded = { leftInbox -> if (leftInbox) onBack() })
+            viewConversationIds = setOf(conversationId), onCloseView = onBack)
     }
 }
 

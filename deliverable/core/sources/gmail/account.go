@@ -408,7 +408,7 @@ func (a *Account) session(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if a.opts.Provider.Network == Network || a.opts.Provider.Network == OutlookProvider.Network {
+	if a.opts.Provider.Network != POP3Network {
 		boxes.move, _ = c.Support("MOVE")
 	}
 	a.mu.Lock()
@@ -453,8 +453,10 @@ func (a *Account) session(ctx context.Context) error {
 // mailboxes are the special-use mailboxes and user labels of an account.
 type mailboxes struct {
 	all, trash, junk, drafts, sent, archive string
-	move                                    bool
-	labels                                  []string
+	// junkByAttr and archiveByAttr are the ones marked with RFC 6154 attributes.
+	junkByAttr, archiveByAttr string
+	move                      bool
+	labels                    []string
 }
 
 // listMailboxes lists the account's mailboxes; an account without Gmail's labels has none, and its
@@ -463,6 +465,11 @@ func (a *Account) listMailboxes(c *client.Client) (mailboxes, error) {
 	boxes, err := listMailboxes(c, !a.opts.Provider.GmailExtensions)
 	if err != nil || a.opts.Provider.GmailExtensions {
 		return boxes, err
+	}
+	if a.opts.Provider.Network == IMAPNetwork {
+		// A generic server's Junk and Archive count only with their RFC 6154 attributes, never by
+		// name (email.md, Report an email, Generic IMAP).
+		boxes.junk, boxes.archive = boxes.junkByAttr, boxes.archiveByAttr
 	}
 	boxes.all, boxes.labels = "INBOX", nil
 	return boxes, nil
@@ -505,13 +512,13 @@ func listMailboxes(c *client.Client, byNames bool) (mailboxes, error) {
 		case special == `\trash`:
 			out.trash = m.Name
 		case special == `\junk`:
-			out.junk = m.Name
+			out.junk, out.junkByAttr = m.Name, m.Name
 		case special == `\drafts`:
 			out.drafts = m.Name
 		case special == `\sent`:
 			out.sent = m.Name
 		case special == `\archive`:
-			out.archive = m.Name
+			out.archive, out.archiveByAttr = m.Name, m.Name
 		case special == "" && !noselect && m.Name != "INBOX" && !strings.HasPrefix(m.Name, "[Gmail]") && !strings.HasPrefix(m.Name, "[Google Mail]"):
 			out.labels = append(out.labels, m.Name)
 		}
