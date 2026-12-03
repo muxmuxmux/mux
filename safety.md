@@ -600,6 +600,9 @@ mux window, without a restart.
   `screencapture` of the screen omits the window, and a capture of the window alone fails. The
   setting's note says this. Whether every ScreenCaptureKit-based sharing app honors it on every
   macOS version is **[unverified]**.
+- **Mac screenshots.** **Help → Show mux in Screenshots for 1 Minute** lets the user take their
+  own screenshot without changing the setting: windows go back to the read-only sharing type for
+  one minute, then hide again if the setting is still on.
 - **Turning it off** restores normal capture on every platform. Windows are no longer marked
   sensitive, `FLAG_SECURE` is cleared, Recents keeps its screenshot again and Mac windows go back
   to the read-only sharing type. Screens that always block screenshots keep doing so, for example

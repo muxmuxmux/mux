@@ -3021,8 +3021,9 @@ The groups, in order, and what each page holds:
   - *Screen sharing* (see [safety.md](safety.md#screen-sharing)): **Hide mux from screen
     sharing**, on by default, a setting of this device that is not in backups or the settings
     exchange. On Android 15 and later its note says mux is hidden from screen sharing, recording
-    and casting while the user's own screenshots still work. On the Mac its note says mux is also
-    left out of the user's own screenshots. On Android 14 and earlier its note says nothing is
+    and casting while the user's own screenshots still work. On the Mac its note reads "On the Mac
+    this also hides mux from your own screenshots", and **Help → Show mux in Screenshots for 1
+    Minute** lifts the hiding for one minute (see [safety.md](safety.md#screen-sharing)). On Android 14 and earlier its note says nothing is
     hidden unless **Also block screenshots** is on. That second switch appears only there, below
     the first, off by default and enabled only while the first is on. Its note says that on this
     Android version blocking screenshots is the only way to hide mux from screen sharing and that
