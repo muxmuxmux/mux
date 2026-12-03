@@ -171,6 +171,11 @@ between checks; this is the accepted trade-off:
 - A missed message arrives once: a message the store already has (the catch-up overlaps what
   arrived before the drop) is dropped as a duplicate and never notifies again. A missed message
   under an hour old notifies as usual (see [chat-networks.md](chat-networks.md#notifications)).
+- Between checks, while the phone happens to be awake for something else, the core pings Telegram
+  every 90 s without waking the phone (see
+  [chat-networks.md](chat-networks.md#telegram-keepalive)). Without it, gotd reopened a dropped
+  connection at once and Telegram closed the idle new one about two minutes later, over and over: on
+  the test phone, drops every 2 minutes under a 10-minute check interval.
 - Messages therefore arrive up to one interval late while the phone is unused. They arrive at once
   when the screen turns on, because turning the screen on runs a wake check.
 - Each reconnect costs a TCP connect and a catch-up: several kilobytes and round trips. At a 10-minute
