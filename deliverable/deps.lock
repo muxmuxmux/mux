@@ -20,7 +20,7 @@ github.com/muxmuxmux/telegram  v0.2611.1-0.20261202215312-403b5fddaf39  403b5fdd
 # Instagram calls bridged as call messages (mux/incoming-calls, a signed merge of mux/chat-customizations),
 # and Instagram block-and-report, the delete-thread mutation with should_move_future_requests_to_spam
 # (mux/person-actions, a signed merge of mux/incoming-calls).
-go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261202215312-1b418b02d716  1b418b02d71675593b2269a2b1b251b7beceab51  https://github.com/muxmuxmux/meta
+go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261203035107-2adbf63ce9b9  2adbf63ce9b934113364827ab03f11093910cd40  https://github.com/muxmuxmux/meta
 go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
 # Member headline and pronouns on ghost profiles, members' public profile slugs as
 # linkedin-public: identifiers, first-degree participants as linkedin-degree:1, and the public
