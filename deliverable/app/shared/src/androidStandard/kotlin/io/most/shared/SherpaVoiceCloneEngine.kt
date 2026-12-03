@@ -70,7 +70,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
 
     /** Synthesis runs on one thread; [generation] moves on at every stop, which ends the current utterance. */
     // The speech thread shared with the mux voices, so the two never synthesize at once (SherpaRuntime).
-    private val speaker = SherpaRuntime.executor
+    // Read on use, so building the engine at app start creates nothing.
+    private val speaker: java.util.concurrent.ExecutorService get() = SherpaRuntime.executor
     private var tts: OfflineTts? = null
     private val references = HashMap<Long, FloatArray>()
     private val generation = AtomicInteger()
