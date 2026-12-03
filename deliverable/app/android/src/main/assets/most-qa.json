@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-hide-from-screen-share",
+  "buildId": "android-20261203-about-public-links",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1850,6 +1850,11 @@
     {
       "id": "hide-from-screen-share",
       "description": "Hide mux from screen sharing and recording, on by default (Settings → Privacy & security)",
+      "destination": "settings"
+    },
+    {
+      "id": "about-public-links",
+      "description": "About links to the public source releases, and Report an issue opens feedback",
       "destination": "settings"
     }
   ]
