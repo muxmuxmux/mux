@@ -3290,7 +3290,8 @@ The About page says what `mux` is and meets the AGPL's offer of source. It shows
   in the app.
 - **Website** opens https://getmux.app in the browser.
 - **Android downloads** opens https://github.com/muxmuxmux/mux/releases in the browser.
-- **Source code on GitHub** opens https://github.com/smotanacom/most in the browser.
+- **Source code on GitHub** opens https://github.com/muxmuxmux/mux/releases in the browser: every
+  public release there carries the complete corresponding source as `mux-source.zip`.
 - **Report an issue** opens https://github.com/smotanacom/most/issues in the browser.
 - **Open-source licences:** opens the list of every third-party component bundled in the APK.
 
