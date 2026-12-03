@@ -79,6 +79,86 @@ voice panel does. Voice note still works.
   sends no extra read receipts or presence, and Incognito applies as in any open chat (see
   [safety.md](safety.md)).
 
+## Friends' voices
+
+Talk mode can read a person's messages in a synthetic copy of their own voice, built on the
+device from voice notes they sent or from a sample recorded in mux. It is opt-in per person, and
+the safeguards in [safety.md](safety.md#synthetic-voices) apply throughout.
+
+### The Voice clone page
+
+The contact profile's ⋮ menu has **Voice clone** (see [views.md](views.md#profile-menu)), for other
+people only, on Android. It opens the person's Voice clone page:
+
+- **Clips from their chats**: every voice note the person sent, across all their networks and
+  chats, 1:1 and group. A clip qualifies only when its sender identity belongs to this person and
+  it is not the user's own (`from_me`); notes whose audio is not on the device are left out. Newest
+  first, each row shows the length, date, network and chat, **Play**, a checkbox, and a quality
+  hint once checked: the seconds of speech found, the noise level (Clean, Some noise, Noisy) and
+  **One speaker** or **More than one voice**.
+- **Your samples**: **Record a sample** records in mux, for example while the friend reads the
+  shown prompt aloud. A sample is kept only in mux's private storage and listed with **Play**, a
+  checkbox and **Delete**.
+- The first time the page opens with no selection, the best three to five clips are checked: clean,
+  one speaker, at least five seconds of speech each. The user can change the selection freely.
+- **Build voice** needs the voice clone model (see below) and the consent confirmation. It
+  processes the selected clips on the device: finds the speech, drops silence, reduces noise,
+  keeps only the segments whose speaker matches the person's dominant voice, and keeps up to
+  20 seconds of the best speech. With less than five seconds left it says so and builds nothing.
+- **Preview** reads a test sentence in the new voice. **Use this voice** turns it on for Talk mode;
+  **Discard** deletes it.
+- Once a voice exists the page shows when it was built and from how many clips, with **Preview**,
+  **Rebuild** (with the current selection), **Turn off** or **Turn on**, and **Delete voice**.
+  Deleting removes the voice, the processed audio and the recorded samples; the chats' voice notes
+  are never touched.
+
+### Consent
+
+Before the first build for a person the page asks the user to confirm: "I have <name>'s permission
+to create a synthetic copy of their voice." Building is impossible without it. The confirmation and
+its date are stored with the voice and shown on the page. Deleting the voice deletes the
+confirmation too.
+
+### The voice clone model
+
+**Settings → Talk mode → Friends' voices** offers the voice clone model, downloaded on a tap and
+checked against pinned sizes and SHA-256 hashes, like the speech models (see
+[apps.md](apps.md#on-device-language-tools)). It is about 230 MB and has these parts:
+
+- Kyutai's Pocket TTS, the int8 sherpa-onnx export (CC-BY-4.0), which speaks in a voice taken
+  from a reference clip;
+- Silero VAD (MIT), which finds the speech;
+- GTCRN (MIT), which reduces noise;
+- 3D-Speaker CAM++ (Apache-2.0), which tells speakers apart.
+
+They run on the sherpa-onnx runtime (Apache-2.0). The settings screen credits Kyutai and lists the
+licences. **Delete model** removes it. Voices stay until they are deleted, but they cannot speak
+without the model.
+
+The same settings section has **Read people in their own voices** (on by default; off makes every
+message use the normal voice) and **Delete all synthetic voices**.
+
+### Languages
+
+The model speaks English only. Other languages wait for a later model. The page shows "Not available
+for <language> yet" when most of the person's transcribed voice notes and recent messages are in
+another language. In Talk mode a message is read in the cloned voice only when it is identified
+as English. Anything else, or a message whose language cannot be told, is read in the normal
+voice.
+
+### Reading in a cloned voice
+
+- Only a message the person sent in the chat Talk mode is on is read in their voice. Their exact
+  text is read; descriptions ("a photo"), translations and anything generated are read in the
+  normal voice.
+- In a group, "Alice says:" is read in the normal voice, then her message in hers.
+- The mux assistant, the user's own messages and anything sent never use a cloned voice.
+- While a cloned voice speaks, the talk area shows "Synthetic voice · <name>" beside
+  "Speaking…".
+- Speed applies to cloned voices; pitch does not.
+- When the model is missing, the voice is off, or synthesis fails, the message is read in the
+  normal voice without any notice.
+
 ## Audio, screen and battery
 
 - Reading aloud asks for transient audio focus that lets other audio duck, and stops when another
@@ -114,6 +194,8 @@ Settings → **Talk mode**, also opened from the talk area:
 - **Leave Talk mode after**: Never, 2, 5, 10 or 30 minutes idle (5 by default).
 - **Headset button as talk button** (Android): on or off.
 - **Floating mux button**: Off, Chat button or Talk button.
+- **Friends' voices** (Android): the voice clone model, **Read people in their own voices**, and
+  **Delete all synthetic voices** (see [Friends' voices](#friends-voices)).
 
 The settings are stored in the Core's global preferences on the device.
 
@@ -152,5 +234,6 @@ voices and reads with the system voices.
 - **Desktop** has no microphone recorder yet, so it has no talk button and no voice panel. Its
   system voices still read aloud: the floating mux button's Chat button works, and the Talk
   button and Talk mode's reading aloud wait for the recorder. Talk settings show the voice,
-  speed and pitch controls where a system voice is available (`say` on macOS), and the mux
-  voices download and play on the Mac (Apple silicon) the same way as on Android.
+  speed and pitch controls where a system voice is available (`say` on macOS).
+- **Friends' voices** and the **mux voices** are Android only for now. The F-Droid edition has neither, because
+  sherpa-onnx is a prebuilt native library.

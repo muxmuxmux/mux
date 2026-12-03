@@ -51,6 +51,7 @@ sealed interface Screen {
     data class ComparePeople(val personIds: List<Long>, val openPicker: Boolean = false) : Screen
     @Serializable
     data class Activity(val personId: Long) : Screen
+    data class VoiceClone(val personId: Long) : Screen
     @Serializable
     data object NewConversation : Screen
     @Serializable
@@ -343,6 +344,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onMessage = { id -> stack.openChatFromProfile(id) },
                     onMessageSteam = { id, option -> push(Screen.Person(id, steamAccount = option.accountId, steamIdentity = option.identityId)) },
                     onAllActivity = { push(Screen.Activity(it)) },
+                    onVoiceClone = { push(Screen.VoiceClone(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
@@ -372,6 +374,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenProfile = { push(Screen.Profile(it)) },
                         onOpenGroup = { id, title -> push(Screen.Channel(id, title)) })
                 }
+                is Screen.VoiceClone -> VoiceClonePage(api, s.personId, onBack = { pop() })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.NewConversation, Screen.NewBroadcast -> androidx.compose.runtime.key(profiles.active, s) {

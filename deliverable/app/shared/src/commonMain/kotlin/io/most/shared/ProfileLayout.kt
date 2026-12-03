@@ -114,7 +114,7 @@ enum class ProfileAction(val label: String) {
     ChooseName("Choose name"), ChoosePhoto("Choose photo"), Merge("Merge with…"), Compare("Compare"),
     Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
     Archive("Archive conversation"), Unarchive("Unarchive conversation"),
-    Labels("Labels…"), Translation("Translation"), RemoteImages("Remote images"),
+    Labels("Labels…"), Translation("Translation"), RemoteImages("Remote images"), VoiceClone("Voice clone"),
     AlwaysShow("Always show"), AutomaticVisibility("Use automatic visibility"),
     ThisIsMe("This is me"), ThisIsntMe("This isn't me"),
     /** A note, never enabled: marks from accounts cannot be undone (people.md "Marking yourself"). */
@@ -137,6 +137,8 @@ data class ProfileMenuState(
     val canShare: Boolean = false,
     val canCompare: Boolean = false,
     val canTranslate: Boolean = false,
+    /** Friends' voices are available on this device (talk-mode.md "The Voice clone page"). */
+    val canVoiceClone: Boolean = false,
     val loadsRemoteImages: Boolean = false,
     val discovery: DiscoveryPreference = DiscoveryPreference(),
     /** The user's own person's identities the user marked (This isn't me removes those marks). */
@@ -172,6 +174,7 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             if (thread) add(ProfileAction.Labels)
             if (s.canTranslate && !s.isSelf) add(ProfileAction.Translation)
             if (s.loadsRemoteImages) add(ProfileAction.RemoteImages)
+            if (s.canVoiceClone && !s.isSelf) add(ProfileAction.VoiceClone)
             if (!s.isSelf && s.discovery.hasPhone) {
                 add(if (s.discovery.alwaysShow) ProfileAction.AutomaticVisibility else ProfileAction.AlwaysShow)
             }
@@ -207,6 +210,7 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.Archive, ProfileAction.Unarchive -> Glyphs.Archive
     ProfileAction.Labels -> Glyphs.Tag
     ProfileAction.Translation -> Glyphs.Translate
+    ProfileAction.VoiceClone -> Glyphs.Talk
     ProfileAction.RemoteImages, ProfileAction.AlwaysShow -> Glyphs.Eye
     ProfileAction.AutomaticVisibility -> MenuGlyphs.Undo
     ProfileAction.ThisIsMe -> Glyphs.Contact

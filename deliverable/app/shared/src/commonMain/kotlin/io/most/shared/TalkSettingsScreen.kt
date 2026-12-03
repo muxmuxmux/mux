@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Settings → Talk mode (talk-mode.md "Talk settings"). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,12 +102,55 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit) {
             Choices(t.idleMinutes, TalkSettings.idleChoices.map { it to if (it == 0) "Never" else "$it minutes idle" }) {
                 set(TalkSettings.IDLE, it.toString())
             }
+            if (VoiceCloning.engine.available) {
+                Section("Friends' voices")
+                FriendsVoicesSettings(t.clonedVoices) { set(TalkSettings.CLONED, if (it) "on" else "off") }
+            }
             if (platformCapabilities.deviceSources) {
                 Toggle("Headset button as talk button", "Play/pause on a wired or Bluetooth headset starts and sends, like Tap to talk.", t.headset) {
                     set(TalkSettings.HEADSET, if (it) "on" else "off")
                 }
             }
         }
+    }
+}
+
+/** Settings → Talk mode → Friends' voices (talk-mode.md "The voice clone model"). */
+@Composable
+private fun FriendsVoicesSettings(on: Boolean, onChange: (Boolean) -> Unit) {
+    val engine = VoiceCloning.engine
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var installed by remember { mutableStateOf(engine.modelInstalled()) }
+    var received by remember { mutableStateOf(-1L) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var count by remember { mutableStateOf(engine.voices().size) }
+    var confirming by remember { mutableStateOf(false) }
+    Text("Talk mode can read a person's messages in a synthetic copy of their voice, built on this device from their " +
+        "voice notes with their permission. Open a contact's ⋮ menu → Voice clone.", style = MaterialTheme.typography.bodySmall)
+    Toggle("Read people in their own voices", "Only their own English messages, labelled as a synthetic voice.", on, onChange)
+    Text(if (installed) "Voice clone model installed · ${formatSize(VoiceCloneModel.sizeBytes)}"
+        else "Voice clone model · ${formatSize(VoiceCloneModel.sizeBytes)}", style = MaterialTheme.typography.labelLarge)
+    Text(VoiceCloneModel.CREDIT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    when {
+        received >= 0 -> Text("Downloading… ${formatSize(received)} of ${formatSize(VoiceCloneModel.sizeBytes)}")
+        installed -> TextButton(onClick = { engine.deleteModel(); installed = engine.modelInstalled() }) { Text("Delete model") }
+        else -> TextButton(onClick = {
+            received = 0; error = null
+            scope.launch {
+                try { engine.download { received = it }; installed = engine.modelInstalled() } catch (e: Exception) {
+                    e.rethrowCancellation(); error = e.message ?: "Download failed"
+                } finally { received = -1 }
+            }
+        }) { Text("Get the model") }
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (count > 0) TextButton(onClick = { confirming = true }) { Text("Delete all synthetic voices ($count)") }
+    if (confirming) {
+        androidx.compose.material3.AlertDialog(onDismissRequest = { confirming = false },
+            title = { Text("Delete all synthetic voices?") },
+            text = { Text("Deletes every voice, its processed audio and the samples recorded in mux. The chats' voice notes stay.") },
+            confirmButton = { TextButton(onClick = { confirming = false; engine.deleteAllVoices(); count = 0 }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } })
     }
 }
 
