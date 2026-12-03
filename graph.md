@@ -796,9 +796,10 @@ the source. The candidates are then combined into one place per person with one 
   person elsewhere: only the user's own choice can.
 - **Who is placed.** Everyone Graph shows on a profile (see [On the profile](#on-the-profile)):
   people with a conversation or a card, named Google Photos people, confirmed roster relationships,
-  and verified participants in shared GitHub issues and pull requests. Discovery alone, the user
-  and people hidden from Graph are never
-  placed. [Unanswered callers in discovery](people.md#unanswered-callers-in-discovery) are omitted
+  and verified participants in shared GitHub issues and pull requests. The call log's one
+  "Private number" for withheld callers, and SMS sender IDs and short codes, are threads, not
+  people: never placed and never on the Graph. Discovery alone, the user and people hidden from
+  Graph are never placed. [Unanswered callers in discovery](people.md#unanswered-callers-in-discovery) are omitted
   from the main Graph and Connections, Map people and automatic live pins, and proactive Today
   and Keep in touch suggestions.
 - **On the map**, everyone with a place is drawn, styled by tier:
@@ -1246,7 +1247,7 @@ is sent anywhere.
 |---|---|---|
 | `group` | Both are members of the same group chat with at most 50 members | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
 | `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it) | 0.5 per email, at most 3 |
-| `meeting` | Both attend the same phone calendar event | 1 per event, at most 4 |
+| `meeting` | Both attend the same phone calendar event, unless it was cancelled or the user declined it | 1 per event, at most 4 |
 | `org` | Both work at the same `org` (card company) | 1.5 |
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
@@ -1278,7 +1279,7 @@ kinds:
 | `call` | Calls in that thread (the last 3 years) | 1 per call, at most 3 |
 | `group` | A group chat the user has not archived, with at most 50 members (the user is in each) | as `group` above |
 | `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |
-| `meeting` | A phone calendar event the person attends | as `meeting` above |
+| `meeting` | A phone calendar event the person attends, unless it was cancelled or the user declined it | as `meeting` above |
 | `photo` | A Google Photos photo the user is tagged in with the person | as `photo` above |
 | `gh_thread` | The user and this person authored activity in the same saved GitHub issue or pull request | as above |
 

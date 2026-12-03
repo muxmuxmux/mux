@@ -276,6 +276,8 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it
 		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE it.kind = 'event' AND it.relation_type = '' AND ii.role IN ('host', 'attendee') AND it.ts >= ?
+			AND (NOT json_valid(it.payload) OR (COALESCE(json_extract(it.payload, '$.cancelled'), 0) = 0
+				AND COALESCE(json_extract(it.payload, '$.self_status'), '') <> 'declined'))
 		ORDER BY 1`, []any{since}, func(_ int64, title string, members []int64) {
 		if len(members) > maxEmailPeople {
 			return

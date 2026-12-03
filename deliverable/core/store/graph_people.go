@@ -9,6 +9,10 @@ import (
 
 const confirmedDirectoryRelation = `('friend','connection','contact','address_book','photo')`
 
+// The Graph and the Map leave out stand-ins that are not people: the call log's one "Private
+// number" for every withheld caller, and SMS sender IDs and short codes (a bank, a delivery
+// service). Their threads stay in the inbox.
+
 // graphSmallGroup is the largest conversation, counting the user, whose members are people the user
 // chats with (people.md "Tiers and directory identities"); members seen only in bigger groups are
 // strangers to the Graph and the Map. It matches people.smallGroupMembers.
@@ -37,7 +41,9 @@ func (s *Store) GraphKnownPeople(ctx context.Context, profileID string, githubOn
 			SELECT conversation_id FROM most_conversation_identity GROUP BY conversation_id HAVING COUNT(*) <= ?))
 		SELECT DISTINCT p.id FROM most_person p
 		JOIN most_person_identity pi ON pi.person_id=p.id JOIN most_identity i ON i.id=pi.identity_id
-		WHERE p.is_self=0 AND ((? AND i.network IN ('androidcontacts','maccontacts','qrcontacts','gphotos'))
+		WHERE p.is_self=0 AND NOT (i.network='androidcalllog' AND i.native_id='private')
+			AND NOT (i.network='androidsms' AND i.native_id LIKE 'sender:%')
+			AND ((? AND i.network IN ('androidcontacts','maccontacts','qrcontacts','gphotos'))
 			OR EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id=i.id
 				AND (? OR src.account_id IN (SELECT key FROM owners))
 				AND ((i.network<>'github' AND src.origin='directory' AND src.relation IN `+confirmedDirectoryRelation+`)
