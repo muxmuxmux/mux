@@ -147,6 +147,10 @@ type identRow struct {
 	// matching"), or "": a live handle or ID, or an imported record's own profile link or username.
 	key    string
 	social []socialRef
+	// sharedCard lists the shared phone and email keys a contact card holds, and sharedLoose those
+	// an identity holds that matched none of their cards by name (people.md "Shared numbers and
+	// addresses"); both only ever suggest.
+	sharedCard, sharedLoose []string
 }
 
 // socialRef is a canonical key an identity's text names (people.md "Identifier matching"): a
@@ -288,6 +292,7 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if err = loadSocial(ctx, db, snap); err != nil {
 		return nil, err
 	}
+	splitSharedKeys(snap.idents)
 	addNameKeys(snap.idents)
 	addCardLinkKeys(snap.idents)
 	addFacebookNameKeys(snap.idents)
@@ -320,6 +325,7 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if snap.markedRefs, err = loadSelfMarks(ctx, db); err != nil {
 		return nil, err
 	}
+	stripSelfCardKeys(snap)
 	snap.members = make([]member, len(snap.idents))
 	for i, identity := range snap.idents {
 		snap.members[i] = identity.member
@@ -1242,4 +1248,100 @@ func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, 
 		}
 	}
 	return changed, tx.Commit()
+}
+
+// strongKey reports whether a match key is a phone or an email.
+func strongKey(k string) bool {
+	return strings.HasPrefix(k, "phone:") || strings.HasPrefix(k, "email:")
+}
+
+// sharedKeyPrefix marks the replacement keys of a shared phone or email.
+const sharedKeyPrefix = "shared:"
+
+// splitSharedKeys handles phones and emails on two or more contact cards whose names differ
+// (people.md "Shared numbers and addresses"): the key joins nobody. An identity that carries it
+// joins the one card of those with its full name; the rest stay together as one person of their
+// own and are suggested with each card.
+func splitSharedKeys(idents []identRow) {
+	holders := map[string][]int{}
+	for i := range idents {
+		for _, k := range idents[i].Keys {
+			if strongKey(k) {
+				holders[k] = append(holders[k], i)
+			}
+		}
+	}
+	for k, ids := range holders {
+		var cards []int
+		names := map[string]bool{}
+		for _, i := range ids {
+			if IsContactNetwork(idents[i].Ref.Network) {
+				cards = append(cards, i)
+				if n := strings.Join(nameWordsAll(idents[i].Name), " "); n != "" {
+					names[n] = true
+				}
+			}
+		}
+		if len(names) < 2 {
+			continue
+		}
+		for _, i := range ids {
+			idents[i].Keys = slices.DeleteFunc(idents[i].Keys, func(x string) bool { return x == k })
+		}
+		for _, c := range cards {
+			idents[c].sharedCard = append(idents[c].sharedCard, k)
+			if n := strings.Join(nameWordsAll(idents[c].Name), " "); n != "" {
+				// Cards of one person under the same name still join through the key.
+				idents[c].Keys = append(idents[c].Keys, sharedKeyPrefix+k+"#"+n)
+			}
+		}
+		for _, i := range ids {
+			if IsContactNetwork(idents[i].Ref.Network) {
+				continue
+			}
+			if full := fullName(idents[i].Name); full != "" && names[full] {
+				idents[i].Keys = append(idents[i].Keys, sharedKeyPrefix+k+"#"+full)
+				continue
+			}
+			idents[i].Keys = append(idents[i].Keys, sharedKeyPrefix+k)
+			idents[i].sharedLoose = append(idents[i].sharedLoose, k)
+		}
+	}
+}
+
+// stripSelfCardKeys keeps the user's own contact card from pulling others into the self person
+// (people.md "Your own card"): a card that carries one of the user's own phones or emails keeps
+// only those, so its home landline or family email joins nobody to the user.
+func stripSelfCardKeys(snap *snapshot) {
+	own := map[string]bool{}
+	for _, id := range snap.idents {
+		if snap.selfRefs[id.Ref] || snap.markedRefs[selfKey(id.Ref.Network, id.Ref.NativeID)] {
+			for _, k := range id.Keys {
+				if strongKey(k) {
+					own[k] = true
+				}
+			}
+		}
+	}
+	if len(own) == 0 {
+		return
+	}
+	for i := range snap.idents {
+		id := &snap.idents[i]
+		if !IsContactNetwork(id.Ref.Network) || snap.markedRefs[selfKey(id.Ref.Network, id.Ref.NativeID)] {
+			continue
+		}
+		mine := false
+		for _, k := range id.Keys {
+			if own[k] {
+				mine = true
+				break
+			}
+		}
+		if mine {
+			id.Keys = slices.DeleteFunc(id.Keys, func(k string) bool {
+				return (strongKey(k) || strings.HasPrefix(k, sharedKeyPrefix)) && !own[k]
+			})
+		}
+	}
 }

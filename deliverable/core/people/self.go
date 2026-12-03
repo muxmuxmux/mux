@@ -193,6 +193,8 @@ type SelfAddress struct {
 	Marked bool `json:"marked,omitempty"`
 	// Messages counts the sent messages a candidate was seen on.
 	Messages int `json:"messages,omitempty"`
+	// Reason says why a candidate that is not a sending address is offered.
+	Reason string `json:"reason,omitempty"`
 }
 
 // SelfAddresses lists every identity of the self persons.
@@ -332,6 +334,50 @@ func (e *Engine) SelfCandidates(ctx context.Context) ([]SelfAddress, error) {
 			if addr := NormalizeEmail(a.Addr); addr != "" {
 				add(Ref{network, addr}, 0, a.Name, 1)
 			}
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	// Identities that carry one of the other numbers or addresses on the user's own contact card
+	// and belong to no one with a card (people.md "Your own card").
+	var cards []any
+	for network := range contactNetworks {
+		cards = append(cards, network)
+	}
+	in := strings.TrimSuffix(strings.Repeat("?,", len(cards)), ",")
+	rows, err = db.QueryContext(ctx, `
+		SELECT i.id, i.network, i.native_id, i.display_name,
+			(SELECT COUNT(*) FROM most_item it WHERE it.sender_identity_id = i.id) +
+			(SELECT COUNT(*) FROM most_item_identity ii WHERE ii.identity_id = i.id)
+		FROM most_identity_key ck
+		JOIN most_identity c ON c.id = ck.identity_id AND c.network IN (`+in+`)
+		JOIN most_person_identity cpi ON cpi.identity_id = c.id
+		JOIN most_person cp ON cp.id = cpi.person_id AND cp.is_self = 1
+		JOIN most_identity_key k ON k.type = ck.type AND k.value = ck.value AND k.identity_id <> ck.identity_id
+		JOIN most_identity i ON i.id = k.identity_id AND i.network NOT IN (`+in+`)
+		JOIN most_person_identity pi ON pi.identity_id = i.id
+		JOIN most_person p ON p.id = pi.person_id AND p.is_self = 0
+		WHERE ck.type IN ('phone', 'email') AND NOT EXISTS (
+			SELECT 1 FROM most_person_identity x JOIN most_identity xi ON xi.id = x.identity_id
+			WHERE x.person_id = p.id AND xi.network IN (`+in+`))
+		GROUP BY i.id`, append(append(append([]any{}, cards...), cards...), cards...)...)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var r Ref
+		var id int64
+		var name string
+		var n int
+		if err = rows.Scan(&id, &r.Network, &r.NativeID, &name, &n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		add(r, id, name, n)
+		if a := byRef[selfKey(r.Network, r.NativeID)]; a != nil && a.Reason == "" {
+			a.Reason = "A number or address on your own contact card"
 		}
 	}
 	rows.Close()
