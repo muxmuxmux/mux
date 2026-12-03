@@ -88,21 +88,32 @@ the safeguards in [safety.md](safety.md#synthetic-voices) apply throughout.
 
 ### The Voice clone page
 
-The contact profile's ⋮ menu has **Voice clone** (see [views.md](views.md#profile-menu)), for other
-people only, on Android. It opens the person's Voice clone page:
+The contact profile's ⋮ menu has **Voice clone** (see [views.md](views.md#profile-menu)) on Android.
+It opens the person's Voice clone page. On the user's own profile it builds the user's own voice
+(see [Your own voice for mux](#your-own-voice-for-mux)):
 
-- **Clips from their chats**: every voice note the person sent, across all their networks and
-  chats, 1:1 and group. A clip qualifies only when its sender identity belongs to this person and
-  it is not the user's own (`from_me`); notes whose audio is not on the device are left out, and the
-  page says how many there are. If the clips can't be loaded it says so with **Retry**. Newest
-  first, each row shows the length, date, network and chat, **Play**, a checkbox, and a quality
-  hint once checked: the seconds of speech found, the noise level (Clean, Some noise, Noisy) and
-  **One speaker** or **More than one voice**.
+- **Clips from their chats**: what the person sent that has their voice, across all their networks
+  and chats, 1:1 and group:
+  - **Voice note**: voice messages and audio files;
+  - **Video**: videos and round video notes, whose sound track is used;
+  - **Story**: their stories and statuses (WhatsApp status, Instagram, Facebook, Telegram and Signal
+    stories) with a video or audio, while their media is on the device.
+
+  A clip qualifies only when its sender identity belongs to this person and it is not the user's own
+  (`from_me`). Media that is not on the device is left out: mux cannot fetch old media from the
+  networks again, so the page says how many of the person's clips have no media on this device. If
+  the clips can't be loaded it says so with **Retry**.
 - **Your samples**: **Record a sample** records in mux, for example while the friend reads the
-  shown prompt aloud. A sample is kept only in mux's private storage and listed with **Play**, a
-  checkbox and **Delete**.
+  shown prompt aloud. **Audio file** and **Video** pick a recording from the device with the system
+  pickers; the file is copied into mux's private storage. Samples are listed as **Recorded** or
+  **From device**, with **Play**, a checkbox and **Delete**.
+- Newest first, each clip shows its type, length, date and where it is from (network and chat, or
+  the sample's kind), **Play**, a checkbox, and a quality hint once checked: the seconds of speech
+  found, the noise level (Clean, Some noise, Noisy), **One speaker** or **More than one voice**, and
+  **May be someone else** when its voice differs from the person's other clips. A clip with no sound
+  says **No sound**.
 - The first time the page opens with no selection, the best three to five clips are checked: clean,
-  one speaker, at least five seconds of speech each. The user can change the selection freely.
+  one speaker, their usual voice, at least five seconds of speech each. The user can change the selection freely.
 - **Build voice** needs the voice clone model (see below) and the consent confirmation. It
   processes the selected clips on the device: finds the speech, drops silence, reduces noise,
   keeps only the segments whose speaker matches the person's dominant voice, and keeps up to
@@ -111,8 +122,8 @@ people only, on Android. It opens the person's Voice clone page:
   **Discard** deletes it.
 - Once a voice exists the page shows when it was built and from how many clips, with **Preview**,
   **Rebuild** (with the current selection), **Turn off** or **Turn on**, and **Delete voice**.
-  Deleting removes the voice, the processed audio and the recorded samples; the chats' voice notes
-  are never touched.
+  Deleting removes the voice, the processed audio and the samples; the chats' messages and the
+  device's own files are never touched.
 
 ### Consent
 
@@ -154,12 +165,33 @@ voice.
   text is read; descriptions ("a photo"), translations and anything generated are read in the
   normal voice.
 - In a group, "Alice says:" is read in the normal voice, then her message in hers.
-- The mux assistant, the user's own messages and anything sent never use a cloned voice.
+- A friend's cloned voice never reads the mux assistant, the user's own messages or anything sent.
+  The mux assistant can speak only in the user's own voice (see [Your own voice for mux](#your-own-voice-for-mux)).
 - While a cloned voice speaks, the talk area shows "Synthetic voice · <name>" beside
   "Speaking…".
 - Speed applies to cloned voices; pitch does not.
 - When the model is missing, the voice is off, or synthesis fails, the message is read in the
   normal voice without any notice.
+
+### Your own voice for mux
+
+The user decided that the mux assistant may speak in a synthetic copy of the user's own voice. Only
+the user's own voice can do this, never a friend's.
+
+- The user's own profile also has **Voice clone** in its ⋮ menu. Its page builds **My voice** from the
+  voice notes, videos and stories the user sent, and from samples recorded or picked on the
+  device, with the same steps, checks and controls as a friend's page. Instead of the permission
+  question it asks the user to confirm that the clips are their own voice.
+- **Settings → Talk mode → mux's voice** chooses the voice of the mux assistant's replies:
+  **Same as Talk voice** (the default), **System voice**, a system voice, the mux voices, or **My
+  voice** while the user's own voice is built and turned on.
+- **My voice** reads the mux assistant's replies in Talk mode, as they stream or when complete, in
+  English only. Anything else, and every failure, falls back to the Talk voice. While it speaks the
+  talk area shows "Synthetic voice · You".
+- The choice can never point at a friend's voice. The app only resolves **My voice** to a voice built
+  on the user's own profile, and a friend's voice never reads the mux assistant.
+- The user's voice has the same protections as a friend's: it stays on the device, is never
+  exported, and is never used for anything sent or for calls.
 
 ## Audio, screen and battery
 
@@ -196,6 +228,8 @@ Settings → **Talk mode**, also opened from the talk area:
 - **Leave Talk mode after**: Never, 2, 5, 10 or 30 minutes idle (5 by default).
 - **Headset button as talk button** (Android): on or off.
 - **Floating mux button**: Off, Chat button or Talk button.
+- **mux's voice**: **Same as Talk voice**, **System voice**, a system voice, the mux voices, or **My
+  voice** (see [Your own voice for mux](#your-own-voice-for-mux)).
 - **Friends' voices** (Android): the voice clone model, **Read people in their own voices**, and
   **Delete all synthetic voices** (see [Friends' voices](#friends-voices)).
 

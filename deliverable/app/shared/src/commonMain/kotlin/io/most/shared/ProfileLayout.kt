@@ -174,7 +174,8 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             if (thread) add(ProfileAction.Labels)
             if (s.canTranslate && !s.isSelf) add(ProfileAction.Translation)
             if (s.loadsRemoteImages) add(ProfileAction.RemoteImages)
-            if (s.canVoiceClone && !s.isSelf) add(ProfileAction.VoiceClone)
+            // On the user's own profile it builds their own voice (talk-mode.md "Your own voice for mux").
+            if (s.canVoiceClone) add(ProfileAction.VoiceClone)
             if (!s.isSelf && s.discovery.hasPhone) {
                 add(if (s.discovery.alwaysShow) ProfileAction.AutomaticVisibility else ProfileAction.AlwaysShow)
             }

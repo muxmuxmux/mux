@@ -626,17 +626,18 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		res, err := c.handlePersonMultiSend(method, params)
 		return res, ok, err
 
-	case "person.voice_notes":
+	case "person.voice_clips":
 		// The Voice clone page's clips (talk-mode.md "The Voice clone page"); in-app only.
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
+			Own      bool  `json:"own"`
 			Limit    int   `json:"limit"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		notes, err := c.Store.PersonVoiceNotes(ctx, p.PersonID, p.Limit)
-		return notes, ok, err
+		clips, err := c.Store.PersonVoiceClips(ctx, p.PersonID, p.Own, p.Limit)
+		return clips, ok, err
 
 	case "person.activity_networks":
 		p, err := parse[struct {

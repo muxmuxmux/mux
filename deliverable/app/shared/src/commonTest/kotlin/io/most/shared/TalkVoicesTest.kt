@@ -27,7 +27,7 @@ class FakeVoiceEngine(var installed: Boolean = true, var fails: Boolean = false)
     override fun deleteVoice(personId: Long, withSamples: Boolean) {}
     override fun deleteAllVoices() {}
     override fun samples(personId: Long) = emptyList<VoiceSample>()
-    override fun addSample(personId: Long, file: PickedFile): VoiceSample = throw UnsupportedOperationException()
+    override fun addSample(personId: Long, file: PickedFile, source: String): VoiceSample = throw UnsupportedOperationException()
     override fun deleteSample(personId: Long, id: String) {}
     override fun selection(personId: Long): Set<String>? = null
     override fun setSelection(personId: Long, keys: Set<String>) {}

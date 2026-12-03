@@ -95,6 +95,18 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit) {
             Choices(t.muxSpeech, listOf(TalkMuxSpeech.Stream to "As it streams, sentence by sentence", TalkMuxSpeech.Complete to "When it is complete")) {
                 set(TalkSettings.MUX, it.name)
             }
+            // mux's voice (talk-mode.md "Your own voice for mux"): only the user's own synthetic voice can be offered.
+            Text("mux's voice", style = MaterialTheme.typography.labelLarge)
+            val ownVoice = VoiceCloning.engine.voices().firstOrNull { it.active && it.self }
+            Choices(t.muxVoice, buildList {
+                add("" to "Same as Talk voice")
+                add(TalkSettings.SYSTEM_VOICE to "System voice")
+                if (MuxVoices.installed) MuxVoiceList.forEach { add(it.id to it.name) }
+                voices.forEach { add(it.id to it.label) }
+                if (ownVoice != null || t.muxVoice == TalkSettings.MUX_VOICE_SELF) {
+                    add(TalkSettings.MUX_VOICE_SELF to if (ownVoice != null) "My voice (synthetic)" else "My voice (not built or turned off)")
+                }
+            }) { set(TalkSettings.MUX_VOICE, it) }
 
             Section("Screen and battery")
             Toggle("Keep the screen on", "While Talk mode is on in the foreground.", t.keepScreenOn) { set(TalkSettings.SCREEN, if (it) "on" else "off") }

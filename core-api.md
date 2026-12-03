@@ -374,11 +374,13 @@ The API answers at least these queries:
   archived ones (`archived_only`), the ones with a pending snooze, hidden or not (`snoozed_only`), and
   the muted ones (`muted_only`)
 - a person timeline
-- a person's own voice notes for their Voice clone page (see
-  [talk-mode.md](talk-mode.md#the-voice-clone-page)): `person.voice_notes(person_id, limit?)`
-  returns, newest first, the voice notes whose sender identity belongs to the person and that are
-  not the user's own, with stored audio only. Each has the item, its network and its chat's title.
-  The method is in-app only. The MCP server and phone tools do not expose it.
+- a person's own clips for their Voice clone page (see
+  [talk-mode.md](talk-mode.md#the-voice-clone-page)): `person.voice_clips(person_id, limit?)`
+  returns, newest first, the voice notes, audio files, videos and stories whose sender identity
+  belongs to the person and that are not the user's own. Each has the item, its `source` (`voice`,
+  `video` or `story`), its network, its chat's title, and whether its media is on the device. With
+  `own`, it returns the user's own sent clips instead, for the user's own voice. The method is
+  in-app only. The MCP server and phone tools do not expose it.
 - a channel view of one conversation
 - a chat's room state for [Chat info](views.md#chat-info): `conversation.chat_state(conversation_id,
   profile_id?)` returns `topic`, `disappearing` (`type`, `timer_ms`) or none, `admins_only`, and

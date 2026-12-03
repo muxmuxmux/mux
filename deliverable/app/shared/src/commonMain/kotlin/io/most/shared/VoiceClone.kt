@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.runtime.Composable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -10,18 +11,23 @@ import kotlin.concurrent.Volatile
 // own messages to the user in Talk mode. The safeguards are in safety.md "Synthetic voices": voices
 // stay in the app's private storage and never reach the Core, backups, exports, MCP or phone tools.
 
-/** One voice note the person sent (Core `person.voice_notes`). */
+/** One message or story the person sent that holds their voice (Core `person.voice_clips`). */
 @Serializable
-data class VoiceNoteClip(
+data class VoiceClipInfo(
     val item: Item,
+    /** "voice", "video" or "story". */
+    val source: String = "voice",
     val network: String = "",
     val chatTitle: String = "",
     val chatKind: String = "",
+    val hasMedia: Boolean = true,
 )
 
-suspend fun Api.personVoiceNotes(personId: Long, limit: Int = 200): List<VoiceNoteClip> =
-    client.request<List<VoiceNoteClip>?>("person.voice_notes", buildJsonObject { put("person_id", personId); put("limit", limit) })
-        .orEmpty()
+/** A person's clips, or with [own] the user's own sent clips for their own voice. */
+suspend fun Api.personVoiceClips(personId: Long, own: Boolean = false, limit: Int = 300): List<VoiceClipInfo> =
+    client.request<List<VoiceClipInfo>?>("person.voice_clips", buildJsonObject {
+        put("person_id", personId); put("limit", limit); if (own) put("own", true)
+    }).orEmpty()
 
 /**
  * What the Voice clone page says when something fails: a [VoiceCloneError]'s own words, otherwise
@@ -85,10 +91,14 @@ data class ClipQuality(
     val noise: NoiseLevel,
     /** False when the clip holds more than one voice; null when it is too short to tell. */
     val oneSpeaker: Boolean?,
+    /** The clip has no sound track, or nothing audible. */
+    val noSound: Boolean = false,
+    /** The clip's speaker embedding (CAM++, normalized), to compare it with the person's other clips. */
+    val embedding: List<Float>? = null,
 )
 
 /** The quality hint a clip row shows: "7 s of speech · Clean · One speaker". */
-fun ClipQuality.hint(): String = buildList {
+fun ClipQuality.hint(): String = if (noSound) "No sound" else buildList {
     add("${(speechMs + 500) / 1000} s of speech")
     add(noise.label)
     when (oneSpeaker) {
@@ -105,7 +115,44 @@ const val CLONE_MIN_SPEECH_MS = 5_000L
 const val CLONE_MAX_SPEECH_MS = 20_000L
 
 /** Whether a clip is good enough to be checked automatically. */
-fun ClipQuality.usable(): Boolean = speechMs >= CLONE_MIN_SPEECH_MS && noise != NoiseLevel.Noisy && oneSpeaker != false
+fun ClipQuality.usable(): Boolean = !noSound && speechMs >= CLONE_MIN_SPEECH_MS && noise != NoiseLevel.Noisy && oneSpeaker != false
+
+/** CAM++ cosine similarity below which a clip's voice is taken as someone else's. */
+const val CLONE_SAME_SPEAKER = 0.45f
+
+private fun cosine(a: List<Float>, b: FloatArray): Float {
+    var s = 0f
+    for (i in a.indices) s += a[i] * b[i]
+    return s
+}
+
+private fun centroidOf(vs: List<List<Float>>): FloatArray {
+    val c = FloatArray(vs.first().size)
+    for (v in vs) for (i in c.indices) c[i] += v[i]
+    var n = 0f
+    for (x in c) n += x * x
+    val len = kotlin.math.sqrt(n).coerceAtLeast(1e-6f)
+    return FloatArray(c.size) { c[it] / len }
+}
+
+/**
+ * The clips whose voice differs from the person's usual one (talk-mode.md, "May be someone else"):
+ * the centroid of all clips' embeddings is refined twice on the clips that match it, and the clips
+ * below [CLONE_SAME_SPEAKER] are returned. With fewer than three clips nothing can be told.
+ */
+fun otherSpeakerClips(embeddings: Map<String, List<Float>>): Set<String> {
+    val all = embeddings.filterValues { it.isNotEmpty() }
+    if (all.size < 3 || all.values.map { it.size }.toSet().size != 1) return emptySet()
+    var kept = all
+    repeat(2) {
+        val c = centroidOf(kept.values.toList())
+        val next = all.filterValues { cosine(it, c) >= CLONE_SAME_SPEAKER }
+        if (next.size < 2) return emptySet()
+        kept = next
+    }
+    val c = centroidOf(kept.values.toList())
+    return all.filterValues { cosine(it, c) < CLONE_SAME_SPEAKER }.keys
+}
 
 /** Orders usable clips best first: clean before noisy, then more speech. */
 private fun ClipQuality.score(): Long = (if (noise == NoiseLevel.Clean) 1_000_000L else 0L) + speechMs.coerceAtMost(60_000)
@@ -114,30 +161,79 @@ private fun ClipQuality.score(): Long = (if (noise == NoiseLevel.Clean) 1_000_00
  * The clips checked when the page first opens with no selection (talk-mode.md "The Voice clone
  * page"): the best three to five usable ones, or as many as there are.
  */
-fun preselectClips(qualities: Map<String, ClipQuality>): Set<String> =
-    qualities.filterValues { it.usable() }.entries
+fun preselectClips(qualities: Map<String, ClipQuality>, others: Set<String> = emptySet()): Set<String> =
+    qualities.filterValues { it.usable() }.filterKeys { it !in others }.entries
         .sortedByDescending { it.value.score() }
         .take(5).map { it.key }.toSet()
 
-/** A clip on the Voice clone page: a voice note from a chat, or a sample recorded in mux. */
+/** Where a clip comes from, as its row names it (talk-mode.md "The Voice clone page"). */
+enum class ClipType(val label: String) {
+    VoiceNote("Voice note"), Video("Video"), Story("Story"), Device("From device"), Recorded("Recorded");
+
+    companion object {
+        fun of(info: VoiceClipInfo): ClipType = when (info.source) {
+            "story" -> Story
+            "video" -> Video
+            else -> VoiceNote
+        }
+
+        fun of(sample: VoiceSample): ClipType = if (sample.source == VoiceSample.DEVICE) Device else Recorded
+    }
+}
+
+/** A clip on the Voice clone page: a voice note, video or story from a chat, or a sample. */
 data class CloneClip(
     /** "item:<id>" or "sample:<id>". */
     val key: String,
+    val type: ClipType,
     val durationMs: Long,
     val ts: Long,
-    /** "WhatsApp · Alice" or "Recorded in mux". */
+    /** "WhatsApp · Alice", a picked file's name, or empty. */
     val source: String,
-    /** The chat's voice note, or null for a recorded sample. */
+    /** The chat's message or story, or null for a sample. */
     val item: Item? = null,
     val sample: VoiceSample? = null,
 )
 
+/** The clips of a person's chats as the page lists them, newest first, and how many have no media here. */
+fun listChatClips(infos: List<VoiceClipInfo>, onDevice: Set<String>): Pair<List<CloneClip>, Int> {
+    val shown = infos.filter { it.hasMedia && clipKey(it.item) in onDevice }
+    val clips = shown.map { n ->
+        val chat = if (n.chatKind == "dm" || n.source == "story") "" else n.chatTitle.ifBlank { "a group" }
+        CloneClip(clipKey(n.item), ClipType.of(n), clipDurationMs(n.item), n.item.ts,
+            listOf(networkLabel(n.network), chat).filter { it.isNotBlank() }.joinToString(" · "), item = n.item)
+    }
+    return clips.sortedByDescending { it.ts } to (infos.size - shown.size)
+}
+
+/** A voice note's length from its waveform info, else the media's `info.duration`. */
+private fun clipDurationMs(item: Item): Long {
+    val voice = item.voiceInfo().first.toLong()
+    if (voice > 0) return voice
+    val info = (item.payload as? kotlinx.serialization.json.JsonObject)?.get("info") as? kotlinx.serialization.json.JsonObject
+    return (info?.get("duration") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+}
+
 fun clipKey(item: Item) = "item:${item.id}"
 fun clipKey(sample: VoiceSample) = "sample:${sample.id}"
 
-/** A sample recorded in mux for a person, kept only in the app's private storage. */
+/** A sample recorded in mux or picked from the device for a person, kept only in the app's private storage. */
 @Serializable
-data class VoiceSample(val id: String, val path: String, val durationMs: Long, val ts: Long)
+data class VoiceSample(
+    val id: String,
+    val path: String,
+    val durationMs: Long,
+    val ts: Long,
+    /** [RECORDED] or [DEVICE]. */
+    val source: String = RECORDED,
+    /** A picked file's name, shown on its row. */
+    val name: String = "",
+) {
+    companion object {
+        const val RECORDED = "recorded"
+        const val DEVICE = "device"
+    }
+}
 
 /** A person's synthetic voice. */
 @Serializable
@@ -155,14 +251,23 @@ data class PersonVoice(
     val accepted: Boolean = false,
     /** **Turn off** keeps the voice but reads in the normal voice. */
     val enabled: Boolean = true,
+    /** Built on the user's own profile: the user's own voice, which alone can be mux's voice. */
+    val self: Boolean = false,
 ) {
     val active: Boolean get() = accepted && enabled
 }
 
 /** The voice that reads a message, by the sender identity or person it came from. */
 fun voiceFor(voices: List<PersonVoice>, senderIdentityId: Long?, personId: Long? = null): PersonVoice? =
-    voices.firstOrNull { it.active && (senderIdentityId != null && senderIdentityId in it.identityIds) }
-        ?: personId?.let { id -> voices.firstOrNull { it.active && it.personId == id } }
+    voices.firstOrNull { it.active && !it.self && (senderIdentityId != null && senderIdentityId in it.identityIds) }
+        ?: personId?.let { id -> voices.firstOrNull { it.active && !it.self && it.personId == id } }
+
+/**
+ * mux's voice when [choice] is [TalkSettings.MUX_VOICE_SELF]: the user's own active voice, never a
+ * friend's (talk-mode.md "Your own voice for mux"). Any other choice is not a synthetic voice.
+ */
+fun muxVoiceFor(voices: List<PersonVoice>, choice: String): PersonVoice? =
+    if (choice != TalkSettings.MUX_VOICE_SELF) null else voices.firstOrNull { it.active && it.self }
 
 /** Why a build stopped, in words for the page. */
 class VoiceCloneError(message: String) : Exception(message)
@@ -210,8 +315,8 @@ interface VoiceCloneEngine {
 
     fun samples(personId: Long): List<VoiceSample>
 
-    /** Moves a recording into the person's private samples. */
-    fun addSample(personId: Long, file: PickedFile): VoiceSample
+    /** Moves a recording or a picked file into the person's private samples; [source] is a [VoiceSample] source. */
+    fun addSample(personId: Long, file: PickedFile, source: String = VoiceSample.RECORDED): VoiceSample
 
     fun deleteSample(personId: Long, id: String)
 
@@ -242,7 +347,7 @@ object NoVoiceCloneEngine : VoiceCloneEngine {
     override fun deleteVoice(personId: Long, withSamples: Boolean) {}
     override fun deleteAllVoices() {}
     override fun samples(personId: Long) = emptyList<VoiceSample>()
-    override fun addSample(personId: Long, file: PickedFile): VoiceSample = throw UnsupportedOperationException("Voice cloning is not available on this device")
+    override fun addSample(personId: Long, file: PickedFile, source: String): VoiceSample = throw UnsupportedOperationException("Voice cloning is not available on this device")
     override fun deleteSample(personId: Long, id: String) {}
     override fun selection(personId: Long): Set<String>? = null
     override fun setSelection(personId: Long, keys: Set<String>) {}
@@ -268,3 +373,13 @@ fun dominantLanguage(langs: List<String?>): String? {
     val (lang, n) = known.groupingBy { it }.eachCount().maxByOrNull { it.value } ?: return null
     return lang.takeIf { n * 2 > known.size }
 }
+
+/** What the Voice clone page picks from the device: any audio or video file, or a video from the gallery. */
+enum class ClipPick { Audio, Video }
+
+/**
+ * The system pickers for device clips (talk-mode.md "The Voice clone page"): the file is copied to
+ * the app's private temporary space and passed to [onPicked], or null after cancellation.
+ */
+@Composable
+expect fun rememberClipPicker(onPicked: (PickedFile?) -> Unit, onError: (String) -> Unit): (ClipPick) -> Unit

@@ -269,7 +269,9 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
         val key = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
         qualityCache()[key]?.let { return@withContext it }
         prepLock.withLock {
-            val samples = AudioDecoder.decodeMono16k(path).let { if (it.size > ANALYZE_SAMPLES) it.copyOf(ANALYZE_SAMPLES) else it }
+            val samples = try {
+                AudioDecoder.decodeMono16k(path).let { if (it.size > ANALYZE_SAMPLES) it.copyOf(ANALYZE_SAMPLES) else it }
+            } catch (e: NoAudioTrackException) { FloatArray(0) }
             val speech = speechOf(samples)
             val speechMs = speech.sumOf { it.samples.size.toLong() } * 1000 / RATE
             val parts = pieces(speech).map { it.second }
@@ -277,10 +279,13 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
                 val c = centroid(parts)
                 parts.all { cosine(it, c) >= SAME_SPEAKER }
             }
-            ClipQuality(speechMs, noiseOf(snrDb(samples, speech)), oneSpeaker).also { q ->
+            val quality = if (speech.isEmpty()) ClipQuality(0, NoiseLevel.Clean, null, noSound = true)
+                else ClipQuality(speechMs, noiseOf(snrDb(samples, speech)), oneSpeaker,
+                    embedding = if (parts.isEmpty()) null else centroid(parts).toList())
+            quality.also { q ->
                 val cache = qualityCache().toMutableMap()
                 cache[key] = q
-                writeJson(File(voicesDir, "quality.json"), MapSerializer(String.serializer(), ClipQuality.serializer()), cache)
+                writeJson(File(voicesDir, QUALITY_FILE), MapSerializer(String.serializer(), ClipQuality.serializer()), cache)
                 qualityCacheValue = cache
             }
         }
@@ -289,7 +294,7 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
     @Volatile private var qualityCacheValue: Map<String, ClipQuality>? = null
 
     private fun qualityCache(): Map<String, ClipQuality> = qualityCacheValue
-        ?: (readJson(File(voicesDir, "quality.json"), MapSerializer(String.serializer(), ClipQuality.serializer())) ?: emptyMap())
+        ?: (File(voicesDir, "quality.json").delete().let { null } ?: readJson(File(voicesDir, QUALITY_FILE), MapSerializer(String.serializer(), ClipQuality.serializer())) ?: emptyMap())
             .also { qualityCacheValue = it }
 
     override suspend fun build(personId: Long, identityIds: List<Long>, name: String, consentAt: Long, paths: List<String>): PersonVoice =
@@ -383,14 +388,15 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
     override fun samples(personId: Long): List<VoiceSample> =
         (readJson(File(personDir(personId), "samples.json"), samplesSerializer) ?: emptyList()).filter { File(it.path).exists() }
 
-    override fun addSample(personId: Long, file: PickedFile): VoiceSample {
+    override fun addSample(personId: Long, file: PickedFile, source: String): VoiceSample {
         val dir = File(personDir(personId), "samples").apply { mkdirs() }
         val id = UUID.randomUUID().toString()
         val ext = file.name.substringAfterLast('.', "m4a")
         val dest = File(dir, "$id.$ext")
         val src = File(file.path)
         if (!src.renameTo(dest)) { src.copyTo(dest, overwrite = true); src.delete() }
-        val sample = VoiceSample(id, dest.absolutePath, file.durationMs.toLong(), nowMillis())
+        val sample = VoiceSample(id, dest.absolutePath, file.durationMs.toLong(), nowMillis(), source,
+            name = if (source == VoiceSample.DEVICE) file.name else "")
         writeJson(File(personDir(personId), "samples.json"), samplesSerializer, samples(personId) + sample)
         return sample
     }
@@ -506,6 +512,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
 
     companion object {
         private const val RATE = 16_000
+        /** The clip-quality cache; v2 adds each clip's speaker embedding, so older entries are measured again. */
+        private const val QUALITY_FILE = "quality-v2.json"
         private const val WINDOW = 512
         private const val FRAME = 320
         private const val PIECE = 4 * RATE
