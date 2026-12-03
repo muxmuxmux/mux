@@ -202,3 +202,27 @@ func (s *Store) RosterMemberships(ctx context.Context, identityID int64) ([]Rost
 	}
 	return out, rows.Err()
 }
+
+// CardPhonesNotOn lists the phone numbers on contact cards that no identity of network carries, in
+// a stable order (directory.md "Rosters").
+func (s *Store) CardPhonesNotOn(ctx context.Context, network string) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT k.value FROM most_identity_key k
+		JOIN most_identity i ON i.id = k.identity_id
+		WHERE k.type = 'phone' AND i.network IN ('androidcontacts', 'maccontacts', 'qrcontacts')
+			AND NOT EXISTS (SELECT 1 FROM most_identity_key k2 JOIN most_identity i2 ON i2.id = k2.identity_id
+				WHERE k2.type = 'phone' AND k2.value = k.value AND i2.network = ?)
+		ORDER BY k.value`, network)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err = rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

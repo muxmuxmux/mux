@@ -1,0 +1,251 @@
+package api
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.mau.fi/mautrix-whatsapp/pkg/connector"
+	"go.mau.fi/mautrix-whatsapp/pkg/waid"
+	"go.mau.fi/whatsmeow/types"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/directory"
+	"most/core/localmx"
+	"most/core/store"
+)
+
+// Rosters (directory.md "Rosters"): the reads each network's account makes beyond its contact
+// directory, run by the directory scheduler.
+
+// rosterSource is one account's roster jobs.
+type rosterSource interface {
+	jobs() []directory.RosterJob
+	step(ctx context.Context, job, cursor string) (directory.RosterStep, error)
+}
+
+func (t *bridgeTarget) RosterJobs() []directory.RosterJob {
+	if t.roster == nil {
+		return nil
+	}
+	return t.roster.jobs()
+}
+
+func (t *bridgeTarget) RosterStep(ctx context.Context, job, cursor string) (directory.RosterStep, error) {
+	if t.roster == nil {
+		return directory.RosterStep{Done: true}, nil
+	}
+	return t.roster.step(ctx, job, cursor)
+}
+
+// rosterOf is an account's roster source, nil for a network without one.
+func (c *Core) rosterOf(network, accountID string, mx *localmx.Connector, br *bridgev2.Bridge, login *bridgev2.UserLogin) rosterSource {
+	switch network {
+	case "whatsapp":
+		if wa, ok := login.Client.(*connector.WhatsAppClient); ok && wa.Client != nil {
+			return &whatsappRoster{c: c, accountID: accountID, mx: mx, br: br, login: login, wa: wa}
+		}
+	}
+	return nil
+}
+
+// whatsappRoster reads the groups a WhatsApp account is in, with their members.
+type whatsappRoster struct {
+	c         *Core
+	accountID string
+	mx        *localmx.Connector
+	br        *bridgev2.Bridge
+	login     *bridgev2.UserLogin
+	wa        *connector.WhatsAppClient
+}
+
+const (
+	rosterWhatsAppGroups  = "whatsapp.groups"
+	rosterWhatsAppNumbers = "whatsapp.numbers"
+	// numbersBatch numbers per request, numbersDay requests a day, each number asked again only
+	// after numbersAgain (directory.md "Rosters").
+	numbersBatch = 20
+	numbersDay   = 3
+	numbersAgain = 30 * 24 * time.Hour
+	numbersPause = 10 * time.Minute
+	// numbersIdle is how long to wait before looking for new card numbers again.
+	numbersIdle = 6 * time.Hour
+)
+
+func (r *whatsappRoster) jobs() []directory.RosterJob {
+	return []directory.RosterJob{
+		{Name: rosterWhatsAppGroups, Every: directory.Weekly, DayBudget: 1},
+		{Name: rosterWhatsAppNumbers, Every: numbersIdle, Pause: numbersPause, DayBudget: numbersDay},
+	}
+}
+
+func (r *whatsappRoster) step(ctx context.Context, job, cursor string) (directory.RosterStep, error) {
+	switch job {
+	case rosterWhatsAppGroups:
+		return r.groups(ctx)
+	case rosterWhatsAppNumbers:
+		return r.numbers(ctx)
+	}
+	return directory.RosterStep{Done: true}, nil
+}
+
+// numbers asks WhatsApp which of up to numbersBatch card numbers have an account, and writes the
+// accounts it finds; WhatsApp also records each found account's privacy ID.
+func (r *whatsappRoster) numbers(ctx context.Context) (directory.RosterStep, error) {
+	now := time.Now()
+	asked := map[string]int64{}
+	if _, err := r.c.Store.SourceStateJSON(ctx, r.accountID, "roster/whatsapp.numbers/asked", &asked); err != nil {
+		return directory.RosterStep{}, err
+	}
+	phones, err := r.c.Store.CardPhonesNotOn(ctx, "whatsapp")
+	if err != nil {
+		return directory.RosterStep{}, err
+	}
+	self := "+" + r.wa.JID.User
+	batch, more := numbersToAsk(phones, asked, self, now)
+	if len(batch) == 0 {
+		return directory.RosterStep{Done: true, Wait: numbersIdle}, nil
+	}
+	resp, err := r.wa.Client.IsOnWhatsApp(ctx, batch)
+	if err != nil {
+		return directory.RosterStep{}, directory.Classify(err)
+	}
+	for _, p := range batch {
+		asked[p] = now.UnixMilli()
+	}
+	for k, ts := range asked {
+		if now.Sub(time.UnixMilli(ts)) > numbersAgain {
+			delete(asked, k)
+		}
+	}
+	if err = r.c.Store.SetSourceStateJSON(ctx, r.accountID, "roster/whatsapp.numbers/asked", asked); err != nil {
+		return directory.RosterStep{}, err
+	}
+	changed := false
+	for _, a := range resp {
+		if !a.IsIn {
+			continue
+		}
+		jid := a.PhoneNumber
+		if jid.IsEmpty() || jid.Server != types.DefaultUserServer {
+			jid = a.JID
+		}
+		if jid.Server != types.DefaultUserServer {
+			continue
+		}
+		if _, err = r.mx.EnsureRosterIdentity(ctx, r.accountID, waid.MakeUserID(jid), "", "address_book"); err != nil {
+			return directory.RosterStep{}, err
+		}
+		changed = true
+	}
+	if !more {
+		return directory.RosterStep{Done: true, Changed: changed, Wait: numbersIdle}, nil
+	}
+	return directory.RosterStep{Next: strconv.FormatInt(now.UnixMilli(), 10), Changed: changed}, nil
+}
+
+// numbersToAsk picks the next batch of numbers not asked within numbersAgain, without the user's
+// own, and reports whether more remain.
+func numbersToAsk(phones []string, asked map[string]int64, self string, now time.Time) ([]string, bool) {
+	var out []string
+	for _, p := range phones {
+		if p == self || !strings.HasPrefix(p, "+") {
+			continue
+		}
+		if ts, ok := asked[p]; ok && now.Sub(time.UnixMilli(ts)) < numbersAgain {
+			continue
+		}
+		if len(out) == numbersBatch {
+			return out, true
+		}
+		out = append(out, p)
+	}
+	return out, false
+}
+
+// groups reads every group the account is in, with its members, in one request.
+func (r *whatsappRoster) groups(ctx context.Context) (directory.RosterStep, error) {
+	groups, err := r.wa.Client.GetJoinedGroups(ctx)
+	if err != nil {
+		return directory.RosterStep{}, directory.Classify(err)
+	}
+	read, err := whatsappRosterRead(r.accountID, time.Now().UnixMilli(), groups, []string{r.wa.JID.User, r.wa.LID.User},
+		func(group types.JID) int64 { return r.conversationOf(ctx, group) },
+		func(user networkid.UserID, p types.GroupParticipant) (int64, error) {
+			return r.mx.EnsureRosterIdentity(ctx, r.accountID, user, r.nameOf(ctx, p), "member")
+		})
+	if err != nil {
+		return directory.RosterStep{}, err
+	}
+	if err = r.c.Store.ApplyRoster(ctx, read); err != nil {
+		return directory.RosterStep{}, err
+	}
+	return directory.RosterStep{Done: true, Changed: len(read.Groups) > 0}, nil
+}
+
+// conversationOf is the group's chat in mux, 0 when the group has no portal.
+func (r *whatsappRoster) conversationOf(ctx context.Context, group types.JID) int64 {
+	key := networkid.PortalKey{ID: waid.MakePortalID(group)}
+	if r.br.Config.SplitPortals {
+		key.Receiver = r.login.ID
+	}
+	portal, err := r.br.GetExistingPortalByKey(ctx, key)
+	if err != nil || portal == nil || portal.MXID == "" {
+		return 0
+	}
+	id, _, err := r.c.Store.ConversationIDByNativeID(ctx, string(portal.MXID))
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// nameOf is a member's name from the account's own contact store, read locally.
+func (r *whatsappRoster) nameOf(ctx context.Context, p types.GroupParticipant) string {
+	for _, jid := range []types.JID{p.PhoneNumber, p.LID, p.JID} {
+		if jid.IsEmpty() {
+			continue
+		}
+		if ci, err := r.wa.Client.Store.Contacts.GetContact(ctx, jid); err == nil && ci.Found {
+			for _, n := range []string{ci.FullName, ci.FirstName, ci.PushName, ci.BusinessName} {
+				if n != "" {
+					return n
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// whatsappRosterRead turns WhatsApp's group list into a complete roster read: each member by phone
+// number when WhatsApp gives it, else by privacy ID, without the user.
+func whatsappRosterRead(accountID string, now int64, groups []*types.GroupInfo, self []string,
+	conversation func(types.JID) int64, member func(networkid.UserID, types.GroupParticipant) (int64, error)) (store.RosterRead, error) {
+	read := store.RosterRead{AccountID: accountID, Full: true, Now: now}
+	for _, gi := range groups {
+		if gi == nil {
+			continue
+		}
+		g := store.RosterGroup{NativeID: gi.JID.String(), Title: gi.Name, Size: len(gi.Participants), Complete: true,
+			ConversationID: conversation(gi.JID)}
+		for _, p := range gi.Participants {
+			jid := p.JID
+			if jid.Server == types.HiddenUserServer && !p.PhoneNumber.IsEmpty() {
+				jid = p.PhoneNumber
+			}
+			if jid.User == "" || slices.Contains(self, jid.User) {
+				continue // the user
+			}
+			id, err := member(waid.MakeUserID(jid), p)
+			if err != nil {
+				return read, err
+			}
+			g.Members = append(g.Members, id)
+		}
+		read.Groups = append(read.Groups, g)
+	}
+	return read, nil
+}

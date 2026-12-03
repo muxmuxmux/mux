@@ -139,3 +139,17 @@ func TestGraphKnownPeopleRosterGroups(t *testing.T) {
 		t.Fatalf("known %v (cousin %d, stranger %d)", known, cousinP, strangerP)
 	}
 }
+
+// Card numbers that no WhatsApp identity carries are the ones to ask about.
+func TestCardPhonesNotOn(t *testing.T) {
+	s, ctx := rosterStore(t)
+	card, _, _ := s.EnsureIdentity(ctx, "androidcontacts", "device/1", "")
+	_ = s.AddIdentityKey(ctx, card, "phone", "+16135550101")
+	_ = s.AddIdentityKey(ctx, card, "phone", "+16135550102")
+	wa, _, _ := s.EnsureIdentity(ctx, "whatsapp", "16135550101", "")
+	_ = s.AddIdentityKey(ctx, wa, "phone", "+16135550101")
+	got, err := s.CardPhonesNotOn(ctx, "whatsapp")
+	if err != nil || len(got) != 1 || got[0] != "+16135550102" {
+		t.Fatalf("%v %v", got, err)
+	}
+}

@@ -90,6 +90,8 @@ type State struct {
 	LastLookup    int64            `json:"last_lookup"`
 	SearchTimes   []int64          `json:"search_times"` // the last minute's searches
 	PassSeen      int              `json:"pass_seen"`
+	// Rosters is each roster job's progress, by job name (directory.md "Rosters").
+	Rosters map[string]*RosterState `json:"rosters,omitempty"`
 }
 
 const stateKey = "dir/state"
