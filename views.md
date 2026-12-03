@@ -1827,7 +1827,9 @@ icon (see [Buttons](#buttons)); a group with no item shows nothing.
    come due; **Archive conversation** or **Unarchive conversation**. Archiving confirms that the
    thread moved to the hub's **Archived** filter, where it can be restored (see [Archive](#archive)).
 4. **Labels…** (see [Labels](#labels)); **Translation** when translation is available for the
-   person's conversations; **Remote images** when automatic image loading is approved for the person.
+   person's conversations; **Remote images** when automatic image loading is approved for the person;
+   **Voice clone** on Android, for other people, which opens their Voice clone page (see
+   [talk-mode.md](talk-mode.md#the-voice-clone-page)).
 5. **This is me** (see [people.md](people.md#marking-yourself)); on the user's own profile instead
    **This isn't me** when it holds identities the user marked, and the note **From your accounts:
    can't be undone**, never tappable, when it holds identities from accounts.

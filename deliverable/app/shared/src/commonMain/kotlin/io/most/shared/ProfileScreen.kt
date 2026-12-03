@@ -139,6 +139,8 @@ internal fun ProfileScreen(
     onCompare: ((Long) -> Unit)? = null,
     onDeviceOwnerChanged: (Long) -> Unit = {},
     onVerifyLocalSend: (Long, String) -> Unit = { _, _ -> },
+    /** Opens the person's Voice clone page (talk-mode.md "The Voice clone page"). */
+    onVoiceClone: (Long) -> Unit = {},
 ) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     var person by remember(personId, profileId) { mutableStateOf<PersonDetail?>(null) }
@@ -310,6 +312,7 @@ internal fun ProfileScreen(
                         archived = thread?.archived == true, reminder = thread?.reminder,
                         identityRows = rows.size, canShare = onShare != null, canCompare = onCompare != null,
                         canTranslate = p.channels.isNotEmpty() && LanguageTools.translation.available,
+                        canVoiceClone = VoiceCloning.engine.available,
                         loadsRemoteImages = loadsRemoteImages, discovery = discovery,
                         canMarkSelf = p.identities.any { !it.isNearbyDeviceIdentity() },
                         selfMarked = otherSelfMarks.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
@@ -339,6 +342,7 @@ internal fun ProfileScreen(
                             ProfileAction.Labels -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Labels)
                             ProfileAction.Translation -> translating = true
                             ProfileAction.RemoteImages -> showingRemoteImages = true
+                            ProfileAction.VoiceClone -> onVoiceClone(p.id)
                             ProfileAction.AlwaysShow, ProfileAction.AutomaticVisibility -> act {
                                 discovery = api.setDiscoveryPreference(p.id, a == ProfileAction.AlwaysShow)
                             }

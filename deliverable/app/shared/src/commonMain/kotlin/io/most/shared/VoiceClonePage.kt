@@ -1,0 +1,364 @@
+package io.most.shared
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** How many of the newest voice notes the page checks for quality. */
+private const val ANALYZE_LIMIT = 40
+
+/** "3 Dec" this year, "3 Dec 2025" before. */
+private fun clipDate(ms: Long): String {
+    val d = localParts(ms)
+    return if (d.year == localParts(nowMillis()).year) shortDate(ms) else "${shortDate(ms)} ${d.year}"
+}
+
+private fun clipLength(ms: Long): String = "${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}"
+
+/**
+ * A person's Voice clone page (talk-mode.md "The Voice clone page"): their own voice notes and
+ * samples recorded in mux, each with Play, a checkbox and a quality hint; Build voice with the
+ * consent confirmation; and the voice's Preview, Use, Rebuild, Turn off and Delete.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
+    val engine = VoiceCloning.engine
+    val scope = rememberCoroutineScope()
+    val player = LocalAudioPlayer.current ?: rememberAudioPlayer()
+    val recorder = rememberVoiceRecorder()
+    var person by remember(personId) { mutableStateOf<PersonDetail?>(null) }
+    var notes by remember(personId) { mutableStateOf<List<VoiceNoteClip>?>(null) }
+    var paths by remember(personId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var samples by remember(personId) { mutableStateOf(engine.samples(personId)) }
+    val quality = remember(personId) { mutableStateMapOf<String, ClipQuality>() }
+    val failed = remember(personId) { mutableStateMapOf<String, String>() }
+    var selection by remember(personId) { mutableStateOf(engine.selection(personId)) }
+    var voice by remember(personId) { mutableStateOf(engine.voices().firstOrNull { it.personId == personId }) }
+    var installed by remember { mutableStateOf(engine.modelInstalled()) }
+    var downloaded by remember { mutableLongStateOf(-1L) }
+    var language by remember(personId) { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var building by remember { mutableStateOf(false) }
+    var speaking by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    var confirmingDelete by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+
+    DisposableEffect(engine) { onDispose { engine.stop(); engine.release() } }
+
+    LaunchedEffect(personId) {
+        val p = try { api.person(personId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; return@LaunchedEffect }
+        person = p
+        val list = try { api.personVoiceNotes(personId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+        val resolved = mutableMapOf<String, String>()
+        for (n in list) api.mediaPath("mxc://most.local/${n.item.blobRef}")?.let { resolved[clipKey(n.item)] = it }
+        paths = resolved
+        notes = list.filter { clipKey(it.item) in resolved }
+        // The person's usual language, from their recent texts (talk-mode.md "Languages").
+        val ids = p.identities.map { it.id }.toSet()
+        val texts = try {
+            api.activity(personId).mapNotNull { it.item }
+                .filter { !it.fromMe && it.kind == "message" && it.senderIdentityId in ids && it.summary.length >= 12 && !isVoiceNote(it) }
+                .takeLast(15).map { it.summary }
+        } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        language = dominantLanguage(texts.map { LanguageTools.translation.identify(it) })
+    }
+
+    val clips: List<CloneClip> = remember(notes, samples) {
+        samples.sortedByDescending { it.ts }.map { CloneClip(clipKey(it), it.durationMs, it.ts, "Recorded in mux", sample = it) } +
+            notes.orEmpty().map { n ->
+                val chat = if (n.chatKind == "dm") "" else n.chatTitle.ifBlank { "a group" }
+                CloneClip(clipKey(n.item), n.item.voiceInfo().first.toLong(), n.item.ts,
+                    listOf(networkLabel(n.network), chat).filter { it.isNotBlank() }.joinToString(" · "), item = n.item)
+            }
+    }
+    fun pathOf(c: CloneClip): String? = c.sample?.path ?: paths[c.key]
+
+    // Checks the newest clips once the model is there, then checks the best ones when nothing was chosen yet.
+    LaunchedEffect(installed, clips) {
+        if (!installed || notes == null) return@LaunchedEffect
+        for (c in clips.take(ANALYZE_LIMIT + samples.size)) {
+            if (c.key in quality || c.key in failed) continue
+            val path = pathOf(c) ?: continue
+            try { quality[c.key] = engine.analyze(path) } catch (e: Exception) {
+                e.rethrowCancellation(); failed[c.key] = e.message ?: "Couldn't check this clip"
+            }
+        }
+        if (selection == null) {
+            val chosen = preselectClips(quality.toMap())
+            selection = chosen
+            engine.setSelection(personId, chosen)
+        }
+    }
+
+    fun toggle(key: String) {
+        val now = selection.orEmpty().let { if (key in it) it - key else it + key }
+        selection = now
+        engine.setSelection(personId, now)
+    }
+
+    fun build(consentAt: Long) {
+        val p = person ?: return
+        val chosen = clips.filter { it.key in selection.orEmpty() }.mapNotNull { pathOf(it) }
+        building = true; error = null
+        scope.launch {
+            try {
+                engine.stop()
+                voice = engine.build(personId, p.identities.map { it.id }, p.displayName, consentAt, chosen)
+            } catch (e: Exception) {
+                e.rethrowCancellation(); error = e.message ?: "Couldn't build the voice"
+            } finally { building = false }
+        }
+    }
+
+    fun preview(v: PersonVoice) {
+        if (speaking) { engine.stop(); speaking = false; return }
+        speaking = true
+        engine.speak(v, CLONE_PREVIEW_TEXT, 1f) { ok -> speaking = false; if (!ok) error = "The voice couldn't speak" }
+    }
+
+    if (asking) {
+        val name = person?.displayName?.ifBlank { null } ?: "this person"
+        AlertDialog(onDismissRequest = { asking = false },
+            title = { Text("Their permission") },
+            text = { Text("I have $name's permission to create a synthetic copy of their voice.\n\n" +
+                "The voice stays on this device and only reads $name's own messages to you in Talk mode.") },
+            confirmButton = { TextButton(onClick = { asking = false; build(nowMillis()) }) { Text("I have their permission") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } })
+    }
+    if (confirmingDelete) {
+        AlertDialog(onDismissRequest = { confirmingDelete = false },
+            title = { Text("Delete voice?") },
+            text = { Text("Deletes the voice, its processed audio and the samples recorded in mux. The chats' voice notes stay.") },
+            confirmButton = { TextButton(onClick = {
+                confirmingDelete = false
+                engine.stop(); engine.deleteVoice(personId)
+                voice = null; samples = emptyList()
+                selection = null
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } })
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Voice clone") }, navigationIcon = { BackIconButton(onBack) })
+    }) { padding ->
+        if (!engine.available) {
+            Text("Voice cloning isn't available on this device.", Modifier.padding(padding).padding(16.dp))
+            return@Scaffold
+        }
+        val name = person?.displayName?.ifBlank { null } ?: "this person"
+        LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text("Build a synthetic copy of $name's voice from voice notes they sent or a sample you record. " +
+                    "Talk mode can then read their messages to you in it. It stays on this device.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp))
+            }
+            language?.takeIf { it !in VoiceCloneModel.languages }?.let { lang ->
+                item {
+                    Text("Not available for ${languageName(lang)} yet. The voice can read only English messages.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+
+            if (!installed) item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Voice clone model · ${formatSize(VoiceCloneModel.sizeBytes)}", style = MaterialTheme.typography.titleSmall)
+                        Text("Needed to check clips and build voices. " + VoiceCloneModel.CREDIT, style = MaterialTheme.typography.bodySmall)
+                        if (downloaded >= 0) {
+                            LinearProgressIndicator(progress = { (downloaded.toFloat() / VoiceCloneModel.sizeBytes).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth())
+                        } else Button(onClick = {
+                            downloaded = 0; error = null
+                            scope.launch {
+                                try { engine.download { downloaded = it }; installed = engine.modelInstalled() } catch (e: Exception) {
+                                    e.rethrowCancellation(); error = e.message ?: "Download failed"
+                                } finally { downloaded = -1 }
+                            }
+                        }) { Text("Get the model") }
+                    }
+                }
+            }
+
+            voice?.let { v -> item { VoiceCard(v, speaking, building, onPreview = { preview(v) },
+                onUse = { engine.save(v.copy(accepted = true, enabled = true)); voice = engine.voices().firstOrNull { it.personId == personId } },
+                onDiscard = { engine.stop(); engine.deleteVoice(personId, withSamples = false); voice = null },
+                onToggle = { engine.save(v.copy(enabled = !v.enabled)); voice = engine.voices().firstOrNull { it.personId == personId } },
+                onDelete = { confirmingDelete = true }) } }
+
+            item {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Build", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    val n = selection.orEmpty().count { k -> clips.any { it.key == k } }
+                    Button(enabled = installed && !building && !recording && n > 0, onClick = {
+                        val consent = voice?.consentAt?.takeIf { it > 0 }
+                        if (consent != null) build(consent) else asking = true
+                    }) { Text(if (voice == null) "Build voice" else "Rebuild") }
+                }
+                val n = selection.orEmpty().count { k -> clips.any { it.key == k } }
+                Text(if (building) "Building the voice…" else "$n ${if (n == 1) "clip" else "clips"} selected. Clean clips of one person " +
+                    "speaking, at least five seconds each, work best.", style = MaterialTheme.typography.bodySmall)
+                if (building) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+            }
+
+            item { Text("Your samples", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            item {
+                if (!recording) {
+                    OutlinedButton(enabled = recorder.available && !building, onClick = {
+                        engine.stop()
+                        recorder.start(VoiceFormat.Mp4Aac, onStarted = { recording = true }, onError = { error = it })
+                    }) { Text("Record a sample") }
+                    Text("For example while $name reads the prompt aloud. Samples stay on this device.",
+                        style = MaterialTheme.typography.bodySmall)
+                } else {
+                    LaunchedEffect(Unit) { while (true) { elapsed = recorder.elapsedMs; delay(200) } }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Recording ${clipLength(elapsed)}", style = MaterialTheme.typography.titleSmall)
+                            Text("Ask $name to read:", style = MaterialTheme.typography.labelMedium)
+                            Text(CLONE_SAMPLE_PROMPT, style = MaterialTheme.typography.bodyLarge)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    recording = false
+                                    val file = recorder.stop()
+                                    if (file != null) {
+                                        try {
+                                            val s = engine.addSample(personId, file)
+                                            samples = engine.samples(personId)
+                                            val keys = selection.orEmpty() + clipKey(s)
+                                            selection = keys; engine.setSelection(personId, keys)
+                                        } catch (e: Exception) { error = e.message ?: "Couldn't keep the sample" }
+                                    }
+                                }) { Text("Stop and keep") }
+                                TextButton(onClick = { recording = false; recorder.cancel() }) { Text("Cancel") }
+                            }
+                        }
+                    }
+                }
+            }
+            items(clips.filter { it.sample != null }, key = { it.key }) { c ->
+                ClipRow(c, pathOf(c), c.key in selection.orEmpty(), quality[c.key], failed[c.key], installed, player,
+                    onToggle = { toggle(c.key) }, onDelete = {
+                        engine.deleteSample(personId, c.sample!!.id)
+                        samples = engine.samples(personId)
+                        selection = selection?.minus(c.key)?.also { engine.setSelection(personId, it) }
+                    })
+            }
+
+            item { Text("Clips from their chats", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            val chatClips = clips.filter { it.item != null }
+            when {
+                notes == null -> item { Text("Loading…") }
+                chatClips.isEmpty() -> item {
+                    Text("No voice notes from $name are on this device.", style = MaterialTheme.typography.bodySmall)
+                }
+                else -> items(chatClips, key = { it.key }) { c ->
+                    ClipRow(c, pathOf(c), c.key in selection.orEmpty(), quality[c.key], failed[c.key], installed, player,
+                        onToggle = { toggle(c.key) })
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun VoiceCard(
+    v: PersonVoice, speaking: Boolean, building: Boolean,
+    onPreview: () -> Unit, onUse: () -> Unit, onDiscard: () -> Unit, onToggle: () -> Unit, onDelete: () -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(when {
+                !v.accepted -> "New voice: listen before using it"
+                v.enabled -> "Voice in use"
+                else -> "Voice turned off"
+            }, style = MaterialTheme.typography.titleSmall)
+            Text("Built ${clipDate(v.builtAt)} from ${v.clips} ${if (v.clips == 1) "clip" else "clips"}, " +
+                "${(v.speechMs + 500) / 1000} s of speech. Permission confirmed ${clipDate(v.consentAt)}.",
+                style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !building, onClick = onPreview) { Text(if (speaking) "Stop" else "Preview") }
+                if (!v.accepted) {
+                    Button(enabled = !building, onClick = onUse) { Text("Use this voice") }
+                    TextButton(enabled = !building, onClick = onDiscard) { Text("Discard") }
+                } else {
+                    TextButton(enabled = !building, onClick = onToggle) { Text(if (v.enabled) "Turn off" else "Turn on") }
+                    TextButton(enabled = !building, onClick = onDelete) { Text("Delete voice") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipRow(
+    c: CloneClip, path: String?, checked: Boolean, q: ClipQuality?, failure: String?, installed: Boolean,
+    player: AudioPlayer, onToggle: () -> Unit, onDelete: (() -> Unit)? = null,
+) {
+    var playing by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(playing, path) {
+        while (playing && path != null) { delay(200); playing = player.isPlaying(path) }
+    }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        Column(Modifier.weight(1f)) {
+            Text("${clipLength(c.durationMs)} · ${clipDate(c.ts)}", style = MaterialTheme.typography.bodyMedium)
+            Text(c.source, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val hint = when {
+                q != null -> q.hint()
+                failure != null -> failure
+                installed -> "Checking…"
+                else -> null
+            }
+            hint?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = if (q?.usable() == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        TextButton(enabled = path != null, onClick = { path?.let { player.toggle(it); playing = player.isPlaying(it) } }) {
+            Text(if (playing) "Pause" else "Play")
+        }
+        onDelete?.let { TextButton(onClick = it) { Text("Delete") } }
+    }
+}

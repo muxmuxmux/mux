@@ -146,6 +146,9 @@ of archive verification. **Check device preferences now** checks both configured
 where shown. Android also checks periodically when its job scheduler and a network connection
 are available. On Mac, **Check folder now** on **Import from Mux** checks for full archives.
 
+Synthetic voices from Talk mode never leave the device: no backup, sign-in file, settings
+exchange or export includes them (see [safety.md](safety.md#synthetic-voices)).
+
 The exchange transfers network icon colors, the default Calendar view, Hub rail labels and
 Graph's Show me preference. Account identifiers, credentials, device setup, privacy and
 delivery settings, contacts, messages and backups stay outside the exchange. Choose folders

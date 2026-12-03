@@ -246,6 +246,8 @@ class PersonActions(
                 dialog = null
                 changed()
                 notify("Forgot ${d.name.ifBlank { "this person" }}" + if (result.keptHidden) " · what's kept is hidden" else "", null)
+                // A forgotten person's synthetic voice goes too (safety.md "Synthetic voices").
+                VoiceCloning.engine.deleteVoice(d.personId)
                 onForgotten(d.personId)
             }
         }

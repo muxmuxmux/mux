@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -36,6 +39,49 @@ require(releaseVersionName.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+"))) { "Use an
 val coreDir = rootProject.file(if (fdroid) "../build/core-android-fdroid" else "../build/core-android")
 if (fdroid) layout.buildDirectory.set(layout.projectDirectory.dir("build/fdroid"))
 if (play) layout.buildDirectory.set(layout.projectDirectory.dir("build/play"))
+
+// sherpa-onnx for friends' voices (talk-mode.md "Friends' voices"): the pinned release's Android JNI
+// library, with ONNX Runtime linked in statically so it cannot clash with onnxruntime-android. The
+// archive is downloaded once into build/third_party and checked against its SHA-256, like whisper.cpp.
+// The F-Droid edition, which builds every native library from source, leaves it out.
+val sherpaVersion = "2.0.3"
+val sherpaSha256 = "fe4ccf7b36a0cb479724df2f1ba0b8fcf896c12118151ee7a25569565e2fbebb"
+val thirdPartyDir = rootProject.file("../build/third_party")
+val sherpaDir = thirdPartyDir.resolve("sherpa-onnx-$sherpaVersion")
+val sherpaJniLibs by tasks.registering {
+    val archive = thirdPartyDir.resolve("sherpa-onnx-v$sherpaVersion-android-static-link-onnxruntime.tar.bz2")
+    val lib = sherpaDir.resolve("jniLibs/arm64-v8a/libsherpa-onnx-jni.so")
+    inputs.property("sha256", sherpaSha256)
+    outputs.file(lib)
+    onlyIf { !fdroid }
+    doLast {
+        fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").let { md ->
+            f.inputStream().use { input ->
+                val buf = ByteArray(1 shl 16)
+                while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+            }
+            md.digest().joinToString("") { "%02x".format(it) }
+        }
+        if (!archive.exists() || sha256(archive) != sherpaSha256) {
+            thirdPartyDir.mkdirs()
+            val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/${archive.name}"
+            val part = File(archive.path + ".part")
+            URI(url).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+            val got = sha256(part)
+            if (got != sherpaSha256) {
+                part.delete()
+                throw GradleException("sherpa-onnx download has SHA-256 $got, expected $sherpaSha256")
+            }
+            part.renameTo(archive)
+        }
+        copy {
+            from(tarTree(resources.bzip2(archive))) { include("jniLibs/arm64-v8a/libsherpa-onnx-jni.so") }
+            into(sherpaDir)
+        }
+        if (!lib.exists()) throw GradleException("$lib is missing from ${archive.name}")
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(sherpaJniLibs) }
 
 android {
     namespace = "io.most.app"
@@ -88,6 +134,7 @@ android {
     ndkVersion = "27.1.12297006"
 
     sourceSets["main"].jniLibs.srcDirs(coreDir.resolve("jniLibs"))
+    if (!fdroid) sourceSets["main"].jniLibs.srcDirs(sherpaDir.resolve("jniLibs"))
     if (play) sourceSets["release"].manifest.srcFile("src/play/AndroidManifest.xml")
 
     packaging {

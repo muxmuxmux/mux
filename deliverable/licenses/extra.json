@@ -118,6 +118,56 @@
       "texts": ["licenses/texts/Apache-2.0.txt", "licenses/texts/CC-BY-4.0.txt"]
     },
     {
+      "group": "native",
+      "name": "sherpa-onnx",
+      "version": "2.0.3",
+      "license": "Apache-2.0",
+      "url": "https://github.com/k2-fsa/sherpa-onnx",
+      "standard_only": true,
+      "note": "On-device speech runtime for friends' voices (talk-mode.md): the release's Android JNI library libsherpa-onnx-jni.so with ONNX Runtime (MIT) linked in statically, and its Kotlin API sources.",
+      "texts": ["licenses/texts/Apache-2.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "Pocket TTS (int8 sherpa-onnx export)",
+      "version": "csukuangfj2/sherpa-onnx-pocket-tts-int8-2026-01-26 4145e1e",
+      "license": "CC-BY-4.0",
+      "url": "https://huggingface.co/kyutai/pocket-tts",
+      "standard_only": true,
+      "note": "Kyutai's Pocket TTS weights (kyutai/pocket-tts), exported to ONNX and quantized by the sherpa-onnx project; downloaded on the user's tap, not in the APK. Kyutai forbids voice cloning without explicit and lawful consent.",
+      "texts": ["licenses/texts/CC-BY-4.0.txt"]
+    },
+    {
+      "group": "data",
+      "name": "Silero VAD",
+      "version": "sherpa-onnx asr-models silero_vad.onnx",
+      "license": "MIT",
+      "url": "https://github.com/snakers4/silero-vad",
+      "standard_only": true,
+      "note": "Voice activity detection for friends' voices; downloaded on the user's tap, not in the APK.",
+      "texts": ["licenses/texts/SileroVAD-MIT.txt"]
+    },
+    {
+      "group": "data",
+      "name": "GTCRN speech enhancement",
+      "version": "sherpa-onnx speech-enhancement-models gtcrn_simple.onnx",
+      "license": "MIT",
+      "url": "https://github.com/Xiaobin-Rong/gtcrn",
+      "standard_only": true,
+      "note": "Noise reduction for friends' voices; downloaded on the user's tap, not in the APK.",
+      "texts": ["licenses/texts/GTCRN-MIT.txt"]
+    },
+    {
+      "group": "data",
+      "name": "3D-Speaker CAM++ speaker embedding (VoxCeleb)",
+      "version": "sherpa-onnx speaker-recongition-models 3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+      "license": "Apache-2.0",
+      "url": "https://github.com/modelscope/3D-Speaker",
+      "standard_only": true,
+      "note": "Tells speakers apart for friends' voices; downloaded on the user's tap, not in the APK.",
+      "texts": ["licenses/texts/Apache-2.0.txt"]
+    },
+    {
       "group": "data",
       "name": "ML Kit models and Gemini Nano",
       "standard_only": true,
