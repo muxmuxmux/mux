@@ -137,7 +137,7 @@ while the account's **Sync contacts** is not **Off**.
 |---|---|---|---|
 | WhatsApp | The groups the account is in, with their members and member count, in one request (whatsmeow `GetJoinedGroups`) | Once chat sync settles after pairing, then with each weekly pass | 1 a day |
 | WhatsApp | Which address-book numbers have WhatsApp (whatsmeow `IsOnWhatsApp`, which also records each found account's privacy ID), only for card numbers no WhatsApp identity carries yet | Every 6 hours while such numbers are left | 20 numbers per request, at least 10 minutes apart, 60 numbers a day; each number asked at most once every 30 days |
-| Messenger | The friends list (messagix `GetContactsTask`), page by page | Once after login settles, then every 30 days | 1 page every 10 minutes, 10 pages a day; the first pass stops after one page unless it succeeded |
+| Messenger | The friends list (messagix `GetContactsTask`), one request: first a test of 20, then the whole list (up to 2,000) an hour after the test succeeded | Once after login settles, then every 30 days | 2 requests a day |
 
 - A roster group is stored whether or not it has a chat in `mux`: its name, its member count, its
   members, and when each was first and last seen (see [data-model.md](data-model.md#rosters)). A

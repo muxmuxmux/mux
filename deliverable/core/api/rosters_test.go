@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/whatsmeow/types"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 )
@@ -65,5 +66,25 @@ func TestNumbersToAsk(t *testing.T) {
 	batch, more = numbersToAsk(phones[40:], asked, "", now)
 	if len(batch) != 5 || more {
 		t.Fatalf("last batch %v more %v", batch, more)
+	}
+}
+
+// Only rows Messenger marks as Facebook friends become friends, once each.
+func TestMessengerFriends(t *testing.T) {
+	got := messengerFriends(&table.LSTable{
+		LSDeleteThenInsertContact: []*table.LSDeleteThenInsertContact{
+			{Id: 1001, Name: "Alice Example", ContactViewerRelationship: table.FACEBOOK_FRIEND},
+			{Id: 1002, Name: "Bob Example", ContactViewerRelationship: table.CONTACT_OF_VIEWER},
+		},
+		LSVerifyContactRowExists: []*table.LSVerifyContactRowExists{
+			{ContactId: 1001, Name: "Alice Example", ContactViewerRelationship: table.FACEBOOK_FRIEND},
+			{ContactId: 1003, Name: "Carol Example", ContactViewerRelationship: table.FACEBOOK_FRIEND},
+		},
+	})
+	if len(got) != 2 || got[0].id != 1001 || got[0].name != "Alice Example" || got[1].id != 1003 {
+		t.Fatalf("%+v", got)
+	}
+	if messengerFriends(nil) != nil {
+		t.Fatal("nil table")
 	}
 }

@@ -7,6 +7,10 @@ import (
 	"strings"
 	"time"
 
+	metaconnector "go.mau.fi/mautrix-meta/pkg/connector"
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"go.mau.fi/mautrix-whatsapp/pkg/waid"
 	"go.mau.fi/whatsmeow/types"
@@ -48,8 +52,101 @@ func (c *Core) rosterOf(network, accountID string, mx *localmx.Connector, br *br
 		if wa, ok := login.Client.(*connector.WhatsAppClient); ok && wa.Client != nil {
 			return &whatsappRoster{c: c, accountID: accountID, mx: mx, br: br, login: login, wa: wa}
 		}
+	case "messenger":
+		if m, ok := login.Client.(*metaconnector.MetaClient); ok && m.Client != nil {
+			return &messengerRoster{c: c, accountID: accountID, mx: mx, client: m}
+		}
 	}
 	return nil
+}
+
+// messengerRoster reads the Messenger friends list (directory.md "Rosters"). The first read asks for
+// one small page; the whole list is read only after that succeeded.
+type messengerRoster struct {
+	c         *Core
+	accountID string
+	mx        *localmx.Connector
+	client    *metaconnector.MetaClient
+}
+
+const (
+	rosterMessengerFriends = "messenger.friends"
+	friendsTestLimit       = 20
+	friendsLimit           = 2000
+	friendsTestedKey       = "roster/messenger.friends/tested"
+)
+
+func (r *messengerRoster) jobs() []directory.RosterJob {
+	return []directory.RosterJob{{Name: rosterMessengerFriends, Every: 30 * 24 * time.Hour, Pause: 10 * time.Minute, DayBudget: 2}}
+}
+
+func (r *messengerRoster) step(ctx context.Context, job, _ string) (directory.RosterStep, error) {
+	if job != rosterMessengerFriends {
+		return directory.RosterStep{Done: true}, nil
+	}
+	tested, err := r.c.Store.SourceState(ctx, r.accountID, friendsTestedKey)
+	if err != nil {
+		return directory.RosterStep{}, err
+	}
+	limit := int64(friendsLimit)
+	if tested == "" {
+		limit = friendsTestLimit
+	}
+	resp, err := r.client.Client.ExecuteTasks(ctx, &socket.GetContactsTask{Limit: limit})
+	if err != nil {
+		return directory.RosterStep{}, directory.Classify(err)
+	}
+	friends := messengerFriends(resp)
+	for _, f := range friends {
+		id, err := r.mx.EnsureRosterIdentity(ctx, r.accountID, metaid.MakeUserID(f.id), f.name, "friend")
+		if err != nil {
+			return directory.RosterStep{}, err
+		}
+		if err = r.c.Store.SetIdentityExtraField(ctx, id, store.ConnectionDegreeField, 1); err != nil {
+			return directory.RosterStep{}, err
+		}
+	}
+	r.c.log.Info().Str("account", r.accountID).Int64("limit", limit).Int("friends", len(friends)).Msg("Read Messenger friends")
+	if tested == "" {
+		if err = r.c.Store.SetSourceState(ctx, r.accountID, friendsTestedKey, "1"); err != nil {
+			return directory.RosterStep{}, err
+		}
+		// The test page succeeded: the whole list in an hour.
+		return directory.RosterStep{Done: true, Changed: len(friends) > 0, Wait: time.Hour}, nil
+	}
+	return directory.RosterStep{Done: true, Changed: len(friends) > 0}, nil
+}
+
+type messengerFriend struct {
+	id   int64
+	name string
+}
+
+// messengerFriends are the contact rows Messenger marks as the user's Facebook friends.
+func messengerFriends(t *table.LSTable) []messengerFriend {
+	if t == nil {
+		return nil
+	}
+	seen := map[int64]bool{}
+	var out []messengerFriend
+	add := func(id int64, name string, rel table.ContactViewerRelationship) {
+		if id == 0 || rel != table.FACEBOOK_FRIEND || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, messengerFriend{id: id, name: name})
+	}
+	for _, c := range t.LSDeleteThenInsertContact {
+		if c != nil {
+			add(c.GetFBID(), c.GetName(), c.ContactViewerRelationship)
+		}
+	}
+	for _, c := range t.LSVerifyContactRowExists {
+		if c != nil {
+			add(c.GetFBID(), c.GetName(), c.ContactViewerRelationship)
+		}
+	}
+	return out
 }
 
 // whatsappRoster reads the groups a WhatsApp account is in, with their members.
