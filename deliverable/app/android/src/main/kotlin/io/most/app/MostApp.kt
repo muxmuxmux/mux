@@ -11,6 +11,8 @@ class MostApp : Application() {
         super.onCreate()
         // Crashes are kept for the next start (diagnostics.md).
         AppDiagnostics.install(this)
+        // Hide mux from screen sharing (safety.md "Screen sharing"), before the first activity.
+        ScreenShareGuard.install(this)
         CoroutineScope(Dispatchers.IO).launch { migrateLegacyGalleryFolders(this@MostApp) }
         // The last hub list, read now so the hub draws it in its first frame (views.md "Opening the app").
         val snapshotFile = filesDir.resolve("hub-snapshot.json")

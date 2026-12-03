@@ -32,7 +32,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
 xcrun clang -target arm64-apple-macos13.0 -fobjc-arc -dynamiclib \
     -Wl,-install_name,@rpath/libmux-email-webkit.dylib \
     -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/darwin" -framework AppKit -framework WebKit \
-    -o "$output/libmux-email-webkit.dylib" "$root/mac/MacEmailWebView.m"
+    -o "$output/libmux-email-webkit.dylib" "$root/mac/MacEmailWebView.m" "$root/mac/MacWindowSharing.m"
 
 (cd "$root/app" && ./gradlew --no-daemon --max-workers=2 -PmuxDesktopOnly :desktop:createDistributable)
 /usr/libexec/PlistBuddy -c "Merge '$root/mac/SystemSourcesInfo.plist'" "$app/Contents/Info.plist"
