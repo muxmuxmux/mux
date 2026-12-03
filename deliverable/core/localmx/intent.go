@@ -342,9 +342,10 @@ func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 	for _, key := range people.KeysFromIdentifiers(meta.Identifiers) {
 		_ = i.c.Store.AddIdentityKey(ctx, identityID, key[0], key[1])
 	}
-	// LinkedIn marks a first-degree connection of the logged-in user (people.md "Tiers and
-	// directory identities"): the identity counts as a connection, never as a key.
-	if i.c.Network == "linkedin" && slices.Contains(meta.Identifiers, "linkedin-degree:1") {
+	// LinkedIn marks a first-degree connection of the logged-in user, and Messenger a Facebook
+	// friend (people.md "Tiers and directory identities"): the identity counts as a connection,
+	// never as a key.
+	if degree, ok := firstDegreeIdentifier[i.c.Network]; ok && slices.Contains(meta.Identifiers, degree) {
 		_ = i.c.Store.SetIdentityExtraField(ctx, identityID, store.ConnectionDegreeField, 1)
 	}
 	schemes := identifierSchemes(i.c.Network)
@@ -359,6 +360,10 @@ handles:
 	}
 	return nil
 }
+
+// firstDegreeIdentifier is the identifier a network's connector adds for a first-degree connection
+// of the logged-in user.
+var firstDegreeIdentifier = map[string]string{"linkedin": "linkedin-degree:1", "messenger": "facebook-degree:1"}
 
 // identifierSchemes lists the schemes a network's connector names its users' handles in, preferred
 // first: the network's own ID, and the connector's own name where it differs, such as X's

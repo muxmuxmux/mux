@@ -237,6 +237,13 @@ func PlaceOfText(text string) (LocationPlace, string, bool) {
 			if j > 0 && (len([]rune(cand)) < 4 || notAPlace[geo.Fold(cand)]) {
 				continue
 			}
+			// A part that is a region's whole name is the region, not a village named after one of
+			// its words ("British Columbia" is not Columbia, Ontario).
+			if j == 1 {
+				if r, ok := geo.Region(whole, country); ok {
+					return regionPlace(r), PrecisionRegion, true
+				}
+			}
 			p, ok := geo.City(cand, country)
 			if !ok {
 				continue

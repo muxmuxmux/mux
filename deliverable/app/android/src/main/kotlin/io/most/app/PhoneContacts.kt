@@ -47,9 +47,15 @@ object PhoneContacts {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var observer: ContentObserver? = null
-    private val pending = Runnable { syncNow(force = true) }
+    private val pending = Runnable { syncNow(SyncRequest.Observed) }
+    private val retry = Runnable { syncNow(SyncRequest.Forced) }
+    // A failed sync is tried once more after this long (contacts.md "Staying current").
+    private const val RETRY_MS = 60_000L
+    @Volatile private var retried = false
     // One sync at a time: a request while one runs (or is queued) only marks it to run once more.
-    private enum class SyncRequest { Normal, Forced }
+    // Normal (at start) skips when a recent sync saw the same fingerprint; Observed (a change notice)
+    // skips whenever the last successful sync saw it; Forced always reads.
+    private enum class SyncRequest { Normal, Observed, Forced }
     private val syncLock = Any()
     private var queued: SyncRequest? = null
     private lateinit var app: Context
@@ -84,7 +90,7 @@ object PhoneContacts {
                 }
             }
         }
-        PhoneContactsHook.resync = { syncNow(force = true) }
+        PhoneContactsHook.resync = { syncNow(SyncRequest.Forced) }
         val on = granted(app)
         PhoneContactsHook.access.value = if (on) ContactsAccess.On else ContactsAccess.NotGranted
         if (on) {
@@ -94,7 +100,7 @@ object PhoneContacts {
                 }.also { app.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, it) }
             }
             // At start, skip the full read when a sync ran lately and nothing changed since.
-            syncNow(force = false)
+            syncNow(SyncRequest.Normal)
         } else {
             worker.execute {
                 val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -132,11 +138,11 @@ object PhoneContacts {
         return ""
     }
 
-    private fun syncNow(force: Boolean) {
+    private fun syncNow(request: SyncRequest) {
         synchronized(syncLock) {
-            val alreadyQueued = queued != null
-            if (force) queued = SyncRequest.Forced else if (!alreadyQueued) queued = SyncRequest.Normal
-            if (alreadyQueued) return
+            val alreadyQueued = queued
+            queued = maxOf(alreadyQueued ?: request, request)
+            if (alreadyQueued != null) return
             PhoneContactsHook.syncing.value = true
         }
         worker.execute {
@@ -147,7 +153,8 @@ object PhoneContacts {
                 if (!hasSyncAccess()) return@execute
                 val fp = runCatching { fingerprint() }.getOrDefault("")
                 val recent = System.currentTimeMillis() - prefs.getLong(LAST_SYNC, 0) < STARTUP_SKIP_MS
-                if (request == SyncRequest.Normal && recent && fp.isNotEmpty() && fp == prefs.getString(FINGERPRINT, null)) {
+                val same = fp.isNotEmpty() && fp == prefs.getString(FINGERPRINT, null)
+                if (same && (request == SyncRequest.Observed || request == SyncRequest.Normal && recent)) {
                     Log.i(TAG, "Phone contacts unchanged since the last sync; skipped")
                     return@execute
                 }
@@ -157,8 +164,15 @@ object PhoneContacts {
                 failureMessage = "Couldn't save phone contacts"
                 send(entries, country)
                 prefs.edit().putString(FINGERPRINT, fp).putLong(LAST_SYNC, System.currentTimeMillis()).apply()
+                retried = false
             } catch (e: Exception) {
-                prefs.edit().remove(LAST_SYNC).apply()
+                // The cards may be stale now: no fingerprint may skip the next sync.
+                prefs.edit().remove(LAST_SYNC).remove(FINGERPRINT).apply()
+                if (!retried) {
+                    retried = true
+                    main.removeCallbacks(retry)
+                    main.postDelayed(retry, RETRY_MS)
+                }
                 Log.w(TAG, "$failureMessage: ${e.javaClass.simpleName}")
                 runCatching { if (hasSyncAccess()) reportState("error", failureMessage) }
                     .onFailure { Log.w(TAG, "Couldn't report the phone contacts state: ${it.javaClass.simpleName}") }

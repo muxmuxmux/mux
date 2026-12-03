@@ -111,28 +111,21 @@ func (c *Core) graphChanged() {
 
 // graphCards hands the address book's Graph fields to Graph while it is on (graph.md "Card
 // facts"); while it is off they are discarded.
-func (c *Core) graphCards(network string, params json.RawMessage) {
+func (c *Core) graphCards(network string, contacts []deviceContact) {
 	if c.graph == nil || !c.graph.On() {
 		return
 	}
-	p, err := parse[struct {
-		Contacts []struct {
-			Key       string              `json:"key"`
-			Events    []graph.CardEvent   `json:"events"`
-			Addresses []graph.CardAddress `json:"addresses"`
-			Company   string              `json:"company"`
-			Title     string              `json:"title"`
-		} `json:"contacts"`
-	}](params)
-	if err != nil {
-		return
-	}
-	cards := make([]graph.ContactCard, 0, len(p.Contacts))
-	for _, ct := range p.Contacts {
+	cards := make([]graph.ContactCard, 0, len(contacts))
+	for _, ct := range contacts {
 		if strings.TrimSpace(ct.Key) == "" {
 			continue
 		}
-		cards = append(cards, graph.ContactCard{NativeID: "device/" + ct.Key, Events: ct.Events, Addresses: ct.Addresses,
+		var addresses []graph.CardAddress
+		for _, a := range ct.Addresses {
+			addresses = append(addresses, graph.CardAddress{Formatted: a.Formatted, City: a.City, Region: a.Region,
+				Country: a.Country, Label: a.Label})
+		}
+		cards = append(cards, graph.ContactCard{NativeID: "device/" + ct.Key, Events: ct.Events, Addresses: addresses,
 			Company: ct.Company, Title: ct.Title})
 	}
 	res, err := c.graph.IngestCards(c.ctx, network, network+":device", cards)

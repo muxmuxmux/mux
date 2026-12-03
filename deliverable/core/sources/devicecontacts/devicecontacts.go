@@ -40,6 +40,8 @@ type Address struct {
 	City      string `json:"city,omitempty"`
 	Region    string `json:"region,omitempty"`
 	Country   string `json:"country,omitempty"`
+	// Label is the address's type as the card names it ("Home"), for Graph.
+	Label string `json:"label,omitempty"`
 }
 
 // Blobs keeps photos content-addressed.

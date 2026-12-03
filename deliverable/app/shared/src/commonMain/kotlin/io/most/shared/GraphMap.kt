@@ -577,6 +577,9 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val maps = rememberMapsOpener()
     // The exact addresses question was answered (or dismissed) while the map is open.
     var askedExact by remember { mutableStateOf(false) }
+    // The empty note's syncing line and Add more sources (graph.md "Map").
+    val accounts = rememberAccountsList(api)
+    var sourcesOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val active = LocalScreenActive.current
     val isActive by rememberUpdatedState(active)
@@ -1031,11 +1034,27 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(8.dp))
                         }
                     }
-                    if (loaded != null && !loading && !peopleError && d.people.isEmpty() && focused == null && !searchOpen) {
-                        Text("Nobody on the map yet: people appear here from their addresses, profiles, phone numbers and photos.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(8.dp))
+                    val emptyNote = if (peopleError || shareState.framing) null else mapEmptyNote(loaded, d.people.size, guessesOn,
+                        busy = loading, searching = searchOpen, focused = focused != null, picking = pickFor != 0L, accounts = accounts)
+                    if (emptyNote != null) Column(Modifier.align(Alignment.TopCenter).padding(12.dp)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(8.dp)) {
+                        val bodySmall = MaterialTheme.typography.bodySmall
+                        val onSurface = MaterialTheme.colorScheme.onSurface
+                        when (emptyNote) {
+                            is MapEmptyNote.HiddenGuesses -> {
+                                Text(hiddenGuessesText(emptyNote.count), style = bodySmall, color = onSurface)
+                                TextButton(onClick = {
+                                    guessesChoice = true
+                                    scope.launch { runCatching { api.graphSetMapGuesses(true) } }
+                                }) { Text("Show guesses") }
+                            }
+                            is MapEmptyNote.Nobody -> {
+                                Text("Nobody on the map yet: people appear here from their addresses, profiles, phone numbers and photos.",
+                                    style = bodySmall, color = onSurface)
+                                emptyNote.syncing?.let { Text(it, style = bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                TextButton(onClick = { sourcesOpen = true }) { Text("Add more sources") }
+                            }
+                        }
                     }
                     if (searchOpen && !shareState.framing) {
                         MapSearchPanel(api, searchText, { searchText = it }, matches, peopleEnabled = pickFor == 0L,
@@ -1126,6 +1145,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             }
         }
     }
+    if (sourcesOpen) AddSourcesSheet(accounts, onDismiss = { sourcesOpen = false })
     if (active) mapsNote?.let { note ->
         androidx.compose.material3.AlertDialog(onDismissRequest = { mapsNote = null },
             confirmButton = { TextButton(onClick = { mapsNote = null }) { Text("OK") } }, text = { Text(note) })
