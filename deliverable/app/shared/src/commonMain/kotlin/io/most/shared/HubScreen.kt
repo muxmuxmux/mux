@@ -283,6 +283,7 @@ fun HubScreen(
     var selection by remember { mutableStateOf(HubSelection.None) }
     var bulkDialog by remember { mutableStateOf<BulkDialog?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    ScreenNotices(snackbar)
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
         if (channel?.requests == true || photos || scheduled) emptyList()
