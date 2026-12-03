@@ -129,4 +129,50 @@ class NotificationContentTest {
         assertEquals("Re: Plans", t.text)
         assertEquals(listOf("Alice — Plans", "Bob — Re: Plans", "Alice — Re: Plans"), t.lines)
     }
+
+    @Test
+    fun requestNotificationCarriesTheRequestersPictureAndBadge() {
+        val discord = requestNotificationSpec(buildJsonObject {
+            put("id", "req:7"); put("kind", "friend"); put("network", "discord"); put("name", "Alice")
+            put("avatar", "mxc://most.local/alice"); put("context", "Friend request")
+        })
+        assertEquals("Alice · ${networkLabel("discord")}", discord.title)
+        assertEquals("Friend request", discord.text)
+        assertEquals("mxc://most.local/alice", discord.avatar.uri)
+        assertEquals("discord", discord.badgeNetwork)
+        assertEquals(notificationBadgeKey("discord", "mxc://most.local/alice", "", "colour"), discord.badgeKey("colour", dark = false))
+
+        val instagram = requestNotificationSpec(buildJsonObject {
+            put("id", "conv:3"); put("kind", "message"); put("network", "instagram"); put("name", "Bob")
+            put("avatar", "mxc://most.local/bob"); put("preview", "hey there"); put("context", "Message request")
+        })
+        assertEquals("hey there", instagram.text)
+        assertEquals("mxc://most.local/bob", instagram.avatar.uri)
+        assertEquals("instagram", instagram.badgeNetwork)
+        assertNotEquals(discord.badgeKey("colour", false), instagram.badgeKey("colour", false))
+    }
+
+    @Test
+    fun requestNotificationWithoutAPictureFallsBackToInitials() {
+        val linkedin = requestNotificationSpec(buildJsonObject {
+            put("id", "conv:9"); put("network", "linkedin"); put("name", "bob example")
+        })
+        assertEquals("", linkedin.avatar.uri)
+        assertEquals("B", linkedin.avatar.letter)
+        assertEquals("linkedin", linkedin.badgeNetwork)
+        assertEquals("New request", linkedin.text)
+        assertNotEquals(linkedin.badgeKey("colour", dark = false), linkedin.badgeKey("colour", dark = true))
+
+        // A picture that is only a web address is not local, so the letter avatar shows.
+        val steam = requestNotificationSpec(buildJsonObject {
+            put("network", "steam"); put("handle", "alice_example"); put("avatar", "https://avatars.example.com/a.jpg")
+        })
+        assertEquals("", steam.avatar.uri)
+        assertEquals("A", steam.avatar.letter)
+        assertEquals("steam", steam.badgeNetwork)
+
+        val nobody = requestNotificationSpec(buildJsonObject { put("network", "telegram") })
+        assertEquals("S", nobody.avatar.letter)
+        assertTrue(nobody.title.startsWith("Someone · "))
+    }
 }

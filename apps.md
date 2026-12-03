@@ -80,7 +80,8 @@ Mux refreshes active Mac sources while the app is open. Android device source pe
 sign-in on this Mac.
 
 The shared composer uses the exact route selected in the App. Native notifications use a generic message and
-open the inbox. Additional native adapters follow in the macOS phase.
+open the inbox. A new request is the exception: its notification names the requester and the
+network and attaches the requester's picture (see [requests.md](requests.md#notifications)). Additional native adapters follow in the macOS phase.
 
 Native notifications use the enclosing mux application's bundle identifier. Core stays available
 when the notification center cannot initialize. Contacts and Calendar usage descriptions belong in
@@ -388,7 +389,8 @@ no updates.
   else the app's letter avatar: the first letter (a phone number's last 3 digits, see
   [views.md](views.md#hub-list)) in bold on the theme's secondary container colour,
   as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
-  picture is the sender's. A one-time code's notification shows its sender's picture too.
+  picture is the sender's. A one-time code's notification shows its sender's picture too, and a
+  request's notification shows the requester's (see [requests.md](requests.md#notifications)).
   For conversations with multiple member pictures in the app, the private notification and
   conversation shortcut show the same arrangement of up to four members. A chosen conversation
   photo takes precedence. Member photos come from local storage and a missing photo uses that

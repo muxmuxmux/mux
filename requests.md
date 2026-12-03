@@ -131,6 +131,23 @@ are grouped by network, newest first within a network, in the networks' usual or
   **Requests** in Settings → Notifications, turns these off. Not in contacts chats
   notify as ordinary messages and are not announced again.
 - Requests that are already there when an account first syncs do not notify.
+- The notification shows the requester's picture, chosen the way a message notification chooses
+  its sender's (see [apps.md](apps.md#android-notifications)): the person's chosen, contact or
+  network photo when mux already knows the requester on that network, else the picture the
+  network sent with the request, else the letter avatar of the requester's name. It is round and
+  carries the network's badge, as message notifications' avatars do, and is the notification's
+  large icon. It is loaded with a short time limit; a picture that is missing or too slow leaves
+  the letter avatar, never an empty slot.
+- A picture the network gives as a web address (Discord's and GitHub's avatar links, Steam's avatar
+  hash) is downloaded once into local storage and kept with the request, so the Requests view
+  shows it too and a later read does not download it again. Only those networks' own avatar hosts
+  are contacted. A message request uses the picture of its chat and sender, which the chat sync
+  already stores. Reddit chat requests and Matrix invitations carry no picture of their own, so
+  they show the requester's known picture or their letter avatar.
+- On the Mac, a request that notifies posts a native notification titled with the requester's
+  name and the network, with the request's context or first message as its text and the requester's
+  picture attached as its image (their letter avatar when there is no picture). Tapping it opens
+  mux.
 
 ## Polling
 

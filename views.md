@@ -913,8 +913,9 @@ and assistant provider rows in Accounts follow the same appearance setting.
     pins, story tiles, chat headers and the contact profile.
 - With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
   on a coloured surface, such as the Send button, it sits in the same neutral circle.
-- Android message notifications' avatars carry the same badge and follow the same setting (see
-  [apps.md](apps.md#android-notifications)).
+- Android message and request notifications' avatars carry the same badge and follow the same
+  setting (see [apps.md](apps.md#android-notifications) and
+  [requests.md](requests.md#notifications)).
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
   "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on the channel

@@ -79,6 +79,18 @@ func (s *Store) FirstIncomingSummary(ctx context.Context, convID int64) (string,
 	return summary, err
 }
 
+// FirstIncomingSender is the identity of a conversation's first message from someone else, 0 when
+// it is not known.
+func (s *Store) FirstIncomingSender(ctx context.Context, convID int64) (int64, error) {
+	var sender sql.NullInt64
+	err := s.DB.QueryRowContext(ctx, `SELECT sender_identity_id FROM most_item WHERE conversation_id = ? AND from_me = 0
+		AND relation_type = '' AND kind <> 'pending' AND sender_identity_id IS NOT NULL ORDER BY ts, id LIMIT 1`, convID).Scan(&sender)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return sender.Int64, err
+}
+
 // NotInContactsWindow is how far back Not in contacts looks (requests.md "Requests view").
 const NotInContactsWindow = 30 * 24 * time.Hour
 
@@ -237,6 +249,12 @@ func (s *Store) ReplaceRequests(ctx context.Context, accountID string, kinds []s
 		return nil, false, err
 	}
 	return fresh, changed, nil
+}
+
+// SetRequestAvatar keeps the local picture of a stored request's requester.
+func (s *Store) SetRequestAvatar(ctx context.Context, id int64, avatar string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_request SET avatar = ? WHERE id = ?`, avatar, id)
+	return err
 }
 
 // MarkRequestNotified records that a stored request was announced.
