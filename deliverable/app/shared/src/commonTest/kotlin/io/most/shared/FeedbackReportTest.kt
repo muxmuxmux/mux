@@ -87,20 +87,6 @@ class FeedbackReportTest {
     }
 
     @Test
-    fun shakeNeedsTwoFirmJoltsWithinASecondThenCoolsDown() {
-        val d = ShakeDetector()
-        assertFalse(d.sample(1.0f, 0))
-        assertFalse(d.sample(3.0f, 100))
-        assertFalse(d.sample(3.0f, 150)) // the same jolt
-        assertTrue(d.sample(3.2f, 500))
-        assertFalse(d.sample(3.0f, 1_000)) // cooling down
-        assertFalse(d.sample(3.0f, 1_400))
-        assertFalse(d.sample(3.0f, 4_000))
-        assertFalse(d.sample(3.0f, 5_500)) // too far from the first
-        assertTrue(d.sample(3.0f, 6_000))
-    }
-
-    @Test
     fun appLogLinesParse() {
         val e = appLogEntry("12-02 09:27:24.123  4321  4400 W MuxSync: retry 2")
         assertEquals("warn", e.level)

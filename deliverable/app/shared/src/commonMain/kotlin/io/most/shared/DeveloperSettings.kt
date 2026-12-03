@@ -1,6 +1,10 @@
 package io.most.shared
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +83,20 @@ internal fun DeveloperSettingsRows(api: Api, nav: SettingsNav) {
         SettingsSwitchRow("Shake to send feedback", "Shake the phone to open a feedback report you can email",
             checked = FeedbackSettings.shake, enabled = !FeedbackSettings.saving,
             onChange = { value -> scope.launch { FeedbackSettings.set(api, value) } })
+        if (FeedbackSettings.shake) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Shake sensitivity", style = MaterialTheme.typography.bodyLarge)
+                Text("How firm a back-and-forth shake opens feedback", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (level in ShakeSensitivity.entries) {
+                        FilterChip(selected = FeedbackSettings.sensitivity == level, enabled = !FeedbackSettings.saving,
+                            onClick = { scope.launch { FeedbackSettings.setSensitivity(api, level) } },
+                            label = { Text(level.label) })
+                    }
+                }
+            }
+        }
     }
     val flags = LocalDeveloperFlags.current ?: return
     SettingsHeader("Experimental")
