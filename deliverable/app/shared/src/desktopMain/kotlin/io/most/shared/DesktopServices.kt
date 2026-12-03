@@ -78,6 +78,8 @@ private object DesktopDeviceServices : DeviceServices {
 
 @Composable actual fun KeepScreenOn(enabled: Boolean) {}
 
+actual fun voiceLog(message: String) = println(message)
+
 @Composable actual fun HeadsetTalkButton(enabled: Boolean, onPress: () -> Unit) {}
 
 /** macOS's own voices through `say` (talk-mode.md "Platforms"); nothing elsewhere. */
@@ -108,7 +110,11 @@ private class MacSayOutput : SpeechOutput {
         out.lines().mapNotNull { line ->
             // "Alex                en_US    # Most people recognize me by my voice."
             val m = Regex("^(.+?)\\s{2,}([a-z]{2}[_-][A-Z]{2})\\s").find(line) ?: return@mapNotNull null
-            TalkVoice(m.groupValues[1].trim(), "${m.groupValues[1].trim()} · ${m.groupValues[2]}")
+            val tag = m.groupValues[2].replace('_', '-')
+            val locale = java.util.Locale.forLanguageTag(tag)
+            TalkVoice(m.groupValues[1].trim(), listOf(locale.getDisplayCountry(java.util.Locale.ENGLISH), m.groupValues[1].trim())
+                .filter { it.isNotBlank() }.joinToString(" · "),
+                language = locale.getDisplayLanguage(java.util.Locale.ENGLISH), languageCode = locale.language)
         }
     }.getOrDefault(emptyList())
 

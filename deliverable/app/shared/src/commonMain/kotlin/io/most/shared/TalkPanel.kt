@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The talk area (talk-mode.md "The talk area"): the whole composer as one hold-to-talk button,
@@ -78,6 +79,8 @@ internal fun TalkPanel(
     var speaking by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var model by remember { mutableStateOf(false) }
+    // A release that failed at some stage: its reason, and the session kept for Retry (talk-mode.md).
+    var failed by remember { mutableStateOf<TalkFailure?>(null) }
     var lastActivity by remember { mutableLongStateOf(nowMillis()) }
     val exit by rememberUpdatedState(onExit)
     val reader = remember(conversationId) {
@@ -108,7 +111,12 @@ internal fun TalkPanel(
     KeepScreenOn(settings.keepScreenOn)
     PlatformBackHandler(enabled = true) { exit() }
     OnAppBackground { exit() }
-    DisposableEffect(Unit) { onDispose { session?.let { s -> binding?.clear(); s.close() } } }
+    DisposableEffect(Unit) {
+        onDispose {
+            session?.let { s -> binding?.clear(); s.close() }
+            failed?.session?.close()
+        }
+    }
 
     val listening = session?.takeIf { it.phase != VoicePhase.Closed }
     listening?.let { s -> binding?.let { b -> if (host != null) BindVoiceDraft(b, s, host) } }
@@ -124,6 +132,8 @@ internal fun TalkPanel(
 
     fun start() {
         if (busy || session != null) return
+        // A new press gives up a failed release.
+        failed?.let { it.session.close(); failed = null }
         reader?.stop()
         output.stop()
         notice = null
@@ -148,40 +158,89 @@ internal fun TalkPanel(
         notice = reason
     }
 
+    // Text goes through the composer's own Send where there is one, after the draft holds it.
+    fun textSender(b: VoiceDraft?): suspend (String) -> String? = { text ->
+        if (host != null && b != null && host.send != null) {
+            b.push(text)
+            // Let the composer see the new draft before its Send reads it; never wait for frames that
+            // may not come (screen off): a short bound is enough.
+            withTimeoutOrNull(500) { withFrameNanos {}; withFrameNanos {} }
+            host.send.invoke()
+            null
+        } else sendText(text)
+    }
+
+    /** Runs one release, or a Retry of a failed one, and settles the talk area either way. */
+    fun settle(s: VoiceSession, run: suspend (TalkSender) -> TalkSendResult) {
+        busy = true
+        lastActivity = nowMillis()
+        scope.launch {
+            var keep = false
+            try {
+                val result = run(TalkSender(sendVoice, textSender(binding)))
+                notice = result.notice
+                if (result.retry != null) {
+                    keep = true
+                    failed = TalkFailure(s, result.notice ?: "Sending failed", result.retry)
+                } else failed = null
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                notice = e.message ?: "Sending failed"
+            } finally {
+                if (!keep) {
+                    s.close()
+                    if (failed?.session === s) failed = null
+                }
+                if (session === s) {
+                    session = null
+                    if (!keep) binding = null
+                }
+                busy = false
+                lastActivity = nowMillis()
+            }
+        }
+    }
+
     // A release (or the second tap) sends; nothing else does (talk-mode.md "What a press sends").
     fun release() {
         val s = session ?: return
         if (s.phase == VoicePhase.Starting) return cancel(null)
         if (current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500) return cancel("Hold to talk")
-        busy = true
-        lastActivity = nowMillis()
-        scope.launch {
-            try {
-                val text = s.finish()
-                val plan = talkSendPlan(current.sends, sendability, text, s.hasSpeechModel)
-                var error: String? = null
-                if (plan.voice) {
-                    val file = s.recordedFile
-                    error = if (file == null) "The recording was too short" else sendVoice(file)
-                }
-                if (error == null && plan.text) {
-                    val b = binding
-                    if (host != null && b != null) {
-                        b.push(text)
-                        withFrameNanos {}
-                        withFrameNanos {}
-                        host.send?.invoke()
-                    } else error = sendText(text)
-                } else if (!plan.text) binding?.clear()
-                notice = error ?: plan.note
-            } finally {
-                s.close()
-                session = null
-                binding = null
-                busy = false
-                lastActivity = nowMillis()
+        settle(s) { sender ->
+            // The final transcript gets a few seconds; after that what was heard so far is sent.
+            val text = s.finish()
+            val plan = talkSendPlan(current.sends, sendability, text, s.hasSpeechModel)
+            if (!plan.text && !plan.voice && s.transcriptIncomplete) {
+                TalkSendResult("Transcription didn't finish in time", TalkRetry(null, null))
+            } else {
+                if (!plan.text) binding?.clear()
+                val r = sender.send(plan, s.recordedFile, text)
+                if (!r.failed && plan.text && s.transcriptIncomplete) r.copy(notice = "Sent what was transcribed; the rest wasn't ready in time") else r
             }
         }
+    }
+
+    /** Retry of a failed release: waits longer for a transcript that wasn't ready, or resends. */
+    fun retry() {
+        val f = failed ?: return
+        settle(f.session) { sender ->
+            if (f.retry.voice == null && f.retry.text == null) {
+                f.session.awaitTranscript(15_000)
+                val text = f.session.transcript.trim()
+                val plan = talkSendPlan(current.sends, sendability, text, f.session.hasSpeechModel)
+                if (!plan.text && !plan.voice) TalkSendResult(plan.note ?: "Nothing heard")
+                else sender.send(plan, f.session.recordedFile, text)
+            } else sender.retry(f.retry)
+        }
+    }
+
+    fun discard() {
+        val f = failed ?: return
+        failed = null
+        if (binding != null) binding?.clear()
+        f.session.close()
+        binding = null
+        notice = null
     }
 
     fun toggle() { if (session == null) start() else release() }
@@ -256,7 +315,15 @@ internal fun TalkPanel(
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             TextButton(onClick = { model = true }) { Text("Get a speech model") }
         }
-        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 2.dp)) }
+        val f = failed
+        if (f != null && !busy) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(f.reason, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = colors.error)
+            TextButton(onClick = { retry() }) { Text("Retry") }
+            TextButton(onClick = { discard() }) { Text("Discard") }
+        } else notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 2.dp)) }
     }
     if (model) SpeechModelDialog(st, onDismiss = { model = false }, onInstalled = { model = false })
 }
+
+/** A release that failed at some stage, kept until Retry, Discard or the next press. */
+internal class TalkFailure(val session: VoiceSession, val reason: String, val retry: TalkRetry)

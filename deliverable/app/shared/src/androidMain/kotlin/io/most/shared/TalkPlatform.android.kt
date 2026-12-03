@@ -79,17 +79,23 @@ private class AndroidSpeechOutput(context: Context) : SpeechOutput {
 
     override fun voices(): List<TalkVoice> {
         if (!ready) return emptyList()
-        val device = java.util.Locale.getDefault()
-        return offline()
-            .sortedWith(compareBy({ it.locale.language != device.language }, { it.locale.displayName }, { it.name }))
-            .map { TalkVoice(it.name, "${it.locale.getDisplayName(java.util.Locale.ENGLISH)} · ${it.name}") }
+        // "en-US-language" names are aliases of a locale's default voice; the real voices are listed too.
+        return offline().filterNot { it.name.endsWith("-language") }.map { v ->
+            val region = v.locale.getDisplayCountry(java.util.Locale.ENGLISH)
+            // "en-us-x-iom-local" names the voice by its code, "iom".
+            val code = v.name.removeSuffix("-local").substringAfterLast("-x-", v.name).uppercase()
+            TalkVoice(v.name, listOf(region, "Voice $code").filter { it.isNotBlank() }.joinToString(" · "),
+                language = v.locale.getDisplayLanguage(java.util.Locale.ENGLISH), languageCode = v.locale.language)
+        }
     }
 
     override fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit) {
         // Nothing is read during a phone call (talk-mode.md "Audio, screen and battery").
         if (inCall(audio)) { onDone(); return }
         val go = {
-            if (voice.isNotBlank()) offline().firstOrNull { it.name == voice }?.let { tts.voice = it }
+            // A blank voice is the system's own default, even after another voice was used.
+            val pick = if (voice.isNotBlank()) offline().firstOrNull { it.name == voice } else null
+            (pick ?: tts.defaultVoice)?.let { tts.voice = it }
             tts.setSpeechRate(rate)
             tts.setPitch(pitch)
             val id = "talk-${ids.incrementAndGet()}"

@@ -48,6 +48,16 @@ Talk settings choose what a release sends:
 - **Both**: the voice note, then the transcript as text. Where the chat takes no voice notes, only
   the text.
 
+A release never leaves the talk area at "Sending…":
+
+- The final transcript gets about 4 seconds; after that what was transcribed so far is sent, and
+  the talk area says "Sent what was transcribed; the rest wasn't ready in time". If nothing was
+  transcribed yet, it says "Transcription didn't finish in time" with **Retry** (wait longer) and
+  **Discard**.
+- Sending the voice note may take up to 60 seconds and sending the text up to 30. A send that fails
+  or times out shows its reason with **Retry** (send the same voice note and text again) and
+  **Discard**. A new press also discards it.
+
 Without a speech model, Text sends nothing; the talk area offers **Get a speech model**, as the
 voice panel does. Voice note still works.
 
@@ -87,8 +97,11 @@ voice panel does. Voice note still works.
 
 Settings → **Talk mode**, also opened from the talk area:
 
-- **Voice**: the system text-to-speech voices installed on the device that work offline, by name
-  and language, each with **Preview**; and the system default. **Speed** and **Pitch** sliders
+- **Voice**: **System voice** first (the voice selected in the phone's text-to-speech settings,
+  used unless another is chosen), then every voice already installed on the device, grouped by
+  language with the device's language first, each with **Preview**. Voices that would need a
+  download or a network connection are not listed, and a locale's alias of its default voice is
+  not listed twice. **Speed** and **Pitch** sliders
   (0.5× to 2×, 1× by default).
 - **Press to talk**: **Hold to talk** or **Tap to talk**.
 - **A press sends**: **Text**, **Voice note** or **Both**.

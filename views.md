@@ -2311,7 +2311,8 @@ The composer has an attachment button and an emoji button in channel, group and 
     transcript from the field, leaving text the user typed before or around it, and closes the
     panel; when there is more than 10 seconds of audio or an edited transcript it asks first;
   - two send buttons, each sending only on the user's tap:
-    - **Send text** finishes the transcript ("Finishing transcript…"), closes the panel and sends
+    - **Send text** finishes the transcript ("Finishing transcript…", at most about 4 seconds,
+      then what was transcribed so far), closes the panel and sends
       the whole text field with the composer's own Send, so it goes as the reply, email body,
       scheduled or translated message the composer would send, with any earlier text included.
     - **Send voice** sends the audio as a voice note (see
