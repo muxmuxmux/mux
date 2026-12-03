@@ -793,6 +793,11 @@ It also offers the actions the hub, person view and merge screens need:
   `nearby.endpoint.open` rechecks the exact network, account and endpoint in that profile before
   opening or preparing its local conversation. It sends no message and starts no pairing or
   discovery operation.
+- `outbound.in_flight` returns `{"sends": n}`. It counts own messages this Core process is still
+  sending or retrying, and Blast routes and scheduled sends being dispatched now. Those are the
+  sends a restart would leave uncertain. Settled, queued and earlier-process rows do not count. The
+  direct Android edition waits for zero before an
+  [automatic update](apps.md#direct-android-updates). It returns counts only and changes nothing.
 - `presence.online` lists the people a connected account in `profile_id` currently reports as
   online (see [contact presence](chat-networks.md#contact-presence)). Each row has the person
   ID, name, avatar and the networks reporting them. It reads only presence already received and

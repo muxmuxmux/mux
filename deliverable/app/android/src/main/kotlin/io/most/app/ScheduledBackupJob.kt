@@ -29,7 +29,9 @@ class ScheduledBackupJob : JobService() {
                     // Android can deliver an old persisted callback before the app opens.
                     ScheduledBackup.reconcileJob(applicationContext)
                 } else {
-                    ScheduledBackup.run(applicationContext, generation, id == ScheduledBackup.FirstJobId)
+                    io.most.shared.AppBusy.during("backup") {
+                        ScheduledBackup.run(applicationContext, generation, id == ScheduledBackup.FirstJobId)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

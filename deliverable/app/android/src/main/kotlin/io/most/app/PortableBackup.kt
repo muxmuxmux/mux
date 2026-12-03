@@ -107,7 +107,7 @@ internal object PortableBackup {
             fields()
         }.toString().encodeToByteArray()
         try {
-            val response = MostNative.nativeBackup(request)
+            val response = io.most.shared.AppBusy.during("backup") { MostNative.nativeBackup(request) }
             val reply = try {
                 MostJson.parseToJsonElement(response.decodeToString()).jsonObject
             } finally {

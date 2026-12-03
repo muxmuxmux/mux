@@ -3401,9 +3401,15 @@ desktop app show none of these rows:
   up to date", "Checked 2 h ago", or the error).
 - **Automatically check for updates**, on by default, a switch kept on this device. Off, mux checks
   only when the user taps Check for updates.
+- **Install updates automatically** ("Without asking, when mux is idle and nothing is sending"), on
+  by default, a switch kept on this device, shown on Android 12 and later. Off, a ready update waits
+  on the card for the Install tap. See
+  [automatic installs](apps.md#direct-android-updates).
 - While an update is known, an **Update available: 1.2.0** card sits at the top of About and of the
   hub, with the release notes and one action: **Download**, **Download (uses mobile data)** on a
-  metered network, or **Install** once the verified APK is ready. A failed check shows the error on
+  metered network, or **Install** once the verified APK is ready. With automatic installs on, the
+  ready card adds "Installs by itself when mux is idle" and what it waits for. If Android asks to
+  confirm, it says "Android asked to confirm this update. Tap Install." A failed check shows the error on
   the card ("The download did not match the release; it was deleted") and never offers Install.
   **Not now** hides the card until the next version.
 - A debuggable build shows only "Updates are off for development builds" in place of these rows,

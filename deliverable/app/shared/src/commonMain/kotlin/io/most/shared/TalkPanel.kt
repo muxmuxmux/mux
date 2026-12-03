@@ -67,6 +67,7 @@ internal fun TalkPanel(
     onExit: () -> Unit,
     onSettings: () -> Unit,
 ) {
+    HoldAppBusy("Talk")
     val st = api.itemTextState
     LaunchedEffect(Unit) {
         // Speech is ready before the first press (talk-mode.md "Loading speech").

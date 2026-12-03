@@ -137,6 +137,11 @@ object from file name to lowercase hex SHA-256. The Android asset is always
 Consumers ignore unknown fields. Keep these fields and names stable; a release whose manifest
 names another package, variant or certificate, or lacks the APK's digest, offers no update.
 
+Automatic installs need the released APK's target SDK to meet Android's floor for silent
+self-updates (see [Direct Android updates](apps.md#direct-android-updates)). A direct APK below
+the floor still installs, but Android asks the user to confirm each update. The F-Droid check
+rejects both `REQUEST_INSTALL_PACKAGES` and `UPDATE_PACKAGES_WITHOUT_USER_ACTION`.
+
 ## Coordinated release dispatch
 
 Run **Release Mux** from the private `smotanacom/most` main branch. Choose a full

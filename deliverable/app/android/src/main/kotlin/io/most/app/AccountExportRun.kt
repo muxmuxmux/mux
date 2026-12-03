@@ -78,8 +78,17 @@ internal class AccountExportRun(
     var uncertainHandoff by mutableStateOf(false)
         private set
     private var closed = false
-    var phase by mutableStateOf(ExportRunPhase.SignIn)
-        private set
+    private val phaseState = mutableStateOf(ExportRunPhase.SignIn)
+    /** Held while an export is saved or read, so an automatic app update waits (apps.md). */
+    private var busy: io.most.shared.AppBusy.Hold? = null
+    var phase: ExportRunPhase
+        get() = phaseState.value
+        private set(value) {
+            phaseState.value = value
+            val working = !closed && value in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)
+            if (working && busy == null) busy = io.most.shared.AppBusy.hold("account export")
+            if (!working) { busy?.release(); busy = null }
+        }
     var status by mutableStateOf("Waiting for sign-in")
         private set
 
@@ -601,6 +610,8 @@ internal class AccountExportRun(
 
     fun close() {
         closed = true
+        busy?.release()
+        busy = null
         run++
         main.removeCallbacks(poll)
     }

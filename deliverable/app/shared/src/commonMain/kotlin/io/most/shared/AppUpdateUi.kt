@@ -41,6 +41,10 @@ fun AppUpdateCard() {
             } else {
                 TextButton(onClick = { runCatching { uri.openUri(offer.pageUrl) } }) { Text("Release notes") }
             }
+            autoInstallNote(state)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
             state.error?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 4.dp))
@@ -86,6 +90,19 @@ fun AppUpdateRows(
     }
     row("Check for updates", summary) { scope.launch { updater.check() } }
     switchRow("Automatically check for updates", "Every few hours, from GitHub Releases", state.autoCheck) { updater.setAutoCheck(it) }
+    if (state.silentSupported) {
+        switchRow("Install updates automatically",
+            "Without asking, when mux is idle and nothing is sending", state.autoInstall) { updater.setAutoInstall(it) }
+    }
+}
+
+/** The card's line about automatic installs for a ready update; null when there is nothing to say. */
+internal fun autoInstallNote(state: AppUpdateState): String? = when {
+    state.status != AppUpdateState.Status.Ready -> null
+    state.confirm -> "Android asked to confirm this update. Tap Install."
+    !state.silentSupported || !state.autoInstall -> null
+    state.waiting != null -> "Installs by itself when mux is idle. Waiting: ${state.waiting.replaceFirstChar { it.lowercase() }}."
+    else -> "Installs by itself when mux is idle."
 }
 
 private fun checkedAgo(at: Long): String {

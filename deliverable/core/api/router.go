@@ -792,6 +792,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if method == "outbound.in_flight" {
+			return c.handleOutboundInFlight()
+		}
 		if method == "presence.online" {
 			return c.handlePresence(params)
 		}

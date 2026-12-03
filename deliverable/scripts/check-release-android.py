@@ -81,7 +81,7 @@ def main():
                     "signed App Bundle payload differs from its checked build")
         play_bundle(args.artifact, args.build_tools, args.bundletool, args.version, args.version_code)
     else:
-        restricted = {"android.permission.REQUEST_INSTALL_PACKAGES"} if args.channel == "fdroid" else set()
+        restricted = {"android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"} if args.channel == "fdroid" else set()
         inspect_apk(args.artifact, args.build_tools, "io.most.app", args.version, args.version_code, "35", restricted)
         if args.channel == "fdroid":
             apk_cert = subprocess.run([args.build_tools / "apksigner", "verify", args.artifact], capture_output=True)
