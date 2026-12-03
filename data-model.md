@@ -91,8 +91,9 @@ whether or not the group has a chat in `mux`, with when it was seen. It never ho
   network's group ID; `conversation_id` is the group's chat in `mux` when it has one, so a group
   with a chat is linked once, through its chat. `size` is the
   network's member count; `complete` says the members below are all of them. `left_at` is set when a
-  roster read no longer lists the group. A group known only from history has no title and counts as
-  left at its last message until a roster read lists it; the graph calls it "A group".
+  roster read that lists every group of the account no longer lists the group. A group known only
+  from history has no title and counts as left at its last message until a roster read lists it;
+  the graph calls it "A group".
 - `roster_member(group_id, identity_id, first_seen, last_seen, left_at, messages, first_ts,
   last_ts)`: one member, seen in roster reads (`first_seen`, `last_seen`, `left_at` when a complete
   read no longer lists them) and, from history, their message count and first and last message time.
