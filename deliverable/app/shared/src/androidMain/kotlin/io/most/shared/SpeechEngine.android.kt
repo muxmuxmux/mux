@@ -28,6 +28,8 @@ internal object WhisperNative {
     @JvmStatic external fun nativeInit(modelPath: String): Long
     @JvmStatic external fun nativeFree(handle: Long)
     @JvmStatic external fun nativeTranscribe(handle: Long, samples: FloatArray, language: String, threads: Int): ByteArray
+    /** A faster pass for the live transcript: encoder window sized to the audio, no fallback. */
+    @JvmStatic external fun nativeTranscribeLive(handle: Long, samples: FloatArray, language: String, threads: Int): ByteArray
 }
 
 /**
@@ -119,10 +121,10 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
     }
 
     override suspend fun transcribeSamples(samples: FloatArray, modelId: String, language: String): Transcript = withContext(Dispatchers.Default) {
-        if (samples.isEmpty()) Transcript(language, "") else run(samples, modelId, language)
+        if (samples.isEmpty()) Transcript(language, "") else run(samples, modelId, language, live = true)
     }
 
-    private fun run(samples: FloatArray, modelId: String, language: String): Transcript {
+    private fun run(samples: FloatArray, modelId: String, language: String, live: Boolean = false): Transcript {
         if (loadedId != modelId) {
             unload()
             val f = file(modelId)
@@ -131,7 +133,9 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
             loadedId = modelId
         }
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
-        val raw = String(WhisperNative.nativeTranscribe(handle, samples, language, threads), Charsets.UTF_8)
+        val bytes = if (live) WhisperNative.nativeTranscribeLive(handle, samples, language, threads)
+            else WhisperNative.nativeTranscribe(handle, samples, language, threads)
+        val raw = String(bytes, Charsets.UTF_8)
         val nl = raw.indexOf('\n')
         return Transcript(lang = raw.substring(0, nl.coerceAtLeast(0)), text = raw.substring(nl + 1).trim())
     }
