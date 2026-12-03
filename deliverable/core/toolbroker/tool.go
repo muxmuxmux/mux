@@ -74,11 +74,16 @@ type Tool struct {
 	// AlwaysCard shows the approval card even in a group the user set to Allow; Allow and
 	// "Always allow" never skip it (mux-ai.md "Tools and approvals": feedback reports).
 	AlwaysCard bool
+	// CardReason is the host's sentence for why an AlwaysCard tool's card shows under Allow.
+	CardReason string
 
 	// Group is the action group the user's approval settings decide for this tool. GroupOf, when
 	// set, names the group of a specific call (a message action that deletes is GroupDelete).
 	Group   Group
 	GroupOf func(c *Call) Group
+	// OtherGroups lists every group GroupOf can return besides Group. A listed tool needs a card
+	// only when one of them asks; without the list, a GroupOf tool is always listed as needing one.
+	OtherGroups []Group
 
 	// ActionScopes optionally names the action grants a specific call needs, for tools whose
 	// action depends on an argument. They must be granted, and for the mux assistant they must be in the

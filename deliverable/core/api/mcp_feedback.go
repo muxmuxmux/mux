@@ -107,6 +107,7 @@ func (c *Core) registerMuxFeedbackTool(b *tb.Broker) {
 		// Only the mux assistant, in a foreground turn: MCP clients and background turns never see it.
 		Interactive: true,
 		AlwaysCard:  true,
+		CardReason:  "Feedback reports can hold private details, so mux always asks",
 		Scopes:      []tb.Scope{muxai.ScopeFeedbackSend},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},
