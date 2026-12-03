@@ -756,9 +756,13 @@ scrolling page.
       row puts the number in the field. **Call** places the call as the pad's Call does.
       **Message** hides the pad and searches for the number, so the person and their
       conversations show as usual.
-    - Below the pad, **Call** places a call to the typed number, as on the dial pad (see
-      [phone.md](phone.md#placing-a-call)). A ⌫ key deletes a digit, and holding it clears them.
-      Holding 0 types +.
+    - The pad spans the full width of the screen. The typed number shows large at the top of the
+      pad with a ⌫ key beside it, which deletes a digit (holding it clears them). The matching
+      contacts sit between the number and the keys. The 12 keys form a 3 × 4 grid of equal,
+      large keys, each at least 64 dp tall, with the letters under each digit. Holding 0 types +.
+    - Below the keys, a large green **Call** places a call to the typed number, as on the dial pad
+      (see [phone.md](phone.md#placing-a-call)). Beside it, **Message** hides the pad and searches
+      for the typed number, as a match's **Message** does.
     - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
       pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
