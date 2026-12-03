@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-background-ai-hub-refresh",
+  "buildId": "android-20261203-voice-clone-sources",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1836,6 +1836,16 @@
       "id": "hub-button-stack",
       "description": "Hub: Search, +, Dial pad and mux buttons stack at the bottom right at one size and hide while scrolling",
       "destination": "inbox"
+    },
+    {
+      "id": "voice-clone-sources",
+      "description": "Voice clone can use videos, stories and files from the device",
+      "destination": "graph"
+    },
+    {
+      "id": "mux-own-voice",
+      "description": "mux can read its replies in your own synthetic voice (Talk settings → mux's voice)",
+      "destination": "settings"
     }
   ]
 }
