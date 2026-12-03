@@ -2953,6 +2953,9 @@ The groups, in order, and what each page holds:
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) groups saved accounts by type and shows
   their status. Account and import rows open their respective views, where the available recovery
   actions live. **Global settings** opens the shared inbox sync and default history controls.
+  A Messenger account's settings hold **Restore encrypted chat history**, a PIN dialog with the
+  attempts Messenger reports left and the restore's progress (see
+  [login-and-health.md](login-and-health.md#account-settings)).
   The mux assistant's account opens a settings page whose one **mux assistant** row opens the
   [mux profile](mux-ai.md#profile); its accounts, models, approvals and rules are set only there.
   The **Mux** row directly below Global settings opens archive export, scheduled backup and the Export folder

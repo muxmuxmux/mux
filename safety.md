@@ -401,6 +401,21 @@ those accounts.
   text and time. It drops every other notification unread, never logs notification text and never
   dismisses or acts on a notification.
 
+## Messenger encrypted history
+
+The restore of Messenger's encrypted chat history (see
+[chat-networks.md](chat-networks.md#messenger-encrypted-history)) was approved by the user on
+2026-12-02, including enrolling `mux` as a device of the account's secure storage backup and
+uploading the user's own encrypted DMs sent from `mux` to it afterwards.
+
+- PIN attempts are limited by Messenger, and running out may make the backup unrecoverable. Each
+  attempt is one explicit tap. `mux` never retries one, never sends one by itself and never sends
+  one when Messenger reports no attempts left. With 2 or fewer left the user confirms first.
+- The PIN is never stored or logged; its bytes are zeroed after the attempt.
+- Pacing: one history page (up to 25 messages) at a time per account, at least 20 seconds apart,
+  and at most 300 pages per account per day. The job runs only while the account is connected and
+  resumes the next day once the daily cap is reached.
+
 ## Person actions on a network
 
 Blocking, unblocking, reporting, deleting or closing a chat and removing a connection on a network
