@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-graph-sources-places",
+  "buildId": "android-20261203-labels-approval-cards",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1896,6 +1896,16 @@
       "id": "contacts-sync-lighter",
       "description": "Editing a phone contact still syncs within seconds, while background contact churn no longer triggers full re-syncs",
       "destination": "graph"
+    },
+    {
+      "id": "graph-contact-labels",
+      "description": "Two contacts in the same address-book label (such as Family) show both labelled Family under Connections",
+      "destination": "graph"
+    },
+    {
+      "id": "approval-cards-explain",
+      "description": "Cards that still ask under Allow now say why, with an opt-in for networks that ban automation",
+      "destination": "settings"
     }
   ]
 }
