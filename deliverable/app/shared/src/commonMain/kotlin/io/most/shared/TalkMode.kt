@@ -25,6 +25,8 @@ data class TalkSettings(
     val idleMinutes: Int = 5,
     val headset: Boolean = false,
     val floating: FloatingMux = FloatingMux.Off,
+    /** Read people in their own voices (talk-mode.md "Friends' voices"). */
+    val clonedVoices: Boolean = true,
 ) {
     companion object {
         const val VOICE = "talk.voice"
@@ -39,6 +41,7 @@ data class TalkSettings(
         const val IDLE = "talk.idle"
         const val HEADSET = "talk.headset"
         const val FLOATING = "talk.floating"
+        const val CLONED = "talk.cloned"
 
         val idleChoices = listOf(0, 2, 5, 10, 30)
 
@@ -63,6 +66,7 @@ data class TalkSettings(
                 idleMinutes = p[IDLE]?.toIntOrNull()?.takeIf { it in idleChoices } ?: 5,
                 headset = p[HEADSET] == "on",
                 floating = enumOf(p[FLOATING], FloatingMux.Off),
+                clonedVoices = p[CLONED] != "off",
             )
         }
     }
@@ -94,7 +98,18 @@ fun talkSendPlan(sends: TalkSends, voice: VoiceSendability, transcript: String, 
 }
 
 /** What reading [item] aloud says, or null when it is not read (talk-mode.md "Reading replies aloud"). */
-fun talkSpeech(item: Item, group: Boolean, sayNames: Boolean): String? {
+fun talkSpeech(item: Item, group: Boolean, sayNames: Boolean): String? = talkParts(item, group, sayNames)?.text
+
+/**
+ * What reading a message says: "Alice says:" in a group, then the body. [ownWords] is true when the
+ * body is the sender's exact text, which alone may be read in their synthetic voice (talk-mode.md
+ * "Reading in a cloned voice"); descriptions such as "a photo" are not.
+ */
+data class TalkParts(val prefix: String?, val body: String, val ownWords: Boolean) {
+    val text: String get() = if (prefix != null) "$prefix $body" else body
+}
+
+fun talkParts(item: Item, group: Boolean, sayNames: Boolean): TalkParts? {
     if (item.fromMe || item.redacted || item.kind != "message") return null
     // mux assistant tool and approval cards are not read; only its text replies.
     item.muxAI()?.let { if (it.kind != "assistant") return null }
@@ -108,11 +123,13 @@ fun talkSpeech(item: Item, group: Boolean, sayNames: Boolean): String? {
         msgtype == "m.audio" -> "an audio file"
         msgtype == "m.file" -> "a file"
         msgtype == "m.location" -> "a location"
-        else -> item.summary.trim()
+        else -> null
     }
-    if (body.isBlank()) return null
+    val text = body ?: item.summary.trim()
+    if (text.isBlank()) return null
     val name = item.senderName.trim()
-    return if (group && sayNames && name.isNotEmpty()) "$name says: $body" else body
+    return TalkParts(if (group && sayNames && name.isNotEmpty()) "$name says:" else null, text,
+        ownWords = body == null && item.muxAI() == null)
 }
 
 /**
@@ -181,6 +198,17 @@ interface SpeechOutput {
     fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit = {})
     /** Stops speaking and drops the queue. */
     fun stop()
+
+    /**
+     * Queues [text] in [clone]'s synthetic voice where it can be (talk-mode.md "Reading in a cloned
+     * voice"), otherwise in the system [voice]. [onStart] gets the voice actually used, null for the
+     * system one.
+     */
+    fun speakAs(clone: PersonVoice?, text: String, voice: String, rate: Float, pitch: Float,
+        onStart: (PersonVoice?) -> Unit = {}, onDone: () -> Unit = {}) {
+        onStart(null)
+        speak(text, voice, rate, pitch, onDone)
+    }
 }
 
 object NoSpeechOutput : SpeechOutput {
@@ -204,6 +232,10 @@ class TalkReader(
     private val onSpeaking: (Boolean) -> Unit = {},
     /** A short note for the talk area, such as a pending mux approval. */
     private val onNotice: (String) -> Unit = {},
+    /** The stored synthetic voices (talk-mode.md "Friends' voices"). */
+    private val voices: () -> List<PersonVoice> = { emptyList() },
+    /** The person whose synthetic voice is speaking, or null. */
+    private val onSynthetic: (String?) -> Unit = {},
 ) {
     private val stream = SentenceStream()
     private var streamed = false
@@ -215,6 +247,18 @@ class TalkReader(
         queued++
         onSpeaking(true)
         output.speak(text, s.voice, s.rate, s.pitch) {
+            queued = (queued - 1).coerceAtLeast(0)
+            if (queued == 0) onSpeaking(false)
+        }
+    }
+
+    /** Reads the sender's own words in their synthetic voice when they have one; anything else as [say]. */
+    private fun sayAs(clone: PersonVoice, text: String) {
+        val s = settings()
+        queued++
+        onSpeaking(true)
+        output.speakAs(clone, text, s.voice, s.rate, s.pitch, onStart = { onSynthetic(it?.name) }) {
+            onSynthetic(null)
             queued = (queued - 1).coerceAtLeast(0)
             if (queued == 0) onSpeaking(false)
         }
@@ -258,7 +302,13 @@ class TalkReader(
                     }
                     return
                 }
-                talkSpeech(item, group, s.sayNames)?.let(::say)
+                val parts = talkParts(item, group, s.sayNames) ?: return
+                // Never the mux assistant, the user or a description: only the sender's own text.
+                val clone = if (s.clonedVoices && parts.ownWords) voiceFor(voices(), item.senderIdentityId) else null
+                if (clone == null) say(parts.text) else {
+                    parts.prefix?.let(::say)
+                    sayAs(clone, parts.body)
+                }
             }
         }
     }
@@ -274,6 +324,7 @@ class TalkReader(
         streamed = false
         queued = 0
         onSpeaking(false)
+        onSynthetic(null)
     }
 }
 

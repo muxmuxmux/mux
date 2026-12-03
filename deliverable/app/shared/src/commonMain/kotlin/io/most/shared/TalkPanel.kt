@@ -71,7 +71,12 @@ internal fun TalkPanel(
     val settings = TalkSettings.from(st.globalPrefs)
     val current by rememberUpdatedState(settings)
     val scope = rememberCoroutineScope()
-    val output = rememberSpeechOutput()
+    val systemOutput = rememberSpeechOutput()
+    // One queue for the system voice and friends' synthetic voices (talk-mode.md "Reading in a cloned voice").
+    val output = remember(systemOutput) {
+        TalkVoiceRouter(systemOutput, VoiceCloning.engine, scope, identify = { LanguageTools.translation.identify(it) })
+    }
+    var synthetic by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<VoiceSession?>(null) }
     var binding by remember { mutableStateOf<VoiceDraft?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -84,7 +89,9 @@ internal fun TalkPanel(
         conversationId?.let { id ->
             TalkReader(output, id, group, mux, nowMillis(), settings = { current },
                 onSpeaking = { speaking = it; lastActivity = nowMillis() },
-                onNotice = { notice = it })
+                onNotice = { notice = it },
+                voices = { VoiceCloning.engine.voices() },
+                onSynthetic = { synthetic = it })
         }
     }
 
@@ -94,6 +101,8 @@ internal fun TalkPanel(
         api.client.events.collect { r.onEvent(it) }
     }
     DisposableEffect(reader) { onDispose { reader?.stop() ?: output.stop() } }
+    // The synthesis model holds a few hundred megabytes; it is loaded again on the next use.
+    DisposableEffect(Unit) { onDispose { VoiceCloning.engine.release() } }
 
     // Leaves after the chosen idle time (talk-mode.md "Entering and leaving").
     LaunchedEffect(settings.idleMinutes) {
@@ -208,7 +217,7 @@ internal fun TalkPanel(
             busy -> "Sending…"
             active && listening?.phase == VoicePhase.Starting -> "Starting…"
             active -> if (settings.press == TalkPress.Hold) "Listening… release to send" else "Listening… tap to send"
-            speaking -> "Speaking…"
+            speaking -> synthetic?.let { "Speaking… · Synthetic voice · $it" } ?: "Speaking…"
             settings.press == TalkPress.Hold -> "Hold to talk"
             else -> "Tap to talk"
         }
