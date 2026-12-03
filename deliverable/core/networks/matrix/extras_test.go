@@ -447,12 +447,20 @@ func TestPollEventsReachLocalmx(t *testing.T) {
 	if err != nil || portal == nil {
 		t.Fatal("no portal", err)
 	}
+	// The bridge stores a message part after it hands the event to localmx, so under load the part
+	// may land a moment after the recorded send: wait for it, within a bound.
 	local := func(native string) string {
-		msg, err := e.br.DB.Message.GetFirstPartByID(context.Background(), LoginID(me), networkid.MessageID(native))
-		if err != nil || msg == nil {
-			t.Fatalf("no stored part for %s: %v", native, err)
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			msg, err := e.br.DB.Message.GetFirstPartByID(context.Background(), LoginID(me), networkid.MessageID(native))
+			if err == nil && msg != nil {
+				return string(msg.MXID)
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no stored part for %s: %v", native, err)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		return string(msg.MXID)
 	}
 	// From history: an unstable poll start, unchanged.
 	old := rec.sentOf(t, pollStartUnstable, func(c map[string]any) bool { return c["org.matrix.msc1767.text"] == "Old poll?" })
