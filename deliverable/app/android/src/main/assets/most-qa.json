@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-about-public-links",
+  "buildId": "android-20261203-graph-people-telegram",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1856,6 +1856,26 @@
       "id": "about-public-links",
       "description": "About links to the public source releases, and Report an issue opens feedback",
       "destination": "settings"
+    },
+    {
+      "id": "graph-no-junk-nodes",
+      "description": "The graph leaves out withheld callers, SMS short codes and meetings you declined",
+      "destination": "graph"
+    },
+    {
+      "id": "people-shared-numbers",
+      "description": "People who only share a family landline or switchboard stay separate and show as suggestions",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-family-household",
+      "description": "Open someone whose contact card names a Spouse or Child: Connections shows family; same street address shows household",
+      "destination": "graph"
+    },
+    {
+      "id": "telegram-fewer-reconnects",
+      "description": "Telegram reconnects far less often while the phone sits idle",
+      "destination": "accounts"
     }
   ]
 }
