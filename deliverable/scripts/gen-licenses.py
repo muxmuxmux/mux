@@ -405,7 +405,7 @@ def main():
     agpl = open(os.path.join(ROOT, "LICENSE"), encoding="utf-8").read()
     doc = {
         "app": {"license": "GNU AGPL-3.0", "text": texts.add(agpl),
-                "source": "https://github.com/smotanacom/most"},
+                "source": "https://github.com/muxmuxmux/mux/releases"},
         "groups": [{"id": g, "title": t, "summary": s} for g, t, s in GROUPS if any(c["g"] == g for c in comps)],
         "components": comps,
         "texts": texts.items,

@@ -43,8 +43,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** The repository the About page links to (views.md "About"). */
-const val SOURCE_URL = "https://github.com/smotanacom/most"
-const val ISSUES_URL = "$SOURCE_URL/issues"
+const val SOURCE_URL = "https://github.com/muxmuxmux/mux/releases"
 
 /** The version shown on the About page: versionName, versionCode and the git commit, if known. */
 data class AppBuildInfo(val versionName: String, val versionCode: Long, val commit: String?) {
@@ -131,7 +130,8 @@ fun AboutRows(
     row("Website", "getmux.app") { runCatching { uri.openUri("https://getmux.app") } }
     row("Android downloads", "GitHub Releases") { runCatching { uri.openUri("https://github.com/muxmuxmux/mux/releases") } }
     row("Source code on GitHub", SOURCE_URL.removePrefix("https://")) { runCatching { uri.openUri(SOURCE_URL) } }
-    row("Report an issue", ISSUES_URL.removePrefix("https://")) { runCatching { uri.openUri(ISSUES_URL) } }
+    // Issues go to the redacted feedback report, which every edition can send (views.md "About").
+    row("Report an issue", "Send a feedback report by email") { FeedbackHost.open() }
     row("Open-source licences", "The third-party components in the app, with their licences", onOpenSource)
 }
 
