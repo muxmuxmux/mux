@@ -127,6 +127,12 @@ those accounts.
   Instagram, X and LinkedIn have no live roster read. These reads write identities and group
   membership only; they never send, join, leave, add a contact (Telegram's
   `contacts.importContacts` is never called), create a chat or open a portal.
+- The history pass (asked for by the user on 2026-12-03, see
+  [directory.md](directory.md#history-pass)) reads past chat threads and email headers to record
+  who was in which group and who wrote to whom, never message text. Meta is paced slowest and only
+  at night or while charging; every account pauses on metered networks, low battery or Battery
+  Saver, stops at the first rate-limit answer or challenge, and can be paused or turned off in
+  Settings.
 - Slack is logged in only by the user, in the webview on Slack's own sign-in page or with an
   emailed code. `mux` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates

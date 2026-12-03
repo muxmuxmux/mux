@@ -42,6 +42,8 @@ enum class SettingsSection(
     MyAddresses("my-addresses", "My addresses", "Your own addresses and aliases, and ones that look like yours", parent = "people"),
     /** People the user hid or blocked in mux (people.md "Hiding, blocking and forgetting"). */
     HiddenPeople("hidden-people", "Hidden and blocked", "People you hid or blocked in mux, to undo", parent = "people"),
+    /** The graph history pass's progress and controls (directory.md "History pass"). */
+    GraphHistory("graph-history", "Graph history", "Who was in your past chats and email, read slowly into the graph", parent = "people"),
     ;
 
     val parentSection: SettingsSection? get() = parent?.let { p -> entries.first { it.key == p } }
@@ -221,6 +223,8 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
         keywords = "me, myself, this is me, alias, aliases, my email, own address, forwarding, is this you"),
     si("hidden-people", "Hidden and blocked", onPeople, SettingsTarget.Page(SettingsSection.HiddenPeople),
         keywords = "hide, hidden, block, blocked, unblock, unhide, forget, stranger"),
+    si("graph-history", "Graph history", onPeople, SettingsTarget.Page(SettingsSection.GraphHistory),
+        keywords = "history pass, past chats, old email, backfill, build graph history, pause, resume, rosters, correspondents"),
     si("phone-contacts", "Phone contacts", onPeople, keywords = "address book, google contacts"),
     si("search-networks", "Search networks while typing", onPeople, keywords = "live search, directory"),
     si("contact-directories", "Each account's directory", onPeople,

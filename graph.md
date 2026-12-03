@@ -1289,7 +1289,7 @@ is sent anywhere.
 | Kind | From | Weight |
 |---|---|---|
 | `group` | Both are members of the same group chat, or of the same group on an account's roster (see [directory.md](directory.md#rosters)), with at most 50 members; a group either left counts for the time they were both in it | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
-| `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it) | 0.5 per email, at most 3 |
+| `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it), including email the history pass read only the headers of (see [directory.md](directory.md#history-pass)) | 0.5 per email, at most 3 |
 | `meeting` | Both attend the same phone calendar event, unless it was cancelled or the user declined it | 1 per event, at most 4 |
 | `org` | Both work at the same `org` (card company) | 1.5 |
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
@@ -1305,6 +1305,13 @@ is sent anywhere.
   item in it. The user and people hidden from Graph are excluded. Nodes are people. A repository,
   organization or thread supplies evidence rather than a node. Explicit saved links remain
   available for in-scope contacts.
+- A `thread` edge and the user's `chat` link count each email once. For a pair of people the
+  `thread` count is the larger of the stored emails that name both and the history pass's
+  co-recipient count (`mail_pair`, see [data-model.md](data-model.md#email-correspondents)); the
+  `chat` count is the person's messages plus the larger of their stored emails and the history
+  pass's correspondent count (received plus sent). A history row counts when its last message is
+  within the window; its count is the whole history's. A header-only count has no subject, so it
+  adds no named evidence.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name, the photos' cities, the repository, team or organization), so
   **how they know each other** can be said in words: "Both participated in example-org/api#12",
@@ -1324,7 +1331,7 @@ kinds:
 
 | Kind | From | Weight |
 |---|---|---|
-| `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings) | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
+| `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings), including email the history pass counted from headers; a one-to-one thread the history pass found without a chat in `mux` counts as one message, with evidence "Chatted (2019–2022)" | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
 | `call` | Calls in that thread (the last 3 years) | 1 per call, at most 3 |
 | `group` | A group chat the user has not archived, or a roster group the account is still in, with at most 50 members (the user is in each) | as `group` above |
 | `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |

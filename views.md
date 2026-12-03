@@ -3078,6 +3078,10 @@ The groups, in order, and what each page holds:
   - Under **Contacts**, the [contact settings](#contact-settings): **Phone contacts**, the global
     **Search networks while typing** switch and each account's directory status. Each account's
     own contacts sync is in that account's settings.
+  - **Graph history**, with one summary line such as "Building your graph history: WhatsApp done,
+    Messenger 40%, Gmail 12%", opens the [Graph history](directory.md#history-pass) page: the
+    **Build graph history** switch, **Pause** or **Resume**, and a row per account with its state
+    and progress.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)). Each profile's
   notifications are in its editor; **Quiet hours** there is a shortcut to Notifications.
 - **Graph:** the Graph settings screen (see [Graph settings](#graph-settings)).
@@ -3561,6 +3565,13 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   default, with how many people it read signatures for, how many are linked and whether it is still
   reading older email (see [email.md](email.md#reading-signatures)).
 - One status line per account's directory.
+- **Graph history** (see [directory.md](directory.md#history-pass)): one line with the pass's
+  progress. Its page has the **Build graph history** switch, on by default, and **Pause** or
+  **Resume**. Each account with a history source has a row with its network and state: Running,
+  waiting with the device's reason in plain words (for example "Waiting for Wi-Fi" or "Waiting
+  until the phone is charging or not in use"), Paused, Done, Off or the last error. Progress is a
+  percentage where the total is known, otherwise how many threads were read and the year reached,
+  such as "120 threads read, back to 2019".
 - **Photos with <name>** on the contact profile, and a person's inferred city with **Accept** and
   **Not right** (see [google-photos.md](google-photos.md#photos-with-a-person)); **Photos taken
   near <name>**, phone photos that may show them, each with **Accept** and **Not right** (see

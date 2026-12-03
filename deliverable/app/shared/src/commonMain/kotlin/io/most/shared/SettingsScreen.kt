@@ -301,6 +301,8 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 SettingsSection.MyAddresses -> MyAddressesPage(api)
                 // Hidden and blocked people (people.md "Hiding, blocking and forgetting").
                 SettingsSection.HiddenPeople -> HiddenAndBlockedPage(api) { nav.open(Screen.Profile(it)) }
+                // The graph history pass (directory.md "History pass").
+                SettingsSection.GraphHistory -> GraphHistoryPage(api)
                 // Tracking's settings (tracking.md "What the user sees").
                 SettingsSection.Storage -> StorageSettings(
                     onModels = { nav.open(Screen.VoiceSettings) },
@@ -390,6 +392,8 @@ private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
     Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { ContactDirectoriesCard(api) }
     // Email signatures, for every email provider (email.md "Signatures").
     EmailSignaturesSwitch(api)
+    // The graph history pass over past chats and email (directory.md "History pass").
+    GraphHistoryLinkRow(api, nav)
     SettingsLinkRow("gphotos", nav, "Takeout exports: the names you gave people, when and where")
     Text("Each account's contacts sync is in that account's settings, on Accounts.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

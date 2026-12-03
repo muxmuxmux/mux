@@ -46,3 +46,32 @@ func TestRosterGroupLinks(t *testing.T) {
 		t.Fatal("a group the account left links the user")
 	}
 }
+
+// A one-to-one Messenger thread only the history pass found links the user to the person as a
+// short chat with its years.
+func TestRosterDirectThreadLinksMe(t *testing.T) {
+	f := newFixture(t)
+	me := f.person("Me", "engaged", "messenger/100")
+	if _, err := f.st.DB.Exec(`UPDATE most_person SET is_self = 1 WHERE id = ?`, me); err != nil {
+		t.Fatal(err)
+	}
+	ana := f.person("Ana", "engaged", "messenger/201")
+	ident, _, _ := f.st.EnsureIdentity(f.ctx, "messenger", "201", "")
+	y2019 := time.Date(2019, 3, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	if err := f.st.ApplyRoster(f.ctx, store.RosterRead{AccountID: "messenger:1", Now: y2019,
+		Groups: []store.RosterGroup{{NativeID: "201", Kind: "dm", Size: 2, Members: []int64{ident}}}}); err != nil {
+		t.Fatal(err)
+	}
+	f.on()
+	n, err := f.g.networkOf(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := n.meEdges[ana]
+	if e == nil || e.kinds[EdgeChat] == nil || e.kinds[EdgeGroup] != nil {
+		t.Fatalf("me edge %+v", e)
+	}
+	if k := e.kinds[EdgeChat]; !strings.Contains(strings.Join(k.Evidence, ","), "Chatted (2019)") {
+		t.Fatalf("evidence %+v", k)
+	}
+}

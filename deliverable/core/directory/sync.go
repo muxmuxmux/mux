@@ -24,6 +24,9 @@ type Sync struct {
 	// Imported is called after a page is written, so people grouping can be recomputed once.
 	Imported func()
 	Now      func() time.Time
+	// Gate says whether a history job may run now: the user's switch and pause, and the device
+	// (directory.md "History pass"). nil means always.
+	Gate func(j RosterJob, now time.Time) bool
 
 	mu      sync.Mutex // one step at a time
 	running map[string]bool
@@ -88,7 +91,7 @@ func (s *Sync) NextDue(ctx context.Context) int64 {
 		if d := s.due(t, st, now); d > 0 && (best == 0 || d < best) {
 			best = d
 		}
-		if d := rosterNextDue(t, st, now); d > 0 && (best == 0 || d < best) {
+		if d := s.rosterNextDue(t, st, now); d > 0 && (best == 0 || d < best) {
 			best = d
 		}
 	}

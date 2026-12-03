@@ -166,4 +166,5 @@ fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.GooglePhotos -> Glyphs.Group
     SettingsSection.MyAddresses -> Glyphs.Group
     SettingsSection.HiddenPeople -> Glyphs.EyeOff
+    SettingsSection.GraphHistory -> SettingsGlyphs.Graph
 }

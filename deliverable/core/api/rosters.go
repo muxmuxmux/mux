@@ -54,7 +54,7 @@ func (c *Core) rosterOf(network, accountID string, mx *localmx.Connector, br *br
 		}
 	case "messenger":
 		if m, ok := login.Client.(*metaconnector.MetaClient); ok && m.Client != nil {
-			return &messengerRoster{c: c, accountID: accountID, mx: mx, client: m}
+			return &messengerRoster{c: c, accountID: accountID, mx: mx, client: m, br: br, login: login}
 		}
 	}
 	if f := rosterFactories[network]; f != nil && login != nil && login.Client != nil {
@@ -70,6 +70,8 @@ type messengerRoster struct {
 	accountID string
 	mx        *localmx.Connector
 	client    *metaconnector.MetaClient
+	br        *bridgev2.Bridge
+	login     *bridgev2.UserLogin
 }
 
 const (
@@ -80,10 +82,16 @@ const (
 )
 
 func (r *messengerRoster) jobs() []directory.RosterJob {
-	return []directory.RosterJob{{Name: rosterMessengerFriends, Every: 30 * 24 * time.Hour, Pause: 10 * time.Minute, DayBudget: 2}}
+	return []directory.RosterJob{
+		{Name: rosterMessengerFriends, Every: 30 * 24 * time.Hour, Pause: 10 * time.Minute, DayBudget: 2},
+		{Name: rosterMessengerThreads, Pause: threadsPause, DayBudget: threadsDay, History: true, Night: true},
+	}
 }
 
-func (r *messengerRoster) step(ctx context.Context, job, _ string) (directory.RosterStep, error) {
+func (r *messengerRoster) step(ctx context.Context, job, cursor string) (directory.RosterStep, error) {
+	if job == rosterMessengerThreads {
+		return r.threads(ctx, cursor)
+	}
 	if job != rosterMessengerFriends {
 		return directory.RosterStep{Done: true}, nil
 	}

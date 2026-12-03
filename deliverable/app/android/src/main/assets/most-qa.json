@@ -1966,6 +1966,11 @@
       "id": "person-connect-github-steam",
       "description": "A profile's Connect row can Follow on GitHub (when your account allows) and Add friend on Steam",
       "destination": "graph"
+    },
+    {
+      "id": "graph-history-progress-controls",
+      "description": "Follow, pause and turn off the graph history pass in People & contacts",
+      "destination": "settings"
     }
   ]
 }

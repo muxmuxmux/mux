@@ -639,6 +639,9 @@ It also offers the actions the hub, person view and merge screens need:
   identity, and includes people with linked geotagged photos and no home. Each result includes
   an approximate map point. A photo-only result uses one of its stored rounded photo points and
   identifies that origin. These queries do not geocode, contact providers, or download media.
+- the graph history pass (see [directory.md](directory.md#history-pass)): `history.status` answers
+  the switch, the pause, why the device holds the pass, and each account's state and progress;
+  `history.set` takes `enabled` and `paused`.
 - contact directories (see [directory.md](directory.md)): the People directory list (filtered by
   network, account, origin and tier, paged), each account's directory status and mode, setting the
   mode, a profile refresh, removing an account's synced contacts, and importing an export file.

@@ -18,6 +18,11 @@ type RosterJob struct {
 	Pause time.Duration
 	// DayBudget is the most requests a day; 0 means no requests.
 	DayBudget int
+	// History marks a step of the history pass (directory.md "History pass"): it runs only while
+	// Sync.Gate allows, and reports its progress. With Every 0 a finished pass never runs again.
+	History bool
+	// Night limits a history job to the night or the charger (Meta's pacing).
+	Night bool
 }
 
 // RosterStep is what one roster request did.
@@ -30,6 +35,9 @@ type RosterStep struct {
 	Changed bool
 	// Wait, when set, is when the job has nothing to do until (no new numbers to check).
 	Wait time.Duration
+	// Read and Total are a history step's progress so far, in the source's unit (messages or
+	// threads); Total is 0 when the source gives none. Reached is the oldest time read, Unix ms.
+	Read, Total, Reached int64
 }
 
 // RosterTarget is a Target that also reads rosters.
@@ -45,6 +53,11 @@ type RosterState struct {
 	Open     bool   `json:"open,omitempty"`
 	NextTS   int64  `json:"next_ts,omitempty"`
 	LastDone int64  `json:"last_done,omitempty"`
+	// A history job's progress and last error (directory.md "History pass").
+	Read    int64  `json:"read,omitempty"`
+	Total   int64  `json:"total,omitempty"`
+	Reached int64  `json:"reached,omitempty"`
+	Err     string `json:"err,omitempty"`
 }
 
 func (s *State) roster(job string) *RosterState {
@@ -67,6 +80,9 @@ func rosterDue(t Target, st *State, j RosterJob, now time.Time) int64 {
 		return 0
 	}
 	r := st.roster(j.Name)
+	if j.Every == 0 && !r.Open && r.LastDone > 0 {
+		return 0 // a finished history pass
+	}
 	next := r.NextTS
 	if !r.Open && r.LastDone > 0 {
 		next = max(next, time.UnixMilli(r.LastDone).Add(j.Every+jitter(t.AccountID())/2).UnixMilli())
@@ -82,14 +98,22 @@ func rosterDue(t Target, st *State, j RosterJob, now time.Time) int64 {
 	return next
 }
 
-// rosterNextDue is the earliest roster step of an account, or 0.
-func rosterNextDue(t Target, st *State, now time.Time) int64 {
+// allowed says whether a job may run now: a history job only while the gate is open.
+func (s *Sync) allowed(j RosterJob, now time.Time) bool {
+	return !j.History || s.Gate == nil || s.Gate(j, now)
+}
+
+// rosterNextDue is the earliest roster step of an account that may run, or 0.
+func (s *Sync) rosterNextDue(t Target, st *State, now time.Time) int64 {
 	rt, ok := t.(RosterTarget)
 	if !ok {
 		return 0
 	}
 	var best int64
 	for _, j := range rt.RosterJobs() {
+		if !s.allowed(j, now) {
+			continue
+		}
 		if d := rosterDue(t, st, j, now); d > 0 && (best == 0 || d < best) {
 			best = d
 		}
@@ -122,6 +146,9 @@ func (s *Sync) rosterStep(ctx context.Context, t Target, rt RosterTarget, j Rost
 	if err != nil {
 		return false
 	}
+	if !s.allowed(j, now) {
+		return false
+	}
 	if d := rosterDue(t, st, j, now); d == 0 || d > now.UnixMilli() {
 		return false
 	}
@@ -150,6 +177,7 @@ func (s *Sync) rosterStep(ctx context.Context, t Target, rt RosterTarget, j Rost
 	if err != nil {
 		// A rate limit, challenge or sign-in error stops every request of the account.
 		st.Fail(now, err)
+		r.Err = err.Error()
 		if !st.BackingOff(now) {
 			r.NextTS = now.Add(max(j.Pause, 10*time.Minute)).UnixMilli()
 		}
@@ -158,6 +186,16 @@ func (s *Sync) rosterStep(ctx context.Context, t Target, rt RosterTarget, j Rost
 	}
 	if !st.BackingOff(now) {
 		st.Succeed()
+	}
+	r.Err = ""
+	if step.Read > 0 {
+		r.Read = step.Read
+	}
+	if step.Total > 0 {
+		r.Total = step.Total
+	}
+	if step.Reached > 0 {
+		r.Reached = step.Reached
 	}
 	switch {
 	case step.Done || step.Next == "" || step.Next == r.Cursor:
