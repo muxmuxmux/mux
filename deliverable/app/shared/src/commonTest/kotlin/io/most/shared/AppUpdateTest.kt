@@ -168,6 +168,8 @@ class AppUpdateTest {
             return true
         }
         override fun notifyUpdated(version: String, pageUrl: String) { notified += version to pageUrl }
+        var mayInstall = true
+        override fun mayInstallPackages() = mayInstall
 
         /** Delivers the installer's report the way AppUpdateInstallReceiver does; the action taken. */
         fun deliver(u: AppUpdater): InstallerAction? {
@@ -456,5 +458,32 @@ class AppUpdateTest {
         val ready = AppUpdateState(enabled = true, status = AppUpdateState.Status.Ready, confirm = true, silentSupported = true)
         assertEquals("Android asked to confirm this update. Tap Install.", autoInstallNote(ready))
         assertNull(autoInstallNote(ready.copy(error = "Allow mux to install apps, then tap Install again")))
+    }
+
+    @Test fun firstUpdateWithoutInstallPermissionShowsOneInstruction() = runTest {
+        val f = fakes().apply { mayInstall = false }
+        val u = updater(f)
+        u.periodic()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        assertEquals(FIRST_UPDATE_NOTE, autoInstallNote(u.state.value))
+        u.autoInstall { idle() }
+        assertEquals(0, f.installs, "no automatic attempt can succeed without the permission")
+        assertEquals(FIRST_UPDATE_NOTE, autoInstallNote(u.state.value))
+        // The tap sends the user to Android's setting; the card then says only what to do next.
+        u.needsInstallPermission()
+        assertEquals("Allow mux to install apps, then tap Install again", u.state.value.error)
+        assertNull(autoInstallNote(u.state.value))
+        // Allowed and confirmed once; mux is now the installer and later updates go by themselves.
+        f.mayInstall = true
+        u.install()
+        assertEquals(1, f.installs)
+        assertEquals(InstallSession.UserAction.Default, f.sessions.single().userAction)
+    }
+
+    @Test fun confirmLineOnlyWhenThePermissionIsThere() {
+        val ready = AppUpdateState(enabled = true, status = AppUpdateState.Status.Ready, confirm = true, silentSupported = true)
+        assertEquals("Android asked to confirm this update. Tap Install.", autoInstallNote(ready))
+        assertEquals(FIRST_UPDATE_NOTE, autoInstallNote(ready.copy(installAllowed = false)))
+        assertNull(autoInstallNote(ready.copy(installAllowed = false, autoInstall = false, confirm = false)), "switch off: the plain card")
     }
 }

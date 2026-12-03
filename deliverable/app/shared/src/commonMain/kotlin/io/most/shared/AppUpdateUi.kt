@@ -96,11 +96,16 @@ fun AppUpdateRows(
     }
 }
 
-/** The card's line about automatic installs for a ready update; null when there is nothing to say. */
+/** The first update after a browser install: Android needs the user once, then mux updates itself. */
+internal const val FIRST_UPDATE_NOTE =
+    "The first update needs your OK: tap Install, allow mux to install apps, then confirm. Later updates install by themselves."
+
+/** The card's one line about automatic installs for a ready update; null when there is nothing to say. */
 internal fun autoInstallNote(state: AppUpdateState): String? = when {
     state.status != AppUpdateState.Status.Ready -> null
     // The error line (such as "Allow mux to install apps, then tap Install again") says it already.
     state.error != null -> null
+    state.silentSupported && state.autoInstall && !state.installAllowed -> FIRST_UPDATE_NOTE
     state.confirm -> "Android asked to confirm this update. Tap Install."
     !state.silentSupported || !state.autoInstall -> null
     state.waiting != null -> "Installs by itself when mux is idle. Waiting: ${state.waiting.replaceFirstChar { it.lowercase() }}."
