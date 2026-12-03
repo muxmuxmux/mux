@@ -17,12 +17,16 @@ type personActionParams struct {
 	On            bool     `json:"on"`
 	Identities    []string `json:"identities"`
 	DeleteHistory bool     `json:"delete_history"`
+	ProfileID     string   `json:"profile_id"`
+	Network       string   `json:"network"`
+	AccountID     string   `json:"account_id"`
+	IdentityID    int64    `json:"identity_id"`
 }
 
 func (c *Core) handlePersonActions(method string, params json.RawMessage) (result any, ok bool, err error) {
 	switch method {
 	case "person.marks", "person.mark", "person.marked", "person.unmark_identities",
-		"person.forget_plan", "person.forget", "person.actions":
+		"person.forget_plan", "person.forget", "person.actions", "person.connect_options", "person.connect":
 	default:
 		return nil, false, nil
 	}
@@ -54,6 +58,12 @@ func (c *Core) handlePersonActions(method string, params json.RawMessage) (resul
 		return plan, true, err
 	case "person.forget":
 		return c.forgetPerson(p.PersonID, p.DeleteHistory)
+	case "person.connect_options":
+		opts, err := c.connectOptions(p.PersonID, p.ProfileID)
+		return map[string]any{"options": opts}, true, err
+	case "person.connect":
+		res, err := c.connectPerson(p.PersonID, p.ProfileID, p.Network, p.AccountID, p.IdentityID)
+		return res, true, err
 	case "person.actions":
 		actions, err := c.Store.PersonActions(ctx, p.PersonID)
 		return map[string]any{"actions": actions}, true, err

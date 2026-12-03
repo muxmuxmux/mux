@@ -40,6 +40,7 @@ type fakeHS struct {
 	sent      []map[string]any          // events clients sent, in order
 	writes    []string                  // the method and path of every authenticated non-GET request
 	readMarks []map[string]any
+	created   []map[string]any // createRoom bodies, in order
 	nextID    int
 
 	// thirdParty links emails and phone numbers to users (medium|address -> user); noThirdParty
@@ -165,6 +166,14 @@ func (f *fakeHS) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/_matrix/client/v3/sync":
 		f.sync(w, r, user, device)
+	case p == "/_matrix/client/v3/createRoom" && r.Method == http.MethodPost:
+		body := decode(r)
+		f.created = append(f.created, body)
+		roomID := "!created" + f.id() + ":" + fakeServer
+		f.mu.Unlock()
+		f.addRoom(roomID, []string{user})
+		f.mu.Lock()
+		f.writeJSON(w, 200, map[string]any{"room_id": roomID})
 	case strings.HasPrefix(p, "/_matrix/client/v3/profile/"):
 		f.writeJSON(w, 200, map[string]any{"displayname": strings.TrimPrefix(strings.Split(segs[3], ":")[0], "@")})
 	case p == "/_matrix/client/v3/keys/upload":

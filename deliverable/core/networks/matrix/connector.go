@@ -97,8 +97,14 @@ func (mc *MatrixConnector) GetDBMetaTypes() database.MetaTypes {
 	}
 }
 
+// GetCapabilities declares only DM creation (Start chat, people.md "Connect and add"): mux opens a
+// direct chat with a Matrix user ID on the user's tap or first send, and looks nobody up.
 func (mc *MatrixConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
-	return &bridgev2.NetworkGeneralCapabilities{}
+	return &bridgev2.NetworkGeneralCapabilities{
+		Provisioning: bridgev2.ProvisioningCapabilities{
+			ResolveIdentifier: bridgev2.ResolveIdentifierCapabilities{CreateDM: true},
+		},
+	}
 }
 
 func (mc *MatrixConnector) GetConfig() (string, any, configupgrade.Upgrader) {
