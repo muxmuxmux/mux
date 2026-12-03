@@ -398,7 +398,7 @@ fun InCallScreen(ui: InCallUi, actions: InCallActions, nowMs: () -> Long) {
                     Text(tones.ifEmpty { " " }, style = MaterialTheme.typography.headlineSmall, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.probe("tones"))
                     Spacer(Modifier.height(8.dp))
-                    DialPadKeys(onKey = { k -> if (k != '+') { tones += k; actions.dtmf(k) } }, keySize = 64,
+                    DialPadKeys(onKey = { k -> if (k != '+') { tones += k; actions.dtmf(k) } },
                         modifier = Modifier.probe("keypad"))
                     TextButton(onClick = { keypad = false }) { Text("Hide") }
                 } else {
