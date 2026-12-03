@@ -168,7 +168,9 @@ a subject or an attachment. It never creates a chat, an inbox item or a notifica
 | IMAP | The same fields from each message's envelope and header fields (`FETCH`), every folder except Trash and Spam | 200 messages | at least 1 minute apart, 5,000 messages a day |
 
 - **What it keeps.** A Messenger group thread becomes a roster group with its name and members; a
-  one-to-one thread becomes a roster group of kind `dm` with the other person. Email becomes
+  one-to-one thread becomes a roster group of kind `dm` with the other person. If a thread that had
+  no chat in `mux` gets one after the first page is read, the Messenger pass stops for good, since
+  these reads must never open a chat. Email becomes
   correspondents and co-recipients (see [data-model.md](data-model.md#email-correspondents)). Bulk
   mail and messages with more than 20 addresses are counted for no one.
 - **When it runs.** It follows every rule above (chat first, one request in flight per network,

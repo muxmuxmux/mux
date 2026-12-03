@@ -1320,7 +1320,7 @@ kinds:
 
 | Kind | From | Weight |
 |---|---|---|
-| `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings), including email the history pass counted from headers | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
+| `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings), including email the history pass counted from headers; a one-to-one thread the history pass found without a chat in `mux` counts as one message, with evidence "Chatted (2019–2022)" | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
 | `call` | Calls in that thread (the last 3 years) | 1 per call, at most 3 |
 | `group` | A group chat the user has not archived, or a roster group the account is still in, with at most 50 members (the user is in each) | as `group` above |
 | `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |

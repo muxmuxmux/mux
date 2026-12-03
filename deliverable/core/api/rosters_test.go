@@ -119,3 +119,42 @@ func TestWhatsAppHistoryActivity(t *testing.T) {
 		t.Fatalf("member %+v", m)
 	}
 }
+
+// One page of Messenger threads keeps inbox one-to-one and group threads with their members and
+// names, leaves out the user, Marketplace, requests and bots, and points at the oldest thread.
+func TestMessengerThreadPage(t *testing.T) {
+	const self = 100
+	tbl := &table.LSTable{
+		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
+			{ThreadKey: 201, ThreadType: table.ONE_TO_ONE, LastActivityTimestampMs: 5000, FolderName: "inbox", ParentThreadKey: -1},
+			{ThreadKey: 900, ThreadType: table.GROUP_THREAD, ThreadName: "Climbing", LastActivityTimestampMs: 4000, FolderName: "inbox", ParentThreadKey: -1},
+			{ThreadKey: 202, ThreadType: table.ONE_TO_ONE, LastActivityTimestampMs: 3500, FolderName: "pending", ParentThreadKey: -1},
+			{ThreadKey: 901, ThreadType: table.MARKETPLACE, LastActivityTimestampMs: 3000, FolderName: "inbox", ParentThreadKey: -1},
+			{ThreadKey: 203, ThreadType: table.AI_BOT, LastActivityTimestampMs: 2000, FolderName: "inbox", ParentThreadKey: -1},
+		},
+		LSAddParticipantIdToGroupThread: []*table.LSAddParticipantIdToGroupThread{
+			{ThreadKey: 900, ContactId: self}, {ThreadKey: 900, ContactId: 301}, {ThreadKey: 900, ContactId: 302}, {ThreadKey: 900, ContactId: 301},
+		},
+		LSVerifyContactRowExists:      []*table.LSVerifyContactRowExists{{ContactId: 201, Name: "Alice Example"}, {ContactId: 301, Name: "Bob Example"}},
+		LSUpsertSyncGroupThreadsRange: []*table.LSUpsertSyncGroupThreadsRange{{ParentThreadKey: -1, HasMoreBefore: true, MinThreadKey: 203, MinLastActivityTimestampMS: 2000}},
+	}
+	threads, next, more := messengerThreadPage(tbl, self)
+	if !more || next.key != 203 || next.ts != 2000 {
+		t.Fatalf("next %+v more %v", next, more)
+	}
+	if len(threads) != 2 {
+		t.Fatalf("threads %+v", threads)
+	}
+	if dm := threads[0]; dm.group || len(dm.members) != 1 || dm.members[0].id != 201 || dm.members[0].name != "Alice Example" {
+		t.Fatalf("dm %+v", dm)
+	}
+	if g := threads[1]; !g.group || g.name != "Climbing" || len(g.members) != 2 || g.activity != 4000 {
+		t.Fatalf("group %+v", g)
+	}
+	if c := parseThreadsCursor(threadsCursor{key: 203, ts: 2000, read: 7}.String()); c.key != 203 || c.ts != 2000 || c.read != 7 {
+		t.Fatalf("cursor %+v", c)
+	}
+	if c := parseThreadsCursor(""); c.ts != threadsStart {
+		t.Fatalf("start %+v", c)
+	}
+}

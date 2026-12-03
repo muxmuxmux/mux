@@ -18,7 +18,7 @@ type rosterMember struct {
 // members who were in the group at the same time, and the user with the members of the groups the
 // account is still in. A group seen over several years names them: "Climbing (2019–2022)".
 func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int64, kind string, w, max float64, ev string)) error {
-	rows, err := g.main.QueryContext(ctx, `SELECT gr.id, gr.title, gr.size, gr.left_at IS NOT NULL, pi.person_id,
+	rows, err := g.main.QueryContext(ctx, `SELECT gr.id, gr.kind, gr.title, gr.size, gr.left_at IS NOT NULL, pi.person_id,
 		MIN(m.first_seen, COALESCE(m.first_ts, m.first_seen)), MAX(m.last_seen, COALESCE(m.last_ts, 0)),
 		m.left_at IS NOT NULL OR gr.left_at IS NOT NULL
 		FROM most_roster_group gr JOIN most_roster_member m ON m.group_id = gr.id
@@ -29,6 +29,7 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 		return err
 	}
 	type group struct {
+		kind    string
 		title   string
 		size    int
 		left    bool
@@ -38,16 +39,16 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 	groups := map[int64]*group{}
 	for rows.Next() {
 		var id, person, first, last int64
-		var title string
+		var kind, title string
 		var size int
 		var groupLeft, memberLeft bool
-		if err = rows.Scan(&id, &title, &size, &groupLeft, &person, &first, &last, &memberLeft); err != nil {
+		if err = rows.Scan(&id, &kind, &title, &size, &groupLeft, &person, &first, &last, &memberLeft); err != nil {
 			rows.Close()
 			return err
 		}
 		gr := groups[id]
 		if gr == nil {
-			gr = &group{title: title, size: size, left: groupLeft, members: map[int64]*rosterMember{}}
+			gr = &group{kind: kind, title: title, size: size, left: groupLeft, members: map[int64]*rosterMember{}}
 			groups[id] = gr
 			order = append(order, id)
 		}
@@ -73,6 +74,13 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 				continue
 			}
 			members = append(members, m)
+		}
+		if gr.kind == "dm" {
+			// A one-to-one thread only the history pass found: a chat of unknown length.
+			for _, m := range members {
+				n.linkMe(m.person, EdgeChat, chatWeight(1), float64(maxChatWeight), "Chatted ("+rosterYears(m.first, m.last)+")")
+			}
+			continue
 		}
 		size := max(gr.size, len(gr.members)+boolInt(!self))
 		if size > maxGroupSize || gr.title == "" && len(members) == 0 {
@@ -109,11 +117,16 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 
 // rosterSpan names a group with the years two people were in it together.
 func rosterSpan(title string, from, to int64) string {
+	return fmt.Sprintf("%s (%s)", title, rosterYears(from, to))
+}
+
+// rosterYears is "2019" or "2019–2022".
+func rosterYears(from, to int64) string {
 	y1, y2 := time.UnixMilli(from).Year(), time.UnixMilli(to).Year()
 	if y1 == y2 {
-		return fmt.Sprintf("%s (%d)", title, y1)
+		return fmt.Sprint(y1)
 	}
-	return fmt.Sprintf("%s (%d–%d)", title, y1, y2)
+	return fmt.Sprintf("%d–%d", y1, y2)
 }
 
 func boolInt(b bool) int {
