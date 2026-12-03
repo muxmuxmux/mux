@@ -102,8 +102,12 @@ fun whatsappLink(phone: String) = "https://wa.me/" + digitsOf(phone)
 fun telegramLink(username: String) = "https://t.me/" + username.removePrefix("@")
 fun telegramPhoneLink(phone: String) = "https://t.me/+" + digitsOf(phone)
 fun signalLink(phone: String) = "https://signal.me/#p/+" + digitsOf(phone)
-/** A Messenger chat link: m.me opens the chat in Messenger, a facebook.com profile link does not. */
-fun messengerLink(idOrUsername: String) = "https://m.me/$idOrUsername"
+/**
+ * A Messenger chat link (views.md "Connect"). Messenger claims messenger.com/t/ as an app link on
+ * iPhone and Android; m.me has no association file on Apple's CDN, so an iPhone opens it in Safari,
+ * which offers the App Store. A facebook.com profile link opens the profile, not a chat.
+ */
+fun messengerLink(idOrUsername: String) = "https://www.messenger.com/t/$idOrUsername"
 /** The form LinkedIn's own QR code holds: the public profile slug, never a member URN. */
 fun linkedinLink(slug: String) = "https://www.linkedin.com/in/$slug?fromQR=1"
 fun instagramLink(username: String) = "https://www.instagram.com/" + username.removePrefix("@")
@@ -174,8 +178,9 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
         }
         "signal" -> ph.takeIf { it.isNotEmpty() }?.let { signalLink(it) }
         "messenger" -> when {
-            user.isNotEmpty() -> messengerLink(user)
+            // The numeric ID is the canonical thread path; a username is the fallback.
             id.isNotEmpty() && id.all { c -> c.isDigit() } -> messengerLink(id)
+            user.isNotEmpty() -> messengerLink(user)
             else -> null
         }
         // Only the public slug makes a working link; a member URN ("ACoA…") or numeric ID does not.

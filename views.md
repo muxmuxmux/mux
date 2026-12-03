@@ -1600,7 +1600,7 @@ avatar and name, a grid of round toggle buttons, and one red End button (see
   | WhatsApp | `https://wa.me/<number>`, digits only | the chat | link: WhatsApp docs; on the phone: unverified |
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
-  | Messenger | `https://m.me/<username or id>` | the chat | unverified (numeric IDs are not documented) |
+  | Messenger | `https://www.messenger.com/t/<id>`, else `https://www.messenger.com/t/<username>` (the Connect code's link, see [Connect](#connect)) | the chat | Messenger claims `/t/*` in `assetlinks.json`; on the phone: unverified |
   | Instagram | `https://ig.me/m/<username>` | the chat | link: Instagram docs |
   | Matrix | `https://matrix.to/#/<Matrix ID>` | the user in a Matrix client, which offers the chat | unverified |
   | Slack | `slack://user?team=<team ID>&id=<user ID>` | the DM, with its huddle button | link: Slack docs (deep linking) |
@@ -3640,8 +3640,14 @@ in the hub's top bar, beside the "…" menu (one tap).
   - Signal: the account's username link, `https://signal.me/#eu/…`, the code Signal itself shows
     under Profile → QR code or link, read from the account record the device already synced; or
     `https://signal.me/#p/<number>` (E.164) when the account has no username;
-  - Messenger: `https://m.me/<username or id>`, which opens a Messenger chat (a
-    `facebook.com/profile.php` link opens the Facebook profile instead);
+  - Messenger: `https://www.messenger.com/t/<id>`, the account's numeric ID, or
+    `https://www.messenger.com/t/<username>` without one. Messenger claims `messenger.com/t/` as an
+    app link on both systems: on iPhone through the association file Apple's CDN serves for
+    `www.messenger.com`, and on Android through its `assetlinks.json` for `com.facebook.orca`.
+    `m.me` is not used: Apple's CDN has no association file for `m.me` (it fails to fetch it, so
+    an iPhone opens `m.me` in Safari, which offers the App Store instead of the installed app), and
+    Meta documents `m.me` only for Pages. A `facebook.com/profile.php` link opens the Facebook
+    profile instead of a chat;
   - LinkedIn: `https://www.linkedin.com/in/<slug>?fromQR=1`, the form LinkedIn's own QR code holds,
     with the account's public profile slug. The connector knows only the member ID, which no
     profile link accepts, so the core reads the slug once with the account's own session (one
@@ -3702,7 +3708,14 @@ in the hub's top bar, beside the "…" menu (one tap).
   - **Copy link** puts the link, or the bare number or address, on the clipboard as a normal clip.
 - **Which apps open the codes.** What each code does when scanned, from the networks' documentation;
   none of it has been tried on a phone yet, and no network documents what its in-app scanner does
-  with a plain link:
+  with a plain link. A network's code is an `https` link on a host whose app-link files (the
+  association file Apple's CDN serves, and `assetlinks.json`) claim that path for the network's
+  app, so a phone with the app opens it there, and one without opens the web page. Codes never use
+  an app's own scheme, which does nothing on a phone without the app. As of 2026-12-03 every code
+  host is claimed this way: `wa.me`, `t.me`, `signal.me`, `www.messenger.com/t/`,
+  `www.instagram.com`, `x.com`, `www.linkedin.com/in/`, `discord.com/users/`,
+  `www.reddit.com/user/`, `github.com` and `matrix.to` (fragment links, by Element). Bitchat's code
+  is the exception: it has no web link.
 
   | Code | Phone camera or Lens | The app's own scanner | Opens | Limits | Verified |
   |---|---|---|---|---|---|
@@ -3711,7 +3724,7 @@ in the hub's top bar, beside the "…" menu (one tap).
   | Telegram `t.me/+<number>` | opens Telegram | not documented | a chat | only when the user's privacy settings let others find them by number | docs; setting name: unverified |
   | Signal username link `signal.me/#eu/…` | opens Signal | Signal's own code | a chat | stops working when the user resets their link | docs |
   | Signal `signal.me/#p/<number>` | opens Signal | not documented | a chat | "Who can find me by my number" must allow it | setting: docs; link form: unverified |
-  | Messenger `m.me/<username or id>` | opens Messenger | not documented | a chat | numeric personal IDs are not documented | unverified |
+  | Messenger `messenger.com/t/<id or username>` | opens Messenger (the app claims `/t/*` on iPhone and Android) | not documented | a chat | none | app-link files: Apple's CDN and `assetlinks.json`, checked 2026-12-03; on a phone: unverified |
   | LinkedIn `linkedin.com/in/<slug>?fromQR=1` | opens LinkedIn | LinkedIn's own code holds this URL | the profile, with Connect | a public profile slug | the code's URL: decoded from LinkedIn's own code; slug: docs |
   | Instagram `instagram.com/<username>` | opens Instagram | not documented for plain links | the profile | a private account shows little | unverified |
   | X `x.com/<username>`, `x.com/intent/user?user_id=` | opens X | X has no scanner | the profile | none | intent link: docs |

@@ -3,6 +3,11 @@
   "buildId": "android-20261203-graph-sources-places",
   "items": [
     {
+      "id": "connect-messenger-code-opens-app",
+      "description": "Connect's Messenger code opens the Messenger app on iPhone and Android",
+      "destination": "inbox"
+    },
+    {
       "id": "connect-nfc-tap-share",
       "description": "Share your Connect code by tapping phones over NFC",
       "destination": "inbox"

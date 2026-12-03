@@ -38,7 +38,7 @@ class ConnectTest {
         assertEquals("https://wa.me/15145550100", by["whatsapp"])
         assertEquals("https://t.me/matusf", by["telegram"])
         assertEquals("https://signal.me/#p/+15145550100", by["signal"])
-        assertEquals("https://m.me/100004", by["messenger"])
+        assertEquals("https://www.messenger.com/t/100004", by["messenger"])
         assertEquals("https://www.linkedin.com/in/alice-example?fromQR=1", by["linkedin"])
         assertEquals(1, codes.count { it.network == "linkedin" }, "a LinkedIn account without its public slug has no code")
         assertEquals("https://discord.com/users/80351110224678912", by["discord"])
@@ -339,5 +339,40 @@ class ConnectTest {
         val cannot = listOf(NetworkChatCaps("googlechat", accountId = "googlechat:1001", startChat = false))
         assertTrue(messageTargets(scan("mailto:bob@example.com"), cannot).isEmpty(), "only where the connector starts chats")
         assertTrue(messageTargets(scan("mailto:bob@example.com"), emptyList()).isEmpty(), "only with a logged-in account")
+    }
+
+    /**
+     * Each network's code is an https link on a host whose app-link files claim it for the
+     * network's app on iPhone and Android (views.md "Which apps open the codes"), never an app
+     * scheme, and never m.me, which Apple's CDN has no association file for.
+     */
+    @Test
+    fun networkCodesAreAppClaimedHttpsLinks() {
+        val expected = mapOf(
+            "whatsapp" to (listOf("+16135550101", "", "16135550101") to "https://wa.me/16135550101"),
+            "telegram" to (listOf("", "alice_example", "42") to "https://t.me/alice_example"),
+            "signal" to (listOf("+16135550101", "", "uuid") to "https://signal.me/#p/+16135550101"),
+            "messenger" to (listOf("", "alice.example", "100004") to "https://www.messenger.com/t/100004"),
+            "instagram" to (listOf("", "alice.example", "1") to "https://www.instagram.com/alice.example"),
+            "x" to (listOf("", "alice_example", "12345") to "https://x.com/alice_example"),
+            "linkedin" to (listOf("", "alice-example", "ACoAAB1") to "https://www.linkedin.com/in/alice-example?fromQR=1"),
+            "discord" to (listOf("", "", "80351110224678912") to "https://discord.com/users/80351110224678912"),
+            "reddit" to (listOf("", "alice_example", "t2_x") to "https://www.reddit.com/user/alice_example"),
+            "github" to (listOf("", "alice-example", "1") to "https://github.com/alice-example"),
+            "matrix" to (listOf("", "", "@alice:example.org") to "https://matrix.to/#/@alice:example.org"),
+        )
+        for ((network, sample) in expected) {
+            val (fields, link) = sample
+            val code = profileLink(network, fields[0], fields[1], fields[2])
+            assertEquals(link, code, network)
+            assertTrue(code!!.startsWith("https://"), network)
+            assertFalse(code.startsWith("https://m.me/"), network)
+            // The scanner reads the code back as the same network.
+            assertEquals(network, parseScan(code).network, network)
+        }
+        // Without a numeric ID, Messenger's code uses the username on the same claimed path.
+        assertEquals("https://www.messenger.com/t/alice.example", profileLink("messenger", "", "alice.example", ""))
+        assertNull(profileLink("messenger", "", "", "not-numeric"))
+        parseScan("https://www.messenger.com/t/100004").let { assertEquals("messenger", it.network); assertEquals("100004", it.nativeId) }
     }
 }
