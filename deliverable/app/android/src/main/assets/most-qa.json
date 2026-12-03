@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-suggestions-undo",
+  "buildId": "android-20261203-first-update-instruction",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2046,6 +2046,11 @@
       "id": "merge-suggestions-undo",
       "description": "Merge a suggestion: it disappears at once and Undo brings the people and the card back as before",
       "destination": "graph"
+    },
+    {
+      "id": "first-update-instruction",
+      "description": "Clearer instructions for the first automatic update",
+      "destination": "settings"
     }
   ]
 }
