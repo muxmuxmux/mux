@@ -213,12 +213,12 @@ type Core struct {
 	people *people.Engine
 	// peopleReads answers people search over the read pool, so search never waits for a
 	// recomputation or another writer (architecture.md "The UI's reads").
-	peopleReads          *people.Engine
-	peopleDirty          chan struct{}
+	peopleReads *people.Engine
+	peopleDirty chan struct{}
 	// graphSettle publishes graph.changed once people changes settle (graphPeopleChanged).
-	graphSettleMu    sync.Mutex
-	graphSettleFirst time.Time
-	graphSettleTimer *time.Timer
+	graphSettleMu        sync.Mutex
+	graphSettleFirst     time.Time
+	graphSettleTimer     *time.Timer
 	discoveryDirty       chan struct{}
 	peopleWG             sync.WaitGroup
 	suggestionRefresh    singleflight.Group
