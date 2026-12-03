@@ -40,6 +40,8 @@ class MostApp : Application() {
             android.util.Log.i("most", "Hub first rows: $rows rows ${if (fromSnapshot) "from the snapshot" else "from the core"}, ${ms} ms after process start")
             AppDiagnostics.hubShown(ms, fromSnapshot)
         }
+        // The direct edition's own updates (apps.md "Direct Android updates"); nothing in Play or F-Droid.
+        AndroidAppUpdate.install(this)
         Notifications.createChannels(this)
         Calls.createChannels(this)
         CallNotifications.createChannels(this)
@@ -52,5 +54,7 @@ class MostApp : Application() {
         io.most.shared.installAndroidTranslation(this)
         // Friends' voices (talk-mode.md "Friends' voices"); none in the F-Droid edition.
         io.most.shared.installAndroidVoiceClone(this)
+        // Talk mode's own voices, downloaded only on the user's tap (talk-mode.md "mux voices").
+        io.most.shared.installMuxVoices(this)
     }
 }

@@ -317,10 +317,17 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 }
                 SettingsSection.Developer -> DeveloperSettingsRows(api, nav)
                 SettingsSection.Performance -> DiagnosticsPage(api)
-                SettingsSection.About -> AboutRows(
-                    onLicence = { nav.go(settingsItem("licence").destination()) },
-                    onOpenSource = { nav.go(settingsItem("open-source").destination()) },
-                ) { title, summary, onClick -> SettingsRow(title, summary, onClick = onClick) }
+                SettingsSection.About -> {
+                    // Direct Android updates (apps.md "Direct Android updates"); nothing in other editions.
+                    AppUpdateRows(
+                        row = { title, summary, onClick -> SettingsRow(title, summary, onClick = onClick) },
+                        switchRow = { title, summary, checked, onChange -> SettingsSwitchRow(title, summary, checked, onChange = onChange) },
+                    )
+                    AboutRows(
+                        onLicence = { nav.go(settingsItem("licence").destination()) },
+                        onOpenSource = { nav.go(settingsItem("open-source").destination()) },
+                    ) { title, summary, onClick -> SettingsRow(title, summary, onClick = onClick) }
+                }
                 // A page that is its own screen never opens here; say where it is instead of a blank page.
                 SettingsSection.Accounts, SettingsSection.Profiles, SettingsSection.Graph, SettingsSection.Logs ->
                     SettingsRow(section.title, section.summary, onClick = { nav.go(section.target) })

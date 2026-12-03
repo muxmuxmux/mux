@@ -178,12 +178,15 @@ voice.
 
 Settings → **Talk mode**, also opened from the talk area:
 
-- **Voice**: **System voice** first (the voice selected in the phone's text-to-speech settings,
-  used unless another is chosen), then every voice already installed on the device, grouped by
-  language with the device's language first, each with **Preview**. Voices that would need a
-  download or a network connection are not listed, and a locale's alias of its default voice is
-  not listed twice. **Speed** and **Pitch** sliders
-  (0.5× to 2×, 1× by default).
+- **Voice**: the **mux voices** first (see below): **Kristin** (female) and **John** (male),
+  or, until they are downloaded, one row that offers the download with its size. Then **System
+  voice** (the voice selected in the phone's text-to-speech settings), then every voice already
+  installed on the device, grouped by language with the device's language first. Each voice has
+  **Preview**. Voices that would need a download or a network connection are not listed, and a
+  locale's alias of its default voice is not listed twice. Until the user picks a voice, replies
+  are read with Kristin once the mux voices are downloaded, and with the system voice before.
+  **Speed** and **Pitch** sliders (0.5× to 2×, 1× by default); the mux voices take Speed and
+  have no Pitch.
 - **Press to talk**: **Hold to talk** or **Tap to talk**.
 - **A press sends**: **Text**, **Voice note** or **Both**.
 - **Read incoming messages aloud**: on or off; **Say who is speaking in groups**: on or off.
@@ -197,6 +200,38 @@ Settings → **Talk mode**, also opened from the talk area:
 
 The settings are stored in the Core's global preferences on the device.
 
+## mux voices
+
+mux has two voices of its own, so reading aloud sounds the same on every device and does not
+depend on the phone's text-to-speech engine. They run on the same on-device speech engine as
+friends' voices (sherpa-onnx, already in the app); only their voice data is downloaded, on the
+user's tap, English only. They are Android only, and the F-Droid edition has none.
+
+- **What is downloaded.** Two English Piper voices, **Kristin** (female) and **John** (male),
+  and an English pronunciation dictionary: about 48 MB to download and 43 MB once installed.
+  No program code is downloaded. Pinned sources and checksums are in
+  [apps.md](apps.md#text-to-speech-sherpa-onnx).
+- **Words outside the dictionary.** The dictionary has about 168,000 English words. A word it
+  doesn't have (a rare name, slang, a typo) can't be pronounced by the mux voices, so a sentence
+  with such a word is read with the system voice instead and nothing is left out. mux logs only how
+  many sentences went to the system voice, never the words.
+- **When it is offered.** The first time Talk mode opens, the talk area offers **Get mux voices
+  (48 MB)** with **Not now**; Talk settings offer the same row until it is done. Nothing downloads
+  before the user's tap, and until it is done replies use the system voice.
+- **Network.** On Wi-Fi the download starts at once. On mobile data mux asks first: **Use mobile
+  data** downloads now, **Wait for Wi-Fi** starts it when Wi-Fi is next available while mux runs.
+  A download that loses its network continues where it stopped once it is back, from the bytes
+  already saved; so does one stopped by closing mux.
+- **Checks.** Each file is checked against its pinned SHA-256 before anything is installed. A
+  failure shows its reason with **Retry**; a partial download stays until Retry or Delete.
+- **Storage.** The voices count in Storage as on-device models, and Talk settings show their size
+  with **Delete**. Deleting them returns reading aloud to the system voice.
+- **Speed and memory.** Speech is made one sentence at a time and played as each one is ready, so
+  reading starts after the first sentence. The mux voices and friends' voices share one speech
+  thread, so they never synthesize at the same time, and a voice is unloaded when Talk mode
+  closes. The phone's real-time factor is measured after install; the app logs it per utterance
+  without the text.
+
 ## Platforms
 
 - **Android** has all of Talk mode.
@@ -204,5 +239,5 @@ The settings are stored in the Core's global preferences on the device.
   system voices still read aloud: the floating mux button's Chat button works, and the Talk
   button and Talk mode's reading aloud wait for the recorder. Talk settings show the voice,
   speed and pitch controls where a system voice is available (`say` on macOS).
-- **Friends' voices** are Android only for now. The F-Droid edition does not have them, because
+- **Friends' voices** and the **mux voices** are Android only for now. The F-Droid edition has neither, because
   sherpa-onnx is a prebuilt native library.

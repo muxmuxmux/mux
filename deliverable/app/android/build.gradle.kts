@@ -1,5 +1,6 @@
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -27,14 +28,20 @@ val steamLibrary by tasks.registering(Jar::class) {
 val fdroid = providers.gradleProperty("muxFdroid").map(String::toBooleanStrict).getOrElse(false)
 val play = providers.gradleProperty("muxPlay").map(String::toBooleanStrict).getOrElse(false)
 require(!play || !fdroid) { "muxPlay and muxFdroid are mutually exclusive" }
+// The direct (sideload) edition is neither Play nor F-Droid; only it updates itself (apps.md "Direct Android updates").
+val direct = !play && !fdroid
+// Every build defaults to the current public release's version (android-release.md "Version codes").
+val releaseVersionFile = Properties().apply {
+    layout.projectDirectory.file("release-version.properties").asFile.inputStream().use { load(it) }
+}
 val coordinatedVersionCode = providers.gradleProperty("muxReleaseVersionCode").orNull
 val playVersionCode = if (play) providers.gradleProperty("muxPlayVersionCode").orNull else null
 require(coordinatedVersionCode == null || playVersionCode == null || coordinatedVersionCode == playVersionCode) {
     "The Play and coordinated release version codes must agree"
 }
-val releaseVersionCode = (coordinatedVersionCode ?: playVersionCode ?: if (play) "" else "1")
+val releaseVersionCode = (coordinatedVersionCode ?: playVersionCode ?: if (play) "" else releaseVersionFile.getProperty("versionCode"))
     .toIntOrNull()?.takeIf { it in 1..2_100_000_000 } ?: error("Set the approved Android version code")
-val releaseVersionName = providers.gradleProperty("muxReleaseVersionName").getOrElse("0.1.0")
+val releaseVersionName = providers.gradleProperty("muxReleaseVersionName").getOrElse(releaseVersionFile.getProperty("versionName"))
 require(releaseVersionName.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+"))) { "Use an Android release version such as 1.0.0" }
 val coreDir = rootProject.file(if (fdroid) "../build/core-android-fdroid" else "../build/core-android")
 if (fdroid) layout.buildDirectory.set(layout.projectDirectory.dir("build/fdroid"))
@@ -95,6 +102,7 @@ android {
         targetSdk = if (play) 36 else 35
         versionCode = releaseVersionCode
         versionName = releaseVersionName
+        buildConfigField("boolean", "DIRECT_EDITION", direct.toString())
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -154,6 +162,14 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+}
+
+// The direct edition alone may ask to install its own updates (REQUEST_INSTALL_PACKAGES).
+androidComponents {
+    onVariants { variant ->
+        if (direct) variant.sources.manifests.addStaticManifestFile("src/direct/AndroidManifest.xml")
     }
 }
 
