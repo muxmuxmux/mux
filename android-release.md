@@ -96,6 +96,17 @@ Internal testing track with the selected family tester list. Developer policy
 and export declarations require the account owner's review.
 
 
+## Direct signing key
+
+Direct `io.most.app` APKs are signed with the `mux-direct` key, `MUX_DIRECT_CERT_SHA256`
+`2a03a6b9b0db31d7cbbc2d384ae7643d63c03f1be34635d322de0298b2176db3`. A v3 signing-certificate
+lineage rotates from the earlier development certificate
+(`313ba133c565062a4151a30a03c074a3f78d95b3ea11a4ce1148579db288badc`) for API 28 and later, so
+installs signed with it upgrade in place. The lineage grants installed-data access and no rollback.
+Public downloads and their update feed carry only the non-debuggable release variant. The
+maintainer's own phone runs the debuggable variant with the same key and lineage for release
+tooling, and it must ignore the public update feed while it is debuggable.
+
 ## Coordinated release dispatch
 
 Run **Release Mux** from the private `smotanacom/most` main branch. Choose a full

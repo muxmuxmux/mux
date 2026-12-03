@@ -480,10 +480,11 @@ Android and Kotlin libraries (177)
 - WebKit, 1.14.0, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/webkit#1.14.0
 - ZXing Core, 3.5.3, Apache-2.0, https://github.com/zxing/zxing/core
 
-Native libraries (5)
+Native libraries (6)
 - libsignal-ffi (libsignal), 0.106.1, AGPL-3.0-only, https://github.com/signalapp/libsignal
 - libwebp, 1.6.0, BSD-3-Clause, https://chromium.googlesource.com/webm/libwebp
 - LLVM libc++ (Android NDK 27.1), 27.1.12297006, Apache-2.0 WITH LLVM-exception, https://libcxx.llvm.org
+- sherpa-onnx, 2.0.3, Apache-2.0, https://github.com/k2-fsa/sherpa-onnx
 - SQLite, 3.54.1, blessing (public domain), https://www.sqlite.org
 - whisper.cpp and ggml, 1.9.5, MIT, https://github.com/ggml-org/whisper.cpp
 
@@ -840,11 +841,13 @@ Rust crates in libsignal-ffi (351)
 - zkgroup, AGPL-3.0, https://crates.io/crates/zkgroup
 - zmij, 1.0.21, MIT, https://crates.io/crates/zmij/1.0.21
 
-Data, models and artwork (16)
+Data, models and artwork (20)
+- 3D-Speaker CAM++ speaker embedding (VoxCeleb), sherpa-onnx speaker-recongition-models 3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx, Apache-2.0, https://github.com/modelscope/3D-Speaker
 - Bitchat BIT lettering, 1e71e62, Unlicense, https://github.com/permissionlesstech/bitchat/blob/1e71e626effc7ab9eb61ca7c144de41eafa3a1c6/bitchat/Assets.xcassets/AppIcon.appiconset/icon_256x256.png
 - blink-multilingual-64M static embedding model, minishlab/blink-multilingual-64M a7198ef, MIT, https://huggingface.co/minishlab/blink-multilingual-64M
 - Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
 - GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
+- GTCRN speech enhancement, sherpa-onnx speech-enhancement-models gtcrn_simple.onnx, MIT, https://github.com/Xiaobin-Rong/gtcrn
 - KDE K gear, official press kit, LGPL, https://kde.org/stuff/clipart/
 - libphonenumber offline geocoding data, 9.0.32, as bundled by github.com/nyaruka/phonenumbers v1.8.1, Apache-2.0, https://github.com/google/libphonenumber/tree/master/resources/geocoding
 - LocalSend verification icon ordering, 1.19.0, Apache-2.0, https://github.com/localsend/localsend/blob/v1.19.0/app/lib/util/fingerprint_alphabet.dart
@@ -853,7 +856,9 @@ Data, models and artwork (16)
 - MVARCS mark-certificate roots, 482fffe, Unlicense, https://github.com/markcerts/mvarcs
 - OpenStreetMap map tiles, tile.openstreetmap.org, ODbL-1.0 (data), CC-BY-SA-2.0 (cartography), https://www.openstreetmap.org/copyright
 - OPUS-MT translation models (mul-en, en-mul), Xenova/opus-mt-mul-en 72a05e4, Xenova/opus-mt-en-mul e57f975, Apache-2.0, https://huggingface.co/Helsinki-NLP/opus-mt-mul-en
+- Pocket TTS (int8 sherpa-onnx export), csukuangfj2/sherpa-onnx-pocket-tts-int8-2026-01-26 4145e1e, CC-BY-4.0, https://huggingface.co/kyutai/pocket-tts
 - Quick Share network mark, 2024 launch mark, Public domain (trademark of its owners), https://commons.wikimedia.org/wiki/File:Quickshare.svg
+- Silero VAD, sherpa-onnx asr-models silero_vad.onnx, MIT, https://github.com/snakers4/silero-vad
 - Simple Icons network marks, 16.38.1, CC0-1.0 (trademarks of their owners), https://simpleicons.org
 - Slack and LinkedIn network marks, pinned brand artwork, Trademarks of their owners, https://brand.slackhq.com/logo
 - Whisper speech models (ggml-base-q5_1, ggml-small-q5_1), ggerganov/whisper.cpp, MIT, https://huggingface.co/ggerganov/whisper.cpp
