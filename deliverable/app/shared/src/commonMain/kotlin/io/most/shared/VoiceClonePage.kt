@@ -94,7 +94,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             e.rethrowCancellation(); voiceCloneProblem(e, "Couldn't load the contact."); loadFailed = true; return@LaunchedEffect
         }
         person = p
-        val list = try { api.personVoiceClips(personId) } catch (e: Exception) {
+        val list = try { api.personVoiceClips(personId, own = p.isSelf) } catch (e: Exception) {
             e.rethrowCancellation(); voiceCloneProblem(e, "Couldn't load voice clips."); loadFailed = true; return@LaunchedEffect
         }
         val resolved = mutableMapOf<String, String>()
@@ -104,7 +104,9 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         val (shown, gone) = listChatClips(list, resolved.keys)
         missing = gone
         notes = shown
-        // The person's usual language, from their recent texts (talk-mode.md "Languages").
+        // The person's usual language, from their recent texts (talk-mode.md "Languages"). mux speaks
+        // English in the user's own voice, so their own page has no such notice.
+        if (p.isSelf) return@LaunchedEffect
         val ids = p.identities.map { it.id }.toSet()
         val texts = try {
             api.activity(personId).mapNotNull { it.item }
@@ -162,7 +164,9 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         scope.launch {
             try {
                 engine.stop()
-                voice = engine.build(personId, p.identities.map { it.id }, p.displayName, consentAt, chosen)
+                val built = engine.build(personId, p.identities.map { it.id }, p.displayName, consentAt, chosen)
+                // Only a voice built on the user's own profile can be mux's voice (talk-mode.md "Your own voice for mux").
+                voice = if (p.isSelf) built.copy(self = true).also(engine::save) else built
             } catch (e: Exception) {
                 e.rethrowCancellation(); error = voiceCloneProblem(e, "Couldn't build the voice. Try again.")
             } finally { building = false }
@@ -175,7 +179,14 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         engine.speak(v, CLONE_PREVIEW_TEXT, 1f) { ok -> speaking = false; if (!ok) error = "The voice couldn't speak" }
     }
 
-    if (asking) {
+    if (asking && person?.isSelf == true) {
+        AlertDialog(onDismissRequest = { asking = false },
+            title = { Text("Your own voice") },
+            text = { Text("These clips are my own voice.\n\n" +
+                "The voice stays on this device. mux can use it to read its replies to you in Talk mode, and it is never used for anything sent.") },
+            confirmButton = { TextButton(onClick = { asking = false; build(nowMillis()) }) { Text("They're my voice") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } })
+    } else if (asking) {
         val name = person?.displayName?.ifBlank { null } ?: "this person"
         AlertDialog(onDismissRequest = { asking = false },
             title = { Text("Their permission") },
@@ -198,16 +209,19 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Voice clone") }, navigationIcon = { BackIconButton(onBack) })
+        TopAppBar(title = { Text(if (person?.isSelf == true) "My voice" else "Voice clone") }, navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         if (!engine.available) {
             Text("Voice cloning isn't available on this device.", Modifier.padding(padding).padding(16.dp))
             return@Scaffold
         }
-        val name = person?.displayName?.ifBlank { null } ?: "this person"
+        val self = person?.isSelf == true
+        val name = if (self) "you" else person?.displayName?.ifBlank { null } ?: "this person"
         LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("Build a synthetic copy of $name's voice from voice notes they sent or a sample you record. " +
+                Text(if (self) "Build a synthetic copy of your own voice from voice notes you sent or a sample you record. " +
+                    "mux can then read its replies to you in it (Talk settings → mux's voice). It stays on this device."
+                    else "Build a synthetic copy of $name's voice from voice notes they sent or a sample you record. " +
                     "Talk mode can then read their messages to you in it. It stays on this device.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp))
@@ -268,20 +282,20 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                         engine.stop()
                         recorder.start(VoiceFormat.Mp4Aac, onStarted = { recording = true }, onError = { error = it })
                     }) { Text("Record a sample") }
-                    Text("For example while $name reads the prompt aloud. Samples stay on this device.",
+                    Text(if (self) "Read the prompt aloud. Samples stay on this device." else "For example while $name reads the prompt aloud. Samples stay on this device.",
                         style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                         OutlinedButton(enabled = !building, onClick = { pickClip(ClipPick.Audio) }) { Text("Audio file") }
                         OutlinedButton(enabled = !building, onClick = { pickClip(ClipPick.Video) }) { Text("Video") }
                     }
-                    Text("Pick a recording of $name from this device. A copy is kept in mux only.",
+                    Text(if (self) "Pick a recording of yourself from this device. A copy is kept in mux only." else "Pick a recording of $name from this device. A copy is kept in mux only.",
                         style = MaterialTheme.typography.bodySmall)
                 } else {
                     LaunchedEffect(Unit) { while (true) { elapsed = recorder.elapsedMs; delay(200) } }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Recording ${clipLength(elapsed)}", style = MaterialTheme.typography.titleSmall)
-                            Text("Ask $name to read:", style = MaterialTheme.typography.labelMedium)
+                            Text(if (self) "Read aloud:" else "Ask $name to read:", style = MaterialTheme.typography.labelMedium)
                             Text(CLONE_SAMPLE_PROMPT, style = MaterialTheme.typography.bodyLarge)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = {
@@ -323,7 +337,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                 }
                 notes == null -> item { Text("Loading…") }
                 chatClips.isEmpty() -> item {
-                    Text("No voice notes, videos or stories from $name are on this device.", style = MaterialTheme.typography.bodySmall)
+                    Text(if (self) "None of your voice notes, videos or stories are on this device." else "No voice notes, videos or stories from $name are on this device.", style = MaterialTheme.typography.bodySmall)
                 }
                 else -> items(chatClips, key = { it.key }) { c ->
                     ClipRow(c, pathOf(c), c.key in selection.orEmpty(), quality[c.key], failed[c.key], installed, player, c.key in others,
@@ -331,7 +345,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                 }
             }
             if (missing > 0 && notes != null && !loadFailed) item {
-                Text("$missing of $name's ${if (missing == 1) "clip has" else "clips have"} no media on this device. " +
+                Text("$missing of ${if (self) "your" else "$name's"} ${if (missing == 1) "clip has" else "clips have"} no media on this device. " +
                     "mux can't fetch old media from the networks again.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

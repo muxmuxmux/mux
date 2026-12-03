@@ -27,6 +27,8 @@ data class TalkSettings(
     val floating: FloatingMux = FloatingMux.Off,
     /** Read people in their own voices (talk-mode.md "Friends' voices"). */
     val clonedVoices: Boolean = true,
+    /** mux's voice (talk-mode.md "Your own voice for mux"): "" for the Talk voice, a voice ID, or [MUX_VOICE_SELF]. */
+    val muxVoice: String = "",
 ) {
     companion object {
         const val VOICE = "talk.voice"
@@ -42,6 +44,9 @@ data class TalkSettings(
         const val HEADSET = "talk.headset"
         const val FLOATING = "talk.floating"
         const val CLONED = "talk.cloned"
+        const val MUX_VOICE = "talk.mux_voice"
+        /** mux's voice: the user's own synthetic voice. */
+        const val MUX_VOICE_SELF = "self"
         /** `talk.voice` for the system's default voice, chosen explicitly. */
         const val SYSTEM_VOICE = "system"
         /** Set once the talk area's mux voices offer was answered with Not now. */
@@ -71,6 +76,7 @@ data class TalkSettings(
                 headset = p[HEADSET] == "on",
                 floating = enumOf(p[FLOATING], FloatingMux.Off),
                 clonedVoices = p[CLONED] != "off",
+                muxVoice = p[MUX_VOICE].orEmpty(),
             )
         }
     }
@@ -319,11 +325,11 @@ class TalkReader(
     private val read = HashSet<Long>()
     private var queued = 0
 
-    private fun say(text: String) {
+    private fun say(text: String, voice: String? = null) {
         val s = settings()
         queued++
         onSpeaking(true)
-        output.speak(text, s.voice, s.rate, s.pitch) {
+        output.speak(text, voice ?: s.voice, s.rate, s.pitch) {
             queued = (queued - 1).coerceAtLeast(0)
             if (queued == 0) onSpeaking(false)
         }
@@ -334,10 +340,25 @@ class TalkReader(
         val s = settings()
         queued++
         onSpeaking(true)
-        output.speakAs(clone, text, s.voice, s.rate, s.pitch, onStart = { onSynthetic(it?.name) }) {
+        output.speakAs(clone, text, s.voice, s.rate, s.pitch, onStart = { onSynthetic(it?.let { v -> if (v.self) "You" else v.name }) }) {
             onSynthetic(null)
             queued = (queued - 1).coerceAtLeast(0)
             if (queued == 0) onSpeaking(false)
+        }
+    }
+
+    /**
+     * Reads a mux assistant reply in mux's voice (talk-mode.md "Your own voice for mux"): the user's
+     * own synthetic voice when chosen and built, falling back to the Talk voice; otherwise the chosen
+     * voice. A friend's voice can never be mux's voice.
+     */
+    private fun sayMux(text: String) {
+        val s = settings()
+        val own = muxVoiceFor(voices(), s.muxVoice)
+        when {
+            own != null -> sayAs(own, text)
+            s.muxVoice.isNotBlank() && s.muxVoice != TalkSettings.MUX_VOICE_SELF -> say(text, s.muxVoice)
+            else -> say(text)
         }
     }
 
@@ -350,13 +371,13 @@ class TalkReader(
         when (evt.type()) {
             "muxai.delta" -> if (mux && s.muxSpeech == TalkMuxSpeech.Stream) {
                 streamed = true
-                stream.push((evt["text"] as? JsonPrimitive)?.content.orEmpty()).forEach(::say)
+                stream.push((evt["text"] as? JsonPrimitive)?.content.orEmpty()).forEach(::sayMux)
             }
             "muxai.turn" -> if (mux && streamed) {
                 // The turn ended before the stored reply arrived: read the rest of what streamed.
                 streamed = false
                 readStream = stream.text
-                stream.finish(null)?.let(::say)
+                stream.finish(null)?.let(::sayMux)
             }
             "item.added" -> {
                 val obj = evt["item"] as? JsonObject ?: return
@@ -372,10 +393,10 @@ class TalkReader(
                     when {
                         streamed -> {
                             streamed = false
-                            stream.finish(text)?.let(::say)
+                            stream.finish(text)?.let(::sayMux)
                         }
                         readStream != null && readStream!!.trim() == text.trim() -> readStream = null
-                        else -> say(text)
+                        else -> sayMux(text)
                     }
                     return
                 }

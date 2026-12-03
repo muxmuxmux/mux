@@ -18,8 +18,9 @@ type VoiceClip struct {
 // PersonVoiceClips lists, newest first, the voice messages, audio files, videos and stories with
 // video or audio that the person sent in any chat, 1:1 or group: items whose sender identity belongs
 // to the person, never the user's own. GIFs, which have no voice, are left out. Clips whose media
-// was never stored are listed too, so the page can count them.
-func (s *Store) PersonVoiceClips(ctx context.Context, personID int64, limit int) ([]*VoiceClip, error) {
+// was never stored are listed too, so the page can count them. With own, it lists the user's own sent
+// clips instead, for the user's own voice (talk-mode.md "Your own voice for mux").
+func (s *Store) PersonVoiceClips(ctx context.Context, personID int64, own bool, limit int) ([]*VoiceClip, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 300
 	}
@@ -28,12 +29,13 @@ func (s *Store) PersonVoiceClips(ctx context.Context, personID int64, limit int)
 			COALESCE(a.network, ''), COALESCE(c.title, ''), COALESCE(c.kind, ''), it.blob_ref <> ''`+itemFrom+`
 		LEFT JOIN most_account a ON a.id = it.account_id
 		LEFT JOIN most_conversation c ON c.id = it.conversation_id
-		WHERE it.kind IN ('message', 'story') AND it.from_me = 0 AND it.relation_type = ''
+		WHERE it.kind IN ('message', 'story') AND it.relation_type = ''
 			AND json_valid(it.payload)
 			AND json_extract(it.payload, '$.msgtype') IN ('m.audio', 'm.video')
 			AND COALESCE(json_extract(it.payload, '$.info."fi.mau.gif"'), 0) = 0
-			AND it.sender_identity_id IN (SELECT identity_id FROM most_person_identity WHERE person_id = ?)
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, personID, limit)
+			AND (CASE WHEN ? THEN it.from_me = 1
+				ELSE it.from_me = 0 AND it.sender_identity_id IN (SELECT identity_id FROM most_person_identity WHERE person_id = ?) END)
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, own, personID, limit)
 	if err != nil {
 		return nil, err
 	}

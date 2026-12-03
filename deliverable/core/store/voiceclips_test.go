@@ -72,7 +72,7 @@ func TestPersonVoiceClipsListTheirOwnVoiceVideoAndStories(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notes, err := s.PersonVoiceClips(ctx, 1, 0)
+	notes, err := s.PersonVoiceClips(ctx, 1, false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,12 +87,16 @@ func TestPersonVoiceClipsListTheirOwnVoiceVideoAndStories(t *testing.T) {
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("clips = %v, want %v", got, want)
 	}
-	if notes, err = s.PersonVoiceClips(ctx, 2, 0); err != nil || len(notes) != 1 || notes[0].Item.NativeID != "$bob-group" {
+	if notes, err = s.PersonVoiceClips(ctx, 2, false, 0); err != nil || len(notes) != 1 || notes[0].Item.NativeID != "$bob-group" {
 		t.Fatalf("bob's voice notes = %v, err = %v", notes, err)
 	}
 	// No voice notes is an empty JSON array, never null (the app decodes an array).
-	if notes, err = s.PersonVoiceClips(ctx, 99, 0); err != nil || len(notes) != 0 {
+	if notes, err = s.PersonVoiceClips(ctx, 99, false, 0); err != nil || len(notes) != 0 {
 		t.Fatalf("unknown person = %v, err = %v", notes, err)
+	}
+	// With own, the user's own sent clips, from any chat.
+	if own, err := s.PersonVoiceClips(ctx, 99, true, 0); err != nil || len(own) != 1 || own[0].Item.NativeID != "$mine" {
+		t.Fatalf("own clips = %v, err = %v", own, err)
 	}
 	if b, _ := json.Marshal(notes); string(b) != "[]" {
 		t.Fatalf("no voice notes marshal as %s, want []", b)
@@ -128,7 +132,7 @@ func TestPersonVoiceClipsSpanNetworksAndMergedIdentities(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notes, err := s.PersonVoiceClips(ctx, 1, 0)
+	notes, err := s.PersonVoiceClips(ctx, 1, false, 0)
 	if err != nil || len(notes) != 2 || notes[0].Network != "telegram" || notes[1].Network != "whatsapp" {
 		t.Fatalf("voice notes = %+v, err = %v", notes, err)
 	}
@@ -164,7 +168,7 @@ func TestPersonVoiceClipsIncludeTheirStoriesWithSound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	clips, err := s.PersonVoiceClips(ctx, 1, 0)
+	clips, err := s.PersonVoiceClips(ctx, 1, false, 0)
 	if err != nil || len(clips) != 1 || clips[0].Source != "story" || clips[0].Item.NativeID != "$story-video" {
 		t.Fatalf("clips = %+v, err = %v", clips, err)
 	}

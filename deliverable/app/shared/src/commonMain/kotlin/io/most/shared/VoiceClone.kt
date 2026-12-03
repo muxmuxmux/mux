@@ -23,9 +23,11 @@ data class VoiceClipInfo(
     val hasMedia: Boolean = true,
 )
 
-suspend fun Api.personVoiceClips(personId: Long, limit: Int = 300): List<VoiceClipInfo> =
-    client.request<List<VoiceClipInfo>?>("person.voice_clips", buildJsonObject { put("person_id", personId); put("limit", limit) })
-        .orEmpty()
+/** A person's clips, or with [own] the user's own sent clips for their own voice. */
+suspend fun Api.personVoiceClips(personId: Long, own: Boolean = false, limit: Int = 300): List<VoiceClipInfo> =
+    client.request<List<VoiceClipInfo>?>("person.voice_clips", buildJsonObject {
+        put("person_id", personId); put("limit", limit); if (own) put("own", true)
+    }).orEmpty()
 
 /**
  * What the Voice clone page says when something fails: a [VoiceCloneError]'s own words, otherwise
@@ -249,14 +251,23 @@ data class PersonVoice(
     val accepted: Boolean = false,
     /** **Turn off** keeps the voice but reads in the normal voice. */
     val enabled: Boolean = true,
+    /** Built on the user's own profile: the user's own voice, which alone can be mux's voice. */
+    val self: Boolean = false,
 ) {
     val active: Boolean get() = accepted && enabled
 }
 
 /** The voice that reads a message, by the sender identity or person it came from. */
 fun voiceFor(voices: List<PersonVoice>, senderIdentityId: Long?, personId: Long? = null): PersonVoice? =
-    voices.firstOrNull { it.active && (senderIdentityId != null && senderIdentityId in it.identityIds) }
-        ?: personId?.let { id -> voices.firstOrNull { it.active && it.personId == id } }
+    voices.firstOrNull { it.active && !it.self && (senderIdentityId != null && senderIdentityId in it.identityIds) }
+        ?: personId?.let { id -> voices.firstOrNull { it.active && !it.self && it.personId == id } }
+
+/**
+ * mux's voice when [choice] is [TalkSettings.MUX_VOICE_SELF]: the user's own active voice, never a
+ * friend's (talk-mode.md "Your own voice for mux"). Any other choice is not a synthetic voice.
+ */
+fun muxVoiceFor(voices: List<PersonVoice>, choice: String): PersonVoice? =
+    if (choice != TalkSettings.MUX_VOICE_SELF) null else voices.firstOrNull { it.active && it.self }
 
 /** Why a build stopped, in words for the page. */
 class VoiceCloneError(message: String) : Exception(message)
