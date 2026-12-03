@@ -11,14 +11,14 @@ func TestPhonePlaces(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("613: %+v", got)
 	}
-	if c := got[0]; c.Precision != PrecisionCountry || c.Place.Country != "CA" || c.Certainty != certPhoneCountry || c.Evidence != "Area code 613, in Canada" {
+	if c := got[0]; c.Precision != PrecisionCountry || c.Place.Country != "CA" || c.Certainty != certPhoneCountry || c.Evidence != "Guessed from phone number: area code 613, in Canada" {
 		t.Errorf("country %+v", c)
 	}
-	if c := got[1]; c.Precision != PrecisionRegion || c.Place.Region != "Ontario" || c.Evidence != "Area code 613" || TierOf(c.Certainty) != TierGuess {
+	if c := got[1]; c.Precision != PrecisionRegion || c.Place.Region != "Ontario" || c.Evidence != "Guessed from phone number: area code 613" || TierOf(c.Certainty) != TierGuess {
 		t.Errorf("region %+v", c)
 	}
 	sk := PhonePlaces("+421905123456")
-	if len(sk) != 1 || sk[0].Place.Country != "SK" || sk[0].Evidence != "Country code +421" {
+	if len(sk) != 1 || sk[0].Place.Country != "SK" || sk[0].Evidence != "Guessed from phone number: country code +421" {
 		t.Errorf("Slovak mobile %+v", sk)
 	}
 	if free := PhonePlaces("+18005550123"); len(free) != 0 {
