@@ -94,6 +94,8 @@ type Server struct {
 	// polls answer authorization_pending first.
 	DeviceClient  string
 	DevicePending int
+	// Following is who the token's user follows (/user/following/{login}).
+	Following map[string]bool
 	// Login is the token's user ("Matus" when empty).
 	Login string
 	// Scopes is the X-OAuth-Scopes header of every answer ("-" for none, as for a fine-grained token).
@@ -347,6 +349,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, 404, map[string]string{"message": "Not Found"})
+	case strings.HasPrefix(p, "/user/following/"):
+		login := strings.TrimPrefix(p, "/user/following/")
+		if s.Following == nil {
+			s.Following = map[string]bool{}
+		}
+		if r.Method == http.MethodPut {
+			s.Following[login] = true
+		} else if !s.Following[login] {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case p == "/user/teams" && r.Method == http.MethodGet:
 		if s.TeamsForbidden {
 			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})

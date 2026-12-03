@@ -279,6 +279,15 @@ marks anything on its own.
 - When GitHub supplies the exact comment ID, mux updates the saved item in place. Sync uses that
   ID to update the same item. An identical author, text or timestamp does not identify a comment.
 
+### Follow
+
+A person's profile offers **Follow** for their GitHub login (see
+[people.md](people.md#connect-and-add)) only on a signed-in account whose token GitHub lists with
+`user` or `user:follow` in `X-OAuth-Scopes`; `mux` never asks for that scope itself, so on other
+accounts the profile offers **Open on GitHub**. Follow is one `PUT /user/following/{login}` on the
+user's confirmed tap, paced like the other writes and logged in the person's history. Opening a
+profile makes no GitHub call, so **Following** shows mux's own last confirmed follow.
+
 ## Rendering
 
 - An item's body is GitHub-flavoured markdown, rendered natively by the app: paragraphs, headings,

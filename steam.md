@@ -76,3 +76,11 @@ sends mux no ignore state, so the menu shows the state of the user's last confir
 Remove friend sends Steam's `removeFriend`, which Steam answers with no reply; the next roster
 update drops the friend, and the chat and its history stay. Every attempt is written to the
 person's action history. Steam reports stay in Steam.
+
+## Add friend
+
+A Steam identity that isn't a confirmed friend of a signed-in Steam account gets **Add friend** on
+the person's profile (see [people.md](people.md#connect-and-add)): Steam's `addFriend` on the Android
+transport, after a confirmation. Steam answers that request with no reply, so the profile shows
+**Request sent** after mux sends it, and **Friends** once the roster lists them. The attempt is
+written to the person's action history.
