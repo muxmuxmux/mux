@@ -32,3 +32,30 @@ class VisibleSuggestionsTest {
         assertEquals("1 more suggestion", moreSuggestionsLine(1))
     }
 }
+
+/** Optimistic Merge and Dismiss and the tap guard's keys (views.md "Merge suggestions page"). */
+class OptimisticSuggestionsTest {
+    private fun cluster(id: String) = ClusterView(id, persons = listOf(
+        PersonSummary(id = id.hashCode().toLong() * 2, displayName = "Alice $id"),
+        PersonSummary(id = id.hashCode().toLong() * 2 + 1, displayName = "Alice $id Example"),
+    ))
+
+    private fun state(): SuggestionsState = SuggestionsState(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), "everything")
+        .also { it.loaded(listOf("a", "b", "c", "d", "e").map(::cluster), emptyList()) }
+
+    @Test
+    fun aPendingCardLeavesAtOnceAndTheNextMovesUp() {
+        val s = state()
+        assertEquals(listOf("p:a", "p:b", "p:c", "p:d"), shownSuggestionKeys(s))
+        s.pendingRemoval += "p:b"
+        assertEquals(listOf("p:a", "p:c", "p:d", "p:e"), shownSuggestionKeys(s))
+    }
+
+    @Test
+    fun aFailedSaveRestoresTheCardInItsPlace() {
+        val s = state()
+        s.pendingRemoval += "p:b"
+        s.pendingRemoval -= "p:b"
+        assertEquals(listOf("p:a", "p:b", "p:c", "p:d"), shownSuggestionKeys(s))
+    }
+}

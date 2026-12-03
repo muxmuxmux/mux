@@ -29,26 +29,68 @@ func (e *Engine) appendOp(ctx context.Context, kind string, args OpArgs) error {
 	return appendOpOn(ctx, e.s.DB, kind, args)
 }
 
+// appendOpID is appendOp returning the new op's ID, for an action that can be undone.
+func (e *Engine) appendOpID(ctx context.Context, kind string, args OpArgs) (string, error) {
+	return appendOpOnID(ctx, e.s.DB, kind, args)
+}
+
 type groupOpWriter interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
 func appendOpOn(ctx context.Context, db groupOpWriter, kind string, args OpArgs) error {
+	_, err := appendOpOnID(ctx, db, kind, args)
+	return err
+}
+
+func appendOpOnID(ctx context.Context, db groupOpWriter, kind string, args OpArgs) (string, error) {
 	ts := time.Now().UnixMilli()
 	var last int64
 	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(ts), 0) FROM most_merge_op`).Scan(&last); err != nil {
-		return err
+		return "", err
 	}
 	if ts <= last {
 		ts = last + 1
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO most_merge_op (op_id, ts, kind, args) VALUES (?, ?, ?, ?)`, newOpID(), ts, kind, string(raw))
-	return err
+	id := newOpID()
+	_, err = db.ExecContext(ctx, `INSERT INTO most_merge_op (op_id, ts, kind, args) VALUES (?, ?, ?, ?)`, id, ts, kind, string(raw))
+	return id, err
+}
+
+// UndoOps removes the ops a card's merge or dismiss wrote, so grouping and suggestions are as they
+// were before it (people.md "Suggestions"). Only merge and dismiss ops can be removed this way.
+func (e *Engine) UndoOps(ctx context.Context, ids []string) (*Change, error) {
+	if len(ids) == 0 {
+		return nil, errors.New("nothing to undo")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	tx, err := e.s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, id := range ids {
+		var kind string
+		if err = tx.QueryRowContext(ctx, `SELECT kind FROM most_merge_op WHERE op_id = ?`, id).Scan(&kind); err != nil {
+			return nil, errors.New("this change can no longer be undone")
+		}
+		if kind != OpMerge && kind != OpDismiss {
+			return nil, errors.New("this change can no longer be undone")
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM most_merge_op WHERE op_id = ?`, id); err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return e.recomputeLocked(ctx)
 }
 
 // Ops returns the whole merge-op log, oldest first.
@@ -120,26 +162,33 @@ func (e *Engine) expand(ctx context.Context, personIDs, identityIDs []int64) ([]
 func (e *Engine) Merge(ctx context.Context, personIDs, identityIDs []int64) (int64, *Change, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	p, change, _, err := e.mergeLocked(ctx, personIDs, identityIDs)
+	return p, change, err
+}
+
+// mergeLocked writes the merge op and returns the merged person and the op's ID.
+func (e *Engine) mergeLocked(ctx context.Context, personIDs, identityIDs []int64) (int64, *Change, string, error) {
 	all, err := e.expand(ctx, personIDs, identityIDs)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	refs, err := e.refsOfIdentities(ctx, all)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	if len(refs) < 2 {
-		return 0, nil, errors.New("select at least two contacts to merge")
+		return 0, nil, "", errors.New("select at least two contacts to merge")
 	}
-	if err = e.appendOp(ctx, OpMerge, OpArgs{Identities: refs}); err != nil {
-		return 0, nil, err
+	id, err := e.appendOpID(ctx, OpMerge, OpArgs{Identities: refs})
+	if err != nil {
+		return 0, nil, "", err
 	}
 	change, err := e.recomputeLocked(ctx)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, id, err
 	}
 	p, err := e.personOfIdentity(ctx, all[0])
-	return p, change, err
+	return p, change, id, err
 }
 
 // Split splits the given identities off a person; they stay together as a new person. Hub pins

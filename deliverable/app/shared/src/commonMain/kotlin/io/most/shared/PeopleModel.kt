@@ -344,7 +344,7 @@ data class ClusterView(
 )
 
 @Serializable
-data class MergeResult(val personId: Long = 0)
+data class MergeResult(val personId: Long = 0, /** The ops a card's merge wrote, for Undo. */ val undo: List<String> = emptyList())
 
 /** The hub's filters; empty lists do not filter. */
 data class HubFilter(
@@ -696,8 +696,15 @@ suspend fun Api.mergeCluster(chosen: List<Long>, rest: List<Long>, profileId: St
     })
 
 /** Dismisses every given person against every other (a card's Dismiss). */
-suspend fun Api.dismissCluster(personIds: List<Long>) {
-    client.call("people.cluster_dismiss", buildJsonObject { put("person_ids", longs(personIds)) })
+suspend fun Api.dismissCluster(personIds: List<Long>): List<String> {
+    val result = client.call("people.cluster_dismiss", buildJsonObject { put("person_ids", longs(personIds)) })
+    val undo = ((result as? kotlinx.serialization.json.JsonObject)?.get("undo") as? kotlinx.serialization.json.JsonArray)
+    return undo.orEmpty().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+}
+
+/** Undoes a card's merge or dismiss by removing exactly the ops it wrote (people.md "Suggestions"). */
+suspend fun Api.undoPeopleOps(undo: List<String>) {
+    client.call("people.undo_ops", buildJsonObject { put("undo", kotlinx.serialization.json.JsonArray(undo.map(::JsonPrimitive))) })
 }
 
 suspend fun Api.merge(personIds: List<Long>, identityIds: List<Long> = emptyList()): MergeResult =
