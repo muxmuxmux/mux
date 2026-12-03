@@ -129,3 +129,32 @@ func TestFamilyWithTheUser(t *testing.T) {
 		t.Fatalf("relation naming the user linked two people: %+v", n.edges)
 	}
 }
+
+// People whose cards share a label the user made are linked; a label on one card links nobody,
+// and the link goes when the label is removed.
+func TestLabelLinks(t *testing.T) {
+	f := newFixture(t)
+	ids := map[string]int64{}
+	for _, n := range []string{"Ana", "Ben", "Cid"} {
+		ids[n] = f.person(n, "card", "androidcontacts/device/"+n)
+	}
+	f.on()
+	f.ingest(ContactCard{NativeID: "device/Ana", Labels: []string{"Climbing club", " Family "}},
+		ContactCard{NativeID: "device/Ben", Labels: []string{"climbing  club"}},
+		ContactCard{NativeID: "device/Cid", Labels: []string{"Family"}})
+	c := mustConn(t, f, ids["Ana"], "Ben")
+	if c.Line != "both labelled Climbing club" || c.Why[0].Label != "Both labelled Climbing club in your contacts" {
+		t.Fatalf("Ana–Ben %+v", c)
+	}
+	mustConn(t, f, ids["Ana"], "Cid")
+	f.ingest(ContactCard{NativeID: "device/Ana"}, ContactCard{NativeID: "device/Ben", Labels: []string{"Climbing club"}},
+		ContactCard{NativeID: "device/Cid", Labels: []string{"Family"}})
+	f.g.gen.Add(1)
+	cs, err := f.g.Connections(f.ctx, ids["Ana"], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) != 0 {
+		t.Fatalf("label links kept after the labels went: %+v", cs)
+	}
+}

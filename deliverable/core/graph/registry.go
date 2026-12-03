@@ -97,6 +97,7 @@ const (
 	PredLivesAt        = "lives_at"
 	PredWorksAt        = "works_at"
 	PredConnectedSince = "connected_since"
+	PredLabelled       = "labelled"
 )
 
 // Predicates is the predicate registry.
@@ -105,6 +106,7 @@ var Predicates = []Predicate{
 	{ID: PredAnniversaryOn, Label: "Anniversary", Many: true, Sensitivity: "normal", Trust: []string{"user", SourceContacts}},
 	{ID: PredLivesAt, Label: "Address", Many: true, Sensitivity: "private", Trust: []string{"user", SourceContacts}},
 	{ID: PredWorksAt, Label: "Work", Sensitivity: "normal", Trust: []string{"user", SourceContacts, SourceFileExports}},
+	{ID: PredLabelled, Label: "Contact label", Many: true, Sensitivity: "normal", Trust: []string{"user", SourceContacts}},
 	{ID: PredConnectedSince, Label: "Connected since", Many: true, Sensitivity: "normal", Trust: []string{SourceFileExports}},
 }
 
