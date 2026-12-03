@@ -215,6 +215,10 @@ type Core struct {
 	// recomputation or another writer (architecture.md "The UI's reads").
 	peopleReads          *people.Engine
 	peopleDirty          chan struct{}
+	// graphSettle publishes graph.changed once people changes settle (graphPeopleChanged).
+	graphSettleMu    sync.Mutex
+	graphSettleFirst time.Time
+	graphSettleTimer *time.Timer
 	discoveryDirty       chan struct{}
 	peopleWG             sync.WaitGroup
 	suggestionRefresh    singleflight.Group
