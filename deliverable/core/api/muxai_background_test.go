@@ -187,8 +187,8 @@ func TestMuxAIBackgroundOffSkipsDueFollowups(t *testing.T) {
 	}
 }
 
-// Off: a rule's matching event does not run; With limits the same rule runs again.
-func TestMuxAIBackgroundOffRunsNoRule(t *testing.T) {
+// Off: a rule's local action (Draft on match) still runs, and With limits the same rule runs again.
+func TestMuxAIBackgroundOffKeepsLocalRuleActions(t *testing.T) {
 	f := newAutoFix(t)
 	svc, err := f.c.muxAIRules()
 	if err != nil {
@@ -210,12 +210,11 @@ func TestMuxAIBackgroundOffRunsNoRule(t *testing.T) {
 		return muxrules.Event{Type: muxrules.EventIncomingMessage, ItemID: id, AccountID: "signal:me",
 			ConversationID: idStr(f.bob), Network: "signal", Time: time.Now(), Live: true, Profile: store.EverythingProfile}
 	}
+	// Draft on match uses no model, so it still runs while Background AI is off.
 	call(t, f.c, "muxai.background.set", map[string]any{"mode": "off"})
-	if out, err := svc.Evaluate(ctx, ev("1")); err != nil || len(out) != 0 {
-		t.Fatalf("evaluated while off: %+v %v", out, err)
-	}
-	if log, _ := svc.Log(ctx, store.EverythingProfile, 0); len(log) != 0 {
-		t.Fatalf("run log while off: %+v", log)
+	if out, err := svc.Evaluate(ctx, ev("1")); err != nil || len(out) != 1 || out[0].Action != muxrules.ActionDraftOnMatch ||
+		out[0].Decision != muxrules.DecisionMatched {
+		t.Fatalf("a local rule action while off: %+v %v", out, err)
 	}
 	call(t, f.c, "muxai.background.set", map[string]any{"mode": "limited"})
 	if out, err := svc.Evaluate(ctx, ev("2")); err != nil || len(out) != 1 || out[0].Decision != muxrules.DecisionMatched {

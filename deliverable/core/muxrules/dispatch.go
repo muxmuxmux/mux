@@ -29,10 +29,9 @@ func (s *Service) Evaluate(ctx context.Context, ev Event) ([]Outcome, error) {
 	if !ev.Live || ev.Network == selfNetwork || ev.Profile == "" || ev.Time.IsZero() || now.Sub(ev.Time) > CatchUpWindow {
 		return nil, nil
 	}
+	// Off stops background AI turns only (runTurn skips them); Group notifications and Draft on
+	// match are local, use no model, and keep running (mux-ai.md "Background AI setting").
 	bg := s.background(ctx)
-	if bg.Mode == ModeOff {
-		return nil, nil
-	}
 	if paused, err := s.o.Store.GlobalPaused(ctx, ev.Profile); err != nil || paused {
 		return nil, err
 	}

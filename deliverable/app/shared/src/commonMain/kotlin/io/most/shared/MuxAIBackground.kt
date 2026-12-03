@@ -33,7 +33,7 @@ import kotlinx.serialization.json.put
 
 /** The three choices, with Core's wire names. */
 enum class MuxAIBackgroundMode(val wire: String, val title: String, val summary: String) {
-    Off("off", "Off", "Rules and scheduled follow-ups don't run"),
+    Off("off", "Off", "No AI runs from rules or scheduled follow-ups"),
     Limited("limited", "With limits", "Runs stay within the limits below"),
     Unlimited("unlimited", "No limits", "No daily caps or token budgets");
 
@@ -173,8 +173,9 @@ fun muxAIBackgroundUsageLines(l: MuxAIBackgroundLimit, bg: MuxAIBackground, acco
 /** What the chosen mode means, in plain words, with Core's served per-run bounds for No limits. */
 fun muxAIBackgroundNotes(bg: MuxAIBackground): List<String> = buildList {
     when (bg.choice) {
-        MuxAIBackgroundMode.Off -> add("Background AI is off. Rules don't run, and a scheduled follow-up that comes due " +
-            "is skipped with a note in the mux chat. Skipped runs are not saved up for later.")
+        MuxAIBackgroundMode.Off -> add("Background AI is off. Rules don't start AI runs, and a scheduled follow-up that " +
+            "comes due is skipped with a note in the mux chat. Skipped runs are not saved up for later. Rules that group " +
+            "notifications or leave a draft still work, since they use no AI.")
         MuxAIBackgroundMode.Limited -> add("Rules and scheduled follow-ups run mux within these limits. A change applies " +
             "to the next run. A rule's own lower limits still apply.")
         MuxAIBackgroundMode.Unlimited -> add("No daily caps or token budgets. Each run still stops after ${bg.run.calls} " +

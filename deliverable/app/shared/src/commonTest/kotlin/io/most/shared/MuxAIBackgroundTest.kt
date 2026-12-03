@@ -99,6 +99,6 @@ class MuxAIBackgroundTest {
             val notes = muxAIBackgroundNotes(served.copy(mode = mode))
             assertEquals("Sending limits that protect your accounts still apply.", notes.last(), mode)
         }
-        assertTrue(muxAIBackgroundNotes(served.copy(mode = "off")).first().startsWith("Background AI is off. Rules don't run"))
+        assertTrue(muxAIBackgroundNotes(served.copy(mode = "off")).first().startsWith("Background AI is off. Rules don't start AI runs"))
     }
 }

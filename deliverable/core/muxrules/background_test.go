@@ -98,22 +98,25 @@ func TestBackgroundValidation(t *testing.T) {
 	}
 }
 
-// Off: a matching event is not evaluated, nothing is claimed or logged, and no run starts. A
-// follow-up's reservation is refused as off.
-func TestBackgroundOffRunsNoRule(t *testing.T) {
+// Off: no background AI turn starts, and the run log says why. Group notifications and Draft on
+// match use no model, so they still run. A follow-up's reservation is refused as off.
+func TestBackgroundOffRunsNoAITurn(t *testing.T) {
 	f := newFixture(t)
 	f.addRule(mailSpec(turnAction(), draftAction(), groupAction()))
 	f.bg.Mode = ModeOff
-	if out := f.eval(mailEvent()); len(out) != 0 {
-		t.Fatalf("evaluated while off: %+v", out)
+	f.eval(mailEvent())
+	if len(f.runner.reqs) != 0 {
+		t.Fatal("a background AI turn ran while off")
 	}
-	if len(f.runner.reqs)+len(f.drafts.reqs)+len(f.notifier.reqs) != 0 || len(f.log()) != 0 {
-		t.Fatal("a rule acted while off")
+	if len(f.drafts.reqs) != 1 || len(f.notifier.reqs) != 1 {
+		t.Fatalf("local actions while off: drafts %d, groups %d", len(f.drafts.reqs), len(f.notifier.reqs))
 	}
-	var claims int
-	_ = f.db.QueryRow(`SELECT COUNT(*) FROM most_muxai_rule_claim`).Scan(&claims)
-	if claims != 0 {
-		t.Fatal("claimed while off")
+	offLogged := false
+	for _, e := range f.log() {
+		offLogged = offLogged || (e.Action == ActionBackgroundTurn && e.Reason == ReasonOff)
+	}
+	if !offLogged {
+		t.Fatalf("the run log does not say the turn was skipped as off: %+v", f.log())
 	}
 	r, err := f.svc.ReserveRun(context.Background(), "followup", "fu_1", aiAcct)
 	if err != nil || r.Reason != ReasonOff {
