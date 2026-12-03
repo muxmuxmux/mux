@@ -274,7 +274,8 @@ calls, messages, contacts, account readiness or linked identities change.
     counting the user, including a group the account's roster lists (see
     [directory.md](directory.md#rosters));
   - on a contact card;
-  - someone the user emailed or got email from;
+  - someone the user emailed or got email from, including email the history pass counted from
+    headers (see [directory.md](directory.md#history-pass)), but not bulk mail;
   - in a network's own chat list (directory `chat` provenance);
   - a directory friend, connection or contact: a Facebook friend, a LinkedIn connection, a
     Telegram contact, an address-book entry;

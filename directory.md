@@ -152,6 +152,45 @@ while the account's **Sync contacts** is not **Off**.
 - A member is known (see [people.md](people.md#tiers-and-directory-identities)) through a roster
   group of at most 50 people counting the user, the same limit as a group chat.
 
+## History pass
+
+On 2026-12-03 the user asked for the people graph to be built from all past chats and email, keeping
+only who was where and who wrote to whom (see [safety.md](safety.md)). Each account with a history
+source walks back through its past, newest first, and records metadata only: never a message body,
+a subject or an attachment. It never creates a chat, an inbox item or a notification.
+
+| Account | What it reads | Page | Pace |
+|---|---|---|---|
+| WhatsApp | The kept history (see [Rosters](#rosters)) | — | daily, read locally |
+| Messenger | Every chat thread in the inbox, older and older, with its name and participants (messagix `FetchThreadsTask`), without messages | one page of threads | at least 30 minutes apart, 10 pages a day, only from 22:00 to 07:00 local time or while charging |
+| Gmail | The From, To, Cc and Date headers and the bulk-mail headers (`List-Unsubscribe`, `List-Id`, `Precedence`) of every message in All Mail (`messages.list`, then `messages.get` with `format=metadata`) | 100 messages | at least 1 minute apart, 5,000 messages a day |
+| Outlook | The same fields of every message in every folder (Microsoft Graph `messages` with `$select`) | 100 messages | at least 1 minute apart, 5,000 messages a day |
+| IMAP | The same fields from each message's envelope and header fields (`FETCH`), every folder except Trash and Spam | 200 messages | at least 1 minute apart, 5,000 messages a day |
+
+- **What it keeps.** A Messenger group thread becomes a roster group with its name and members; a
+  one-to-one thread becomes a roster group of kind `dm` with the other person. Email becomes
+  correspondents and co-recipients (see [data-model.md](data-model.md#email-correspondents)). Bulk
+  mail and messages with more than 20 addresses are counted for no one.
+- **When it runs.** It follows every rule above (chat first, one request in flight per network,
+  backoff, budgets) and runs only while the device allows background work: on Android while charging
+  or not in use (screen off, not in Doze), on an unmetered network, with Battery Saver off and the
+  battery above 20% or charging; on the Mac on an unmetered network with Low Power Mode off. Its
+  steps are polls, never exact alarms (see [battery.md](battery.md#polls)).
+- **Resuming.** The cursor is saved after each page, so it resumes where it stopped after a restart.
+  An account is done when it reaches the start of its history or the provider's limit; new messages
+  reach the graph through normal sync from then on.
+- **Progress and controls.** Settings → People & contacts → **Graph history** shows one line,
+  "Building your graph history: WhatsApp done, Messenger 40%, Gmail 12%", and a row per account with
+  its state: Running, Waiting for charging or Wi-Fi, Paused, Done or the last error. The percentage
+  is the messages read out of the account's total where the provider gives one (Gmail's message
+  count, Outlook's folder totals, each IMAP folder's message count); Messenger shows the threads
+  read and the year reached instead. **Build graph history** is on by default. **Pause** stops every
+  history request until **Resume**; turning the switch off stops them and keeps what was recorded.
+  An account whose **Sync contacts** is **Off** runs no history pass.
+- **Core API.** `history.status` answers the switch, the pause, the device gate with its reason, and
+  per account the source, state, read and total counts, the year reached and the last error.
+  `history.set` takes `enabled` and `paused` and answers `history.status`.
+
 ## Triggers
 
 User actions may run an earlier step. Each trigger runs one page (or one whole-list request), bounded

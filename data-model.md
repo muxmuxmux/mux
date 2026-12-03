@@ -98,6 +98,19 @@ whether or not the group has a chat in `mux`, with when it was seen. It never ho
   read no longer lists them) and, from history, their message count and first and last message time.
 - `roster_title(group_id, title, first_seen, last_seen)`: the group's names over time.
 
+### Email correspondents
+
+What the history pass (see [directory.md](directory.md#history-pass)) records from email headers,
+never a body or a subject:
+
+- `mail_correspondent(account_id, identity_id, received, sent, first_ts, last_ts)`: one address the
+  account exchanged mail with: how many messages they sent the user, how many the user sent them
+  (To or Cc), and the first and last message time.
+- `mail_pair(account_id, a, b, messages, first_ts, last_ts)`: two addresses other than the user's
+  that were both on one message (From, To or Cc, at most 20 addresses), with `a < b`.
+- Each message is counted once, by its Message-ID, across folders and across the newest messages
+  normal sync also stores; bulk mail is counted for no one.
+
 ### Identity sources
 
 `identity_source(identity_id, account_id, origin, relation, first_seen, last_seen, sync_gen, uses)`

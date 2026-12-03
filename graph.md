@@ -1287,7 +1287,7 @@ is sent anywhere.
 | Kind | From | Weight |
 |---|---|---|
 | `group` | Both are members of the same group chat, or of the same group on an account's roster (see [directory.md](directory.md#rosters)), with at most 50 members; a group either left counts for the time they were both in it | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
-| `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it) | 0.5 per email, at most 3 |
+| `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it), including email the history pass read only the headers of (see [directory.md](directory.md#history-pass)) | 0.5 per email, at most 3 |
 | `meeting` | Both attend the same phone calendar event, unless it was cancelled or the user declined it | 1 per event, at most 4 |
 | `org` | Both work at the same `org` (card company) | 1.5 |
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
@@ -1320,7 +1320,7 @@ kinds:
 
 | Kind | From | Weight |
 |---|---|---|
-| `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings) | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
+| `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings), including email the history pass counted from headers | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
 | `call` | Calls in that thread (the last 3 years) | 1 per call, at most 3 |
 | `group` | A group chat the user has not archived, or a roster group the account is still in, with at most 50 members (the user is in each) | as `group` above |
 | `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |

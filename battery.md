@@ -257,6 +257,9 @@ reads `battery.status` every 3 seconds, so it updates live.
    - GitHub, message requests and the contact directory (polls);
    - Sender logos (a poll at most hourly, looking up each due domain at most once a day, see
      [sender-logos.md](sender-logos.md#lookups-and-caching));
+   - The graph history pass (polls paced per account, only while charging or not in use, on an
+     unmetered network, Battery Saver off and the battery above 20% or charging, see
+     [directory.md](directory.md#history-pass));
    - Email signatures (a poll every 30 minutes, brought forward to about 30 seconds after new email;
      older email only while charging or not in use, see [email.md](email.md#reading-signatures));
    - Tracking: reading new emails and texts (when they arrive), the one-time server lookback (a
