@@ -37,7 +37,7 @@ func checkFollowupsAtV57(t *testing.T, ctx context.Context, db *sql.DB, s *Store
 		}
 	}
 	var v int
-	if err := db.QueryRowContext(ctx, `SELECT version FROM most_version`).Scan(&v); err != nil || v != 57 {
+	if err := db.QueryRowContext(ctx, `SELECT version FROM most_version`).Scan(&v); err != nil || v != schemaVersion {
 		t.Fatalf("version %d, %v", v, err)
 	}
 	var followups int

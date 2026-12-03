@@ -1,0 +1,190 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// Rosters (data-model.md "Rosters", directory.md "Rosters"): the groups an account is in and their
+// members, read from the network whether or not the group has a chat, with when each was seen. No
+// message text is kept here.
+
+// rosterSchema creates the roster tables. Self-contained, so it may be renumbered at merge.
+const rosterSchema = `
+CREATE TABLE IF NOT EXISTS most_roster_group (
+	id         INTEGER PRIMARY KEY,
+	account_id TEXT    NOT NULL,
+	native_id  TEXT    NOT NULL,
+	kind       TEXT    NOT NULL DEFAULT 'group',
+	title      TEXT    NOT NULL DEFAULT '',
+	size       INTEGER NOT NULL DEFAULT 0,
+	complete   INTEGER NOT NULL DEFAULT 0,
+	first_seen INTEGER NOT NULL,
+	last_seen  INTEGER NOT NULL,
+	left_at    INTEGER,
+	UNIQUE (account_id, native_id)
+);
+CREATE TABLE IF NOT EXISTS most_roster_member (
+	group_id    INTEGER NOT NULL REFERENCES most_roster_group(id) ON DELETE CASCADE,
+	identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	first_seen  INTEGER NOT NULL,
+	last_seen   INTEGER NOT NULL,
+	left_at     INTEGER,
+	messages    INTEGER NOT NULL DEFAULT 0,
+	first_ts    INTEGER,
+	last_ts     INTEGER,
+	PRIMARY KEY (group_id, identity_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS most_roster_member_identity_idx ON most_roster_member(identity_id);
+CREATE TABLE IF NOT EXISTS most_roster_title (
+	group_id   INTEGER NOT NULL REFERENCES most_roster_group(id) ON DELETE CASCADE,
+	title      TEXT    NOT NULL,
+	first_seen INTEGER NOT NULL,
+	last_seen  INTEGER NOT NULL,
+	PRIMARY KEY (group_id, title)
+) WITHOUT ROWID;
+`
+
+// OriginRoster is the identity source of a member read from an account's roster.
+const OriginRoster = "roster"
+
+// RosterGroup is one group as a roster read returned it.
+type RosterGroup struct {
+	NativeID string
+	Kind     string // "group", "channel" or "space"; "group" when empty
+	Title    string
+	// Size is the network's member count, which may exceed len(Members).
+	Size int
+	// Complete says Members lists every member.
+	Complete bool
+	// Members are the members' identity IDs.
+	Members []int64
+}
+
+// RosterRead is one roster read of an account.
+type RosterRead struct {
+	AccountID string
+	Groups    []RosterGroup
+	// Full says Groups are every group the account is in, so a group missing from them was left.
+	Full bool
+	// Now is the read's time, in Unix milliseconds.
+	Now int64
+}
+
+// ApplyRoster records a roster read in one transaction: groups and their names, members with when
+// they were seen, and, for a complete list, who left.
+func (s *Store) ApplyRoster(ctx context.Context, r RosterRead) error {
+	if r.AccountID == "" {
+		return errors.New("roster read without an account")
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	seen := map[int64]bool{}
+	for _, g := range r.Groups {
+		if g.NativeID == "" {
+			continue
+		}
+		kind := g.Kind
+		if kind == "" {
+			kind = "group"
+		}
+		var id int64
+		err = tx.QueryRowContext(ctx, `INSERT INTO most_roster_group (account_id, native_id, kind, title, size, complete, first_seen, last_seen)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (account_id, native_id) DO UPDATE SET kind = excluded.kind,
+				title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE most_roster_group.title END,
+				size = excluded.size, complete = excluded.complete, last_seen = excluded.last_seen, left_at = NULL
+			RETURNING id`, r.AccountID, g.NativeID, kind, g.Title, g.Size, g.Complete, r.Now, r.Now).Scan(&id)
+		if err != nil {
+			return err
+		}
+		seen[id] = true
+		if g.Title != "" {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO most_roster_title (group_id, title, first_seen, last_seen) VALUES (?, ?, ?, ?)
+				ON CONFLICT (group_id, title) DO UPDATE SET last_seen = excluded.last_seen`, id, g.Title, r.Now, r.Now); err != nil {
+				return err
+			}
+		}
+		for _, m := range g.Members {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO most_roster_member (group_id, identity_id, first_seen, last_seen) VALUES (?, ?, ?, ?)
+				ON CONFLICT (group_id, identity_id) DO UPDATE SET last_seen = excluded.last_seen, left_at = NULL`, id, m, r.Now, r.Now); err != nil {
+				return err
+			}
+		}
+		if g.Complete {
+			if _, err = tx.ExecContext(ctx, `UPDATE most_roster_member SET left_at = ? WHERE group_id = ? AND left_at IS NULL AND last_seen < ?`,
+				r.Now, id, r.Now); err != nil {
+				return err
+			}
+		}
+	}
+	if r.Full {
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM most_roster_group WHERE account_id = ? AND left_at IS NULL`, r.AccountID)
+		if err != nil {
+			return err
+		}
+		var gone []int64
+		for rows.Next() {
+			var id int64
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			if !seen[id] {
+				gone = append(gone, id)
+			}
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		for _, id := range gone {
+			if _, err = tx.ExecContext(ctx, `UPDATE most_roster_group SET left_at = ? WHERE id = ?`, r.Now, id); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// RosterMembership is one identity's membership of one roster group.
+type RosterMembership struct {
+	GroupID   int64
+	AccountID string
+	NativeID  string
+	Title     string
+	Size      int
+	FirstSeen int64
+	LastSeen  int64
+	// Left is when the member or the account left, 0 while both are in.
+	Left int64
+}
+
+// RosterMemberships lists the roster groups an identity is or was in.
+func (s *Store) RosterMemberships(ctx context.Context, identityID int64) ([]RosterMembership, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT g.id, g.account_id, g.native_id, g.title, g.size, m.first_seen, m.last_seen,
+		COALESCE(MIN(COALESCE(m.left_at, 9e18), COALESCE(g.left_at, 9e18)), 0)
+		FROM most_roster_member m JOIN most_roster_group g ON g.id = m.group_id
+		WHERE m.identity_id = ? ORDER BY g.id`, identityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RosterMembership
+	for rows.Next() {
+		var m RosterMembership
+		var left sql.NullFloat64
+		if err = rows.Scan(&m.GroupID, &m.AccountID, &m.NativeID, &m.Title, &m.Size, &m.FirstSeen, &m.LastSeen, &left); err != nil {
+			return nil, err
+		}
+		if left.Valid && left.Float64 < 9e18 {
+			m.Left = int64(left.Float64)
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
