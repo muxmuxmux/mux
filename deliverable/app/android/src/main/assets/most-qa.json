@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-silent-updates-suggestions",
+  "buildId": "android-20261203-suggestions-undo",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2034,13 +2034,18 @@
     },
     {
       "id": "merge-suggestions-four",
-      "description": "Merge suggestions show four at a time; the next appears as you handle one",
+      "description": "Merge suggestions show four at a time, merging is instant with Undo, and buttons briefly pause after cards move",
       "destination": "graph"
     },
     {
       "id": "auto-install-updates-switch",
       "description": "Direct downloads now install updates by themselves when mux is idle",
       "destination": "settings"
+    },
+    {
+      "id": "merge-suggestions-undo",
+      "description": "Merge a suggestion: it disappears at once and Undo brings the people and the card back as before",
+      "destination": "graph"
     }
   ]
 }
