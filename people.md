@@ -285,7 +285,9 @@ Directories add thousands of identities, so persons have a **tier**:
 - `engaged`: the person has a conversation or an email with the user;
 - `card`: the person has a contact card but no conversation;
 - `directory`: the person has only directory, search or lookup identities (see
-  [directory.md](directory.md#provenance)).
+  [directory.md](directory.md#provenance)). An identity a network only reported a name for, with
+  no provenance, conversation or item (a WhatsApp push name synced from a big group), counts as a
+  directory identity too.
 
 
 Search and the person's details can use account-scoped provider observations from all three tiers.

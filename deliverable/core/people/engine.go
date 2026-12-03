@@ -440,7 +440,32 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			r.searchOnly = nonLive == 0
 		}
 	}
-	return rows.Err()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	// An identity with no provenance at all, in no conversation and no item, is only an incidental
+	// observation (a WhatsApp push name synced from a big group): a directory identity, never an
+	// engaged person (people.md "Tiers and directory identities").
+	orows, err := db.QueryContext(ctx, `SELECT i.id FROM most_identity i
+		WHERE NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_conversation_identity ci WHERE ci.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_item_identity ii WHERE ii.identity_id = i.id)
+			AND NOT EXISTS (SELECT 1 FROM most_item it WHERE it.sender_identity_id = i.id)`)
+	if err != nil {
+		return err
+	}
+	defer orows.Close()
+	for orows.Next() {
+		var id int64
+		if err = orows.Scan(&id); err != nil {
+			return err
+		}
+		if i, ok := snap.byID[id]; ok && !IsContactNetwork(snap.idents[i].Ref.Network) && !snap.idents[i].known {
+			snap.idents[i].dirOnly = true
+		}
+	}
+	return orows.Err()
 }
 
 // nameKeyPrefix marks the match key of a unique full name shared with a contact card.
