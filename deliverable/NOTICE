@@ -223,7 +223,7 @@ Go modules in the core (125)
 - github.com/icholy/digest, v1.2.0, MIT, https://github.com/icholy/digest
 - github.com/imroc/req/v3 (github.com/beeper/req/v3), v3.0.0-20260925135712-b49593750e56, MIT, https://github.com/beeper/req
 - github.com/jmespath/go-jmespath, v0.4.0, Apache-2.0, https://github.com/jmespath/go-jmespath
-- github.com/keplersj/mautrix-xmpp (github.com/muxmuxmux/mautrix-xmpp), v0.2.2-0.20261202213512-2b5d6ed3f765, MIT, https://github.com/muxmuxmux/mautrix-xmpp
+- github.com/keplersj/mautrix-xmpp (github.com/muxmuxmux/mautrix-xmpp), v0.2.2-0.20261203141153-7158a2eb3436, MIT, https://github.com/muxmuxmux/mautrix-xmpp
 - github.com/klauspost/compress, v1.20.4, Apache-2.0 AND MIT AND BSD-3-Clause, https://github.com/klauspost/compress
 - github.com/lib/pq, v1.12.3, MIT, https://github.com/lib/pq
 - github.com/mattn/go-colorable, v0.1.15, MIT, https://github.com/mattn/go-colorable
@@ -267,10 +267,10 @@ Go modules in the core (125)
 - go.mau.fi/mautrix-discord, v0.7.6-0.20261123104031-c0ade76546d2, AGPL-3.0, https://github.com/mautrix/discord
 - go.mau.fi/mautrix-gmessages, v0.2611.0, AGPL-3.0, https://github.com/mautrix/gmessages
 - go.mau.fi/mautrix-linkedin (github.com/muxmuxmux/linkedin), v0.2611.1-0.20261202174305-fe935a0e060b, AGPL-3.0, https://github.com/muxmuxmux/linkedin
-- go.mau.fi/mautrix-meta (github.com/muxmuxmux/meta), v0.2611.1-0.20261202215312-1b418b02d716, AGPL-3.0, https://github.com/muxmuxmux/meta
+- go.mau.fi/mautrix-meta (github.com/muxmuxmux/meta), v0.2611.1-0.20261203125355-aa5b29fe9178, AGPL-3.0, https://github.com/muxmuxmux/meta
 - go.mau.fi/mautrix-signal (github.com/muxmuxmux/signal), v0.2611.1-0.20261202192907-c6699245a66e, AGPL-3.0, https://github.com/muxmuxmux/signal
 - go.mau.fi/mautrix-slack (github.com/muxmuxmux/slack), v0.2611.1-0.20261202212937-b541e123f733, AGPL-3.0, https://github.com/muxmuxmux/slack
-- go.mau.fi/mautrix-telegram (github.com/muxmuxmux/telegram), v0.2611.1-0.20261202215312-403b5fddaf39, AGPL-3.0, https://github.com/muxmuxmux/telegram
+- go.mau.fi/mautrix-telegram (github.com/muxmuxmux/telegram), v0.2611.1-0.20261203140902-1c379c113b43, AGPL-3.0, https://github.com/muxmuxmux/telegram
 - go.mau.fi/mautrix-twitter (github.com/muxmuxmux/twitter), v0.2609.1-0.20261202202543-5d5eb21baeb4, AGPL-3.0, https://github.com/muxmuxmux/twitter
 - go.mau.fi/mautrix-whatsapp, v0.2611.0, AGPL-3.0, https://github.com/mautrix/whatsapp
 - go.mau.fi/util, v0.11.1, MPL-2.0, https://github.com/mautrix/go-util
@@ -842,12 +842,13 @@ Rust crates in libsignal-ffi (351)
 - zkgroup, AGPL-3.0, https://crates.io/crates/zkgroup
 - zmij, 1.0.21, MIT, https://crates.io/crates/zmij/1.0.21
 
-Data, models and artwork (20)
+Data, models and artwork (22)
 - 3D-Speaker CAM++ speaker embedding (VoxCeleb), sherpa-onnx speaker-recongition-models 3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx, Apache-2.0, https://github.com/modelscope/3D-Speaker
 - Bitchat BIT lettering, 1e71e62, Unlicense, https://github.com/permissionlesstech/bitchat/blob/1e71e626effc7ab9eb61ca7c144de41eafa3a1c6/bitchat/Assets.xcassets/AppIcon.appiconset/icon_256x256.png
 - blink-multilingual-64M static embedding model, minishlab/blink-multilingual-64M a7198ef, MIT, https://huggingface.co/minishlab/blink-multilingual-64M
 - Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
-- GeoNames gazetteer, cities1000, dump of 2026-12-03, CC-BY-4.0, https://www.geonames.org
+- English pronunciation lexicon (lexicon-en-us.txt), sherpa-onnx tts-models, BSD-2-Clause AND Apache-2.0, https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
+- GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
 - GTCRN speech enhancement, sherpa-onnx speech-enhancement-models gtcrn_simple.onnx, MIT, https://github.com/Xiaobin-Rong/gtcrn
 - KDE K gear, official press kit, LGPL, https://kde.org/stuff/clipart/
 - libphonenumber offline geocoding data, 9.0.32, as bundled by github.com/nyaruka/phonenumbers v1.8.1, Apache-2.0, https://github.com/google/libphonenumber/tree/master/resources/geocoding
@@ -857,6 +858,7 @@ Data, models and artwork (20)
 - MVARCS mark-certificate roots, 482fffe, Unlicense, https://github.com/markcerts/mvarcs
 - OpenStreetMap map tiles, tile.openstreetmap.org, ODbL-1.0 (data), CC-BY-SA-2.0 (cartography), https://www.openstreetmap.org/copyright
 - OPUS-MT translation models (mul-en, en-mul), Xenova/opus-mt-mul-en 72a05e4, Xenova/opus-mt-en-mul e57f975, Apache-2.0, https://huggingface.co/Helsinki-NLP/opus-mt-mul-en
+- Piper voices en_US-kristin-medium and en_US-john-medium, sherpa-onnx tts-models (int8), Public domain, https://brycebeattie.com/files/tts/
 - Pocket TTS (int8 sherpa-onnx export), csukuangfj2/sherpa-onnx-pocket-tts-int8-2026-01-26 4145e1e, CC-BY-4.0, https://huggingface.co/kyutai/pocket-tts
 - Quick Share network mark, 2024 launch mark, Public domain (trademark of its owners), https://commons.wikimedia.org/wiki/File:Quickshare.svg
 - Silero VAD, sherpa-onnx asr-models silero_vad.onnx, MIT, https://github.com/snakers4/silero-vad
