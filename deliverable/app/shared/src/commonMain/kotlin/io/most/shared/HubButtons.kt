@@ -63,6 +63,13 @@ internal fun hubButtons(canDial: Boolean, floating: FloatingMux): List<HubButton
     if (floating != FloatingMux.Off) add(HubButton.Mux)
 }
 
+/**
+ * Whether the stack shows (views.md "Hub buttons"): only where it belongs ([available]), never while
+ * search or the dial pad a button opened is showing, and not while the list scrolls down.
+ */
+internal fun hubButtonsShown(available: Boolean, searching: Boolean, scrolledUp: Boolean): Boolean =
+    available && !searching && scrolledUp
+
 /** The room the list keeps below its last row so a stack of [count] buttons never covers it. */
 internal fun hubButtonsClearance(count: Int): Dp =
     if (count == 0) 0.dp else HubButtonSize * count + HubButtonGap * (count - 1) + HubButtonMargin * 2

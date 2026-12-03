@@ -73,6 +73,35 @@ class HubButtonsOffscreenTest {
     }
 
     @Test
+    fun theStackStaysAwayWhileSearchOrTheDialPadIsOpen() {
+        assertTrue(hubButtonsShown(available = true, searching = false, scrolledUp = true))
+        assertFalse(hubButtonsShown(available = true, searching = true, scrolledUp = true), "search and the dial pad hide the stack")
+        assertFalse(hubButtonsShown(available = true, searching = false, scrolledUp = false), "scrolling down hides it")
+        assertFalse(hubButtonsShown(available = false, searching = false, scrolledUp = true), "selection and other views hide it")
+    }
+
+    @Test
+    fun aHiddenStackPlacesNoButtonOverTheDialPad() {
+        val placed = mutableMapOf<HubButton, Rect>()
+        val scene = ImageComposeScene(360, 760, Density(1f)) {
+            MaterialTheme {
+                Scaffold(floatingActionButton = {
+                    HubButtonStack(hubButtons(canDial = true, floating = FloatingMux.Chat),
+                        visible = hubButtonsShown(available = true, searching = true, scrolledUp = true),
+                        onClick = {}, mux = {}, onPlaced = { b, r -> placed[b] = r })
+                }) { Box(Modifier.fillMaxSize()) }
+            }
+        }
+        try {
+            scene.render(0).close()
+            scene.render(1_000_000_000).close()
+        } finally {
+            scene.close()
+        }
+        assertTrue(placed.isEmpty(), "no button is placed while the dial pad is open: $placed")
+    }
+
+    @Test
     fun floatingMuxSettingGatesTheMuxButton() {
         assertFalse(HubButton.Mux in hubButtons(canDial = true, floating = FloatingMux.Off))
         assertTrue(HubButton.Mux in hubButtons(canDial = true, floating = FloatingMux.Chat))
