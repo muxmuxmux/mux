@@ -92,6 +92,31 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		c.calendarTimerChanged()
 		return res, true, nil
 
+	case "calendar.history_next":
+		p, err := parse[struct {
+			Network string `json:"network"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		network, err := deviceCalendarNetwork(p.Network)
+		if err != nil {
+			return nil, true, err
+		}
+		res, err := c.calendarHistoryNext(network)
+		return res, true, err
+
+	case "calendar.device_history":
+		req, err := parse[devicecalendar.Request](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if req.Network, err = deviceCalendarNetwork(req.Network); err != nil {
+			return nil, true, err
+		}
+		res, err := c.calendarHistoryPage(&req)
+		return res, true, err
+
 	case "calendar.device_state":
 		p, err := parse[struct {
 			Network string `json:"network"`

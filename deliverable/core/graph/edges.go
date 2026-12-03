@@ -135,6 +135,46 @@ func (n *network) linkMe(other int64, kind string, w, max float64, ev string) {
 	e.add(kind, w, max, ev)
 }
 
+// raiseMe lifts a kind of the user's link to other to count, as edge.raise.
+func (n *network) raiseMe(other int64, kind string, count int, w, max float64) {
+	if n.me == nil || n.persons[other] == nil || n.isSelf[other] {
+		return
+	}
+	e := n.meEdges[other]
+	if e == nil {
+		e = &edge{a: n.me.ID, b: other, kinds: map[string]*EdgeKind{}}
+		n.meEdges[other] = e
+	}
+	e.raise(kind, count, w, max)
+}
+
+// raiseHistoryMeetings adds the calendar history pass's counts as meeting edges and links.
+func (g *Graph) raiseHistoryMeetings(ctx context.Context, n *network, since int64) error {
+	pairs, err := g.mailPairCounts(ctx, since, true)
+	if err != nil {
+		return err
+	}
+	for k, count := range pairs {
+		if k.a == k.b || n.persons[k.a] == nil || n.persons[k.b] == nil || n.isSelf[k.a] || n.isSelf[k.b] {
+			continue
+		}
+		e := n.edges[k]
+		if e == nil {
+			e = &edge{a: k.a, b: k.b, kinds: map[string]*EdgeKind{}}
+			n.edges[k] = e
+		}
+		e.raise(EdgeMeeting, count, 1, 4)
+	}
+	met, err := g.mailCorrespondentCounts(ctx, since, true)
+	if err != nil {
+		return err
+	}
+	for pid, count := range met {
+		n.raiseMe(pid, EdgeMeeting, count, 1, 4)
+	}
+	return nil
+}
+
 // splitSelf reports whether any of [members] is a self person, and the others.
 func (n *network) splitSelf(members []int64) (bool, []int64) {
 	self := false
@@ -296,7 +336,7 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 	}
 	// Emails the history pass counted from headers: the larger of the two counts per pair, so an
 	// email normal sync also stored counts once (graph.md "Edge kinds").
-	mailPairs, err := g.mailPairCounts(ctx, since)
+	mailPairs, err := g.mailPairCounts(ctx, since, false)
 	if err != nil {
 		return nil, err
 	}
@@ -335,6 +375,11 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 			}
 		}
 	}); err != nil {
+		return nil, err
+	}
+	// Events the history pass counted from the phone calendar: the larger of the two counts per
+	// pair and per person, so an event also stored counts once (graph.md "Edge kinds").
+	if err = g.raiseHistoryMeetings(ctx, n, since); err != nil {
 		return nil, err
 	}
 	// The user's own threads: messages, emails and calls.

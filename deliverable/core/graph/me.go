@@ -113,7 +113,7 @@ func (g *Graph) linkMeThreads(ctx context.Context, n *network, since int64) erro
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	history, err := g.mailCorrespondentCounts(ctx, since)
+	history, err := g.mailCorrespondentCounts(ctx, since, false)
 	if err != nil {
 		return err
 	}
@@ -145,14 +145,26 @@ func (g *Graph) linkMeThreads(ctx context.Context, n *network, since int64) erro
 	return nil
 }
 
-// mailCorrespondentCounts is, by person, the emails the history pass counted between the user and
-// them (received plus sent, over every account), for correspondents whose last email is since or
-// later. A self person counts for no one.
-func (g *Graph) mailCorrespondentCounts(ctx context.Context, since int64) (map[int64]int, error) {
+// calendarAccountsSQL tells the history pass's calendar rows (shared events) from its email rows
+// (data-model.md "Email correspondents"), by account ID.
+const calendarAccountsSQL = `(SELECT id FROM most_account WHERE kind = 'calendar')`
+
+// historyAccounts is the account filter for the email rows (calendar false) or the calendar rows.
+func historyAccounts(column string, calendar bool) string {
+	if calendar {
+		return column + " IN " + calendarAccountsSQL
+	}
+	return column + " NOT IN " + calendarAccountsSQL
+}
+
+// mailCorrespondentCounts is, by person, the emails (calendar false) or the events the history pass
+// counted between the user and them (received plus sent, over every account), for correspondents
+// whose last one is since or later. A self person counts for no one.
+func (g *Graph) mailCorrespondentCounts(ctx context.Context, since int64, calendar bool) (map[int64]int, error) {
 	rows, err := g.main.QueryContext(ctx, `SELECT pi.person_id, SUM(mc.received + mc.sent)
 		FROM most_mail_correspondent mc JOIN most_person_identity pi ON pi.identity_id = mc.identity_id
 		JOIN most_person p ON p.id = pi.person_id AND p.is_self = 0
-		WHERE mc.last_ts >= ? GROUP BY 1`, since)
+		WHERE mc.last_ts >= ? AND `+historyAccounts("mc.account_id", calendar)+` GROUP BY 1`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -169,13 +181,13 @@ func (g *Graph) mailCorrespondentCounts(ctx context.Context, since int64) (map[i
 	return out, rows.Err()
 }
 
-// mailPairCounts is, by pair of people, how many emails the history pass counted with both on
-// them, for pairs whose last email is since or later.
-func (g *Graph) mailPairCounts(ctx context.Context, since int64) (map[pair]int, error) {
+// mailPairCounts is, by pair of people, how many emails (calendar false) or events the history
+// pass counted with both on them, for pairs whose last one is since or later.
+func (g *Graph) mailPairCounts(ctx context.Context, since int64, calendar bool) (map[pair]int, error) {
 	rows, err := g.main.QueryContext(ctx, `SELECT pa.person_id, pb.person_id, SUM(mp.messages)
 		FROM most_mail_pair mp JOIN most_person_identity pa ON pa.identity_id = mp.a
 		JOIN most_person_identity pb ON pb.identity_id = mp.b
-		WHERE mp.last_ts >= ? AND pa.person_id <> pb.person_id GROUP BY 1, 2`, since)
+		WHERE mp.last_ts >= ? AND pa.person_id <> pb.person_id AND `+historyAccounts("mp.account_id", calendar)+` GROUP BY 1, 2`, since)
 	if err != nil {
 		return nil, err
 	}
