@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-rotary-avatars-share",
+  "buildId": "android-20261203-phone-contact-save",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -1990,6 +1990,11 @@
     {
       "id": "share-to-mux",
       "description": "Share a link or photo from any app to a chat or person in mux, with recent chats in the share sheet",
+      "destination": "inbox"
+    },
+    {
+      "id": "phone-contact-save",
+      "description": "Save new phone contacts and edit their names from mux, on the dial pad, call history, calls and profiles",
       "destination": "inbox"
     }
   ]
