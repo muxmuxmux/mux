@@ -829,9 +829,14 @@ and assistant provider rows in Accounts follow the same appearance setting.
 - **Avatar badges.** An avatar on one network has that network's icon as its badge at the
   bottom right. An avatar that spans several networks has a **network cluster** instead: small
   round network icons along the avatar's bottom-right edge, overlapping like a fanned stack, each
-  with the thin surface-coloured ring. Hub rows (Archived included), search's people and chat
-  results and person rows in search and merge use it.
+  with the thin surface-coloured ring. Hub rows (Archived included), the person view's header,
+  search's people and chat results and person rows in search and merge use it.
+  - A person's avatar spans every network they can be reached on in the active profile, not only
+    the networks with a conversation: a network counts when an account of it in the profile knows
+    one of the person's identities, other than from a live search or lookup. After a merge or a
+    new account, the person's row and header show the added networks.
   - The networks are ordered by their latest activity, most recent first; the first sits on top.
+    Networks without a conversation follow those with one.
   - An avatar of 40 dp or more shows up to 4 icons. With 5 or more networks it shows the first 3
     and a "+N" badge of the same size for the rest. An avatar of 32 to 39 dp shows up to 3 icons,
     otherwise the first 2 and "+N". A smaller avatar shows up to 2, otherwise the first one and
@@ -1626,6 +1631,9 @@ Phone calls and imported SMS are history sources. SMS/RCS sending in the compose
 eligible in-app account such as paired Google Messages.
 
 - **Select multiple** at the top of **Send on** changes the available network rows to checkboxes.
+  It appears whenever the person has eligible routes on two or more networks in the active
+  profile, even when the person view was opened from a hub filtered to one network: the filter
+  narrows the timeline, never the routes a message can go to.
   Choose one exact account and chat or address for each network. Eligible routes include direct
   chats, configured email, paired Google Messages, and exact Google Chat email addresses. The
   round Send button shows the selected network marks. One tap on Send queues the draft on the selected routes. The
