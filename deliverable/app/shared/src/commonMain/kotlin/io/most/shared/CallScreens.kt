@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -211,7 +213,8 @@ val LocalCallLayoutProbe = staticCompositionLocalOf<((String, Rect) -> Unit)?> {
 @Composable
 private fun Modifier.probe(tag: String): Modifier {
     val probe = LocalCallLayoutProbe.current ?: return this
-    return this.onGloballyPositioned { probe(tag, it.boundsInRoot()) }
+    // Unclipped, so a button scrolled below the fold still reports its real size.
+    return this.onGloballyPositioned { probe(tag, Rect(it.positionInRoot(), it.size.toSize())) }
 }
 
 private val AnswerGreen = Color(0xFF1E8E3E)

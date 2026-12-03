@@ -63,6 +63,7 @@ class CallScreenLayoutOffscreenTest {
         val where = "${width}x$height at font ${fontScale}x"
         val end = seen.getValue("end")
         val middle = seen.getValue("middle")
+        // The middle scrolls; End stays below it and on screen.
         val buttons = seen.filterKeys { it.startsWith("button:") }
         assertTrue(buttons.size == callButtons(ui).size, "$where: buttons ${buttons.keys}")
         assertTrue(end.bottom <= height && end.top >= middle.bottom - 0.5f, "$where: End $end overlaps the middle $middle")
