@@ -712,6 +712,7 @@ fun HubScreen(
         Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
             AppUpdateCard()
+            AddSourcesPrompt(api, accounts)
             if (calendar) photoHubState.SaveableStateProvider(CalendarChannel.key) {
                 if (session.searching) {
                     HubSearchBar(session, focus, onExit = { exitSearch() }, hint = "Search calendar events")
