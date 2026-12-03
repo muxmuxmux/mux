@@ -235,9 +235,9 @@ fun DialPadPanel(
     onCall: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onMessage: ((String) -> Unit)? = null,
-    matches: (@Composable ColumnScope.() -> Unit)? = null,
     style: DialPadStyle = rememberDialPadStyle(),
     touchExploration: Boolean = rememberTouchExplorationOn(),
+    matches: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val sides = Modifier.fillMaxWidth().padding(horizontal = DialPadSidePadding.dp)
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp)) {
