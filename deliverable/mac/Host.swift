@@ -560,12 +560,30 @@ private final class Host {
         _ = callABI(Data(request.utf8), most_call)
     }
 
+    /// The local file of a blob URI, nil when there is none.
+    private func mediaPath(_ uri: String) -> String? {
+        guard !uri.isEmpty,
+              let request = try? JSONSerialization.data(withJSONObject: ["method": "media.path", "params": ["uri": uri]]),
+              let raw = callABI(request, most_call),
+              let answer = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              answer["ok"] as? Bool == true, let result = answer["result"] as? [String: Any] else { return nil }
+        return result["path"] as? String
+    }
+
     private func publish(_ data: Data) {
         events.async {
             self.broadcast(data)
             guard !self.synthetic, let notificationCenter = self.notificationCenter,
-                  let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  event["type"] as? String == "item.added",
+                  let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+            if let request = MacRequestNotifications.spec(for: event) {
+                // A new request names its requester and shows their picture (requests.md "Notifications").
+                let content = MacRequestNotifications.content(for: request, picturePath: self.mediaPath(request.picture))
+                DispatchQueue.main.async {
+                    notificationCenter.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
+                }
+                return
+            }
+            guard event["type"] as? String == "item.added",
                   event["notify"] as? Bool == true, event["system_allowed"] as? Bool != false,
                   let item = event["item"] as? [String: Any], item["from_me"] as? Bool != true,
                   let itemID = item["id"] as? Int else { return }

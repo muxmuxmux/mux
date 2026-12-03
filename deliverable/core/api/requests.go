@@ -256,6 +256,13 @@ func (c *Core) announceRequest(v *RequestView, scope *store.Conversation) {
 	c.publish(evt)
 }
 
+// announceStoredRequest announces a new stored request with its requester's picture.
+func (c *Core) announceStoredRequest(r *store.StoredRequest) {
+	v := storedRequestView(r)
+	v.Avatar = c.storedRequestPicture(c.ctx, r)
+	c.announceRequest(v, r.ScopeConversation())
+}
+
 // requestChanged follows a chat becoming, or no longer being, a pending message request.
 func (c *Core) requestChanged(ctx context.Context, convID int64, request bool) {
 	c.log.Info().Int64("conversation", convID).Bool("request", request).Msg("Message request flag changed")
@@ -274,7 +281,9 @@ func (c *Core) noteMessageRequestItem(conv *store.Conversation) {
 	if err := c.Store.SetPref(c.ctx, requestsScope, key, "1"); err != nil {
 		return
 	}
-	c.announceRequest(c.messageRequestView(conv), conv)
+	v := c.messageRequestView(conv)
+	v.Avatar = c.messageRequestPicture(c.ctx, conv)
+	c.announceRequest(v, conv)
 }
 
 // ---- reading the polled sources ----
@@ -367,6 +376,7 @@ func (c *Core) readRequests() {
 			c.log.Warn().Err(err).Str("account", acc.ID).Msg("Could not read requests")
 			continue
 		}
+		c.localRequestAvatars(c.ctx, acc.ID, reqs)
 		seeded, _ := c.Store.SourceState(c.ctx, acc.ID, requestsSeededKey)
 		fresh, ch, err := c.Store.ReplaceRequests(c.ctx, acc.ID, kinds, reqs, seeded == "")
 		if err != nil {
@@ -382,7 +392,7 @@ func (c *Core) readRequests() {
 		for _, f := range fresh {
 			f.Network = acc.Network
 			_ = c.Store.MarkRequestNotified(c.ctx, f.ID)
-			c.announceRequest(storedRequestView(f), f.ScopeConversation())
+			c.announceStoredRequest(f)
 		}
 	}
 	if read {

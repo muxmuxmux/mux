@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-graph-history-v59",
+  "buildId": "android-20261203-rotary-avatars-share",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -1975,6 +1975,21 @@
     {
       "id": "drafts-kept-on-leave",
       "description": "Keep a draft you were typing when you switch away from mux",
+      "destination": "inbox"
+    },
+    {
+      "id": "rotary-dial",
+      "description": "Settings › Accounts › Phone › Dial pad style › Rotary: turn a hole to the stop to dial, then lift the handset to call",
+      "destination": "settings"
+    },
+    {
+      "id": "request-notification-avatars",
+      "description": "A new friend, connection or message request shows the person's round picture with the network badge",
+      "destination": "inbox"
+    },
+    {
+      "id": "share-to-mux",
+      "description": "Share a link or photo from any app to a chat or person in mux, with recent chats in the share sheet",
       "destination": "inbox"
     }
   ]

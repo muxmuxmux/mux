@@ -179,3 +179,43 @@ func TestNotInContacts(t *testing.T) {
 		t.Fatal("a chat older than the window was listed")
 	}
 }
+
+// TestRequestPictureIsKept checks that a request's downloaded picture is kept with it, and a later
+// read with the same picture leaves the row alone; FirstIncomingSender names the first sender.
+func TestRequestPictureIsKept(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	_ = s.UpsertAccount(ctx, &Account{ID: "discord:1", Kind: "chat", Network: "discord"})
+	const picture = "mxc://most.local/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	fresh, _, err := s.ReplaceRequests(ctx, "discord:1", []string{RequestFriend},
+		[]*StoredRequest{{Kind: RequestFriend, NativeID: "1001", Name: "Alice"}}, false)
+	if err != nil || len(fresh) != 1 {
+		t.Fatalf("fresh = %v, %v", fresh, err)
+	}
+	if err = s.SetRequestAvatar(ctx, fresh[0].ID, picture); err != nil {
+		t.Fatal(err)
+	}
+	_, changed, err := s.ReplaceRequests(ctx, "discord:1", []string{RequestFriend},
+		[]*StoredRequest{{Kind: RequestFriend, NativeID: "1001", Name: "Alice", Avatar: picture}}, false)
+	if err != nil || changed {
+		t.Fatalf("second read changed = %v, %v", changed, err)
+	}
+	got, err := s.GetRequest(ctx, fresh[0].ID)
+	if err != nil || got == nil || got.Avatar != picture {
+		t.Fatalf("stored = %+v, %v", got, err)
+	}
+
+	conv, _, _ := s.EnsureConversation(ctx, "!req:most.local", "discord:1", "dm")
+	if sender, err := s.FirstIncomingSender(ctx, conv); err != nil || sender != 0 {
+		t.Fatalf("empty chat sender = %d, %v", sender, err)
+	}
+	alice, _, _ := s.EnsureIdentity(ctx, "discord", "1001", "")
+	bob, _, _ := s.EnsureIdentity(ctx, "discord", "1002", "")
+	for i, sender := range []int64{bob, alice} {
+		_, _ = s.InsertItem(ctx, &Item{AccountID: "discord:1", ConversationID: conv, Kind: "message",
+			NativeID: "$" + string(rune('a'+i)), TS: int64(1000 - i*10), Summary: "hi", SenderIdentityID: &sender}, true)
+	}
+	if sender, err := s.FirstIncomingSender(ctx, conv); err != nil || sender != alice {
+		t.Fatalf("first sender = %d, %v, want Alice %d", sender, err, alice)
+	}
+}

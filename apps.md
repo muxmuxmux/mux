@@ -80,7 +80,8 @@ Mux refreshes active Mac sources while the app is open. Android device source pe
 sign-in on this Mac.
 
 The shared composer uses the exact route selected in the App. Native notifications use a generic message and
-open the inbox. Additional native adapters follow in the macOS phase.
+open the inbox. A new request is the exception: its notification names the requester and the
+network and attaches the requester's picture (see [requests.md](requests.md#notifications)). Additional native adapters follow in the macOS phase.
 
 Native notifications use the enclosing mux application's bundle identifier. Core stays available
 when the notification center cannot initialize. Contacts and Calendar usage descriptions belong in
@@ -371,6 +372,28 @@ no updates.
   `mux` shows, whether `mux` was open, in the background or not running; tapping it again does
   not open a second copy. A summary opens the hub in the summary's profile. The conversation's
   launcher shortcut opens it the same way.
+- **Sharing to mux:** `mux` accepts text, links, images, videos, audio and files from any app.
+  It opens the chooser described in [views.md](views.md#sharing-to-mux). It also publishes
+  **Direct Share** targets through sharing shortcuts, declared with a `<share-target>` in
+  `shortcuts.xml`:
+  - The targets are the active profile's chats and people, ranked by recent activity together
+    with how often the user opened or shared to them in `mux` during the last 30 days. Usage counts
+    are kept on the device only.
+  - A one-to-one chat with a person is published as that person. The person's target opens their
+    person view on its default route. A group or other chat is published as that exact chat.
+  - Each target uses the name and picture the app shows for it (see **Avatars** below). This
+    includes the member collage for a group without its own photo.
+  - Left out: hidden and blocked people, archived chats, chats set to **Always use Incognito**
+    (a chat kept discreet does not appear in other apps' share sheets), and chats nothing can be
+    sent to from `mux`. Global Incognito does not change the targets, because it governs receipts
+    and typing, not where a chat is listed.
+  - At most eight targets are published, fewer if Android allows fewer shortcuts. Notification
+    conversation shortcuts are separate and keep their own slots.
+  - The targets refresh when the app starts, when the active profile changes, and as chats change,
+    at most once a minute. Switching the profile replaces the previous profile's targets.
+  - Sharing to a target, from Direct Share or from the chooser, reports the shortcut as used, so
+    Android can rank it.
+  - Tapping a target as a launcher shortcut opens its chat or person view.
 - **Pictures:** an incoming photo, sticker or GIF shows inline in its message. A GIF or a video
   shows its first frame. The picture is a downscaled copy (at most 1024 pixels on its long side) of
   the stored file, kept in the app's cache and shared with System UI through the app's
@@ -388,7 +411,8 @@ no updates.
   else the app's letter avatar: the first letter (a phone number's last 3 digits, see
   [views.md](views.md#hub-list)) in bold on the theme's secondary container colour,
   as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
-  picture is the sender's. A one-time code's notification shows its sender's picture too.
+  picture is the sender's. A one-time code's notification shows its sender's picture too, and a
+  request's notification shows the requester's (see [requests.md](requests.md#notifications)).
   For conversations with multiple member pictures in the app, the private notification and
   conversation shortcut show the same arrangement of up to four members. A chosen conversation
   photo takes precedence. Member photos come from local storage and a missing photo uses that

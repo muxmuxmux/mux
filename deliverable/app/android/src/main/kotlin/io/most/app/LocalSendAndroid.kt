@@ -7,26 +7,18 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.OpenableColumns
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import io.most.shared.LocalSendHook
-import io.most.shared.PickedFile
-import io.most.shared.SharedPayload
 import io.most.shared.localsendOfferEndedOf
 import io.most.shared.localsendOfferOf
 import io.most.shared.localsendStateOf
 import kotlinx.serialization.json.JsonObject
-import java.io.File
-import java.util.UUID
 
 /**
  * LocalSend's Android side (localsend.md): the core runs the protocol, this holds the Wi-Fi
- * multicast lock while LocalSend runs, posts a quiet link to each incoming offer's chat, and
- * turns what the share sheet hands over into files the core can read.
+ * multicast lock while LocalSend runs and posts a quiet link to each incoming offer's chat. Shares
+ * from other apps reach it through the Share to chooser (ShareTargets).
  */
 object LocalSendAndroid {
     private const val CHANNEL = "localsend"
@@ -83,52 +75,4 @@ object LocalSendAndroid {
         val offerId = localsendOfferEndedOf(evt) ?: return
         runCatching { NotificationManagerCompat.from(context).cancel(offerId, OFFER_ID) }
     }
-
-    /**
-     * What another app shared to most (ACTION_SEND, ACTION_SEND_MULTIPLE): the files copied into the
-     * cache and the text, for the "Send with LocalSend" sheet. Nothing is sent from here.
-     */
-    fun onShareIntent(context: Context, intent: Intent): Boolean {
-        val action = intent.action
-        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return false
-        val uris = mutableListOf<Uri>()
-        if (action == Intent.ACTION_SEND) {
-            streamExtra(intent)?.let { uris.add(it) }
-        } else {
-            uris.addAll(streamListExtra(intent))
-        }
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-        Thread {
-            val files = uris.mapNotNull { copyShared(context, it, intent.type) }
-            if (files.isNotEmpty() || text.isNotBlank()) LocalSendHook.shared.value = SharedPayload(files, if (files.isEmpty()) text else "")
-        }.start()
-        return true
-    }
-
-    @Suppress("DEPRECATION")
-    private fun streamExtra(intent: Intent): Uri? =
-        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        else intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
-
-    @Suppress("DEPRECATION")
-    private fun streamListExtra(intent: Intent): List<Uri> =
-        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-        else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
-
-    private fun copyShared(context: Context, uri: Uri, fallbackMime: String?): PickedFile? = runCatching {
-        var name = "file"
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
-        }
-        val mime = context.contentResolver.getType(uri) ?: fallbackMime?.takeIf { !it.contains('*') } ?: "application/octet-stream"
-        val dir = File(context.cacheDir, "shared").apply {
-            mkdirs()
-            val dayAgo = System.currentTimeMillis() - 24 * 3600_000L
-            listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
-        }
-        val safe = name.replace(Regex("[/\\\\:\\u0000]"), "_").take(120).ifBlank { "file" }
-        val out = File(dir, UUID.randomUUID().toString() + "-" + safe)
-        context.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return null
-        PickedFile(out.path, mime, name)
-    }.getOrNull()
 }

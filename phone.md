@@ -147,6 +147,9 @@ Without the role, everything above works as described and the phone's own dialer
 - The account `androidcalllog:device` is the phone. Its settings list the phone's SIMs (Android's
   call-capable phone accounts), each with its label and, when Android provides it, its number. The
   list needs the phone permission. Without it, **Show SIMs** asks for it.
+- **Dial pad style** chooses between **Keypad** (the default) and **Rotary** for `mux`'s dial
+  pad (see [Rotary dial](#rotary-dial)). It is stored on the device, applies to the hub search's
+  dial pad and the dial screen alike, and shows on Android only.
 - The call log stays the source of the history (see [Sync](#sync)). A call `mux` placed or
   answered reaches the history through the call log, like any other.
 - The Phone account carries no SMS sending. Being the phone app does not make `mux` the SMS app.
@@ -161,6 +164,8 @@ Without the role, everything above works as described and the phone's own dialer
 - The dial pad spans the full width of the screen: the typed number with ⌫ at the top, the 12 keys
   in a 3 × 4 grid of equal keys at least 64 dp tall with the letters under the digits, and a large
   green **Call** below them (see [views.md](views.md#hub-search)).
+- [Rotary dial](#rotary-dial) is the optional alternative to the keys and Call. The in-call
+  **Keypad** always stays keys, because touch tones need speed.
 - **SIM choice:** with one SIM, or when Android has a default SIM for calls, the call uses it. With
   several SIMs and no default, a sheet asks which SIM to use. The user can also hold **Call** to
   pick a SIM.
@@ -170,6 +175,36 @@ Without the role, everything above works as described and the phone's own dialer
   back to it if `mux` fails. `mux` never blocks, delays, screens or rewrites an emergency call.
   Tests never place a real emergency call.
 - Codes such as `*#06#` and USSD go to Android unchanged, through the same `placeCall`.
+
+### Rotary dial
+
+With **Dial pad style** set to **Rotary**, the dial pad shows a drawn vintage telephone in place
+of the 12 keys and the green **Call**. The typed number with ⌫, the matches and **Message** stay as
+on the keypad. The phone is original vector art drawn by `mux`, with no bitmaps and no copy of any
+product's design. Its parts are a desk-phone body, a handset resting in its cradle on top and a
+finger wheel on the front.
+
+- **The wheel** has ten finger holes, with a digit under each hole. 1 is nearest the metal finger
+  stop at the lower right, and the digits run counter-clockwise from it to 0, which is farthest away.
+- **Dialling:** the user puts a finger in a hole and turns the wheel clockwise to the finger stop.
+  On release the digit is entered, and the wheel springs back with a soft tick and a haptic click
+  for each position it passes. A turn released short of the stop, or a turn
+  counter-clockwise, enters nothing.
+- **Holding** a hole enters its digit at once, with no turn. The wheel has no +. A number that
+  needs one comes from a link, a contact or the Keypad style.
+- **Calling:** the user swipes the handset up off the cradle. It follows the finger. Released past
+  a threshold, the call is placed at once, as **Call** would place it (emergency numbers included),
+  while the handset lifts away. Only that deliberate release places a call: never a partial drag
+  or a timer. Holding the
+  handset picks the SIM, as holding **Call** does. Released below the threshold, it drops back
+  into the cradle. With no number typed, the handset does not lift.
+- **Hint:** until the user first places a call by lifting the handset, an animated up-arrow and
+  **Lift the handset to call** show above the handset. After that first call the hint fades
+  away. The device remembers this alongside the dial pad style.
+- **Accessibility:** each hole is a button for TalkBack named by its digit, and activating it enters
+  the digit. The handset's label says to lift it to call. While a touch-exploration screen reader is
+  on, the normal green **Call** button shows below the phone. Otherwise it is hidden.
+- Incoming calls keep the shared ringing screen's **Answer** and **Decline** in both styles.
 
 ### In-call screen
 

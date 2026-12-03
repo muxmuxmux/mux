@@ -117,7 +117,8 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- The share sheet: files or text to send with LocalSend, after picking a device (localsend.md). -->
+            <!-- The share sheet: text, links, media and files from any app open the Share to chooser, or a
+                 Direct Share target's chat (views.md "Sharing to mux"); LocalSend is one of its rows. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -128,6 +129,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <service

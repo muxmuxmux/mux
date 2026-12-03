@@ -332,6 +332,8 @@ class MainActivity : ComponentActivity() {
         }
         // LocalSend needs no runtime permission (localsend.md "Protocol").
         io.most.shared.LocalSendHook.available = true
+        // Direct Share targets and the share sheet's chooser (apps.md "Sharing to mux").
+        ShareTargets.install(this)
         io.most.shared.KdeConnectHook.available = true
         io.most.shared.BitchatHook.requestPermissions = { onResult ->
             if (BitchatRadio.granted(this)) onResult(true)
@@ -412,8 +414,8 @@ class MainActivity : ComponentActivity() {
         ExactAddresses.start(this)
         // A cold start from a notification opens its conversation (or profile hub).
         route(intent)
-        // Files or text shared from another app open "Send with LocalSend" (localsend.md "Sending").
-        if (savedInstanceState == null) LocalSendAndroid.onShareIntent(this, intent)
+        // What another app shared opens the Share to chooser or its Direct Share target (views.md "Sharing to mux").
+        if (savedInstanceState == null) ShareTargets.onShareIntent(this, intent)
     }
 
     @Composable
@@ -507,7 +509,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (!mainOpened) return
-        if (LocalSendAndroid.onShareIntent(this, intent)) return
+        if (ShareTargets.onShareIntent(this, intent)) return
         route(intent)
     }
 

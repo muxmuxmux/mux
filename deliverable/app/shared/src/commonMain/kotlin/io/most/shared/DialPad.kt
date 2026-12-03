@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.toSize
 
 // The dial pad (phone.md "Placing a call", views.md "Hub search"): its keys, T9 matching of names
 // and numbers, and the composables the dial screen, the in-call keypad and the empty search share.
+// In the Rotary style the dial screen and the empty search show RotaryPhone instead of the keys.
 
 /** The twelve keys, in reading order, with the letters printed under each digit. */
 val DialKeys: List<Pair<Char, String>> = listOf(
@@ -122,7 +123,7 @@ fun dialMatches(people: List<Pair<String, List<String>>>, digits: String, limit:
 val LocalDialPadProbe = staticCompositionLocalOf<((String, Rect) -> Unit)?> { null }
 
 @Composable
-private fun Modifier.dialProbe(tag: String): Modifier {
+internal fun Modifier.dialProbe(tag: String): Modifier {
     val probe = LocalDialPadProbe.current ?: return this
     return this.onGloballyPositioned { probe(tag, Rect(it.positionInRoot(), it.size.toSize())) }
 }
@@ -234,6 +235,8 @@ fun DialPadPanel(
     onCall: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onMessage: ((String) -> Unit)? = null,
+    style: DialPadStyle = rememberDialPadStyle(),
+    touchExploration: Boolean = rememberTouchExplorationOn(),
     /** Shown under a typed number: Create contact and Add to existing contact (phone.md). */
     saveActions: (@Composable () -> Unit)? = null,
     matches: (@Composable ColumnScope.() -> Unit)? = null,
@@ -253,10 +256,19 @@ fun DialPadPanel(
         if (number.isNotEmpty() && saveActions != null) Row(sides, horizontalArrangement = Arrangement.Center) { saveActions() }
         matches?.invoke(this)
         Spacer(Modifier.height(8.dp))
-        DialPadKeys(onKey = { onNumber(dialable(number + it)) }, modifier = sides.dialProbe("keypad"))
-        Spacer(Modifier.height(16.dp))
-        Row(sides, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DialCallButton(
+        if (style == DialPadStyle.Rotary) {
+            // The rotary phone (phone.md "Rotary dial"): the wheel enters digits, the handset calls.
+            RotaryPhone(
+                canCall = number.isNotEmpty(), onDigit = { onNumber(dialable(number + it)) },
+                onCall = { pick -> onCall(number, pick) }, modifier = sides.dialProbe("rotary"),
+            )
+        } else {
+            DialPadKeys(onKey = { onNumber(dialable(number + it)) }, modifier = sides.dialProbe("keypad"))
+        }
+        val showCall = dialCallButtonVisible(style, touchExploration)
+        if (showCall || onMessage != null) Spacer(Modifier.height(16.dp))
+        if (showCall || onMessage != null) Row(sides, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (showCall) DialCallButton(
                 enabled = number.isNotEmpty(), onCall = { onCall(number, false) }, onLongCall = { onCall(number, true) },
                 modifier = Modifier.weight(if (onMessage != null) 2f else 1f).dialProbe("call"),
             )

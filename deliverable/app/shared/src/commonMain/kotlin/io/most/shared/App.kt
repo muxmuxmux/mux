@@ -212,6 +212,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     GPhotosStatusSync(api)
     // The mux assistant's live status on its hub row (views.md "Hub list").
     MuxAIStatusSync(api)
+    // The Direct Share targets follow the active profile and its chats (apps.md "Sharing to mux").
+    ShareShortcutsSync(api, profiles.scopeId)
     // The viewer's Show on map: the Map's Photos layer centred on the photo's place.
     androidx.compose.runtime.DisposableEffect(Unit) {
         GPhotosHook.showOnMap = { photo -> AppNavigation.request(NavRequest.PhotoMap(photo.city)) }
@@ -219,7 +221,11 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     }
     // Which screen slow frames belong to (diagnostics.md).
     androidx.compose.runtime.LaunchedEffect(stack) {
-        androidx.compose.runtime.snapshotFlow { stack.top.screen }.collect { DiagnosticsScreen.shown(it) }
+        androidx.compose.runtime.snapshotFlow { stack.top.screen }.collect {
+            DiagnosticsScreen.shown(it)
+            // Opening a chat or person counts towards its Direct Share rank (apps.md "Sharing to mux").
+            shareUsageKey(it)?.let { key -> ShareHook.recordUse?.invoke(key) }
+        }
     }
     var correctionItemId by remember { mutableStateOf<Long?>(null) }
     // Notification taps arrive here whether the app was open, in the background or starting.
@@ -514,6 +520,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 correctionItemId?.let { OneTimeCodeCorrectionDialog(api, it, onDismiss = { correctionItemId = null }) }
                 // LocalSend's explicit share-sheet entry point (localsend.md).
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
+                // What another app shared: the Share to chooser, or straight to a Direct Share target.
+                ShareHost(api)
             }
         }
     } } }

@@ -89,6 +89,15 @@ private suspend fun Api.setComposerDraft(threadId: String?, conversationId: Long
     client.call("draft.set", params)
 }
 
+/** Adds shared text to a thread's or conversation's draft, after what is already there (views.md "Sharing to mux"). */
+internal suspend fun Api.addSharedToDraft(threadId: String?, conversationId: Long, text: String) {
+    if (text.isBlank()) return
+    val saved = composerDraft(threadId, conversationId)
+    val merged = draftWithShared(saved.text, text)
+    if (merged == saved.text) return
+    setComposerDraft(threadId, conversationId, ComposerDraft(merged, saved.mentionContext?.updated(saved.text, merged)))
+}
+
 suspend fun Api.threadState(threadId: String?, conversationId: Long = 0): ThreadState =
     client.request("thread.state", threadParams(threadId, conversationId))
 
@@ -143,7 +152,8 @@ class DraftState internal constructor(private val save: (ComposerDraft) -> Unit)
  */
 @Composable
 fun rememberDraft(api: Api, threadId: String? = null, conversationId: Long = 0): DraftState {
-    val state = remember(api, threadId, conversationId) {
+    // A share into an open composer reloads its draft, which then holds the shared text.
+    val state = remember(api, threadId, conversationId, ShareLaunch.revision) {
         val lock = Mutex() // fair, so writes reach the core in typing order
         DraftState { draft ->
             draftScope.launch(start = CoroutineStart.UNDISPATCHED) {

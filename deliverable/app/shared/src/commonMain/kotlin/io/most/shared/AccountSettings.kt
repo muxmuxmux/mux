@@ -238,6 +238,7 @@ fun AccountSettingsScreen(
             }
             if (acc.network == "androidcalllog") {
                 PhoneAppSection()
+                DialPadStyleSetting()
                 var notifyMissed by remember { mutableStateOf<Boolean?>(null) }
                 LaunchedEffect(acc.id) { notifyMissed = runCatching { api.callHistoryNotifyMissed() }.getOrNull() }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
