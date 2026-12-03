@@ -550,7 +550,8 @@ The mux assistant calls two private in-process registries with the same `List(ct
   saving changes is 23 or 25 hours long. The model never computes the range. An all-day event
   belongs to its own date, so it is listed on that date in any time zone. The mux assistant's
   instructions say to call it once without `calendar_ref` for the user's meetings or schedule,
-  for example with `when: "today"`.
+  for example with `when: "today"`. A `calendar_ref` the profile and grant cannot list is refused
+  as an invalid argument, so the model cannot quietly read a calendar it made up.
 
   The turn's profile is the profile the user wrote in. Core fills it into every tool call, so the
   model never chooses a profile and is not offered the profile list or the tool help. The mux assistant's
