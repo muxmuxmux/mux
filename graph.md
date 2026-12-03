@@ -1251,6 +1251,8 @@ is sent anywhere.
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
 | `gh_thread` | Authored activity in the same GitHub issue or pull request that the authenticated account also took part in (at most 10 writers for edges) | 0.25 per thread, at most 1.5 |
+| `family` | A relation on one's contact card ("Spouse", "Mother", "Brother", any label) names the other: the relation's name equals exactly one other person's contact card name, or, with no such card, exactly one known person's full name | 3 |
+| `household` | Their contact cards carry the same street address (compared as normalised text, an address with a street and not only a city), shared by at most 8 people | 2 |
 
 - Graph and Map admit known people, contact cards, named Google Photos people and confirmed
   roster relationships such as friends and connections. Incidental observations stay searchable.
@@ -1264,6 +1266,8 @@ is sent anywhere.
   "Both wrote in example-org/api#212".
 - A `photo` link says how many photos and the month of the last: "12 photos together, last in
   Aug 2026".
+- A `family` link says the relation and whose card states it: "Spouse on Bob's contact card". A
+  `household` link names the address: "Same address on their contact cards: 12 Example Street".
 
 ### Links to the user
 
@@ -1281,6 +1285,8 @@ kinds:
 | `meeting` | A phone calendar event the person attends | as `meeting` above |
 | `photo` | A Google Photos photo the user is tagged in with the person | as `photo` above |
 | `gh_thread` | The user and this person authored activity in the same saved GitHub issue or pull request | as above |
+| `family` | A relation on the user's own contact card names the person, or a relation on the person's card names the user | as `family` above |
+| `household` | The person's card carries the same street address as the user's own card | as `household` above |
 
 They are never part of circles, bridges, Connections or a person's strength.
 
