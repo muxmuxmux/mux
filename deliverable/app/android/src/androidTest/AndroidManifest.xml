@@ -3,4 +3,8 @@
         android:name="io.most.app.UnifiedExportBrowserInstrumentation"
         android:targetPackage="io.most.app"
         android:functionalTest="true" />
+    <instrumentation
+        android:name="io.most.app.VoiceCloneDecodeInstrumentation"
+        android:targetPackage="io.most.app"
+        android:functionalTest="true" />
 </manifest>
