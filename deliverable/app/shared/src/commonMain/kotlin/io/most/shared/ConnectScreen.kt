@@ -73,6 +73,9 @@ import kotlinx.coroutines.launch
 /** The pref that remembers the last picked chip (views.md "Connect"). */
 private const val ConnectChipPref = "connect.chip"
 
+/** The code whose person opened last, which shows its card instead when scanned again. */
+private object LastOpenedScan { var raw: String? = null }
+
 private fun chipGlyph(network: String): ImageVector = when (network) {
     "contact", "phone" -> Glyphs.Contact
     "email" -> Glyphs.Mail
@@ -140,6 +143,7 @@ fun ConnectScreen(
     var scan by remember { mutableStateOf<Scanned?>(null) }
     var match by remember { mutableStateOf<ConnectMatch?>(null) }
     var targets by remember { mutableStateOf<List<MessageTarget>>(emptyList()) }
+    var openTarget by remember { mutableStateOf<MessageTarget?>(null) }
     var dismissed by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -184,8 +188,22 @@ fun ConnectScreen(
         val s = scan ?: return@LaunchedEffect
         match = null
         targets = emptyList()
-        try { match = api.connectMatch(s) } catch (e: Exception) { e.rethrowCancellation() }
-        try { targets = messageTargets(s, api.chatCapabilities()) } catch (e: Exception) { e.rethrowCancellation() }
+        openTarget = null
+        val m = try { api.connectMatch(s) } catch (e: Exception) { e.rethrowCancellation(); null }
+        // One matching person opens their profile instead of the card.
+        if (m != null && opensProfileDirectly(s, m, LastOpenedScan.raw)) {
+            LastOpenedScan.raw = s.raw
+            dismissed = s.raw
+            scan = null
+            onOpenPerson(m.persons.first().id)
+            return@LaunchedEffect
+        }
+        match = m
+        try {
+            val caps = api.chatCapabilities()
+            targets = messageTargets(s, caps)
+            if (m?.persons.isNullOrEmpty()) openTarget = openProfileTarget(s, caps)
+        } catch (e: Exception) { e.rethrowCancellation() }
     }
     fun close() {
         dismissed = scan?.raw
@@ -270,7 +288,7 @@ fun ConnectScreen(
                     }
                 }
                 scan?.let { s ->
-                    ScanCard(s, match, targets, busy, api,
+                    ScanCard(s, match, targets, openTarget, busy, api,
                         modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).heightIn(max = screenHeight * 0.55f),
                         onOpenPerson = onOpenPerson,
                         onAdd = { adding = true },
@@ -286,7 +304,21 @@ fun ConnectScreen(
                                 } finally { busy = false }
                             }
                         },
-                        onOpen = { url -> openUrl(url) },
+                        onOpenProfile = { t ->
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val person = api.connectOpen(t)
+                                    notice = null
+                                    LastOpenedScan.raw = s.raw
+                                    onOpenPerson(person)
+                                } catch (e: Exception) {
+                                    e.rethrowCancellation(); notice = e.message
+                                } finally { busy = false }
+                            }
+                        },
+                        // http(s) links go through the app's link handling, so a suspicious one warns first.
+                        onOpen = { url -> if (url.startsWith("http://") || url.startsWith("https://")) Links.tap(url) else openUrl(url) },
                         onClose = { close() })
                 }
             }
@@ -449,12 +481,14 @@ private fun ScanCard(
     s: Scanned,
     match: ConnectMatch?,
     targets: List<MessageTarget>,
+    openTarget: MessageTarget?,
     busy: Boolean,
     api: Api,
     modifier: Modifier,
     onOpenPerson: (Long) -> Unit,
     onAdd: () -> Unit,
     onMessage: (MessageTarget) -> Unit,
+    onOpenProfile: (MessageTarget) -> Unit,
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -487,6 +521,9 @@ private fun ScanCard(
             }
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (openTarget != null) Button(onClick = { onOpenProfile(openTarget) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open profile")
+                }
                 if (s.savable) Button(onClick = onAdd, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Add to contact…") }
                 for (t in targets) {
                     FilledTonalButton(onClick = { onMessage(t) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {

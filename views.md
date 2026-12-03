@@ -3751,8 +3751,9 @@ in the hub's top bar, beside the "…" menu (one tap).
     `x.com/<username>`, `twitter.com/<username>` and `x.com/intent/user?user_id=`: X;
     `discord.com/users/<id>`: Discord, and
     `discord.gg/<code>` or `discord.com/invite/<code>`: a Discord invite;
-    `facebook.com/profile.php?id=`, `m.me/<id>`: Messenger; `github.com/<login>`: GitHub;
-    `reddit.com/user/<name>`: Reddit; `matrix.to/#/@<user>:<server>` and the Matrix URI
+    `facebook.com/profile.php?id=`, `facebook.com/<username>`, `m.me/<username or id>` and
+    `messenger.com/t/<username or id>`: Messenger; `github.com/<login>`: GitHub;
+    `reddit.com/user/<name>` and `reddit.com/u/<name>`: Reddit; `matrix.to/#/@<user>:<server>` and the Matrix URI
     `matrix:u/<user>:<server>`: a Matrix user, and `matrix.to/#/#<alias>`, `matrix.to/#/!<room>`,
     `matrix:r/…` or `matrix:roomid/…`: a Matrix room invite; `xmpp:<address>`: an XMPP address;
   - `mailto:`, `tel:`, `sms:` and `smsto:`: an email address or a phone number;
@@ -3760,8 +3761,21 @@ in the hub's top bar, beside the "…" menu (one tap).
   - `bitchat://verify?…`: a Bitchat peer, with its fingerprint; the core checks the signature and
     the card says whether it is valid;
   - any other `http` or `https` URL: a link; anything else: plain text.
-- **The card** shows the network glyph, the name or handle, and the existing person it matches by
-  phone, email, network ID, username or Bitchat fingerprint, looked up on the device. Its actions:
+  `mux` has no code format of its own: its codes are the networks' links above. An NFC tag or
+  phone read on this screen is handled the same way (see Tap to share above).
+- **Opening the person.** A recognised code that matches exactly one person opens that person's
+  profile right away, instead of the card. Back returns to Connect, which scans again; the code
+  whose person opened last shows its card when scanned again, so it does not reopen the profile
+  while it is still in front of the camera. A Bitchat code always shows its card, which says
+  whether it verifies. A code matches a person by the phone, email, network ID or
+  username of one of their identities, a Bitchat fingerprint, or the code's canonical key: a live
+  identity's own handle or ID, or the same profile link or IM address on one of the user's contact
+  cards (see [people.md](people.md#connect-codes) and
+  [Identifier matching](people.md#identifier-matching)). A LinkedIn link whose slug is on a
+  contact's card opens that contact. The match is looked up on the device only. A code that
+  matches several people opens the card, which lists them.
+- **The card** shows the network glyph, the name or handle, and the existing people it matches,
+  each opening their profile. Its actions:
   - **Add to contact…** saves the code as a card on the device, linked to a person the user picks
     from a search, or as a new contact when they pick none (see [people.md](people.md#connect-codes));
   - **Message on <network>** starts the 1:1 on that network (see
@@ -3778,9 +3792,22 @@ in the hub's top bar, beside the "…" menu (one tap).
     chat. A profile link
     that names only a username the network can't look up (a LinkedIn or Instagram profile) offers
     no **Message on**;
-  - **Open link** opens a URL in the browser;
+  - **Open profile**, when the code matches no one and names someone its network can identify. A
+    network ID the code carries (a Discord user ID, a Messenger or X numeric ID, a LinkedIn member
+    ID) is recorded on the device as that network's identity, "Looked up by you", with no request.
+    A phone number (`wa.me`, `t.me/+`, `signal.me/#p/`) or username (`t.me/<username>`, X) is
+    looked up once on a logged-in account through the network's identifier lookup, as in
+    [New conversation](#new-conversation), under the directory's lookup budget, gap and backoff
+    (see [directory.md](directory.md#rate-limits)). The profile then opens; its **Merge with…**
+    joins it to an existing contact, and the card's **Add to contact…** stays available after Back.
+    When the lookup finds no one the card says so ("Not on Telegram"), and when the network is
+    limiting lookups it says to try again later. A code the network can't look up (a LinkedIn
+    slug, an Instagram, GitHub or Reddit username, a Matrix or XMPP address), or one whose network
+    has no logged-in account, has no **Open profile**;
+  - **Open link** opens the URL through the app's link handling (see [links.md](links.md)), so a
+    suspicious link shows the warning sheet first;
   - **Close** dismisses the card, and scanning resumes. The same code is not shown again right
     after it was closed.
-- Nothing is sent and no chat is started on a scan; the only network call is the tapped **Message
-  on <network>**.
+- Nothing is sent and no chat is started on a scan; the only network calls are a tapped **Message
+  on <network>** and a tapped **Open profile**'s lookup.
 

@@ -375,4 +375,90 @@ class ConnectTest {
         assertNull(profileLink("messenger", "", "", "not-numeric"))
         parseScan("https://www.messenger.com/t/100004").let { assertEquals("messenger", it.network); assertEquals("100004", it.nativeId) }
     }
+
+    /** Every format Connect's scanner and NFC reads recognise (views.md "Connect", "Scanning"). */
+    @Test
+    fun scannerReadsEveryProfileFormat() {
+        data class Want(val network: String, val username: String = "", val nativeId: String = "", val phone: String = "")
+        val cases = mapOf(
+            "https://www.linkedin.com/in/alice-example?fromQR=1" to Want("linkedin", username = "alice-example"),
+            "https://wa.me/16135550101" to Want("whatsapp", phone = "+16135550101"),
+            "https://t.me/alice_example" to Want("telegram", username = "alice_example"),
+            "https://t.me/+16135550101" to Want("telegram", phone = "+16135550101"),
+            "https://signal.me/#p/+16135550101" to Want("signal", phone = "+16135550101"),
+            "https://m.me/alice.example" to Want("messenger", username = "alice.example"),
+            "https://m.me/100004" to Want("messenger", nativeId = "100004"),
+            "https://www.messenger.com/t/100004" to Want("messenger", nativeId = "100004"),
+            "https://www.facebook.com/alice.example" to Want("messenger", username = "alice.example"),
+            "https://www.facebook.com/profile.php?id=100004" to Want("messenger", nativeId = "100004"),
+            "https://www.instagram.com/alice.example" to Want("instagram", username = "alice.example"),
+            "https://x.com/alice_example" to Want("x", username = "alice_example"),
+            "https://twitter.com/alice_example" to Want("x", username = "alice_example"),
+            "https://discord.com/users/80351110224678912" to Want("discord", nativeId = "80351110224678912"),
+            "https://github.com/alice-example" to Want("github", username = "alice-example"),
+            "https://www.reddit.com/u/alice_example" to Want("reddit", username = "alice_example"),
+            "https://www.reddit.com/user/alice_example" to Want("reddit", username = "alice_example"),
+            "https://matrix.to/#/@alice:example.org" to Want("matrix", nativeId = "@alice:example.org"),
+        )
+        for ((raw, want) in cases) {
+            val s = parseScan(raw)
+            assertEquals(ScanKind.Profile, s.kind, raw)
+            assertEquals(want.network, s.network, raw)
+            if (want.username.isNotEmpty()) assertEquals(want.username, s.username, raw)
+            if (want.nativeId.isNotEmpty()) assertEquals(want.nativeId, s.nativeId, raw)
+            if (want.phone.isNotEmpty()) assertEquals(listOf(want.phone), s.phones, raw)
+        }
+        parseScan("xmpp:alice@example.org").let { assertEquals("xmpp", it.network) }
+        parseScan("tel:+16135550101").let { assertEquals(listOf("+16135550101"), it.phones) }
+        parseScan("mailto:alice@example.com").let { assertEquals(listOf("alice@example.com"), it.emails) }
+        parseScan("BEGIN:VCARD\nVERSION:4.0\nFN:Alice Example\nTEL:+16135550101\nEMAIL:alice@example.com\nURL:https://www.linkedin.com/in/alice-example\nEND:VCARD").let {
+            assertEquals(ScanKind.Contact, it.kind)
+            assertEquals("Alice Example", it.name)
+            assertEquals(listOf("+16135550101"), it.phones)
+            assertEquals(listOf("alice@example.com"), it.emails)
+            assertTrue(it.urls.contains("https://www.linkedin.com/in/alice-example"))
+        }
+        parseScan("MECARD:N:Example,Bob;TEL:+16135550102;EMAIL:bob@example.com;;").let {
+            assertEquals(ScanKind.Contact, it.kind)
+            assertEquals(listOf("+16135550102"), it.phones)
+            assertEquals(listOf("bob@example.com"), it.emails)
+        }
+        parseScan("https://example.com/menu").let { assertEquals(ScanKind.Link, it.kind); assertEquals("https://example.com/menu", it.link) }
+    }
+
+    @Test
+    fun openProfileOnlyWhereTheNetworkCanIdentifyThem() {
+        val caps = listOf("discord", "messenger", "x", "linkedin", "telegram", "whatsapp", "signal", "instagram", "github")
+            .map { NetworkChatCaps(it, accountId = "$it:1", startChat = true) }
+        fun target(raw: String) = openProfileTarget(parseScan(raw), caps)
+        assertEquals(MessageTarget("discord", "discord:1", nativeId = "80351110224678912"), target("https://discord.com/users/80351110224678912"))
+        assertEquals(MessageTarget("messenger", "messenger:1", nativeId = "100004"), target("https://www.messenger.com/t/100004"))
+        assertEquals(MessageTarget("x", "x:1", nativeId = "12345"), target("https://x.com/intent/user?user_id=12345"))
+        assertEquals(MessageTarget("x", "x:1", identifier = "@alice_example"), target("https://x.com/alice_example"))
+        assertEquals(MessageTarget("telegram", "telegram:1", identifier = "@alice_example"), target("https://t.me/alice_example"))
+        assertEquals(MessageTarget("telegram", "telegram:1", identifier = "+16135550101"), target("https://t.me/+16135550101"))
+        assertEquals(MessageTarget("whatsapp", "whatsapp:1", identifier = "+16135550101"), target("https://wa.me/16135550101"))
+        assertEquals(MessageTarget("signal", "signal:1", identifier = "+16135550101"), target("https://signal.me/#p/+16135550101"))
+        // A slug or username no lookup resolves has no Open profile.
+        assertNull(target("https://www.linkedin.com/in/alice-example"))
+        assertNull(target("https://www.instagram.com/alice.example"))
+        assertNull(target("https://github.com/alice-example"))
+        assertNull(target("https://m.me/alice.example"))
+        // Nor does a network with no logged-in account, a contact card or a plain link.
+        assertNull(openProfileTarget(parseScan("https://discord.com/users/80351110224678912"), emptyList()))
+        assertNull(target("tel:+16135550101"))
+        assertNull(target("https://example.com/menu"))
+    }
+
+    @Test
+    fun oneMatchOpensTheProfileOnce() {
+        val s = parseScan("https://www.linkedin.com/in/alice-example")
+        val one = ConnectMatch(listOf(PersonSummary(7)))
+        assertTrue(opensProfileDirectly(s, one, lastOpened = null))
+        assertFalse(opensProfileDirectly(s, one, lastOpened = s.raw))
+        assertFalse(opensProfileDirectly(s, ConnectMatch(listOf(PersonSummary(7), PersonSummary(8))), null))
+        assertFalse(opensProfileDirectly(s, ConnectMatch(), null))
+        val bitchat = parseScan("bitchat://verify?v=1&noise=aa&sig=bb")
+        assertFalse(opensProfileDirectly(bitchat, one, null))
+    }
 }

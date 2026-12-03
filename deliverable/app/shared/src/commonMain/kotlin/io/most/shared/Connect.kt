@@ -56,8 +56,21 @@ suspend fun Api.connectMatch(s: Scanned): ConnectMatch = client.request("connect
             put("network", s.network); put("native_id", s.nativeId); put("username", s.username)
         })))
     }
+    // Profile links match by their canonical keys (people.md "Connect codes").
+    put("urls", JsonArray((s.urls + listOfNotNull(s.link)).distinct().map { JsonPrimitive(it) }))
     if (s.kind == ScanKind.Bitchat) put("bitchat", s.raw)
 })
+
+/**
+ * Records the identity a scanned code names and returns its person (views.md "Connect", "Open
+ * profile"). Call only after the user tapped it: a phone number or username is one lookup.
+ */
+suspend fun Api.connectOpen(t: MessageTarget): Long {
+    val res: Map<String, Long> = client.request("connect.open", buildJsonObject {
+        put("network", t.network); put("account_id", t.accountId); put("native_id", t.nativeId); put("identifier", t.identifier)
+    })
+    return res["person_id"] ?: 0L
+}
 
 /** Saves the scanned code as a card on the device, linked to [personId] when not 0. No network call. */
 suspend fun Api.connectSave(s: Scanned, personId: Long): Long {
@@ -630,6 +643,39 @@ internal val emailChatNetworks = listOf("googlechat")
  * start chats from what the code carries, for a phone number each logged-in network that starts
  * chats by phone, and for an email address each that starts chats by email.
  */
+/**
+ * What **Open profile** looks up for a profile code that matched no one (views.md "Connect"): its
+ * network ID, recorded with no request, or a phone number or username the network's identifier
+ * lookup resolves, on a logged-in account. Null when the network can't identify it, so the card
+ * offers no Open profile.
+ */
+fun openProfileTarget(s: Scanned, caps: List<NetworkChatCaps>): MessageTarget? {
+    if (s.kind != ScanKind.Profile) return null
+    val c = caps.firstOrNull { it.startChat && it.network == s.network } ?: return null
+    val phone = s.phones.firstOrNull { it.startsWith("+") }
+    return when (s.network) {
+        "discord", "messenger", "x" ->
+            s.nativeId.takeIf { it.isNotBlank() && it.all { ch -> ch.isDigit() } }?.let { MessageTarget(s.network, c.accountId, nativeId = it) }
+                ?: s.username.takeIf { s.network == "x" && it.isNotBlank() }?.let { MessageTarget("x", c.accountId, identifier = "@$it") }
+        "linkedin" -> s.nativeId.takeIf { it.startsWith("ACoA") }?.let { MessageTarget("linkedin", c.accountId, nativeId = it) }
+        "telegram" -> when {
+            s.username.isNotBlank() -> MessageTarget("telegram", c.accountId, identifier = "@" + s.username)
+            phone != null -> MessageTarget("telegram", c.accountId, identifier = phone)
+            else -> null
+        }
+        "whatsapp", "signal" -> phone?.let { MessageTarget(s.network, c.accountId, identifier = it) }
+        else -> null
+    }
+}
+
+/**
+ * Whether a scan's match opens the person's profile right away (views.md "Connect", "Opening the
+ * person"): exactly one person, not a Bitchat code (whose card says whether it verifies), and not
+ * the code that was opened last, which shows its card instead.
+ */
+fun opensProfileDirectly(s: Scanned, match: ConnectMatch, lastOpened: String?): Boolean =
+    match.persons.size == 1 && s.kind != ScanKind.Bitchat && match.bitchat == null && s.raw != lastOpened
+
 fun messageTargets(s: Scanned, caps: List<NetworkChatCaps>): List<MessageTarget> {
     val can = caps.filter { it.startChat }.associateBy { it.network }
     val out = mutableListOf<MessageTarget>()

@@ -828,7 +828,19 @@ it scans as contact data on the device.
   username the directory learned (the identity's `handle`), shown as `username` on each identity.
 - **Matching a scan** (`connect.match`) looks up, on the device only, the persons with an identity
   that has a scanned phone or email key, the scanned network ID, the scanned username as its handle,
-  or, for Bitchat, the fingerprint of the scanned Noise key. The user's own person never matches.
+  or, for Bitchat, the fingerprint of the scanned Noise key. It also matches by canonical key (see
+  [Identifier matching](#identifier-matching)): the key of each scanned profile link, and of each
+  scanned username on its network, equal to an identity's own verified key (a live handle or ID, an
+  imported record's own profile link) or to a profile link or IM address on one of the user's
+  contact cards. The user's own person never matches.
+- **Opening a scan's profile** (`connect.open`) records the identity a scan names when no person
+  matches it, and returns its person. A network ID the code carries (a Discord user ID, a Messenger
+  or X numeric ID, a LinkedIn member ID) is recorded on the device as that network's identity with a
+  `lookup` source for a logged-in account of the network, and makes no request. A phone number or
+  username is looked up once through the network's identifier lookup on a logged-in account, the
+  way New conversation looks one up (see [directory.md](directory.md#live-search)), under that
+  account's lookup budget, gap and backoff; the hit is stored with a `lookup` source. A network with
+  no identifier lookup for that kind, or no logged-in account, gets an error and records nothing.
 - **Saving a scan** (`connect.save`) writes it as a contact card on the `qrcontacts` network (account
   `qrcontacts:device`, "Scanned codes"): the name, the phone and email keys, and the URLs and
   username in the card's extra data. Like any card it glues identities with the same phone or email

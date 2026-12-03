@@ -275,6 +275,8 @@ type connectMatchParams struct {
 	Phones []string     `json:"phones"`
 	Emails []string     `json:"emails"`
 	Refs   []connectRef `json:"refs"`
+	// URLs are the scanned profile links, matched by their canonical keys.
+	URLs []string `json:"urls"`
 	// Bitchat is a scanned bitchat://verify code.
 	Bitchat string `json:"bitchat"`
 }
@@ -321,6 +323,22 @@ func (c *Core) connectMatch(ctx context.Context, p connectMatchParams) (*Connect
 		if u := strings.TrimPrefix(strings.TrimSpace(r.Username), "@"); u != "" {
 			clauses = append(clauses, `(i.network = ? AND lower(COALESCE(json_extract(i.extra, '$.handle'), '')) = lower(?))`)
 			args = append(args, r.Network, u)
+		}
+	}
+	// Canonical keys (people.md "Connect codes"): a scanned link or username equal to an
+	// identity's own key or to a link on one of the user's contact cards.
+	keys := people.ScanKeys(p.URLs, "", "", "")
+	for _, r := range p.Refs {
+		keys = append(keys, people.ScanKeys(nil, r.Network, r.NativeID, r.Username)...)
+	}
+	if len(keys) > 0 {
+		ids, err := people.IdentitiesByKeys(ctx, c.Store.DB, keys)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			clauses = append(clauses, `i.id = ?`)
+			args = append(args, id)
 		}
 	}
 	if p.Bitchat != "" {
@@ -487,11 +505,55 @@ func (c *Core) connectMessage(p connectMessageParams) (*store.Conversation, erro
 	if !isChatNetwork(p.Network) {
 		return nil, fmt.Errorf("%s can't start chats from mux", networkDisplayName(p.Network))
 	}
+	if email := people.NormalizeEmail(strings.TrimSpace(p.Identifier)); p.NativeID == "" && email != "" {
+		// An email has no lookup on its own; only a connector that opens a DM from one takes it.
+		if !networks.StartsByEmail(p.Network) {
+			return nil, fmt.Errorf("%s can't start a chat from an email address", networkDisplayName(p.Network))
+		}
+		accountID := p.AccountID
+		if accountID == "" {
+			caps := c.chatCaps(p.Network)
+			if !caps.StartChat {
+				return nil, errors.New(caps.StartReason)
+			}
+			accountID = caps.AccountID
+		}
+		return c.startChatByEmail(p.Network, accountID, email)
+	}
+	identityID, accountID, err := c.connectIdentity(p, false)
+	if err != nil {
+		return nil, err
+	}
+	return c.startChat(identityID, accountID)
+}
+
+// connectOpen records the identity a scanned code names and returns its person (people.md
+// "Connect codes"). It runs only on the user's tap of "Open profile".
+func (c *Core) connectOpen(p connectMessageParams) (map[string]int64, error) {
+	if strings.Contains(strings.TrimSpace(p.Identifier), "@") && !strings.HasPrefix(strings.TrimSpace(p.Identifier), "@") {
+		return nil, errors.New("an email address has no profile to look up")
+	}
+	identityID, _, err := c.connectIdentity(p, true)
+	if err != nil {
+		return nil, err
+	}
+	person, err := people.Resolve(c.ctx, c.Store, identityID)
+	if err != nil {
+		return nil, err
+	}
+	c.markPeopleDirty()
+	return map[string]int64{"identity_id": identityID, "person_id": person}, nil
+}
+
+// connectIdentity finds or records the identity a scanned code names on its network, for a
+// logged-in account: by the network ID it carries, with no request, or by one identifier lookup.
+// With lookup, the identity gets a lookup source for that account.
+func (c *Core) connectIdentity(p connectMessageParams, lookup bool) (int64, string, error) {
 	accountID := p.AccountID
 	if accountID == "" {
 		caps := c.chatCaps(p.Network)
 		if !caps.StartChat {
-			return nil, errors.New(caps.StartReason)
+			return 0, "", errors.New(caps.StartReason)
 		}
 		accountID = caps.AccountID
 	}
@@ -501,45 +563,47 @@ func (c *Core) connectMessage(p connectMessageParams) (*store.Conversation, erro
 		err := c.Store.DB.QueryRowContext(c.ctx, `SELECT id FROM most_identity WHERE network = ? AND native_id = ?`, p.Network, p.NativeID).Scan(&identityID)
 		if err != nil {
 			if identityID, _, err = c.Store.EnsureIdentity(c.ctx, p.Network, p.NativeID, mx); err != nil {
-				return nil, err
+				return 0, "", err
 			}
 			c.markPeopleDirty()
 		}
-		return c.startChat(identityID, accountID)
+		if lookup {
+			if err = c.Store.UseIdentity(c.ctx, identityID, accountID); err != nil {
+				return 0, "", err
+			}
+		}
+		return identityID, accountID, nil
 	}
 	identifier := strings.TrimSpace(p.Identifier)
 	if identifier == "" {
-		return nil, errors.New("this code names no one to message")
-	}
-	if email := people.NormalizeEmail(identifier); email != "" {
-		// An email has no lookup on its own; only a connector that opens a DM from one takes it.
-		if !networks.StartsByEmail(p.Network) {
-			return nil, fmt.Errorf("%s can't start a chat from an email address", networkDisplayName(p.Network))
-		}
-		return c.startChatByEmail(p.Network, accountID, email)
+		return 0, "", errors.New("this code names no one to look up")
 	}
 	t := c.directoryTarget(accountID)
 	if t == nil {
-		return nil, errors.New("that account isn't logged in")
+		return 0, "", errors.New("that account isn't logged in")
+	}
+	// Opening a profile takes only an exact identifier lookup, never a search's first result.
+	if lookup && !t.CanResolve(identifier) {
+		return 0, "", fmt.Errorf("%s can't look that up", networkDisplayName(p.Network))
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
 	defer cancel()
 	res := c.live().RunNow(ctx, fmt.Sprint("connect", searchSeq.Add(1)), t, identifier, nil)
 	if len(res.Hits) == 0 && res.Error != "" {
-		return nil, errors.New(res.Error)
+		return 0, "", errors.New(res.Error)
 	}
 	if len(res.Hits) == 0 && (res.State == "backoff" || res.State == "limited") {
-		return nil, fmt.Errorf("%s is limiting lookups right now; try again later", networkDisplayName(p.Network))
+		return 0, "", fmt.Errorf("%s is limiting lookups right now; try again later", networkDisplayName(p.Network))
 	}
 	if len(res.Hits) == 0 {
 		// The lookup found no account for it (views.md "Connect"): "Not on Signal".
-		return nil, fmt.Errorf("Not on %s", networkDisplayName(p.Network))
+		return 0, "", fmt.Errorf("Not on %s", networkDisplayName(p.Network))
 	}
 	hit := res.Hits[0]
 	if _, err := c.addLiveIdentity(accountID, hit.UserID); err != nil {
-		return nil, err
+		return 0, "", err
 	}
-	return c.startChat(hit.IdentityID, accountID)
+	return hit.IdentityID, accountID, nil
 }
 
 func (c *Core) handleConnect(method string, params json.RawMessage) (result any, ok bool, err error) {
@@ -561,6 +625,13 @@ func (c *Core) handleConnect(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		res, err := c.connectSave(c.ctx, p)
+		return res, ok, err
+	case "connect.open":
+		p, err := parse[connectMessageParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.connectOpen(p)
 		return res, ok, err
 	case "connect.message":
 		p, err := parse[connectMessageParams](params)

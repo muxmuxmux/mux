@@ -3,6 +3,16 @@
   "buildId": "android-20261203-graph-sources-places",
   "items": [
     {
+      "id": "connect-scan-opens-profile",
+      "description": "Scanning a known person's code on Connect opens their profile",
+      "destination": "inbox"
+    },
+    {
+      "id": "connect-scan-open-profile-lookup",
+      "description": "Open profile from a scanned code for someone not yet in mux",
+      "destination": "inbox"
+    },
+    {
       "id": "connect-messenger-code-opens-app",
       "description": "Connect's Messenger code opens the Messenger app on iPhone and Android",
       "destination": "inbox"

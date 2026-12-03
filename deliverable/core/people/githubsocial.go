@@ -18,12 +18,7 @@ import (
 // names: a GitHub profile's social accounts, and a contact card's websites and IM addresses
 // (people.md "Identifier matching").
 func loadSocial(ctx context.Context, db *sql.DB, snap *snapshot) error {
-	rows, err := db.QueryContext(ctx, `SELECT id, network, native_id, COALESCE(json_extract(extra, '$.handle'), ''),
-			COALESCE(json_extract(extra, '$.github'), ''), COALESCE(json_extract(extra, '$.export_url'), ''),
-			COALESCE(json_extract(extra, '$.contact_details'), '')
-		FROM most_identity WHERE json_valid(extra) AND (json_extract(extra, '$.handle') IS NOT NULL
-			OR network IN ('github', 'matrix', 'xmpp') OR json_extract(extra, '$.export_url') IS NOT NULL
-			OR json_extract(extra, '$.contact_details') IS NOT NULL)`)
+	rows, err := db.QueryContext(ctx, socialQuery)
 	if err != nil {
 		return err
 	}
@@ -46,14 +41,7 @@ func loadSocial(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			}
 			r.handle = network + ":" + h
 		}
-		switch {
-		case network == store.InstagramExportNetwork && h != "":
-			r.key = liveKey("instagram", "", h)
-		case store.IsLinkedInArchiveIdentity(network, nativeID):
-			r.key = CanonicalKey(exportURL)
-		default:
-			r.key = liveKey(network, nativeID, handle)
-		}
+		r.key = ownKey(network, nativeID, handle, exportURL)
 		if network == "github" && gh != "" {
 			var p struct {
 				Twitter string `json:"twitter"`
@@ -72,18 +60,8 @@ func loadSocial(ctx context.Context, db *sql.DB, snap *snapshot) error {
 				}
 			}
 		}
-		if IsContactNetwork(network) && details != "" {
-			var values []store.ContactDetailValue
-			if json.Unmarshal([]byte(details), &values) == nil {
-				for _, v := range values {
-					switch v.Kind {
-					case "website", "profile_url", "im":
-						if k := CanonicalKey(v.Value); k != "" {
-							r.social = append(r.social, socialRef{k, "card"})
-						}
-					}
-				}
-			}
+		for _, k := range cardKeys(network, details) {
+			r.social = append(r.social, socialRef{k, "card"})
 		}
 	}
 	if err = rows.Err(); err != nil {
@@ -93,6 +71,110 @@ func loadSocial(ctx context.Context, db *sql.DB, snap *snapshot) error {
 		return err
 	}
 	return loadProfileLinks(ctx, db, snap)
+}
+
+// socialQuery reads the identities that can carry a canonical key: their network, native ID,
+// handle, GitHub profile, export URL and contact card details.
+const socialQuery = `SELECT id, network, native_id, COALESCE(json_extract(extra, '$.handle'), ''),
+		COALESCE(json_extract(extra, '$.github'), ''), COALESCE(json_extract(extra, '$.export_url'), ''),
+		COALESCE(json_extract(extra, '$.contact_details'), '')
+	FROM most_identity WHERE json_valid(extra) AND (json_extract(extra, '$.handle') IS NOT NULL
+		OR network IN ('github', 'matrix', 'xmpp') OR json_extract(extra, '$.export_url') IS NOT NULL
+		OR json_extract(extra, '$.contact_details') IS NOT NULL)`
+
+// ownKey is the canonical key an identity verifies about itself, or "".
+func ownKey(network, nativeID, handle, exportURL string) string {
+	h := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(handle), "@"))
+	if _, rest, found := strings.Cut(h, ":"); found && rest != "" {
+		h = rest
+	}
+	switch {
+	case network == store.InstagramExportNetwork && h != "":
+		return liveKey("instagram", "", h)
+	case store.IsLinkedInArchiveIdentity(network, nativeID):
+		return CanonicalKey(exportURL)
+	default:
+		return liveKey(network, nativeID, handle)
+	}
+}
+
+// cardKeys are the canonical keys of a contact card's websites, profile links and IM addresses.
+func cardKeys(network, details string) []string {
+	if !IsContactNetwork(network) || details == "" {
+		return nil
+	}
+	var values []store.ContactDetailValue
+	if json.Unmarshal([]byte(details), &values) != nil {
+		return nil
+	}
+	var out []string
+	for _, v := range values {
+		switch v.Kind {
+		case "website", "profile_url", "im":
+			if k := CanonicalKey(v.Value); k != "" {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
+}
+
+// IdentitiesByKeys lists the identities whose own canonical key, or one of whose contact card
+// links, is one of keys (views.md "Connect": a scanned profile link opens its person).
+func IdentitiesByKeys(ctx context.Context, db *sql.DB, keys []string) ([]int64, error) {
+	want := map[string]bool{}
+	for _, k := range keys {
+		if k != "" {
+			want[k] = true
+		}
+	}
+	if len(want) == 0 {
+		return nil, nil
+	}
+	rows, err := db.QueryContext(ctx, socialQuery)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		var network, nativeID, handle, gh, exportURL, details string
+		if err = rows.Scan(&id, &network, &nativeID, &handle, &gh, &exportURL, &details); err != nil {
+			return nil, err
+		}
+		if want[ownKey(network, nativeID, handle, exportURL)] {
+			out = append(out, id)
+			continue
+		}
+		for _, k := range cardKeys(network, details) {
+			if want[k] {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
+// ScanKeys are the canonical keys a scanned code names: those of its links, and of a username or
+// ID on its network.
+func ScanKeys(urls []string, network, nativeID, username string) []string {
+	var out []string
+	for _, u := range urls {
+		if k := CanonicalKey(u); k != "" {
+			out = append(out, k)
+		}
+	}
+	if network != "" {
+		if k := liveKey(network, nativeID, username); k != "" {
+			out = append(out, k)
+		}
+		if network == "messenger" && allDigits(nativeID) {
+			out = append(out, "facebook:id:"+nativeID)
+		}
+	}
+	return out
 }
 
 // profileLinkPattern finds profile links in free text: a URL, or a bare host and path.
