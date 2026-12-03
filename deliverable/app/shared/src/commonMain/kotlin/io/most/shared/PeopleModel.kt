@@ -29,6 +29,8 @@ data class Thread(
     val networks: List<String> = emptyList(),
     /** [networks] by latest activity, most recent first, for the avatar's network cluster. */
     val recentNetworks: List<String> = emptyList(),
+    /** For a person's row: the other networks they can be reached on in the profile, without a chat yet. */
+    val reachableNetworks: List<String> = emptyList(),
     val accountIds: List<String> = emptyList(),
     val lastActivityTs: Long = 0,
     val unreadCount: Int = 0,
