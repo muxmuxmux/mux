@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mux-rule-auto-send",
+  "buildId": "android-20261202-person-network-actions",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1680,6 +1680,16 @@
     {
       "id": "mux-rule-auto-send",
       "description": "mux can send replies on its own from your rules and scheduled follow-ups",
+      "destination": "inbox"
+    },
+    {
+      "id": "person-network-actions",
+      "description": "Block, report, delete or remove someone on the network itself from the chat menu, where the network supports it",
+      "destination": "inbox"
+    },
+    {
+      "id": "person-actions-matrix-steam",
+      "description": "Ignore Matrix users, and ignore or remove Steam friends, from mux",
       "destination": "inbox"
     }
   ]
