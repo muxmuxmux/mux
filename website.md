@@ -8,7 +8,8 @@ use fictional contacts and messages.
 ## Downloads
 
 [/download/](https://getmux.app/download/) lists Android and macOS separately with their current
-requirements. A Google Play internal beta link is for invited testers once an active release is
+requirements. The Android direct download links to the latest release-variant APK in the public Mux
+releases repository, with its `SHA256SUMS` and Corresponding Source. A Google Play internal beta link is for invited testers once an active release is
 available to that list. Link to the official F-Droid listing once it serves Mux. A macOS download
 points to the versioned Developer ID–signed, notarized artifact in the public Mux releases
 repository. Show the current status until visitors can use the download.
