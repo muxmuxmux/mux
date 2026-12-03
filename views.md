@@ -2185,10 +2185,12 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   voice note. It goes away when they stop, when their message arrives, or when the network's
   indicator times out without a refresh (a few seconds; each network sets its own). Typing is never
   stored. The hub row and the person view show the same state.
-- In the mux assistant's chat, a reply renders as Markdown in an ordinary received bubble. Its
+- In the mux assistant's chat, a reply renders as Markdown in an ordinary received bubble that
+  starts at the normal left margin: no avatar sits beside replies, so no space is kept for one. Its
   streaming text and the stored reply are one bubble with one list key, so the reply grows in
-  place and keeps its width and position when it is stored. The bubble shows the turn's live
-  status, and the header's subtitle shows the same label while the turn runs (see
+  place and keeps its width and position when it is stored. A stored reply that is only emoji
+  follows **Jumbo emoji**; a reply never changes to jumbo while it streams. The bubble shows the
+  turn's live status, and the header's subtitle shows the same label while the turn runs (see
   [mux-ai.md](mux-ai.md#replies)).
 - If receipts are suppressed and the Incognito bar is enabled, the composer offers
   **Send receipts now**. The action applies to the eligible Incognito conversations in view.

@@ -291,6 +291,18 @@ func TestDeviceIntentIsPerCapability(t *testing.T) {
 		"summarize my inbox":                  nil,
 		"what did Bob say yesterday?":         nil,
 		"can you say that more politely?":     nil,
+		// Ways people ask to hear something (a live report: "Speak the poem aloud").
+		"Speak the poem aloud":  {"phone.tts.speak"},
+		"read that out loud":    {"phone.tts.speak"},
+		"can you read it to me": {"phone.tts.speak"},
+		"read me the poem":      {"phone.tts.speak"},
+		"speak the summary":     {"phone.tts.speak"},
+		"read it for me":        {"phone.tts.speak"},
+		"read the poem out":     {"phone.tts.speak"},
+		// Reading is not hearing: these grant nothing.
+		"read my latest email":    nil,
+		"did Alice read it?":      nil,
+		"what does the poem say?": nil,
 	}
 	for text, want := range cases {
 		s := DeriveIntent(text)

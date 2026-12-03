@@ -226,4 +226,21 @@ class MuxAIReplyTest {
         assertNull(Item(4, kind = "message", payload = obj("""{"muxai":{"id":"u_1","kind":"user","text":"hi"}}""")).muxAIReplyView())
         assertEquals("Typing…", muxAIReplyChip(stored.withStatus(st.status)))
     }
+
+    @Test
+    fun repliesStartAtTheNormalLeftMargin() {
+        // The mux chat is a 1:1 with no avatar beside replies, so no sender gutter is reserved.
+        assertEquals(0f, MuxAIBubbleStyle.Reply.gutter.value)
+    }
+
+    @Test
+    fun onlyAStoredReplyOfOnlyEmojiIsJumbo() {
+        val smile = MuxAIReplyView("msg_1", "\uD83D\uDE42")
+        // While streaming the reply keeps its bubble, so nothing jumps.
+        assertNull(muxAIReplyLayout(smile, stored = false).jumbo)
+        assertNull(muxAIReplyLayout(smile.copy(status = MuxAIStatus(itemId = "msg_1", state = "typing", label = "Typing…")), stored = true).jumbo)
+        assertEquals(1, muxAIReplyLayout(smile, stored = true).jumbo?.size)
+        assertNull(muxAIReplyLayout(MuxAIReplyView("msg_2", "Sure \uD83D\uDE42"), stored = true).jumbo)
+        assertNull(muxAIReplyLayout(MuxAIReplyView("msg_3", "**bold**"), stored = true).jumbo)
+    }
 }

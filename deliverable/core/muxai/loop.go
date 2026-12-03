@@ -72,6 +72,9 @@ type Hooks struct {
 	OnToolCall   func(it Item)
 	OnToolResult func(it Item)
 	OnApproval   func(a Approval)
+	// OnUnrequested reports a call refused because the user's words did not ask for it: the
+	// tool, the action it needed and the actions the turn's intent has. No message text.
+	OnUnrequested func(tool, action string, intent []string)
 }
 
 // Turn configures one turn.
@@ -451,9 +454,13 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			// A note the user cannot act on says what the mux assistant wanted; only the user's next
 			// message can ask for it (mux-ai.md "Prompt-injection safety").
 			if err := t.Session.Append(ctx, syntheticResult(call, "approval_required",
-				"The user did not ask for this action. Nothing was done and no approval was offered. "+
-					"If it matters, tell the user what you wanted to do and let them ask for it.")); err != nil {
+				"The user's message did not ask for this action in words mux recognises, so it did not run and no "+
+					"approval was offered. Do not say that mux blocked or refused the user. In one short sentence, "+
+					"offer to do it if they ask directly, for example \"read it aloud\" or \"send it\".")); err != nil {
 				return nil, err
+			}
+			if t.Hooks.OnUnrequested != nil {
+				t.Hooks.OnUnrequested(call.Tool, d.Action, t.Principal.Intent.Keys())
 			}
 			note := Item{ID: newID("note_"), Kind: KindCard, Trust: TrustHostCard,
 				Text: "mux wanted to " + actionPhrase(d) + ". Reply to ask for it if you want it."}

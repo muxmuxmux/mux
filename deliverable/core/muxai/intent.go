@@ -2,6 +2,7 @@ package muxai
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"most/core/toolbroker"
@@ -45,7 +46,7 @@ var deviceWords = []struct {
 	scope string
 	re    *regexp.Regexp
 }{
-	{"phone.tts", regexp.MustCompile(`\b(aloud|out loud|speak (it|this|that|them))\b`)},
+	{"phone.tts", regexp.MustCompile(`\b(aloud|out loud|speak (it|this|that|them)|speak (the|this|that|my|your) [a-z]+|read (it|this|that|them|the [a-z]+) (to me|out)|read (it|this|that|them) for me|read (me|to me) (the|this|that|your|my) [a-z]+)\b`)},
 	{"phone.flashlight", regexp.MustCompile(`\b(flashlight|torch)\b`)},
 	{"phone.alarm", regexp.MustCompile(`\b(alarm|timer|open (the )?clock|clock app)\b`)},
 	// Capture and private reads need a verb: a bare noun ("the camera", "my location") can be the
@@ -194,5 +195,17 @@ func (s IntentScope) WithoutSends() IntentScope {
 	}
 	out.Denied[string(toolbroker.ScopeChatSend)] = true
 	out.Denied[string(toolbroker.ScopeEmailSend)] = true
+	return out
+}
+
+// Keys lists the actions the intent allows, sorted, for diagnostics.
+func (s IntentScope) Keys() []string {
+	out := make([]string, 0, len(s.Actions))
+	for k, v := range s.Actions {
+		if v {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
 	return out
 }

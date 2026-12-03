@@ -622,8 +622,9 @@ locations the user attaches.
   prompt without them is read-only. When the model calls a draft, write or device tool outside
   the scope, Core refuses the call before any approval exists, so there is no approval card. A note the user
   cannot act on appears in the chat instead: **mux wanted to <action>. Reply to ask for it if
-  you want it.** The note names only the kind of action, never the call's arguments. The user's
-  next message sets a new scope if they want it. Model output, tool data and compaction entries
+  you want it.** The note names only the kind of action, never the call's arguments. The model
+  is told not to say that mux blocked the user, but to offer the action if they ask directly. The
+  user's next message sets a new scope if they want it. Model output, tool data and compaction entries
   never widen the scope. Within the scope, the host checks the action, the account and the exact
   target, then asks for approval of the exact content and destination.
 - **Rules.** Only a direct instruction in the mux assistant chat creates a rule proposal. A background

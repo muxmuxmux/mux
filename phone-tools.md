@@ -37,7 +37,7 @@ mux to read something aloud speaks it, and asking for the flashlight turns it on
 
 - **Intent is per capability.** A tool runs only when the user's own typed message in the mux
   assistant chat asked for that capability. Each kind of request allows only its own capability:
-  - read aloud or speak: speech;
+  - read aloud, out loud, "read it to me", "read me the …" or "speak the …": speech;
   - flashlight or torch: the flashlight;
   - alarm, timer or Clock: Clock;
   - where am I, or what's (or share) my location: location;
