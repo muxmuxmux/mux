@@ -59,4 +59,20 @@ class MostApp : Application() {
         // Talk mode's own voices, downloaded only on the user's tap (talk-mode.md "mux voices").
         io.most.shared.installMuxVoices(this)
     }
+
+    // The speech model is freed under memory pressure, unless Talk mode or the voice panel keeps it
+    // (talk-mode.md "Loading speech"); critical pressure always frees it.
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val critical = level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE
+        if (critical || level >= TRIM_MEMORY_BACKGROUND || level == TRIM_MEMORY_RUNNING_LOW) {
+            io.most.shared.LanguageTools.speech.trim(critical)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        io.most.shared.LanguageTools.speech.trim(critical = true)
+    }
 }
