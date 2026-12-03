@@ -140,6 +140,9 @@ func TestCardsAreNotNetworks(t *testing.T) {
 	_ = s.AddIdentityKey(ctx, wa, "phone", "+16135550001")
 	tg, _, _ := s.EnsureIdentity(ctx, "telegram", "77", "")
 	_ = s.AddIdentityKey(ctx, tg, "phone", "+16135550002")
+	// Both are people the user chats with, so both persons are known.
+	_ = s.AddIdentitySource(ctx, wa, "whatsapp:me", store.OriginChat, "", 0)
+	_ = s.AddIdentitySource(ctx, tg, "telegram:me", store.OriginChat, "", 0)
 	if _, err := Sync(ctx, o, "CA", []Contact{
 		{Key: "a", Name: "Joe Rivers", Phones: []string{"+16135550001"}},
 		{Key: "b", Name: "Joe Rivers", Phones: []string{"+16135550002"}},
