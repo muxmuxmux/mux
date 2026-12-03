@@ -1804,6 +1804,10 @@ So `mux` keeps Telegram's connection itself:
   every 60 s, well under the 115 s idle timeout. It reaches gotd's client through reflection on the
   connector's unexported `client` field; a test fails if upstream renames it. mautrix-telegram and
   gotd are not changed.
+- While the phone is awake for any reason, the core also pings Telegram every 90 s, so a connection
+  that gotd reopened after a drop stays open instead of reaching the idle timeout again two minutes
+  later. This timer never wakes the phone: it is a plain Go timer, which stops while the CPU sleeps,
+  and it only sends the same plain ping. Its unanswered pings are left to the keepalive pass below.
 - If a ping goes unanswered for 8 s and the connection had been connected for at least 15 s, the
   core restarts it with a fresh client (a gotd client cannot connect again once disconnected). A
   connection that is reconnecting, as after a network change, is left to gotd, so the two never
