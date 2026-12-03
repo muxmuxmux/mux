@@ -3,6 +3,11 @@
   "buildId": "android-20261203-graph-sources-places",
   "items": [
     {
+      "id": "graph-history-progress-controls",
+      "description": "Follow, pause and turn off the graph history pass in People & contacts",
+      "destination": "settings"
+    },
+    {
       "id": "connect-nfc-tap-share",
       "description": "Share your Connect code by tapping phones over NFC",
       "destination": "inbox"
