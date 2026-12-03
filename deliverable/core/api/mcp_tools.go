@@ -82,7 +82,7 @@ const (
 	pPage      = `"limit":{"type":"integer","minimum":1,"maximum":50,"description":"Page size, default 20."},"cursor":{"type":"string","description":"Opaque cursor from the previous page; pass unchanged."}`
 	pChat      = `"chat_id":{"type":"string","description":"Chat ID from a chat result."}`
 	pAccounts  = `"account_ids":{"type":"array","items":{"type":"string"},"description":"Only these granted accounts."}`
-	pTimeRange = `"time_range":{"type":"object","additionalProperties":false,"properties":{"start":{"type":"string","description":"Inclusive start: RFC 3339 or YYYY-MM-DD."},"end":{"type":"string","description":"Exclusive end: RFC 3339 or YYYY-MM-DD."}},"description":"Optional date range, e.g. {\"start\":\"2026-11-01\"} for mail since November 1."}`
+	pTimeRange = `"time_range":{"type":"object","additionalProperties":false,"properties":{"start":{"type":"string","description":"Inclusive start: RFC 3339, or YYYY-MM-DD in the user's time zone."},"end":{"type":"string","description":"Exclusive end: RFC 3339, or YYYY-MM-DD in the user's time zone."}},"description":"Optional date range, e.g. {\"start\":\"2026-11-01\"} for mail since November 1."}`
 )
 
 var readOnly = tb.Annotations{ReadOnly: true, Idempotent: true}
@@ -156,7 +156,8 @@ type timeRange struct {
 	End   string `json:"end,omitempty"`
 }
 
-func (t *timeRange) millis() (since, until int64, err error) {
+// millis reads the range; dates and times without an offset are read in loc, the device's zone.
+func (t *timeRange) millis(loc *time.Location) (since, until int64, err error) {
 	if t == nil {
 		return 0, 0, nil
 	}
@@ -171,7 +172,7 @@ func (t *timeRange) millis() (since, until int64, err error) {
 			if layout == time.RFC3339 {
 				v, err = time.Parse(layout, s)
 			} else {
-				v, err = time.ParseInLocation(layout, s, time.Local)
+				v, err = time.ParseInLocation(layout, s, loc)
 			}
 			if err == nil {
 				return v.UnixMilli(), nil
@@ -659,7 +660,7 @@ func (c *Core) mcpListMessages(ctx context.Context, call *tb.Call) (*tb.Result, 
 	if err != nil {
 		return nil, err
 	}
-	since, until, err := in.TimeRange.millis()
+	since, until, err := in.TimeRange.millis(c.location())
 	if err != nil {
 		return nil, err
 	}
@@ -763,7 +764,7 @@ func (c *Core) mcpSearchEmail(ctx context.Context, call *tb.Call) (*tb.Result, e
 	if err := call.Decode(&in); err != nil {
 		return nil, err
 	}
-	since, until, err := in.TimeRange.millis()
+	since, until, err := in.TimeRange.millis(c.location())
 	if err != nil {
 		return nil, err
 	}
@@ -772,7 +773,7 @@ func (c *Core) mcpSearchEmail(ctx context.Context, call *tb.Call) (*tb.Result, e
 		return nil, err
 	}
 	// Gmail-style operators in the query become filters; explicit fields win.
-	op := parseEmailOperators(in.Query, time.Now())
+	op := parseEmailOperators(in.Query, c.now().In(c.location()))
 	pick := func(explicit, fromOp string) string {
 		if strings.TrimSpace(explicit) != "" {
 			return explicit
@@ -878,7 +879,7 @@ func (c *Core) mcpSearchItems(ctx context.Context, call *tb.Call, domain tb.Scop
 	if strings.TrimSpace(in.Query) == "" {
 		return nil, tb.Errorf(tb.ErrInvalidArgument, "query is required")
 	}
-	since, until, err := in.TimeRange.millis()
+	since, until, err := in.TimeRange.millis(c.location())
 	if err != nil {
 		return nil, err
 	}

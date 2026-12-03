@@ -178,7 +178,7 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 		}
 	}
 	sendLog := &bgSendLog{c: c, h: h, source: "rule", sourceID: req.RuleID,
-		inner: &muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intent.BrokerScopes(), Profile: req.Profile}}
+		inner: &muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intent.BrokerScopes(), Profile: req.Profile, Zone: c.muxAIZone}}
 	tap := &muxfollowup.TapRegistry{}
 
 	sess := &muxAIMemSession{}
@@ -192,7 +192,7 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 		Principal: muxai.Principal{Profile: req.Profile, Account: req.AccountID, TurnID: turnID, Epoch: 1, Background: true, Intent: intent},
 		Provider:  provider, Model: model, Instructions: muxAIRuleInstructions,
 		Registries: muxai.Registries{sendLog, tap},
-		Session:    sess, MaxCalls: req.MaxCalls, MaxTokens: req.MaxTokens,
+		Session:    sess, MaxCalls: req.MaxCalls, MaxTokens: req.MaxTokens, Now: c.now, Zone: c.muxAIZone,
 	}
 	// A quiet "Working…" on the hub row while it runs (mux-ai.md "Replies").
 	c.publishMuxAIBackgroundStatus(h.ConvID, turnID, muxai.StateWorking)
@@ -230,7 +230,8 @@ func (r muxAIRunner) Run(ctx context.Context, req muxrules.BackgroundRequest) (m
 // muxAIEventRecord is the matched item as provenance-tagged untrusted data.
 func (c *Core) muxAIEventRecord(ctx context.Context, ev muxrules.Event) map[string]any {
 	rec := map[string]any{"trust": muxai.TrustUntrustedData, "network_id": ev.Network, "source_account_id": ev.AccountID,
-		"conversation_id": ev.ConversationID, "item_id": ev.ItemID, "time": ev.Time.UnixMilli()}
+		"conversation_id": ev.ConversationID, "item_id": ev.ItemID, "time": ev.Time.UnixMilli(),
+		"time_local": ev.Time.In(c.muxAIZone()).Format(time.RFC3339)}
 	if ev.SenderAddress != "" {
 		rec["sender"] = map[string]string{"address": ev.SenderAddress}
 	} else if ev.SenderProviderID != "" {

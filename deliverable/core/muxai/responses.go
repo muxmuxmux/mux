@@ -59,7 +59,9 @@ func (p *Responses) body(req Request) map[string]any {
 				"description": t.Description, "parameters": nonEmptyJSON(t.Parameters), "strict": false})
 		}
 		body["tools"] = tools
-		body["parallel_tool_calls"] = false
+		// One response may carry several calls; the loop runs plain reads among them concurrently
+		// (mux-ai.md "Several calls in one response").
+		body["parallel_tool_calls"] = true
 	}
 	if req.MaxOutput > 0 && !p.Endpoint.SubscriptionPreview {
 		body["max_output_tokens"] = req.MaxOutput
