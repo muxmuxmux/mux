@@ -169,9 +169,31 @@ func verifyExactReportSpamMove(t *testing.T, archiveExplicit bool) {
 	if err := json.Unmarshal(call(t, c, "email.report.options", p), &options); err != nil {
 		t.Fatal(err)
 	}
+	// The options never wait on the server: they return at once even while it hangs.
+	fake.StallNewConnections(true)
+	started := time.Now()
+	if err := json.Unmarshal(call(t, c, "email.report.options", p), &options); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("the options waited %v on the Not spam check", elapsed)
+	}
 	if !slices.Equal(options.Already, []string{"spam", "unsubscribed"}) || options.Archive || options.Spam || options.Mute ||
-		options.Unsubscribe != nil || !options.NotSpam {
+		options.Unsubscribe != nil || !options.NotSpamCheck {
 		t.Fatalf("an email already in Spam: %+v", options)
+	}
+	// The separate check gives up quietly on a hung server, and finds the email once it answers.
+	var check struct{ Available bool }
+	saved := gmail.JunkCheckTimeout
+	gmail.JunkCheckTimeout = 300 * time.Millisecond
+	started = time.Now()
+	if err := json.Unmarshal(call(t, c, "email.report.not_spam", p), &check); err != nil || check.Available || time.Since(started) > 3*time.Second {
+		t.Fatalf("a hung Not spam check: %+v %v", check, err)
+	}
+	gmail.JunkCheckTimeout = saved
+	fake.StallNewConnections(false)
+	if err := json.Unmarshal(call(t, c, "email.report.not_spam", p), &check); err != nil || !check.Available {
+		t.Fatalf("the Not spam check did not find the email in Spam: %v", err)
 	}
 	// Not spam moves exactly that email back to the Inbox; a replay finds nothing to move.
 	p.Actions = []string{"notspam"}
@@ -186,7 +208,7 @@ func verifyExactReportSpamMove(t *testing.T, archiveExplicit bool) {
 	if err := json.Unmarshal(call(t, c, "email.report.options", p), &options); err != nil {
 		t.Fatal(err)
 	}
-	if options.NotSpam || !slices.Equal(options.Already, []string{"removed"}) {
+	if options.NotSpamCheck || !slices.Equal(options.Already, []string{"removed"}) {
 		t.Fatalf("after Not spam: %+v", options)
 	}
 }

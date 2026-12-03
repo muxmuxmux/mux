@@ -112,11 +112,47 @@ class EmailReportTest {
 
     @Test
     fun notSpamIsOfferedOnlyWhenTheServerStillShowsTheEmailInJunk() {
-        val inSpam = emailReportChoices(EmailReportOptions(already = listOf("spam"), notSpam = true))
+        val inSpam = emailReportChoices(EmailReportOptions(already = listOf("spam"), notSpamCheck = true), notSpam = true)
         assertEquals(listOf("notspam"), inSpam.map { it.id })
         assertTrue(inSpam.single().description.contains("Best effort"))
         assertTrue(emailReportChoices(EmailReportOptions(already = listOf("spam"))).isEmpty())
         assertEquals("Moved to Inbox", emailReportConfirmation(setOf("notspam")))
+    }
+
+    @Test
+    fun theNotSpamSlotNeverHoldsUpTheSheet() {
+        // Pending: a spinner in the slot while everything else is already shown.
+        assertEquals(NotSpamSlot.Checking, notSpamSlot(check = true, answer = null, failed = false))
+        val pending = EmailReportOptions(mute = true, already = listOf("spam"), notSpamCheck = true)
+        assertEquals(listOf("mute"), emailReportChoices(pending, notSpam = false).map { it.id })
+        // Resolved: the action appears.
+        assertEquals(NotSpamSlot.Offered, notSpamSlot(check = true, answer = true, failed = false))
+        assertEquals(listOf("notspam", "mute"), emailReportChoices(pending, notSpam = true).map { it.id })
+        // No, a timeout or an error: omitted quietly.
+        assertEquals(NotSpamSlot.Omitted, notSpamSlot(check = true, answer = false, failed = false))
+        assertEquals(NotSpamSlot.Omitted, notSpamSlot(check = true, answer = null, failed = true))
+        assertEquals(NotSpamSlot.Omitted, notSpamSlot(check = false, answer = null, failed = false))
+    }
+
+    @Test
+    fun theNotSpamCheckIsItsOwnCall() = runTest {
+        val calls = mutableListOf<String>()
+        val api = Api(object : CoreClient {
+            override val events: SharedFlow<JsonObject> = MutableSharedFlow()
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                calls += method
+                return MostJson.parseToJsonElement(when (method) {
+                    "email.report.options" -> """{"mute":true,"already":["spam"],"not_spam_check":true}"""
+                    "email.report.not_spam" -> """{"available":true}"""
+                    else -> error(method)
+                })
+            }
+        })
+        val target = EmailReportTarget(1, 2, "imap:fixture")
+        assertTrue(api.emailReportOptions(target).notSpamCheck)
+        assertEquals(listOf("email.report.options"), calls)
+        assertTrue(api.emailReportNotSpam(target))
+        assertEquals(listOf("email.report.options", "email.report.not_spam"), calls)
     }
 
     @Test
