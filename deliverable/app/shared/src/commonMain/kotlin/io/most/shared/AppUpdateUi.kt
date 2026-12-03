@@ -99,6 +99,8 @@ fun AppUpdateRows(
 /** The card's line about automatic installs for a ready update; null when there is nothing to say. */
 internal fun autoInstallNote(state: AppUpdateState): String? = when {
     state.status != AppUpdateState.Status.Ready -> null
+    // The error line (such as "Allow mux to install apps, then tap Install again") says it already.
+    state.error != null -> null
     state.confirm -> "Android asked to confirm this update. Tap Install."
     !state.silentSupported || !state.autoInstall -> null
     state.waiting != null -> "Installs by itself when mux is idle. Waiting: ${state.waiting.replaceFirstChar { it.lowercase() }}."

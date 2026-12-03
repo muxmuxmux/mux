@@ -295,16 +295,23 @@ class AppUpdater(
     val state: StateFlow<AppUpdateState> = _state.asStateFlow()
     private val mutex = Mutex()
     private var manifest: ReleaseManifest? = null
+    private var restored = false
 
     /** Restores a known update after a restart, and drops a file the installed version made stale. */
     suspend fun restore() {
         if (!enabled) { files.delete(); return }
-        mutex.withLock {
-            announceAutomaticInstall()
-            val m = prefs.lastManifest?.let(AppUpdatePolicy::parse)
-            if (m == null) { files.delete(); return }
-            apply(m, notes = null, autoDownload = false)
-        }
+        mutex.withLock { restoreLocked() }
+    }
+
+    /** Once per process, whichever of [restore] and [autoInstall] runs first. */
+    private suspend fun restoreLocked() {
+        if (restored) return
+        restored = true
+        announceAutomaticInstall()
+        if (manifest != null) return
+        val m = prefs.lastManifest?.let(AppUpdatePolicy::parse)
+        if (m == null) { files.delete(); return }
+        apply(m, notes = null, autoDownload = false)
     }
 
     /** The periodic tick: checks when automatic checks are on and due. */
@@ -370,6 +377,8 @@ class AppUpdater(
     suspend fun autoInstall(conditions: suspend () -> InstallConditions) {
         if (!enabled || !prefs.autoInstall || !AppUpdatePolicy.silentSupported(host.sdkInt)) return
         mutex.withLock {
+            // The first tick after a restart can come before restore(): restore here first.
+            restoreLocked()
             val st = _state.value
             if (st.status != AppUpdateState.Status.Ready || st.dismissed) return
             val m = manifest ?: return
