@@ -154,11 +154,11 @@ class TalkVoicesTest {
 
     // ---- mux voices as the third engine (talk-mode.md "mux voices") ----
 
-    private class MuxSide(installed: Boolean = true) {
+    private class MuxSide {
         val system = FakeSpeechOutput()
         val mux = FakeSpeechOutput()
-        var installed = installed
-        val speech = TalkSpeechRouter(system, { mux }, { installed })
+        var installed = true
+        val speech = TalkSpeechRouter(system, { mux }, { this.installed })
     }
 
     @Test
