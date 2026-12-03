@@ -450,8 +450,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
             out.play()
             val config = GenerationConfig(speed = rate.coerceIn(0.5f, 2f), referenceAudio = reference, referenceSampleRate = RATE,
                 numSteps = 3)
-            engine.generateWithConfigAndCallback(text, config, SherpaRuntime.callback { chunk ->
-                if (generation.get() != gen) return@callback 0
+            engine.generateWithConfigAndCallback(text, config, jniFloatCallback { chunk ->
+                if (generation.get() != gen) return@jniFloatCallback 0
                 out.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
                 written += chunk.size
                 1

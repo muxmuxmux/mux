@@ -190,8 +190,8 @@ private class PiperSpeechOutput(private val dir: File, context: Context) : Speec
         var samples = 0L
         var writing = 0L
         var firstChunkMs = -1L
-        tts.generateWithCallback(text, sid = 0, speed = rate, callback = SherpaRuntime.callback { chunk ->
-            if (generation.get() != gen) return@callback 0
+        tts.generateWithCallback(text, sid = 0, speed = rate, callback = jniFloatCallback { chunk ->
+            if (generation.get() != gen) return@jniFloatCallback 0
             if (firstChunkMs < 0) firstChunkMs = (System.nanoTime() - started) / 1_000_000
             samples += chunk.size
             val w = System.nanoTime()
