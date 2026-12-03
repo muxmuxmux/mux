@@ -225,7 +225,10 @@ selected actions and reports their outcomes separately.
   `Message-ID`. It moves the message back to the Inbox with a standard IMAP move, and the next
   sync brings it back into `mux`. This is best effort: Gmail does not document how a move out of
   Spam affects its spam filtering **[unverified]**, and other servers may treat it only as a
-  folder move.
+  folder move. The popup never waits for this check: it opens with everything else at once,
+  shows a small spinner where **Not spam** would be while the server is asked, adds the choice
+  when the answer is yes, and leaves it out without an error when the answer is no, the check
+  fails or it takes longer than 10 seconds.
 - When Gmail's **Report spam** is selected, the available Archive option becomes checked and
   disabled. Its description explains that moving to Spam removes the thread from Inbox. Clearing
   Spam restores the user's previous Archive choice. **Apply** issues one move to Spam for these
