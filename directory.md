@@ -136,7 +136,7 @@ while the account's **Sync contacts** is not **Off**.
 | Network | Roster read | When | Budget |
 |---|---|---|---|
 | WhatsApp | The groups the account is in, with their members and member count, in one request (whatsmeow `GetJoinedGroups`) | Once chat sync settles after pairing, then with each weekly pass | 1 a day |
-| WhatsApp | Which address-book numbers have WhatsApp (whatsmeow `IsOnWhatsApp`), then the found accounts' profiles (`GetUserInfo`) | After a contacts sync adds numbers WhatsApp has not been asked about | 50 numbers per request, at least 2 minutes apart, 500 numbers a day; each number asked at most once every 30 days |
+| WhatsApp | Which address-book numbers have WhatsApp (whatsmeow `IsOnWhatsApp`), then the found accounts' profiles (`GetUserInfo`), only for card numbers WhatsApp's own contact store and LID map do not already know | After a contacts sync adds such numbers | 20 numbers per request, at least 10 minutes apart, 60 numbers a day; each number asked at most once every 30 days |
 | Messenger | The friends list (messagix `GetContactsTask`), page by page | Once after login settles, then every 30 days | 1 page every 10 minutes, 10 pages a day; the first pass stops after one page unless it succeeded |
 
 - A roster group is stored whether or not it has a chat in `mux`: its name, its member count, its
