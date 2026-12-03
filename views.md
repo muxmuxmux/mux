@@ -339,6 +339,9 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Incognito**, a toggle (below);
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
+  - **Sharing live location**, only while the user shares a live location, with a green badge
+    holding the number of shares. It opens the list of running shares with **Stop** and **Stop
+    all** (see [location-sharing.md](location-sharing.md#sending));
   - **Merge suggestions**, only while there are open merge suggestions, with a green badge after
     its name holding their number (the same count as the suggestion cards on the
     [Merge suggestions page](#merge-suggestions-page)).
@@ -2292,10 +2295,12 @@ The composer has an attachment button and an emoji button in channel, group and 
     moves the map back to the user.
   - **Share live location**, only where the network keeps a live location moving (Telegram and Matrix, see
     [location-sharing.md](location-sharing.md#sending)): the user's point and the durations
-    **15 min**, **1 h** and **8 h** (1 h picked).
+    **15 min**, **1 h** and **8 h** (1 h picked), and **Until I stop** where the network keeps one
+    with no end (Telegram). While Incognito is on it carries a warning that sharing sends the
+    location until it ends.
   - The map takes the space that is left, so the choices and the primary button always stay on
     screen, above the keyboard and the navigation bar. The primary button is **Send** for a point
-    and **Share for 1 h** (the picked duration) for live. Nothing is sent before it; the sheet
+    and **Share for 1 h** (the picked duration, **Share until I stop** for no end) for live. Nothing is sent before it; the sheet
     closes once it has sent.
 - **Contact** picks one phone contact and sends it as a contact card.
 - **Event** lists the user's upcoming events from the device calendar (asking for the calendar

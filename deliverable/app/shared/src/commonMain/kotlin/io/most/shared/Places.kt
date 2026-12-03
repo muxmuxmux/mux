@@ -71,6 +71,7 @@ fun locationOptions(media: MediaFeatures?): List<LocationOption> = buildList {
 /** The primary button of the location sheet: "Send" for a point, "Share for 1 h" for live. */
 fun locationPrimaryLabel(option: LocationOption, liveDurationS: Long, sending: Boolean): String = when {
     sending -> if (option == LocationOption.Live) "Sharing…" else "Sending…"
+    option == LocationOption.Live && liveDurationS == LiveUntilStopped -> "Share until I stop"
     option == LocationOption.Live -> "Share for " + (LiveDurations.firstOrNull { it.second == liveDurationS }?.first ?: "1 h")
     else -> "Send"
 }
@@ -86,6 +87,8 @@ fun LocationSheet(
     services: DeviceServices,
     options: List<LocationOption>,
     sending: Boolean,
+    untilStopped: Boolean = false,
+    incognito: Boolean = false,
     onSendPoint: (Double, Double, String) -> Unit,
     onShareLive: (Double, Double, Long) -> Unit,
     onError: (String) -> Unit,
@@ -178,13 +181,15 @@ fun LocationSheet(
                     else -> address!!
                 }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (option == LocationOption.Live) {
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for ((label, seconds) in LiveDurations) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((label, seconds) in liveDurations(untilStopped)) {
                             FilterChip(selected = liveDurationS == seconds, onClick = { liveDurationS = seconds }, label = { Text(label) })
                         }
                     }
-                    Text("Your location updates in this chat until then, or until you tap Stop.",
+                    Text(if (liveDurationS == LiveUntilStopped) "Your location updates in this chat until you tap Stop."
+                        else "Your location updates in this chat until then, or until you tap Stop.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (incognito) Text(LiveIncognitoWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
