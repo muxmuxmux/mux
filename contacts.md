@@ -49,7 +49,8 @@ phone number, and it needs no sign-in. It is also how Google contacts arrive: ke
 for the Google account in the phone's settings.
 
 - **Opt-in.** `mux` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, in
-  Settings → People & contacts or on the Suggestions screen. Until then it never reads the address book.
+  Settings → People & contacts, on the Suggestions screen or in Graph's
+  [Add more sources](graph.md#add-more-sources). Until then it never reads the address book.
 - **Reading.** Kotlin code reads `ContactsContract`: each contact's display name, phone numbers,
   email addresses and thumbnail photo.
 - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
@@ -91,9 +92,13 @@ for the Google account in the phone's settings.
   `ContentObserver`, debounced so a burst of changes is one sync). Each sync is complete, so a
   contact deleted on the phone loses its card. Only one sync runs at a time. At start it first
   compares a cheap fingerprint (the contact count and the latest change time) and skips the full
-  read when a sync ran in the last 10 minutes and nothing changed. The fingerprint includes a format
-  version, raised when a newer version keeps more of a card, so the first start after such an update
-  syncs in full and fills in existing cards.
+  read when a sync ran in the last 10 minutes and nothing changed. A change notice compares the
+  same fingerprint and skips the read when nothing changed since the last successful sync, since
+  other apps' sync adapters send notices without changing any contact. The fingerprint includes a
+  format version, raised when a newer version keeps more of a card, so the first start after such an
+  update syncs in full and fills in existing cards. A failed sync is tried once more a minute later.
+  Graph reads the address book's dates, addresses and employers from the same sync even when a card
+  failed to save.
 - **Health.** The Accounts row shows when Phone Contacts last synced or reports **Contact sync
   failed**. The red dot on More and the Accounts count include this failure until a sync succeeds.
   Open the Phone Contacts account for **Sync now**, or **Retry sync** after a failure. Both actions

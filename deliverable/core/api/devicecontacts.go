@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"most/core/graph"
 	"most/core/sources/devicecontacts"
 )
 
@@ -37,10 +38,11 @@ func (c *Core) handleDeviceContacts(method string, params json.RawMessage) (resu
 		return nil, false, nil
 	}
 	ok = true
+	// One parse serves the cards and Graph: the payload can be tens of megabytes.
 	p, err := parse[struct {
-		Network  string                   `json:"network"`
-		Region   string                   `json:"region"`
-		Contacts []devicecontacts.Contact `json:"contacts"`
+		Network  string          `json:"network"`
+		Region   string          `json:"region"`
+		Contacts []deviceContact `json:"contacts"`
 	}](params)
 	if err != nil {
 		return nil, ok, err
@@ -51,19 +53,33 @@ func (c *Core) handleDeviceContacts(method string, params json.RawMessage) (resu
 	if p.Network != "androidcontacts" && p.Network != "maccontacts" {
 		return nil, ok, fmt.Errorf("unknown device contacts network %q", p.Network)
 	}
+	contacts := make([]devicecontacts.Contact, len(p.Contacts))
+	for i := range p.Contacts {
+		contacts[i] = p.Contacts[i].Contact
+	}
 	res, err := devicecontacts.Sync(c.ctx, devicecontacts.Options{
 		Network: p.Network, Store: c.Store, Blobs: c.blobs,
 		AvatarURI: func(hash string) string { return string(c.blobs.URI(hash)) },
-	}, p.Region, p.Contacts)
+	}, p.Region, contacts)
+	// Graph reads the whole address book even when a card failed to save: its facts are keyed by
+	// card and replaced as a whole, so the next sync repairs nothing it wrote now.
+	c.graphCards(p.Network, p.Contacts)
+	if res != nil && (res.Changed > 0 || res.Removed > 0) {
+		c.markPeopleDirty()
+	}
 	if err != nil {
 		return nil, ok, err
 	}
 	c.log.Info().Str("network", p.Network).Int("cards", res.Cards).Int("changed", res.Changed).Int("removed", res.Removed).
 		Msg("Synced device contacts")
 	c.publishAccount(devicecontacts.AccountID(p.Network))
-	c.graphCards(p.Network, params)
-	if res.Changed > 0 || res.Removed > 0 {
-		c.markPeopleDirty()
-	}
 	return res, ok, nil
+}
+
+// deviceContact is one address-book entry with its Graph fields (graph.md "Card facts").
+type deviceContact struct {
+	devicecontacts.Contact
+	Events  []graph.CardEvent `json:"events"`
+	Company string            `json:"company"`
+	Title   string            `json:"title"`
 }

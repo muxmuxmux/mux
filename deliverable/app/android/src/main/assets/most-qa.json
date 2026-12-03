@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-graph-people-telegram",
+  "buildId": "android-20261203-graph-sources-places",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1876,6 +1876,26 @@
       "id": "telegram-fewer-reconnects",
       "description": "Telegram reconnects far less often while the phone sits idle",
       "destination": "accounts"
+    },
+    {
+      "id": "graph-empty-states",
+      "description": "A sparse Graph shows a small-graph card, the Map explains hidden guesses, and Add more sources turns on contacts, calls, calendar and mail",
+      "destination": "graph"
+    },
+    {
+      "id": "map-small-places",
+      "description": "The Map places people in small towns and villages",
+      "destination": "graph"
+    },
+    {
+      "id": "messenger-friends-known",
+      "description": "Messenger friends seen in groups count as known people in the Graph",
+      "destination": "graph"
+    },
+    {
+      "id": "contacts-sync-lighter",
+      "description": "Editing a phone contact still syncs within seconds, while background contact churn no longer triggers full re-syncs",
+      "destination": "graph"
     }
   ]
 }
