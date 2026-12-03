@@ -145,6 +145,7 @@ fun HubScreen(
     var threads by remember { mutableStateOf<List<Thread>?>(snapshot?.threads) }
     var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
     var answered by remember { mutableStateOf(false) }
+    LaunchedEffect(api) { LiveShares.refresh(api) } // More shows Sharing live location while one runs
     // Accounts that need attention, as the core decides them (views.md "Failing accounts"): read
     // again on every account or Google Photos change, every five minutes for a connection that stays
     // down, and each time the hub shows again, such as back from Accounts.
@@ -627,13 +628,18 @@ fun HubScreen(
                             leaveSearchFor(onQa)
                         }
                     }
-                    for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
+                    val liveShareCount = LiveShares.active(MinuteClock.now).size
+                    for (entry in hubMenuItems(scheduledCount, suggestionCount, liveShareCount)) when (entry) {
                         HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
                         HubMenuItem.Incognito -> IncognitoMenuItem {
                             overflow = false
                             setIncognito(!IncognitoState.on)
                         }
                         HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; leaveSearchFor { chrome.pick(ScheduledChannel) } })
+                        HubMenuItem.LiveShares -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Place),
+                            text = { Text("Sharing live location") },
+                            trailingIcon = { CountBadge(MenuBadge(liveShareCount, failing = false)) },
+                            onClick = { overflow = false; leaveSearchFor { AppNavigation.request(NavRequest.LiveShares) } })
                         HubMenuItem.MergeSuggestions -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Merge),
                             text = { Text("Merge suggestions") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
                             onClick = { overflow = false; leaveSearchFor(onSuggestions) })
@@ -1294,17 +1300,19 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
 }
 
 /** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
-enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Accounts, McpServer, Diagnostics, Settings }
+enum class HubMenuItem { Search, Incognito, Scheduled, LiveShares, MergeSuggestions, Accounts, McpServer, Diagnostics, Settings }
 
 /**
  * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
- * Merge suggestions only while suggestion cards are open, Accounts always, then MCP server and
+ * Sharing live location only while a share runs, Merge suggestions only while suggestion cards
+ * are open, Accounts always, then MCP server and
  * Diagnostics above Settings (mcp-server.md, login-and-health.md "Diagnostics").
  */
-fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> = buildList {
+fun hubMenuItems(scheduledCount: Int, suggestionCount: Int, liveShareCount: Int = 0): List<HubMenuItem> = buildList {
     add(HubMenuItem.Search)
     add(HubMenuItem.Incognito)
     if (scheduledCount > 0) add(HubMenuItem.Scheduled)
+    if (liveShareCount > 0) add(HubMenuItem.LiveShares)
     if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
     add(HubMenuItem.Accounts)
     add(HubMenuItem.McpServer)
