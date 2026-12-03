@@ -681,6 +681,9 @@ func (c *Core) startAll() {
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()
+	// Telegram's connection stays open while the phone is awake anyway (chat-networks.md).
+	c.peopleWG.Add(1)
+	go c.telegramAwakeLoop()
 	c.peopleWG.Add(1)
 	go c.calendarSubscriptionLoop()
 	// Messenger's encrypted history restore resumes where it stopped (chat-networks.md).
