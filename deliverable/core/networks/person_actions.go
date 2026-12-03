@@ -71,3 +71,75 @@ func PersonCaps(network string) (block, report, deleteChat, remove Capability) {
 	}
 	return n.Caps.Block, n.Caps.ReportSpam, n.Caps.DeleteChat, n.Caps.RemoveConnection
 }
+
+// Connect and add (people.md "Connect and add").
+
+// Connection states a connector reports.
+const (
+	ConnectionConnected = "connected"
+	ConnectionPending   = "pending"
+)
+
+// connectionAdder is the method the muxmuxmux forks add for the Connect row (Telegram
+// contacts.addContact, an XMPP roster add with a subscription request).
+type connectionAdder interface {
+	AddConnection(ctx context.Context, userID networkid.UserID) error
+}
+
+// connectionStater reports, from the connector's own cache, whether the user is connected or a
+// request is pending.
+type connectionStater interface {
+	ConnectionState(ctx context.Context, userID networkid.UserID) (string, error)
+}
+
+// directAdder adds a connection through the connector's own session (Discord's friend request).
+var directAdder = map[string]func(ctx context.Context, login *bridgev2.UserLogin, userID networkid.UserID) error{}
+
+// directState reads a connection's state through the connector's own session.
+var directState = map[string]func(ctx context.Context, login *bridgev2.UserLogin, userID networkid.UserID) (string, error){}
+
+// CanAddConnection reports whether the login can add a connection: its network declares
+// add_contact and the connector has a call for it. Matrix's Start chat goes through the core's
+// start-chat path instead.
+func CanAddConnection(network string, login *bridgev2.UserLogin) bool {
+	n, err := Get(network)
+	if err != nil || !n.Caps.AddContact.Supported || login == nil || login.Client == nil {
+		return false
+	}
+	if _, ok := login.Client.(connectionAdder); ok {
+		return true
+	}
+	return directAdder[network] != nil
+}
+
+// AddConnection adds the user to the account's contacts, friends or roster on the network.
+func AddConnection(ctx context.Context, network string, login *bridgev2.UserLogin, userID networkid.UserID) error {
+	if !CanAddConnection(network, login) {
+		return ErrPersonActionUnsupported
+	}
+	if a, ok := login.Client.(connectionAdder); ok {
+		return a.AddConnection(ctx, userID)
+	}
+	return directAdder[network](ctx, login, userID)
+}
+
+// ConnectionState is the connector's own view of the connection: ConnectionConnected,
+// ConnectionPending, or "" when it does not know or there is none.
+func ConnectionState(ctx context.Context, network string, login *bridgev2.UserLogin, userID networkid.UserID) string {
+	if login == nil || login.Client == nil {
+		return ""
+	}
+	var (
+		state string
+		err   error
+	)
+	if s, ok := login.Client.(connectionStater); ok {
+		state, err = s.ConnectionState(ctx, userID)
+	} else if f := directState[network]; f != nil {
+		state, err = f(ctx, login, userID)
+	}
+	if err != nil {
+		return ""
+	}
+	return state
+}

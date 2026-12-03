@@ -795,6 +795,42 @@ An assistant or MCP client can propose these actions only through the approval p
 [safety.md](safety.md#rules)): Hide, Unhide, Block in mux and Unblock are **Contacts** actions,
 and Forget is a **Delete** action.
 
+## Connect and add
+
+A person's profile can add them on the networks they are on: a friend request, a contact, a
+roster entry or a new chat. It is the counterpart of [On the network](#on-the-network) and follows
+the same rules (see [safety.md](safety.md#person-actions-on-a-network)): one explicit tap on one
+person's profile, a confirmation that says what happens on that network, the same pacing, and an
+entry in the person's action history. `mux` never adds anyone by itself, from a suggestion, a
+search result, Graph or a rule, and never in bulk.
+
+Each network's `add_contact` and `follow` capabilities say what is offered, or why not (see
+[networks.md](networks.md#capabilities)).
+
+| Network | Action | What happens there | State shown |
+|---|---|---|---|
+| Telegram | **Add to Telegram contacts** | `contacts.addContact` with the name Telegram knows; the user's own phone number is never shared | **In Telegram contacts** |
+| Discord | **Add friend** | A friend request to that user | **Friends**, or **Request sent** |
+| XMPP | **Add to roster** | A roster entry and a presence subscription request | **In roster**, or **Request sent** |
+| Matrix | **Start chat** | A new direct chat with that user, who is invited | — |
+| Steam | **Add friend** | A friend request to that Steam account | **Friends**, or **Request sent** |
+| WhatsApp, Signal, Google Messages, SMS and email | **Add to phone contacts** | Android's own new-contact screen opens with the name and the number or address filled in; the user saves it there | **In your contacts**, when a contact card already has it |
+| LinkedIn | **Open in LinkedIn** | The member's profile opens in the LinkedIn app, where the user can Connect or Follow | **Connected** (1st degree), when LinkedIn says so |
+| Facebook / Messenger | **Open in Facebook** | Their profile opens in the Facebook app, where the user can add them | **Friends**, when Messenger says so |
+| Instagram | **Open in Instagram** | Their profile opens in the Instagram app, where the user can follow them | — |
+| X | **Open in X** | Their profile opens in the X app, where the user can follow them | — |
+| GitHub | **Follow** where the account granted the `user:follow` scope, otherwise **Open on GitHub** | `PUT /user/following/{login}` | **Following** |
+
+- LinkedIn invitations, Facebook friend requests and Instagram and X follows are not sent from
+  `mux`: none of the pinned connectors makes those calls, and making them from an unofficial client
+  is what those networks restrict accounts for. The profile opens in their own app instead.
+- An action is offered only for an identity the person really has on that network and for an
+  account the active profile includes, signed in and able to make the call. A network with no
+  action shows no button; a person already connected shows the state instead of the action.
+- When the network does not confirm, the profile shows the error and nothing is retried.
+- Add to phone contacts writes nothing itself. Once the user saves the card, it is a contact card
+  like any other and links the person as usual (see [Merge rules](#merge-rules)).
+
 ## Profiles
 
 A person can be a member of a profile (see [views.md](views.md#profiles)). The membership names one

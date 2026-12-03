@@ -1881,6 +1881,15 @@ it, from the core or the connection to it, keeps the page open with the error an
   - **Call** (see [Call](#call)), when there is a way to call them.
   - **Star** or **Starred**, when Graph offers Keep in touch for this person. Tapping toggles the
     same star used by Graph's Keep in touch.
+- **Connect row**: under the actions, one small outlined button per network where the person can be
+  added (see [people.md](people.md#connect-and-add)), each with the network's glyph and its words
+  ("Add friend", "Add to Telegram contacts", "Start chat", "Add to phone contacts", "Open in
+  LinkedIn"). The row scrolls sideways when it does not fit. Where the network already reports the
+  person as connected, the button is a quiet label with the state instead ("Friends", "Request
+  sent", "In roster", "Connected") and does nothing. Tapping a button opens a confirmation naming
+  the network, the account and what happens there ("Send Alice a friend request on Discord? They
+  see it in Discord."); Open in … and Add to phone contacts open at once, since they change nothing
+  by themselves. The user's own profile has no Connect row.
 - The connections graph appears below the header actions when it has connections to show.
 
 ### Profile menu

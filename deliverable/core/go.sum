@@ -169,6 +169,8 @@ github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1 h1:7JgDBR
 github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202023956-029fc43f3ea1/go.mod h1:u9nh+jicn06qLT7DcznhgLfeooDf8J/qXJkYt2m4QZY=
 github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202213512-2b5d6ed3f765 h1:JMdnG8OfG8cLWL9fe8w1CBWIic4gMHsltPCRWVB5F/Q=
 github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261202213512-2b5d6ed3f765/go.mod h1:u9nh+jicn06qLT7DcznhgLfeooDf8J/qXJkYt2m4QZY=
+github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261203141153-7158a2eb3436 h1:S97tIsOUZ+2gayNdicuDAfVD7DniQnnbZhFvKiCs88I=
+github.com/muxmuxmux/mautrix-xmpp v0.2.2-0.20261203141153-7158a2eb3436/go.mod h1:u9nh+jicn06qLT7DcznhgLfeooDf8J/qXJkYt2m4QZY=
 github.com/muxmuxmux/meta v0.2611.1-0.20261201232448-a53a2f38d0c1 h1:rl6eCvRymcNx3IT6cOpb77uQXE1xG05hVxK+WLM15x0=
 github.com/muxmuxmux/meta v0.2611.1-0.20261201232448-a53a2f38d0c1/go.mod h1:0O4lY8DuYDoQgV6s+r9Pzwqo+ruG/OH7D19htj/E3/A=
 github.com/muxmuxmux/meta v0.2611.1-0.20261202020025-34bdf59909f5 h1:CuWF0EsQKnLO6XreOG6x9LVv2n8KG9o5Mv+2tt/Vbl8=
@@ -233,6 +235,8 @@ github.com/muxmuxmux/telegram v0.2611.1-0.20261202213125-7016f7290e7f h1:lDlxedE
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202213125-7016f7290e7f/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202215312-403b5fddaf39 h1:uNxE1lJ/Ep0jqDNtECjnrvr6VXHtQWHMvCkKp8VlQao=
 github.com/muxmuxmux/telegram v0.2611.1-0.20261202215312-403b5fddaf39/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
+github.com/muxmuxmux/telegram v0.2611.1-0.20261203140902-1c379c113b43 h1:H/IfyTWCNVXFR5tcCtvKI9W2rOVw98g5VBaM1xpq9z4=
+github.com/muxmuxmux/telegram v0.2611.1-0.20261203140902-1c379c113b43/go.mod h1:8uv3BDqOFJGzvR49WNvAMr4WP0xT6WINBXwJB4dKXAU=
 github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb h1:PgVsp6rvenXQ7rVx+O9oUn9Hi9rT+3IvUwGe6vHCxW4=
 github.com/muxmuxmux/twitter v0.2609.1-0.20261202021546-e0dedb7584bb/go.mod h1:7bSNKjsZzOREvFBr4sCJ08lwSDJUB+4PVx1y9JF5UMY=
 github.com/muxmuxmux/twitter v0.2609.1-0.20261202202543-5d5eb21baeb4 h1:/sOQKbhHeb2aTnOo/pt3rtMr2GWd1Q6PL4P1hVoGHBo=

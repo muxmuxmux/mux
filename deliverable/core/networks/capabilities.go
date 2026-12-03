@@ -73,6 +73,9 @@ type Capabilities struct {
 	ReportSpam       Capability `json:"report_spam"`
 	DeleteChat       Capability `json:"delete_chat"`
 	RemoveConnection Capability `json:"remove_connection"`
+	// AddContact and Follow are the profile's Connect row (people.md "Connect and add").
+	AddContact Capability `json:"add_contact"`
+	Follow     Capability `json:"follow"`
 }
 
 // PresenceMode is how a network delivers others' presence.
@@ -114,7 +117,8 @@ func (c Capabilities) fields() map[string]Capability {
 		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail, "realtime_custom_status": c.CustomStatus, "stories": c.Stories,
 		"presence_broadcast": c.PresenceBroadcast, "incoming_calls": c.IncomingCalls, "chat_customization": c.ChatCustomization,
 		"typing_receive": c.TypingReceive, "typing_send": c.TypingSend,
-		"block": c.Block, "report_spam": c.ReportSpam, "delete_chat": c.DeleteChat, "remove_connection": c.RemoveConnection}
+		"block": c.Block, "report_spam": c.ReportSpam, "delete_chat": c.DeleteChat, "remove_connection": c.RemoveConnection,
+		"add_contact": c.AddContact, "follow": c.Follow}
 }
 
 // BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
@@ -184,6 +188,8 @@ var IncomingMailCapabilities = Capabilities{
 	ReportSpam:          No("email uses its own Report spam (email.md)"),
 	DeleteChat:          No("email threads are deleted per message"),
 	RemoveConnection:    No("email has no connections"),
+	AddContact:          No("email has no contacts on the network; the profile offers Add to phone contacts"),
+	Follow:              No("email has no following"),
 }
 
 // SteamCapabilities describes the Android Steam Friends source.
@@ -208,6 +214,8 @@ var SteamCapabilities = Capabilities{
 	ReportSpam:          No("Steam reports stay in Steam"),
 	DeleteChat:          No("Steam Friends chats have no delete"),
 	RemoveConnection:    Yes("SteamFriends.removeFriend on the Android transport: Remove friend"),
+	AddContact:          No("the Android Steam transport has no add-friend call wired yet"),
+	Follow:              No("Steam has no following"),
 }
 
 var MacMessagesCapabilities = Capabilities{
@@ -231,6 +239,8 @@ var MacMessagesCapabilities = Capabilities{
 	ReportSpam:          No("reporting stays in Messages"),
 	DeleteChat:          No("deleting stays in Messages"),
 	RemoveConnection:    No("Messages has no connections"),
+	AddContact:          No("adding stays in Messages"),
+	Follow:              No("Messages has no following"),
 }
 
 // Source capabilities are declared separately from bridge registration and connector hooks.
@@ -259,6 +269,8 @@ var sourceCapabilities = map[string]Capabilities{
 		ReportSpam:          No("reporting stays in the SMS app"),
 		DeleteChat:          No("the SMS provider is read-only to mux"),
 		RemoveConnection:    No("SMS has no connections"),
+		AddContact:          No("the profile offers Add to phone contacts"),
+		Follow:              No("SMS has no following"),
 	},
 }
 
@@ -285,6 +297,8 @@ var MuxAICapabilities = Capabilities{
 	ReportSpam:          No("the assistant cannot be reported"),
 	DeleteChat:          No("the assistant chat is cleared in its own settings"),
 	RemoveConnection:    No("the assistant is not a connection"),
+	AddContact:          No("the assistant is fixed at setup"),
+	Follow:              No("the assistant has no following"),
 }
 
 // Reasons shared by several networks.
@@ -326,6 +340,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("the connector has no report call"),
 		DeleteChat:          Yes("app-state delete chat; leaving for groups"),
 		RemoveConnection:    No("WhatsApp contacts live in the phone's address book"),
+		AddContact:          No("WhatsApp has no friends on the network; the profile offers Add to phone contacts"),
+		Follow:              No("WhatsApp has no following"),
 	},
 	"telegram": {
 		Broadcasts:          Yes("throttled"),
@@ -348,6 +364,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          Yes("messages.reportSpam together with block"),
 		DeleteChat:          Yes("deleteHistory, leaving for basic groups"),
 		RemoveConnection:    Yes("contacts.deleteContacts: Remove from Telegram contacts (muxmuxmux/telegram RemoveConnection)"),
+		AddContact:          Yes("contacts.addContact: Add to Telegram contacts (muxmuxmux/telegram AddConnection)"),
+		Follow:              No("Telegram has no following"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -370,6 +388,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("the connector has no report task"),
 		DeleteChat:          Yes("Lightspeed DeleteThreadTask"),
 		RemoveConnection:    No("unfriending on Facebook is not offered (safety.md)"),
+		AddContact:          No("the connector has no friend-request call; the profile opens in Facebook"),
+		Follow:              No("Facebook follows are not sent from mux"),
 	},
 	"instagram": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -392,6 +412,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          Yes("the thread's spam report with block (muxmuxmux/meta)"),
 		DeleteChat:          Yes("the web client's delete-thread mutation"),
 		RemoveConnection:    No("unfollowing on Instagram is not offered (safety.md)"),
+		AddContact:          No("Instagram has followers, not contacts"),
+		Follow:              No("the connector has no follow call; the profile opens in Instagram"),
 	},
 	"gmessages": {
 		Broadcasts:          Yes("throttled"),
@@ -414,6 +436,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          Yes("BLOCK_AND_REPORT together with block"),
 		DeleteChat:          Yes("DeleteConversation on the paired phone"),
 		RemoveConnection:    No("contacts live in the phone's address book"),
+		AddContact:          No("contacts live in the phone; the profile offers Add to phone contacts"),
+		Follow:              No("SMS has no following"),
 	},
 	"signal": {
 		Broadcasts:          Yes("throttled"),
@@ -436,6 +460,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          Yes("BLOCK_AND_SPAM message-request response"),
 		DeleteChat:          Yes("message-request DELETE sync; leaving for groups"),
 		RemoveConnection:    No("Signal has no contact removal the connector makes"),
+		AddContact:          No("Signal has no contacts on the network; the profile offers Add to phone contacts"),
+		Follow:              No("Signal has no following"),
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
@@ -458,6 +484,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("the connector has no report call"),
 		DeleteChat:          Yes("DeleteConversation"),
 		RemoveConnection:    No("removing a connection on LinkedIn is not offered (safety.md)"),
+		AddContact:          No("the connector sends no invitations; the profile opens in LinkedIn"),
+		Follow:              No("the connector has no follow call; the profile opens in LinkedIn"),
 	},
 	"slack": {
 		Broadcasts:          Yes("throttled"),
@@ -480,6 +508,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("Slack has no user report the connector makes"),
 		DeleteChat:          Yes("conversations.close for DMs (muxmuxmux/slack); channels stay on this device"),
 		RemoveConnection:    No("workspace membership is not the user's to remove"),
+		AddContact:          No("workspace membership is not the user's to grant"),
+		Follow:              No("Slack has no following"),
 	},
 	"discord": {
 		GatewayFriendStatus: Yes("friend custom status, presence and activity from the linked session"),
@@ -503,6 +533,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("reporting from an unofficial client breaks Discord's terms"),
 		DeleteChat:          Yes("DELETE /channels/{id} closes a DM, through the connector's session"),
 		RemoveConnection:    Yes("RelationshipDelete: Remove friend"),
+		AddContact:          Yes("RelationshipFriendRequestSend through the connector's session: Add friend"),
+		Follow:              No("Discord has no following"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -525,6 +557,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("Reddit reports are not wired"),
 		DeleteChat:          No("Reddit chat deletes stay on this device"),
 		RemoveConnection:    No("Reddit has no connection to remove"),
+		AddContact:          No("Reddit chat has no friends to add"),
+		Follow:              No("Reddit follows are not sent from mux"),
 	},
 	"x": {
 		Broadcasts:          No("X chats never get broadcasts"),
@@ -547,6 +581,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("reporting breaks X's automation rules"),
 		DeleteChat:          Yes("the X Chat delete through the connector"),
 		RemoveConnection:    No("unfollowing on X is not offered (safety.md)"),
+		AddContact:          No("X has followers, not contacts"),
+		Follow:              No("the connector has no follow call; the profile opens in X"),
 	},
 	"line": {
 		Broadcasts:          No("LINE chats never get broadcasts"),
@@ -569,6 +605,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("the connector has no report call"),
 		DeleteChat:          Yes("the message-box cutoff through the connector"),
 		RemoveConnection:    No("removing LINE friends is not wired"),
+		AddContact:          No("adding LINE friends is not wired"),
+		Follow:              No("LINE has no following"),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
@@ -591,6 +629,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("the connector has no report call"),
 		DeleteChat:          No("Google Chat DMs cannot be deleted; spaces are left in Google Chat"),
 		RemoveConnection:    No("Google Chat has no connection to remove"),
+		AddContact:          No("Google Chat has no contacts to add"),
+		Follow:              No("Google Chat has no following"),
 	},
 	"matrix": {
 		Broadcasts:          Yes("throttled"),
@@ -613,6 +653,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("Matrix room reports are not wired"),
 		DeleteChat:          No("leaving Matrix rooms stays in the Matrix client"),
 		RemoveConnection:    No("Matrix has no connection to remove"),
+		AddContact:          Yes("createRoom with is_direct and an invite: Start chat (networks/matrix/startchat.go)"),
+		Follow:              No("Matrix has no following"),
 	},
 	"irc": {
 		Broadcasts:          No("IRC chats never get broadcasts"),
@@ -635,6 +677,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("IRC has no spam report"),
 		DeleteChat:          No("IRC channels are left with PART in an IRC client"),
 		RemoveConnection:    No("IRC has no contacts"),
+		AddContact:          No("IRC has no contacts"),
+		Follow:              No("IRC has no following"),
 	},
 	"xmpp": {
 		Broadcasts:          Yes("throttled"),
@@ -657,6 +701,8 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("XMPP has no spam report the connector makes"),
 		DeleteChat:          No("XMPP chats are deleted on this device only"),
 		RemoveConnection:    Yes("roster removal: Remove from contacts (muxmuxmux/mautrix-xmpp RemoveConnection)"),
+		AddContact:          Yes("roster set and presence subscribe: Add to roster (muxmuxmux/mautrix-xmpp AddConnection)"),
+		Follow:              No("XMPP has no following"),
 	},
 	"bonjour": {
 		Broadcasts:          No("Bonjour chats never get broadcasts"),
@@ -679,5 +725,7 @@ var declared = map[string]Capabilities{
 		ReportSpam:          No("the network has no spam report"),
 		DeleteChat:          No("there is no chat to delete on the network"),
 		RemoveConnection:    No("the network has no connection to remove"),
+		AddContact:          No("Bonjour chat has no accounts"),
+		Follow:              No("Bonjour chat has no following"),
 	},
 }

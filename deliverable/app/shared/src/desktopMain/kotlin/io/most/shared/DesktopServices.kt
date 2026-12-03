@@ -179,3 +179,6 @@ private class MacSayOutput : SpeechOutput {
 @Composable internal actual fun exportFolderConfigured(accountId: String): Boolean? = null
 internal actual suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int, incremental: Boolean): FileImportStatus =
     throw CoreError(Unavailable)
+
+/** The desktop has no phone address book to add to (people.md "Connect and add"). */
+@Composable actual fun rememberAddToPhoneContacts(): ((name: String, phones: List<String>, emails: List<String>) -> Unit)? = null

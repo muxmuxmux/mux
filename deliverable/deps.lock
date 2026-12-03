@@ -10,9 +10,10 @@
 go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
 # Telegram story updates, poll results, group read ticks, paid reactions skipped instead of
 # failing a message's reaction sync, groups', channels' and DMs' theme and wallpaper colours, phone call states (mux/incoming-calls, a signed merge of
-# mux/chat-customizations), and RemoveConnection (contacts.deleteContacts, mux/person-actions, a signed merge of mux/incoming-calls),
+# mux/chat-customizations), RemoveConnection (contacts.deleteContacts, mux/person-actions, a signed merge of mux/incoming-calls)
+# and AddConnection (contacts.addContact, mux/person-connect),
 # forked from mautrix/telegram 8d85e547208fcdeae47b08f57bca0a7c8cf910af.
-github.com/muxmuxmux/telegram  v0.2611.1-0.20261202215312-403b5fddaf39  403b5fddaf39bab0d9bf8a6aebb95b659bf0f9eb  https://github.com/muxmuxmux/telegram
+github.com/muxmuxmux/telegram  v0.2611.1-0.20261203140902-1c379c113b43  1c379c113b43724aa81c783bcc8787cd91a271e9  https://github.com/muxmuxmux/telegram
 # Diagnostic fork of 16f0987cee69791c0da6ccb4387b34a1a954a540. Supports bounded Facebook story reads and retained LightSpeed shape diagnostics,
 # the received contact presence observer, contact username, phone, email and work fields on ghost profiles,
 # Messenger thread cutovers persisted only when changed, in batched transactions,
@@ -95,10 +96,11 @@ github.com/Deniel9204/mautrix-googlechat  v0.2609.3-0.20261028200540-5eeada18f6e
 # in github.com/prometheus/client_golang v1.25.0 (Apache-2.0) for its metrics, which most leaves off.
 # Moving it is a deliberate step with its own build and tests. mux uses the muxmuxmux fork of v0.2.1,
 # which adds the Incognito gate (quiet sessions, gated delivery receipts), contact presence, XEP-0191
-# blocking and roster removal (people.md "On the network")
+# blocking, roster removal, and roster add with subscribe and its state (people.md "On the network",
+# "Connect and add")
 # (safety.md "Incognito and presence"). Its XMPP stack (BSD-2-Clause), which most's own Bonjour chat
 # connector shares:
-github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp  v0.2.2-0.20261202213512-2b5d6ed3f765  2b5d6ed3f765e8ad2677fef900cfddc81889d6d3  https://github.com/muxmuxmux/mautrix-xmpp
+github.com/keplersj/mautrix-xmpp => github.com/muxmuxmux/mautrix-xmpp  v0.2.2-0.20261203141153-7158a2eb3436  7158a2eb3436ba0a1e6f4d868ede0cedf39670b4  https://github.com/muxmuxmux/mautrix-xmpp
 mellium.im/xmpp                   v0.23.0  d5a1c5e32dde38485f4350c823192c76798a635d  https://codeberg.org/mellium/xmpp
 mellium.im/sasl                   v0.3.2   33407e95e7ed512504470747a1d2d34af6c07edf  https://codeberg.org/mellium/sasl
 mellium.im/xmlstream              v0.15.4  815d0dd1c3cd6f7e01356174837c34e1bfb9a9c1  https://codeberg.org/mellium/xmlstream

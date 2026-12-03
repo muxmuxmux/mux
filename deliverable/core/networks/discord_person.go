@@ -18,6 +18,41 @@ import (
 func init() {
 	directDM["discord"] = discordCloseDM
 	directRemover["discord"] = discordRemoveFriend
+	directAdder["discord"] = discordAddFriend
+	directState["discord"] = discordFriendState
+}
+
+// discordAddFriend sends a friend request (POST /users/@me/relationships).
+func discordAddFriend(_ context.Context, login *bridgev2.UserLogin, userID networkid.UserID) error {
+	s, err := discordLoginSession(login)
+	if err != nil {
+		return err
+	}
+	return s.RelationshipFriendRequestSend(discordid.ParseUserID(userID))
+}
+
+// discordFriendState reads the relationship from the session's state: a friend, or a request the
+// user sent.
+func discordFriendState(_ context.Context, login *bridgev2.UserLogin, userID networkid.UserID) (string, error) {
+	s, err := discordLoginSession(login)
+	if err != nil {
+		return "", err
+	}
+	want := discordid.ParseUserID(userID)
+	s.State.RLock()
+	defer s.State.RUnlock()
+	for _, r := range s.State.Relationships {
+		if r == nil || r.ID != want {
+			continue
+		}
+		switch r.Type {
+		case discordgo.RelationshipFriend:
+			return ConnectionConnected, nil
+		case discordgo.RelationshipOutgoingFriendRequest:
+			return ConnectionPending, nil
+		}
+	}
+	return "", nil
 }
 
 func discordLoginSession(login *bridgev2.UserLogin) (*discordgo.Session, error) {
