@@ -163,7 +163,8 @@ func digitsOf(s string) string {
 
 // relationOf is the directory relation of a network's contact list (directory.md "Directory
 // sources").
-var relationOf = map[string]string{"whatsapp": "address_book", "telegram": "contact", "gmessages": "address_book", "slack": "member"}
+var relationOf = map[string]string{"whatsapp": "address_book", "telegram": "contact", "gmessages": "address_book", "slack": "member",
+	"signal": "contact", "discord": "friend"}
 
 // entries turns connector results into directory entries, skipping the account's own user.
 func (t *bridgeTarget) entries(resp []*bridgev2.ResolveIdentifierResponse, kind string) []directory.Entry {
