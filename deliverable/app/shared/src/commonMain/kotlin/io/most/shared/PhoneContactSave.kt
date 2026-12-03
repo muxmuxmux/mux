@@ -59,25 +59,28 @@ internal suspend fun Api.savedContactPerson(lookupKey: String, attempts: Int = 4
     throw last ?: IllegalStateException("The contact was saved but isn't in mux yet.")
 }
 
-/** "Create contact" and "Add to existing contact" for a number or email address, with their dialogs. */
+/** The dial pad's live match: the person holding the typed number in mux, by one indexed lookup. */
+internal suspend fun Api.dialContact(number: String): DialContact {
+    val o = client.call("contacts.person_by_phone", buildJsonObject { put("number", number) }) as? kotlinx.serialization.json.JsonObject
+    val id = (o?.get("person_id") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+    val name = (o?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+    return if (id > 0) DialContact.Known(name, id) else DialContact.Unsaved
+}
+
+/**
+ * The dial pad's contact button for [number]: the profile of a known person, or Create contact and
+ * Add to existing contact where contacts can be saved.
+ */
 @Composable
-fun SaveContactActions(api: Api, phone: String = "", email: String = "", name: String = "", onOpenPerson: (Long) -> Unit) {
-    if (!canSavePhoneContacts || (phone.isBlank() && email.isBlank())) return
-    var creating by remember { mutableStateOf<PhoneContactDraft?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    val draft = remember(phone, email, name) {
-        val (given, family) = splitDisplayName(name)
-        PhoneContactDraft(given, family, listOfNotNull(phone.ifBlank { null }), listOfNotNull(email.ifBlank { null }))
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { creating = draft }) { Text("Create contact") }
-        OutlinedButton(onClick = { adding = true }) { Text("Add to existing contact") }
-    }
-    creating?.let { initial ->
-        NewPhoneContactDialog(api, initial, onDismiss = { creating = null }, onSaved = { creating = null; onOpenPerson(it) })
-    }
-    if (adding) AddToExistingContactDialog(api, phone, email, onDismiss = { adding = false },
-        onDone = { adding = false; onOpenPerson(it) }, onCreateNew = { adding = false; creating = it })
+fun rememberDialContactActions(api: Api, number: String, onOpenProfile: (Long) -> Unit): DialContactActions {
+    val saveContact = LocalSaveContact.current
+    val lookup: suspend (String) -> DialContact? = remember(api) { { n -> api.dialContact(n) } }
+    val found = rememberDialContact(number, lookup)
+    val contact = if (found == DialContact.Unsaved && saveContact == null) null else found
+    return DialContactActions(contact,
+        onCreate = { saveContact?.invoke(SaveContactRequest(phone = number)) },
+        onAddExisting = { saveContact?.invoke(SaveContactRequest(phone = number, existing = true)) },
+        onOpenProfile = { if (it.personId > 0) onOpenProfile(it.personId) })
 }
 
 /** The new phone contact form: names, numbers, addresses, a note, and the account to save it in. */
@@ -337,7 +340,11 @@ fun phoneNameTargets(entries: List<Triple<String, String, String>>, shownName: S
 }
 
 /** A request to save a number or address as a phone contact, new or added to an existing one. */
-data class SaveContactRequest(val phone: String = "", val email: String = "", val name: String = "", val existing: Boolean = false)
+data class SaveContactRequest(
+    val phone: String = "", val email: String = "", val name: String = "", val existing: Boolean = false,
+    /** Open the profile of the person holding [phone] instead, as the phone app's dial pad asks. */
+    val openProfile: Boolean = false,
+)
 
 /** A save requested from outside the app's screens, such as the in-call screen; the host opens it. */
 object SaveContactRequests {
@@ -360,6 +367,14 @@ fun SaveContactHost(api: Api, onOpenPerson: (Long) -> Unit, content: @Composable
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalSaveContact provides open) { content() }
     request?.let { r ->
+        if (r.openProfile) {
+            LaunchedEffect(r) {
+                val found = try { api.dialContact(r.phone) } catch (e: Exception) { e.rethrowCancellation(); null }
+                request = null
+                (found as? DialContact.Known)?.takeIf { it.personId > 0 }?.let { onOpenPerson(it.personId) }
+            }
+            return@let
+        }
         if (r.existing) AddToExistingContactDialog(api, r.phone, r.email, onDismiss = { request = null },
             onDone = { request = null; onOpenPerson(it) }, onCreateNew = { request = null; creating = it })
         else {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -55,3 +56,38 @@ func TestSavedMacContactResolves(t *testing.T) {
 	}
 }
 
+// The dial pad matches a typed number to the person holding it, in any spelling; an unknown or
+// incomplete number matches nobody.
+func TestDialPadNumberMatchesPerson(t *testing.T) {
+	c, _ := newBareCore(t)
+	people.SetDefaultRegion("CA")
+	t.Cleanup(func() { people.SetDefaultRegion("") })
+	ctx := c.ctx
+	wa, _, _ := c.Store.EnsureIdentity(ctx, "whatsapp", "16135550111", "")
+	_ = c.Store.SetIdentityName(ctx, wa, "Alice Example")
+	_ = c.Store.AddIdentityKey(ctx, wa, "phone", "+16135550111")
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, typed := range []string{"+1 613 555 0111", "(613) 555-0111", "16135550111"} {
+		var got struct {
+			PersonID int64  `json:"person_id"`
+			Name     string `json:"name"`
+		}
+		if err := json.Unmarshal(call(t, c, "contacts.person_by_phone", map[string]string{"number": typed}), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.PersonID != batchPersonOf(t, c, wa) {
+			t.Errorf("%q matched %+v", typed, got)
+		}
+	}
+	for _, typed := range []string{"613555", "+1 613 555 0199", "*#06#"} {
+		var got struct {
+			PersonID int64 `json:"person_id"`
+		}
+		_ = json.Unmarshal(call(t, c, "contacts.person_by_phone", map[string]string{"number": typed}), &got)
+		if got.PersonID != 0 {
+			t.Errorf("%q matched person %d", typed, got.PersonID)
+		}
+	}
+}
