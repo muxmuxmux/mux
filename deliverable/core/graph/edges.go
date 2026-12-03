@@ -350,6 +350,10 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 				}
 			}
 		}
+		// Family and households: card relations and shared card addresses.
+		if err = g.linkFamily(ctx, n, ps, link); err != nil {
+			return nil, err
+		}
 	}
 	for _, e := range orderedEdges(n.edges) {
 		n.adj[e.a] = append(n.adj[e.a], e)
@@ -410,7 +414,7 @@ type Connection struct {
 	Manual []ManualRelationship `json:"manual,omitempty"`
 }
 
-var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread, EdgeGHThread}
+var kindOrderEdge = []string{EdgeFamily, EdgeHousehold, EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread, EdgeGHThread}
 
 func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 	var parts []string
@@ -460,6 +464,16 @@ func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 			parts = append(parts, "both at "+strings.Join(k.Evidence, ", "))
 			for _, ev := range k.Evidence {
 				why = append(why, Evidence{Source: SourceContacts, Label: "Both work at " + ev + " (their contact cards)"})
+			}
+		case EdgeFamily:
+			parts = append(parts, "family")
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: SourceContacts, Label: ev})
+			}
+		case EdgeHousehold:
+			parts = append(parts, "same address")
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: SourceContacts, Label: ev})
 			}
 		case EdgeGHThread:
 			line, ev := describeGitHub(k, plural)
