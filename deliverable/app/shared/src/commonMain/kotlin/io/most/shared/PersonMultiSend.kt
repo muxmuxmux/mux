@@ -252,12 +252,13 @@ internal suspend fun personPageAround(
     return page.distinctBy(::personTimelineKey)
 }
 
-internal fun visiblePersonMultiRoutes(
-    routes: List<PersonMultiSendOption>, networks: List<String>, accountIds: List<String>,
-): List<PersonMultiSendOption> = routes.filter {
-    it.routeId.isNotBlank() && (if (it.email) it.network.isNotBlank() && it.address.isNotBlank() else isPersonComposeNetwork(it.network)) &&
-        (networks.isEmpty() || it.network in networks) &&
-        (accountIds.isEmpty() || it.accountId in accountIds)
+/**
+ * The routes multi-send offers: every eligible route of the person in the active profile (views.md
+ * "Reply channel"). A network or account filter on the timeline narrows what the person view shows,
+ * never which routes a message can go to.
+ */
+internal fun visiblePersonMultiRoutes(routes: List<PersonMultiSendOption>): List<PersonMultiSendOption> = routes.filter {
+    it.routeId.isNotBlank() && (if (it.email) it.network.isNotBlank() && it.address.isNotBlank() else isPersonComposeNetwork(it.network))
 }.distinctBy { it.routeId }
 
 internal fun personTimelineKey(entry: TimelineEntry): String = when {

@@ -338,6 +338,7 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	if f.Media.Location && r.h.net.LiveLocation != nil {
 		live := *f.Media
 		live.LiveLocation = true
+		live.LiveLocationUntilStopped = r.h.net.LiveLocation.UntilStopped
 		f.Media = &live
 	}
 	return f, nil

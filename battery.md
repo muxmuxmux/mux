@@ -211,6 +211,14 @@ that reads the phone's position repeatedly, and only while the user has a share 
   30 s, so a phone lying still asks for nothing.
 - The core sends an update only after moving at least 25 m and at most once every 30 seconds, and
   a heartbeat every 5 minutes while still, so the chat does not show the share as stale.
+- With Battery Saver on or the battery at 15% or below it asks for low power instead, with a
+  minimum distance of 100 m and a minimum interval of 2 minutes, and goes back when either ends.
+- Cost: an estimated 1–3% of the battery per hour while moving and under 1% per hour while still,
+  from balanced-power fixes and one small send per update **[unverified]**. To measure it, the
+  user starts a share themselves (mux never sends one for a test), then on the attached phone:
+  `adb shell dumpsys batterystats --reset`, an hour of the share, and
+  `adb shell dumpsys batterystats --charged io.most.app` for the app's estimated mAh and its
+  location and wake lock time, compared with an hour without a share.
 - Receiving live locations costs nothing extra: Telegram's updates arrive on the connection that is
   already open, and the Map and chat cards redraw only while on screen.
 
