@@ -719,6 +719,14 @@ A world map of where people live.
   least 48 dp.
 - People with no place from any source, or whose only place the gazetteer does not know, are left
   off the map without a notice.
+- **Empty map.** When no person marker is visible and the Map is not searching, focused on a
+  person or picking a place, a short note at the top says why:
+  - When people are placed but every one is a guess hidden by the Guesses toggle: "N people
+    placed from their phone numbers are hidden", with **Show guesses**, which turns the toggle on.
+  - Otherwise: "Nobody on the map yet: people appear here from their addresses, profiles, phone
+    numbers and photos." While a chat or email account is still on its first sync (as for the hub's
+    "Waiting for chats to sync…", see [views.md](views.md#hub-list)), it adds "Still syncing
+    <network names>…". An **Add more sources** button opens [Add more sources](#add-more-sources).
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
   **Open Map**, below Connections, opens the Map focused on the profile's person. A selected
   person shows their known home and alternative locations and linked map photos. Selecting a
@@ -1004,6 +1012,14 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   yield when space is tight. As the user zooms in, names show under people, the most connected
   first (from a zoom of 0.45) and everyone's by a zoom of 0.8. A soft halo keeps names legible
   over links.
+- **Small or empty graph.** When the picture drawn after the filters has fewer than 10 people,
+  a small card floats at the bottom: "Your graph grows from group chats, emails, meetings and
+  photos you share with people." Its buttons are **Show people with no links** while that filter
+  is off, **Show me** while [Show me](#links-to-the-user) is off, and **Add more sources**, which
+  opens [Add more sources](#add-more-sources). While a chat or email account is still on its first
+  sync, the card also says "Still syncing <network names>…". **Dismiss** hides it for this visit.
+  When nobody is drawn at all, the same card sits in the centre instead of a blank picture. It
+  stays out of search, selection, comparison and a shared picture.
 - The main Graph also draws manual connections saved in the active profile. A person can appear
   through a manual connection alone. These links use the normal display filters and leave inferred
   circle membership and weights intact. A selected person with a visible manual link shows an
@@ -1203,6 +1219,29 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   profile's accounts. It uses the same account and directory evidence as account search. A contact
   can show here before any chat exists. Merely finding someone through a lookup or a search does
   not add them. Hidden people remain hidden and this view adds no conversation or inferred link.
+
+## Add more sources
+
+One sheet lists the sources that feed the people graph and are not on yet, each with one line on
+what it adds and the action that already turns it on elsewhere. It never turns anything on by
+itself: the user taps each source, and each asks for its own permission or sign-in.
+
+| Source | What it adds | Action |
+|---|---|---|
+| Phone contacts | Links chats and email to the same person by number and address, with birthdays, addresses and employers | **Use phone contacts**, which asks for the contacts permission ([contacts.md](contacts.md#phone-contacts-on-android-p1)) |
+| Call history | Who called whom, beside their chats | **Use phone call history** ([phone.md](phone.md)) |
+| Phone calendar | Meetings, which link the people in them | **Use phone calendar** ([calendar-meetings.md](calendar-meetings.md)) |
+| Text messages | SMS conversations from the phone | **Use phone SMS**, only where Accounts offers it ([phone.md](phone.md)) |
+| Google Photos | Faces, places and dates from a Takeout export | Opens the Google Photos settings page ([google-photos.md](google-photos.md)) |
+| Email | Shared email threads and signatures | Opens Accounts with **Add account** ([email.md](email.md)) |
+
+- Sources the device cannot offer (phone sources off Android) are left out. A connected source
+  shows as **On**.
+- The sheet opens from the [Map](#map)'s empty note and the [Graph page](#graph-page)'s card.
+- **Once, after the first chat account connects.** When a chat account first finishes connecting,
+  the hub shows one non-blocking card, "Add more sources to fill your people graph", with
+  **Add sources** and **Not now**, while at least one source is still off. Either button, like
+  opening the sheet from it, retires the card for good on this device.
 
 ## Sharing a picture
 
