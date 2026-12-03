@@ -311,6 +311,9 @@ fun ComposerMediaButtons(
     }
     // The microphone is in every composer that can send text (views.md "Voice").
     val mic = recorder.available && (voiceHost != null || canSend)
+    // The mux chat loads the speech model as it opens; other chats load it on the mic press, when
+    // recording starts (talk-mode.md "Loading speech"). Mere visibility loads nothing: the model is big.
+    LaunchedEffect(mic, talkMux) { if (mic && talkMux) api.itemTextState.liveTranscriber.warmUp() }
     // What didn't fit, for the "+" sheet; a plain holder, as writing state while composing would loop.
     val overflowHolder = remember { arrayOf<List<Any>>(emptyList()) }
     // Sends from the voice panel, only on the user's tap; the panel closes once the send is accepted.

@@ -323,7 +323,7 @@ func (b *Broker) List(ctx context.Context, p Principal) ([]Descriptor, error) {
 			out = append(out, Descriptor{Registry: reg, Name: t.Name, Title: t.Title,
 				Description: t.Description, InputSchema: t.Input, OutputSchema: t.Output,
 				Annotations: t.Annotations, Scopes: slices.Clone(t.Scopes), Group: t.Group,
-				NeedsApproval: t.GroupOf != nil || t.needsCard(t.Group, ss.policy.Decide(t.Group))})
+				NeedsApproval: t.listedNeedsCard(ss.policy)})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -510,6 +510,7 @@ func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session,
 			if ss.src == SourceMuxAIBackground {
 				return fail(Errorf(ErrApprovalRequired, "%s", why))
 			}
+			c.gate = why
 			return b.propose(ctx, t, c, ss, wait)
 		}
 	}

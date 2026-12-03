@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"most/core/toolbroker"
 )
@@ -19,7 +20,10 @@ type BrokerRegistry struct {
 	Intent []toolbroker.Scope
 	// Profile is the turn's profile. The model never chooses it: tools that take a profile_id get
 	// this one, and the argument is left out of the schemas the model sees.
-	Profile  string
+	Profile string
+	// Zone is the device's time zone. When set, every record with a time also carries time_local,
+	// that instant in RFC 3339 with the local offset, so the model never reads bare UTC.
+	Zone     func() *time.Location
 	profiled map[string]bool
 }
 
@@ -89,6 +93,8 @@ type Proposal struct {
 	Group string `json:"group,omitempty"`
 	// AlwaysCard: the card always shows and offers no Always allow.
 	AlwaysCard bool `json:"always_card,omitempty"`
+	// Reason says why this card shows although its group is allowed (mux-ai.md "Tools and approvals").
+	Reason string `json:"reason,omitempty"`
 }
 
 func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescriptor, error) {
@@ -153,7 +159,7 @@ func (r *BrokerRegistry) Invoke(ctx context.Context, _ Principal, name string, a
 		ref = a.ID
 	}
 	if ref != "" {
-		return convertResult(r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)), nil
+		return r.convert(r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)), nil
 	}
 	// The loop shows its own cards, so it never waits inside the broker. An allowed action that the
 	// safety gate still sends to a card comes back as a proposal, and the loop shows its card.
@@ -161,14 +167,47 @@ func (r *BrokerRegistry) Invoke(ctx context.Context, _ Principal, name string, a
 	if res != nil && res.Proposal != nil {
 		pend := &Proposal{ID: res.Proposal.ID, Summary: res.Proposal.Summary, Group: string(res.Proposal.Group)}
 		if p, ok := r.Broker.Proposal(res.Proposal.ID); ok {
-			pend.Detail = p.Review.Detail
+			pend.Detail, pend.Group, pend.AlwaysCard, pend.Reason = p.Review.Detail, string(cardGroup(p)), p.AlwaysCard, p.Reason
 		}
 		return ToolResult{Pending: pend}, nil
 	}
-	return convertResult(res), nil
+	return r.convert(res), nil
 }
 
-func convertResult(res *toolbroker.Result) ToolResult {
+func (r *BrokerRegistry) convert(res *toolbroker.Result) ToolResult {
+	var loc *time.Location
+	if r.Zone != nil {
+		loc = r.Zone()
+	}
+	return convertResultIn(res, loc)
+}
+
+// localRecord is a record as the model sees it, with its time in the device's zone.
+type localRecord struct {
+	toolbroker.Record
+	TimeLocal string `json:"time_local,omitempty"`
+}
+
+func localRecords(recs []toolbroker.Record, loc *time.Location) any {
+	switch {
+	case len(recs) == 0:
+		return nil
+	case loc == nil:
+		return recs
+	}
+	out := make([]localRecord, len(recs))
+	for i, rec := range recs {
+		out[i].Record = rec
+		if rec.Time > 0 {
+			out[i].TimeLocal = time.UnixMilli(rec.Time).In(loc).Format(time.RFC3339)
+		}
+	}
+	return out
+}
+
+func convertResult(res *toolbroker.Result) ToolResult { return convertResultIn(res, nil) }
+
+func convertResultIn(res *toolbroker.Result, loc *time.Location) ToolResult {
 	if res == nil {
 		return ToolResult{ErrorClass: string(toolbroker.ErrInternal)}
 	}
@@ -177,11 +216,11 @@ func convertResult(res *toolbroker.Result) ToolResult {
 	}
 	restricted := res.Sensitive
 	b, _ := json.Marshal(struct {
-		Data       json.RawMessage     `json:"data,omitempty"`
-		Records    []toolbroker.Record `json:"records,omitempty"`
-		NextCursor string              `json:"next_cursor,omitempty"`
-		Truncated  bool                `json:"truncated,omitempty"`
-	}{res.Data, res.Records, res.NextCursor, res.Truncated})
+		Data       json.RawMessage `json:"data,omitempty"`
+		Records    any             `json:"records,omitempty"`
+		NextCursor string          `json:"next_cursor,omitempty"`
+		Truncated  bool            `json:"truncated,omitempty"`
+	}{res.Data, localRecords(res.Records, loc), res.NextCursor, res.Truncated})
 	if restricted {
 		// Sensitive device values reach the model for this turn only; history keeps a receipt.
 		receipt, _ := json.Marshal(map[string]any{"tool": res.Tool, "status": "done", "sensitive": true})
@@ -202,16 +241,16 @@ func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, 
 	if !ok {
 		return Proposal{}, errors.New("the proposal is gone")
 	}
-	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(cardGroup(p)), AlwaysCard: p.AlwaysCard}, nil
+	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(cardGroup(p)), AlwaysCard: p.AlwaysCard, Reason: p.Reason}, nil
 }
 
 func (r *BrokerRegistry) Approve(id string) (string, error) { return r.Broker.Approve(id) }
 func (r *BrokerRegistry) Decline(id string) error           { return r.Broker.Decline(id) }
 
-// cardGroup is the group the card may offer "Always allow" for: none for an AlwaysCard tool
-// (mux-ai.md "Approval settings").
+// cardGroup is the group the card may offer "Always allow" for: none for an AlwaysCard tool or a
+// card the safety gate raised in an allowed group (mux-ai.md "Tools and approvals").
 func cardGroup(p *toolbroker.Proposal) toolbroker.Group {
-	if p.AlwaysCard {
+	if p.AlwaysCard || p.Reason != "" {
 		return ""
 	}
 	return p.Group

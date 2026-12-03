@@ -44,11 +44,14 @@ type ProposalView struct {
 	Profile string          `json:"profile_id,omitempty"`
 	Expires time.Time       `json:"expires"`
 	Error   *tb.Error       `json:"error,omitempty"`
+	// Reason says why the card shows although its group is allowed; such a card offers no
+	// Always allow, so Group is empty.
+	Reason string `json:"reason,omitempty"`
 }
 
 func proposalView(p *tb.Proposal) *ProposalView {
-	v := &ProposalView{ID: p.ID, Tool: wireName(p.Tool), Group: p.Group, State: p.State, Summary: p.Review.Summary,
-		Detail: redactJSON(p.Review.Detail), Profile: p.Profile, Expires: p.Expires}
+	v := &ProposalView{ID: p.ID, Tool: wireName(p.Tool), Group: p.CardGroup(), State: p.State, Summary: p.Review.Summary,
+		Detail: redactJSON(p.Review.Detail), Profile: p.Profile, Expires: p.Expires, Reason: p.Reason}
 	if p.Outcome != nil {
 		v.Error = p.Outcome.Error
 	}

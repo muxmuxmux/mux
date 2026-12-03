@@ -42,6 +42,9 @@ type Proposal struct {
 	// AlwaysCard is a tool whose card always shows and offers no Always allow (mux-ai.md "Approval
 	// settings").
 	AlwaysCard bool `json:"always_card,omitempty"`
+	// Reason says why the card shows although the group is allowed: the safety gate's reason or
+	// an AlwaysCard tool's CardReason. Such a card offers no Always allow.
+	Reason string `json:"reason,omitempty"`
 
 	key        string
 	epoch      uint64
@@ -58,16 +61,22 @@ type ProposalRef struct {
 	Expires time.Time `json:"expires"`
 	// AlwaysCard: the card offers no Always allow.
 	AlwaysCard bool `json:"always_card,omitempty"`
+	// Reason says why the card shows although its group is allowed.
+	Reason string `json:"reason,omitempty"`
 }
 
 func (p *Proposal) ref() *ProposalRef {
-	return &ProposalRef{ID: p.ID, Group: p.cardGroup(), State: p.State, Summary: p.Review.Summary, Expires: p.Expires, AlwaysCard: p.AlwaysCard}
+	return &ProposalRef{ID: p.ID, Group: p.cardGroup(), State: p.State, Summary: p.Review.Summary, Expires: p.Expires,
+		AlwaysCard: p.AlwaysCard, Reason: p.Reason}
 }
 
 // cardGroup is the group a card may offer "Always allow" for: none for an AlwaysCard tool, so one
 // tap can never set a whole group to Allow (mux-ai.md "Approval settings").
+// CardGroup is the group a card may offer "Always allow" for, empty when it may offer none.
+func (p *Proposal) CardGroup() Group { return p.cardGroup() }
+
 func (p *Proposal) cardGroup() Group {
-	if p.AlwaysCard {
+	if p.AlwaysCard || p.Reason != "" {
 		return ""
 	}
 	return p.Group
@@ -161,6 +170,11 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wai
 		Profile: c.Profile, Args: slices.Clone(c.Args), Review: *rv, State: OpPending, Created: now,
 		Updated: now, Expires: now.Add(ttl), RequestID: c.RequestID, key: c.key, epoch: c.epoch,
 		argsDigest: argsDigest, digest: reviewDigest(c.Args, rv), AlwaysCard: t.AlwaysCard}
+	if c.gate != "" {
+		p.Reason = c.gate
+	} else if t.AlwaysCard {
+		p.Reason = t.CardReason
+	}
 
 	b.mu.Lock()
 	if cur := b.sessions[c.key]; cur == nil || cur.epoch != c.epoch {

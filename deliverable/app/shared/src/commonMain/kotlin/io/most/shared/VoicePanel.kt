@@ -152,6 +152,11 @@ internal fun VoicePanel(
         }
     }
     OnAppBackground { session.onBackground() }
+    // The speech model stays loaded while the panel is open, and for a while after.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        SpeechResidency.hold()
+        onDispose { SpeechResidency.release() }
+    }
     var confirmClear by remember { mutableStateOf(false) }
     val recording = session.phase == VoicePhase.Recording
     val colors = MaterialTheme.colorScheme
@@ -170,6 +175,7 @@ internal fun VoicePanel(
         }
         val status = when {
             !session.hasSpeechModel -> null
+            session.waitingForModel -> "Loading speech model…"
             session.phase == VoicePhase.Sending -> "Finishing transcript…"
             session.transcribing && session.phase != VoicePhase.Recording -> "Finishing transcript…"
             session.phase == VoicePhase.Recording -> if (session.transcript.isBlank()) "Listening…" else "Transcribing into the message…"

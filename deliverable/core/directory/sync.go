@@ -88,6 +88,9 @@ func (s *Sync) NextDue(ctx context.Context) int64 {
 		if d := s.due(t, st, now); d > 0 && (best == 0 || d < best) {
 			best = d
 		}
+		if d := rosterNextDue(t, st, now); d > 0 && (best == 0 || d < best) {
+			best = d
+		}
 	}
 	return best
 }
@@ -113,6 +116,7 @@ func (s *Sync) RunDue(ctx context.Context) int {
 				ran++
 			}
 		}
+		ran += s.runRosters(ctx, t)
 	}
 	return ran
 }

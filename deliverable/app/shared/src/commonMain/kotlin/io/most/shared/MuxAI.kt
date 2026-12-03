@@ -177,11 +177,13 @@ data class MuxAIProposal(
     val group: String = "",
     /** A card that always shows, such as a feedback report's: it offers no Always allow. */
     @kotlinx.serialization.SerialName("always_card") val alwaysCard: Boolean = false,
+    /** Why the card shows although its group is allowed (mux-ai.md "Tools and approvals"). */
+    val reason: String = "",
 )
 
 /** The card's Always allow label, or null when the card offers none (mux-ai.md "Approval settings"). */
 internal fun proposalAlwaysAllowLabel(p: MuxAIProposal?): String? =
-    if (p == null || p.alwaysCard) null else alwaysAllowLabel(p.group)
+    if (p == null || p.alwaysCard || p.reason.isNotBlank()) null else alwaysAllowLabel(p.group)
 
 @Serializable
 data class MuxAIApproval(
@@ -545,6 +547,9 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
     var error by remember(v.approval.id) { mutableStateOf<String?>(null) }
     CardBox {
         Text(v.summary, fontWeight = FontWeight.SemiBold)
+        v.approval.proposal?.reason?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         InertLines(v.detail)
         if (v.state == "pending") {
             fun decide(approve: Boolean, alwaysGroup: String? = null) {

@@ -39,11 +39,11 @@ func parseEmailOperators(q string, now time.Time) emailOperators {
 				op.UntilTS = now.Add(-d).UnixMilli()
 			}
 		case "after":
-			if t, ok := operatorDate(val); ok {
+			if t, ok := operatorDate(val, now.Location()); ok {
 				op.SinceTS = t.UnixMilli()
 			}
 		case "before":
-			if t, ok := operatorDate(val); ok {
+			if t, ok := operatorDate(val, now.Location()); ok {
 				op.UntilTS = t.UnixMilli()
 			}
 		case "in", "label":
@@ -79,9 +79,10 @@ func relativeAge(v string) (time.Duration, bool) {
 	return time.Duration(n) * unit, true
 }
 
-func operatorDate(v string) (time.Time, bool) {
+// operatorDate reads a date at local midnight in loc.
+func operatorDate(v string, loc *time.Location) (time.Time, bool) {
 	for _, layout := range []string{"2006/01/02", "2006-01-02", "2006/1/2", "2006-1-2"} {
-		if t, err := time.ParseInLocation(layout, v, time.Local); err == nil {
+		if t, err := time.ParseInLocation(layout, v, loc); err == nil {
 			return t, true
 		}
 	}

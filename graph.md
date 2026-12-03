@@ -226,6 +226,8 @@ only while exact addresses are on, the phone's geocoder.
   and country as written on the card. It is geocoded only while exact addresses are on (see
   [Exact addresses](#exact-addresses)).
 - A card's **company** gives a `works_at` claim with an `org` entity and the job title.
+- Each **label** on a card (a contact group the user made, such as "Family") gives a `labelled`
+  claim with the label's name.
 - Every card claim is `stated`, with confidence 1.
 
 ## Facts from file imports
@@ -1286,7 +1288,7 @@ is sent anywhere.
 
 | Kind | From | Weight |
 |---|---|---|
-| `group` | Both are members of the same group chat with at most 50 members | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
+| `group` | Both are members of the same group chat, or of the same group on an account's roster (see [directory.md](directory.md#rosters)), with at most 50 members; a group either left counts for the time they were both in it | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
 | `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it) | 0.5 per email, at most 3 |
 | `meeting` | Both attend the same phone calendar event, unless it was cancelled or the user declined it | 1 per event, at most 4 |
 | `org` | Both work at the same `org` (card company) | 1.5 |
@@ -1295,6 +1297,7 @@ is sent anywhere.
 | `gh_thread` | Authored activity in the same GitHub issue or pull request that the authenticated account also took part in (at most 10 writers for edges) | 0.25 per thread, at most 1.5 |
 | `family` | A relation on one's contact card ("Spouse", "Mother", "Brother", any label) names the other: the relation's name equals exactly one other person's contact card name, or, with no such card, exactly one known person's full name | 3 |
 | `household` | Their contact cards carry the same street address (compared as normalised text, an address with a street and not only a city), shared by at most 8 people | 2 |
+| `label` | Their contact cards carry the same label the user made ("Family", "Climbing club"), a label on at most 50 people | 1 per label, at most 1.5 |
 
 - Graph and Map admit known people, contact cards, named Google Photos people and confirmed
   roster relationships such as friends and connections. Incidental observations stay searchable.
@@ -1309,7 +1312,8 @@ is sent anywhere.
 - A `photo` link says how many photos and the month of the last: "12 photos together, last in
   Aug 2026".
 - A `family` link says the relation and whose card states it: "Spouse on Bob's contact card". A
-  `household` link names the address: "Same address on their contact cards: 12 Example Street".
+  `household` link names the address: "Same address on their contact cards: 12 Example Street". A
+  `label` link names the label: "Both labelled Family in your contacts".
 
 ### Links to the user
 
@@ -1322,7 +1326,7 @@ kinds:
 |---|---|---|
 | `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings) | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
 | `call` | Calls in that thread (the last 3 years) | 1 per call, at most 3 |
-| `group` | A group chat the user has not archived, with at most 50 members (the user is in each) | as `group` above |
+| `group` | A group chat the user has not archived, or a roster group the account is still in, with at most 50 members (the user is in each) | as `group` above |
 | `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |
 | `meeting` | A phone calendar event the person attends, unless it was cancelled or the user declined it | as `meeting` above |
 | `photo` | A Google Photos photo the user is tagged in with the person | as `photo` above |

@@ -129,6 +129,23 @@ func (t *Tool) groupFor(c *Call) Group {
 func (t *Tool) changes() bool { return t.Prepare != nil && t.Execute != nil }
 
 // needsCard reports whether a call in group g under decision d shows an approval card.
+// listedNeedsCard is the descriptor's NeedsApproval: whether a call may need a card under the
+// policy. A GroupOf tool needs one when any group it can fall in does.
+func (t *Tool) listedNeedsCard(p Policy) bool {
+	if t.GroupOf != nil && len(t.OtherGroups) == 0 {
+		return true
+	}
+	if t.needsCard(t.Group, p.Decide(t.Group)) {
+		return true
+	}
+	for _, g := range t.OtherGroups {
+		if t.needsCard(g, p.Decide(g)) {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *Tool) needsCard(g Group, d Decision) bool {
 	if t.AlwaysCard && d != DecisionNever {
 		return true

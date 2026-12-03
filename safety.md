@@ -33,8 +33,13 @@ those accounts.
   people or a provider waits
   until the user approves the exact action, account, audience and content in Mux, single use (see
   [mcp-server.md](mcp-server.md#actions-and-approvals) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
-  Allow never covers a network whose rules below require a tap for every send, reaction, edit
-  and delete, nor a send or delete in an Incognito chat: those always get a card. Allowed actions
+  Allow does not cover a network whose rules below require a tap for every send, reaction, edit
+  and delete, nor a send or delete in an Incognito chat: those get a card that says why. The one
+  exception is the mux assistant's opt-in **Also allow without asking on networks that ban
+  automation**, off by default and turned on only after a warning that those networks can
+  restrict or ban the account: with it on, the assistant's interactive turns act on those
+  networks in groups set to Allow without a tap, and the user accepts that risk (see
+  [mux-ai.md](mux-ai.md#tools-and-approvals)). Incognito chats always keep their card. Allowed actions
   keep their audit entry and provenance. MCP reads send no receipts, typing or
   story views. Device tools are never reachable over the network.
 - In an interactive turn the mux assistant sends only when the user set **Send messages and
@@ -109,8 +114,14 @@ those accounts.
   [data-exports.md](data-exports.md#file-imports)).
 - Directory sync and live search follow [directory.md](directory.md#rate-limits): small pages, long
   pauses, daily budgets, and a stop at the first rate-limit answer or challenge. Bulk paging of
-  Messenger friends or LinkedIn connections is not done; it needs the user's approval of a
-  single-page test first.
+  LinkedIn connections is not done.
+- Rosters (approved by the user on 2026-12-03, see [directory.md](directory.md#rosters)): `mux`
+  reads the WhatsApp group list with its members, checks which address-book numbers are on
+  WhatsApp, and reads the Messenger friends list, each paced as directory.md states: small batches,
+  long pauses, daily budgets, chat first, and a stop at the first rate-limit answer or challenge.
+  The Messenger friends list starts with a single page and continues only if that page succeeded
+  without a challenge. These reads write identities and group membership only; they never send,
+  join, leave, create a chat or open a portal.
 - Slack is logged in only by the user, in the webview on Slack's own sign-in page or with an
   emailed code. `mux` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
@@ -163,7 +174,9 @@ those accounts.
   suspicious. So `mux` keeps Discord human-paced and quiet (see
   [chat-networks.md](chat-networks.md#discord-p1)):
   - no automation: every send, reaction, edit and delete is a tap or a send later the user
-    scheduled, and broadcasts never send on Discord (see [outbound.md](outbound.md#ban-safety));
+    scheduled, unless the user turned on the mux assistant's opt-in to allow these networks
+    without asking (see [Rules](#rules)), and broadcasts never send on Discord (see
+    [outbound.md](outbound.md#ban-safety));
   - one consistent client: the webview's sign-in and the connector's requests present the same
     desktop Chrome browser, and the connector keeps Discord's web client properties and TLS
     fingerprint;
@@ -183,7 +196,9 @@ those accounts.
   or bulk DMs; X suspends or locks accounts it finds automated or spammy. `mux` is an unofficial
   client, so it keeps X human-paced and quiet (see [chat-networks.md](chat-networks.md#x-p1)):
   - no automation: every send, reaction, edit and delete is a tap or a send later the user
-    scheduled, and broadcasts never send on X (see [outbound.md](outbound.md#ban-safety));
+    scheduled, unless the user turned on the mux assistant's opt-in to allow these networks
+    without asking (see [Rules](#rules)), and broadcasts never send on X (see
+    [outbound.md](outbound.md#ban-safety));
   - one consistent client: the webview's sign-in and the connector's later requests present the
     same desktop Chrome browser;
   - a small footprint: the connector's default sync of 20 chats, the shared backfill limits, no
@@ -241,7 +256,9 @@ those accounts.
   for its own users, was found in its issue tracker or elsewhere, so the risk is judged medium,
   not low **[unverified]**. So `mux` keeps LINE human-paced and quiet:
   - no automation: every send, reaction, edit and delete is a tap or a send later the user
-    scheduled, and broadcasts never send on LINE (see [outbound.md](outbound.md#ban-safety));
+    scheduled, unless the user turned on the mux assistant's opt-in to allow these networks
+    without asking (see [Rules](#rules)), and broadcasts never send on LINE (see
+    [outbound.md](outbound.md#ban-safety));
   - no searching: people search never calls the connector's search, which looks every query up as
     a LINE ID, and there is no directory sync;
   - no account actions: `mux` never adds friends or reports anyone, blocks or unblocks a person
@@ -264,7 +281,9 @@ those accounts.
   - the cookies are kept only in the secret store, never in the database or the log, and no login
     starts without the secret store;
   - no automation: every send, reaction, edit and delete is a tap or a send later the user
-    scheduled, and broadcasts never send on Google Chat (see [outbound.md](outbound.md#ban-safety));
+    scheduled, unless the user turned on the mux assistant's opt-in to allow these networks
+    without asking (see [Rules](#rules)), and broadcasts never send on Google Chat (see
+    [outbound.md](outbound.md#ban-safety));
   - a smaller sync than other networks: 10 chats at login, 20 messages of history each, 100 to
     catch up, no thread or background backfill; the connector backs off on rate limits and errors;
   - no searching and no directory sync; space invitations are accepted only by the user;

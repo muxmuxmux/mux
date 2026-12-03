@@ -243,6 +243,41 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         // closed panel) is released at once; a native pass cannot be interrupted. One live pass
         // runs at a time: while an abandoned one still runs, the next is refused as busy.
         private var running: Deferred<String>? = null
+        // Loading the model ahead of the first press (talk-mode.md "Loading speech").
+        private var warming: Deferred<Unit>? = null
+        private var warmingModel by mutableStateOf<String?>(null)
+
+        override val loading: Boolean
+            get() = warmingModel?.let { !LanguageTools.speech.isLoaded(it) } == true
+
+        override fun warmUp() {
+            val model = activeModel ?: return
+            if (!LanguageTools.speech.available || LanguageTools.speech.isLoaded(model)) return
+            if (warming?.isActive == true) return
+            warmingModel = model
+            warming = scope.async {
+                val started = nowMillis()
+                try {
+                    engineLock.withLock { LanguageTools.speech.prepare(model) }
+                    voiceLog("voice engine load ms=${nowMillis() - started} model=$model")
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    voiceLog("voice engine load error=${e::class.simpleName}")
+                } finally {
+                    warmingModel = null
+                }
+            }
+        }
+
+        override suspend fun awaitLoaded(timeoutMs: Long): Boolean {
+            warmUp()
+            return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                warming?.await()
+                // An earlier pass that was given up on still holds the engine; wait for it too.
+                running?.join()
+                true
+            } == true
+        }
 
         override suspend fun transcribe(samples: FloatArray): String {
             val model = activeModel ?: throw IllegalStateException("No speech model is installed")

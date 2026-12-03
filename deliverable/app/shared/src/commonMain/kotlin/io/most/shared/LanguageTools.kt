@@ -57,6 +57,33 @@ interface SpeechEngine {
     /** Transcribes 16 kHz mono samples, for the voice panel's live transcript. */
     suspend fun transcribeSamples(samples: FloatArray, modelId: String, language: String): Transcript =
         throw UnsupportedOperationException("Live transcription is not available on this device")
+
+    /** Whether [modelId] is loaded in memory, so a pass starts without loading it. */
+    fun isLoaded(modelId: String): Boolean = true
+
+    /** Loads [modelId] into memory ahead of the first pass (talk-mode.md "Loading speech"). */
+    suspend fun prepare(modelId: String) {}
+
+    /** Frees the loaded model unless [SpeechResidency] keeps it; [critical] memory pressure always frees it. */
+    fun trim(critical: Boolean) {}
+}
+
+/**
+ * Keeps the speech model in memory while Talk mode or the voice panel is open, and for
+ * [GRACE_MS] after, so a press never waits for it to load again (talk-mode.md "Loading speech").
+ */
+object SpeechResidency {
+    const val GRACE_MS = 3 * 60_000L
+    private var holds = 0
+    private var releasedAt = 0L
+
+    fun hold() { holds++ }
+    fun release() { holds = (holds - 1).coerceAtLeast(0); if (holds == 0) releasedAt = nowMillis() }
+
+    /** Whether memory pressure short of critical should leave the model loaded. */
+    fun keep(now: Long = nowMillis()): Boolean = holds > 0 || now - releasedAt < GRACE_MS
+
+    internal fun reset() { holds = 0; releasedAt = 0 }
 }
 
 object NoSpeechEngine : SpeechEngine {

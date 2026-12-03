@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -101,6 +102,9 @@ type Turn struct {
 	// ApprovalTTL bounds a pending approval. 0 = 10 minutes.
 	ApprovalTTL time.Duration
 	Now         func() time.Time
+	// Zone is the device's time zone. When set, every model call's instructions end with the
+	// current local date and time (NowLine), computed fresh for that call and never stored.
+	Zone func() *time.Location
 
 	// replyID is the history ID the next reply text is stored under. It is named before the
 	// text streams, so the app keys the streaming bubble and the stored item alike, and it
@@ -156,6 +160,27 @@ func (t *Turn) now() time.Time {
 		return t.Now()
 	}
 	return time.Now()
+}
+
+// instructions are the host instructions for one model call: the turn's own, then the current
+// local date and time when the host gave a zone.
+func (t *Turn) instructions() string {
+	if t.Zone == nil {
+		return t.Instructions
+	}
+	return t.Instructions + "\n\n" + NowLine(t.now(), t.Zone())
+}
+
+// NowLine names the current local date, weekday, time and zone with its UTC offset, for example
+// "Now: Thursday, 2026-12-03 08:00 (America/Toronto, UTC-05:00)." It is host-written and goes in
+// the instructions, never in a user item, so it cannot widen a turn's intent.
+func NowLine(now time.Time, loc *time.Location) string {
+	if loc == nil {
+		loc = time.UTC
+	}
+	n := now.In(loc)
+	return fmt.Sprintf("Now: %s, %s (%s, UTC%s). Read today, tomorrow and other relative dates in this time zone.",
+		n.Weekday(), n.Format("2006-01-02 15:04"), loc.String(), n.Format("-07:00"))
 }
 
 // InteractiveMaxCalls and InteractiveTimeout bound one interactive reply. No background run goes
@@ -271,7 +296,8 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			return res(StatusFailed, err, nil)
 		}
 		payload = prepareAttachments(ctx, t.Provider, payload, t.LoadAttachment)
-		req := Request{Instructions: t.Instructions, Items: payload, Tools: wireTools(tools),
+		instructions := t.instructions()
+		req := Request{Instructions: instructions, Items: payload, Tools: wireTools(tools),
 			Model: t.Model, MaxOutput: t.MaxOutput}
 		var text []byte
 		var calls []Event
@@ -312,7 +338,7 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			return res(StatusFailed, err, nil)
 		}
 		st.usage.add(done.Usage)
-		t.Estimator.Observe(estimateBytes(t.Instructions, payload, tools), done.Usage.InputTokens)
+		t.Estimator.Observe(estimateBytes(instructions, payload, tools), done.Usage.InputTokens)
 		st.provider = t.Provider.Name()
 		st.model = done.Model
 		if len(text) == 0 && len(calls) == 0 {
@@ -427,7 +453,11 @@ func openCalls(items []Item) []Item {
 	return open
 }
 
-// runOpenCalls executes open calls in order. A call that needs approval stops the run and
+// MaxConcurrentReads bounds the reads of one model response that run at once.
+const MaxConcurrentReads = 4
+
+// runOpenCalls executes open calls in order. A run of consecutive plain reads executes
+// concurrently and stores its results in call order. A call that needs approval stops the run and
 // returns its pending approval; later calls stay open until the run resumes.
 func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[string]ToolDescriptor,
 	owners map[string]Registry) (*Approval, error) {
@@ -435,9 +465,29 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 	if err != nil {
 		return nil, err
 	}
-	for _, call := range openCalls(items) {
+	open := openCalls(items)
+	concurrent := func(c Item) bool {
+		d, ok := byName[c.Tool]
+		return ok && owners[c.Tool] != nil && d.ConcurrentRead()
+	}
+	for i := 0; i < len(open); i++ {
+		call := open[i]
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if concurrent(call) {
+			j := i + 1
+			for j < len(open) && concurrent(open[j]) {
+				j++
+			}
+			if j-i > 1 {
+				p, err := t.runReads(ctx, st, open[i:j], byName, owners)
+				if err != nil || p != nil {
+					return p, err
+				}
+				i = j - 1
+				continue
+			}
 		}
 		d, ok := byName[call.Tool]
 		reg := owners[call.Tool]
@@ -511,27 +561,82 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			r = ToolResult{ErrorClass: "temporarily_unavailable"}
 		}
 		if r.Pending != nil {
-			// Allowed by the user's settings, but this one still needs their tap (a network that
-			// forbids automation, an Incognito chat): show the same card as an Ask action.
-			pr, _ := reg.(Proposer)
-			if t.Principal.Background || pr == nil {
-				if pr != nil {
-					_ = pr.Decline(r.Pending.ID)
-				}
-				if err := t.Session.Append(ctx, syntheticResult(call, "approval_required",
-					"This action needs the user's tap, so it was not done.")); err != nil {
-					return nil, err
-				}
-				continue
+			if p, err := t.pending(ctx, call, d, reg, r); err != nil || p != nil {
+				return p, err
 			}
-			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
-				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
-				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
-				Proposal: r.Pending}
-			if t.Hooks.OnApproval != nil {
-				t.Hooks.OnApproval(a)
+			continue
+		}
+		if err := t.storeResult(ctx, st, call, r); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+// pending handles a call the registry answered with a proposal: allowed by the user's settings,
+// but this one still needs their tap (a network that forbids automation, an Incognito chat). An
+// interactive turn shows the same card as an Ask action; a background turn records that nothing
+// was done. A nil approval means the call has its result.
+func (t *Turn) pending(ctx context.Context, call Item, d ToolDescriptor, reg Registry, r ToolResult) (*Approval, error) {
+	pr, _ := reg.(Proposer)
+	if t.Principal.Background || pr == nil {
+		if pr != nil {
+			_ = pr.Decline(r.Pending.ID)
+		}
+		return nil, t.Session.Append(ctx, syntheticResult(call, "approval_required",
+			"This action needs the user's tap, so it was not done."))
+	}
+	a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
+		Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
+		Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
+		Proposal: r.Pending}
+	if t.Hooks.OnApproval != nil {
+		t.Hooks.OnApproval(a)
+	}
+	return &a, nil
+}
+
+// runReads runs plain reads concurrently, at most MaxConcurrentReads at a time, then stores their
+// results one by one in call order, so the Session and the loop state are only touched here. A
+// cancelled turn stores nothing: the caller gives every open call its cancelled result.
+func (t *Turn) runReads(ctx context.Context, st *loopState, calls []Item, byName map[string]ToolDescriptor,
+	owners map[string]Registry) (*Approval, error) {
+	// One status for the batch: the first read's label, never its arguments.
+	t.status(StateTool, calls[0].Tool, nil)
+	results := make([]ToolResult, len(calls))
+	errs := make([]error, len(calls))
+	sem := make(chan struct{}, MaxConcurrentReads)
+	var wg sync.WaitGroup
+	for k, call := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				errs[k] = ctx.Err()
+				return
 			}
-			return &a, nil
+			defer func() { <-sem }()
+			results[k], errs[k] = owners[call.Tool].Invoke(ctx, t.Principal, call.Tool, call.Args, nil)
+		}()
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for k, call := range calls {
+		r := results[k]
+		if errs[k] != nil {
+			r = ToolResult{ErrorClass: "temporarily_unavailable"}
+		}
+		if r.Pending != nil {
+			// A read the user's settings send to a card. The reads after it stay open and run
+			// again when the turn resumes; reads change nothing.
+			if p, err := t.pending(ctx, call, byName[call.Tool], owners[call.Tool], r); err != nil || p != nil {
+				return p, err
+			}
+			continue
 		}
 		if err := t.storeResult(ctx, st, call, r); err != nil {
 			return nil, err

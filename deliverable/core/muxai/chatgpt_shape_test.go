@@ -71,6 +71,9 @@ func TestChatGPTRequestShapeIsPinned(t *testing.T) {
 		if got := strings.Join(keys, ","); got != "input,instructions,model,parallel_tool_calls,store,stream,tools" {
 			t.Errorf("body keys %s", got)
 		}
+		if r.body["parallel_tool_calls"] != true {
+			t.Errorf("parallel_tool_calls %v", r.body["parallel_tool_calls"])
+		}
 		if r.body["model"] != "gpt-test-plan" || r.body["stream"] != true || r.body["store"] != false ||
 			r.body["instructions"] != "You are mux." {
 			t.Errorf("body %v", r.body)
