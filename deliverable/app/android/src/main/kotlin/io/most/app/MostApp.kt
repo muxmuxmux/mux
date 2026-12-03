@@ -52,5 +52,7 @@ class MostApp : Application() {
         io.most.shared.installAndroidTranslation(this)
         // Friends' voices (talk-mode.md "Friends' voices"); none in the F-Droid edition.
         io.most.shared.installAndroidVoiceClone(this)
+        // Talk mode's own voices, downloaded only on the user's tap (talk-mode.md "mux voices").
+        io.most.shared.installMuxVoices(this)
     }
 }

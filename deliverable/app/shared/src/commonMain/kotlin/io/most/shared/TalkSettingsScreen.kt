@@ -37,12 +37,14 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit) {
     val st = api.itemTextState
     LaunchedEffect(Unit) { st.loadGlobal() }
     val t = TalkSettings.from(st.globalPrefs)
-    val output = rememberSpeechOutput()
+    val output = rememberTalkOutput()
+    LaunchedEffect(Unit) { MuxVoices.refresh() }
     var voices by remember { mutableStateOf<List<TalkVoice>>(emptyList()) }
     // The engine binds asynchronously; ask again until it lists its voices.
     LaunchedEffect(output) {
         repeat(20) {
-            if (output.available) { voices = output.voices(); return@LaunchedEffect }
+            val listed = output.voices()
+            if (listed.isNotEmpty()) { voices = listed; return@LaunchedEffect }
             delay(250)
         }
     }
@@ -61,18 +63,18 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit) {
                 FloatingMux.Talk to "Talk button: opens the mux chat in Talk mode")) { set(TalkSettings.FLOATING, it.name) }
 
             Section("Voice")
-            if (!output.available && voices.isEmpty()) {
+            if (!output.available && voices.isEmpty() && MuxVoices.state == MuxVoicesState.Unavailable) {
                 Text("No text-to-speech voice is available on this device.", style = MaterialTheme.typography.bodySmall)
             } else {
                 val preview = { id: String -> output.stop(); output.speak("This is how replies will sound.", id, t.rate, t.pitch) }
-                // The system voice first, then every voice installed on the device, by language.
-                VoiceRow("System voice", t.voice.isBlank(), onPick = { set(TalkSettings.VOICE, "") }, onPreview = { preview("") })
-                for ((language, group) in talkVoiceGroups(voices, deviceLanguage())) {
-                    Text(language, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                    for (v in group) VoiceRow(v.label, t.voice == v.id, onPick = { set(TalkSettings.VOICE, v.id) }, onPreview = { preview(v.id) })
-                }
+                // The mux voices first, then System voice and the installed system voices by language.
+                TalkVoiceChoices(t.voice, voices, onPick = { set(TalkSettings.VOICE, it) }, onPreview = preview)
                 ScaleSlider("Speed", t.rate) { set(TalkSettings.RATE, it.toString()) }
                 ScaleSlider("Pitch", t.pitch) { set(TalkSettings.PITCH, it.toString()) }
+                if (resolveTalkVoice(t.voice, MuxVoices.installed).mux) {
+                    Text("mux voices take Speed but not Pitch.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
 
             Section("Press to talk")
@@ -176,14 +178,6 @@ private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (B
     }
 }
 
-@Composable
-private fun VoiceRow(label: String, selected: Boolean, onPick: () -> Unit, onPreview: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onPick), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = onPick)
-        Text(label, Modifier.weight(1f))
-        TextButton(onClick = onPreview) { Text("Preview") }
-    }
-}
 
 @Composable
 private fun ScaleSlider(label: String, value: Float, onDone: (Float) -> Unit) {

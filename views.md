@@ -3047,7 +3047,8 @@ the scan could not be measured.
 Android Storage shows the installed app (APK, splits and separately installed native files),
 reclaimable cache, retained and other private data, and on-device models below the usage bar.
 File categories sort by descending measured size with a stable order for ties. The models row
-links to Voice and translation settings.
+links to Voice and translation settings. It includes the downloaded mux voices (see
+[talk-mode.md](talk-mode.md#mux-voices)), whose size and **Delete** are in Talk settings.
 
 Map tiles, link-preview text and images, recoverable email attachments, and closed diagnostic
 logs share one persisted cache budget. Caching stays enabled. The slider runs from 1 GiB to 30 GiB and saves in 32 MiB

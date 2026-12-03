@@ -68,12 +68,16 @@ internal fun TalkPanel(
     onSettings: () -> Unit,
 ) {
     val st = api.itemTextState
-    LaunchedEffect(Unit) { if (st.globalPrefs == null) st.loadGlobal() }
+    LaunchedEffect(Unit) {
+        if (st.globalPrefs == null) st.loadGlobal()
+        MuxVoices.refresh()
+    }
     val settings = TalkSettings.from(st.globalPrefs)
     val current by rememberUpdatedState(settings)
     val scope = rememberCoroutineScope()
-    val systemOutput = rememberSpeechOutput()
-    // One queue for the system voice and friends' synthetic voices (talk-mode.md "Reading in a cloned voice").
+    // The mux voices or the system voices, by the Talk voice setting (talk-mode.md "mux voices").
+    val systemOutput = rememberTalkOutput()
+    // One queue for those and friends' synthetic voices (talk-mode.md "Reading in a cloned voice").
     val output = remember(systemOutput) {
         TalkVoiceRouter(systemOutput, VoiceCloning.engine, scope, identify = { LanguageTools.translation.identify(it) })
     }
@@ -318,6 +322,13 @@ internal fun TalkPanel(
                         style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
             }
+        }
+        // The mux voices, offered once until answered (talk-mode.md "mux voices").
+        val offerAnswered = st.globalPrefs?.get(TalkSettings.VOICES_OFFER) == "dismissed"
+        val voicesState = MuxVoices.state
+        if (voicesState !is MuxVoicesState.Installed && voicesState != MuxVoicesState.Unavailable &&
+            (!offerAnswered || voicesState !is MuxVoicesState.NotInstalled)) {
+            MuxVoicesDownloadRow(onNotNow = { st.setGlobal(TalkSettings.VOICES_OFFER, "dismissed") }.takeIf { voicesState is MuxVoicesState.NotInstalled })
         }
         if (!st.liveTranscriber.ready && settings.sends != TalkSends.Voice) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Sending text needs a speech model.", Modifier.weight(1f).padding(start = 4.dp),
