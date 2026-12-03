@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-labels-approval-talk",
+  "buildId": "android-20261203-rosters-v58-calendar",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1915,6 +1915,16 @@
     {
       "id": "talk-retry-same-audio",
       "description": "If Talk mode can't finish a transcript, Retry sends the same recording",
+      "destination": "inbox"
+    },
+    {
+      "id": "graph-shared-groups",
+      "description": "About a day after updating, a WhatsApp contact who shares a group with you shows Shared groups in Connections",
+      "destination": "graph"
+    },
+    {
+      "id": "mux-meetings-one-go",
+      "description": "Ask mux what your meetings are today: one quick answer with today's local events, each naming its calendar",
       "destination": "inbox"
     }
   ]
