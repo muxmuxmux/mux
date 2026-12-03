@@ -125,6 +125,31 @@ Rules for every network:
 - Each account's settings show its directory: its mode, count, last full pass, the next step,
   today's budget use and the last error. Settings → People & contacts shows one status line per account.
 
+## Rosters
+
+Besides the contact directory, some accounts read their **roster**: the groups the account is in
+with their members, and which address-book numbers have an account. The user approved these reads on
+2026-12-03 (see [safety.md](safety.md)). They follow every rule above (chat first, one request in
+flight per network, backoff, budgets per account per local day) and run in the directory scheduler
+while the account's **Sync contacts** is not **Off**.
+
+| Network | Roster read | When | Budget |
+|---|---|---|---|
+| WhatsApp | The groups the account is in, with their members and member count, in one request (whatsmeow `GetJoinedGroups`) | Once chat sync settles after pairing, then with each weekly pass | 1 a day |
+| WhatsApp | Which address-book numbers have WhatsApp (whatsmeow `IsOnWhatsApp`), then the found accounts' profiles (`GetUserInfo`) | After a contacts sync adds numbers WhatsApp has not been asked about | 50 numbers per request, at least 2 minutes apart, 500 numbers a day; each number asked at most once every 30 days |
+| Messenger | The friends list (messagix `GetContactsTask`), page by page | Once after login settles, then every 30 days | 1 page every 10 minutes, 10 pages a day; the first pass stops after one page unless it succeeded |
+
+- A roster group is stored whether or not it has a chat in `mux`: its name, its member count, its
+  members, and when each was first and last seen (see [data-model.md](data-model.md#rosters)). A
+  group the account has left keeps its rows, marked as left. No portal is created, nothing is
+  joined, and no message is read.
+- Roster members become identities the way directory entries do, with an `identity_source` of origin
+  `roster` and relation `member`; WhatsApp numbers found on WhatsApp get relation `address_book`, as
+  the WhatsApp directory gives them. Messenger friends get relation `friend` and count as
+  first-degree connections.
+- A member is known (see [people.md](people.md#tiers-and-directory-identities)) through a roster
+  group of at most 50 people counting the user, the same limit as a group chat.
+
 ## Triggers
 
 User actions may run an earlier step. Each trigger runs one page (or one whole-list request), bounded

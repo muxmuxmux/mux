@@ -81,12 +81,27 @@ A contact card is an identity on a contacts network: `androidcontacts` (P1) or
   and a repeated file with identical supported contents can be skipped on import. Forgetting
   the import or removing the account clears its receipts.
 
+### Rosters
+
+Group membership an account reads from its network (see [directory.md](directory.md#rosters)),
+whether or not the group has a chat in `mux`, with when it was seen. It never holds message text.
+
+- `roster_group(id, account_id, native_id, kind, title, size, complete, first_seen, last_seen,
+  left_at)`: one group, channel or space of one account. `native_id` is the network's group ID, the
+  value a chat for the group carries, so a group with a chat is the same group. `size` is the
+  network's member count; `complete` says the members below are all of them. `left_at` is set when a
+  roster read no longer lists the group.
+- `roster_member(group_id, identity_id, first_seen, last_seen, left_at, messages, first_ts,
+  last_ts)`: one member, seen in roster reads (`first_seen`, `last_seen`, `left_at` when a complete
+  read no longer lists them) and, from history, their message count and first and last message time.
+- `roster_title(group_id, title, first_seen, last_seen)`: the group's names over time.
+
 ### Identity sources
 
 `identity_source(identity_id, account_id, origin, relation, first_seen, last_seen, sync_gen, uses)`
 records how each account knows an identity (see [directory.md](directory.md#provenance)):
 
-- `origin` is `chat`, `directory`, `email`, `search`, `lookup` or `card`; one row per identity,
+- `origin` is `chat`, `directory`, `roster`, `email`, `search`, `lookup` or `card`; one row per identity,
   account and origin.
 - `relation` is the directory's relation (`address_book`, `contact`, `friend`, `connection`,
   `member`, `correspondent`, `photo`), empty for other origins.
