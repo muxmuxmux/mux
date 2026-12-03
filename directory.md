@@ -46,6 +46,8 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 | Google Messages | The paired phone's contacts | `GetContactList`, relayed through the phone in one response | 1 relayed request | `address_book` |
 | Steam | Confirmed Friends | The Steam session delivers a complete roster and relationship changes, with persona names as they arrive (see [Steam](steam.md#friends-in-graph)) | No separate directory request | `friend` |
 | Slack | Workspace members | Slack's `users.list` through the connector's Slack client, 200 per page | 1 request per page | `member` |
+| Signal | The Signal contacts the linked device synced from Signal's storage service | The connector's `GetContactList`, read on the device | none | `contact` |
+| Discord | Friends | The connector's `GetContactList`, from the friends the login's session already holds, when the user triggers it | 1 request per friend the connector has not cached | `friend` |
 | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
 | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. The selected LinkedIn account owns the export's connections and archive history. See [File imports](#file-imports) and [safety.md](safety.md). | none | `connection` |
 | GitHub | Participants in issues or pull requests the authenticated user also took part in | Saved Inbox activity for the exact account. Only qualifying people can use the existing paced profile refresh. | No new roster requests | `discussion` |
@@ -76,6 +78,7 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 - LINE has no directory sync and is never searched live: its connector looks every search query up
   as a LINE ID and reloads the whole friends list, and LINE limits ID searches (see
   [chat-networks.md](chat-networks.md#line-p1)). LINE friends become identities as their chats sync.
+  Its group members are read as a roster (see [Rosters](#rosters)), which is not a search.
 - Google Chat has no directory sync and no live search: its connector lists no contacts and has no
   user search (see [chat-networks.md](chat-networks.md#google-chat-p1)). Google Chat users become
   identities, with their email, as their chats sync.
@@ -138,15 +141,31 @@ while the account's **Sync contacts** is not **Off**.
 | WhatsApp | The groups the account is in, with their members and member count, in one request (whatsmeow `GetJoinedGroups`) | Once chat sync settles after pairing, then with each weekly pass | 1 a day |
 | WhatsApp | Which address-book numbers have WhatsApp (whatsmeow `IsOnWhatsApp`, which also records each found account's privacy ID), only for card numbers no WhatsApp identity carries yet | Every 6 hours while such numbers are left | 20 numbers per request, at least 10 minutes apart, 60 numbers a day; each number asked at most once every 30 days |
 | Messenger | The friends list (messagix `GetContactsTask`), one request: first a test of 20, then the whole list (up to 2,000) an hour after the test succeeded | Once after login settles, then every 30 days | 2 requests a day |
+| Telegram | Every dialog, 100 per `messages.getDialogs` page, past the 100 the login syncs; then the members of each basic group or supergroup with at most 50 members counting the user: `messages.getFullChat` for a basic group, one `channels.getParticipants` page for a supergroup. Broadcast channels, deactivated groups, groups the account left, and supergroups whose answer lists fewer members than their count (hidden members) get no member read. Never `contacts.importContacts` | Once after login settles, then weekly | One request at least 20 seconds apart, 100 a day |
+| Signal | The members of each group whose key the account's storage sync saved and that has no chat in `mux` (signalmeow `RetrieveGroupByID`). Pending, requesting and banned people are not members. The list of groups is read on the device | Once after login settles, then weekly | One group at least 30 seconds apart, 50 a day |
+| Slack | The account's joined channels, private channels and group DMs (`users.conversations`, 200 per page), then each one's members (`conversations.members`, one page of up to 51) when the channel has at most 50 members; a channel with more keeps only its count | Once after login settles, then weekly | One request at least 10 seconds apart, 100 a day per workspace |
+| LINE | The account's groups (`getAllChatMids`), then the groups with their members (`getChats` with members), 20 groups per request. Members are kept for groups of at most 50; larger groups keep only their count. Never a search | Once after login settles, then weekly | One request at least 10 seconds apart, 50 a day |
+| Matrix | The members of each joined group room (`/joined_members`), not of direct chats or spaces, when the members the client already knows of the room are at most 50 | Once after login settles, then weekly | One request at least 5 seconds apart, 200 a day |
+| Discord | No request. Friends and the recipients of group DMs, from the session state the login already received | Once after login settles, then daily | Local only |
+| Google Chat | None at this pin: the connector reads spaces and their members only inside its own sync and exposes no call `mux` can make for spaces without a chat. Members of synced spaces come with their chats | — | — |
+| Instagram, X, LinkedIn | None. Followers, following and connections come only from the user's own data export (see [File imports](#file-imports)) | — | — |
 
 - A roster group is stored whether or not it has a chat in `mux`: its name, its member count, its
   members, and when each was first and last seen (see [data-model.md](data-model.md#rosters)). A
   group the account has left keeps its rows, marked as left. No portal is created, nothing is
   joined, and no message is read.
+- A roster group that has a chat in `mux` is linked to that conversation. The user's own account is
+  never a member of their own roster.
+- A run that lists every group the account is in (WhatsApp, Slack, LINE and Discord group DMs)
+  marks a group it no longer lists as left. Telegram's dialog list, Signal's stored keys and Matrix
+  rooms do not prove a group was left, so their groups are never marked left by a roster read.
+- A failed member read of one group is skipped and the run continues; a rate-limit answer,
+  challenge or sign-in error stops the run under the usual backoff, and it resumes at the same
+  group.
 - Roster members become identities the way directory entries do, with an `identity_source` of origin
   `roster` and relation `member`; WhatsApp numbers found on WhatsApp get relation `address_book`, as
-  the WhatsApp directory gives them. Messenger friends get relation `friend` and count as
-  first-degree connections.
+  the WhatsApp directory gives them. Messenger and Discord friends get relation `friend`, and
+  Messenger friends count as first-degree connections.
 - A member is known (see [people.md](people.md#tiers-and-directory-identities)) through a roster
   group of at most 50 people counting the user, the same limit as a group chat.
 
