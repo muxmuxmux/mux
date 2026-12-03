@@ -29,7 +29,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlin.time.TimeSource
 import kotlinx.coroutines.withTimeoutOrNull
 
 // The hub's floating buttons (views.md "Hub buttons"): a stack at the bottom right, from the corner
@@ -126,29 +129,70 @@ object HubRefreshRequests {
 /** How long the pull-to-refresh spinner waits for the core's check before it ends anyway. */
 internal const val HubRefreshTimeoutMs = 15_000L
 
+/** The shortest time the spinner shows, also for a pull the core ignored as too soon. */
+internal const val HubRefreshMinimumMs = 600L
+
 /**
  * One refresh at a time: [start] runs [refresh] unless one is running, and ends when it returns,
- * fails or takes longer than [timeoutMs]; [done] then runs (the hub reloads) and [refreshing] clears.
+ * fails or takes longer than [timeoutMs], but not before [minimumMs]. [done] then gets its answer
+ * (null after a failure or the timeout), the hub reloads, and [refreshing] clears.
  */
-internal class HubRefresher(private val timeoutMs: Long = HubRefreshTimeoutMs) {
+internal class HubRefresher(private val timeoutMs: Long = HubRefreshTimeoutMs, private val minimumMs: Long = HubRefreshMinimumMs) {
     var refreshing by mutableStateOf(false)
         private set
 
-    fun start(scope: CoroutineScope, refresh: suspend () -> Unit, done: () -> Unit) {
+    fun <T> start(scope: CoroutineScope, refresh: suspend () -> T, done: (T?) -> Unit) {
         if (refreshing) return
         refreshing = true
         scope.launch {
+            val started = TimeSource.Monotonic.markNow()
+            var answer: T? = null
             try {
-                withTimeoutOrNull(timeoutMs) { refresh() }
+                answer = withTimeoutOrNull(timeoutMs) { refresh() }
+                val left = minimumMs - started.elapsedNow().inWholeMilliseconds
+                if (left > 0) delay(left)
             } catch (e: Exception) {
                 e.rethrowCancellation()
             } finally {
-                done()
+                done(answer)
                 refreshing = false
             }
         }
     }
 }
 
-/** Pull-to-refresh: the core checks every connection and mail account now and reloads the hub. */
-suspend fun Api.hubRefresh() { client.call("hub.refresh") }
+/** How one source's refresh ended: ok, failed, skipped (its interval has not passed) or running. */
+@Serializable
+data class RefreshResult(val network: String, val account: String = "", val status: String, val error: String = "")
+
+/** The core's answer to a refresh: nothing ran when [debounced]; else one result per source. */
+@Serializable
+data class HubRefreshResult(val debounced: Boolean = false, val results: List<RefreshResult> = emptyList())
+
+/** Pull-to-refresh: each source runs its cheap check (views.md "What refresh does"), then the hub reloads. */
+suspend fun Api.hubRefresh(): HubRefreshResult = client.request("hub.refresh")
+
+/** The short note after a refresh naming the networks that couldn't refresh, or null when all could. */
+internal fun refreshFailureNote(result: HubRefreshResult?): String? {
+    val names = result?.results.orEmpty().filter { it.status == "failed" }.map { networkLabel(it.network) }.distinct()
+    return when (names.size) {
+        0 -> null
+        1 -> "${names[0]} couldn't refresh"
+        else -> names.dropLast(1).joinToString(", ") + " and ${names.last()} couldn't refresh"
+    }
+}
+
+/**
+ * The app's own sources a pull re-reads: on Android the calendar, call log and SMS providers. The
+ * app sets [refresh]; [run] calls it at most every 30 seconds.
+ */
+object DeviceRefreshHook {
+    var refresh: (() -> Unit)? = null
+    private var last = 0L
+
+    fun run(now: Long) {
+        if (last != 0L && now - last < 30_000) return
+        last = now
+        refresh?.invoke()
+    }
+}

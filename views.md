@@ -786,11 +786,40 @@ scrolling page.
 - An absent button leaves no gap. The stack hides while the list scrolls down and returns when it
   scrolls up. The list has room below its last row, so the buttons never cover it. The stack is
   hidden while rows are selected and in Photos, Calendar and Scheduled.
-- Pulling the hub list down from its top is a standard pull-to-refresh. Its spinner shows while
-  `mux` checks every chat connection and mail account now and reloads the hub. It ends when the
-  check finishes, or after 15 seconds.
+- Pulling the hub list down from its top is a standard pull-to-refresh: its spinner shows while
+  `mux` runs the checks in [What refresh does](#what-refresh-does), then the hub reloads.
 - On the Mac, where pulling is not a gesture, **Refresh** in the top bar and **View → Refresh**
   (⌘R) do the same.
+
+### What refresh does
+
+A refresh asks each source for new items the cheapest way it offers. It never backfills history and
+never sends a burst of requests.
+
+- All checks run at once. The spinner stops when they finish, or after 15 seconds even if some still
+  run.
+- A second pull within 30 seconds of the last one runs nothing, though the spinner still shows
+  briefly. Each source also keeps its own minimum interval, listed below, and a source pulled
+  sooner is skipped.
+- A source that fails doesn't stop the others. After the refresh a short note names the networks
+  that couldn't refresh ("Messenger couldn't refresh"). It never blocks the hub.
+
+| Source | What a pull does | At most every |
+|---|---|---|
+| WhatsApp, Messenger | The connection check from after a wake only, reset by the keepalive's rules when it goes unanswered (see [safety.md](safety.md)) | 5 minutes |
+| Telegram, Signal, Matrix, IRC | The connection check from after a wake. A reconnect catches up as it does after a wake (see [battery.md](battery.md)) | 1 minute |
+| Instagram, LinkedIn, X, Slack, Discord, Google Chat, LINE, XMPP, Google Messages | Nothing: the connector keeps its own connection and catch-up, so a pull adds no request | — |
+| Reddit | Nothing: its long-poll sync is always running | — |
+| Email (Gmail, Outlook, IMAP, POP3) | An immediate check of every account: Gmail's history, or an IMAP or POP3 poll (see [email.md](email.md)) | 30 seconds |
+| Calendar on Android | The app asks the phone's calendar accounts to sync and reads the calendar provider again | 30 seconds |
+| Calendar feeds by link | A refetch of each feed last fetched over an hour ago | 1 minute |
+| SMS on Android, phone call log | The app reads the phone's providers again | 30 seconds |
+| GitHub, message requests | Their next poll starts now | 1 minute |
+| Stories and statuses | A refresh of active stories where the source has a cheap one | 5 minutes |
+| Tracking | A poll of active parcels whose carrier limits allow one now | 1 minute |
+| LocalSend, KDE Connect | A new announcement and discovery on the local network | 1 minute |
+| Bonjour chat, Bitchat | Nothing: they listen only while the app wants them | — |
+| Google Photos, imports and exports, the mux assistant, MCP | Nothing: too heavy, or nothing to fetch | — |
 
 ### Network branding
 

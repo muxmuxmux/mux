@@ -113,6 +113,41 @@ class HubButtonsOffscreenTest {
     }
 
     @Test
+    fun anIgnoredPullStillShowsTheSpinnerBriefly() = runBlocking {
+        val refresher = HubRefresher(minimumMs = 200)
+        val started = System.currentTimeMillis()
+        refresher.start(this, refresh = { HubRefreshResult(debounced = true) }, done = {})
+        withTimeout(2_000) { while (refresher.refreshing) delay(5) }
+        assertTrue(System.currentTimeMillis() - started >= 190, "the spinner shows for its minimum")
+    }
+
+    @Test
+    fun failedNetworksAreNamedOnce() {
+        assertEquals(null, refreshFailureNote(null))
+        assertEquals(null, refreshFailureNote(HubRefreshResult(results = listOf(RefreshResult("telegram", status = "ok"),
+            RefreshResult("messenger", status = "skipped"), RefreshResult("signal", status = "running")))))
+        assertEquals("${networkLabel("messenger")} couldn't refresh", refreshFailureNote(HubRefreshResult(results = listOf(
+            RefreshResult("messenger", "a", "failed"), RefreshResult("messenger", "b", "failed"), RefreshResult("telegram", status = "ok")))))
+        assertEquals("${networkLabel("messenger")} and ${networkLabel("signal")} couldn't refresh", refreshFailureNote(HubRefreshResult(
+            results = listOf(RefreshResult("messenger", status = "failed"), RefreshResult("signal", status = "failed")))))
+    }
+
+    @Test
+    fun deviceSourcesAreReadAtMostEvery30Seconds() {
+        var reads = 0
+        DeviceRefreshHook.refresh = { reads++ }
+        try {
+            DeviceRefreshHook.run(1_000_000)
+            DeviceRefreshHook.run(1_010_000)
+            assertEquals(1, reads, "a second pull within 30 s skips the device providers")
+            DeviceRefreshHook.run(1_031_000)
+            assertEquals(2, reads)
+        } finally {
+            DeviceRefreshHook.refresh = null
+        }
+    }
+
+    @Test
     fun refreshEndsAfterItsTimeoutAndOnFailure() = runBlocking {
         val slow = HubRefresher(timeoutMs = 50)
         var reloads = 0

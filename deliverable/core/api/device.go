@@ -97,18 +97,6 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	return map[string]any{"checked": checked, "reset": reset}
 }
 
-// hubRefresh is the user's pull-to-refresh or Refresh on the hub (views.md "Hub buttons"): the
-// polls the wake policy held run now, GitHub and message requests are checked, every chat
-// connection and mail account is checked within wakeTimeout, and the hub reloads.
-func (c *Core) hubRefresh() map[string]any {
-	c.openPollWindow()
-	c.wakeGitHub()
-	c.pollRequests()
-	checked, reset := c.wakeConnections("refresh")
-	c.publishHubChanged()
-	return map[string]any{"checked": checked, "reset": reset}
-}
-
 func (c *Core) wakeConnections(reason string) (checked, reset int) {
 	type target struct {
 		network string

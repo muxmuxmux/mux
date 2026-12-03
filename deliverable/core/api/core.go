@@ -254,8 +254,10 @@ type Core struct {
 	gphotos gphotosRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
-	drafts           drafts
-	reminderWake     chan struct{}
+	drafts       drafts
+	reminderWake chan struct{}
+	// refresher paces the hub's pull-to-refresh (hub_refresh.go).
+	refresher        hubRefresher
 	reminderMu       sync.Mutex
 	summaryMu        sync.Mutex // one profile-summary pass at a time
 	noticeCategoryMu sync.Mutex

@@ -409,7 +409,13 @@ fun HubScreen(
     val refresher = remember { HubRefresher() }
     val refreshing = refresher.refreshing
     val refreshState = rememberPullToRefreshState()
-    fun refreshHub() = refresher.start(scope, refresh = { api.hubRefresh() }, done = { refresh.trySend(Unit) })
+    fun refreshHub() {
+        DeviceRefreshHook.run(nowMillis())
+        refresher.start(scope, refresh = { api.hubRefresh() }, done = { result ->
+            refresh.trySend(Unit)
+            refreshFailureNote(result)?.let { note -> scope.launch { snackbar.showSnackbar(note, duration = SnackbarDuration.Short) } }
+        })
+    }
     val refreshHubNow by rememberUpdatedState(::refreshHub)
     LaunchedEffect(Unit) { HubRefreshRequests.requests.collect { refreshHubNow() } }
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").

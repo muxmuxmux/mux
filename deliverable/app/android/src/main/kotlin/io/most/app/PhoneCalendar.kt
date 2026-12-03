@@ -65,6 +65,39 @@ object PhoneCalendar {
     fun granted(context: Context) =
         context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * The hub's pull-to-refresh (views.md "What refresh does"): asks each calendar account on the
+     * phone to sync, then reads the provider again. The provider's change notice reads it once more
+     * when the account sync brings news. Does nothing without access.
+     */
+    fun refresh() {
+        if (!::app.isInitialized || !granted(app)) return
+        worker.execute {
+            runCatching {
+                val accounts = HashSet<android.accounts.Account>()
+                app.contentResolver.query(CalendarContract.Calendars.CONTENT_URI,
+                    arrayOf(CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE), null, null, null,
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val name = c.str(0)
+                        val type = c.str(1)
+                        if (name.isNotEmpty() && type.isNotEmpty() && type != CalendarContract.ACCOUNT_TYPE_LOCAL) {
+                            accounts += android.accounts.Account(name, type)
+                        }
+                    }
+                }
+                val manual = android.os.Bundle().apply {
+                    putBoolean(android.content.ContentResolver.SYNC_EXTRAS_MANUAL, true)
+                    putBoolean(android.content.ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+                }
+                for (account in accounts) {
+                    runCatching { android.content.ContentResolver.requestSync(account, CalendarContract.AUTHORITY, manual) }
+                }
+            }.onFailure { Log.w(TAG, "Phone calendar: could not request an account sync", it) }
+        }
+        syncNow(force = false)
+    }
+
     /** Publishes the access state, and syncs or reports access off. Called at start and after the permission result. */
     fun start(context: Context) {
         app = context.applicationContext
