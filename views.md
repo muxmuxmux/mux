@@ -3018,6 +3018,15 @@ The groups, in order, and what each page holds:
     Gmail authentication is required for senders, that website icons also accept aligned DKIM and
     that a recipient on an authenticated domain can show one. Each domain is checked at most once a
     day.
+  - *Screen sharing* (see [safety.md](safety.md#screen-sharing)): **Hide mux from screen
+    sharing**, on by default, a setting of this device that is not in backups or the settings
+    exchange. On Android 15 and later its note says mux is hidden from screen sharing, recording
+    and casting while the user's own screenshots still work. On the Mac its note says mux is also
+    left out of the user's own screenshots. On Android 14 and earlier its note says nothing is
+    hidden unless **Also block screenshots** is on. That second switch appears only there, below
+    the first, off by default and enabled only while the first is on. Its note says that on this
+    Android version blocking screenshots is the only way to hide mux from screen sharing and that
+    screenshots of mux stop working. Changes apply at once, without a restart.
   - *Elsewhere:* shortcuts to **One-time codes** (in Notifications), and, while those accounts
     exist, **Bitchat nickname and identity** and **LocalSend name and visibility**, which open the
     Bitchat and LocalSend accounts' own settings.
