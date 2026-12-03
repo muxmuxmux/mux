@@ -1671,6 +1671,16 @@
       "id": "background-send-followups",
       "description": "Scheduled follow-ups can send on SMS, Signal, Telegram, WhatsApp, Messenger and email without a tap",
       "destination": "inbox"
+    },
+    {
+      "id": "phone-call-screen-redesign",
+      "description": "The call screen shows the caller large, a grid of round buttons and one End button",
+      "destination": "accounts"
+    },
+    {
+      "id": "phone-call-speaker-and-audio",
+      "description": "Speaker turns on and off, and Audio switches between the phone, speaker and Bluetooth devices",
+      "destination": "accounts"
     }
   ]
 }
