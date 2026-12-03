@@ -65,7 +65,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
     val player = LocalAudioPlayer.current ?: rememberAudioPlayer()
     val recorder = rememberVoiceRecorder()
     var person by remember(personId) { mutableStateOf<PersonDetail?>(null) }
-    var notes by remember(personId) { mutableStateOf<List<VoiceNoteClip>?>(null) }
+    var notes by remember(personId) { mutableStateOf<List<CloneClip>?>(null) }
     var paths by remember(personId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var samples by remember(personId) { mutableStateOf(engine.samples(personId)) }
     val quality = remember(personId) { mutableStateMapOf<String, ClipQuality>() }
@@ -94,15 +94,16 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             e.rethrowCancellation(); voiceCloneProblem(e, "Couldn't load the contact."); loadFailed = true; return@LaunchedEffect
         }
         person = p
-        val list = try { api.personVoiceNotes(personId) } catch (e: Exception) {
+        val list = try { api.personVoiceClips(personId) } catch (e: Exception) {
             e.rethrowCancellation(); voiceCloneProblem(e, "Couldn't load voice clips."); loadFailed = true; return@LaunchedEffect
         }
         val resolved = mutableMapOf<String, String>()
-        for (n in list) api.mediaPath("mxc://most.local/${n.item.blobRef}")?.let { resolved[clipKey(n.item)] = it }
+        for (n in list) if (n.hasMedia) api.mediaPath("mxc://most.local/${n.item.blobRef}")?.let { resolved[clipKey(n.item)] = it }
         paths = resolved
-        // Notes whose audio file is gone can't be played or used (talk-mode.md "The Voice clone page").
-        missing = list.count { clipKey(it.item) !in resolved }
-        notes = list.filter { clipKey(it.item) in resolved }
+        // Clips whose media is not on the device can't be played or used (talk-mode.md "The Voice clone page").
+        val (shown, gone) = listChatClips(list, resolved.keys)
+        missing = gone
+        notes = shown
         // The person's usual language, from their recent texts (talk-mode.md "Languages").
         val ids = p.identities.map { it.id }.toSet()
         val texts = try {
@@ -114,13 +115,11 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
     }
 
     val clips: List<CloneClip> = remember(notes, samples) {
-        samples.sortedByDescending { it.ts }.map { CloneClip(clipKey(it), it.durationMs, it.ts, "Recorded in mux", sample = it) } +
-            notes.orEmpty().map { n ->
-                val chat = if (n.chatKind == "dm") "" else n.chatTitle.ifBlank { "a group" }
-                CloneClip(clipKey(n.item), n.item.voiceInfo().first.toLong(), n.item.ts,
-                    listOf(networkLabel(n.network), chat).filter { it.isNotBlank() }.joinToString(" · "), item = n.item)
-            }
+        samples.sortedByDescending { it.ts }.map { CloneClip(clipKey(it), ClipType.of(it), it.durationMs, it.ts, it.name, sample = it) } +
+            notes.orEmpty()
     }
+    // Clips whose voice differs from the person's other clips (talk-mode.md, "May be someone else").
+    val others = otherSpeakerClips(quality.mapNotNull { (k, q) -> q.embedding?.let { k to it } }.toMap())
     fun pathOf(c: CloneClip): String? = c.sample?.path ?: paths[c.key]
 
     // Checks the newest clips once the model is there, then checks the best ones when nothing was chosen yet.
@@ -134,11 +133,21 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             }
         }
         if (selection == null) {
-            val chosen = preselectClips(quality.toMap())
+            val chosen = preselectClips(quality.toMap(), otherSpeakerClips(quality.mapNotNull { (k, q) -> q.embedding?.let { k to it } }.toMap()))
             selection = chosen
             engine.setSelection(personId, chosen)
         }
     }
+
+    // A file picked from the device becomes a sample, checked (talk-mode.md "Your samples").
+    val pickClip = rememberClipPicker(onPicked = { file ->
+        if (file != null) try {
+            val s = engine.addSample(personId, file, VoiceSample.DEVICE)
+            samples = engine.samples(personId)
+            val keys = selection.orEmpty() + clipKey(s)
+            selection = keys; engine.setSelection(personId, keys)
+        } catch (e: Exception) { error = voiceCloneProblem(e, "Couldn't keep the file.") }
+    }, onError = { error = it })
 
     fun toggle(key: String) {
         val now = selection.orEmpty().let { if (key in it) it - key else it + key }
@@ -261,6 +270,12 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                     }) { Text("Record a sample") }
                     Text("For example while $name reads the prompt aloud. Samples stay on this device.",
                         style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        OutlinedButton(enabled = !building, onClick = { pickClip(ClipPick.Audio) }) { Text("Audio file") }
+                        OutlinedButton(enabled = !building, onClick = { pickClip(ClipPick.Video) }) { Text("Video") }
+                    }
+                    Text("Pick a recording of $name from this device. A copy is kept in mux only.",
+                        style = MaterialTheme.typography.bodySmall)
                 } else {
                     LaunchedEffect(Unit) { while (true) { elapsed = recorder.elapsedMs; delay(200) } }
                     Card(Modifier.fillMaxWidth()) {
@@ -288,7 +303,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                 }
             }
             items(clips.filter { it.sample != null }, key = { it.key }) { c ->
-                ClipRow(c, pathOf(c), c.key in selection.orEmpty(), quality[c.key], failed[c.key], installed, player,
+                ClipRow(c, pathOf(c), c.key in selection.orEmpty(), quality[c.key], failed[c.key], installed, player, c.key in others,
                     onToggle = { toggle(c.key) }, onDelete = {
                         engine.deleteSample(personId, c.sample!!.id)
                         samples = engine.samples(personId)
@@ -308,13 +323,17 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                 }
                 notes == null -> item { Text("Loading…") }
                 chatClips.isEmpty() -> item {
-                    Text(if (missing > 0) "$name's ${if (missing == 1) "voice note has" else "$missing voice notes have"} no audio on this device."
-                        else "No voice notes from $name are on this device.", style = MaterialTheme.typography.bodySmall)
+                    Text("No voice notes, videos or stories from $name are on this device.", style = MaterialTheme.typography.bodySmall)
                 }
                 else -> items(chatClips, key = { it.key }) { c ->
-                    ClipRow(c, pathOf(c), c.key in selection.orEmpty(), quality[c.key], failed[c.key], installed, player,
+                    ClipRow(c, pathOf(c), c.key in selection.orEmpty(), quality[c.key], failed[c.key], installed, player, c.key in others,
                         onToggle = { toggle(c.key) })
                 }
+            }
+            if (missing > 0 && notes != null && !loadFailed) item {
+                Text("$missing of $name's ${if (missing == 1) "clip has" else "clips have"} no media on this device. " +
+                    "mux can't fetch old media from the networks again.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -353,7 +372,7 @@ private fun VoiceCard(
 @Composable
 private fun ClipRow(
     c: CloneClip, path: String?, checked: Boolean, q: ClipQuality?, failure: String?, installed: Boolean,
-    player: AudioPlayer, onToggle: () -> Unit, onDelete: (() -> Unit)? = null,
+    player: AudioPlayer, other: Boolean, onToggle: () -> Unit, onDelete: (() -> Unit)? = null,
 ) {
     var playing by remember(path) { mutableStateOf(false) }
     LaunchedEffect(playing, path) {
@@ -362,8 +381,10 @@ private fun ClipRow(
     Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = { onToggle() })
         Column(Modifier.weight(1f)) {
-            Text("${clipLength(c.durationMs)} · ${clipDate(c.ts)}", style = MaterialTheme.typography.bodyMedium)
-            Text(c.source, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(c.type.label, c.durationMs.takeIf { it > 0 }?.let(::clipLength), clipDate(c.ts)).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium)
+            if (c.source.isNotBlank()) Text(c.source, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (other) Text("May be someone else", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             val hint = when {
                 q != null -> q.hint()
                 failure != null -> failure

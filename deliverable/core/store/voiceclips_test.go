@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 )
 
-func TestPersonVoiceNotesListsOnlyTheirOwnStoredVoiceNotes(t *testing.T) {
+func TestPersonVoiceClipsListTheirOwnVoiceVideoAndStories(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
 	const account = "whatsapp:fixture"
@@ -40,6 +42,9 @@ func TestPersonVoiceNotesListsOnlyTheirOwnStoredVoiceNotes(t *testing.T) {
 	voice := `{"msgtype":"m.audio","body":"Voice message","org.matrix.msc3245.voice":{},"info":{"duration":7000}}`
 	audioFile := `{"msgtype":"m.audio","body":"song.mp3"}`
 	text := `{"msgtype":"m.text","body":"hi"}`
+	video := `{"msgtype":"m.video","body":"clip.mp4"}`
+	gif := `{"msgtype":"m.video","body":"gif.mp4","info":{"fi.mau.gif":true}}`
+	photo := `{"msgtype":"m.image","body":"a.jpg"}`
 	for _, it := range []struct {
 		native  string
 		conv    int64
@@ -56,6 +61,9 @@ func TestPersonVoiceNotesListsOnlyTheirOwnStoredVoiceNotes(t *testing.T) {
 		{"$alice-text", dm, alice, false, text, "", 500},
 		{"$bob-group", group, bob, false, voice, "blob4", 600},
 		{"$mine", dm, alice, true, voice, "blob5", 700},
+		{"$alice-video", dm, alice, false, video, "blob6", 800},
+		{"$alice-gif", dm, alice, false, gif, "blob7", 900},
+		{"$alice-photo", dm, alice, false, photo, "blob8", 1000},
 	} {
 		sender := it.sender
 		item := &Item{NativeID: it.native, Kind: "message", AccountID: account, ConversationID: it.conv,
@@ -64,23 +72,26 @@ func TestPersonVoiceNotesListsOnlyTheirOwnStoredVoiceNotes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notes, err := s.PersonVoiceNotes(ctx, 1, 0)
+	notes, err := s.PersonVoiceClips(ctx, 1, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
 	for _, n := range notes {
-		got = append(got, n.Item.NativeID+"/"+n.Network+"/"+n.ChatKind)
+		got = append(got, fmt.Sprintf("%s/%s/%s/%t", n.Item.NativeID, n.Source, n.ChatKind, n.HasMedia))
 	}
-	want := []string{"$alice-group/whatsapp/group", "$alice-dm/whatsapp/dm"}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("voice notes = %v, want %v", got, want)
+	// Their voice notes, audio files and videos, with or without stored media; never GIFs, photos,
+	// text or the user's own.
+	want := []string{"$alice-video/video/dm/true", "$alice-file/voice/dm/true", "$alice-no-audio/voice/dm/false",
+		"$alice-group/voice/group/true", "$alice-dm/voice/dm/true"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("clips = %v, want %v", got, want)
 	}
-	if notes, err = s.PersonVoiceNotes(ctx, 2, 0); err != nil || len(notes) != 1 || notes[0].Item.NativeID != "$bob-group" {
+	if notes, err = s.PersonVoiceClips(ctx, 2, 0); err != nil || len(notes) != 1 || notes[0].Item.NativeID != "$bob-group" {
 		t.Fatalf("bob's voice notes = %v, err = %v", notes, err)
 	}
 	// No voice notes is an empty JSON array, never null (the app decodes an array).
-	if notes, err = s.PersonVoiceNotes(ctx, 99, 0); err != nil || len(notes) != 0 {
+	if notes, err = s.PersonVoiceClips(ctx, 99, 0); err != nil || len(notes) != 0 {
 		t.Fatalf("unknown person = %v, err = %v", notes, err)
 	}
 	if b, _ := json.Marshal(notes); string(b) != "[]" {
@@ -88,7 +99,7 @@ func TestPersonVoiceNotesListsOnlyTheirOwnStoredVoiceNotes(t *testing.T) {
 	}
 }
 
-func TestPersonVoiceNotesSpanNetworksAndMergedIdentities(t *testing.T) {
+func TestPersonVoiceClipsSpanNetworksAndMergedIdentities(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
 	if _, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (id, display_name) VALUES (1, 'Alice')`); err != nil {
@@ -117,8 +128,44 @@ func TestPersonVoiceNotesSpanNetworksAndMergedIdentities(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notes, err := s.PersonVoiceNotes(ctx, 1, 0)
+	notes, err := s.PersonVoiceClips(ctx, 1, 0)
 	if err != nil || len(notes) != 2 || notes[0].Network != "telegram" || notes[1].Network != "whatsapp" {
 		t.Fatalf("voice notes = %+v, err = %v", notes, err)
+	}
+}
+
+func TestPersonVoiceClipsIncludeTheirStoriesWithSound(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	const account = "signal:fixture"
+	if err := s.UpsertAccount(ctx, &Account{ID: account, Network: "signal", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (id, display_name) VALUES (1, 'Alice')`); err != nil {
+		t.Fatal(err)
+	}
+	ident, _, err := s.EnsureIdentity(ctx, "signal", "alice", "@signal_alice:most.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (1, ?, 'auto')`, ident); err != nil {
+		t.Fatal(err)
+	}
+	feed, _, err := s.EnsureConversation(ctx, "!stories:most.local", account, "story_feed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range []struct{ id, payload string }{
+		{"$story-video", `{"msgtype":"m.video","body":"story.mp4"}`},
+		{"$story-photo", `{"msgtype":"m.image","body":"story.jpg"}`},
+	} {
+		if _, err = s.InsertItem(ctx, &Item{NativeID: st.id, Kind: KindStory, AccountID: account, ConversationID: feed,
+			SenderIdentityID: &ident, TS: 100, Payload: json.RawMessage(st.payload), BlobRef: "b" + st.id}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clips, err := s.PersonVoiceClips(ctx, 1, 0)
+	if err != nil || len(clips) != 1 || clips[0].Source != "story" || clips[0].Item.NativeID != "$story-video" {
+		t.Fatalf("clips = %+v, err = %v", clips, err)
 	}
 }
