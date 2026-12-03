@@ -325,9 +325,11 @@ fun ComposerMediaButtons(
                 return@launch
             }
             // Never left at "sending": a send that doesn't answer in time fails with a reason.
+            val started = nowMillis()
             val err = kotlinx.coroutines.withTimeoutOrNull(TalkSender.VOICE_TIMEOUT_MS) {
                 runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) } ?: ""
             }.let { if (it == null) "Sending the voice note timed out" else it.ifEmpty { null } }
+            voiceLog("voice panel send stage=voice ms=${nowMillis() - started} ok=${err == null}")
             sending = false
             if (err == null) {
                 // The voice note went instead of the text: only this recording's transcript leaves the draft.
@@ -349,6 +351,7 @@ fun ComposerMediaButtons(
             try {
                 if (host != null && binding != null) {
                     binding.push(session.finish())
+                    voiceLog("voice panel send stage=composer")
                     // Let the composer recompose with the new draft before its Send reads it, without
                     // waiting on frames that may not come.
                     kotlinx.coroutines.withTimeoutOrNull(500) {
@@ -360,9 +363,11 @@ fun ComposerMediaButtons(
                 } else {
                     val text = session.takeText()
                     if (text == null) { session.sendFailed("Nothing to send yet"); return@launch }
+                    val started = nowMillis()
                     val err = kotlinx.coroutines.withTimeoutOrNull(TalkSender.TEXT_TIMEOUT_MS) {
                         runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) } ?: ""
                     }.let { if (it == null) "Sending timed out" else it.ifEmpty { null } }
+                    voiceLog("voice panel send stage=text ms=${nowMillis() - started} ok=${err == null}")
                     if (err == null) { session.close(); onSent() } else session.sendFailed(err)
                 }
             } finally {
