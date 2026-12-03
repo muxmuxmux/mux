@@ -49,7 +49,8 @@ phone number, and it needs no sign-in. It is also how Google contacts arrive: ke
 for the Google account in the phone's settings.
 
 - **Opt-in.** `mux` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, in
-  Settings → People & contacts or on the Suggestions screen. Until then it never reads the address book.
+  Settings → People & contacts, on the Suggestions screen or in Graph's
+  [Add more sources](graph.md#add-more-sources). Until then it never reads the address book.
 - **Reading.** Kotlin code reads `ContactsContract`: each contact's display name, phone numbers,
   email addresses and thumbnail photo.
 - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,

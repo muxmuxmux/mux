@@ -15,7 +15,7 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 
 - **Access.** `mux` reads the calendar only once `READ_CALENDAR` is granted. The permission is
   asked for after the user taps **Use phone calendar** in setup under **Accounts → Calendar → + Add**
-  or restores access for an existing Calendar account. It may already be granted for the
+  or in Graph's [Add more sources](graph.md#add-more-sources), or restores access for an existing Calendar account. It may already be granted for the
   attachment event picker. When access is turned off, the
   calendar accounts say "Calendar access off" and nothing is read.
 - **Accounts.** Each phone account that has calendars `mux` reads is one `mux` account of kind
