@@ -763,6 +763,10 @@ scrolling page.
     - Below the keys, a large green **Call** places a call to the typed number, as on the dial pad
       (see [phone.md](phone.md#placing-a-call)). Beside it, **Message** hides the pad and searches
       for the typed number, as a match's **Message** does.
+    - With **Dial pad style** set to **Rotary** (the Phone account's settings; Keypad by default,
+      see [phone.md](phone.md#rotary-dial)), a drawn rotary phone replaces the keys and the green
+      **Call**. The number, ⌫, the matches and **Message** stay where they are. Digits are dialled
+      on the wheel, and lifting the handset places the call.
     - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
       pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
