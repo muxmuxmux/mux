@@ -165,6 +165,34 @@ func (s *Store) ApplyRoster(ctx context.Context, r RosterRead) error {
 	return tx.Commit()
 }
 
+// TouchRosterGroups records that a run listed groups it reads later: each known one is seen now and
+// not left. Unknown IDs are ignored.
+func (s *Store) TouchRosterGroups(ctx context.Context, accountID string, nativeIDs []string, now int64) error {
+	if len(nativeIDs) == 0 {
+		return nil
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range nativeIDs {
+		if _, err = tx.ExecContext(ctx, `UPDATE most_roster_group SET last_seen = MAX(last_seen, ?), left_at = NULL
+			WHERE account_id = ? AND native_id = ?`, now, accountID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// LeaveRosterGroupsBefore marks as left, at now, every group of the account still in that a run
+// which listed every group did not see: its last sighting is before the run started.
+func (s *Store) LeaveRosterGroupsBefore(ctx context.Context, accountID string, started, now int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_roster_group SET left_at = ?
+		WHERE account_id = ? AND left_at IS NULL AND last_seen < ?`, now, accountID, started)
+	return err
+}
+
 // RosterMembership is one identity's membership of one roster group.
 type RosterMembership struct {
 	GroupID   int64

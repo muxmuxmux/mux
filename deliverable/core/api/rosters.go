@@ -57,6 +57,9 @@ func (c *Core) rosterOf(network, accountID string, mx *localmx.Connector, br *br
 			return &messengerRoster{c: c, accountID: accountID, mx: mx, client: m}
 		}
 	}
+	if f := rosterFactories[network]; f != nil && login != nil && login.Client != nil {
+		return f(c, accountID, mx, br, login)
+	}
 	return nil
 }
 
