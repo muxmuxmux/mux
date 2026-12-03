@@ -690,6 +690,11 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if strings.HasPrefix(method, "history.") {
+			if result, ok, err := c.handleHistory(method, params); ok {
+				return result, err
+			}
+		}
 		if result, ok, err := c.handleEmail(method, params); ok {
 			return result, err
 		}

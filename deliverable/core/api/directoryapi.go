@@ -70,6 +70,7 @@ func (c *Core) dirSync() *directory.Sync {
 			Store:   c.Store,
 			Targets: c.directoryTargets,
 			Ready:   c.directoryReady,
+			Gate:    c.historyGate,
 			// Grouping is recomputed through the store's identity hook, only when a page changed
 			// something, so nothing is marked here.
 		}

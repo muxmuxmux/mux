@@ -102,3 +102,58 @@ func TestRosterJobWaitAndOff(t *testing.T) {
 		t.Fatalf("roster read while off: %v", rf.steps)
 	}
 }
+
+// historyFake is a target with one history job, finished after pages steps.
+type historyFake struct {
+	fakeTarget
+	pages int
+	steps []string
+}
+
+func (h *historyFake) RosterJobs() []RosterJob {
+	return []RosterJob{{Name: "history", Pause: time.Minute, DayBudget: 100, History: true}}
+}
+
+func (h *historyFake) RosterStep(_ context.Context, _, cursor string) (RosterStep, error) {
+	h.steps = append(h.steps, cursor)
+	n := int64(len(cursor) + 1)
+	if int(n) >= h.pages {
+		return RosterStep{Done: true, Read: n * 100, Total: int64(h.pages) * 100}, nil
+	}
+	return RosterStep{Next: cursor + "x", Read: n * 100, Total: int64(h.pages) * 100, Reached: 1000 - n}, nil
+}
+
+// A history job runs only while the gate is open, keeps its progress, and never runs again once
+// finished.
+func TestHistoryJobGateAndProgress(t *testing.T) {
+	ctx := context.Background()
+	st, clk := openStore(t), newClock()
+	hf := &historyFake{fakeTarget: fakeTarget{network: "gmail", account: "gmail:fixtures"}, pages: 3}
+	open := false
+	s := &Sync{Store: st, Targets: func() []Target { return []Target{hf} }, Now: clk.now,
+		Gate: func(j RosterJob, _ time.Time) bool { return open && j.History }}
+	s.RunDue(ctx)
+	if len(hf.steps) != 0 || s.NextDue(ctx) != 0 {
+		t.Fatalf("ran with the gate closed: %v", hf.steps)
+	}
+	open = true
+	for range 5 {
+		s.RunDue(ctx)
+		clk.add(2 * time.Minute)
+	}
+	if len(hf.steps) != 3 {
+		t.Fatalf("steps %v", hf.steps)
+	}
+	state, err := LoadState(ctx, st, "gmail:fixtures", "gmail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := state.Rosters["history"]; r.Read != 300 || r.Total != 300 || r.Reached != 998 || r.Open {
+		t.Fatalf("progress %+v", r)
+	}
+	clk.add(400 * 24 * time.Hour)
+	s.RunDue(ctx)
+	if len(hf.steps) != 3 {
+		t.Fatalf("finished pass ran again: %v", hf.steps)
+	}
+}

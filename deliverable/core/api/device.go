@@ -42,6 +42,7 @@ type deviceTracker struct {
 // deviceState logs a changed device state and, when asked, checks every connection that can be
 // checked with a keepalive, resetting the ones that do not answer.
 func (c *Core) deviceState(p deviceParams) map[string]any {
+	held := c.historyDevice()
 	c.device.mu.Lock()
 	prev := c.device.state
 	changed := prev == nil || *prev != p.DeviceState
@@ -74,6 +75,10 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 			Bool("metered", p.Metered).Int("battery_pct", battery).Str("dnd", p.DND).Bool("dnd_bypass", p.DNDBypass).
 			Bool("notifications_off", p.NotificationsOff).Int("muted_channels", len(p.MutedChannels)).
 			Msg("Device state")
+	}
+	if held != "" && c.historyDevice() == "" {
+		// The device now allows the history pass (directory.md "History pass").
+		c.runDirectory("history")
 	}
 	if policyChanged {
 		// The wake policy's inputs changed (the screen went off, say): re-arm the alarm for the
