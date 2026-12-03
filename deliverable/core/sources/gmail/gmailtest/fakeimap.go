@@ -601,6 +601,19 @@ func (c *fakeConn) run() {
 					headerName, headerVal = args[k+1], args[k+2]
 				}
 			}
+			uidSet := ""
+			for k := 0; k+1 < len(args); k++ {
+				if strings.EqualFold(args[k], "UID") {
+					uidSet = args[k+1]
+				}
+			}
+			// Gmail's X-GM-THRID: every message of one thread.
+			var thrid uint64
+			for k := 0; k+1 < len(args); k++ {
+				if strings.EqualFold(args[k], "X-GM-THRID") && !outlook {
+					thrid, _ = strconv.ParseUint(args[k+1], 10, 64)
+				}
+			}
 			c.f.mu.Lock()
 			blind := headerName != "" && c.f.blindSearches > 0
 			if blind {
@@ -612,6 +625,12 @@ func (c *fakeConn) run() {
 					break
 				}
 				if !since.IsZero() && m.Date.Before(since) {
+					continue
+				}
+				if thrid != 0 && m.ThrID != thrid {
+					continue
+				}
+				if uidSet != "" && !inSet(uidSet, m.UID, c.f.nextUID) {
 					continue
 				}
 				if headerName != "" {
@@ -989,6 +1008,18 @@ func (f *IMAP) LabelsOf(uid uint32) []string {
 		}
 	}
 	return nil
+}
+
+// SetLabels changes a message's X-GM-LABELS without telling idling clients, as Gmail does when the
+// message is archived or labelled in another client.
+func (f *IMAP) SetLabels(uid uint32, labels ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, m := range f.msgs {
+		if m.UID == uid {
+			m.Labels = labels
+		}
+	}
 }
 
 // Stall makes the server stop answering, as a connection that died while the phone slept.
