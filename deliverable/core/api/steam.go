@@ -240,7 +240,8 @@ func (c *Core) replaceSteamRequests(account *store.Account, incoming []steamRost
 		requests = append(requests, &store.StoredRequest{
 			Network: steamNetwork, Kind: store.RequestFriend, NativeID: person.ID,
 			Name: strings.TrimSpace(person.Name), Context: "Friend request",
-			URL: "https://steamcommunity.com/profiles/" + strings.TrimPrefix(account.ID, steamNetwork+"/") + "/friends/pending",
+			Avatar: c.cachedRequestAvatar(c.ctx, account.ID, steamRequestAvatarURL(person.AvatarHash)),
+			URL:    "https://steamcommunity.com/profiles/" + strings.TrimPrefix(account.ID, steamNetwork+"/") + "/friends/pending",
 		})
 	}
 	seeded, err := c.Store.SourceState(c.ctx, account.ID, requestsSeededKey)
@@ -256,7 +257,16 @@ func (c *Core) replaceSteamRequests(account *store.Account, incoming []steamRost
 	}
 	for _, request := range fresh {
 		_ = c.Store.MarkRequestNotified(c.ctx, request.ID)
-		c.announceRequest(storedRequestView(request), request.ScopeConversation())
+	}
+	if len(fresh) > 0 {
+		// The requester's picture may need a download; the roster push does not wait for it.
+		c.sourcesWG.Add(1)
+		go func() {
+			defer c.sourcesWG.Done()
+			for _, request := range fresh {
+				c.announceStoredRequest(request)
+			}
+		}()
 	}
 	if changed {
 		c.publishRequestsChanged()

@@ -35,6 +35,15 @@ func validSteamAvatarHash(hash string) bool {
 	return err == nil
 }
 
+// steamRequestAvatarURL is the picture of a Steam friend request's sender, "" for Steam's default
+// picture or an invalid hash.
+func steamRequestAvatarURL(hash string) string {
+	if !validSteamAvatarHash(hash) || hash == steamDefaultAvatar || hash == steamEmptyAvatar {
+		return ""
+	}
+	return steamAvatarCDN + hash + "_full.jpg"
+}
+
 func fetchSteamAvatar(ctx context.Context, hash string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, steamAvatarCDN+hash+"_full.jpg", nil)
 	if err != nil {
