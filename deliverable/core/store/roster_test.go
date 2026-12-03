@@ -98,3 +98,44 @@ func TestRosterUpgradeFromV57(t *testing.T) {
 		t.Fatalf("identities %d, %v", identities, err)
 	}
 }
+
+// Members of a roster group of at most 50 people are known to the Graph through their roster source;
+// members of a bigger roster group are not.
+func TestGraphKnownPeopleRosterGroups(t *testing.T) {
+	s, ctx := rosterStore(t)
+	member := func(native string) (int64, int64) {
+		t.Helper()
+		id, _, err := s.EnsureIdentity(ctx, "whatsapp", native, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.AddIdentitySource(ctx, id, "whatsapp:1", OriginRoster, "member", 0); err != nil {
+			t.Fatal(err)
+		}
+		res, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (display_name, tier) VALUES ('', 'directory')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, _ := res.LastInsertId()
+		if _, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, pid, id); err != nil {
+			t.Fatal(err)
+		}
+		return id, pid
+	}
+	cousin, cousinP := member("4219050002")
+	stranger, strangerP := member("4219050003")
+	err := s.ApplyRoster(ctx, RosterRead{AccountID: "whatsapp:1", Now: 1, Groups: []RosterGroup{
+		{NativeID: "family", Size: 8, Members: []int64{cousin}},
+		{NativeID: "town", Size: 400, Members: []int64{stranger}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, err := s.GraphKnownPeople(ctx, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !known[cousinP] || known[strangerP] {
+		t.Fatalf("known %v (cousin %d, stranger %d)", known, cousinP, strangerP)
+	}
+}

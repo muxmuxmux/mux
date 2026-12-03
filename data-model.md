@@ -87,8 +87,9 @@ Group membership an account reads from its network (see [directory.md](directory
 whether or not the group has a chat in `mux`, with when it was seen. It never holds message text.
 
 - `roster_group(id, account_id, native_id, kind, title, size, complete, first_seen, last_seen,
-  left_at)`: one group, channel or space of one account. `native_id` is the network's group ID, the
-  value a chat for the group carries, so a group with a chat is the same group. `size` is the
+  left_at, conversation_id)`: one group, channel or space of one account. `native_id` is the
+  network's group ID; `conversation_id` is the group's chat in `mux` when it has one, so a group
+  with a chat is linked once, through its chat. `size` is the
   network's member count; `complete` says the members below are all of them. `left_at` is set when a
   roster read no longer lists the group.
 - `roster_member(group_id, identity_id, first_seen, last_seen, left_at, messages, first_ts,

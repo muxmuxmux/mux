@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS most_roster_group (
 	first_seen INTEGER NOT NULL,
 	last_seen  INTEGER NOT NULL,
 	left_at    INTEGER,
+	conversation_id INTEGER REFERENCES most_conversation(id) ON DELETE SET NULL,
 	UNIQUE (account_id, native_id)
 );
 CREATE TABLE IF NOT EXISTS most_roster_member (
@@ -49,6 +50,12 @@ CREATE TABLE IF NOT EXISTS most_roster_title (
 // OriginRoster is the identity source of a member read from an account's roster.
 const OriginRoster = "roster"
 
+// RosterSmallGroups selects the IDs of roster groups of at most ? people counting the user: the
+// network's member count, or the members listed when more (people.md "Tiers and directory
+// identities").
+const RosterSmallGroups = `SELECT g.id FROM most_roster_group g WHERE MAX(g.size,
+	(SELECT COUNT(*) FROM most_roster_member m WHERE m.group_id = g.id)) <= ?`
+
 // RosterGroup is one group as a roster read returned it.
 type RosterGroup struct {
 	NativeID string
@@ -60,6 +67,8 @@ type RosterGroup struct {
 	Complete bool
 	// Members are the members' identity IDs.
 	Members []int64
+	// ConversationID is the group's chat in mux, 0 when it has none.
+	ConversationID int64
 }
 
 // RosterRead is one roster read of an account.
@@ -93,12 +102,17 @@ func (s *Store) ApplyRoster(ctx context.Context, r RosterRead) error {
 			kind = "group"
 		}
 		var id int64
-		err = tx.QueryRowContext(ctx, `INSERT INTO most_roster_group (account_id, native_id, kind, title, size, complete, first_seen, last_seen)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		var conv any
+		if g.ConversationID != 0 {
+			conv = g.ConversationID
+		}
+		err = tx.QueryRowContext(ctx, `INSERT INTO most_roster_group (account_id, native_id, kind, title, size, complete, first_seen, last_seen, conversation_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (account_id, native_id) DO UPDATE SET kind = excluded.kind,
 				title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE most_roster_group.title END,
-				size = excluded.size, complete = excluded.complete, last_seen = excluded.last_seen, left_at = NULL
-			RETURNING id`, r.AccountID, g.NativeID, kind, g.Title, g.Size, g.Complete, r.Now, r.Now).Scan(&id)
+				size = excluded.size, complete = excluded.complete, last_seen = excluded.last_seen, left_at = NULL,
+				conversation_id = COALESCE(excluded.conversation_id, most_roster_group.conversation_id)
+			RETURNING id`, r.AccountID, g.NativeID, kind, g.Title, g.Size, g.Complete, r.Now, r.Now, conv).Scan(&id)
 		if err != nil {
 			return err
 		}
