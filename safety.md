@@ -584,6 +584,50 @@ Beeper keeps running in parallel until the user decides to switch.
 | XMPP messages are not end-to-end encrypted in `mux` | Contacts who use OMEMO can't be read in `mux` | The login step says so; encrypted messages show a notice; OMEMO waits for a maintained Go library (see [xmpp.md](xmpp.md#encryption-omemo)) |
 | Maintenance | Ongoing time | Connectors stay upstream; `mux` owns only `localmx`, sources, store and UI |
 
+## Screen sharing
+
+Chats, mail and codes stay off a shared, recorded or cast screen by default.
+**Settings → Privacy & security → Hide mux from screen sharing** is on by default (see
+[views.md](views.md#sections)). It is a setting of this device. It is stored locally and is not
+in backups, sign-in files or the settings exchange. Changing it takes effect at once, in every open
+mux window, without a restart.
+
+- **Android 15 and later.** While the setting is on, mux marks the root view of every window it
+  shows as sensitive content (`View.setContentSensitivity(CONTENT_SENSITIVITY_SENSITIVE)`, API 35).
+  This covers its activities and its dialogs, sheets and menus. Android then hides those windows
+  from screen sharing, screen recording and casting through MediaProjection. The user's own
+  screenshots still capture mux. Android may exempt some capture sessions, such as one started by
+  the system or by an app holding a streaming role, and it may blank the whole window rather
+  than only the sensitive view **[unverified]**. On an Android 15 emulator, `adb shell screenrecord`
+  still records mux with the setting on. It captures the display from the shell rather than through
+  MediaProjection **[unverified]**, so it does not show the sharing behavior.
+- **Android 14 and earlier.** Android offers no way to hide an app only from sharing. The page
+  shows a second switch, **Also block screenshots**, off by default. Its note says that on this
+  Android version blocking screenshots is the only way to hide mux from screen sharing. Turning it
+  on sets `FLAG_SECURE` on mux's windows. This blanks mux in screen sharing and recordings and
+  blocks the user's own screenshots of mux. With it off, nothing is hidden from sharing on these
+  versions, and the main switch's note says so.
+- **Recent apps.** While the setting is on, on Android 13 and later, mux also asks Android not to
+  keep a screenshot of it for the Recents screen (`Activity.setRecentsScreenshotEnabled(false)`,
+  API 33). Once mux is in the background, its Recents card is blank. Opening Recents straight from
+  mux can still show the live window while it animates. On Android 12 and earlier, Recents hides
+  mux only when **Also block screenshots** is on.
+- **Mac.** While the setting is on, every mux window, including its dialogs and popups, has its
+  `NSWindow` sharing type set to none. Screen sharing, recording and other apps' captures do not
+  see these windows. On macOS 27 this also leaves mux out of the user's own screenshots: a
+  `screencapture` of the screen omits the window, and a capture of the window alone fails. The
+  setting's note says this. Whether every ScreenCaptureKit-based sharing app honors it on every
+  macOS version is **[unverified]**.
+- **Mac screenshots.** **Help → Show mux in Screenshots for 1 Minute** lets the user take their
+  own screenshot without changing the setting: windows go back to the read-only sharing type for
+  one minute, then hide again if the setting is still on.
+- **Turning it off** restores normal capture on every platform. Windows are no longer marked
+  sensitive, `FLAG_SECURE` is cleared, Recents keeps its screenshot again and Mac windows go back
+  to the read-only sharing type. Screens that always block screenshots keep doing so, for example
+  the recovery code screens of portable backups.
+- A new window can show for a moment before it is marked, for example a dialog's first frame.
+  Whether that frame can reach a capture is **[unverified]**.
+
 
 ## Portable backups
 

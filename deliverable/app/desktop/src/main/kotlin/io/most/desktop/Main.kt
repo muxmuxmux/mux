@@ -58,6 +58,8 @@ fun main(args: Array<String>) {
     val executable = System.getenv("MUX_HOST_EXECUTABLE")?.let(Path::of) ?: launcher?.resolveSibling("mux-host")
 
     MacLifecycle.install(client, synthetic != null)
+    // Hide mux from screen sharing (safety.md "Screen sharing"), before the first window opens.
+    if (prefs != null) MacWindowSharing.install(prefs)
 
     application {
         if (synthetic == null) McpMenuBarItem(client)
@@ -269,6 +271,7 @@ private fun FrameWindowScope.CoreWindow(
         }
         Menu("Help") {
             Item("Send Feedback…", enabled = started) { io.most.shared.FeedbackHost.open() }
+            Item("Show mux in Screenshots for 1 Minute", enabled = MacWindowSharing.canReveal) { MacWindowSharing.revealForAMinute() }
         }
     }
 
