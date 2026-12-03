@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-connect-people-rosters",
+  "buildId": "android-20261203-graph-history-v59",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -1971,6 +1971,11 @@
       "id": "graph-history-progress-controls",
       "description": "Follow, pause and turn off the graph history pass in People & contacts",
       "destination": "settings"
+    },
+    {
+      "id": "drafts-kept-on-leave",
+      "description": "Keep a draft you were typing when you switch away from mux",
+      "destination": "inbox"
     }
   ]
 }
