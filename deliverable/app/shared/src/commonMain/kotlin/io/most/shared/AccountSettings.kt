@@ -182,6 +182,7 @@ fun AccountSettingsScreen(
             if (acc.network == "macphotos") ApplePhotosAccountSection(api, nativeState)
             val health = accountHealth(acc)
             AccountHistoryControls(api, acc)
+            MessengerHistoryControls(api, acc)
 
             Section("Label")
             val label = labelDraft ?: acc.prefs.label
