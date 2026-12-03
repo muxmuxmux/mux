@@ -291,4 +291,22 @@ class TalkModeTest {
         assertEquals("The recording was too short", r.notice)
         assertFalse(r.failed)
     }
+
+    // ---- the voice picker ----
+
+    @Test
+    fun voicesAreGroupedByLanguageWithTheDevicesFirstAndNoDuplicates() {
+        val voices = listOf(
+            TalkVoice("sk-sk-x-a", "Slovakia · Voice A", "Slovak", "sk"),
+            TalkVoice("en-us-x-b", "United States · Voice B", "English", "en"),
+            TalkVoice("de-de-x-c", "Germany · Voice C", "German", "de"),
+            TalkVoice("en-gb-x-a", "United Kingdom · Voice A", "English", "en"),
+            TalkVoice("en-us-x-b", "United States · Voice B", "English", "en"),
+        )
+        val groups = talkVoiceGroups(voices, "sk")
+        assertEquals(listOf("Slovak", "English", "German"), groups.map { it.first })
+        assertEquals(listOf("United Kingdom · Voice A", "United States · Voice B"), groups[1].second.map { it.label })
+        assertEquals(listOf("English", "German", "Slovak"), talkVoiceGroups(voices, "fr").map { it.first })
+        assertTrue(talkVoiceGroups(emptyList(), "en").isEmpty())
+    }
 }

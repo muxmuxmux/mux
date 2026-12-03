@@ -226,7 +226,24 @@ class SentenceStream {
 }
 
 /** The platform's text-to-speech voices (talk-mode.md "Talk settings"). */
-data class TalkVoice(val id: String, val label: String)
+data class TalkVoice(
+    val id: String,
+    val label: String,
+    /** The language's name ("English"), for grouping in Talk settings. */
+    val language: String = "",
+    /** The language code ("en"), to put the device's language first. */
+    val languageCode: String = "",
+)
+
+/**
+ * The Talk settings voice list (talk-mode.md "Talk settings"): every installed voice once, grouped
+ * by language with the device's language first, the rest alphabetically; voices in a group by label.
+ */
+fun talkVoiceGroups(voices: List<TalkVoice>, deviceLanguage: String): List<Pair<String, List<TalkVoice>>> =
+    voices.distinctBy { it.id }
+        .groupBy { it.language.ifBlank { "Other" } }
+        .map { (lang, vs) -> lang to vs.distinctBy { it.label }.sortedBy { it.label.lowercase() } }
+        .sortedWith(compareBy({ (_, vs) -> vs.none { it.languageCode.equals(deviceLanguage, true) } }, { it.first }))
 
 /** Reads text aloud, one utterance after another. */
 interface SpeechOutput {

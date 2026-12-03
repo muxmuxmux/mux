@@ -97,8 +97,11 @@ voice panel does. Voice note still works.
 
 Settings → **Talk mode**, also opened from the talk area:
 
-- **Voice**: the system text-to-speech voices installed on the device that work offline, by name
-  and language, each with **Preview**; and the system default. **Speed** and **Pitch** sliders
+- **Voice**: **System voice** first (the voice selected in the phone's text-to-speech settings,
+  used unless another is chosen), then every voice already installed on the device, grouped by
+  language with the device's language first, each with **Preview**. Voices that would need a
+  download or a network connection are not listed, and a locale's alias of its default voice is
+  not listed twice. **Speed** and **Pitch** sliders
   (0.5× to 2×, 1× by default).
 - **Press to talk**: **Hold to talk** or **Tap to talk**.
 - **A press sends**: **Text**, **Voice note** or **Both**.
