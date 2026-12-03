@@ -629,5 +629,10 @@ func suggestionNetwork(ref Ref) string {
 	if store.IsLinkedInArchiveIdentity(ref.Network, ref.NativeID) {
 		return store.LinkedInExportNetwork
 	}
+	// A WhatsApp privacy ID (LID) without its phone number is the same account as a phone-number
+	// identity, seen another way: it can be suggested with the person that holds the phone one.
+	if ref.Network == "whatsapp" && strings.HasPrefix(ref.NativeID, "lid-") {
+		return "whatsapp-lid"
+	}
 	return ref.Network
 }
