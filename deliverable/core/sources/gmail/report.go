@@ -241,7 +241,7 @@ func (a *Account) ApplyReportMailAction(ctx context.Context, item *store.Item, a
 
 // openReportSession is a separate, short IMAP session for one Report action.
 func (a *Account) openReportSession(ctx context.Context) (*client.Client, mailboxes, func(), error) {
-	c, err := dialAccountIMAP(ctx, a.opts)
+	c, err := dialWithin(ctx, a.opts)
 	if err != nil {
 		return nil, mailboxes{}, nil, errors.New("could not connect to the receiving account")
 	}
@@ -261,6 +261,31 @@ func (a *Account) openReportSession(ctx context.Context) (*client.Client, mailbo
 		return nil, mailboxes{}, nil, errors.New("could not verify the receiving mailbox")
 	}
 	return c, boxes, done, nil
+}
+
+// dialWithin dials and waits for the server greeting no longer than ctx allows; a server that never
+// greets is abandoned and its connection closed once the dial returns.
+func dialWithin(ctx context.Context, opts Options) (*client.Client, error) {
+	type dialed struct {
+		c   *client.Client
+		err error
+	}
+	ch := make(chan dialed, 1)
+	go func() {
+		c, err := dialAccountIMAP(ctx, opts)
+		ch <- dialed{c, err}
+	}()
+	select {
+	case d := <-ch:
+		return d.c, d.err
+	case <-ctx.Done():
+		go func() {
+			if d := <-ch; d.c != nil {
+				_ = d.c.Terminate()
+			}
+		}()
+		return nil, ctx.Err()
+	}
 }
 
 // errOtherDeleted stops a move without MOVE or UIDPLUS before anything is copied: a plain EXPUNGE
@@ -313,13 +338,16 @@ func moveUIDs(c *client.Client, set *imap.SeqSet, dest string) error {
 	return nil
 }
 
+// CanCheckJunk reports whether the account has server folders a Not spam check can look in.
+func (a *Account) CanCheckJunk() bool { return a.opts.Provider.Network != POP3Network }
+
 // JunkHolds reports whether the account's \Junk mailbox (Gmail's [Gmail]/Spam) still shows the
 // email with messageID, so Not spam can be offered (email.md, Report an email, Not spam).
 func (a *Account) JunkHolds(ctx context.Context, messageID string) bool {
 	if a.opts.Provider.Network == POP3Network || messageID == "" {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, junkCheckTimeout)
+	ctx, cancel := context.WithTimeout(ctx, JunkCheckTimeout)
 	defer cancel()
 	c, boxes, done, err := a.openReportSession(ctx)
 	if err != nil {
@@ -330,7 +358,8 @@ func (a *Account) JunkHolds(ctx context.Context, messageID string) bool {
 	return err == nil && len(found) > 0
 }
 
-const junkCheckTimeout = 10 * time.Second
+// JunkCheckTimeout bounds the Not spam check; past it the choice is simply not offered.
+var JunkCheckTimeout = 10 * time.Second
 
 func junkUIDs(c *client.Client, boxes mailboxes, messageID string) ([]uint32, error) {
 	if boxes.junk == "" {

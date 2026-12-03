@@ -35,9 +35,9 @@ type emailReportOptions struct {
 	Spam                bool `json:"spam"`
 	SpamIncludesArchive bool `json:"spam_includes_archive"`
 	Hide                bool `json:"hide"`
-	// NotSpam moves an email mux put in Spam or Junk back to the Inbox, offered while the server's
-	// Junk mailbox still shows it.
-	NotSpam bool `json:"not_spam"`
+	// NotSpamCheck means the app may ask email.report.not_spam whether Not spam applies: the email
+	// is one mux moved to Spam or Junk on an IMAP account. The options never wait for that check.
+	NotSpamCheck bool `json:"not_spam_check"`
 	// SpamRoute and ArchiveRoute are "server" or "local" on a generic IMAP account.
 	SpamRoute    string       `json:"spam_route,omitempty"`
 	ArchiveRoute string       `json:"archive_route,omitempty"`
@@ -148,9 +148,9 @@ func (c *Core) goneReportTarget(p emailReportRequest, rethreaded bool) (*emailRe
 	if mark != nil && !rethreaded {
 		state = mark.State
 		target.Mark = mark
-		if acc := c.gmailByID(p.AccountID); acc != nil && mark.State == "spam" && mark.MessageID != "" {
+		if acc := c.gmailByID(p.AccountID); acc != nil && acc.CanCheckJunk() && mark.State == "spam" && mark.MessageID != "" {
 			target.Account = acc
-			target.Options.NotSpam = acc.JunkHolds(c.ctx, mark.MessageID)
+			target.Options.NotSpamCheck = true
 		}
 	}
 	target.Options.Already = []string{state}
@@ -180,12 +180,21 @@ func (c *Core) handleEmailReport(method string, params json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
-	if method == "email.report.options" {
+	switch method {
+	case "email.report.options":
 		target, err := c.emailReportTarget(p)
 		if err != nil {
 			return nil, err
 		}
 		return target.Options, nil
+	case "email.report.not_spam":
+		// Separate from the options so the popup never waits on the server (email.md, Not spam).
+		target, err := c.emailReportTarget(p)
+		if err != nil {
+			return nil, err
+		}
+		available := target.Options.NotSpamCheck && target.Account.JunkHolds(c.ctx, target.Mark.MessageID)
+		return map[string]bool{"available": available}, nil
 	}
 	if !p.Confirmed || len(p.Actions) == 0 {
 		return nil, errors.New("select and confirm the email actions before applying")
@@ -212,7 +221,7 @@ func (c *Core) handleEmailReport(method string, params json.RawMessage) (any, er
 		// Replays and stale views never act on an email that already left the thread; only Mute of
 		// its thread and Not spam remain.
 		for action := range selected {
-			if !(action == reportMute && target.Options.Mute) && !(action == reportNotSpam && target.Options.NotSpam) {
+			if !(action == reportMute && target.Options.Mute) && !(action == reportNotSpam && target.Options.NotSpamCheck) {
 				return nil, errors.New("this email was already moved; reopen Report")
 			}
 		}

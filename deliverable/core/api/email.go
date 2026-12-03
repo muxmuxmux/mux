@@ -822,7 +822,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		result, err := c.emailThreadParticipants(c.ctx, p.ConversationID, p.ProfileID)
 		return result, true, err
 
-	case "email.report.options", "email.report.apply":
+	case "email.report.options", "email.report.apply", "email.report.not_spam":
 		result, err := c.handleEmailReport(method, params)
 		return result, true, err
 

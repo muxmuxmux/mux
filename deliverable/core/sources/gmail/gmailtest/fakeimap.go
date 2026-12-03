@@ -71,6 +71,8 @@ type IMAP struct {
 	// folders hold the messages moved or copied out of the followed mailbox, by mailbox name.
 	folders  map[string]*[]*Msg
 	expunges []string
+	// stallNew makes new connections hang without a greeting, as an unreachable server.
+	stallNew bool
 }
 
 // Msg is one message in All Mail.
@@ -507,6 +509,13 @@ func (c *fakeConn) run() {
 	caps := c.f.capabilities()
 	outlook := c.f.outlook
 	c.f.mu.Unlock()
+	c.f.mu.Lock()
+	hang := c.f.stallNew
+	c.f.mu.Unlock()
+	if hang {
+		_, _ = io.Copy(io.Discard, c.r)
+		return
+	}
 	c.write("* OK [CAPABILITY " + caps + "] fake server ready\r\n")
 	selected := false
 	for {
@@ -1182,6 +1191,13 @@ func (f *IMAP) Stall(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stalled = on
+}
+
+// StallNewConnections makes connections opened from now on hang without a greeting.
+func (f *IMAP) StallNewConnections(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stallNew = on
 }
 
 // Conns counts open client connections.
