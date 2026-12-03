@@ -202,8 +202,11 @@ class MuxAIBubbleStyle internal constructor(
     val gutter: Dp, val minWidth: Dp, val maxWidth: Dp, val horizontalPadding: Dp, val verticalPadding: Dp, val corner: Dp,
 ) {
     companion object {
-        /** Received bubbles' sender gutter and minimum width (views.md "Channel view"), with room for code and tables. */
-        val Reply = MuxAIBubbleStyle(gutter = 40.dp, minWidth = 80.dp, maxWidth = 340.dp, horizontalPadding = 10.dp,
+        /**
+         * The mux chat is a 1:1 with no sender avatar beside replies, so a reply starts at the normal
+         * left margin (views.md "Channel view"), with room for code and tables.
+         */
+        val Reply = MuxAIBubbleStyle(gutter = 0.dp, minWidth = 80.dp, maxWidth = 340.dp, horizontalPadding = 10.dp,
             verticalPadding = 6.dp, corner = 16.dp)
     }
 }
@@ -213,12 +216,23 @@ class MuxAIBubbleStyle internal constructor(
  * shows while it has no text. The status chip over a reply with text sits outside the layout, so
  * it is not part of this.
  */
-data class MuxAIReplyLayout(val style: MuxAIBubbleStyle, val blocks: List<MdBlock>, val placeholder: String?)
+data class MuxAIReplyLayout(
+    val style: MuxAIBubbleStyle,
+    val blocks: List<MdBlock>,
+    val placeholder: String?,
+    /** A stored reply that is only emoji shows them large, without a bubble (views.md "Jumbo emoji"). */
+    val jumbo: List<JumboPart>? = null,
+)
 
-fun muxAIReplyLayout(view: MuxAIReplyView): MuxAIReplyLayout = MuxAIReplyLayout(
+/**
+ * [stored] is true once the reply is a stored item: only then can it turn into jumbo emoji, so a
+ * reply never changes shape while it streams.
+ */
+fun muxAIReplyLayout(view: MuxAIReplyView, stored: Boolean = false): MuxAIReplyLayout = MuxAIReplyLayout(
     style = MuxAIBubbleStyle.Reply,
     blocks = parseMarkdown(view.markdown, MdFlavor.Assistant),
     placeholder = if (view.markdown.isEmpty()) view.status?.text?.ifEmpty { null } else null,
+    jumbo = if (stored && view.status == null) jumboEmoji(view.markdown) else null,
 )
 
 /** The chip over a reply with text: its status, as "Typing…". */
@@ -236,7 +250,7 @@ fun muxAICopyText(view: MuxAIReplyView): String = markdownPlainText(view.markdow
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MuxAIReplyRow(view: MuxAIReplyView, item: Item?, actions: MessageActions?) {
-    val layout = remember(view.markdown, view.status) { muxAIReplyLayout(view) }
+    val layout = remember(view.markdown, view.status, item != null) { muxAIReplyLayout(view, stored = item != null) }
     val style = layout.style
     val chip = muxAIReplyChip(view)
     val chipContent: (@Composable () -> Unit)? = if (chip != null) { { StatusChip(chip) } } else null
@@ -247,7 +261,12 @@ fun MuxAIReplyRow(view: MuxAIReplyView, item: Item?, actions: MessageActions?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Spacer(Modifier.width(style.gutter))
         Box {
-            OverhangingChip(chip = chipContent) {
+            val jumbo = layout.jumbo
+            if (jumbo != null) {
+                // Only emoji, once stored: large and without a bubble, like other chats' messages.
+                JumboEmojiRow(null, jumbo, Modifier.combinedClickable(onClick = {}, onLongClickLabel = "Message actions",
+                    onLongClick = { menu = true }))
+            } else OverhangingChip(chip = chipContent) {
                 Column(
                     Modifier.sizeIn(minWidth = style.minWidth, maxWidth = style.maxWidth).clip(RoundedCornerShape(style.corner))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
