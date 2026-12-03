@@ -150,6 +150,8 @@ internal fun ProfileScreen(
     var loadFailed by remember(personId, profileId) { mutableStateOf(false) }
     var movingDevice by remember(personId, profileId) { mutableStateOf(false) }
     var choosingName by remember(personId, profileId) { mutableStateOf(false) }
+    var editingPhoneName by remember(personId, profileId) { mutableStateOf(false) }
+    val saveContact = LocalSaveContact.current
     var choosingPhoto by remember(personId, profileId) { mutableStateOf(false) }
     var translating by remember(personId) { mutableStateOf(false) }
     var showingRemoteImages by remember { mutableStateOf(false) }
@@ -316,6 +318,7 @@ internal fun ProfileScreen(
                         loadsRemoteImages = loadsRemoteImages, discovery = discovery,
                         canMarkSelf = p.identities.any { !it.isNearbyDeviceIdentity() },
                         selfMarked = otherSelfMarks.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
+                        phoneContact = phoneContactState(canSavePhoneContacts, p.identities, p.isSelf),
                     ))
                     ProfileMenuButton(menu, extra = if (p.isSelf) null else { dismiss ->
                         personActions.MenuItems(p.id, p.displayName, p.networks, dismiss)
@@ -326,6 +329,13 @@ internal fun ProfileScreen(
                             ProfileAction.Unpin -> act { api.unpin(p.threadId) }
                             ProfileAction.AllActivity -> onAllActivity(p.id)
                             ProfileAction.ChooseName -> choosingName = true
+                            ProfileAction.SaveToPhone -> saveContact?.invoke(SaveContactRequest(
+                                phone = p.identities.firstNotNullOfOrNull { it.phones.firstOrNull() }.orEmpty(),
+                                email = p.identities.firstNotNullOfOrNull { it.emails.firstOrNull() }.orEmpty(), name = p.displayName))
+                            ProfileAction.AddToPhoneContact -> saveContact?.invoke(SaveContactRequest(
+                                phone = p.identities.firstNotNullOfOrNull { it.phones.firstOrNull() }.orEmpty(),
+                                email = p.identities.firstNotNullOfOrNull { it.emails.firstOrNull() }.orEmpty(), existing = true))
+                            ProfileAction.EditPhoneName -> editingPhoneName = true
                             ProfileAction.ChoosePhoto -> choosingPhoto = true
                             // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                             ProfileAction.Merge -> onEdit(p.id)
@@ -375,6 +385,10 @@ internal fun ProfileScreen(
         if (choosingName) {
             ChooseNameDialog(p, onSave = { choice -> api.setPersonName(p.id, choice); load() },
                 onDismiss = { choosingName = false })
+        }
+        if (editingPhoneName) {
+            EditPhoneContactNameDialog(phoneContactKeys(p.identities), p.displayName, onDismiss = { editingPhoneName = false },
+                onSaved = { editingPhoneName = false; scope.launch { load() } })
         }
         // Graph's stories and statuses (graph.md "Stories and statuses"): a ring on the picture and a strip.
         val stories = rememberPersonStories(api, p.id)

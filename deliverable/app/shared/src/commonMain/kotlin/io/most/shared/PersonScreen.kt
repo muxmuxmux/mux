@@ -556,9 +556,11 @@ fun PersonScreen(
             // chats' Open in app links; Message points the composer at the call's chat.
             val rowLinks = rememberOpenInApp(api, p?.channels.orEmpty())
             val callRowContext = remember(p?.identities, rowLinks, shownChannels) {
-                CallRowContext(callOptions(p?.identities.orEmpty(), chatLinks = rowLinks), rowLinks) { call ->
-                    shownChannels.firstOrNull { it.id == call.conversationId }?.let { pickReply(ReplyTarget.Existing(it)) }
-                }
+                CallRowContext(callOptions(p?.identities.orEmpty(), chatLinks = rowLinks), rowLinks,
+                    onMessage = { call ->
+                        shownChannels.firstOrNull { it.id == call.conversationId }?.let { pickReply(ReplyTarget.Existing(it)) }
+                    },
+                    saved = phoneContactKeys(p?.identities.orEmpty()).isNotEmpty())
             }
             LazyColumn(
                 state = listState, reverseLayout = true,

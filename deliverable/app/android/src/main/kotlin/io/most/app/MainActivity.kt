@@ -146,6 +146,16 @@ class MainActivity : ComponentActivity() {
     private val contactsWritePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         PhoneContacts.refreshWriteAccess(this)
     }
+    // Saving a new contact needs both: write to save it, read so it appears in mux (contacts.md
+    // "Saving and editing phone contacts"). Asked only at the first save.
+    private var contactsSaveResult: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    private val contactsSavePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        PhoneContacts.start(this)
+        contactsSaveResult?.complete(result.values.all { it } &&
+            checkSelfPermission(Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        contactsSaveResult = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,6 +203,17 @@ class MainActivity : ComponentActivity() {
         io.most.shared.StorageBackupHook.importData = { DataArchivePanel.open(DataArchivePanel.Screen.Import) }
         io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
         io.most.shared.PhoneContactsHook.requestWrite = { contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS) }
+        io.most.shared.PhoneContactsHook.requestSaveAccess = {
+            val granted = { p: String -> checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+            if (granted(Manifest.permission.READ_CONTACTS) && granted(Manifest.permission.WRITE_CONTACTS)) true
+            else {
+                val waiting = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                contactsSaveResult?.complete(false)
+                contactsSaveResult = waiting
+                contactsSavePermission.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
+                waiting.await()
+            }
+        }
         if (CallHistory.available(this)) {
             io.most.shared.CallHistoryHook.request = {
                 callLogAskedAt = android.os.SystemClock.elapsedRealtime()
@@ -498,6 +519,16 @@ class MainActivity : ComponentActivity() {
      * routed is not routed twice.
      */
     private fun route(intent: Intent) {
+        if (intent.action == ACTION_SAVE_CONTACT) {
+            // From the in-call screen: mux's new contact form for the caller's number. Once.
+            val number = intent.getStringExtra(EXTRA_SAVE_NUMBER).orEmpty()
+            val existing = intent.getBooleanExtra(EXTRA_SAVE_EXISTING, false)
+            intent.action = null
+            if (number.isNotBlank()) {
+                io.most.shared.SaveContactRequests.pending.value = io.most.shared.SaveContactRequest(phone = number, existing = existing)
+            }
+            return
+        }
         if (intent.action == io.most.shared.LiveActionShowShares) {
             // Once: a restored activity gets the same intent again.
             intent.action = null
@@ -524,5 +555,11 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putBoolean("asked_battery", true).apply()
             requestBatteryExemption(this)
         }
+    }
+
+    companion object {
+        const val ACTION_SAVE_CONTACT = "io.most.app.SAVE_CONTACT"
+        const val EXTRA_SAVE_NUMBER = "number"
+        const val EXTRA_SAVE_EXISTING = "existing"
     }
 }

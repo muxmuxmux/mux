@@ -127,6 +127,8 @@ interface InCallActions {
     fun endAndAnswer(waitingId: String)
     fun message(number: String)
     fun contactInfo(number: String)
+    /** Opens mux's new contact form, or Add to existing contact, for an unknown caller's number. */
+    fun saveContact(number: String, existing: Boolean) {}
 }
 
 /** A second call ringing while the first is up. */
@@ -178,6 +180,7 @@ enum class CallButton(val label: String) {
 /** The More menu's entries, each only when it applies. */
 enum class MoreAction(val label: String) {
     Merge("Merge"), Swap("Swap"), ManageConference("Manage conference"), Message("Message"), ContactInfo("Contact info"),
+    CreateContact("Create contact"), AddToContact("Add to existing contact"),
 }
 
 fun moreActions(ui: InCallUi): List<MoreAction> {
@@ -189,6 +192,11 @@ fun moreActions(ui: InCallUi): List<MoreAction> {
         if (!primary.conference && primary.number.isNotBlank()) {
             add(MoreAction.Message)
             add(MoreAction.ContactInfo)
+            // An unknown caller can be saved (phone.md "Calling and messaging a number").
+            if (primary.name.isBlank()) {
+                add(MoreAction.CreateContact)
+                add(MoreAction.AddToContact)
+            }
         }
     }
 }
@@ -428,6 +436,8 @@ fun InCallScreen(ui: InCallUi, actions: InCallActions, nowMs: () -> Long) {
                                                     MoreAction.ManageConference -> conference = true
                                                     MoreAction.Message -> actions.message(primary.number)
                                                     MoreAction.ContactInfo -> actions.contactInfo(primary.number)
+                                                    MoreAction.CreateContact -> actions.saveContact(primary.number, existing = false)
+                                                    MoreAction.AddToContact -> actions.saveContact(primary.number, existing = true)
                                                 }
                                             })
                                         }

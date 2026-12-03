@@ -84,6 +84,19 @@ taps **Call** there. New chat offers an in-app route through a connected Google 
 account that can start chats by number. The connected sender must belong to the active profile.
 Google Chat is a separate service that uses email addresses, and has no phone-number route.
 
+A number that is not saved can be saved as a phone contact (see
+[contacts.md](contacts.md#saving-and-editing-phone-contacts)) from:
+
+- the dial pad in mux's search, for a typed number that no phone contact holds: **Create
+  contact** and **Add to existing contact**;
+- a call history row's menu for a number not saved as a phone contact, and the in-call screen's
+  **More** for an unknown caller: the same two actions. The in-call screen opens them in mux;
+- the contact profile's menu of a person with a number or address but no phone contact, such as
+  an SMS/RCS, WhatsApp, Signal or Telegram chat with an unknown number: **Save to phone contacts**
+  and **Add to existing contact**. A saved person's menu offers **Edit name in phone contacts**.
+
+Each fills the number in, and nothing is saved until the user taps **Save**.
+
 New chat opens local history for a saved number when it exists. A new conversation requires an
 eligible in-app sending account. The picker reports when none is available. Imported Android SMS
 history retains **Open in app** as a separate system utility.

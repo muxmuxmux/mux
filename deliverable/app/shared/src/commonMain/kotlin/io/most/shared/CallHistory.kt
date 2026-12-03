@@ -238,6 +238,8 @@ data class CallRowContext(
     val options: List<CallOption> = emptyList(),
     val openInApp: List<OpenInAppEntry> = emptyList(),
     val onMessage: ((Item) -> Unit)? = null,
+    /** The caller is already saved as a phone contact, so the row offers no Create contact. */
+    val saved: Boolean = false,
 )
 
 val LocalCallRowContext = androidx.compose.runtime.compositionLocalOf { CallRowContext() }
@@ -316,6 +318,16 @@ fun CallRow(item: Item, network: String) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Copy number") }, onClick = {
                     menu = false
                     clipboard.setText(androidx.compose.ui.text.AnnotatedString(target.number))
+                })
+            }
+            // An unsaved number can become a phone contact (phone.md "Calling and messaging a number").
+            val saveContact = LocalSaveContact.current
+            if (phone && target.number.isNotBlank() && saveContact != null && !ctx.saved) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Create contact") }, onClick = {
+                    menu = false; saveContact(SaveContactRequest(phone = target.number))
+                })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Add to existing contact") }, onClick = {
+                    menu = false; saveContact(SaveContactRequest(phone = target.number, existing = true))
                 })
             }
             if (phone) {

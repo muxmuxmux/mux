@@ -1907,6 +1907,10 @@ icon (see [Buttons](#buttons)); a group with no item shows nothing.
 2. **Choose name**, **Choose photo**, and **Merge with…**. **Merge with…** opens the [Edit screen](#edit-screen), where
    identities can be linked or unlinked. On the user's own profile, it appears when there is more
    than one identity row.
+   Where phone contacts can be saved (see [contacts.md](contacts.md#saving-and-editing-phone-contacts)),
+   a person with a number or address but no phone contact also gets **Save to phone contacts** and
+   **Add to existing contact**, and a person with a phone contact gets **Edit name in phone
+   contacts**.
 3. **Mute** or **Unmute**, for every chat conversation of the person (none for a person reached only
    by email); **Snooze…**, with **Unsnooze** while a snooze is pending or **Clear** once it has
    come due; **Archive conversation** or **Unarchive conversation**. Archiving confirms that the
@@ -3527,6 +3531,9 @@ from New conversation's **Browse all people**. It shows no suggestion cards.
   results while searching or filtering. **Merge** merges the selected persons in one operation.
 - At the top, one line per account with a directory says its state, for example "LinkedIn · 1,240
   people · updated 3 days ago"; tapping it opens the account's contact settings.
+- **+ New contact** in the top bar opens the new phone contact form (see
+  [contacts.md](contacts.md#saving-and-editing-phone-contacts)). Browse all people in New
+  conversation opens this page.
 
 ### Contact settings
 
