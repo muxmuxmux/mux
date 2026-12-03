@@ -90,18 +90,28 @@ the safeguards in [safety.md](safety.md#synthetic-voices) apply throughout.
 The contact profile's ⋮ menu has **Voice clone** (see [views.md](views.md#profile-menu)), for other
 people only, on Android. It opens the person's Voice clone page:
 
-- **Clips from their chats**: every voice note the person sent, across all their networks and
-  chats, 1:1 and group. A clip qualifies only when its sender identity belongs to this person and
-  it is not the user's own (`from_me`); notes whose audio is not on the device are left out, and the
-  page says how many there are. If the clips can't be loaded it says so with **Retry**. Newest
-  first, each row shows the length, date, network and chat, **Play**, a checkbox, and a quality
-  hint once checked: the seconds of speech found, the noise level (Clean, Some noise, Noisy) and
-  **One speaker** or **More than one voice**.
+- **Clips from their chats**: what the person sent that has their voice, across all their networks
+  and chats, 1:1 and group:
+  - **Voice note**: voice messages and audio files;
+  - **Video**: videos and round video notes, whose sound track is used;
+  - **Story**: their stories and statuses (WhatsApp status, Instagram, Facebook, Telegram and Signal
+    stories) with a video or audio, while their media is on the device.
+
+  A clip qualifies only when its sender identity belongs to this person and it is not the user's own
+  (`from_me`). Media that is not on the device is left out: mux cannot fetch old media from the
+  networks again, so the page says how many of the person's clips have no media on this device. If
+  the clips can't be loaded it says so with **Retry**.
 - **Your samples**: **Record a sample** records in mux, for example while the friend reads the
-  shown prompt aloud. A sample is kept only in mux's private storage and listed with **Play**, a
-  checkbox and **Delete**.
+  shown prompt aloud. **Audio file** and **Video** pick a recording from the device with the system
+  pickers; the file is copied into mux's private storage. Samples are listed as **Recorded** or
+  **From device**, with **Play**, a checkbox and **Delete**.
+- Newest first, each clip shows its type, length, date and where it is from (network and chat, or
+  the sample's kind), **Play**, a checkbox, and a quality hint once checked: the seconds of speech
+  found, the noise level (Clean, Some noise, Noisy), **One speaker** or **More than one voice**, and
+  **May be someone else** when its voice differs from the person's other clips. A clip with no sound
+  says **No sound**.
 - The first time the page opens with no selection, the best three to five clips are checked: clean,
-  one speaker, at least five seconds of speech each. The user can change the selection freely.
+  one speaker, their usual voice, at least five seconds of speech each. The user can change the selection freely.
 - **Build voice** needs the voice clone model (see below) and the consent confirmation. It
   processes the selected clips on the device: finds the speech, drops silence, reduces noise,
   keeps only the segments whose speaker matches the person's dominant voice, and keeps up to
@@ -110,8 +120,8 @@ people only, on Android. It opens the person's Voice clone page:
   **Discard** deletes it.
 - Once a voice exists the page shows when it was built and from how many clips, with **Preview**,
   **Rebuild** (with the current selection), **Turn off** or **Turn on**, and **Delete voice**.
-  Deleting removes the voice, the processed audio and the recorded samples; the chats' voice notes
-  are never touched.
+  Deleting removes the voice, the processed audio and the samples; the chats' messages and the
+  device's own files are never touched.
 
 ### Consent
 
