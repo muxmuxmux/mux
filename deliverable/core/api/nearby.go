@@ -87,6 +87,7 @@ func (c *Core) nearbyUpdate() {
 		// The policy's nearby reason counts down.
 		c.battery.mu.Lock()
 		c.battery.cached = nil
+		c.battery.gen++
 		c.battery.mu.Unlock()
 	}
 }

@@ -48,6 +48,9 @@ type batteryState struct {
 	// cached is the last decision and when it was made; it is dropped when an input changes.
 	cached   *wakepolicy.Decision
 	cachedAt time.Time
+	// gen counts input changes; a decision computed before the latest one is never cached, so a
+	// concurrent computation cannot leave a stale decision behind (b.mu).
+	gen uint64
 	// loggedKey is the outcome last written to the log.
 	loggedKey string
 }
@@ -137,6 +140,7 @@ func (c *Core) setBatterySettings(level *string, maxMinutes *int, night *string,
 func (c *Core) batteryChanged() {
 	c.battery.mu.Lock()
 	c.battery.cached = nil
+	c.battery.gen++
 	c.battery.mu.Unlock()
 	c.publishNextTimer()
 }
@@ -170,6 +174,7 @@ func (c *Core) noteDeviceSignals(prev *DeviceState, st DeviceState, sig policySi
 	b.signals = sig
 	if changed {
 		b.cached = nil
+		b.gen++
 	}
 	return changed
 }
@@ -270,16 +275,17 @@ func (c *Core) wakeDecision() wakepolicy.Decision {
 		b.mu.Unlock()
 		return d
 	}
+	gen := b.gen
 	b.mu.Unlock()
 	s := c.batterySettings()
 	d := wakepolicy.Decide(s, c.policyInputs(s))
-	c.keepDecision(d)
+	c.keepDecision(d, gen)
 	return d
 }
 
 // keepDecision caches a fresh decision and logs it when its outcome changed, so the diagnostic log
 // shows what the policy decided and why (battery.md "The policy").
-func (c *Core) keepDecision(d wakepolicy.Decision) {
+func (c *Core) keepDecision(d wakepolicy.Decision, gen uint64) {
 	var active []string
 	muted := 0
 	for _, f := range d.Factors {
@@ -294,7 +300,10 @@ func (c *Core) keepDecision(d wakepolicy.Decision) {
 	key := fmt.Sprintf("%s|%d|%v|%s|%d|%s|%d", d.Level, d.ConnectionSec, d.Exact, d.PollMode, d.PollEverySec, strings.Join(active, ","), muted)
 	b := &c.battery
 	b.mu.Lock()
-	b.cached, b.cachedAt = &d, time.Now()
+	if b.gen == gen {
+		// Inputs changed while this decision was computed: the next call computes it again.
+		b.cached, b.cachedAt = &d, time.Now()
+	}
 	changed := key != b.loggedKey
 	b.loggedKey = key
 	b.mu.Unlock()
@@ -431,10 +440,13 @@ type BatteryStatus struct {
 }
 
 func (c *Core) batteryStatus() (*BatteryStatus, error) {
+	c.battery.mu.Lock()
+	gen := c.battery.gen
+	c.battery.mu.Unlock()
 	s := c.batterySettings()
 	in := c.policyInputs(s)
 	d := wakepolicy.Decide(s, in)
-	c.keepDecision(d)
+	c.keepDecision(d, gen)
 	st := &BatteryStatus{Settings: s, Inputs: in, Decision: d, SinceTS: c.startedAt.UnixMilli(),
 		PollsHeld: c.pollsHeldUntil()}
 	dues, err := c.timerDues()
