@@ -77,6 +77,24 @@ func (e *edge) add(kind string, w float64, max float64, evidence string) {
 	}
 }
 
+// raise lifts a kind's count to count when that is more, with the weight w per item up to max: a
+// second source of the same items, never added on top.
+func (e *edge) raise(kind string, count int, w, max float64) {
+	k := e.kinds[kind]
+	if k == nil {
+		k = &EdgeKind{Kind: kind}
+		e.kinds[kind] = k
+	}
+	if count <= k.Count {
+		return
+	}
+	k.Count = count
+	if nw := math.Min(max, w*float64(count)); nw > k.Weight {
+		e.weight += nw - k.Weight
+		k.Weight = nw
+	}
+}
+
 type pair struct{ a, b int64 }
 
 func pairOf(x, y int64) pair {
@@ -275,6 +293,23 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 		}
 	}); err != nil {
 		return nil, err
+	}
+	// Emails the history pass counted from headers: the larger of the two counts per pair, so an
+	// email normal sync also stored counts once (graph.md "Edge kinds").
+	mailPairs, err := g.mailPairCounts(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	for k, count := range mailPairs {
+		if k.a == k.b || n.persons[k.a] == nil || n.persons[k.b] == nil {
+			continue
+		}
+		e := n.edges[k]
+		if e == nil {
+			e = &edge{a: k.a, b: k.b, kinds: map[string]*EdgeKind{}}
+			n.edges[k] = e
+		}
+		e.raise(EdgeThread, count, 0.5, 3)
 	}
 	// Meetings: the same phone calendar event.
 	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it

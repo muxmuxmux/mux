@@ -1302,6 +1302,13 @@ is sent anywhere.
   item in it. The user and people hidden from Graph are excluded. Nodes are people. A repository,
   organization or thread supplies evidence rather than a node. Explicit saved links remain
   available for in-scope contacts.
+- A `thread` edge and the user's `chat` link count each email once. For a pair of people the
+  `thread` count is the larger of the stored emails that name both and the history pass's
+  co-recipient count (`mail_pair`, see [data-model.md](data-model.md#email-correspondents)); the
+  `chat` count is the person's messages plus the larger of their stored emails and the history
+  pass's correspondent count (received plus sent). A history row counts when its last message is
+  within the window; its count is the whole history's. A header-only count has no subject, so it
+  adds no named evidence.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name, the photos' cities, the repository, team or organization), so
   **how they know each other** can be said in words: "Both participated in example-org/api#12",

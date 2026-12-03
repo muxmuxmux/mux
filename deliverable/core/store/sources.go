@@ -229,6 +229,9 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 		`DELETE FROM most_conversation WHERE account_id = ?`,
 		`DELETE FROM most_source_state WHERE account_id = ?`,
 		`DELETE FROM most_request WHERE account_id = ?`,
+		`DELETE FROM most_mail_correspondent WHERE account_id = ?`,
+		`DELETE FROM most_mail_pair WHERE account_id = ?`,
+		`DELETE FROM most_mail_seen WHERE account_id = ?`,
 		`DELETE FROM most_account WHERE id = ?`,
 	} {
 		if _, err = tx.ExecContext(ctx, q, accountID); err != nil {

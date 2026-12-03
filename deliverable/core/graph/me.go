@@ -66,12 +66,24 @@ func (g *Graph) loadMe(ctx context.Context, n *network) error {
 	return nil
 }
 
-// linkMeThreads adds chat and call links from the user's own thread with each person.
+// linkMeThreads adds chat and call links from the user's own thread with each person. The emails
+// the history pass counted from headers join the stored ones as the larger of the two counts, so an
+// email is never counted twice (graph.md "Links to the user").
 func (g *Graph) linkMeThreads(ctx context.Context, n *network, since int64) error {
 	if n.me == nil {
 		return nil
 	}
-	rows, err := g.main.QueryContext(ctx, `SELECT c.thread_person_id, it.kind = 'call', COUNT(*)
+	type counts struct{ messages, emails, calls int }
+	byPerson := map[int64]*counts{}
+	of := func(pid int64) *counts {
+		c := byPerson[pid]
+		if c == nil {
+			c = &counts{}
+			byPerson[pid] = c
+		}
+		return c
+	}
+	rows, err := g.main.QueryContext(ctx, `SELECT c.thread_person_id, it.kind, COUNT(*)
 		FROM most_conversation c JOIN most_item it ON it.conversation_id = c.id
 		WHERE c.thread_kind = 'person' AND c.thread_person_id IS NOT NULL
 			AND it.relation_type = '' AND it.kind IN ('message', 'email', 'call') AND it.ts >= ?
@@ -79,24 +91,105 @@ func (g *Graph) linkMeThreads(ctx context.Context, n *network, since int64) erro
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var pid int64
-		var call bool
+		var kind string
 		var count int
-		if err = rows.Scan(&pid, &call, &count); err != nil {
+		if err = rows.Scan(&pid, &kind, &count); err != nil {
+			rows.Close()
 			return err
 		}
-		kind, w, max := EdgeChat, chatWeight(count), float64(maxChatWeight)
-		if call {
-			kind, w, max = EdgeCall, math.Min(maxCallWeight, float64(count)), maxCallWeight
-		}
-		n.linkMe(pid, kind, w, max, "")
-		if e := n.meEdges[pid]; e != nil && e.kinds[kind] != nil {
-			e.kinds[kind].Count = count
+		c := of(pid)
+		switch kind {
+		case "call":
+			c.calls += count
+		case "email":
+			c.emails += count
+		default:
+			c.messages += count
 		}
 	}
-	return rows.Err()
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	history, err := g.mailCorrespondentCounts(ctx, since)
+	if err != nil {
+		return err
+	}
+	for pid, h := range history {
+		if c := of(pid); h > c.emails {
+			c.emails = h
+		}
+	}
+	pids := make([]int64, 0, len(byPerson))
+	for pid := range byPerson {
+		pids = append(pids, pid)
+	}
+	sort.Slice(pids, func(i, j int) bool { return pids[i] < pids[j] })
+	for _, pid := range pids {
+		c := byPerson[pid]
+		if chat := c.messages + c.emails; chat > 0 {
+			n.linkMe(pid, EdgeChat, chatWeight(chat), maxChatWeight, "")
+			if e := n.meEdges[pid]; e != nil && e.kinds[EdgeChat] != nil {
+				e.kinds[EdgeChat].Count = chat
+			}
+		}
+		if c.calls > 0 {
+			n.linkMe(pid, EdgeCall, math.Min(maxCallWeight, float64(c.calls)), maxCallWeight, "")
+			if e := n.meEdges[pid]; e != nil && e.kinds[EdgeCall] != nil {
+				e.kinds[EdgeCall].Count = c.calls
+			}
+		}
+	}
+	return nil
+}
+
+// mailCorrespondentCounts is, by person, the emails the history pass counted between the user and
+// them (received plus sent, over every account), for correspondents whose last email is since or
+// later. A self person counts for no one.
+func (g *Graph) mailCorrespondentCounts(ctx context.Context, since int64) (map[int64]int, error) {
+	rows, err := g.main.QueryContext(ctx, `SELECT pi.person_id, SUM(mc.received + mc.sent)
+		FROM most_mail_correspondent mc JOIN most_person_identity pi ON pi.identity_id = mc.identity_id
+		JOIN most_person p ON p.id = pi.person_id AND p.is_self = 0
+		WHERE mc.last_ts >= ? GROUP BY 1`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var pid int64
+		var count int
+		if err = rows.Scan(&pid, &count); err != nil {
+			return nil, err
+		}
+		out[pid] = count
+	}
+	return out, rows.Err()
+}
+
+// mailPairCounts is, by pair of people, how many emails the history pass counted with both on
+// them, for pairs whose last email is since or later.
+func (g *Graph) mailPairCounts(ctx context.Context, since int64) (map[pair]int, error) {
+	rows, err := g.main.QueryContext(ctx, `SELECT pa.person_id, pb.person_id, SUM(mp.messages)
+		FROM most_mail_pair mp JOIN most_person_identity pa ON pa.identity_id = mp.a
+		JOIN most_person_identity pb ON pb.identity_id = mp.b
+		WHERE mp.last_ts >= ? AND pa.person_id <> pb.person_id GROUP BY 1, 2`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[pair]int{}
+	for rows.Next() {
+		var a, b int64
+		var count int
+		if err = rows.Scan(&a, &b, &count); err != nil {
+			return nil, err
+		}
+		out[pairOf(a, b)] += count
+	}
+	return out, rows.Err()
 }
 
 // NetworkMe is the user on the Graph page, for Show me: the self person to draw and their links

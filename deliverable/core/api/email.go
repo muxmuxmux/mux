@@ -265,6 +265,8 @@ func (s *sink) AccountState(ctx context.Context, accountID, state, msg string) {
 		return
 	}
 	c.publishAccount(accountID)
+	// The history pass waits for the chat-first rule (directory.md "History pass").
+	c.noteConnected(accountID, state == sources.StateConnected)
 	if state == sources.StateConnected {
 		c.accountConnected(accountID)
 	}

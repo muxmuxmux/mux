@@ -517,6 +517,23 @@ func (c *fakeConn) run() {
 			c.f.mu.Unlock()
 			selected = true
 			c.write(fmt.Sprintf("* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* %d EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY %d] ok\r\n* OK [UIDNEXT %d] ok\r\n%s OK [READ-WRITE] selected\r\n", n, v, next, tag))
+		case "STATUS":
+			// Only MESSAGES: Drafts and Outlook's Sent Items have their own lists, every other
+			// folder shows All Mail (or the Inbox).
+			name := ""
+			if len(args) > 0 {
+				name = c.arg(args[0])
+			}
+			c.f.mu.Lock()
+			n := len(c.f.msgs)
+			switch {
+			case strings.Contains(name, "Drafts"):
+				n = len(c.f.drafts)
+			case c.f.outlook && strings.Contains(name, "Sent Items"):
+				n = len(c.f.sent)
+			}
+			c.f.mu.Unlock()
+			c.write(fmt.Sprintf("* STATUS %s (MESSAGES %d)\r\n%s OK status\r\n", strconv.Quote(name), n, tag))
 		case "SEARCH":
 			var since time.Time
 			for k := 0; k+1 < len(args); k++ {

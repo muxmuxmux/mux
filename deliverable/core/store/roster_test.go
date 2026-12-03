@@ -82,7 +82,7 @@ func TestRosterUpgradeFromV57(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err = s.Upgrade(ctx); err != nil {
+		if err = s.upgradeTo(ctx, 58); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = db.ExecContext(ctx, rosterSchema); err != nil {

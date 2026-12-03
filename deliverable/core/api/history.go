@@ -116,7 +116,7 @@ type HistoryStatus struct {
 func (c *Core) historyStatus() (*HistoryStatus, error) {
 	enabled, paused := c.historySettings()
 	out := &HistoryStatus{Enabled: enabled, Paused: paused, Hold: c.historyDevice(), Sources: []*HistorySource{}}
-	for _, t := range c.directoryTargets() {
+	for _, t := range c.schedulerTargets() {
 		rt, ok := t.(directory.RosterTarget)
 		if !ok {
 			continue
