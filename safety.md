@@ -117,11 +117,16 @@ those accounts.
   LinkedIn connections is not done.
 - Rosters (approved by the user on 2026-12-03, see [directory.md](directory.md#rosters)): `mux`
   reads the WhatsApp group list with its members, checks which address-book numbers are on
-  WhatsApp, and reads the Messenger friends list, each paced as directory.md states: small batches,
-  long pauses, daily budgets, chat first, and a stop at the first rate-limit answer or challenge.
-  The Messenger friends list starts with a single page and continues only if that page succeeded
-  without a challenge. These reads write identities and group membership only; they never send,
-  join, leave, create a chat or open a portal.
+  WhatsApp, reads the Messenger friends list, and reads the members of small groups on Telegram,
+  Signal, Slack, LINE and Matrix, each paced as directory.md states: one request at a time with
+  pauses of 5 to 30 seconds, daily budgets, chat first, and a stop at the first rate-limit answer
+  or challenge. Member reads are made only for groups of at most 50 people, never for broadcast
+  channels or guilds. The Messenger friends list starts with a single page and continues only if
+  that page succeeded without a challenge. Discord's roster costs no request: it is the friends and
+  group DMs the login already received, and guild members are never fetched. Google Chat,
+  Instagram, X and LinkedIn have no live roster read. These reads write identities and group
+  membership only; they never send, join, leave, add a contact (Telegram's
+  `contacts.importContacts` is never called), create a chat or open a portal.
 - Slack is logged in only by the user, in the webview on Slack's own sign-in page or with an
   emailed code. `mux` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates
@@ -262,7 +267,9 @@ those accounts.
     without asking (see [Rules](#rules)), and broadcasts never send on LINE (see
     [outbound.md](outbound.md#ban-safety));
   - no searching: people search never calls the connector's search, which looks every query up as
-    a LINE ID, and there is no directory sync;
+    a LINE ID, and there is no directory sync; the weekly roster read lists the account's own
+    groups with their members, 20 groups per request, 10 seconds apart (see
+    [directory.md](directory.md#rosters));
   - no account actions: `mux` never reports anyone, adds a friend, blocks or unblocks a person
     only on the user's tap on that one person (see [Person actions on a network](#person-actions-on-a-network)), never joins groups by itself, never
     changes LINE settings, and never logs out or touches the account's other sessions;
@@ -288,7 +295,8 @@ those accounts.
     [outbound.md](outbound.md#ban-safety));
   - a smaller sync than other networks: 10 chats at login, 20 messages of history each, 100 to
     catch up, no thread or background backfill; the connector backs off on rate limits and errors;
-  - no searching and no directory sync; space invitations are accepted only by the user;
+  - no searching, no directory sync and no roster read; space invitations are accepted only by the
+    user;
   - no account actions: `mux` never changes Google settings and never signs out or touches the
     account's other sessions. It never retries a refused login on its own; after a refused one it
     sends one diagnostic `GET` of the same `/mole/world` page and logs only its shape (status,

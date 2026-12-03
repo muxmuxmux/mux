@@ -166,6 +166,45 @@ func TestCardPhonesNotOn(t *testing.T) {
 	}
 }
 
+// A run spread over many steps touches the groups it will read later, and at its end marks only
+// the groups it did not see as left.
+func TestRosterRunTouchAndLeave(t *testing.T) {
+	st, ctx := rosterStore(t)
+	a, _, err := st.EnsureIdentity(ctx, "slack", "T1-U1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := RosterRead{AccountID: "slack:1", Now: 1000, Groups: []RosterGroup{
+		{NativeID: "C1", Size: 2, Complete: true, Members: []int64{a}},
+		{NativeID: "C2", Size: 2, Complete: true, Members: []int64{a}},
+		{NativeID: "C3", Size: 2, Complete: true, Members: []int64{a}},
+	}}
+	if err = st.ApplyRoster(ctx, read); err != nil {
+		t.Fatal(err)
+	}
+	// A new run starts at 2000: C1 is read again, C2 is listed for a later read, C3 is gone.
+	if err = st.ApplyRoster(ctx, RosterRead{AccountID: "slack:1", Now: 2000, Groups: read.Groups[:1]}); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.TouchRosterGroups(ctx, "slack:1", []string{"C2", "C9"}, 2000); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.LeaveRosterGroupsBefore(ctx, "slack:1", 2000, 2500); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := st.RosterMemberships(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := map[string]int64{}
+	for _, m := range ms {
+		left[m.NativeID] = m.Left
+	}
+	if left["C1"] != 0 || left["C2"] != 0 || left["C3"] != 2500 || len(ms) != 3 {
+		t.Fatalf("left %v", left)
+	}
+}
+
 // History adds who wrote in a group and when, for a group no roster read listed too, and a later
 // roster read keeps the counts.
 func TestApplyRosterActivity(t *testing.T) {

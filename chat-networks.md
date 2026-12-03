@@ -1332,9 +1332,11 @@ unofficial client breaks Discord's terms (see [safety.md](safety.md)).
 - **Identities** are Discord users, keyed by their user ID, named by their display name else their
   username. Discord exposes no phones or emails of other users, so Discord identities carry no keys
   and join persons only by a name suggestion or a manual merge (see
-  [people.md](people.md#merge-rules)). Discord has no directory sync; people search uses the
-  connector's search over the users the account already knows, on the strict default limits of
-  [directory.md](directory.md#rate-limits).
+  [people.md](people.md#merge-rules)). Discord has no scheduled directory sync; people search uses
+  the connector's search over the users the account already knows, on the strict default limits of
+  [directory.md](directory.md#rate-limits). Friends (relation `friend`) and the recipients of group
+  DMs are recorded from the session state the login already received, without a request, as the
+  account's roster (see [directory.md](directory.md#rosters)); guild members are never fetched.
 - **Capabilities** come from the connector's room features: text up to 2,000 characters with
   Discord markdown, quoted replies, reactions with Unicode and custom emoji, edits and deletes of
   the user's own messages, typing notifications, marking read, and images, videos, audio, voice
@@ -1624,7 +1626,8 @@ store, and it needs nothing `localmx` lacked.
   the connector's " (Google Chat)" suffix. Each carries the user's email, so Google Chat identities
   join persons by that exact key.
 - **Directory and search:** the connector lists no contacts and has no user search, so there is no
-  directory sync and people search never reaches it. New 1:1 chats start only on the user's tap,
+  directory sync and people search never reaches it. There is no roster read either: the connector
+  reads spaces and members only inside its own sync (see [directory.md](directory.md#rosters)). New 1:1 chats start only on the user's tap,
   with identities `mux` already has or with an email address on [Connect](views.md#connect):
   the connector opens a DM from an email (`create_dm` with the address as the invitee) but has no
   lookup that only checks one, so the tap itself asks Google.
@@ -1743,6 +1746,9 @@ in Japan, Taiwan, and Thailand. See [LINE's regional notice](https://help.line.m
 - **Directory and search:** there is no directory sync (no LINE policy, so the default of none) and
   people search never calls the connector's search, because it looks every query up as a LINE ID
   and reloads the whole friends list; LINE limits ID searches. Friends appear as their chats sync.
+  Once a week the account's groups are read again with their members, 20 groups per request,
+  10 seconds apart, as its roster (see [directory.md](directory.md#rosters)), so a group whose
+  first sync carried no members, as the connector strips them then, still has its members known.
   At this pin the connector resolves only MIDs, so new 1:1 chats start only with identities `mux`
   already has.
 - **Capabilities** come from the connector's room features: text up to 10,000 characters, replies,
