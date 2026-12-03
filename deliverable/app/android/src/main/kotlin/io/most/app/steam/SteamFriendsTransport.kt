@@ -252,6 +252,12 @@ internal class SteamFriendsTransport(
         checkResult(if (ignore) "ignore" else "unignore", result.result)
     }
 
+    /** Sends a friend request, as Steam's own client does (people.md "Connect and add"). */
+    suspend fun addFriend(peerId: Long) = withContext(Dispatchers.IO) {
+        require(peerId != 0L)
+        personas.addFriend(SteamID(peerId))
+    }
+
     /**
      * Asks Steam to remove a friend. Steam sends no reply to this message; the next roster update
      * drops the friend.

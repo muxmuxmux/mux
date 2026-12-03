@@ -80,6 +80,7 @@ internal class AndroidSteam(context: Context) {
             method == "steam.friend_send" -> send(params, first = true)
             method == "chat.blocking" -> personAction(params, params.string("action").orEmpty())
             method == "chat.remove_connection" -> personAction(params, "remove_connection")
+            method == "person.connect" && params.string("network") == "steam" -> addFriend(params)
             else -> null
         }
     }
@@ -408,6 +409,34 @@ internal class AndroidSteam(context: Context) {
         })
         if (failure != null) throw CoreError(failure)
         return JsonNull
+    }
+
+    /**
+     * Steam's Add friend on the Connect row (people.md "Connect and add"): the core checks the
+     * option and returns the peer, the transport sends the request, and the core logs the attempt.
+     */
+    private suspend fun addFriend(params: JsonObject): JsonElement {
+        val target = AndroidCore.callBlocking("steam.connect_target", params) as? JsonObject
+            ?: throw CoreError("this connect action is unavailable")
+        val id = requireNotNull(target.string("id"))
+        val peer = requireNotNull(target.string("peer")).toLong()
+        val session = sessions[id]?.takeUnless { it.disconnected.isCompleted } ?: throw CoreError("Steam is disconnected")
+        val failure = try {
+            session.addFriend(peer)
+            null
+        } catch (e: CancellationException) {
+            if (!kotlin.coroutines.coroutineContext.isActive) throw e
+            "Steam did not confirm"
+        } catch (_: Exception) {
+            "Steam did not confirm"
+        }
+        AndroidCore.callBlocking("steam.connect_done", buildJsonObject {
+            put("person_id", params["person_id"] ?: JsonNull)
+            put("account_id", id)
+            put("error", failure.orEmpty())
+        })
+        if (failure != null) throw CoreError(failure)
+        return buildJsonObject {}
     }
 
     private fun state(id: String, state: String) {
