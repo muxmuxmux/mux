@@ -180,6 +180,9 @@ fun PeopleDirectoryScreen(
                     }
                 }) { Text("Merge") }
                 if (selected.isNotEmpty()) TextButton(onClick = { selected.clear() }) { Text("Cancel") }
+                // A new phone contact (contacts.md "Saving and editing phone contacts").
+                val saveContact = LocalSaveContact.current
+                if (selected.isEmpty() && saveContact != null) TextButton(onClick = { saveContact(SaveContactRequest()) }) { Text("+ New contact") }
             },
         )
     }) { padding ->

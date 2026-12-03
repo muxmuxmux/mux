@@ -37,6 +37,21 @@ object PhoneContactsHook {
     var writableTargets: (suspend (lookupKey: String) -> List<PhoneContactTarget>)? = null
     var addDetail: (suspend (target: PhoneContactTarget, kind: String, value: String, label: String) -> Unit)? = null
     var editDetail: (suspend (target: PhoneContactTarget, kind: String, oldValue: String, oldLabel: String, value: String, label: String) -> Unit)? = null
+
+    // Saving new contacts and names (contacts.md "Saving and editing phone contacts").
+    /** Asks for read and write access at the first save; true once both are granted. */
+    var requestSaveAccess: (suspend () -> Boolean)? = null
+    /** The writable accounts, the system default's key or null, in the platform's order. */
+    var writableAccounts: (suspend () -> Pair<List<PhoneContactAccount>, String?>)? = null
+    /** The account key the user last saved to, and remembering a new one. */
+    var lastAccount: (() -> String?)? = null
+    var rememberAccount: ((String) -> Unit)? = null
+    /** Saves a new contact in the account and returns its lookup key. Refuses a number already saved. */
+    var createContact: (suspend (account: PhoneContactAccount, draft: PhoneContactDraft) -> String)? = null
+    /** Changes the given and family name on one exact writable entry, checking it did not change. */
+    var editName: (suspend (target: PhoneContactTarget, oldGiven: String, oldFamily: String, given: String, family: String) -> Unit)? = null
+    /** The current given and family name on one exact writable entry. */
+    var currentName: (suspend (target: PhoneContactTarget) -> Pair<String, String>)? = null
 }
 
 internal fun Account.isPhoneContactsAccount(): Boolean = network == "androidcontacts" && id == "androidcontacts:device"

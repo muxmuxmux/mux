@@ -1,0 +1,40 @@
+package api
+
+import (
+	"encoding/json"
+	"testing"
+
+	"most/core/store"
+)
+
+// A contact saved from mux resolves to the person its keys join: the existing WhatsApp chat with
+// that number, without a merge suggestion. A card not read yet says so.
+func TestSavedPhoneContactJoinsExistingChat(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "whatsapp:1", Network: "whatsapp", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	wa, _, _ := c.Store.EnsureIdentity(ctx, "whatsapp", "16135550111", "")
+	_ = c.Store.AddIdentityKey(ctx, wa, "phone", "+16135550111")
+	_ = c.Store.AddIdentitySource(ctx, wa, "whatsapp:1", store.OriginChat, "", 0)
+	card, _, _ := c.Store.EnsureIdentity(ctx, "androidcontacts", "device/alice-key", "")
+	_ = c.Store.SetIdentityName(ctx, card, "Alice Example")
+	_ = c.Store.AddIdentityKey(ctx, card, "phone", "+16135550111")
+
+	var got map[string]int64
+	if err := json.Unmarshal(call(t, c, "contacts.card_person", map[string]string{"lookup_key": "alice-key"}), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["person_id"] == 0 || got["person_id"] != batchPersonOf(t, c, wa) {
+		t.Fatalf("person = %v, WhatsApp person = %d", got, batchPersonOf(t, c, wa))
+	}
+	for _, s := range c.people.Suggestions() {
+		if s.PersonIDs[0] == got["person_id"] || s.PersonIDs[1] == got["person_id"] {
+			t.Errorf("the saved contact made a merge suggestion: %q", s.Reason)
+		}
+	}
+	if failure := callErr(c, "contacts.card_person", map[string]string{"lookup_key": "not-synced"}); failure == "" {
+		t.Error("an unsynced card resolved")
+	}
+}

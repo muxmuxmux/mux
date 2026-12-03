@@ -237,6 +237,8 @@ fun DialPadPanel(
     onMessage: ((String) -> Unit)? = null,
     style: DialPadStyle = rememberDialPadStyle(),
     touchExploration: Boolean = rememberTouchExplorationOn(),
+    /** Shown under a typed number: Create contact and Add to existing contact (phone.md). */
+    saveActions: (@Composable () -> Unit)? = null,
     matches: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val sides = Modifier.fillMaxWidth().padding(horizontal = DialPadSidePadding.dp)
@@ -251,6 +253,7 @@ fun DialPadPanel(
             DialBackspace(onDelete = { onNumber(number.dropLast(1)) }, onClear = { onNumber("") }, enabled = number.isNotEmpty(),
                 modifier = Modifier.dialProbe("backspace"))
         }
+        if (number.isNotEmpty() && saveActions != null) Row(sides, horizontalArrangement = Arrangement.Center) { saveActions() }
         matches?.invoke(this)
         Spacer(Modifier.height(8.dp))
         if (style == DialPadStyle.Rotary) {
@@ -288,6 +291,8 @@ fun DialSearch(
     onMessage: (String) -> Unit,
     onHide: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Create contact and Add to existing contact for a typed number no phone contact holds. */
+    saveActions: (@Composable (String) -> Unit)? = null,
 ) {
     val contacts by produceState<List<Pair<String, List<String>>>>(emptyList()) {
         value = runCatching { PhoneAppHook.dialContacts?.invoke() }.getOrNull().orEmpty()
@@ -298,7 +303,9 @@ fun DialSearch(
         PhoneAppHook.placeCall?.invoke(number, pick) ?: PhoneAppHook.openDialPad?.invoke(number)
     }
     Column(modifier.fillMaxWidth()) {
-        DialPadPanel(query, onNumber = onQuery, onCall = ::call, modifier = Modifier.weight(1f), onMessage = onMessage) {
+        val unsaved = saveActions != null && digits.isNotEmpty() && matches.none { m -> m.byNumber && m.number.filter { it in '0'..'9' }.endsWith(digits) }
+        DialPadPanel(query, onNumber = onQuery, onCall = ::call, modifier = Modifier.weight(1f), onMessage = onMessage,
+            saveActions = if (unsaved) ({ saveActions?.invoke(query) }) else null) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().dialProbe("matches")) {
                 items(matches, key = { it.name + "|" + it.number }) { m ->
                     Row(Modifier.fillMaxWidth().clickable { onQuery(dialable(m.number)) }.padding(horizontal = 16.dp, vertical = 6.dp),

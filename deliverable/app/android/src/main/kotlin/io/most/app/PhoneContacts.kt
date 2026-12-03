@@ -33,6 +33,7 @@ import java.util.concurrent.Executors
  */
 object PhoneContacts {
     private const val TAG = "most"
+    private const val LAST_SAVE_ACCOUNT = "save_account"
     private const val PREFS = "most_phone_contacts"
     private const val SYNCED = "synced"
     private const val MAX_PHOTO_BYTES = 64 * 1024
@@ -88,6 +89,32 @@ object PhoneContacts {
                     PhoneContactWrites(app, region()).edit(target, kind, oldValue, oldLabel, value, label)
                 } finally {
                     if (granted(app)) schedule()
+                }
+            }
+        }
+        PhoneContactsHook.writableAccounts = {
+            withContext(Dispatchers.IO) { if (!granted(app)) emptyList<io.most.shared.PhoneContactAccount>() to null else PhoneContactWrites(app, region()).accounts() }
+        }
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        PhoneContactsHook.lastAccount = { prefs.getString(LAST_SAVE_ACCOUNT, null) }
+        PhoneContactsHook.rememberAccount = { key -> prefs.edit().putString(LAST_SAVE_ACCOUNT, key).apply() }
+        PhoneContactsHook.createContact = { account, draft ->
+            withContext(Dispatchers.IO) {
+                try {
+                    PhoneContactWrites(app, region()).create(account, draft)
+                } finally {
+                    // Read at once, so the new contact is in mux without waiting for the change notice.
+                    if (granted(app)) syncNow(SyncRequest.Forced)
+                }
+            }
+        }
+        PhoneContactsHook.currentName = { target -> withContext(Dispatchers.IO) { PhoneContactWrites(app, region()).name(target) } }
+        PhoneContactsHook.editName = { target, oldGiven, oldFamily, given, family ->
+            withContext(Dispatchers.IO) {
+                try {
+                    PhoneContactWrites(app, region()).editName(target, oldGiven, oldFamily, given, family)
+                } finally {
+                    if (granted(app)) syncNow(SyncRequest.Forced)
                 }
             }
         }

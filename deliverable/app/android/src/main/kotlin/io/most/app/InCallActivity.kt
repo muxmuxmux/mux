@@ -43,6 +43,12 @@ class InCallActivity : ComponentActivity() {
         override fun contactInfo(number: String) {
             runCatching { startActivity(contactIntent(number)) }
         }
+        override fun saveContact(number: String, existing: Boolean) {
+            // mux's own form, in the app (contacts.md "Saving and editing phone contacts").
+            startActivity(Intent(this@InCallActivity, MainActivity::class.java).setAction(MainActivity.ACTION_SAVE_CONTACT)
+                .putExtra(MainActivity.EXTRA_SAVE_NUMBER, number).putExtra(MainActivity.EXTRA_SAVE_EXISTING, existing)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
     }
 
     /** The phone's contact card for [number], or Android's add-contact screen when there is none. */

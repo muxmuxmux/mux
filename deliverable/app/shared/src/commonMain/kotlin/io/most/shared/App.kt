@@ -256,7 +256,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         LocalOpenTalkSettings provides { push(Screen.TalkSettings) },
         LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
         LocalCalendarOpenSource provides { source -> push(Screen.Channel(source.conversationId, source.title)) },
-    ) {
+    ) { SaveContactHost(api, onOpenPerson = { push(Screen.Profile(it)) }) {
         Surface {
             LinkSheetHost(api) // every link's tap and long-press (links.md)
             // Each stack entry gets its own state, so two person views in a row never share a filter.
@@ -524,7 +524,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 ShareHost(api)
             }
         }
-    } }
+    } } }
 }
 
 @Composable

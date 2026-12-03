@@ -125,6 +125,45 @@ update a single writable field when its original value and label identify exactl
 Edits to structured postal components or a label shared by a company and title belong in Android
 Contacts.
 
+### Saving and editing phone contacts
+
+mux saves new contacts and changes to the phone's own address book (`ContactsContract`), never
+through a cloud API. A contact in a Google account on the phone reaches Google through Android's own
+contact sync, which is how an edit made in mux "syncs".
+
+- **Permission.** mux asks for Android's write access only when the user first saves or edits a
+  phone contact, with the reason ("To save this contact in your phone's contacts"). When phone
+  contacts are not on yet, the same moment also asks to read them, because a saved contact appears
+  in mux only through that read. Nothing is asked earlier, and a refusal saves nothing.
+- **New contact.** The form takes a given and family name, phone numbers, email addresses, an
+  optional note and an optional photo. **Save to** lists the writable accounts on the phone: the
+  Google and other accounts that hold or can sync contacts, and **On this phone**. It defaults to
+  Android's default contacts account when the phone reports one, otherwise the account holding the
+  most contacts, otherwise **On this phone**, and remembers the last choice. Saving inserts one new
+  contact in that account in a single step, then reads the address book at once, so the person
+  appears in mux immediately. The saved card's phone and email keys join it to the person's
+  existing chats by the usual rules (see [people.md](people.md#merge-rules)), so an existing SMS or
+  WhatsApp chat with that number shows the new name without a merge suggestion.
+- **Add to an existing contact.** The user picks a person. mux adds the number or address to that
+  person's writable phone contact entry; with several entries, the user chooses which. A person
+  with no writable phone contact gets a new one with the person's name and the value.
+- **Editing.** On a person's profile, **Edit** changes names, numbers and email addresses on the
+  linked writable phone contact entries and shows which entries a change will update. With several,
+  the entries holding the old value are preselected and the user confirms; mux never picks
+  silently. Network profiles, imports (Takeout, vCard, LinkedIn and others) and Google Photos names
+  are never changed: an edit there stays a correction in mux (see [Contact details](#contact-details)).
+  A person without any writable phone contact gets **Save to phone contacts**, which opens the new
+  contact form filled in from the person.
+- **Safety.** Before writing, mux reads the entry again and writes only if it has not changed since
+  it was shown. If it changed, mux shows the current values instead of overwriting them. This flow
+  never deletes a phone contact.
+- **Changes from elsewhere.** An edit made in the phone's Contacts app or on Google arrives through
+  the normal phone contacts sync (above): the change notice and fingerprint catch it, and the next
+  read updates the card and its person.
+
+On macOS, mux reads Contacts through the Swift helper (below) and leaves saving and editing to the
+Contacts app.
+
 ## Device contacts on macOS (P2)
 
 - On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through

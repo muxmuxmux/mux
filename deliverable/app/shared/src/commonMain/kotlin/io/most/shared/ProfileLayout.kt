@@ -120,6 +120,18 @@ enum class ProfileAction(val label: String) {
     /** A note, never enabled: marks from accounts cannot be undone (people.md "Marking yourself"). */
     FromAccounts("From your accounts: can't be undone"),
     Share("Share contact"), Copy("Copy details"),
+    SaveToPhone("Save to phone contacts"), AddToPhoneContact("Add to existing contact"), EditPhoneName("Edit name in phone contacts"),
+}
+
+/** Whether a person can be saved to, or has a name in, the phone's contacts (contacts.md "Saving and editing phone contacts"). */
+enum class PhoneContactState { Unavailable, Unsaved, Saved }
+
+/** A person's phone contact state: Saved with a phone contact card, Unsaved with a number or address to save. */
+fun phoneContactState(canSave: Boolean, identities: List<IdentityInfo>, isSelf: Boolean): PhoneContactState = when {
+    !canSave || isSelf -> PhoneContactState.Unavailable
+    phoneContactKeys(identities).isNotEmpty() -> PhoneContactState.Saved
+    identities.any { it.phones.isNotEmpty() || it.emails.isNotEmpty() } -> PhoneContactState.Unsaved
+    else -> PhoneContactState.Unavailable
 }
 
 /** The person's state that decides the ⋮ menu's items. */
@@ -146,6 +158,7 @@ data class ProfileMenuState(
     val canMarkSelf: Boolean = true,
     /** The user's own person holds identities from accounts, which cannot be unmarked. */
     val selfFromAccounts: Boolean = false,
+    val phoneContact: PhoneContactState = PhoneContactState.Unavailable,
 )
 
 /** The ⋮ menu's groups, each shown between dividers; empty groups are left out. */
@@ -161,6 +174,11 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             add(ProfileAction.ChoosePhoto)
             if (!s.isSelf || s.identityRows > 1) add(ProfileAction.Merge)
             if (!s.isSelf && s.canCompare) add(ProfileAction.Compare)
+            when (s.phoneContact) {
+                PhoneContactState.Unsaved -> { add(ProfileAction.SaveToPhone); add(ProfileAction.AddToPhoneContact) }
+                PhoneContactState.Saved -> add(ProfileAction.EditPhoneName)
+                PhoneContactState.Unavailable -> {}
+            }
         },
         buildList {
             if (thread && s.chats > 0) add(if (s.muted) ProfileAction.Unmute else ProfileAction.Mute)
@@ -219,6 +237,8 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.FromAccounts -> Glyphs.Contact
     ProfileAction.Share -> MenuGlyphs.Share
     ProfileAction.Copy -> MenuGlyphs.Copy
+    ProfileAction.SaveToPhone, ProfileAction.AddToPhoneContact -> Glyphs.Contact
+    ProfileAction.EditPhoneName -> MenuGlyphs.Edit
 }
 
 /**
