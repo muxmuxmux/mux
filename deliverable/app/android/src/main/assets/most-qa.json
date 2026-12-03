@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-friends-voices",
+  "buildId": "android-20261202-mux-chat-hotfix",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1721,6 +1721,16 @@
       "id": "voice-clone-talk",
       "description": "Talk mode reads that contact's English messages in their synthetic voice, labelled as synthetic",
       "destination": "settings"
+    },
+    {
+      "id": "mux-reply-left-margin-jumbo",
+      "description": "mux replies start at the left margin and show emoji-only replies large",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-read-aloud-phrases",
+      "description": "Ask mux to read something out loud: it speaks it with no refusal note",
+      "destination": "inbox"
     }
   ]
 }
