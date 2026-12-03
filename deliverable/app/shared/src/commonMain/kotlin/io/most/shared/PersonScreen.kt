@@ -328,7 +328,7 @@ fun PersonScreen(
         }
         entries = older + latest
         try {
-            multiOffered = visiblePersonMultiRoutes(api.personMultiSendOptions(personId, profileId), nets, initialAccountIds)
+            multiOffered = visiblePersonMultiRoutes(api.personMultiSendOptions(personId, profileId))
         } catch (e: Exception) { e.rethrowCancellation() }
         // Open at the unread divider before marking read (views.md "Message bubbles").
         val counts = p.channels.associate { it.id to it.unreadCount }
@@ -480,7 +480,8 @@ fun PersonScreen(
         TopAppBar(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (p != null && p.id > 0) ChatStoryAvatar(api, p.id, p.displayName, p.avatar, onOpenProfile = onOpenProfile)
+                    if (p != null && p.id > 0) ChatStoryAvatar(api, p.id, p.displayName, p.avatar, onOpenProfile = onOpenProfile,
+                        networks = personHeaderNetworks(p.forPersonComposer(accounts)))
                     else if (typed) Avatar(typedEmail, "", api = api, size = 34)
                     Spacer(Modifier.width(8.dp))
                     Column(if (p != null && p.id > 0) Modifier.clickable { onOpenProfile(p.id) } else Modifier) {

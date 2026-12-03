@@ -85,6 +85,8 @@ sealed interface Screen {
     data object Suggestions : Screen
     @Serializable
     data object Logs : Screen
+    @Serializable
+    data object LiveShares : Screen
     data object Diagnostics : Screen
     @Serializable
     data object McpServer : Screen
@@ -430,6 +432,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.TelegramAddSetup -> TelegramSetupScreen(api, onDone = { pop() }, hasAccount = s.hasAccount,
                     onSignIn = { flow -> replace(Screen.Login("telegram", flow.id, flow.name)) })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
+                Screen.LiveShares -> LiveSharesScreen(api, onBack = { pop() })
                 Screen.Diagnostics -> DiagnosticsScreen(onBack = { pop() }, onLogs = { push(Screen.Logs) },
                     onPerformance = { push(Screen.SettingsPage(SettingsSection.Performance)) })
                 Screen.McpServer -> McpServerScreen(api, onBack = { pop() }, onOpenClient = { push(Screen.McpClient(it.id)) })

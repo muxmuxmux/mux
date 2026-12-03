@@ -33,7 +33,18 @@ import kotlin.math.sin
 
 /** A thread's networks for its avatar badge, most recent first. */
 fun badgeNetworks(thread: Thread): List<String> =
-    thread.recentNetworks.ifEmpty { listOf(thread.previewNetwork) + thread.networks }.filter { it.isNotBlank() }.distinct()
+    // Networks with a conversation first, by latest activity, then the person's other reachable
+    // networks (views.md "Avatar badges").
+    (thread.recentNetworks.ifEmpty { listOf(thread.previewNetwork) + thread.networks } + thread.reachableNetworks)
+        .filter { it.isNotBlank() }.distinct()
+
+/**
+ * A person view header's networks: every network the person can be written on in the active
+ * profile, the ones with a conversation first (views.md "Avatar badges").
+ */
+fun personHeaderNetworks(p: PersonDetail): List<String> =
+    (p.channels.map { it.network } + p.newChats.filter { it.available }.map { it.network })
+        .filter { it.isNotBlank() && !it.endsWith("contacts") }.distinct()
 
 /** A person's networks for an avatar badge: the contact sources only when the person has nothing else. */
 fun personBadgeNetworks(networks: List<String>): List<String> {

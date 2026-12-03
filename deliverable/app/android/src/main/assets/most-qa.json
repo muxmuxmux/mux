@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mux-chat-hotfix",
+  "buildId": "android-20261202-networks-live-location-play",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1730,6 +1730,41 @@
     {
       "id": "mux-read-aloud-phrases",
       "description": "Ask mux to read something out loud: it speaks it with no refusal note",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-voices-download",
+      "description": "Talk settings: Get mux voices downloads them (on Wi-Fi), then Preview Kristin and John",
+      "destination": "settings"
+    },
+    {
+      "id": "mux-voices-talk-reads",
+      "description": "Talk mode reads replies with Kristin once mux voices are downloaded",
+      "destination": "inbox"
+    },
+    {
+      "id": "direct-in-app-update",
+      "description": "Update mux from inside the app when a new release is out (direct download edition)",
+      "destination": "settings"
+    },
+    {
+      "id": "person-badges-reachable",
+      "description": "A contact you merged with another network shows both networks on their avatar, even before you chat there",
+      "destination": "inbox"
+    },
+    {
+      "id": "multi-send-from-filtered-hub",
+      "description": "Open someone with WhatsApp and Messenger chats from the WhatsApp filter: Send on shows Select multiple",
+      "destination": "inbox"
+    },
+    {
+      "id": "live-until-stop",
+      "description": "Share live location in a Telegram chat with Until I stop, then Stop from the notification",
+      "destination": "inbox"
+    },
+    {
+      "id": "live-shares-list",
+      "description": "While sharing, open More → Sharing live location and stop a share there",
       "destination": "inbox"
     }
   ]

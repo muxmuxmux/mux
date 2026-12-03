@@ -22,7 +22,8 @@ those accounts.
   by the user's explicit tap on its chat chip or notification choice; `mux` never sends one by
   itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
   the share the user started with Share, end at its chosen time or on Stop, and never start by
-  themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
+  themselves: no mux assistant tool, reply rule or MCP tool can start one, and a share left by a
+  crash or reboot is stopped, never resumed; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
 - An MCP client or the mux assistant sends or changes something by itself only in an action group the user
   set to **Allow** in its approval settings (the mux assistant's profile, or the client's own settings for
   an MCP client). By default reading, changes that stay inside mux (drafts, archive,

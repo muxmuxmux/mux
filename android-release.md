@@ -80,10 +80,11 @@ The Play edition uses `-PmuxPlay=true` and application ID `app.getmux`. It
 targets Android API 36 and produces a release App Bundle with
 `:android:bundleRelease`. The sideload and F-Droid editions use `io.most.app`.
 
-The Play edition omits Android call-log access and its setup prompt. It keeps
-existing imported history. Calls use an ordinary incoming-call notification.
-On Android versions requiring exact-alarm access, users can grant it through
-Android settings. Until then, mux uses the existing inexact alarm fallback.
+The Play edition keeps Android call-log access, for mux as the default phone app with its call
+history, and full-screen incoming-call notifications, as a calling app. Both rely on the
+approved Play Console permission declarations. On Android versions requiring exact-alarm access,
+users can grant it through Android settings. Until then, mux uses the existing inexact alarm
+fallback.
 
 Pass the approved version code as `-PmuxPlayVersionCode=<code>`. Use a code
 above the codes already uploaded for this package.
@@ -106,6 +107,35 @@ installs signed with it upgrade in place. The lineage grants installed-data acce
 Public downloads and their update feed carry only the non-debuggable release variant. The
 maintainer's own phone runs the debuggable variant with the same key and lineage for release
 tooling, and it must ignore the public update feed while it is debuggable.
+
+## Version codes
+
+`deliverable/app/android/release-version.properties` holds the current public release's
+`versionCode` and `versionName`:
+
+```properties
+versionCode=2026120200
+versionName=1.0.0
+```
+
+Every Android build, debug and release, takes its version code and name from this file. The
+`muxReleaseVersionCode` and `muxReleaseVersionName` Gradle properties still override it, and the
+Play and coordinated version code checks still apply. Version codes are `yyyymmddNN`: the release
+date and a two-digit sequence number, strictly increasing. The release owner bumps the file in each
+release commit. A debuggable build, such as the one the maintainer's phone runs, therefore carries
+the last public release's code, so a public release is never a downgrade from it; reinstalling the
+same code is fine.
+
+## Update feed
+
+The direct edition's in-app updater (see [Direct Android updates](apps.md#direct-android-updates))
+reads the release's `release-manifest.json`. Its stable fields are `version` (`x.y.z`),
+`androidVersionCode` (an integer), `androidPackage` (`io.most.app`), `androidVariant` (`release`),
+`androidSigningCertSha256` (the lowercase hex SHA-256 of the signing certificate), and `assets`, an
+object from file name to lowercase hex SHA-256. The Android asset is always
+`mux-android-arm64.apk`, next to `mux-source.zip`, `SHA256SUMS` and `release-manifest.json`.
+Consumers ignore unknown fields. Keep these fields and names stable; a release whose manifest
+names another package, variant or certificate, or lacks the APK's digest, offers no update.
 
 ## Coordinated release dispatch
 

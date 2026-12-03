@@ -61,6 +61,9 @@ type MediaFeatures struct {
 	Location bool                  `json:"location"`
 	// LiveLocation is whether Share live location is offered (location-sharing.md "Sending").
 	LiveLocation bool `json:"live_location,omitempty"`
+	// LiveLocationUntilStopped is whether Until I stop is offered: the network keeps a live
+	// location with no end.
+	LiveLocationUntilStopped bool `json:"live_location_until_stopped,omitempty"`
 }
 
 // mediaKinds maps the UI's kinds to bridgev2's capability message types.

@@ -339,6 +339,9 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Incognito**, a toggle (below);
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
+  - **Sharing live location**, only while the user shares a live location, with a green badge
+    holding the number of shares. It opens the list of running shares with **Stop** and **Stop
+    all** (see [location-sharing.md](location-sharing.md#sending));
   - **Merge suggestions**, only while there are open merge suggestions, with a green badge after
     its name holding their number (the same count as the suggestion cards on the
     [Merge suggestions page](#merge-suggestions-page)).
@@ -829,9 +832,14 @@ and assistant provider rows in Accounts follow the same appearance setting.
 - **Avatar badges.** An avatar on one network has that network's icon as its badge at the
   bottom right. An avatar that spans several networks has a **network cluster** instead: small
   round network icons along the avatar's bottom-right edge, overlapping like a fanned stack, each
-  with the thin surface-coloured ring. Hub rows (Archived included), search's people and chat
-  results and person rows in search and merge use it.
+  with the thin surface-coloured ring. Hub rows (Archived included), the person view's header,
+  search's people and chat results and person rows in search and merge use it.
+  - A person's avatar spans every network they can be reached on in the active profile, not only
+    the networks with a conversation: a network counts when an account of it in the profile knows
+    one of the person's identities, other than from a live search or lookup. After a merge or a
+    new account, the person's row and header show the added networks.
   - The networks are ordered by their latest activity, most recent first; the first sits on top.
+    Networks without a conversation follow those with one.
   - An avatar of 40 dp or more shows up to 4 icons. With 5 or more networks it shows the first 3
     and a "+N" badge of the same size for the rest. An avatar of 32 to 39 dp shows up to 3 icons,
     otherwise the first 2 and "+N". A smaller avatar shows up to 2, otherwise the first one and
@@ -1626,6 +1634,9 @@ Phone calls and imported SMS are history sources. SMS/RCS sending in the compose
 eligible in-app account such as paired Google Messages.
 
 - **Select multiple** at the top of **Send on** changes the available network rows to checkboxes.
+  It appears whenever the person has eligible routes on two or more networks in the active
+  profile, even when the person view was opened from a hub filtered to one network: the filter
+  narrows the timeline, never the routes a message can go to.
   Choose one exact account and chat or address for each network. Eligible routes include direct
   chats, configured email, paired Google Messages, and exact Google Chat email addresses. The
   round Send button shows the selected network marks. One tap on Send queues the draft on the selected routes. The
@@ -2284,10 +2295,12 @@ The composer has an attachment button and an emoji button in channel, group and 
     moves the map back to the user.
   - **Share live location**, only where the network keeps a live location moving (Telegram and Matrix, see
     [location-sharing.md](location-sharing.md#sending)): the user's point and the durations
-    **15 min**, **1 h** and **8 h** (1 h picked).
+    **15 min**, **1 h** and **8 h** (1 h picked), and **Until I stop** where the network keeps one
+    with no end (Telegram). While Incognito is on it carries a warning that sharing sends the
+    location until it ends.
   - The map takes the space that is left, so the choices and the primary button always stay on
     screen, above the keyboard and the navigation bar. The primary button is **Send** for a point
-    and **Share for 1 h** (the picked duration) for live. Nothing is sent before it; the sheet
+    and **Share for 1 h** (the picked duration, **Share until I stop** for no end) for live. Nothing is sent before it; the sheet
     closes once it has sent.
 - **Contact** picks one phone contact and sends it as a contact card.
 - **Event** lists the user's upcoming events from the device calendar (asking for the calendar
@@ -3050,7 +3063,8 @@ the scan could not be measured.
 Android Storage shows the installed app (APK, splits and separately installed native files),
 reclaimable cache, retained and other private data, and on-device models below the usage bar.
 File categories sort by descending measured size with a stable order for ties. The models row
-links to Voice and translation settings.
+links to Voice and translation settings. It includes the downloaded mux voices (see
+[talk-mode.md](talk-mode.md#mux-voices)), whose size and **Delete** are in Talk settings.
 
 Map tiles, link-preview text and images, recoverable email attachments, and closed diagnostic
 logs share one persisted cache budget. Caching stays enabled. The slider runs from 1 GiB to 30 GiB and saves in 32 MiB
@@ -3282,6 +3296,22 @@ The About page says what `mux` is and meets the AGPL's offer of source. It shows
 - **Source code on GitHub** opens https://github.com/smotanacom/most in the browser.
 - **Report an issue** opens https://github.com/smotanacom/most/issues in the browser.
 - **Open-source licences:** opens the list of every third-party component bundled in the APK.
+
+**Updates** (the sideloaded direct Android edition only; see
+[Direct Android updates](apps.md#direct-android-updates)). The Play and F-Droid editions and the
+desktop app show none of these rows:
+
+- **Check for updates** checks the public release feed now and shows the result under it ("mux is
+  up to date", "Checked 2 h ago", or the error).
+- **Automatically check for updates**, on by default, a switch kept on this device. Off, mux checks
+  only when the user taps Check for updates.
+- While an update is known, an **Update available: 1.2.0** card sits at the top of About and of the
+  hub, with the release notes and one action: **Download**, **Download (uses mobile data)** on a
+  metered network, or **Install** once the verified APK is ready. A failed check shows the error on
+  the card ("The download did not match the release; it was deleted") and never offers Install.
+  **Not now** hides the card until the next version.
+- A debuggable build shows only "Updates are off for development builds" in place of these rows,
+  and no card.
 
 The **Open-source licences** screen groups the components by kind: the Go modules compiled into the
 core (the mautrix bridges, mautrix-go, gotd, whatsmeow, signalmeow and the rest), the Android and

@@ -506,6 +506,9 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 
 - `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
 - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
+  `talk.voice` (Talk mode's voice: `mux:kristin`, `mux:john`, `system`, a system voice's name, or
+  unset for Kristin once the mux voices are downloaded and the system voice before; see
+  [talk-mode.md](talk-mode.md#talk-settings)),
   `translate.target` (the translation language, a BCP-47 code), `logos.bimi` and `logos.favicon`
 (see [Sender logos](#sender-logos)), `hub.rail_open` (`1` while the
   channel rail is left open), `hub.rail_labels` (`1` while the open rail is at its labels stage), `hub.channel` (the selected rail channel: `group:<group>`,

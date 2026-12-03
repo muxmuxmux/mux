@@ -56,8 +56,10 @@ def play_bundle(bundle, sdk, bundletool, version, code):
         with zipfile.ZipFile(apkset) as archive:
             apk = dest / "play-test.apk"
             apk.write_bytes(archive.read("universal.apk"))
+        # READ_CALL_LOG and USE_FULL_SCREEN_INTENT stay under the approved Play declarations
+        # (android-release.md "Play internal testing").
         inspect_apk(apk, sdk, "app.getmux", version, code, "36", {
-            "android.permission.READ_CALL_LOG", "android.permission.USE_EXACT_ALARM",
+            "android.permission.USE_EXACT_ALARM",
         })
 
 
