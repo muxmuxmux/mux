@@ -101,6 +101,27 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 		}
 		return map[string]string{"id": conv.AccountID, "peer": peer}, nil
 	}
+	if method == "steam.connect_target" || method == "steam.connect_done" {
+		p, err := parse[struct {
+			PersonID   int64  `json:"person_id"`
+			ProfileID  string `json:"profile_id"`
+			AccountID  string `json:"account_id"`
+			IdentityID int64  `json:"identity_id"`
+			Error      string `json:"error"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		if method == "steam.connect_target" {
+			return c.steamConnectTarget(p.PersonID, p.ProfileID, p.AccountID, p.IdentityID)
+		}
+		var result error
+		if p.Error != "" {
+			result = errors.New(p.Error)
+		}
+		c.logConnect(p.PersonID, steamNetwork, p.AccountID, result)
+		return nil, nil
+	}
 	if method == "steam.person_action" {
 		return nil, c.steamPersonAction(raw)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"most/core/networks"
 	"most/core/people"
+	"most/core/sources/github"
 	"most/core/store"
 )
 
@@ -62,6 +63,8 @@ var connectLabels = map[string]struct{ label, connected, pending, effect string 
 	"discord":  {"Add friend", "Friends", "Request sent", "They get a friend request in Discord."},
 	"xmpp":     {"Add to roster", "In roster", "Request sent", "They're added to your contacts and asked to share their presence with you."},
 	"matrix":   {"Start chat", "", "", "A new private chat is created and they're invited to it."},
+	"steam":    {"Add friend", "Friends", "Request sent", "They get a friend request in Steam."},
+	"github":   {"Follow", "Following", "", "You follow them on GitHub. GitHub tells them."},
 }
 
 // openAppLabels are the networks whose add or follow happens in their own app.
@@ -120,6 +123,31 @@ func (c *Core) connectOptions(personID int64, profileID string) ([]*ConnectOptio
 		}
 		words, ok := connectLabels[ii.Network]
 		if !ok || seen[ii.Network] {
+			continue
+		}
+		if ii.Network == github.Network {
+			if opt := c.githubConnectOption(d, ii, inProfile); opt != nil {
+				seen[ii.Network] = true
+				out = append(out, opt)
+			}
+			continue
+		}
+		if ii.Network == steamNetwork {
+			if !c.steamEnabled() || !networks.SteamCapabilities.AddContact.Supported {
+				continue
+			}
+			for _, accountID := range c.connectAccounts(ii, inProfile) {
+				opt := &ConnectOption{Kind: ConnectAdd, Network: ii.Network, DisplayName: "Steam", AccountID: accountID,
+					IdentityID: ii.ID, Label: words.label, Confirm: words.effect}
+				if connectedBySource(ii, accountID) {
+					opt.State = words.connected
+				} else if c.connectSent(d.ID, ii.Network, accountID) {
+					opt.State = words.pending
+				}
+				seen[ii.Network] = true
+				out = append(out, opt)
+				break
+			}
 			continue
 		}
 		for _, accountID := range c.connectAccounts(ii, inProfile) {
@@ -260,6 +288,22 @@ func (c *Core) connectPerson(personID int64, profileID, network, accountID strin
 	if err != nil || ident == nil {
 		return nil, errors.New("no such identity")
 	}
+	if network == steamNetwork {
+		// The Android Steam transport makes the request (steam.connect_target, steam.connect_done).
+		return nil, errors.New("Steam friend requests run on the phone")
+	}
+	if network == github.Network {
+		acc := c.githubAccountByID(accountID)
+		if acc == nil {
+			return nil, errors.New("this GitHub account isn't running")
+		}
+		err := acc.Follow(c.ctx, ident.NativeID)
+		c.logConnect(personID, network, accountID, err)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{}, nil
+	}
 	if opt.Kind == ConnectStartChat {
 		conv, err := c.startChat(identityID, accountID)
 		c.logConnect(personID, network, accountID, err)
@@ -310,4 +354,66 @@ func containsString(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// githubConnectOption is Follow on an account in the profile that granted user:follow, else Open
+// on GitHub. Opening a profile makes no GitHub call: Following is mux's own last confirmed follow.
+func (c *Core) githubConnectOption(d *people.PersonDetail, ii *people.IdentityInfo, inProfile func(string) bool) *ConnectOption {
+	if !loginOK(ii.NativeID) {
+		return nil
+	}
+	words := connectLabels[github.Network]
+	for _, acc := range c.githubAccounts() {
+		if !inProfile(acc.ID()) || strings.EqualFold(acc.Login(), ii.NativeID) || !acc.CanFollow() {
+			continue
+		}
+		opt := &ConnectOption{Kind: ConnectAdd, Network: github.Network, DisplayName: "GitHub", AccountID: acc.ID(),
+			IdentityID: ii.ID, Label: words.label, Confirm: words.effect}
+		if c.connectSent(d.ID, github.Network, acc.ID()) {
+			opt.State = words.connected
+		}
+		return opt
+	}
+	return &ConnectOption{Kind: ConnectOpenApp, Network: github.Network, DisplayName: "GitHub", IdentityID: ii.ID,
+		Label: "Open on GitHub", URL: "https://github.com/" + url.PathEscape(ii.NativeID)}
+}
+
+var githubFollowLogin = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
+
+func loginOK(login string) bool { return githubFollowLogin.MatchString(login) }
+
+// connectSent reports whether the user's last add on this network and account succeeded.
+func (c *Core) connectSent(personID int64, network, accountID string) bool {
+	actions, err := c.Store.PersonActions(c.ctx, personID)
+	if err != nil {
+		return false
+	}
+	for _, a := range actions {
+		if a.Kind == ActionNetworkAdd && a.Network == network && a.AccountID == accountID {
+			return a.Detail == "ok"
+		}
+	}
+	return false
+}
+
+// steamConnectTarget checks one Steam Add friend against the Connect row and returns the account
+// and the peer for the Android transport.
+func (c *Core) steamConnectTarget(personID int64, profileID, accountID string, identityID int64) (map[string]string, error) {
+	opts, err := c.connectOptions(personID, profileID)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range opts {
+		if o.Network == steamNetwork && o.AccountID == accountID && o.IdentityID == identityID && o.Kind == ConnectAdd {
+			if o.State != "" {
+				return nil, errors.New("already " + strings.ToLower(o.State))
+			}
+			ident, err := c.Store.GetIdentity(c.ctx, identityID)
+			if err != nil || ident == nil || !steamID(ident.NativeID) {
+				return nil, errors.New("not a Steam account")
+			}
+			return map[string]string{"id": accountID, "peer": ident.NativeID}, nil
+		}
+	}
+	return nil, errors.New("this connect action is unavailable")
 }

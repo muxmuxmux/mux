@@ -214,7 +214,7 @@ var SteamCapabilities = Capabilities{
 	ReportSpam:          No("Steam reports stay in Steam"),
 	DeleteChat:          No("Steam Friends chats have no delete"),
 	RemoveConnection:    Yes("SteamFriends.removeFriend on the Android transport: Remove friend"),
-	AddContact:          No("the Android Steam transport has no add-friend call wired yet"),
+	AddContact:          Yes("SteamFriends.addFriend on the Android transport: Add friend"),
 	Follow:              No("Steam has no following"),
 }
 
