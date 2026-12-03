@@ -1150,8 +1150,9 @@ Text typed in any composer is kept as a draft until it is sent.
 
 - Every composer keeps its draft: the channel view's (chats and email replies) per conversation,
   and the person view's and a merged group's per thread.
-- The core saves the draft as the user types, a moment after typing pauses, so it survives closing
-  the app or the phone restarting. Reopening the conversation or thread restores the text.
+- The core saves the draft as the user types, a moment after typing pauses, and at once when the
+  app leaves the screen or shuts down, so it survives closing the app, Android stopping it in the
+  background, or the phone restarting. Reopening the conversation or thread restores the text.
 - The hub row of a thread with a draft shows "Draft: <text>" as its preview. When a thread has
   several drafts (its person view and one of its channel views), the newest is shown.
 - Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
