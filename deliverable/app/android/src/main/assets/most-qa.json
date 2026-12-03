@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-person-network-actions",
+  "buildId": "android-20261202-call-screen-redesign",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1458,11 +1458,6 @@
       "destination": "inbox"
     },
     {
-      "id": "phone-app-live-captions",
-      "description": "Transcribe on the in-call screen shows live captions of your voice",
-      "destination": "accounts"
-    },
-    {
       "id": "chat-call-shared-ringing-screen",
       "description": "Chat-network calls ring on the same screen as phone calls",
       "destination": "inbox"
@@ -1691,6 +1686,16 @@
       "id": "person-actions-matrix-steam",
       "description": "Ignore Matrix users, and ignore or remove Steam friends, from mux",
       "destination": "inbox"
+    },
+    {
+      "id": "phone-call-screen-redesign",
+      "description": "The call screen shows the caller large, a grid of round buttons and one End button",
+      "destination": "accounts"
+    },
+    {
+      "id": "phone-call-speaker-and-audio",
+      "description": "Speaker turns on and off, and Audio switches between the phone, speaker and Bluetooth devices",
+      "destination": "accounts"
     }
   ]
 }

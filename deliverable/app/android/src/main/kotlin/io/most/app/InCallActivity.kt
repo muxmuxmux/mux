@@ -1,18 +1,15 @@
 package io.most.app
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import io.most.shared.AudioRouteUi
-import io.most.shared.CallPhase
+import io.most.shared.proximityApplies
 import io.most.shared.InCallActions
 import io.most.shared.InCallScreen
 import io.most.shared.MostTheme
@@ -30,7 +27,7 @@ class InCallActivity : ComponentActivity() {
         override fun end(id: String) = CellularCalls.end(id)
         override fun hold(id: String, on: Boolean) = CellularCalls.hold(id, on)
         override fun mute(on: Boolean) = CellularCalls.mute(on)
-        override fun route(route: AudioRouteUi) = CellularCalls.route(route)
+        override fun route(id: String) = CellularCalls.route(id)
         override fun dtmf(key: Char) = CellularCalls.dtmf(key)
         override fun addCall() {
             startActivity(Intent(this@InCallActivity, DialActivity::class.java).putExtra(DialActivity.EXTRA_ADD_CALL, true))
@@ -40,23 +37,25 @@ class InCallActivity : ComponentActivity() {
         override fun split(childId: String) = CellularCalls.split(childId)
         override fun holdAndAnswer(waitingId: String) = CellularCalls.holdAndAnswer(waitingId)
         override fun endAndAnswer(waitingId: String) = CellularCalls.endAndAnswer(waitingId)
-        override fun transcribe(on: Boolean) {
-            if (!on) { LiveCallTranscriber.stop(); return }
-            if (!LiveCallTranscriber.hasMicrophone(this@InCallActivity)) {
-                microphone.launch(Manifest.permission.RECORD_AUDIO)
-                return
-            }
-            startTranscribing()
+        override fun message(number: String) {
+            runCatching { startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode(number)))) }
+        }
+        override fun contactInfo(number: String) {
+            runCatching { startActivity(contactIntent(number)) }
         }
     }
 
-    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startTranscribing()
-    }
-
-    private fun startTranscribing() {
-        val (number, startedAt) = CellularCalls.primaryNumberAndStart() ?: return
-        LiveCallTranscriber.start(this, number, startedAt)
+    /** The phone's contact card for [number], or Android's add-contact screen when there is none. */
+    private fun contactIntent(number: String): Intent {
+        val lookup = android.net.Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(number))
+        val contact = runCatching {
+            contentResolver.query(lookup, arrayOf(android.provider.ContactsContract.PhoneLookup._ID,
+                android.provider.ContactsContract.PhoneLookup.LOOKUP_KEY), null, null, null)?.use {
+                if (it.moveToFirst()) android.provider.ContactsContract.Contacts.getLookupUri(it.getLong(0), it.getString(1)) else null
+            }
+        }.getOrNull()
+        return if (contact != null) Intent(Intent.ACTION_VIEW, contact)
+        else Intent(android.provider.ContactsContract.Intents.SHOW_OR_CREATE_CONTACT, android.net.Uri.fromParts("tel", number, null))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,11 +67,9 @@ class InCallActivity : ComponentActivity() {
             MostTheme {
                 val ui by CellularCalls.ui.collectAsState()
                 LaunchedEffect(ui.primary == null) { if (ui.primary == null) finish() }
-                val atEar = ui.primary?.phase.let { it == CallPhase.Active || it == CallPhase.Dialing || it == CallPhase.Connecting } &&
-                    ui.route == AudioRouteUi.Earpiece
+                val atEar = proximityApplies(ui.primary?.phase, ui.audio)
                 LaunchedEffect(atEar) { setProximity(atEar) }
-                val transcript by LiveCallTranscriber.ui.collectAsState()
-                InCallScreen(ui, actions, nowMs = System::currentTimeMillis, transcript = transcript)
+                InCallScreen(ui, actions, nowMs = System::currentTimeMillis)
             }
         }
     }

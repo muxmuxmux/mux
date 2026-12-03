@@ -8,7 +8,7 @@ those accounts.
 - `mux` never places a phone call by itself. When the user has made `mux` the phone app, it places
   a cellular call only when the user taps **Call** on its dial pad, and acts on a call only through
   the in-call screen's buttons. It never blocks, delays or screens an emergency call. The phone
-  call history and live call transcripts stay on the phone. **Call back** only opens the dial pad
+  call history stays on the phone. **Call back** only opens the dial pad
   (see [phone.md](phone.md#default-phone-app)).
 - `mux` never answers, declines or joins a call on a chat network. An incoming-call alert's
   **Answer** only opens the network's own app, and **Decline** only stops `mux`'s ring; nothing is

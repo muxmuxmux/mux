@@ -78,11 +78,11 @@ class DialerTest {
 
     @Test
     fun callStatusAndElapsed() {
-        assertEquals("0:05", callElapsed(5))
-        assertEquals("4:12", callElapsed(252))
+        assertEquals("00:05", callElapsed(5))
+        assertEquals("04:12", callElapsed(252))
         assertEquals("1:02:03", callElapsed(3723))
         val active = CallUi("1", "Alice", "+16135550101", CallPhase.Active, connectedAt = 1_000)
-        assertEquals("1:00", callStatus(active, 61_000))
+        assertEquals("01:00", callStatus(active, 61_000))
         assertEquals("Calling…", callStatus(active.copy(phase = CallPhase.Dialing), 0))
         assertEquals("On hold", callStatus(active.copy(phase = CallPhase.Holding), 0))
         assertEquals("+16135550101", callTitle(active.copy(name = "")))
@@ -99,24 +99,5 @@ class DialerTest {
         assertNull(onlyRinging(waiting))
         assertEquals(ringing, callWaiting(waiting))
         assertNull(callWaiting(InCallUi(primary = active, secondary = active.copy(id = "3", phase = CallPhase.Holding))))
-    }
-
-    @Test
-    fun captionsSkipSilenceAndNonSpeechMarkers() {
-        assertEquals(0f, rms(FloatArray(0)))
-        assertTrue(rms(FloatArray(1600)) < silenceRms)
-        assertTrue(rms(FloatArray(1600) { if (it % 2 == 0) 0.2f else -0.2f }) > silenceRms)
-        assertNull(captionLine("  "))
-        assertNull(captionLine("[BLANK_AUDIO]"))
-        assertNull(captionLine("(silence)"))
-        assertEquals("Hello Bob", captionLine(" Hello Bob "))
-    }
-
-    @Test
-    fun savedTranscriptSaysWhatItIs() {
-        assertNull(savedCallTranscript(emptyList()))
-        assertNull(savedCallTranscript(listOf("[BLANK_AUDIO]")))
-        assertEquals("Live transcript, partial, microphone only:\nHi Bob\nSee you at five",
-            savedCallTranscript(listOf("Hi Bob", "[BLANK_AUDIO]", "See you at five")))
     }
 }
