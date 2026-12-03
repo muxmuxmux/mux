@@ -812,13 +812,13 @@ object Notifications {
             .putExtra(EXTRA_SCREEN, "requests")
             .putExtra(EXTRA_TAP, newTap())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val who = str("name").ifBlank { "Someone" }
-        val text = str("preview").ifBlank { str("context") }.ifBlank { "New request" }
+        val spec = io.most.shared.requestNotificationSpec(req)
         val n = NotificationCompat.Builder(context, CHANNEL_REQUESTS)
             .noticeCategory(category)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("$who · ${io.most.shared.networkLabel(str("network"))}")
-            .setContentText(text)
+            .setContentTitle(spec.title)
+            .setContentText(spec.text)
+            .apply { requestAvatarIcon(context, spec)?.let { setLargeIcon(it.toIcon(context)) } }
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
@@ -830,6 +830,23 @@ object Notifications {
         } catch (e: SecurityException) {
         }
     }
+
+    /**
+     * The requester's round, badged picture (requests.md "Notifications"), through the same
+     * [avatarIcon] as a message's sender. Reading the picture may wait on the core, so it gets
+     * [REQUEST_AVATAR_TIMEOUT_MS]; a slow or missing one leaves the badged letter avatar.
+     */
+    private fun requestAvatarIcon(context: Context, spec: io.most.shared.RequestNotificationSpec): IconCompat? {
+        val letter = { avatarIcon(context, "", spec.badgeNetwork, spec.avatar.letterName) }
+        if (spec.avatar.uri.isBlank()) return letter()
+        val picture = java.util.concurrent.CompletableFuture.supplyAsync {
+            avatarIcon(context, spec.avatar.uri, spec.badgeNetwork, spec.avatar.letterName)
+        }
+        return runCatching { picture.get(REQUEST_AVATAR_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull()
+            ?: letter()
+    }
+
+    private const val REQUEST_AVATAR_TIMEOUT_MS = 2_000L
 
     private fun notificationId(conversationId: Long) = (1000 + conversationId).toInt()
 

@@ -1,6 +1,8 @@
 package io.most.shared
 
 import androidx.compose.ui.graphics.toArgb
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // What Android's message notifications show, kept here so it is tested with the shared code: the
 // network badge's look (apps.md "Android notifications", Avatars) and the email layout's text
@@ -46,6 +48,39 @@ data class NotificationAvatar(val uri: String, val letterName: String) {
  */
 fun notificationAvatar(senderAvatar: String, senderName: String, convKind: String, convAvatar: String, convTitle: String): NotificationAvatar =
     NotificationAvatar(senderAvatar.ifBlank { if (convKind == "dm") convAvatar else "" }, senderName.ifBlank { convTitle })
+
+/**
+ * A new request's notification (requests.md "Notifications"): the requester and network as its
+ * title, the request's first message or context as its text, and the requester's picture, which the
+ * core resolves as for a message's sender, badged with [badgeNetwork]. A missing picture, or one
+ * that is not in local storage, leaves [avatar]'s letter avatar.
+ */
+data class RequestNotificationSpec(
+    val requestId: String,
+    val title: String,
+    val text: String,
+    val avatar: NotificationAvatar,
+    val badgeNetwork: String,
+) {
+    /** The cache key of the badged picture, as the message notifications key theirs. */
+    fun badgeKey(mode: String, dark: Boolean): String =
+        notificationBadgeKey(badgeNetwork, avatar.uri, if (avatar.uri.isBlank()) "${avatar.letterName}|${if (dark) "dark" else "light"}" else "", mode)
+}
+
+/** The notification of a request.new event's [request]. */
+fun requestNotificationSpec(request: JsonObject): RequestNotificationSpec {
+    fun str(key: String) = (request[key] as? JsonPrimitive)?.content.orEmpty().trim()
+    val network = str("network")
+    val who = str("name").ifBlank { str("handle") }.ifBlank { "Someone" }
+    val picture = str("avatar").takeIf { it.startsWith("mxc://") }.orEmpty()
+    return RequestNotificationSpec(
+        requestId = str("id"),
+        title = if (network.isBlank()) who else "$who · ${networkLabel(network)}",
+        text = str("preview").ifBlank { str("context") }.ifBlank { "New request" },
+        avatar = NotificationAvatar(picture, who),
+        badgeNetwork = network,
+    )
+}
 
 /** The letter avatar's fill and letter colours, as [Avatar] draws it in the app's light or [dark] theme (ARGB). */
 fun letterAvatarColours(dark: Boolean): Pair<Int, Int> = mostColorScheme(dark).let { s ->
