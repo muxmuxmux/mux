@@ -84,6 +84,17 @@ taps **Call** there. New chat offers an in-app route through a connected Google 
 account that can start chats by number. The connected sender must belong to the active profile.
 Google Chat is a separate service that uses email addresses, and has no phone-number route.
 
+A number that is not saved can be saved as a phone contact (see
+[contacts.md](contacts.md#saving-and-editing-phone-contacts)) from:
+
+- the dial pad, for the typed number: **Create contact** and **Add to existing contact**;
+- a call history row of an unknown number, and the in-call screen for an unknown caller: the same
+  two actions;
+- the person view of a chat with an unknown number (SMS/RCS, WhatsApp, Signal, Telegram):
+  **Save to phone contacts** and **Add to existing contact**.
+
+Each fills the number in, and nothing is saved until the user taps **Save**.
+
 New chat opens local history for a saved number when it exists. A new conversation requires an
 eligible in-app sending account. The picker reports when none is available. Imported Android SMS
 history retains **Open in app** as a separate system utility.

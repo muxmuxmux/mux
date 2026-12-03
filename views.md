@@ -3522,6 +3522,9 @@ from New conversation's **Browse all people**. It shows no suggestion cards.
   results while searching or filtering. **Merge** merges the selected persons in one operation.
 - At the top, one line per account with a directory says its state, for example "LinkedIn · 1,240
   people · updated 3 days ago"; tapping it opens the account's contact settings.
+- **+ New contact** in the top bar opens the new phone contact form (see
+  [contacts.md](contacts.md#saving-and-editing-phone-contacts)). New conversation's menu offers the
+  same.
 
 ### Contact settings
 
