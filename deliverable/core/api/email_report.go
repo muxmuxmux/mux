@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 
 	"most/core/logos"
 	"most/core/people"
@@ -18,6 +17,7 @@ const (
 	reportArchive     = gmail.ActionArchive
 	reportSpam        = gmail.ActionSpam
 	reportHide        = gmail.ActionHide
+	reportNotSpam     = gmail.ActionNotSpam
 )
 
 type emailReportRequest struct {
@@ -30,12 +30,18 @@ type emailReportRequest struct {
 }
 
 type emailReportOptions struct {
-	Mute                bool         `json:"mute"`
-	Archive             bool         `json:"archive"`
-	Spam                bool         `json:"spam"`
-	SpamIncludesArchive bool         `json:"spam_includes_archive"`
-	Hide                bool         `json:"hide"`
-	Unsubscribe         *unsubSender `json:"unsubscribe,omitempty"`
+	Mute                bool `json:"mute"`
+	Archive             bool `json:"archive"`
+	Spam                bool `json:"spam"`
+	SpamIncludesArchive bool `json:"spam_includes_archive"`
+	Hide                bool `json:"hide"`
+	// NotSpam moves an email mux put in Spam or Junk back to the Inbox, offered while the server's
+	// Junk mailbox still shows it.
+	NotSpam bool `json:"not_spam"`
+	// SpamRoute and ArchiveRoute are "server" or "local" on a generic IMAP account.
+	SpamRoute    string       `json:"spam_route,omitempty"`
+	ArchiveRoute string       `json:"archive_route,omitempty"`
+	Unsubscribe  *unsubSender `json:"unsubscribe,omitempty"`
 	// Provider is the receiving account's network ("gmail", "outlook", "imap", "pop3").
 	Provider string `json:"provider,omitempty"`
 	// ThreadSize is how many emails of the provider thread Archive, Spam and Hide cover.
@@ -59,6 +65,8 @@ type emailReportTarget struct {
 	Account *gmail.Account
 	// Gone means the email is no longer stored; only thread actions on its conversation remain.
 	Gone bool
+	// Mark is the record of the Spam or Trash move of a gone email.
+	Mark *gmail.ReportedEmail
 }
 
 // emailReportTarget checks the selected email. An email mux already moved, or one that is no longer
@@ -96,6 +104,7 @@ func (c *Core) emailReportTarget(p emailReportRequest) (*emailReportTarget, erro
 		target.Options.Spam = actions.Spam
 		target.Options.SpamIncludesArchive = actions.SpamIncludesArchive
 		target.Options.Hide = actions.Hide
+		target.Options.SpamRoute, target.Options.ArchiveRoute = actions.SpamRoute, actions.ArchiveRoute
 		target.Options.ThreadSize = max(actions.ThreadSize, 1)
 		if actions.Archived && !it.FromMe {
 			target.Options.Already = append(target.Options.Already, "archived")
@@ -138,6 +147,11 @@ func (c *Core) goneReportTarget(p emailReportRequest, rethreaded bool) (*emailRe
 	}
 	if mark != nil && !rethreaded {
 		state = mark.State
+		target.Mark = mark
+		if acc := c.gmailByID(p.AccountID); acc != nil && mark.State == "spam" && mark.MessageID != "" {
+			target.Account = acc
+			target.Options.NotSpam = acc.JunkHolds(c.ctx, mark.MessageID)
+		}
 	}
 	target.Options.Already = []string{state}
 	if mark != nil && mark.Sender != "" {
@@ -179,7 +193,7 @@ func (c *Core) handleEmailReport(method string, params json.RawMessage) (any, er
 	selected := map[string]bool{}
 	for _, action := range p.Actions {
 		switch action {
-		case reportUnsubscribe, reportMute, reportArchive, reportSpam, reportHide:
+		case reportUnsubscribe, reportMute, reportArchive, reportSpam, reportHide, reportNotSpam:
 			selected[action] = true
 		default:
 			return nil, errors.New("unsupported email report action")
@@ -194,9 +208,17 @@ func (c *Core) handleEmailReport(method string, params json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
-	if target.Gone && (len(selected) != 1 || !selected[reportMute] || !target.Options.Mute) {
-		// Replays and stale views never act on an email that already left the thread.
-		return nil, errors.New("this email was already moved; reopen Report")
+	if target.Gone {
+		// Replays and stale views never act on an email that already left the thread; only Mute of
+		// its thread and Not spam remain.
+		for action := range selected {
+			if !(action == reportMute && target.Options.Mute) && !(action == reportNotSpam && target.Options.NotSpam) {
+				return nil, errors.New("this email was already moved; reopen Report")
+			}
+		}
+	}
+	if !target.Gone && selected[reportNotSpam] {
+		return nil, errors.New("this email is not in Spam")
 	}
 	results := []emailReportResult{}
 	if selected[reportUnsubscribe] {
@@ -228,6 +250,19 @@ func (c *Core) handleEmailReport(method string, params json.RawMessage) (any, er
 	}
 	if selected[reportHide] {
 		results = append(results, c.applyReportMailbox(target, reportHide))
+	}
+	if selected[reportNotSpam] {
+		result := emailReportResult{Action: reportNotSpam, Status: "done", Detail: "Moved back to the Inbox"}
+		applied, err := target.Account.RestoreFromJunk(c.ctx, p.ItemID, target.Mark.MessageID)
+		switch {
+		case !applied && errors.Is(err, gmail.ErrReportMailUnconfirmed):
+			result.Status, result.Detail = "uncertain", err.Error()
+		case !applied:
+			result.Status, result.Detail = "failed", err.Error()
+		case err != nil:
+			result.Detail = err.Error()
+		}
+		results = append(results, result)
 	}
 	// Whether the thread left the Inbox, so a channel view showing only it can close (email.md,
 	// Report an email, After Apply).
@@ -264,16 +299,16 @@ func (c *Core) applyReportUnsubscribe(sender *unsubSender, reviewedMethod string
 
 func (c *Core) applyReportMailbox(target *emailReportTarget, action string) emailReportResult {
 	result := emailReportResult{Action: action}
-	if target.Account == nil || (action != reportHide && !slices.Contains(target.Account.Actions(), action)) ||
+	if target.Account == nil || target.Item == nil ||
 		(action == reportSpam && !target.Options.Spam) || (action == reportArchive && !target.Options.Archive) ||
 		(action == reportHide && !target.Options.Hide) {
 		result.Status, result.Detail = "failed", "this email action is no longer available"
 		return result
 	}
-	applied, err := target.Account.ApplyReportMailAction(c.ctx, target.Item, action)
+	applied, detail, err := target.Account.ApplyReportMailAction(c.ctx, target.Item, action)
 	switch {
 	case applied:
-		result.Status = "done"
+		result.Status, result.Detail = "done", detail
 	case errors.Is(err, gmail.ErrReportMailUnconfirmed):
 		result.Status = "uncertain"
 	default:

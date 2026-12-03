@@ -28,7 +28,7 @@ func TestReportOutlookArchiveKeepsTheLocalMessage(t *testing.T) {
 	if opts := h.acc.ReportMailActions(ctx, it, &old); opts.Archive || opts.Spam || opts.SpamIncludesArchive {
 		t.Fatal("a changed mailbox validity still offered report moves")
 	}
-	applied, err := h.acc.ApplyReportMailAction(ctx, it, ActionArchive)
+	applied, _, err := h.acc.ApplyReportMailAction(ctx, it, ActionArchive)
 	if err != nil || !applied || !slices.Contains(h.f.Moved(), itoa(uid)+" Archive") {
 		t.Fatalf("archive not confirmed: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestReportOutlookArchiveKeepsTheLocalMessage(t *testing.T) {
 	if err != nil || current.UID != 0 || slices.Contains(current.Labels, inboxLabel) {
 		t.Fatal("archive kept the Inbox route")
 	}
-	if applied, err = h.acc.ApplyReportMailAction(ctx, it, ActionArchive); applied || err == nil || len(h.f.Moved()) != 1 {
+	if applied, _, err = h.acc.ApplyReportMailAction(ctx, it, ActionArchive); applied || err == nil || len(h.f.Moved()) != 1 {
 		t.Fatal("archive reissued a move for a message that left the mailbox")
 	}
 }

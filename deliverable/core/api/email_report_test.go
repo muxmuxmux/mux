@@ -169,8 +169,25 @@ func verifyExactReportSpamMove(t *testing.T, archiveExplicit bool) {
 	if err := json.Unmarshal(call(t, c, "email.report.options", p), &options); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(options.Already, []string{"spam", "unsubscribed"}) || options.Archive || options.Spam || options.Mute || options.Unsubscribe != nil {
+	if !slices.Equal(options.Already, []string{"spam", "unsubscribed"}) || options.Archive || options.Spam || options.Mute ||
+		options.Unsubscribe != nil || !options.NotSpam {
 		t.Fatalf("an email already in Spam: %+v", options)
+	}
+	// Not spam moves exactly that email back to the Inbox; a replay finds nothing to move.
+	p.Actions = []string{"notspam"}
+	applied.Results = nil
+	if err := json.Unmarshal(call(t, c, "email.report.apply", p), &applied); err != nil {
+		t.Fatal(err)
+	}
+	if len(applied.Results) != 1 || applied.Results[0].Status != "done" || applied.LeftInbox || len(fake.Folder("[Gmail]/Spam")) != 1 {
+		t.Fatalf("not spam: %+v", applied)
+	}
+	options = emailReportOptions{}
+	if err := json.Unmarshal(call(t, c, "email.report.options", p), &options); err != nil {
+		t.Fatal(err)
+	}
+	if options.NotSpam || !slices.Equal(options.Already, []string{"removed"}) {
+		t.Fatalf("after Not spam: %+v", options)
 	}
 }
 

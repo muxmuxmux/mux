@@ -17,17 +17,29 @@ import (
 	"most/core/store"
 )
 
-// ActionHide hides an IMAP or POP3 thread in mux only: these accounts never move server mail
-// (email.md, Report an email).
-const ActionHide = "hide"
+// ActionHide hides a POP3 thread in mux only: POP3 has no server folders (email.md, Report an
+// email). ActionNotSpam moves an email mux put in Spam or Junk back to the Inbox.
+const (
+	ActionHide    = "hide"
+	ActionNotSpam = "notspam"
+)
+
+// Report routes of a generic IMAP account: a move on the server, or the local hide when the server
+// has no folder with the RFC 6154 attribute (email.md, Report an email, Generic IMAP).
+const (
+	RouteServer = "server"
+	RouteLocal  = "local"
+)
 
 // ReportMailActions are the Report popup's mailbox actions for the provider thread of one email.
 type ReportMailActions struct {
 	Archive             bool
 	Spam                bool
 	SpamIncludesArchive bool
-	// Hide is the local-only choice of IMAP and POP3 accounts.
+	// Hide is the local-only choice of POP3 accounts.
 	Hide bool
+	// SpamRoute and ArchiveRoute say how a generic IMAP account applies them.
+	SpamRoute, ArchiveRoute string
 	// ThreadSize is how many stored messages of the provider thread an action covers.
 	ThreadSize int
 	// Archived means no message of the thread is in the Inbox (or it is hidden in mux).
@@ -80,20 +92,43 @@ func (a *Account) ReportMailActions(ctx context.Context, item *store.Item, paylo
 	}
 	members := a.reportThread(ctx, item, payload)
 	out := ReportMailActions{ThreadSize: len(members)}
-	if IsGenericMailNetwork(a.opts.Provider.Network) {
-		hidden, _ := hiddenEmails(ctx, a.opts.Store, a.opts.AccountID)
-		inbox := false
-		for _, m := range members {
-			if hasFlag(m.p.Labels, inboxLabel) && !hidden[m.it.NativeID] {
-				inbox = true
-			}
-		}
-		out.Hide, out.Archived = inbox, !inbox
-		return out
-	}
 	a.mu.Lock()
 	boxes, validity, state := a.mailboxes, a.uidValidity, a.lastState
 	a.mu.Unlock()
+	connected := boxes.all != "" && validity != 0 && state == sources.StateConnected+"\x00"
+	if IsGenericMailNetwork(a.opts.Provider.Network) {
+		hidden, _ := hiddenEmails(ctx, a.opts.Store, a.opts.AccountID)
+		inbox, routable := false, false
+		for _, m := range members {
+			if hasFlag(m.p.Labels, inboxLabel) && !hidden[m.it.NativeID] {
+				inbox = true
+				routable = routable || m.p.UID != 0 && m.p.UIDValidity == validity
+			}
+		}
+		out.Archived = !inbox
+		if a.opts.Provider.Network == POP3Network {
+			out.Hide = inbox
+			return out
+		}
+		if !inbox || !connected {
+			return out
+		}
+		route := func(folder string) string {
+			if folder == "" {
+				return RouteLocal
+			}
+			if routable {
+				return RouteServer
+			}
+			return ""
+		}
+		out.ArchiveRoute, out.SpamRoute = route(boxes.archive), route(boxes.junk)
+		if item.FromMe {
+			out.SpamRoute = ""
+		}
+		out.Archive, out.Spam = out.ArchiveRoute != "", out.SpamRoute != ""
+		return out
+	}
 	inbox := false
 	for _, m := range members {
 		if hasFlag(m.p.Labels, inboxLabel) {
@@ -101,7 +136,7 @@ func (a *Account) ReportMailActions(ctx context.Context, item *store.Item, paylo
 		}
 	}
 	out.Archived = !inbox
-	if boxes.all == "" || validity == 0 || state != sources.StateConnected+"\x00" {
+	if !connected {
 		return out
 	}
 	switch a.opts.Provider.Network {
@@ -125,19 +160,29 @@ func (a *Account) ReportMailActions(ctx context.Context, item *store.Item, paylo
 
 // ApplyReportMailAction confirms one server command for the email's provider thread before updating
 // the local messages. The thread leaves the Inbox view at once and returns if the command fails.
-func (a *Account) ApplyReportMailAction(ctx context.Context, item *store.Item, action string) (applied bool, err error) {
+// detail says how a generic IMAP account applied it: on the server or hidden in mux.
+func (a *Account) ApplyReportMailAction(ctx context.Context, item *store.Item, action string) (applied bool, detail string, err error) {
 	payload, err := DecodePayload(item.Payload)
 	if err != nil {
-		return false, errors.New("the stored email is unavailable")
+		return false, "", errors.New("the stored email is unavailable")
 	}
 	options := a.ReportMailActions(ctx, item, payload)
 	if !(action == ActionArchive && options.Archive) && !(action == ActionSpam && options.Spam) &&
 		!(action == ActionHide && options.Hide) {
-		return false, errors.New("this email action is no longer available")
+		return false, "", errors.New("this email action is no longer available")
 	}
 	members := a.reportThread(ctx, item, payload)
-	if action == ActionHide {
-		return a.hideThread(ctx, item.ConversationID, members)
+	route := options.ArchiveRoute
+	folderName := "Archive"
+	if action == ActionSpam {
+		route, folderName = options.SpamRoute, "Junk"
+	}
+	if action == ActionHide || route == RouteLocal {
+		applied, err = a.hideThread(ctx, item.ConversationID, members)
+		if applied && route == RouteLocal {
+			detail = "Hidden in mux: this server has no " + folderName + " folder"
+		}
+		return applied, detail, err
 	}
 
 	// Leave the Inbox view now; recompute from the messages unless the server confirms.
@@ -151,53 +196,180 @@ func (a *Account) ApplyReportMailAction(ctx context.Context, item *store.Item, a
 
 	ctx, cancel := context.WithTimeout(ctx, UnsubscribeTimeout)
 	defer cancel()
-	c, err := dialAccountIMAP(ctx, a.opts)
+	c, boxes, done, err := a.openReportSession(ctx)
 	if err != nil {
-		return false, errors.New("could not connect to the receiving account")
+		return false, "", err
 	}
-	defer c.Terminate()
-	stop := context.AfterFunc(ctx, func() { _ = c.Terminate() })
-	defer stop()
-	c.Timeout = UnsubscribeTimeout
-	if err = a.opts.Auth.LoginIMAP(c); err != nil {
-		return false, errors.New("could not open the receiving account")
-	}
-	boxes, err := a.listMailboxes(c)
-	if err != nil {
-		return false, errors.New("could not verify the receiving mailbox")
-	}
+	defer done()
 	mailbox, err := c.Select(boxes.all, false)
 	if err != nil {
-		return false, errors.New("the receiving mailbox changed; refresh before applying")
+		return false, "", errors.New("the receiving mailbox changed; refresh before applying")
 	}
 	validity := mailbox.UidValidity
 	uids, err := a.serverThreadUIDs(c, payload, members, validity)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	set := new(imap.SeqSet)
 	set.AddNum(uids...)
 	if action == ActionArchive && a.opts.Provider.GmailExtensions {
 		update := storeOp("archive", false, "X-GM-LABELS", inboxLabel)
-		err = c.UidStore(set, update.item, update.values, nil)
+		if err = c.UidStore(set, update.item, update.values, nil); err != nil {
+			return false, "", ErrReportMailUnconfirmed
+		}
 	} else {
 		dest := boxes.archive
 		if action == ActionSpam {
 			dest = boxes.junk
 		}
-		move, capErr := c.Support("MOVE")
-		if capErr != nil || !move || dest == "" {
-			return false, errors.New("the mail server does not offer this move")
+		if dest == "" {
+			return false, "", errors.New("the mail server no longer offers this folder")
 		}
-		// This never falls back to an EXPUNGE over the selected mailbox.
-		err = c.UidMove(set, dest)
-	}
-	if err != nil {
-		return false, ErrReportMailUnconfirmed
+		if err = moveUIDs(c, set, dest); err != nil {
+			return false, "", err
+		}
 	}
 	defer a.Kick()
+	if route == RouteServer {
+		detail = "Moved to " + folderName + " on the server"
+	}
 	if err = a.finishReportMailAction(members, uids, validity, action); err != nil {
-		return true, errors.New("the server applied the change; the local copy will refresh")
+		return true, detail, errors.New("the server applied the change; the local copy will refresh")
+	}
+	return true, detail, nil
+}
+
+// openReportSession is a separate, short IMAP session for one Report action.
+func (a *Account) openReportSession(ctx context.Context) (*client.Client, mailboxes, func(), error) {
+	c, err := dialAccountIMAP(ctx, a.opts)
+	if err != nil {
+		return nil, mailboxes{}, nil, errors.New("could not connect to the receiving account")
+	}
+	stop := context.AfterFunc(ctx, func() { _ = c.Terminate() })
+	done := func() {
+		stop()
+		_ = c.Terminate()
+	}
+	c.Timeout = UnsubscribeTimeout
+	if err = a.opts.Auth.LoginIMAP(c); err != nil {
+		done()
+		return nil, mailboxes{}, nil, errors.New("could not open the receiving account")
+	}
+	boxes, err := a.listMailboxes(c)
+	if err != nil {
+		done()
+		return nil, mailboxes{}, nil, errors.New("could not verify the receiving mailbox")
+	}
+	return c, boxes, done, nil
+}
+
+// errOtherDeleted stops a move without MOVE or UIDPLUS before anything is copied: a plain EXPUNGE
+// would also remove messages someone else marked deleted.
+var errOtherDeleted = errors.New("the mailbox has other messages marked deleted; mux will not expunge them")
+
+// moveUIDs moves messages of the selected mailbox to dest: UID MOVE where the server offers MOVE,
+// else COPY, \Deleted and UID EXPUNGE (UIDPLUS) or, only when no other message is marked deleted,
+// EXPUNGE (email.md, Report an email, Generic IMAP).
+func moveUIDs(c *client.Client, set *imap.SeqSet, dest string) error {
+	if move, err := c.Support("MOVE"); err == nil && move {
+		if err = c.UidMove(set, dest); err != nil {
+			return ErrReportMailUnconfirmed
+		}
+		return nil
+	}
+	uidplus, _ := c.Support("UIDPLUS")
+	if !uidplus {
+		marked, err := c.UidSearch(&imap.SearchCriteria{WithFlags: []string{imap.DeletedFlag}})
+		if err != nil {
+			return errors.New("could not check the mailbox before moving")
+		}
+		for _, uid := range marked {
+			if !set.Contains(uid) {
+				return errOtherDeleted
+			}
+		}
+	}
+	if err := c.UidCopy(set, dest); err != nil {
+		return ErrReportMailUnconfirmed
+	}
+	flags := []interface{}{imap.DeletedFlag}
+	if err := c.UidStore(set, imap.FormatFlagsOp(imap.AddFlags, true), flags, nil); err != nil {
+		return ErrReportMailUnconfirmed
+	}
+	if uidplus {
+		cmd := &imap.Command{Name: "UID EXPUNGE", Arguments: []interface{}{imap.RawString(set.String())}}
+		status, err := c.Execute(cmd, nil)
+		if err == nil {
+			err = status.Err()
+		}
+		if err != nil {
+			return ErrReportMailUnconfirmed
+		}
+		return nil
+	}
+	if err := c.Expunge(nil); err != nil {
+		return ErrReportMailUnconfirmed
+	}
+	return nil
+}
+
+// JunkHolds reports whether the account's \Junk mailbox (Gmail's [Gmail]/Spam) still shows the
+// email with messageID, so Not spam can be offered (email.md, Report an email, Not spam).
+func (a *Account) JunkHolds(ctx context.Context, messageID string) bool {
+	if a.opts.Provider.Network == POP3Network || messageID == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, junkCheckTimeout)
+	defer cancel()
+	c, boxes, done, err := a.openReportSession(ctx)
+	if err != nil {
+		return false
+	}
+	defer done()
+	found, err := junkUIDs(c, boxes, messageID)
+	return err == nil && len(found) > 0
+}
+
+const junkCheckTimeout = 10 * time.Second
+
+func junkUIDs(c *client.Client, boxes mailboxes, messageID string) ([]uint32, error) {
+	if boxes.junk == "" {
+		return nil, errors.New("the account has no Junk mailbox")
+	}
+	if _, err := c.Select(boxes.junk, false); err != nil {
+		return nil, errors.New("could not open the Junk mailbox")
+	}
+	return c.UidSearch(&imap.SearchCriteria{Header: map[string][]string{"Message-Id": {messageID}}})
+}
+
+// RestoreFromJunk moves the email with messageID from the \Junk mailbox back to the Inbox. The next
+// sync stores it again.
+func (a *Account) RestoreFromJunk(ctx context.Context, itemID int64, messageID string) (bool, error) {
+	if a.opts.Provider.Network == POP3Network || messageID == "" {
+		return false, errors.New("this email action is no longer available")
+	}
+	ctx, cancel := context.WithTimeout(ctx, UnsubscribeTimeout)
+	defer cancel()
+	c, boxes, done, err := a.openReportSession(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	found, err := junkUIDs(c, boxes, messageID)
+	if err != nil {
+		return false, err
+	}
+	if len(found) == 0 {
+		return false, errors.New("this email is no longer in the Junk mailbox")
+	}
+	set := new(imap.SeqSet)
+	set.AddNum(found...)
+	if err = moveUIDs(c, set, "INBOX"); err != nil {
+		return false, err
+	}
+	defer a.Kick()
+	if err = forgetRemoved(context.Background(), a.opts.Store, a.opts.AccountID, itemID); err != nil {
+		return true, errors.New("the email moved back; Report may still show it in Spam")
 	}
 	return true, nil
 }
@@ -347,6 +519,7 @@ type ReportedEmail struct {
 	ConversationID int64  `json:"c"`
 	State          string `json:"s"` // "spam" or "trash"
 	Sender         string `json:"f,omitempty"`
+	MessageID      string `json:"m,omitempty"`
 	At             int64  `json:"t"`
 }
 
@@ -366,7 +539,18 @@ func removedMark(it *store.Item, p *Payload, action string) ReportedEmail {
 		state = "spam"
 	}
 	return ReportedEmail{ConversationID: it.ConversationID, State: state,
-		Sender: people.NormalizeEmail(p.From.Addr), At: time.Now().UnixMilli()}
+		Sender: people.NormalizeEmail(p.From.Addr), MessageID: p.MessageID, At: time.Now().UnixMilli()}
+}
+
+func forgetRemoved(ctx context.Context, st *store.Store, accountID string, itemID int64) error {
+	reportMarksMu.Lock()
+	defer reportMarksMu.Unlock()
+	all := map[int64]ReportedEmail{}
+	if _, err := st.SourceStateJSON(ctx, accountID, removedKey, &all); err != nil {
+		return err
+	}
+	delete(all, itemID)
+	return st.SetSourceStateJSON(ctx, accountID, removedKey, all)
 }
 
 func recordRemoved(ctx context.Context, st *store.Store, accountID string, add map[int64]ReportedEmail) error {
