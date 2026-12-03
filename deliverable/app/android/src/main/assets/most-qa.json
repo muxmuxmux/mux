@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-dialpad-report-coattendees",
+  "buildId": "android-20261203-imap-junk-archive",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2021,6 +2021,16 @@
       "id": "calendar-coattendees-graph",
       "description": "People you share meetings with count as connections in the people graph",
       "destination": "graph"
+    },
+    {
+      "id": "email-report-imap-folders",
+      "description": "Report spam and Archive move mail to your server's Junk and Archive folders where it has them",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-not-spam",
+      "description": "Not spam moves an email back to the Inbox",
+      "destination": "inbox"
     }
   ]
 }
