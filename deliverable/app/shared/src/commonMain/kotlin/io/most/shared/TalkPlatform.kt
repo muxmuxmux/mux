@@ -15,3 +15,12 @@ expect fun KeepScreenOn(enabled: Boolean)
 /** While [enabled], a headset's play/pause button runs [onPress] (talk-mode.md, Headset button). */
 @Composable
 expect fun HeadsetTalkButton(enabled: Boolean, onPress: () -> Unit)
+
+/** Talk mode's speech: the mux voices when chosen and installed, else the system voices. */
+@Composable
+fun rememberTalkOutput(): SpeechOutput {
+    val system = rememberSpeechOutput()
+    return androidx.compose.runtime.remember(system) {
+        TalkSpeechRouter(system, mux = { MuxVoices.platform?.output }, muxInstalled = { MuxVoices.installed })
+    }
+}

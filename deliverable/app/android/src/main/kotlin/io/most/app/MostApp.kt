@@ -50,5 +50,7 @@ class MostApp : Application() {
         // On-device transcription (apps.md "On-device language tools").
         io.most.shared.LanguageTools.speech = io.most.shared.AndroidSpeechEngine(this)
         io.most.shared.installAndroidTranslation(this)
+        // Talk mode's own voices, downloaded only on the user's tap (talk-mode.md "mux voices").
+        io.most.shared.installMuxVoices(this)
     }
 }

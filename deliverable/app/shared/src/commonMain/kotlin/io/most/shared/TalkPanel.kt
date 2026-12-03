@@ -68,11 +68,14 @@ internal fun TalkPanel(
     onSettings: () -> Unit,
 ) {
     val st = api.itemTextState
-    LaunchedEffect(Unit) { if (st.globalPrefs == null) st.loadGlobal() }
+    LaunchedEffect(Unit) {
+        if (st.globalPrefs == null) st.loadGlobal()
+        MuxVoices.refresh()
+    }
     val settings = TalkSettings.from(st.globalPrefs)
     val current by rememberUpdatedState(settings)
     val scope = rememberCoroutineScope()
-    val output = rememberSpeechOutput()
+    val output = rememberTalkOutput()
     var session by remember { mutableStateOf<VoiceSession?>(null) }
     var binding by remember { mutableStateOf<VoiceDraft?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -309,6 +312,13 @@ internal fun TalkPanel(
                         style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
             }
+        }
+        // The mux voices, offered once until answered (talk-mode.md "mux voices").
+        val offerAnswered = st.globalPrefs?.get(TalkSettings.VOICES_OFFER) == "dismissed"
+        val voicesState = MuxVoices.state
+        if (voicesState !is MuxVoicesState.Installed && voicesState != MuxVoicesState.Unavailable &&
+            (!offerAnswered || voicesState !is MuxVoicesState.NotInstalled)) {
+            MuxVoicesDownloadRow(onNotNow = { st.setGlobal(TalkSettings.VOICES_OFFER, "dismissed") }.takeIf { voicesState is MuxVoicesState.NotInstalled })
         }
         if (!st.liveTranscriber.ready && settings.sends != TalkSends.Voice) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Sending text needs a speech model.", Modifier.weight(1f).padding(start = 4.dp),

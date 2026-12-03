@@ -121,7 +121,8 @@ The settings are stored in the Core's global preferences on the device.
 
 mux has two voices of its own, so reading aloud sounds the same on every device and does not
 depend on the phone's text-to-speech engine. Nothing of them is in the APK: they are one optional
-download, English only.
+download, English only. The F-Droid build, which downloads no prebuilt native code, has no mux
+voices and reads with the system voices.
 
 - **What is downloaded.** The speech engine (sherpa-onnx with ONNX Runtime) and two English Piper
   voices, **Kristin** (female) and **John** (male), with the English pronunciation data of
@@ -141,8 +142,9 @@ download, English only.
 - **Storage.** The voices count in Storage as on-device models, and Talk settings show their size
   with **Delete**. Deleting them returns reading aloud to the system voice.
 - **Speed.** Speech is made one sentence at a time and played as each one is ready, so reading
-  starts after the first sentence. On a Mac (Apple silicon, two threads) a 7.6 s sentence group
-  took 1.0 s to make, a real-time factor of 0.14; the phone's factor is measured after install.
+  starts after the first sentence. On a Mac (Apple silicon, two threads) the real-time factor is
+  about 0.15 for Kristin and 0.17 for John: a 4 s sentence takes under 0.7 s to make. The phone's
+  factor is measured after install; the app logs it per utterance without the text.
 
 ## Platforms
 
