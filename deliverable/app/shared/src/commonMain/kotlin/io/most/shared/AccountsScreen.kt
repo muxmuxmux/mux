@@ -114,7 +114,8 @@ fun AccountsScreen(
             onTelegramSetup(accounts.any { it.network == "telegram" && it.state != "UNCONFIGURED" })
         } else adding = net
     }
-    var pickingNetwork by remember { mutableStateOf(false) }
+    // Email in Graph's Add more sources opens this screen with Add account showing.
+    var pickingNetwork by remember { mutableStateOf(AccountsPicker.consume()) }
     val netById = nets.associateBy { it.id }
     // Google Photos opens its settings page; every other account its account settings.
     fun open(acc: Account) {

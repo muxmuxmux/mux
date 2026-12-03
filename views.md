@@ -194,6 +194,9 @@ The hub list is the first screen.
   results" for a search, and "Nothing matches these filters." under the filter chips. With no filter,
   "Waiting for chats to sync…" shows only while an account is still connecting or syncing its
   history; otherwise "No chats yet". With no account at all, the hub offers to add one.
+- Once a chat account first finishes connecting, the top of the hub shows a one-time card, "Add
+  more sources to fill your people graph", with **Add sources** and **Not now** (see
+  [graph.md](graph.md#add-more-sources)). It never blocks the list, and either button retires it.
 - The muted rows sit behind a **Muted (N)** divider row, where N is the number of muted rows. The
   block starts collapsed; tapping the divider expands or collapses it. The **Muted** filter shows
   only muted rows, expanded.

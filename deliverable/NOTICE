@@ -152,7 +152,7 @@ standard library. The pinned reference commits are in deps.lock.
 Gazetteer
 ---------
 Graph's on-device gazetteer (core/graph/geo/cities.tsv.gz and countries.tsv) is derived from
-GeoNames (https://www.geonames.org), cities15000, countryInfo and admin1CodesASCII, licensed under
+GeoNames (https://www.geonames.org), cities1000, countryInfo and admin1CodesASCII, licensed under
 the Creative Commons Attribution 4.0 License (https://creativecommons.org/licenses/by/4.0/). It
 was compacted (Latin-script alternate names, rounded coordinates) by
 deliverable/scripts/build-gazetteer.py. Data © GeoNames contributors.
@@ -847,7 +847,7 @@ Data, models and artwork (20)
 - Bitchat BIT lettering, 1e71e62, Unlicense, https://github.com/permissionlesstech/bitchat/blob/1e71e626effc7ab9eb61ca7c144de41eafa3a1c6/bitchat/Assets.xcassets/AppIcon.appiconset/icon_256x256.png
 - blink-multilingual-64M static embedding model, minishlab/blink-multilingual-64M a7198ef, MIT, https://huggingface.co/minishlab/blink-multilingual-64M
 - Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
-- GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
+- GeoNames gazetteer, cities1000, dump of 2026-12-03, CC-BY-4.0, https://www.geonames.org
 - GTCRN speech enhancement, sherpa-onnx speech-enhancement-models gtcrn_simple.onnx, MIT, https://github.com/Xiaobin-Rong/gtcrn
 - KDE K gear, official press kit, LGPL, https://kde.org/stuff/clipart/
 - libphonenumber offline geocoding data, 9.0.32, as bundled by github.com/nyaruka/phonenumbers v1.8.1, Apache-2.0, https://github.com/google/libphonenumber/tree/master/resources/geocoding
