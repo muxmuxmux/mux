@@ -590,3 +590,26 @@ rotating refresh tokens are never copied: the Mac links or signs in as a new dev
 Telegram is never copied because using one auth key from two places can make Telegram revoke it,
 which would sign the phone out. Importing never signs out, unlinks or refreshes anything on the
 phone.
+
+## Synthetic voices
+
+A cloned voice of a real person can be misused if it leaks, and in some places a person's voice
+is a protected right. [Friends' voices](talk-mode.md#friends-voices) therefore follow these rules:
+
+- **Opt-in per person, with consent.** Nothing is built until the user confirms they have the
+  person's permission on that person's Voice clone page. The date of the confirmation is stored
+  with the voice. The model's own terms forbid cloning without explicit and lawful consent.
+- **On the device only.** Voices, recorded samples and processed audio live in mux's private
+  app storage. They are never uploaded, synced or shared. They are not part of portable backups,
+  the sign-in file, the settings exchange, diagnostics, Android backup or any export. The MCP
+  server, phone tools and the mux assistant cannot list, play or use them.
+- **Only for listening.** A cloned voice only reads messages the person sent, to the user, in Talk
+  mode. It is never used for anything sent: voice notes, calls, Blasts, replies or the mux
+  assistant. No action renders a cloned voice to a file or shares it.
+- **Only their own words.** It reads the person's exact message text, never translations,
+  summaries, descriptions or generated text.
+- **Always labelled.** While a cloned voice speaks, the talk area says "Synthetic voice" with the
+  person's name.
+- **Easy to remove.** Each voice can be turned off or deleted on its page. **Delete all synthetic
+  voices** is in Talk settings. Forgetting a person (see [people.md](people.md#forget)) deletes
+  their voice too.

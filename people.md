@@ -472,6 +472,11 @@ network and offers merge, split, rename and pin.
   the person's identities like a pin (see [data-model.md](data-model.md#default-send-channel)), so
   merges and splits carry it along. An active network filter still wins over it, and the last-used
   channel applies when there is none.
+- **Voice clone.** A person can have a synthetic voice for Talk mode, built on the device from
+  their own voice notes with the user's consent (see
+  [talk-mode.md](talk-mode.md#friends-voices)). It is stored on the device only, keyed by the
+  person and the identities whose clips built it. After a merge or split it follows the person
+  that holds those identities.
 
 - Identities on one network that share a phone key are one entry. On WhatsApp, a phone JID and the
   LID that WhatsApp's LID map pairs with it are the same account; once the LID yields the phone key
