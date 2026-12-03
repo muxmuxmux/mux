@@ -1,7 +1,8 @@
 mux — third-party notices
 
 mux is free software under the GNU Affero General Public License, version 3 (LICENSE). Its source
-code is at https://github.com/smotanacom/most, and the app offers it in Settings → About.
+code is at https://github.com/muxmuxmux/mux/releases (mux-source.zip in each release), and the
+app offers it in Settings → About.
 
 The app shows every component below, with its full licence text, in Settings → About → Open-source
 licences. Both lists come from the same generator, deliverable/scripts/gen-licenses.py, run by the

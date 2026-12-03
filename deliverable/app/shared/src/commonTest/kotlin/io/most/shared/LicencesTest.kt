@@ -13,7 +13,7 @@ class LicencesTest {
 
     @Test
     fun decodesTheGeneratedFormat() {
-        val json = """{"app":{"license":"GNU AGPL-3.0","text":0,"source":"https://github.com/smotanacom/most"},
+        val json = """{"app":{"license":"GNU AGPL-3.0","text":0,"source":"https://github.com/muxmuxmux/mux/releases"},
             "groups":[{"id":"go","title":"Go modules in the core","summary":"Compiled into libmost.so"}],
             "components":[{"g":"go","n":"maunium.net/go/mautrix","v":"v0.33.0","l":"MPL-2.0","u":"https://github.com/mautrix/go","t":[1]},
               {"g":"data","n":"GeoNames gazetteer","l":"CC-BY-4.0","t":[],"note":"Data © GeoNames contributors."}],
