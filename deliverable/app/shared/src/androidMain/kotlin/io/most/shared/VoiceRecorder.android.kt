@@ -349,3 +349,7 @@ actual fun OnAppBackground(onBackground: () -> Unit) {
         onDispose { lifecycle.removeObserver(obs) }
     }
 }
+
+actual fun voiceLog(message: String) {
+    android.util.Log.i("most", message)
+}

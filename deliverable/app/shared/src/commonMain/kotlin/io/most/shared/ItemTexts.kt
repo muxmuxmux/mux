@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -237,9 +239,23 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     /** The voice panel's live transcriber: the active model, under the same engine lock as voice notes. */
     val liveTranscriber: LiveTranscriber = object : LiveTranscriber {
         override val ready: Boolean get() = LanguageTools.speech.available && activeModel != null
+        // The engine runs in this state's own scope, so a caller that stops waiting (a timeout, a
+        // closed panel) is released at once; a native pass cannot be interrupted. One live pass
+        // runs at a time: while an abandoned one still runs, the next is refused as busy.
+        private var running: Deferred<String>? = null
+
         override suspend fun transcribe(samples: FloatArray): String {
             val model = activeModel ?: throw IllegalStateException("No speech model is installed")
-            return engineLock.withLock { LanguageTools.speech.transcribeSamples(samples, model, "auto") }.text.trim()
+            if (running?.isActive == true) throw TranscriberBusy()
+            val waitStart = nowMillis()
+            val job = scope.async {
+                engineLock.withLock {
+                    voiceLog("voice engine lock_wait_ms=${nowMillis() - waitStart} model=$model")
+                    LanguageTools.speech.transcribeSamples(samples, model, "auto")
+                }.text.trim()
+            }
+            running = job
+            return job.await()
         }
     }
 

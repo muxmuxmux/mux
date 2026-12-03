@@ -78,6 +78,8 @@ private object DesktopDeviceServices : DeviceServices {
 
 @Composable actual fun KeepScreenOn(enabled: Boolean) {}
 
+actual fun voiceLog(message: String) = println(message)
+
 @Composable actual fun HeadsetTalkButton(enabled: Boolean, onPress: () -> Unit) {}
 
 /** macOS's own voices through `say` (talk-mode.md "Platforms"); nothing elsewhere. */

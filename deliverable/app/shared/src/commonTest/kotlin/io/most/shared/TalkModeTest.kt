@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -231,5 +232,63 @@ class TalkModeTest {
         assertTrue(searchSettings("push to talk").any { it.key == "talk" })
         assertEquals(SettingsTarget.Open(Screen.TalkSettings), settingsRoute("talk"))
         assertEquals("Talk mode", settingsRoute("talk")?.title())
+    }
+
+    // ---- sending a release never hangs ----
+
+    private val note = PickedFile("/tmp/voice.ogg", VoiceFormat.OggOpus.mime, VoiceFormat.OggOpus.fileName, durationMs = 3000)
+
+    @Test
+    fun aVoiceSendThatNeverAnswersTimesOutAndKeepsTheNoteForRetry() = kotlinx.coroutines.test.runTest {
+        val sender = TalkSender(sendVoice = { kotlinx.coroutines.awaitCancellation() }, sendText = { null })
+        var result: TalkSendResult? = null
+        launch { result = sender.send(TalkSendPlan(voice = true, text = true), note, "hello") }
+        testScheduler.advanceTimeBy(TalkSender.VOICE_TIMEOUT_MS + 1)
+        testScheduler.runCurrent()
+        assertEquals("Sending the voice note timed out", result?.notice)
+        assertEquals(TalkRetry(note, "hello"), result?.retry)
+    }
+
+    @Test
+    fun aTextSendErrorKeepsTheTextForRetry() = kotlinx.coroutines.test.runTest {
+        val sender = TalkSender(sendVoice = { null }, sendText = { "No network" })
+        val r = sender.send(TalkSendPlan(voice = false, text = true), null, "hello")
+        assertEquals("No network", r.notice)
+        assertEquals(TalkRetry(null, "hello"), r.retry)
+        assertTrue(r.failed)
+    }
+
+    @Test
+    fun aTextSendThatNeverAnswersTimesOut() = kotlinx.coroutines.test.runTest {
+        val sender = TalkSender(sendVoice = { null }, sendText = { kotlinx.coroutines.awaitCancellation() })
+        var result: TalkSendResult? = null
+        launch { result = sender.send(TalkSendPlan(voice = false, text = true), null, "hi") }
+        testScheduler.advanceTimeBy(TalkSender.TEXT_TIMEOUT_MS + 1)
+        testScheduler.runCurrent()
+        assertEquals("Sending timed out", result?.notice)
+    }
+
+    @Test
+    fun retrySendsWhatWasKept() = kotlinx.coroutines.test.runTest {
+        val sent = mutableListOf<String>()
+        val sender = TalkSender(sendVoice = { sent += "voice:${it.name}"; null }, sendText = { sent += "text:$it"; null })
+        val r = sender.retry(TalkRetry(note, "hello"))
+        assertFalse(r.failed)
+        assertEquals(listOf("voice:Voice message.ogg", "text:hello"), sent)
+    }
+
+    @Test
+    fun aSuccessfulSendShowsThePlansNote() = kotlinx.coroutines.test.runTest {
+        val sender = TalkSender(sendVoice = { null }, sendText = { null })
+        val r = sender.send(TalkSendPlan(voice = false, text = true, note = "This chat doesn't take voice messages, so the text was sent"), null, "hi")
+        assertFalse(r.failed)
+        assertEquals("This chat doesn't take voice messages, so the text was sent", r.notice)
+    }
+
+    @Test
+    fun aMissingNoteIsReportedNotRetried() = kotlinx.coroutines.test.runTest {
+        val r = TalkSender(sendVoice = { null }, sendText = { null }).send(TalkSendPlan(voice = true, text = false), null, "")
+        assertEquals("The recording was too short", r.notice)
+        assertFalse(r.failed)
     }
 }

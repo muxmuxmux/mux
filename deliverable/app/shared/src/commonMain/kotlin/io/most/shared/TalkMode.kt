@@ -93,6 +93,62 @@ fun talkSendPlan(sends: TalkSends, voice: VoiceSendability, transcript: String, 
     }
 }
 
+/** What a failed release keeps for Retry: the voice note and the text still to send. */
+data class TalkRetry(val voice: PickedFile?, val text: String?)
+
+/** The outcome of one release: a note to show, and what Retry would send when a stage failed. */
+data class TalkSendResult(val notice: String?, val retry: TalkRetry? = null) {
+    val failed: Boolean get() = retry != null
+}
+
+/**
+ * Sends one release (talk-mode.md "What a press sends") with a timeout on every stage, so the talk
+ * area never stays at "Sending…": a stage that fails or times out returns its reason and what
+ * Retry would send. [sendVoice] and [sendText] return an error message, or null when accepted.
+ */
+class TalkSender(
+    private val sendVoice: suspend (PickedFile) -> String?,
+    private val sendText: suspend (String) -> String?,
+    private val voiceTimeoutMs: Long = VOICE_TIMEOUT_MS,
+    private val textTimeoutMs: Long = TEXT_TIMEOUT_MS,
+) {
+    suspend fun send(plan: TalkSendPlan, file: PickedFile?, text: String): TalkSendResult {
+        if (plan.voice) {
+            if (file == null) return TalkSendResult("The recording was too short")
+            val started = nowMillis()
+            val err = kotlinx.coroutines.withTimeoutOrNull(voiceTimeoutMs) { sendVoice(file) ?: "" }
+            voiceLog("talk send stage=voice ms=${nowMillis() - started} ok=${err == ""}")
+            val reason = when (err) {
+                null -> "Sending the voice note timed out"
+                "" -> null
+                else -> err
+            }
+            if (reason != null) return TalkSendResult(reason, TalkRetry(file, text.takeIf { plan.text }))
+        }
+        if (plan.text) {
+            val started = nowMillis()
+            val err = kotlinx.coroutines.withTimeoutOrNull(textTimeoutMs) { sendText(text) ?: "" }
+            voiceLog("talk send stage=text ms=${nowMillis() - started} ok=${err == ""}")
+            val reason = when (err) {
+                null -> "Sending timed out"
+                "" -> null
+                else -> err
+            }
+            if (reason != null) return TalkSendResult(reason, TalkRetry(null, text))
+        }
+        return TalkSendResult(plan.note)
+    }
+
+    /** Sends what a failed release kept. */
+    suspend fun retry(r: TalkRetry): TalkSendResult =
+        send(TalkSendPlan(voice = r.voice != null, text = r.text != null), r.voice, r.text.orEmpty())
+
+    companion object {
+        const val VOICE_TIMEOUT_MS = 60_000L
+        const val TEXT_TIMEOUT_MS = 30_000L
+    }
+}
+
 /** What reading [item] aloud says, or null when it is not read (talk-mode.md "Reading replies aloud"). */
 fun talkSpeech(item: Item, group: Boolean, sayNames: Boolean): String? {
     if (item.fromMe || item.redacted || item.kind != "message") return null

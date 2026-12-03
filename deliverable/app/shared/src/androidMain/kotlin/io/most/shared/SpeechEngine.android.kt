@@ -161,6 +161,9 @@ internal object AudioDecoder {
             var count = 0
             val info = MediaCodec.BufferInfo()
             var inputDone = false
+            // A decoder that never signals the end after the input ended must not hold the speech
+            // engine forever: about two seconds without output ends the decode.
+            var idleAfterInput = 0
             try {
                 while (true) {
                     if (!inputDone) {
@@ -178,6 +181,11 @@ internal object AudioDecoder {
                         }
                     }
                     val o = codec.dequeueOutputBuffer(info, 10_000)
+                    if (o == MediaCodec.INFO_TRY_AGAIN_LATER && inputDone) {
+                        if (++idleAfterInput > 200) break
+                        continue
+                    }
+                    idleAfterInput = 0
                     if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val f = codec.outputFormat
                         rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
