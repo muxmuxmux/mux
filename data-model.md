@@ -110,6 +110,14 @@ never a body or a subject:
   that were both on one message (From, To or Cc, at most 20 addresses), with `a < b`.
 - Each message is counted once, by its Message-ID, across folders and across the newest messages
   normal sync also stores; bulk mail is counted for no one.
+- `mail_seen(account_id, hash)`: the account's compact seen set, a 64-bit hash of each counted
+  message's Message-ID (of its From, To, Cc and Date when it has none), so a message in two folders
+  or read again after a `UIDVALIDITY` change counts once. It holds no address or header text.
+- Bulk mail is a message with a `List-Unsubscribe` or `List-Id` header, or `Precedence` `bulk`,
+  `list` or `junk`.
+- Every correspondent identity also gets `email` provenance with the relation `correspondent` from
+  its account (see [Identity sources](#identity-sources)). Co-recipients get an identity for their
+  address and no provenance.
 
 ### Identity sources
 

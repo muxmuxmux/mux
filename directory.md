@@ -163,14 +163,22 @@ a subject or an attachment. It never creates a chat, an inbox item or a notifica
 |---|---|---|---|
 | WhatsApp | The kept history (see [Rosters](#rosters)) | — | daily, read locally |
 | Messenger | Every chat thread in the inbox, older and older, with its name and participants (messagix `FetchThreadsTask`), without messages | one page of threads | at least 30 minutes apart, 10 pages a day, only from 22:00 to 07:00 local time or while charging |
-| Gmail | The From, To, Cc and Date headers and the bulk-mail headers (`List-Unsubscribe`, `List-Id`, `Precedence`) of every message in All Mail (`messages.list`, then `messages.get` with `format=metadata`) | 100 messages | at least 1 minute apart, 5,000 messages a day |
-| Outlook | The same fields of every message in every folder (Microsoft Graph `messages` with `$select`) | 100 messages | at least 1 minute apart, 5,000 messages a day |
-| IMAP | The same fields from each message's envelope and header fields (`FETCH`), every folder except Trash and Spam | 200 messages | at least 1 minute apart, 5,000 messages a day |
+| Gmail | The From, To, Cc, Date and Message-ID headers and the bulk-mail headers (`List-Unsubscribe`, `List-Id`, `Precedence`) of every message in All Mail, over IMAP: a `UID FETCH` of those header fields only (`BODY.PEEK[HEADER.FIELDS (…)]`) | 100 messages | at least 1 minute apart, 5,000 messages a day |
+| Outlook | The same fields of every message in every folder except Deleted Items, Junk Email and Drafts, over IMAP the same way | 100 messages | at least 1 minute apart, 5,000 messages a day |
+| IMAP | The same fields of every message in every folder except Trash, Spam and Drafts, the same way | 200 messages | at least 1 minute apart, 5,000 messages a day |
 
 - **What it keeps.** A Messenger group thread becomes a roster group with its name and members; a
   one-to-one thread becomes a roster group of kind `dm` with the other person. Email becomes
   correspondents and co-recipients (see [data-model.md](data-model.md#email-correspondents)). Bulk
   mail and messages with more than 20 addresses are counted for no one.
+- **Email over IMAP.** Gmail and Outlook are read over the same IMAP connection details as their
+  normal sync (an app password, or the IMAP-scoped Outlook sign-in), so the pass needs no Gmail API
+  project and no Microsoft Graph permission. Each page opens its own short IMAP session, examines
+  one folder read-only, finds the next older messages by UID and fetches only the header fields
+  above, never a body, a subject or a flag change. The cursor is the folder, its `UIDVALIDITY`, the
+  UID reached, and the counts so far; a folder whose `UIDVALIDITY` changed is read again from its
+  newest message, and the Message-ID seen set keeps it from counting twice. POP3 accounts run no
+  history pass.
 - **When it runs.** It follows every rule above (chat first, one request in flight per network,
   backoff, budgets) and runs only while the device allows background work: on Android while charging
   or not in use (screen off, not in Doze), on an unmetered network, with Battery Saver off and the
