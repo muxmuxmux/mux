@@ -279,3 +279,18 @@ nav a:hover, nav a[aria-current] { text-decoration: underline; text-underline-of
   }
   .story-shot { width: min(68%, 14rem); }
 }
+
+.get-mux {
+  text-align: center;
+  padding-block: clamp(3rem, 7vw, 5.5rem);
+  border-top: 1px solid #0000001a;
+}
+.get-mux p { margin: .9rem auto 0; max-width: 40ch; }
+.get-mux-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem 1.75rem;
+  margin-top: clamp(1.25rem, 2.9vw, 2rem);
+}
