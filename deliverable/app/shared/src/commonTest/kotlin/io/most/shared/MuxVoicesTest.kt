@@ -49,13 +49,17 @@ class FakeMuxPlatform : MuxVoicesPlatform {
 @OptIn(ExperimentalCoroutinesApi::class)
 class MuxVoicesTest {
     @AfterTest
-    fun reset() { MuxVoices.platform = null }
+    fun reset() {
+        MuxVoices.platform = null
+        MuxVoices.refresh()
+    }
 
     private fun TestScope.setup(p: FakeMuxPlatform = FakeMuxPlatform()): FakeMuxPlatform {
         val d = StandardTestDispatcher(testScheduler)
         MuxVoices.scope = this
         MuxVoices.io = d
         MuxVoices.platform = p
+        MuxVoices.refresh()
         return p
     }
 
@@ -182,8 +186,23 @@ class MuxVoicesTest {
     @Test
     fun withoutAPlatformThereAreNoMuxVoices() {
         MuxVoices.platform = null
+        MuxVoices.refresh()
         assertEquals(MuxVoicesState.Unavailable, MuxVoices.state)
         MuxVoices.requestDownload()
         assertEquals(MuxVoicesState.Unavailable, MuxVoices.state)
+    }
+
+    @Test
+    fun settingThePlatformReadsNothingUntilRefresh() {
+        var reads = 0
+        val p = object : MuxVoicesPlatform by FakeMuxPlatform() {
+            override fun isInstalled(): Boolean { reads++; return false }
+            override fun downloadedBytes(): Long { reads++; return 0 }
+        }
+        MuxVoices.platform = p
+        assertEquals(0, reads, "nothing is read from disk at app start")
+        MuxVoices.refresh()
+        assertTrue(reads > 0)
+        assertEquals(MuxVoicesState.NotInstalled(0), MuxVoices.state)
     }
 }

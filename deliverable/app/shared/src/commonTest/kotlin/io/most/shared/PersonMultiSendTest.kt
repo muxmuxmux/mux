@@ -101,11 +101,11 @@ class PersonMultiSendTest {
     }
 
     @Test
-    fun eligibleRoutesFollowTheCurrentNetworkAndAccountFilters() {
-        assertEquals(listOf(signal), visiblePersonMultiRoutes(listOf(signal, matrix, signal), listOf("signal"), emptyList()))
-        assertEquals(listOf(matrix), visiblePersonMultiRoutes(listOf(signal, matrix), emptyList(), listOf(matrix.accountId)))
+    fun everyEligibleRouteIsOfferedWhateverTheTimelineFilter() {
+        // Opening a person from a hub filtered to one network still offers all their routes.
+        assertEquals(listOf(signal, matrix), visiblePersonMultiRoutes(listOf(signal, matrix, signal)))
         val badRoute = signal.copy(routeId = "bad", network = "androidcalendar")
-        assertEquals(listOf(mail), visiblePersonMultiRoutes(listOf(mail, badRoute), emptyList(), emptyList()))
+        assertEquals(listOf(mail), visiblePersonMultiRoutes(listOf(mail, badRoute)))
     }
 
     @Test

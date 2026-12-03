@@ -15,13 +15,23 @@ the toolchain below. The wrapper builds an unsigned arm64-v8a release APK. The G
 `no_line` tag and the license generator uses the same tag. Builds without the flag keep the
 standard source set and dependencies.
 
-The [disabled fdroiddata example](../deliverable/fdroid/io.most.app.yml.example) specifies
-the source build without the dormant standard Android inputs. Replace its source URL, commit
-and version with values verified against the release candidate before enabling it. The public
-distribution repository `muxmuxmux/mux` is separate from the unpublished source snapshot.
-Review the public snapshot contents and credentials exposure before publishing the corresponding
-source for the exact APK. The [Fastlane listing](../fastlane/metadata/android/en-US) is part of the
-candidate source.
+The [fdroiddata recipe](../deliverable/fdroid/io.most.app.yml) passes `fdroid lint` and
+`fdroid rewritemeta` (fdroidserver 2.4.6). It takes Go 1.27.3, libsignal v0.106.1 and
+whisper.cpp v1.9.5 from the existing fdroiddata source libraries `go`, `libsignal` and
+`whisper.cpp`. The prebuild copies them where the build scripts expect their verified archives and
+deletes the test data and unrelated bindings that F-Droid's scanner flags. The source scanner
+reports no problems for the edition's tree with those copies in place. The listing comes from
+the [Fastlane metadata](../fastlane/metadata/android/en-US): title, descriptions, a 512 px icon,
+six screenshots of the fictional screenshot fixture, and a changelog for each version code.
+
+Two decisions remain open before the recipe can be submitted:
+
+- **Public Git source.** `Repo` and `commit` assume each release's reviewed source tree is
+  committed to `muxmuxmux/mux` and tagged `source-v<version>`. The existing `v<version>` tags point
+  to the downloads history, which holds no source. F-Droid cannot build from `mux-source.zip`.
+- **Signing.** The recipe uses F-Droid's signing key, so the F-Droid and GitHub builds of
+  `io.most.app` cannot update each other. The listing tells users to back up, uninstall and
+  restore. Keeping the upstream key requires a reproducible build (see step 4 below).
 
 ## Source and license gates
 

@@ -102,6 +102,8 @@ data class MediaFeatures(
     val location: Boolean = false,
     /** Share live location is offered (location-sharing.md "Sending"). */
     val liveLocation: Boolean = false,
+    /** Until I stop is offered: the network keeps a live location with no end. */
+    val liveLocationUntilStopped: Boolean = false,
 ) {
     /** Whether the list has anything the composer can offer. */
     val offersAny: Boolean get() = kinds.isNotEmpty() || location

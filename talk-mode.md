@@ -93,7 +93,8 @@ people only, on Android. It opens the person's Voice clone page:
 
 - **Clips from their chats**: every voice note the person sent, across all their networks and
   chats, 1:1 and group. A clip qualifies only when its sender identity belongs to this person and
-  it is not the user's own (`from_me`); notes whose audio is not on the device are left out. Newest
+  it is not the user's own (`from_me`); notes whose audio is not on the device are left out, and the
+  page says how many there are. If the clips can't be loaded it says so with **Retry**. Newest
   first, each row shows the length, date, network and chat, **Play**, a checkbox, and a quality
   hint once checked: the seconds of speech found, the noise level (Clean, Some noise, Noisy) and
   **One speaker** or **More than one voice**.
