@@ -796,6 +796,10 @@ scrolling page.
 - An absent button leaves no gap. The stack hides while the list scrolls down and returns when it
   scrolls up. The list has room below its last row, so the buttons never cover it. The stack is
   hidden while rows are selected and in Photos, Calendar and Scheduled.
+- Tapping a button hides the whole stack while the surface it opened is showing. Search and the
+  dial pad open in the hub, so the stack stays away until they close, and it never covers the dial
+  pad, its Call button or a sheet. **+** and **mux** open their own screen, and the stack is back
+  when the user returns to the hub.
 - Pulling the hub list down from its top is a standard pull-to-refresh: its spinner shows while
   `mux` runs the checks in [What refresh does](#what-refresh-does), then the hub reloads.
 - On the Mac, where pulling is not a gesture, **Refresh** in the top bar and **View → Refresh**

@@ -407,6 +407,8 @@ fun HubScreen(
     val showHubButtons = !selection.active && !photos && !calendar && !scheduled
     val hubButtonsHide = remember { HubButtonsScrollHide() }
     LaunchedEffect(session.searching, channel) { hubButtonsHide.show() }
+    // A button's surface in the hub (search, the dial pad) keeps the stack away until it closes.
+    val stackShown = hubButtonsShown(showHubButtons, session.searching, hubButtonsHide.visible)
     val refresher = remember { HubRefresher() }
     val refreshing = refresher.refreshing
     val refreshState = rememberPullToRefreshState()
@@ -687,7 +689,7 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (showHubButtons) HubButtonStack(hubButtonList, hubButtonsHide.visible, onClick = { button ->
+        if (showHubButtons) HubButtonStack(hubButtonList, stackShown, onClick = { button ->
             when (button) {
                 HubButton.Search -> { dialPadRequested = false; openSearch() }
                 HubButton.New -> onNewConversation()
