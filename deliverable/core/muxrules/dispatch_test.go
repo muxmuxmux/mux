@@ -317,8 +317,7 @@ func TestBudgetsAndCooldown(t *testing.T) {
 	})
 	t.Run("account daily tokens", func(t *testing.T) {
 		f := newFixture(t)
-		f.tokens = 30000
-		f.svc = f.newService(f.db)
+		f.bg.Limits.AccountDailyTokens = 30000
 		f.runner.res.Tokens = 15000
 		f.addRule(mailSpec(turnAction()))
 		if out := f.eval(mailEvent()); out[0].Status != StatusDone {
@@ -329,11 +328,11 @@ func TestBudgetsAndCooldown(t *testing.T) {
 			t.Fatalf("over budget: %+v", out)
 		}
 	})
-	t.Run("account default clamp", func(t *testing.T) {
+	t.Run("a setting that does not validate is the default", func(t *testing.T) {
 		f := newFixture(t)
-		f.tokens = 10_000_000
-		if f.newService(f.db).o.AccountDailyTokens != DefaultAccountDailyTokens {
-			t.Fatal("budget above the default accepted")
+		f.bg.Limits.AccountDailyTokens = LimitMaximums.AccountDailyTokens + 1
+		if got := f.svc.Background(context.Background()); got != DefaultBackground() {
+			t.Fatalf("invalid setting used: %+v", got)
 		}
 	})
 	t.Run("cooldown", func(t *testing.T) {

@@ -23,7 +23,9 @@ import (
 // under another version does not run until the user approves it again.
 const PolicyVersion = 1
 
-// Defaults and hard limits (mux-ai.md "Background AI turns"). The user can lower the defaults.
+// The With limits defaults of the Background AI setting (DefaultLimits, mux-ai.md "Background AI
+// setting"), and the largest per-rule limits a rule's own spec may carry. A rule at these defaults
+// follows the setting; a lower value of its own still applies.
 const (
 	DefaultDailyRuns          = 20
 	MaxDailyRuns              = 20

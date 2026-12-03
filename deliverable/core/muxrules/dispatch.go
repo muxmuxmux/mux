@@ -18,7 +18,8 @@ type Outcome struct {
 }
 
 // Evaluate runs the rules of the event's profile against one committed item. Connector ingestion
-// calls it after committing the item. Only live items within the catch-up window are evaluated.
+// calls it after committing the item. Only live items within the catch-up window are evaluated,
+// and nothing is while Background AI is Off.
 // It returns an error only when the store fails; action failures are logged, not returned.
 //
 // Each claimed action runs at most once: a failed, uncertain, suppressed or skipped action is
@@ -26,6 +27,10 @@ type Outcome struct {
 func (s *Service) Evaluate(ctx context.Context, ev Event) ([]Outcome, error) {
 	now := s.o.Now()
 	if !ev.Live || ev.Network == selfNetwork || ev.Profile == "" || ev.Time.IsZero() || now.Sub(ev.Time) > CatchUpWindow {
+		return nil, nil
+	}
+	bg := s.background(ctx)
+	if bg.Mode == ModeOff {
 		return nil, nil
 	}
 	if paused, err := s.o.Store.GlobalPaused(ctx, ev.Profile); err != nil || paused {
@@ -56,8 +61,12 @@ func (s *Service) Evaluate(ctx context.Context, ev Event) ([]Outcome, error) {
 
 	var out []Outcome
 	for _, r := range matched {
-		cr, err := s.o.Store.Claim(ctx, ClaimRequest{Rule: r, EventRef: ev.Ref(), Now: now, Day: day,
-			Incognito: incognito, AccountDailyTokens: s.o.AccountDailyTokens})
+		req := ClaimRequest{Rule: r, EventRef: ev.Ref(), Now: now, Day: day, Incognito: incognito,
+			DailyRuns: bg.ruleDailyRuns(r.Spec)}
+		if t := r.Spec.Turn(); t != nil && bg.Budgeted() {
+			req.AccountDailyTokens, req.TurnTokens = bg.Limits.AccountDailyTokens, bg.Run().narrow(t).Tokens
+		}
+		cr, err := s.o.Store.Claim(ctx, req)
 		if err != nil {
 			return out, err
 		}
@@ -132,15 +141,20 @@ func (s *Service) act(ctx context.Context, r Rule, ev Event, ca ClaimedAction, d
 		return settle(s.o.Drafts.Save(ctx, DraftRequest{Profile: r.Profile, RuleID: r.ID, AccountID: ev.AccountID,
 			ConversationID: ev.ConversationID, ReplyToItemID: ev.ItemID, Body: a.Draft.Body}))
 	case a.Turn != nil:
-		return s.runTurn(ctx, r, ev, a.Turn, ca.Reserved, settle, skip)
+		return s.runTurn(ctx, r, ev, a.Turn, ca, settle, skip)
 	}
 	return skip(DecisionSkippedInactive, "unknown_action")
 }
 
-func (s *Service) runTurn(ctx context.Context, r Rule, ev Event, t *BackgroundTurn, reserved int,
+func (s *Service) runTurn(ctx context.Context, r Rule, ev Event, t *BackgroundTurn, ca ClaimedAction,
 	settle func(error) Finish, skip func(Decision, string) Finish) Finish {
-	// Recheck everything right before starting: Incognito, the rule and global pause, and the
-	// provider's sign-in health. The budget was reserved in the claim.
+	// Recheck everything right before starting: the Background AI setting, Incognito, the rule and
+	// global pause, and the provider's sign-in health. The budget was reserved in the claim; a run
+	// claimed under No limits reserved none.
+	bg := s.background(ctx)
+	if bg.Mode == ModeOff {
+		return skip(DecisionSkippedInactive, ReasonOff)
+	}
 	if s.o.Incognito(ctx, r.Profile, ev.ConversationID) {
 		return skip(DecisionSuppressedIncognito, "incognito")
 	}
@@ -151,7 +165,7 @@ func (s *Service) runTurn(ctx context.Context, r Rule, ev Event, t *BackgroundTu
 		(cur.State != StateEnabled && !(r.Spec.OneShot && cur.State == StateCompleted)) {
 		return skip(DecisionSkippedInactive, "rule_changed")
 	}
-	if reserved <= 0 {
+	if ca.Reserved <= 0 && !ca.Unbudgeted {
 		return skip(DecisionSkippedBudget, "account_daily_tokens")
 	}
 	if h := s.o.Health(ctx, t.AccountID); h != HealthOK {
@@ -164,11 +178,17 @@ func (s *Service) runTurn(ctx context.Context, r Rule, ev Event, t *BackgroundTu
 	if s.o.Runner == nil {
 		return skip(DecisionSkippedProvider, "unavailable")
 	}
-	tctx, cancel := context.WithTimeout(ctx, TurnTimeout)
+	// The run's bounds come from the setting now. A budgeted run never uses more tokens than it
+	// reserved, even when the user changed the limit since the claim.
+	run := bg.Run().narrow(t)
+	if ca.Reserved > 0 && (run.Tokens == 0 || run.Tokens > ca.Reserved) {
+		run.Tokens = ca.Reserved
+	}
+	tctx, cancel := context.WithTimeout(ctx, run.Timeout)
 	defer cancel()
 	res, err := s.o.Runner.Run(tctx, BackgroundRequest{Profile: r.Profile, RuleID: r.ID, Revision: r.Revision,
 		AccountID: t.AccountID, ScopeAccounts: append([]string(nil), r.Spec.Accounts...), Prompt: t.Prompt,
-		MaxCalls: t.MaxCalls, MaxTokens: t.MaxTokens, Event: ev, AutoSend: t.Sends(), UserRequest: t.UserRequest})
+		MaxCalls: run.Calls, MaxTokens: run.Tokens, Event: ev, AutoSend: t.Sends(), UserRequest: t.UserRequest})
 	if err == nil && errors.Is(tctx.Err(), context.DeadlineExceeded) {
 		err = context.DeadlineExceeded
 	}

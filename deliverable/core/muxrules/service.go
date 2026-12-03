@@ -113,9 +113,10 @@ type Options struct {
 	Now       func() time.Time
 	// Location is the user's time zone for daily budgets; nil is time.Local.
 	Location *time.Location
-	// AccountDailyTokens is the per-provider-account daily budget; 0 is the default. Values above
-	// the default are clamped to it.
-	AccountDailyTokens int
+	// Background returns the current Background AI setting (mux-ai.md "Background AI setting").
+	// Core reads it on every evaluation and run, so a change applies to the next run. nil is
+	// DefaultBackground.
+	Background func(ctx context.Context) Background
 	// UserText returns the composer text of the live interactive mux turn with this ID, so a rule
 	// proposal stores the user's own request (BackgroundTurn.UserRequest). nil, or ok false,
 	// stores none, and such a rule never sends.
@@ -136,11 +137,23 @@ func New(o Options) (*Service, error) {
 	if o.Location == nil {
 		o.Location = time.Local
 	}
-	if o.AccountDailyTokens <= 0 || o.AccountDailyTokens > DefaultAccountDailyTokens {
-		o.AccountDailyTokens = DefaultAccountDailyTokens
-	}
 	return &Service{o: o}, nil
 }
+
+// background is the setting now. One that does not validate is the default.
+func (s *Service) background(ctx context.Context) Background {
+	if s.o.Background == nil {
+		return DefaultBackground()
+	}
+	b := s.o.Background(ctx)
+	if b.Validate() != nil {
+		return DefaultBackground()
+	}
+	return b
+}
+
+// Background is the current Background AI setting.
+func (s *Service) Background(ctx context.Context) Background { return s.background(ctx) }
 
 func newRuleID() string {
 	b := make([]byte, 12)
@@ -263,14 +276,21 @@ func Describe(spec Spec) string {
 		case a.Draft != nil:
 			acts = append(acts, "leave a draft")
 		case a.Turn != nil:
-			act := fmt.Sprintf("run a background AI turn (up to %d calls, %d tokens)", a.Turn.MaxCalls, a.Turn.MaxTokens)
+			// A rule at the default limits follows the Background AI setting; lower ones are its own.
+			act := "run a background AI turn (within the Background AI limits)"
+			if a.Turn.MaxCalls < MaxTurnCalls || a.Turn.MaxTokens < DefaultTurnTokens {
+				act = fmt.Sprintf("run a background AI turn (up to %d calls, %d tokens)", a.Turn.MaxCalls, a.Turn.MaxTokens)
+			}
 			if a.Turn.Sends() {
 				act += " that sends replies automatically in the matched chat"
 			}
 			acts = append(acts, act)
 		}
 	}
-	freq := fmt.Sprintf("recurring, up to %d runs a day", spec.Limits.DailyRuns)
+	freq := "recurring"
+	if spec.Limits.DailyRuns < DefaultDailyRuns {
+		freq = fmt.Sprintf("recurring, up to %d runs a day", spec.Limits.DailyRuns)
+	}
 	if spec.OneShot {
 		freq = "once"
 	}
@@ -493,31 +513,46 @@ func (s *Service) Preview(ctx context.Context, id string, ev Event) (bool, error
 	return r.Spec.Matches(ev), nil
 }
 
-// runBudget is a Store that can reserve background runs no rule claims (SQLStore).
+// runBudget is a Store that can reserve background runs no rule claims and report usage (SQLStore).
 type runBudget interface {
 	ReserveRun(ctx context.Context, day, scope, key string, dailyRuns int, account string, tokens, accountDaily int) (string, error)
 	SettleRun(ctx context.Context, day, account string, reserved, used int) error
+	Usage(ctx context.Context, day string) (Usage, error)
 }
 
-// Reservation is a background run's reserved budget. Reason is set, and nothing reserved, when a
-// budget is used up.
+// Reservation is a background run's reserved budget and its per-run bounds. Reason is set, and
+// nothing reserved, when the run may not start: a daily limit is used up, or Background AI is off.
 type Reservation struct {
 	Day     string
 	Account string
 	Tokens  int
+	Run     RunBounds
 	Reason  string
 }
 
-// ReserveRun reserves a background run outside the rules, such as a scheduled follow-up's, against
-// the same caps: at most DefaultDailyRuns runs a day for scope and key, and DefaultTurnTokens of
-// the provider account's daily tokens (mux-ai.md "Background AI turns").
+// ReasonOff is the reason a run does not start while Background AI is Off.
+const ReasonOff = "background_ai_off"
+
+// ReserveRun reserves a background run outside the rules, such as a scheduled follow-up's, under
+// the Background AI setting (mux-ai.md "Background AI setting"). With limits it takes one of the
+// daily runs for scope and key and the run's tokens from the provider account's daily budget. No
+// limits reserves nothing but still counts the run. Off refuses it.
 func (s *Service) ReserveRun(ctx context.Context, scope, key, account string) (Reservation, error) {
 	rb, ok := s.o.Store.(runBudget)
 	if !ok {
 		return Reservation{}, errors.New("muxrules: the store cannot reserve runs")
 	}
-	r := Reservation{Day: s.o.Now().In(s.o.Location).Format(time.DateOnly), Account: account}
-	reason, err := rb.ReserveRun(ctx, r.Day, scope, key, DefaultDailyRuns, account, DefaultTurnTokens, s.o.AccountDailyTokens)
+	bg := s.background(ctx)
+	r := Reservation{Day: s.today(), Account: account, Run: bg.Run()}
+	if bg.Mode == ModeOff {
+		r.Reason = ReasonOff
+		return r, nil
+	}
+	dailyRuns, tokens, accountDaily := 0, 0, 0
+	if bg.Budgeted() {
+		dailyRuns, tokens, accountDaily = bg.Limits.DailyRuns, r.Run.Tokens, bg.Limits.AccountDailyTokens
+	}
+	reason, err := rb.ReserveRun(ctx, r.Day, scope, key, dailyRuns, account, tokens, accountDaily)
 	if err != nil {
 		return Reservation{}, err
 	}
@@ -525,15 +560,29 @@ func (s *Service) ReserveRun(ctx context.Context, scope, key, account string) (R
 		r.Reason = reason
 		return r, nil
 	}
-	r.Tokens = DefaultTurnTokens
+	r.Tokens = tokens
 	return r, nil
 }
 
-// SettleRun gives back the part of a reservation the run did not use.
+// SettleRun records what a run used: it gives back the unused part of a reservation, and counts the
+// tokens of a run that reserved none.
 func (s *Service) SettleRun(ctx context.Context, r Reservation, used int) error {
 	rb, ok := s.o.Store.(runBudget)
-	if !ok || r.Tokens == 0 {
+	if !ok || r.Reason != "" || (r.Tokens == 0 && used <= 0) {
 		return nil
 	}
 	return rb.SettleRun(ctx, r.Day, r.Account, r.Tokens, used)
 }
+
+// Usage is today's background use: each provider account's tokens and each rule's and follow-up's
+// runs.
+func (s *Service) Usage(ctx context.Context) (Usage, error) {
+	rb, ok := s.o.Store.(runBudget)
+	if !ok {
+		return Usage{Day: s.today()}, nil
+	}
+	return rb.Usage(ctx, s.today())
+}
+
+// today is the budget day in the user's time zone.
+func (s *Service) today() string { return s.o.Now().In(s.o.Location).Format(time.DateOnly) }

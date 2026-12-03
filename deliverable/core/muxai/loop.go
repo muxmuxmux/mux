@@ -84,7 +84,7 @@ type Turn struct {
 	Model        string
 	ContextLimit int // tokens; 0 = 128k
 	MaxOutput    int
-	MaxCalls     int // model calls per run; 0 = 12 (background turns cap at 3)
+	MaxCalls     int // model calls per run, at most InteractiveMaxCalls; 0 = 20 (3 for a background turn)
 	MaxTokens    int // total tokens per run; 0 = unlimited
 	Instructions string
 	Registries   Registries
@@ -158,18 +158,22 @@ func (t *Turn) now() time.Time {
 	return time.Now()
 }
 
+// InteractiveMaxCalls and InteractiveTimeout bound one interactive reply. No background run goes
+// past them, whatever the Background AI setting (mux-ai.md "Background AI setting").
+const (
+	InteractiveMaxCalls = 20
+	InteractiveTimeout  = 10 * time.Minute
+)
+
 func (t *Turn) maxCalls() int {
 	switch {
 	case t.MaxCalls > 0:
-		if t.Principal.Background && t.MaxCalls > 3 {
-			return 3
-		}
-		return t.MaxCalls
+		return min(t.MaxCalls, InteractiveMaxCalls)
 	case t.Principal.Background:
 		return 3
 	default:
 		// Searching takes several broadening steps before an answer.
-		return 20
+		return InteractiveMaxCalls
 	}
 }
 

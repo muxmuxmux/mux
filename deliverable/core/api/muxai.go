@@ -30,7 +30,7 @@ import (
 const (
 	muxAIProvidersMeta = "muxai.providers"
 	muxAISelectedMeta  = "muxai.selected"
-	muxAITurnTimeout   = 10 * time.Minute
+	muxAITurnTimeout   = muxai.InteractiveTimeout
 	// muxAIModelsTimeout bounds one model list request.
 	muxAIModelsTimeout = 20 * time.Second
 )

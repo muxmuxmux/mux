@@ -128,8 +128,12 @@ type ClaimRequest struct {
 	Now       time.Time
 	Day       string // budget day in the user's time zone
 	Incognito bool   // the Incognito policy at evaluation time
-	// AccountDailyTokens is the per-provider-account daily token budget.
+	// DailyRuns is the rule's daily run cap under the Background AI setting; 0 is none.
+	DailyRuns int
+	// AccountDailyTokens is the per-provider-account daily token budget, and TurnTokens what a
+	// background turn reserves against it. 0 is no budget (No limits): nothing is reserved.
 	AccountDailyTokens int
+	TurnTokens         int
 }
 
 // ClaimedAction is the claim's decision for one action of the rule.
@@ -139,6 +143,8 @@ type ClaimedAction struct {
 	Decision Decision
 	Status   Status
 	Reserved int // tokens reserved for a background turn
+	// Unbudgeted is a background turn claimed without a token budget (No limits).
+	Unbudgeted bool
 }
 
 // ClaimResult is the outcome of one claim transaction.
@@ -398,7 +404,7 @@ func (s *SQLStore) Claim(ctx context.Context, req ClaimRequest) (out ClaimResult
 		return ClaimResult{}, err
 	}
 	err = nil
-	if runs >= r.Spec.Limits.DailyRuns {
+	if req.DailyRuns > 0 && runs >= req.DailyRuns {
 		return ruleSkip(DecisionSkippedBudget, "rule_daily_runs")
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, runs) VALUES (?, 'rule', ?, 1)
@@ -435,21 +441,23 @@ func (s *SQLStore) Claim(ctx context.Context, req ClaimRequest) (out ClaimResult
 			switch {
 			case req.Incognito:
 				ca.Decision, ca.Status, reason = DecisionSuppressedIncognito, StatusSkipped, "incognito"
+			case req.AccountDailyTokens <= 0:
+				ca.Unbudgeted = true
 			default:
 				var used int
 				if err := tx.QueryRowContext(ctx, `SELECT tokens FROM most_muxai_budget WHERE day = ? AND scope = 'account' AND key = ?`,
 					req.Day, a.Turn.AccountID).Scan(&used); err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return ClaimResult{}, err
 				}
-				if used+a.Turn.MaxTokens > req.AccountDailyTokens {
+				if req.TurnTokens <= 0 || used+req.TurnTokens > req.AccountDailyTokens {
 					ca.Decision, ca.Status, reason = DecisionSkippedBudget, StatusSkipped, "account_daily_tokens"
 				} else {
 					if _, err := tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, tokens) VALUES (?, 'account', ?, ?)
 						ON CONFLICT(day, scope, key) DO UPDATE SET tokens = tokens + excluded.tokens`,
-						req.Day, a.Turn.AccountID, a.Turn.MaxTokens); err != nil {
+						req.Day, a.Turn.AccountID, req.TurnTokens); err != nil {
 						return ClaimResult{}, err
 					}
-					ca.Reserved = a.Turn.MaxTokens
+					ca.Reserved = req.TurnTokens
 				}
 			}
 		}
@@ -485,9 +493,9 @@ func (s *SQLStore) FinishAction(ctx context.Context, f Finish) (err error) {
 		WHERE id = ?`, f.Status, f.Decision, f.Decision, f.Reason, f.Provider, f.Model, f.Tokens, f.LogID); err != nil {
 		return err
 	}
-	if f.Reserved > 0 && f.Account != "" {
-		if _, err = tx.ExecContext(ctx, `UPDATE most_muxai_budget SET tokens = MAX(0, tokens - ? + ?)
-			WHERE day = ? AND scope = 'account' AND key = ?`, f.Reserved, f.Tokens, f.Day, f.Account); err != nil {
+	// Settle a reservation to what the run used, or count the tokens of a run that reserved none.
+	if f.Account != "" && (f.Reserved > 0 || f.Tokens > 0) {
+		if err = settleTokens(ctx, tx, f.Day, f.Account, f.Reserved, f.Tokens); err != nil {
 			return err
 		}
 	}
@@ -555,10 +563,21 @@ func (s *SQLStore) Prune(ctx context.Context, now time.Time, keep int) error {
 	return nil
 }
 
+// settleTokens moves an account's daily tokens from what was reserved to what was used.
+func settleTokens(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, day, account string, reserved, used int) error {
+	used = max(0, used)
+	_, err := db.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, tokens) VALUES (?, 'account', ?, ?)
+		ON CONFLICT(day, scope, key) DO UPDATE SET tokens = MAX(0, tokens - ? + ?)`, day, account, used, reserved, used)
+	return err
+}
+
 // ReserveRun reserves one background run that no rule claims, such as a scheduled follow-up's
 // (mux-ai.md "Scheduled follow-ups"): one of dailyRuns for scope and key, and tokens against the
 // provider account's daily budget, in one transaction. reason names the budget that is used up,
-// and nothing is reserved then.
+// and nothing is reserved then. dailyRuns 0 is no cap and accountDaily 0 no budget (No limits):
+// the run is still counted.
 func (s *SQLStore) ReserveRun(ctx context.Context, day, scope, key string, dailyRuns int, account string,
 	tokens, accountDaily int) (reason string, err error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -581,25 +600,53 @@ func (s *SQLStore) ReserveRun(ctx context.Context, day, scope, key string, daily
 	}
 	err = nil
 	switch {
-	case runs >= dailyRuns:
+	case dailyRuns > 0 && runs >= dailyRuns:
 		return scope + "_daily_runs", nil
-	case used+tokens > accountDaily:
+	case accountDaily > 0 && used+tokens > accountDaily:
 		return "account_daily_tokens", nil
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, runs) VALUES (?, ?, ?, 1)
 		ON CONFLICT(day, scope, key) DO UPDATE SET runs = runs + 1`, day, scope, key); err != nil {
 		return "", err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, tokens) VALUES (?, 'account', ?, ?)
-		ON CONFLICT(day, scope, key) DO UPDATE SET tokens = tokens + excluded.tokens`, day, account, tokens); err != nil {
-		return "", err
+	if accountDaily > 0 && tokens > 0 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO most_muxai_budget (day, scope, key, tokens) VALUES (?, 'account', ?, ?)
+			ON CONFLICT(day, scope, key) DO UPDATE SET tokens = tokens + excluded.tokens`, day, account, tokens); err != nil {
+			return "", err
+		}
 	}
 	return "", tx.Commit()
 }
 
-// SettleRun returns the unused part of a ReserveRun token reservation.
+// SettleRun returns the unused part of a ReserveRun token reservation, or counts the tokens of a
+// run that reserved none.
 func (s *SQLStore) SettleRun(ctx context.Context, day, account string, reserved, used int) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_muxai_budget SET tokens = MAX(0, tokens - ? + ?)
-		WHERE day = ? AND scope = 'account' AND key = ?`, reserved, max(0, used), day, account)
-	return err
+	return settleTokens(ctx, s.DB, day, account, reserved, used)
+}
+
+// Usage is the day's background use: tokens by provider account, and runs by rule and follow-up.
+func (s *SQLStore) Usage(ctx context.Context, day string) (Usage, error) {
+	u := Usage{Day: day, Accounts: []UsageRow{}, Rules: []UsageRow{}, Followups: []UsageRow{}}
+	rows, err := s.DB.QueryContext(ctx, `SELECT scope, key, runs, tokens FROM most_muxai_budget WHERE day = ?
+		ORDER BY scope, key`, day)
+	if err != nil {
+		return Usage{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var scope string
+		var r UsageRow
+		if err := rows.Scan(&scope, &r.ID, &r.Runs, &r.Tokens); err != nil {
+			return Usage{}, err
+		}
+		switch scope {
+		case "account":
+			u.Accounts = append(u.Accounts, UsageRow{ID: r.ID, Tokens: r.Tokens})
+		case "rule":
+			u.Rules = append(u.Rules, UsageRow{ID: r.ID, Runs: r.Runs})
+		case "followup":
+			u.Followups = append(u.Followups, UsageRow{ID: r.ID, Runs: r.Runs})
+		}
+	}
+	return u, rows.Err()
 }

@@ -177,6 +177,12 @@ func (c *Core) runMuxAIFollowup(run muxfollowup.Run) {
 	if err != nil {
 		return
 	}
+	// While Background AI is Off the claim has already moved the follow-up on; nothing runs and
+	// the skip is a quiet card (mux-ai.md "Running").
+	if c.muxAIBackground(ctx).Mode == muxrules.ModeOff {
+		c.postMuxAIFollowupOff(ctx, h, f)
+		return
+	}
 	due := muxai.Item{ID: "fud_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
 		Text: fmt.Sprintf("Scheduled follow-up: %q", f.Instruction)}
 	if run.Late {
@@ -206,20 +212,37 @@ func (c *Core) runMuxAIFollowup(run muxfollowup.Run) {
 		skip("the background budget is unavailable")
 		return
 	}
+	bg := rules.Background(ctx)
 	res, err := rules.ReserveRun(ctx, "followup", f.ID, prov.ID)
 	if err != nil {
 		skip("the background budget is unavailable")
 		return
 	}
-	if res.Reason != "" {
-		skip(map[string]string{"followup_daily_runs": "it already ran 20 times today",
-			"account_daily_tokens": "the account's daily background budget is used up"}[res.Reason])
+	switch res.Reason {
+	case "":
+	case muxrules.ReasonOff:
+		c.postMuxAIFollowupOff(ctx, h, f)
+		return
+	case "followup_daily_runs":
+		skip(fmt.Sprintf("it already ran %d times today", bg.Limits.DailyRuns))
+		return
+	default:
+		skip("the account's daily background budget is used up")
 		return
 	}
 	// Stopping Core stops the turn; the cards are still written.
-	out := c.runMuxAIFollowupTurn(c.ctx, f, prov.ID, provider, model)
+	out := c.runMuxAIFollowupTurn(c.ctx, f, prov.ID, provider, model, res.Run)
 	_ = rules.SettleRun(ctx, res, out.tokens)
 	c.postMuxAIFollowupResult(ctx, h, f, prov.ID, out)
+}
+
+// postMuxAIFollowupOff posts the quiet card for a follow-up that came due while Background AI is
+// Off. It does not notify.
+func (c *Core) postMuxAIFollowupOff(ctx context.Context, h *muxai.History, f muxfollowup.Followup) {
+	card := muxai.Item{ID: "fus_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
+		Text: fmt.Sprintf("Skipped: background AI is off. Scheduled follow-up: %q", f.Instruction)}
+	card.Result, _ = json.Marshal(map[string]any{"card": "followup_skipped", "followup_id": f.ID, "reason": muxrules.ReasonOff})
+	_ = h.Append(ctx, card)
 }
 
 // followupTurn is what a follow-up's turn produced.
@@ -235,8 +258,10 @@ type followupTurn struct {
 
 // runMuxAIFollowupTurn runs the background turn: the stored instruction is its only instruction,
 // and its intent scope comes from that text alone; the context IDs are host data; Mux tools are
-// reads and changes the user set to Allow, never device tools; the background limits apply.
-func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup, account string, provider muxai.Provider, model string) followupTurn {
+// reads and changes the user set to Allow, never device tools; run is the Background AI setting's
+// per-run bounds.
+func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup, account string, provider muxai.Provider,
+	model string, run muxrules.RunBounds) followupTurn {
 	turnID := "fu_" + newMuxAIRandom()
 	intent := muxai.DeriveIntent(f.Instruction)
 	// mux sends by itself only when the stored words ask it to send or reply, not to remind the
@@ -275,9 +300,9 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 		Principal: muxai.Principal{Profile: f.Profile, Account: account, TurnID: turnID, Epoch: 1, Background: true, Intent: intent},
 		Provider:  provider, Model: model, Instructions: muxAIFollowupInstructions,
 		Registries: muxai.Registries{sendLog, tap},
-		Session:    sess, MaxCalls: muxrules.MaxTurnCalls, MaxTokens: muxrules.DefaultTurnTokens,
+		Session:    sess, MaxCalls: run.Calls, MaxTokens: run.Tokens,
 	}
-	tctx, cancel := context.WithTimeout(ctx, muxrules.TurnTimeout)
+	tctx, cancel := context.WithTimeout(ctx, run.Timeout)
 	defer cancel()
 	res := turn.Run(tctx)
 	out := followupTurn{status: res.Status, err: res.Err, provider: res.Provider, model: res.Model,
@@ -290,7 +315,7 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 		out.wanted = append(out.wanted, a)
 	}
 	if res.Status == muxai.StatusCancelled && errors.Is(tctx.Err(), context.DeadlineExceeded) {
-		out.status, out.err = muxai.StatusCapped, errors.New("the run reached its 2-minute limit")
+		out.status, out.err = muxai.StatusCapped, fmt.Errorf("the run reached its %d-minute limit", run.Minutes)
 	}
 	items, _ := sess.Items(context.WithoutCancel(ctx))
 	for _, it := range items {
