@@ -17,6 +17,10 @@ import (
 const (
 	directPhone = "phone"
 	directEmail = "email"
+	// directIdentity is a contact multi-send route that starts the 1:1 with the person's exact
+	// identity on the exact account (outbound.md "Sending, status and retry"): Address is the
+	// identity's native ID on Network.
+	directIdentity = "identity"
 )
 
 // DirectAddressRoute is the exact new-chat destination a locally available account can prepare.
@@ -240,6 +244,9 @@ func supportedDirectAddress(network, kind string) bool {
 // openAddressRoute opens the reviewed DM through exactly the listed provider login. A failure
 // from this operation is never a signal to substitute another destination or sending account.
 func (c *Core) openAddressRoute(ctx context.Context, route DirectAddressRoute) (*store.Conversation, error) {
+	if route.Kind == directIdentity {
+		return c.openIdentityRoute(ctx, route)
+	}
 	if route.AccountID == "" || !supportedDirectAddress(route.Network, route.Kind) {
 		return nil, errors.New("this route can't open an in-app chat")
 	}
@@ -357,4 +364,34 @@ func (c *Core) scopedPersonEmailAddresses(ctx context.Context, person *people.Pe
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// openIdentityRoute starts (or finds) the 1:1 with the route's exact identity on its exact account.
+// A failure is never a signal to try another account or identity.
+func (c *Core) openIdentityRoute(ctx context.Context, route DirectAddressRoute) (*store.Conversation, error) {
+	if route.AccountID == "" || route.Address == "" || !isChatNetwork(route.Network) || isEmailNetwork(route.Network) {
+		return nil, errors.New("this route can't open an in-app chat")
+	}
+	var identityID int64
+	if err := c.Store.DB.QueryRowContext(ctx, `SELECT id FROM most_identity WHERE network = ? AND native_id = ?`,
+		route.Network, route.Address).Scan(&identityID); err != nil {
+		return nil, errReviewedAddressUnavailable
+	}
+	conv, err := c.startChat(identityID, route.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	if conv == nil || conv.Network != route.Network || conv.AccountID != route.AccountID || conv.Kind != "dm" || conv.Request {
+		return nil, errors.New("the network did not return a chat on the selected account")
+	}
+	return conv, nil
+}
+
+// identityRouteKnown reports whether the account knows the identity directly, from a chat, its
+// directory or its email, and not from a live search or lookup (outbound.md "Sending, status and
+// retry").
+func identityRouteKnown(identity *people.IdentityInfo, accountID string) bool {
+	return slices.ContainsFunc(identity.Sources, func(src *store.IdentitySource) bool {
+		return src.AccountID == accountID && src.Origin != store.OriginSearch && src.Origin != store.OriginLookup
+	})
 }
