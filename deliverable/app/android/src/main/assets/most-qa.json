@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-rosters-v58-calendar",
+  "buildId": "android-20261203-connect-people-rosters",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -1941,6 +1941,26 @@
       "id": "mux-meetings-one-go",
       "description": "Ask mux what your meetings are today: one quick answer with today's local events, each naming its calendar",
       "destination": "inbox"
+    },
+    {
+      "id": "hub-buttons-step-aside",
+      "description": "Hub: tap Dial pad or Search, and the floating buttons slide away until you close it",
+      "destination": "inbox"
+    },
+    {
+      "id": "person-connect-row",
+      "description": "A profile's Connect row adds someone on Telegram, Discord, XMPP or Matrix, or opens Android's add-contact screen",
+      "destination": "graph"
+    },
+    {
+      "id": "people-name-suggestions",
+      "description": "People whose names differ in word order or nickname (Ann and Anne) show up in merge suggestions with the reason",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-rosters-more-networks",
+      "description": "A week after updating, someone who shares a Telegram or Slack group with you shows Shared groups in Connections",
+      "destination": "graph"
     }
   ]
 }
