@@ -141,7 +141,7 @@ Without the role, everything above works as described and the phone's own dialer
 
 ### Placing a call
 
-- `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the empty search; see
+- `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the hub's **Dial pad** button; see
   [views.md](views.md#hub-search)) places the call with `TelecomManager.placeCall` when the user taps
   **Call**.
 - The dial pad spans the full width of the screen: the typed number with ⌫ at the top, the 12 keys

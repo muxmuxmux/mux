@@ -252,6 +252,7 @@ private fun FrameWindowScope.CoreWindow(
         }
         Menu("View") {
             Item("Back", shortcut = KeyShortcut(Key.DirectionLeft, meta = true)) { DesktopBackActions.back() }
+            Item("Refresh", shortcut = KeyShortcut(Key.R, meta = true)) { io.most.shared.HubRefreshRequests.request() }
         }
         Menu("Sync") {
             Item("Allow Notifications", enabled = connected) { action("desktop.notifications") }

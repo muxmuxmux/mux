@@ -206,6 +206,12 @@ class MainActivity : ComponentActivity() {
                     android.net.Uri.parse("package:$packageName")))
             }
         }
+        // The hub's pull-to-refresh re-reads the phone's own providers (views.md "What refresh does").
+        io.most.shared.DeviceRefreshHook.refresh = {
+            PhoneCalendar.refresh()
+            CallHistory.refresh()
+            PhoneSms.refresh(applicationContext)
+        }
         if (PhoneRole.available(this)) {
             io.most.shared.PhoneAppHook.requestRole = {
                 PhoneRole.requestIntent(this)?.let { runCatching { phoneRoleRequest.launch(it) } }

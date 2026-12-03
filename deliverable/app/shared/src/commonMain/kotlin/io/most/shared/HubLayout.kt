@@ -654,8 +654,9 @@ internal fun Modifier.dismissSearchOnSwipe(swipe: SearchDismissSwipe?, onDismiss
 
 /**
  * The search area above the list (views.md "Search and filters"): [header] is revealed by pulling the
- * list in [body] down from its top, and hidden by pushing up. It snaps on release; [pinned] keeps it
- * shown.
+ * list in [body] down from its top when [revealByPull], and hidden by pushing up. It snaps on release;
+ * [pinned] keeps it shown. Without [revealByPull] the area only opens through [state] (the hub's
+ * Search button), and a pull past the top is left to the parent (pull-to-refresh).
  */
 @Composable
 internal fun PullDownReveal(
@@ -667,9 +668,11 @@ internal fun PullDownReveal(
     dismissSwipe: SearchDismissSwipe? = null,
     keepHeaderOnDismiss: Boolean = false,
     onSwipeDismiss: () -> Unit = {},
+    revealByPull: Boolean = true,
     header: @Composable () -> Unit,
     body: @Composable () -> Unit,
 ) {
+    val pullReveals by rememberUpdatedState(revealByPull)
     val scope = rememberCoroutineScope()
     val flickPx = with(LocalDensity.current) { SnapVelocity.toPx() }
     val isPinned by rememberUpdatedState(pinned)
@@ -728,7 +731,7 @@ internal fun PullDownReveal(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 // Pulling down past the list's top reveals the area, following the finger.
-                if (source != NestedScrollSource.UserInput || available.y <= 0f || isPinned || state.fraction >= 1f) return Offset.Zero
+                if (!pullReveals || source != NestedScrollSource.UserInput || available.y <= 0f || isPinned || state.fraction >= 1f) return Offset.Zero
                 return Offset(0f, state.dragBy(available.y))
             }
 
@@ -737,7 +740,7 @@ internal fun PullDownReveal(
             }
         }
     }
-    val dragHeader = if (pinned) Modifier.dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss) else Modifier.draggable(
+    val dragHeader = if (pinned) Modifier.dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss) else if (!revealByPull) Modifier else Modifier.draggable(
         rememberDraggableState { delta -> if (!isPinned) state.dragBy(delta) },
         Orientation.Vertical,
         onDragStopped = { v -> release(v) },

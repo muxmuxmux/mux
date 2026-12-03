@@ -279,6 +279,19 @@ object Glyphs {
         }
     }
 
+    /** A phone keypad: three rows of three keys and the 0 below the middle. */
+    val DialPad: ImageVector = glyph("dialpad") {
+        filled {
+            val keys = (0..2).flatMap { row -> listOf(6f, 12f, 18f).map { it to 3.5f + row * 5.5f } } + (12f to 20f)
+            for ((x, y) in keys) {
+                moveTo(x - 1.9f, y)
+                arcTo(1.9f, 1.9f, 0f, isMoreThanHalf = true, isPositiveArc = true, x + 1.9f, y)
+                arcTo(1.9f, 1.9f, 0f, isMoreThanHalf = true, isPositiveArc = true, x - 1.9f, y)
+                close()
+            }
+        }
+    }
+
     val Search: ImageVector = glyph("search") {
         stroked(2.2f) {
             moveTo(10.5f, 4f)

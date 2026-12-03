@@ -327,7 +327,7 @@ Everything the hub shows is stored on the device, so opening the app never waits
   a plus) opens [Connect](#connect), followed by a plain person icon labelled **My profile** and a
   "…" overflow menu. **My profile** opens the primary [self profile](people.md#marking-yourself),
   or **My addresses** if none exists. **Message me** opens the same existing scoped self chat as
-  **Me** in the Inbox. Search is pulled down (see [Search and filters](#search-and-filters)).
+  **Me** in the Inbox. Search opens from the hub's floating buttons (see [Hub buttons](#hub-buttons)).
   Tapping the wordmark or channel name opens or closes the channel rail. The active profile is
   marked in the rail's [profile switcher](#switching-profile).
 - Each MCP client that has connected has its own chat row in the Inbox's main list (see
@@ -675,19 +675,13 @@ marks a selected result, and tapping it again removes that selection.
 The search field and the filter chips sit in a search area above the list, as part of the same
 scrolling page.
 
-- The search area is hidden by default, so the list starts right under the top bar.
-- Pulling the list down from its top reveals the area continuously, following the finger. On release
-  it springs to fully shown if more than half its height is visible or the release is a quick
-  downward flick. At half or less it springs closed, and a quick upward flick closes it from
-  any position. Scroll input without a release settles when it stops. Once a pull has fully
-  opened search, it focuses the field and shows the keyboard.
-- While shown, pushing the list (or the area itself) up hides it again with the same following and
-  snapping, before the list starts scrolling.
-- **Search** in the overflow menu reveals the area with the field focused and the keyboard shown.
-  It always does this, also while search is already open (with the keyboard hidden, the field
-  unfocused, or the area pushed away).
-- While a query is typed or a filter is active, the area stays shown and pushing up does not hide
-  it. Each filter chip is turned off by tapping it again; there is no Clear chip.
+- The search area is hidden by default, so the list starts right under the top bar. Pulling the
+  list down refreshes it (see [Hub buttons](#hub-buttons)) and never opens search.
+- The **Search** floating button and **Search** in the overflow menu show the area with the field
+  focused and the keyboard shown. They always do this, also while search is already open (with the
+  keyboard hidden or the field unfocused).
+- While search is open, a query is typed or a filter is active, the area stays shown, and scrolling
+  does not hide it. Each filter chip is turned off by tapping it again; there is no Clear chip.
 - The search field searches people (including people with no chat, people found by where they
   live, where they work, their groups and circles, and live results from the networks), chats and
   messages, ranked within their result sections (see [Search](#search)). The channel rail filters
@@ -748,8 +742,8 @@ scrolling page.
     active profile, including people with no chat. More contacts load as you scroll. An empty
     query makes no live network request. Otherwise the results area says what search finds
     ("Search people, chats and messages"). On Android, while `mux` is the phone app (see
-    [phone.md](phone.md#default-phone-app)), the empty All search shows the **dial pad** there
-    instead:
+    [phone.md](phone.md#default-phone-app)), the **Dial pad** floating button opens the empty All
+    search with the **dial pad** there instead:
     - The search opens without the keyboard. The digits typed on the pad go into the search
       field. Each digit narrows a list of the phone's contacts above the pad (it needs contacts
       access). A contact matches when one of its phone numbers contains the digits, or when a
@@ -778,11 +772,61 @@ scrolling page.
   screen) and coming back, the query, the filters, the selected channel, whether the search area and
   the rail are shown, and the list's scroll position are as they were.
 - The search area and the channel rail are independent and can be open at the same time, opened and
-  closed in any order: the rail takes horizontal swipes, the search area vertical pulls at the top of
-  the list.
+  closed in any order: the rail takes horizontal swipes.
 - Back first leaves search (in one step), then returns a rail selection to Inbox (see [Channel rail](#channel-rail)); it never closes the rail.
 - Revealing, hiding, opening and closing animate with a non-bouncy spring at the display's frame
   rate, without stutter on a long list.
+
+### Hub buttons
+
+- Round floating buttons are stacked at the hub's bottom right, from the corner upward, all the
+  standard floating button size (56 dp) with 12 dp between them. From the bottom:
+  1. **Search** opens search with the field focused (see [Search and filters](#search-and-filters)).
+  2. **+** opens [New chat](#new-conversation).
+  3. **Dial pad** opens `mux`'s dial pad in search while `mux` is the phone app (see
+     [phone.md](phone.md#default-phone-app)). Otherwise on Android it opens the phone's dialer with
+     no number. It is absent where nothing can dial, such as the Mac.
+  4. **mux**, the mux assistant's avatar at the same size, follows Settings → Talk mode →
+     **Floating mux button**: Off hides it, Chat opens the mux chat, and Talk opens that chat in Talk
+     mode (see [talk-mode.md](talk-mode.md#entering-and-leaving)). Without a mux assistant account it
+     opens Accounts.
+- An absent button leaves no gap. The stack hides while the list scrolls down and returns when it
+  scrolls up. The list has room below its last row, so the buttons never cover it. The stack is
+  hidden while rows are selected and in Photos, Calendar and Scheduled.
+- Pulling the hub list down from its top is a standard pull-to-refresh: its spinner shows while
+  `mux` runs the checks in [What refresh does](#what-refresh-does), then the hub reloads.
+- On the Mac, where pulling is not a gesture, **Refresh** in the top bar and **View → Refresh**
+  (⌘R) do the same.
+
+### What refresh does
+
+A refresh asks each source for new items the cheapest way it offers. It never backfills history and
+never sends a burst of requests.
+
+- All checks run at once. The spinner stops when they finish, or after 15 seconds even if some still
+  run.
+- A second pull within 30 seconds of the last one runs nothing, though the spinner still shows
+  briefly. Each source also keeps its own minimum interval, listed below, and a source pulled
+  sooner is skipped.
+- A source that fails doesn't stop the others. After the refresh a short note names the networks
+  that couldn't refresh ("Messenger couldn't refresh"). It never blocks the hub.
+
+| Source | What a pull does | At most every |
+|---|---|---|
+| WhatsApp, Messenger | The connection check from after a wake only, reset by the keepalive's rules when it goes unanswered (see [safety.md](safety.md)) | 5 minutes |
+| Telegram, Signal, Matrix, IRC | The connection check from after a wake. A reconnect catches up as it does after a wake (see [battery.md](battery.md)) | 1 minute |
+| Instagram, LinkedIn, X, Slack, Discord, Google Chat, LINE, XMPP, Google Messages | Nothing: the connector keeps its own connection and catch-up, so a pull adds no request | — |
+| Reddit | Nothing: its long-poll sync is always running | — |
+| Email (Gmail, Outlook, IMAP, POP3) | An immediate check of every account: Gmail's history, or an IMAP or POP3 poll (see [email.md](email.md)) | 30 seconds |
+| Calendar on Android | The app asks the phone's calendar accounts to sync and reads the calendar provider again | 30 seconds |
+| Calendar feeds by link | A refetch of each feed last fetched over an hour ago | 1 minute |
+| SMS on Android, phone call log | The app reads the phone's providers again | 30 seconds |
+| GitHub, message requests | Their next poll starts now | 1 minute |
+| Stories and statuses | A refresh of active stories where the source has a cheap one | 5 minutes |
+| Tracking | A poll of active parcels whose carrier limits allow one now | 1 minute |
+| LocalSend, KDE Connect | A new announcement and discovery on the local network | 1 minute |
+| Bonjour chat, Bitchat | Nothing: they listen only while the app wants them | — |
+| Google Photos, imports and exports, the mux assistant, MCP | Nothing: too heavy, or nothing to fetch | — |
 
 ### Network branding
 
@@ -956,14 +1000,14 @@ The user acts on many hub rows at once.
 
 ### New conversation
 
-The hub’s floating plus button opens **New chat**, one searchable picker for people and existing
+The hub’s floating **+** button opens **New chat**, one searchable picker for people and existing
 group chats. Tap a row or its avatar to select or remove it. Selection replaces the avatar with
 a checkmark. Selected recipients stay at the top while searching. Other matching rows keep their
 search order. Selecting and clearing a row keeps the search controls and results in place. A new
 search starts at the top when its results arrive. Returning from **Select network** keeps the
 list position.
-Beside the plus button, an optional mux button opens the mux assistant's chat, or opens it in Talk mode
-(Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
+Above it in the [stack](#hub-buttons), an optional mux button opens the mux assistant's chat, or opens it in
+Talk mode (Settings → Talk mode → Floating mux button; see [talk-mode.md](talk-mode.md#entering-and-leaving)).
 
 Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
 Graph connection, Connect, and profile rules use the same search field and person rows.
