@@ -47,8 +47,13 @@ internal data class EmailReportOptions(
     val spam: Boolean = false,
     val unsubscribe: UnsubSender? = null,
     val spamIncludesArchive: Boolean = false,
-    /** The local-only choice of IMAP and POP3 accounts, which never move server mail. */
+    /** The local-only choice of POP3 accounts, which have no server folders. */
     val hide: Boolean = false,
+    /** Moves an email mux put in Spam or Junk back to the Inbox, while the server still shows it there. */
+    val notSpam: Boolean = false,
+    /** On a generic IMAP account: "server" moves to the special-use folder, "local" hides in mux. */
+    val spamRoute: String = "",
+    val archiveRoute: String = "",
     /** The receiving account's network: gmail, outlook, imap or pop3. */
     val provider: String = "",
     /** How many emails of the provider thread Archive, Report spam and Hide cover. */
@@ -129,14 +134,26 @@ internal fun emailReportChoices(options: EmailReportOptions): List<EmailReportCh
     options.unsubscribe?.takeIf { it.offered }?.let {
         add(EmailReportChoice("unsubscribe", "Unsubscribe", unsubscribeConfirmText(it)))
     }
+    if (options.notSpam) {
+        add(EmailReportChoice("notspam", "Not spam",
+            "Moves this email from Spam back to the Inbox on the server. Best effort: the server may treat it only as a move."))
+    }
     if (options.mute) add(EmailReportChoice("mute", "Mute this thread in mux", "New mail still arrives. This thread stops notifying on this device."))
-    if (options.archive) add(EmailReportChoice("archive", "Archive $scope", "Removes $scope from the account’s Inbox."))
-    if (options.spam) add(EmailReportChoice("spam", "Report spam", "$title moves to Gmail Spam."))
+    val localNote = "The mail stays on the server."
+    if (options.archive) add(EmailReportChoice("archive", "Archive $scope", when (options.archiveRoute) {
+        "server" -> "$title moves to the server’s Archive folder."
+        "local" -> "This server has no Archive folder, so mux hides $scope on this device. $localNote"
+        else -> "Removes $scope from the account’s Inbox."
+    }))
+    if (options.spam) add(EmailReportChoice("spam", "Report spam", when (options.spamRoute) {
+        "server" -> "$title moves to the server’s Junk folder."
+        "local" -> "This server has no Junk folder, so mux hides $scope on this device. $localNote"
+        else -> "$title moves to Gmail Spam."
+    }))
     if (options.hide) {
-        val why = if (options.provider == "pop3") "POP3 has no server folders, so the mail stays on the server."
-        else "This account never moves mail on the server, so the mail stays in its Inbox there."
         add(EmailReportChoice("hide", "Hide $scope in mux",
-            "$title leaves the mux Inbox on this device. $why A new email in the thread brings it back."))
+            "$title leaves the mux Inbox on this device. POP3 has no server folders, so the mail stays on the server. " +
+                "A new email in the thread brings it back."))
     }
 }
 
@@ -167,19 +184,34 @@ internal sealed interface EmailReportNext {
 
 internal fun emailReportNext(outcomes: Map<String, EmailReportOutcome>, leftInbox: Boolean): EmailReportNext {
     if (outcomes.isEmpty() || outcomes.values.any { it.status != "done" }) return EmailReportNext.Stay
-    return EmailReportNext.Dismiss(emailReportConfirmation(outcomes.keys), leftInbox)
+    return EmailReportNext.Dismiss(emailReportConfirmation(outcomes.keys, outcomes), leftInbox)
 }
 
-/** "Reported as spam · Unsubscribed": the confirmation for the actions that succeeded. */
-internal fun emailReportConfirmation(actions: Set<String>): String = buildList {
+/**
+ * "Reported as spam · Unsubscribed": the confirmation for the actions that succeeded. A generic
+ * IMAP move says which happened ("Moved to Junk on the server", "Hidden in mux: this server has no
+ * Junk folder").
+ */
+internal fun emailReportConfirmation(actions: Set<String>, outcomes: Map<String, EmailReportOutcome> = emptyMap()): String = buildList {
+    // Only the route a generic IMAP move reports replaces the default wording.
+    fun said(id: String, fallback: String) =
+        add(outcomes[id]?.detail?.takeIf { it.startsWith("Moved to ") || it.startsWith("Hidden in mux") } ?: fallback)
     when {
-        "spam" in actions -> add("Reported as spam")
-        "archive" in actions -> add("Archived")
-        "hide" in actions -> add("Hidden in mux")
+        "spam" in actions -> said("spam", "Reported as spam")
+        "archive" in actions -> said("archive", "Archived")
+        "hide" in actions -> said("hide", "Hidden in mux")
     }
+    if ("notspam" in actions) add("Moved to Inbox")
     if ("unsubscribe" in actions) add("Unsubscribed")
     if ("mute" in actions) add("Muted")
 }.joinToString(" · ").ifEmpty { "Done" }
+
+/**
+ * Whether the view closes after a successful Report: the thread left the Inbox and the view shows
+ * no other conversation from any network (email.md "Report an email", After Apply).
+ */
+internal fun emailReportClosesView(leftInbox: Boolean, actedConversationId: Long, viewConversationIds: Collection<Long>?): Boolean =
+    leftInbox && viewConversationIds != null && viewConversationIds.none { it != actedConversationId }
 
 /** How long a confirmation stays eligible for the next screen's snackbar. */
 private const val NoticeFreshMs = 5_000L
@@ -189,12 +221,12 @@ private const val NoticeFreshMs = 5_000L
  * view ([conversationId]) that a notice closes hands it on to the screen it returns to.
  */
 @Composable
-internal fun ScreenNotices(snackbar: SnackbarHostState, conversationId: Long? = null) {
+internal fun ScreenNotices(snackbar: SnackbarHostState, conversationIds: Set<Long> = emptySet()) {
     val active = LocalScreenActive.current
-    LaunchedEffect(active, snackbar, conversationId) {
+    LaunchedEffect(active, snackbar, conversationIds) {
         if (!active) return@LaunchedEffect
         for (notice in UiState.notices) {
-            if (conversationId != null && notice.leaving == conversationId) {
+            if (notice.leaving != null && notice.leaving in conversationIds) {
                 UiState.notices.trySend(notice)
                 break
             }
@@ -226,7 +258,10 @@ internal fun EmailReportDialog(
     onApplied: () -> Unit = {},
     /** True where the view shows several threads, so the sheet names the thread's subject. */
     showSubject: Boolean = false,
-    onSucceeded: (leftInbox: Boolean) -> Unit = {},
+    /** The conversations the view shows; null for a view that never closes after Report. */
+    viewConversationIds: Set<Long>? = null,
+    /** Returns to the previous screen once the view has nothing left to show. */
+    onCloseView: () -> Unit = {},
 ) {
     var options by remember(target) { mutableStateOf<EmailReportOptions?>(null) }
     var selected by remember(target) { mutableStateOf(emptySet<String>()) }
@@ -333,10 +368,11 @@ internal fun EmailReportDialog(
                                     onApplied()
                                     when (val next = emailReportNext(outcomes, run.conversationLeftInbox)) {
                                         is EmailReportNext.Dismiss -> {
+                                            val close = emailReportClosesView(next.leaveScreen, target.conversationId, viewConversationIds)
                                             UiState.notices.trySend(ScreenNotice(next.message, nowMillis(),
-                                                leaving = target.conversationId.takeIf { next.leaveScreen }))
+                                                leaving = target.conversationId.takeIf { close }))
                                             onDismiss()
-                                            onSucceeded(next.leaveScreen)
+                                            if (close) onCloseView()
                                         }
                                         EmailReportNext.Stay -> {}
                                     }
