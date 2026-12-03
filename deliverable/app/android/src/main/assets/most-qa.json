@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-mux-chat-hotfix",
+  "buildId": "android-20261202-mux-voices-in-app-update",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1731,6 +1731,21 @@
       "id": "mux-read-aloud-phrases",
       "description": "Ask mux to read something out loud: it speaks it with no refusal note",
       "destination": "inbox"
+    },
+    {
+      "id": "mux-voices-download",
+      "description": "Talk settings: Get mux voices downloads them (on Wi-Fi), then Preview Kristin and John",
+      "destination": "settings"
+    },
+    {
+      "id": "mux-voices-talk-reads",
+      "description": "Talk mode reads replies with Kristin once mux voices are downloaded",
+      "destination": "inbox"
+    },
+    {
+      "id": "direct-in-app-update",
+      "description": "Update mux from inside the app when a new release is out (direct download edition)",
+      "destination": "settings"
     }
   ]
 }
