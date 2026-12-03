@@ -59,6 +59,8 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 | `block` | **Block…** and **Unblock…** on a 1:1 chat reach the network (see [people.md](people.md#on-the-network)). |
 | `report_spam` | **Block and report…** files the network's spam report together with the block. |
 | `delete_chat` | **Delete chat…** deletes or closes the chat on the network, not only on this device. |
+| `add_contact` | The profile's Connect row adds the person on the network: a friend request, a contact, a roster entry or a new chat (see [people.md](people.md#connect-and-add)). The reason names the call, or why the profile opens in the network's app instead. |
+| `follow` | The Connect row follows the person on the network. No pinned connector follows; GitHub does where the account granted `user:follow`. |
 | `remove_connection` | The network's remove action (**Remove friend**, **Remove from Telegram contacts**, **Remove from contacts**) removes the person from the account's friends or contacts. |
 | `chat_customization` | Whether any chat customization (a theme or colour, the chat's quick reaction, nicknames, custom emoji or stickers) reaches mux, and which. The reason names them, or why none do (see [chat-networks.md](chat-networks.md#chat-customizations)). The app's `chatCustomization` column mirrors it. |
 

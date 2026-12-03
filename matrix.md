@@ -190,8 +190,10 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 - A message the homeserver refuses with `M_FORBIDDEN` (the room's power levels don't let the user
   post, as in an announcement room or after being muted) is marked failed with "you can't post in
   this room: its admins don't allow you to send messages", not the server's raw error.
-- `mux` creates no rooms, starts no chats, never joins, leaves, kicks, bans or reports, and hides
-  those actions for Matrix.
+- `mux` never joins, leaves, kicks, bans or reports, and hides those actions for Matrix. It creates
+  a room only for **Start chat** on a person's profile (see [people.md](people.md#connect-and-add)):
+  a direct chat (`is_direct`, the person invited, `m.direct` updated), on the user's explicit tap
+  or their first send to that person, never automatically.
 - **Ignore.** In a direct chat, **Block…** (labelled Ignore) adds the other user to the account's
   `m.ignored_user_list` account data, and **Unblock…** removes them, on the user's tap (see
   [people.md](people.md#on-the-network)). `mux` reads the whole list and writes it back with only that
@@ -276,8 +278,9 @@ key field with **Verify**.
   from the account's full Matrix ID (`@name:example.org`), with the Matrix ID as its handle. A
   contact's Matrix identity gives the same code in share mode.
 - A scanned `matrix.to` link or `matrix:u/` URI naming a user reads as that Matrix user: the card
-  matches an existing identity by its Matrix ID and offers **Add to contact…**. It offers no
-  **Message on Matrix**, because `mux` starts no Matrix chats (see [Messages](#messages)). A
+  matches an existing identity by its Matrix ID and offers **Add to contact…**. Its saved person's
+  profile offers **Start chat** (see [people.md](people.md#connect-and-add)); Connect itself starts
+  no Matrix chat. A
   room link (`#alias`, `!room`, `matrix:r/`) reads as a Matrix invite, which `mux` does not join.
 
 ## Network settings

@@ -169,8 +169,9 @@ those accounts.
     fingerprint;
   - a conservative backfill: 20 messages per new conversation and 100 on catch-up, and guilds are
     bridged only when the user picks them, one switch at a time;
-  - no mass actions: `mux` never joins or leaves guilds, never sends friend requests (it accepts or
-    ignores an incoming one only on the user's tap, see [requests.md](requests.md)), never DMs
+  - no mass actions: `mux` never joins or leaves guilds, sends a friend request only on the user's
+    tap on that one person (see [Person actions on a network](#person-actions-on-a-network)) (it accepts or ignores an incoming one only on the user's
+    tap, see [requests.md](requests.md)), never DMs
     anyone who is not a friend, never creates bots, apps or webhooks, and never mutes, marks or
     deletes in bulk. The starting mute of guild channels stays on the device. It blocks, unblocks,
     removes a friend or closes a DM only on the user's tap on that one person (see [Person actions on a network](#person-actions-on-a-network)), and
@@ -188,7 +189,8 @@ those accounts.
     same desktop Chrome browser;
   - a small footprint: the connector's default sync of 20 chats, the shared backfill limits, no
     directory paging, and a single X lookup only when the user types an @handle;
-  - no account actions: `mux` never follows, posts, likes or reposts, never accepts message
+  - no account actions: `mux` follows someone only on the user's tap on that one person
+    (see [Person actions on a network](#person-actions-on-a-network)), and never posts, likes or reposts, never accepts message
     requests by itself, never changes the account's DM settings, and never logs the session out or
     touches the account's other sessions. It blocks or unblocks a person's DMs only on the user's tap
     on that one person (see [Person actions on a network](#person-actions-on-a-network)), and never reports anyone;
@@ -205,8 +207,8 @@ those accounts.
   signing in on the page. `mux` keeps Instagram human-paced: every send, reaction, edit and delete
   is a tap or a send later the user scheduled, broadcasts keep the Meta cap (see
   [outbound.md](outbound.md#ban-safety)), and thread backfill of older conversations stays off. It
-  accepts or deletes a message request only on the user's tap in Requests, never follows anyone,
-  blocks, unblocks or reports a person only on the user's tap on that one person (see [Person actions on a network](#person-actions-on-a-network)), never
+  accepts or deletes a message request only on the user's tap in Requests, follows, blocks,
+  unblocks or reports a person only on the user's tap on that one person (see [Person actions on a network](#person-actions-on-a-network)), never
   touches posts or
   stories, and never logs the session out or touches the account's other sessions. When Instagram
   asks for a checkpoint, the user clears it in the Instagram app; `mux` does not retry the login on
@@ -244,7 +246,7 @@ those accounts.
     scheduled, and broadcasts never send on LINE (see [outbound.md](outbound.md#ban-safety));
   - no searching: people search never calls the connector's search, which looks every query up as
     a LINE ID, and there is no directory sync;
-  - no account actions: `mux` never adds friends or reports anyone, blocks or unblocks a person
+  - no account actions: `mux` never reports anyone, adds a friend, blocks or unblocks a person
     only on the user's tap on that one person (see [Person actions on a network](#person-actions-on-a-network)), never joins groups by itself, never
     changes LINE settings, and never logs out or touches the account's other sessions;
   - QR code is offered first, so no password passes through `mux`. With email and password, the
@@ -318,7 +320,7 @@ those accounts.
   GitHub states (see [github.md](github.md#rate-limits)). The token asks for `notifications`,
   `repo`, `read:org` and `read:user`; the last two are read-only. The people pass only reads
   (repositories, contributors, pull requests and reviews, organizations, members, teams, public
-  profiles and avatars), never stars, follows or watches anything, and uses at most a tenth of
+  profiles and avatars), never stars or watches anything, and follows someone only on the user's tap on that one person's profile (see [Person actions on a network](#person-actions-on-a-network)), and uses at most a tenth of
   GitHub's rate limits through its own token-bucket pacer, behind the inbox (see
   [github.md](github.md#pacing)). Tests use a fake GitHub server only.
 
@@ -421,8 +423,10 @@ uploading the user's own encrypted DMs sent from `mux` to it afterwards.
 
 ## Person actions on a network
 
-Blocking, unblocking, reporting, deleting or closing a chat and removing a connection on a network
-(see [people.md](people.md#on-the-network)) follow the same rules on every network:
+Blocking, unblocking, reporting, deleting or closing a chat, removing a connection, and adding a
+contact, sending a friend request or invitation, or following someone on a network (see
+[people.md](people.md#on-the-network) and [people.md](people.md#connect-and-add)) follow the same
+rules on every network. The user asked for both directions; each is theirs to start:
 
 - Each is one explicit tap on one person's conversation on one account, after a confirmation that
   names the network, the account and the effect there ("Block Alice on Instagram? Instagram tells
@@ -439,6 +443,10 @@ Blocking, unblocking, reporting, deleting or closing a chat and removing a conne
 - Every action and its result is written to the person's action history (see
   [data-model.md](data-model.md#person-marks)).
 - Unfriending on Facebook, Instagram, LinkedIn and X, and Restrict, are not offered.
+- Connect and add never run from a suggestion, a search result or Graph by themselves: the user
+  taps the button on one person's profile and confirms. An invitation note is only what the user
+  typed. **Add to phone contacts** opens Android's own new-contact screen, pre-filled, and the user
+  saves it there; it writes nothing by itself.
 
 ## Incognito and presence
 
