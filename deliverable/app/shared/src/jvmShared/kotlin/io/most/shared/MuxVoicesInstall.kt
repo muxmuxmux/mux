@@ -7,13 +7,11 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.zip.Inflater
-import java.util.zip.InflaterInputStream
-import java.util.zip.ZipInputStream
 
-// Downloading and installing the mux voices (talk-mode.md "mux voices", apps.md "Text to speech:
-// sherpa-onnx"): pinned files, resumed from the bytes already saved, each checked against its
-// SHA-256, unpacked into a staging folder and moved into place in one rename.
+// Downloading and installing the mux voices' data (talk-mode.md "mux voices", apps.md "Text to
+// speech: sherpa-onnx"): pinned files, resumed from the bytes already saved, each checked against
+// its SHA-256, unpacked into a staging folder and moved into place in one rename. No code is
+// downloaded; sherpa-onnx is in the app.
 
 /** Byte ranges of a remote file. */
 interface RangeSource {
@@ -77,10 +75,9 @@ sealed class VoiceAsset {
     /** Bytes transferred for it. */
     abstract val downloadBytes: Long
 
-    /** One entry of a remote zip, read by range ([entry]), checked after inflating, saved as [target]. */
-    data class ZipEntry(
-        override val name: String, override val url: String, val entry: String, val sha256: String,
-        val size: Long, override val downloadBytes: Long, val target: String,
+    /** A plain file, checked by [sha256] and saved as [target]. */
+    data class Plain(
+        override val name: String, override val url: String, val sha256: String, override val downloadBytes: Long, val target: String,
     ) : VoiceAsset()
 
     /** A whole file checked by [sha256], then unpacked: [keep] maps an entry to its target, or null to skip it. */
@@ -89,63 +86,37 @@ sealed class VoiceAsset {
         val format: Format, val keep: (String) -> String?,
     ) : VoiceAsset()
 
-    enum class Format { TarBz2, Zip }
+    enum class Format { TarBz2 }
 }
 
-/** The pinned download for each platform (deps.lock). */
+/** The pinned voice data (deps.lock); sherpa-onnx itself is in the app (apps.md "Text to speech: sherpa-onnx"). */
 object MuxVoicesCatalog {
-    private const val RELEASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+    private const val MODELS = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
 
-    /** espeak-ng's English data only (apps.md "Text to speech: sherpa-onnx"). */
-    val EnglishEspeak = setOf(
-        "espeak-ng-data/phondata", "espeak-ng-data/phonindex", "espeak-ng-data/phontab",
-        "espeak-ng-data/intonations", "espeak-ng-data/en_dict",
-        "espeak-ng-data/lang/gmw/en", "espeak-ng-data/lang/gmw/en-US",
-    )
-
-    private fun voice(id: String, sha: String, bytes: Long, withEspeak: Boolean) = VoiceAsset.Archive(
-        name = id, url = "$RELEASE/tts-models/vits-piper-en_US-$id-medium-int8.tar.bz2", sha256 = sha,
+    private fun voice(id: String, sha: String, bytes: Long) = VoiceAsset.Archive(
+        name = id, url = "$MODELS/vits-piper-en_US-$id-medium-int8.tar.bz2", sha256 = sha,
         downloadBytes = bytes, format = VoiceAsset.Format.TarBz2,
     ) { entry ->
-        val rel = entry.substringAfter('/', "")
-        when {
-            rel == "en_US-$id-medium.onnx" -> "$id/model.onnx"
-            rel == "tokens.txt" -> "$id/tokens.txt"
-            withEspeak && rel in EnglishEspeak -> rel
+        when (entry.substringAfter('/', "")) {
+            "en_US-$id-medium.onnx" -> "$id/model.onnx"
+            "tokens.txt" -> "$id/tokens.txt"
+            // The archives' espeak-ng data is not kept: sherpa-onnx 2.x reads the lexicon instead.
             else -> null
         }
     }
 
-    val voices = listOf(
-        voice("kristin", "16289d7ee8e6b2311a0a0af6531a55f498f82499644a1bb6fddb991fe6fa950c", 20_882_061, withEspeak = true),
-        voice("john", "2ea2f6cf88bba033be71c941d00cd4d2af35d23655b5d68b7fe8239d519f17b4", 20_800_096, withEspeak = false),
+    val android: List<VoiceAsset> = listOf(
+        voice("kristin", "16289d7ee8e6b2311a0a0af6531a55f498f82499644a1bb6fddb991fe6fa950c", 20_882_061),
+        voice("john", "2ea2f6cf88bba033be71c941d00cd4d2af35d23655b5d68b7fe8239d519f17b4", 20_800_096),
+        VoiceAsset.Plain(
+            name = "lexicon", url = "$MODELS/lexicon-en-us.txt",
+            sha256 = "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a", downloadBytes = 6_305_773,
+            target = "lexicon-en-us.txt",
+        ),
     )
 
-    val android: List<VoiceAsset> = listOf(
-        VoiceAsset.ZipEntry(
-            name = "engine", url = "$RELEASE/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar",
-            entry = "jni/arm64-v8a/libsherpa-onnx-jni.so",
-            sha256 = "b4a53d915c19cb6d09b1cdc9a8084be54419b647aab9097ffdfb46f30c3c4dd8",
-            size = 24_169_352, downloadBytes = 8_985_687, target = "engine/libsherpa-onnx-jni.so",
-        ),
-    ) + voices
-
-    val mac: List<VoiceAsset> = listOf(
-        VoiceAsset.Archive(
-            name = "engine", url = "$RELEASE/v1.13.8/sherpa-onnx-native-lib-osx-aarch64-1.13.8.jar",
-            sha256 = "42e272180c8836127f024f3335d7afcdfb30fe0164b78330d5d449034e34ce34", downloadBytes = 9_460_832,
-            format = VoiceAsset.Format.Zip,
-        ) { entry ->
-            when (entry) {
-                "sherpa-onnx/native/osx-aarch64/libonnxruntime.dylib" -> "engine/libonnxruntime.dylib"
-                "sherpa-onnx/native/osx-aarch64/libsherpa-onnx-jni.dylib" -> "engine/libsherpa-onnx-jni.dylib"
-                else -> null
-            }
-        },
-    ) + voices
-
     /** The install's version: a different one means the files must be downloaded again. */
-    const val VERSION = "sherpa-onnx-1.13.8+piper-kristin-john-int8"
+    const val VERSION = "piper-kristin-john-int8+lexicon-en-us-2026-10-13"
 }
 
 /**
@@ -182,12 +153,14 @@ class MuxVoicesInstaller(
         for (a in assets) {
             val base = before
             when (a) {
-                is VoiceAsset.ZipEntry -> {
-                    val (offset, compressed, method) = zipEntryLocation(a)
-                    val part = fetch(a.url, partFile(a), offset, compressed) { progress(base + it, total) }
+                is VoiceAsset.Plain -> {
+                    val part = fetch(a.url, partFile(a), 0, a.downloadBytes) { progress(base + it, total) }
+                    if (sha256(part) != a.sha256) {
+                        part.delete()
+                        throw IOException("${a.name} failed its integrity check")
+                    }
                     val out = File(staging, a.target).apply { parentFile.mkdirs() }
-                    inflateEntry(part, method, out)
-                    check(out.length() == a.size && sha256(out) == a.sha256) { "${a.name} failed its integrity check" }
+                    if (!part.renameTo(out)) part.copyTo(out, overwrite = true)
                 }
                 is VoiceAsset.Archive -> {
                     val length = a.downloadBytes
@@ -246,42 +219,10 @@ class MuxVoicesInstaller(
         return part
     }
 
-    /** The data offset, compressed size and method of a zip entry, from the remote zip's directory. */
-    private fun zipEntryLocation(a: VoiceAsset.ZipEntry): Triple<Long, Long, Int> {
-        val total = source.length(a.url)
-        val tailStart = maxOf(0L, total - 65_557)
-        val tail = source.open(a.url, tailStart, total - 1).use { it.readBytes() }
-        val entry = findZipEntry(tail, tailStart) { from, to -> source.open(a.url, from, to).use { it.readBytes() } }
-            .firstOrNull { it.name == a.entry } ?: throw IOException("${a.entry} is not in the archive")
-        if (entry.compressedSize != a.downloadBytes) throw IOException("${a.name} changed upstream")
-        val local = source.open(a.url, entry.localHeaderOffset, entry.localHeaderOffset + 29).use { it.readBytes() }
-        if (le32(local, 0) != 0x04034b50L) throw IOException("Bad zip entry header")
-        val nameLen = le16(local, 26)
-        val extraLen = le16(local, 28)
-        return Triple(entry.localHeaderOffset + 30 + nameLen + extraLen, entry.compressedSize, entry.method)
-    }
-
-    private fun inflateEntry(part: File, method: Int, out: File) {
-        part.inputStream().buffered().use { raw ->
-            val input: InputStream = when (method) {
-                0 -> raw
-                8 -> InflaterInputStream(raw, Inflater(true), 64 * 1024)
-                else -> throw IOException("Unsupported zip method $method")
-            }
-            FileOutputStream(out).use { input.copyTo(it, 256 * 1024) }
-        }
-    }
-
     private fun unpack(part: File, a: VoiceAsset.Archive, staging: File) {
         part.inputStream().buffered(256 * 1024).use { raw ->
             when (a.format) {
                 VoiceAsset.Format.TarBz2 -> readTar(Bzip2InputStream(raw)) { name, _, data -> save(staging, a.keep(name), data) }
-                VoiceAsset.Format.Zip -> ZipInputStream(raw).use { zip ->
-                    while (true) {
-                        val e = zip.nextEntry ?: break
-                        if (!e.isDirectory) save(staging, a.keep(e.name), zip)
-                    }
-                }
             }
         }
     }
@@ -294,42 +235,6 @@ class MuxVoicesInstaller(
         FileOutputStream(out).use { data.copyTo(it, 256 * 1024) }
     }
 }
-
-/** One central-directory record of a zip. */
-data class ZipDirEntry(val name: String, val method: Int, val compressedSize: Long, val size: Long, val crc: Long, val localHeaderOffset: Long)
-
-/**
- * The central directory of a zip whose last bytes are [tail] (starting at [tailStart] in the file);
- * [read] fetches the directory when it is not inside the tail.
- */
-fun findZipEntry(tail: ByteArray, tailStart: Long, read: (Long, Long) -> ByteArray): List<ZipDirEntry> {
-    var eocd = -1
-    for (i in tail.size - 22 downTo 0) if (le32(tail, i) == 0x06054b50L) { eocd = i; break }
-    if (eocd < 0) throw IOException("Not a zip archive")
-    val cdSize = le32(tail, eocd + 12)
-    val cdOffset = le32(tail, eocd + 16)
-    if (cdSize == 0xffffffffL || cdOffset == 0xffffffffL) throw IOException("zip64 archives are not supported")
-    val cd = if (cdOffset >= tailStart && cdOffset + cdSize <= tailStart + tail.size) {
-        tail.copyOfRange((cdOffset - tailStart).toInt(), (cdOffset - tailStart + cdSize).toInt())
-    } else read(cdOffset, cdOffset + cdSize - 1)
-    val out = ArrayList<ZipDirEntry>()
-    var p = 0
-    while (p + 46 <= cd.size && le32(cd, p) == 0x02014b50L) {
-        val n = le16(cd, p + 28)
-        val e = le16(cd, p + 30)
-        val c = le16(cd, p + 32)
-        out += ZipDirEntry(
-            name = String(cd, p + 46, n, Charsets.UTF_8), method = le16(cd, p + 10),
-            compressedSize = le32(cd, p + 20), size = le32(cd, p + 24), crc = le32(cd, p + 16),
-            localHeaderOffset = le32(cd, p + 42),
-        )
-        p += 46 + n + e + c
-    }
-    return out
-}
-
-private fun le16(b: ByteArray, i: Int): Int = (b[i].toInt() and 0xff) or ((b[i + 1].toInt() and 0xff) shl 8)
-private fun le32(b: ByteArray, i: Int): Long = le16(b, i).toLong() or (le16(b, i + 2).toLong() shl 16)
 
 internal fun sha256(f: File): String {
     val md = MessageDigest.getInstance("SHA-256")

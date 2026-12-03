@@ -1,14 +1,11 @@
 package io.most.shared
 
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.security.MessageDigest
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -101,33 +98,10 @@ class MuxVoicesInstallTest {
 
     // ---- installing ----
 
-    private fun zipOf(vararg entries: Pair<String, ByteArray>): ByteArray {
-        val bytes = ByteArrayOutputStream()
-        ZipOutputStream(bytes).use { z ->
-            for ((name, data) in entries) {
-                z.putNextEntry(ZipEntry(name))
-                z.write(data)
-                z.closeEntry()
-            }
-        }
-        return bytes.toByteArray()
-    }
-
-    // Incompressible, so the engine entry is about as large in the archive as on disk.
-    private val engine = ByteArray(300_000).also { java.util.Random(1).nextBytes(it) }
-    private val aar = zipOf("classes.jar" to ByteArray(5000) { 1 }, "jni/arm64-v8a/libsherpa-onnx-jni.so" to engine,
-        "jni/x86_64/libsherpa-onnx-jni.so" to ByteArray(200_000) { 2 })
+    private val lexicon = "alice || ˈ æ l ɪ s\nhello || h ə lˈ o ʊ\n".toByteArray()
     private val voice = resource("sample.tar.bz2")
 
-    private fun compressedSize(zip: ByteArray, name: String): Long {
-        val tailStart = maxOf(0, zip.size - 65_557)
-        return findZipEntry(zip.copyOfRange(tailStart, zip.size), tailStart.toLong()) { a, b -> zip.copyOfRange(a.toInt(), b.toInt() + 1) }
-            .first { it.name == name }.compressedSize
-    }
-
     private fun assets(voiceSha: String = sha(voice)) = listOf(
-        VoiceAsset.ZipEntry("engine", "https://example.com/engine.aar", "jni/arm64-v8a/libsherpa-onnx-jni.so", sha(engine),
-            engine.size.toLong(), compressedSize(aar, "jni/arm64-v8a/libsherpa-onnx-jni.so"), "engine/libsherpa-onnx-jni.so"),
         VoiceAsset.Archive("kristin", "https://example.com/kristin.tar.bz2", voiceSha, voice.size.toLong(), VoiceAsset.Format.TarBz2) { entry ->
             when (entry) {
                 "pkg/a.txt" -> "kristin/tokens.txt"
@@ -135,9 +109,10 @@ class MuxVoicesInstallTest {
                 else -> null
             }
         },
+        VoiceAsset.Plain("lexicon", "https://example.com/lexicon-en-us.txt", sha(lexicon), lexicon.size.toLong(), "lexicon-en-us.txt"),
     )
 
-    private val source get() = FakeSource(mapOf("https://example.com/engine.aar" to aar, "https://example.com/kristin.tar.bz2" to voice))
+    private val source get() = FakeSource(mapOf("https://example.com/lexicon-en-us.txt" to lexicon, "https://example.com/kristin.tar.bz2" to voice))
 
     @Test
     fun installsOnlyWhatIsKeptAndChecked() {
@@ -147,8 +122,9 @@ class MuxVoicesInstallTest {
         val seen = mutableListOf<Long>()
         inst.install { done, _ -> seen += done }
         assertTrue(inst.isInstalled())
-        assertContentEquals(engine, File(r, "installed/engine/libsherpa-onnx-jni.so").readBytes())
+        assertContentEquals(lexicon, File(r, "installed/lexicon-en-us.txt").readBytes())
         assertEquals("hello\n", File(r, "installed/kristin/tokens.txt").readText())
+        assertEquals(338_811, File(r, "installed/kristin/model.onnx").length())
         assertFalse(File(r, "installed/pkg").exists(), "entries that aren't kept are skipped")
         assertFalse(File(r, "download").exists(), "partial files are gone after the install")
         assertEquals(inst.totalDownloadBytes, seen.last())
@@ -156,26 +132,17 @@ class MuxVoicesInstallTest {
     }
 
     @Test
-    fun onlyTheEngineEntryIsTransferredFromTheArchive() {
-        val r = root()
-        val src = source
-        MuxVoicesInstaller(r, assets(), src).install { _, _ -> }
-        val transferred = src.requests.sumOf { (from, to) -> to!! - from + 1 }
-        assertTrue(transferred < aar.size + voice.size, "not the whole archive: $transferred")
-    }
-
-    @Test
     fun anInterruptedDownloadResumesFromTheSavedBytes() {
         val r = root()
         var progress = 0L
-        // Stops once the engine is saved, before the voice.
-        val first = MuxVoicesInstaller(r, assets(), source, shouldStop = { progress >= 250_000 })
+        // Stops once the voice archive is saved, before the lexicon.
+        val first = MuxVoicesInstaller(r, assets(), source, shouldStop = { progress >= voice.size })
         assertFailsWith<MuxVoicesInstaller.StoppedException> { first.install { d, _ -> progress = d } }
-        assertTrue(first.downloadedBytes() >= 250_000)
+        assertEquals(voice.size.toLong(), first.downloadedBytes())
         val src = source
         MuxVoicesInstaller(r, assets(), src).install { _, _ -> }
         val transferred = src.requests.sumOf { (from, to) -> to!! - from + 1 }
-        assertTrue(transferred < voice.size + 100_000, "the saved engine is not fetched again: $transferred")
+        assertEquals(lexicon.size.toLong(), transferred, "the saved archive is not fetched again")
         assertTrue(File(r, "installed/version").isFile)
     }
 
@@ -198,13 +165,6 @@ class MuxVoicesInstallTest {
         assertEquals("kristin failed its integrity check", e.message)
         assertFalse(inst.isInstalled())
         assertFalse(File(r, "download/kristin.part").exists(), "a bad download is not resumed")
-    }
-
-    @Test
-    fun aChangedEngineArchiveIsRefused() {
-        val r = root()
-        val changed = assets().map { if (it is VoiceAsset.ZipEntry) it.copy(downloadBytes = it.downloadBytes + 1) else it }
-        assertFailsWith<IOException> { MuxVoicesInstaller(r, changed, source).install { _, _ -> } }
     }
 
     @Test
@@ -231,23 +191,18 @@ class MuxVoicesInstallTest {
     // ---- the pinned catalog ----
 
     @Test
-    fun theCatalogPinsEnglishOnlyAndChecksEverything() {
-        for (list in listOf(MuxVoicesCatalog.android, MuxVoicesCatalog.mac)) {
-            assertTrue(list.all { it.url.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/") })
-            assertTrue(list.all { a -> (if (a is VoiceAsset.ZipEntry) a.sha256 else (a as VoiceAsset.Archive).sha256).matches(Regex("[0-9a-f]{64}")) })
-            assertEquals(listOf("engine", "kristin", "john"), list.map { it.name })
-        }
-        assertEquals(50_667_844, MuxVoicesCatalog.android.sumOf { it.downloadBytes })
-        assertEquals(51_142_989, MuxVoicesCatalog.mac.sumOf { it.downloadBytes })
-        val kristin = MuxVoicesCatalog.voices.first() as VoiceAsset.Archive
-        val john = MuxVoicesCatalog.voices.last() as VoiceAsset.Archive
+    fun theCatalogPinsVoiceDataOnly() {
+        val list = MuxVoicesCatalog.android
+        assertTrue(list.all { it.url.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/") })
+        assertEquals(listOf("kristin", "john", "lexicon"), list.map { it.name })
+        assertEquals(47_987_930, list.sumOf { it.downloadBytes })
+        assertTrue(list.none { it.url.endsWith(".so") || it.url.endsWith(".aar") || it.url.endsWith(".jar") }, "no code is downloaded")
+        val kristin = list[0] as VoiceAsset.Archive
         val dir = "vits-piper-en_US-kristin-medium-int8/"
         assertEquals("kristin/model.onnx", kristin.keep(dir + "en_US-kristin-medium.onnx"))
-        assertEquals("espeak-ng-data/en_dict", kristin.keep(dir + "espeak-ng-data/en_dict"))
-        assertEquals(null, kristin.keep(dir + "espeak-ng-data/sk_dict"), "no other language's data")
-        assertEquals(null, kristin.keep(dir + "espeak-ng-data/voices/!v/Alex"))
+        assertEquals("kristin/tokens.txt", kristin.keep(dir + "tokens.txt"))
+        assertEquals(null, kristin.keep(dir + "espeak-ng-data/en_dict"), "espeak data is not kept")
         assertEquals(null, kristin.keep(dir + "MODEL_CARD"))
-        assertEquals(null, john.keep("vits-piper-en_US-john-medium-int8/espeak-ng-data/en_dict"), "espeak data comes once")
-        assertEquals("john/tokens.txt", john.keep("vits-piper-en_US-john-medium-int8/tokens.txt"))
+        assertEquals("lexicon-en-us.txt", (list[2] as VoiceAsset.Plain).target)
     }
 }

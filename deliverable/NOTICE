@@ -66,12 +66,10 @@ Downloaded on the user's tap; none is in the APK.
   Technology Research Group at the University of Helsinki, int8 ONNX exports by Xenova
   (huggingface.co/Xenova). The Hugging Face model cards state Apache-2.0; the OPUS-MT project also
   publishes its models under CC-BY 4.0.
-- mux voices for Talk mode: sherpa-onnx 1.13.8 (https://github.com/k2-fsa/sherpa-onnx), Apache-2.0,
-  with ONNX Runtime (https://github.com/microsoft/onnxruntime), MIT, and espeak-ng
-  (https://github.com/espeak-ng/espeak-ng), GPL-3.0-or-later, linked into its native library, plus
-  espeak-ng's English pronunciation data, GPL-3.0-or-later; the Piper voices en_US-kristin-medium
-  and en_US-john-medium by Bryce Beattie (https://brycebeattie.com/files/tts/), trained on public
-  domain LibriVox recordings, public domain, int8 exports by the sherpa-onnx project.
+- mux voices for Talk mode, run by sherpa-onnx (above): the Piper voices en_US-kristin-medium and
+  en_US-john-medium by Bryce Beattie (https://brycebeattie.com/files/tts/), trained on public domain
+  LibriVox recordings, public domain, int8 exports by the sherpa-onnx project; and lexicon-en-us.txt
+  by the sherpa-onnx project, generated from CMUdict (BSD-2-Clause) and Misaki (Apache-2.0).
 - blink-multilingual-64M (huggingface.co/minishlab/blink-multilingual-64M) by Minish, MIT: the
   static embedding table of suggested replies' Language model, downloaded on Wi-Fi when the user
   turns it on and trimmed on the device.

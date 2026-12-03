@@ -33,8 +33,6 @@ fun main(args: Array<String>) {
     io.most.shared.AppConsoleLog.install()
     // Compose popups and dialogs must paint above embedded AppKit email views.
     System.setProperty("compose.layers.type", "WINDOW")
-    // Talk mode's own voices, downloaded only on the user's tap (talk-mode.md "mux voices").
-    io.most.shared.MuxVoices.platform = io.most.shared.DesktopMuxVoices.forThisMac()
     val synthetic = args.firstOrNull()?.takeIf { it.startsWith("/private/tmp/mux-test.") && it.endsWith("/core.sock") }
     require(args.isEmpty() || (synthetic != null && args.size in 1..3))
     val fixtureTarget = args.getOrNull(1)?.takeIf { synthetic != null }

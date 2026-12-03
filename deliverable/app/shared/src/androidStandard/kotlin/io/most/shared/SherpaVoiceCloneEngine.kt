@@ -39,7 +39,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.UUID
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 import kotlin.math.log10
@@ -70,7 +69,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
     private var denoiser: OfflineSpeechDenoiser? = null
 
     /** Synthesis runs on one thread; [generation] moves on at every stop, which ends the current utterance. */
-    private val speaker = Executors.newSingleThreadExecutor { r -> java.lang.Thread(r, "voice-clone-tts") }
+    // The speech thread shared with the mux voices, so the two never synthesize at once (SherpaRuntime).
+    private val speaker = SherpaRuntime.executor
     private var tts: OfflineTts? = null
     private val references = HashMap<Long, FloatArray>()
     private val generation = AtomicInteger()
@@ -450,12 +450,12 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
             out.play()
             val config = GenerationConfig(speed = rate.coerceIn(0.5f, 2f), referenceAudio = reference, referenceSampleRate = RATE,
                 numSteps = 3)
-            engine.generateWithConfigAndCallback(text, config) { chunk ->
-                if (generation.get() != gen) return@generateWithConfigAndCallback 0
+            engine.generateWithConfigAndCallback(text, config, SherpaRuntime.callback { chunk ->
+                if (generation.get() != gen) return@callback 0
                 out.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
                 written += chunk.size
                 1
-            }
+            })
             // Let the queued audio play out before the next utterance.
             while (generation.get() == gen && out.playbackHeadPosition < written) java.lang.Thread.sleep(20)
             return generation.get() == gen || written > 0

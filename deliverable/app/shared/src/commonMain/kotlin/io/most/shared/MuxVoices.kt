@@ -38,6 +38,10 @@ interface MuxVoicesPlatform {
     fun watchUnmetered(onUnmetered: () -> Unit): () -> Unit
     /** The engine for "mux:kristin" and "mux:john"; it reads only once installed. */
     val output: SpeechOutput
+    /** Reads the sentences the mux voices can't pronounce (talk-mode.md "Words outside the dictionary"). */
+    fun setFallback(fallback: SpeechOutput) {}
+    /** Frees the loaded voice when Talk mode closes (talk-mode.md "Speed and memory"). */
+    fun release() {}
 }
 
 sealed class MuxVoicesState {

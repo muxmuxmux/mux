@@ -202,18 +202,19 @@ The settings are stored in the Core's global preferences on the device.
 ## mux voices
 
 mux has two voices of its own, so reading aloud sounds the same on every device and does not
-depend on the phone's text-to-speech engine. Nothing of them is in the APK: they are one optional
-download, English only. The F-Droid build, which downloads no prebuilt native code, has no mux
-voices and reads with the system voices.
+depend on the phone's text-to-speech engine. They run on the same on-device speech engine as
+friends' voices (sherpa-onnx, already in the app); only their voice data is downloaded, on the
+user's tap, English only. They are Android only, and the F-Droid edition has none.
 
-- **What is downloaded.** The speech engine (sherpa-onnx with ONNX Runtime) and two English Piper
-  voices, **Kristin** (female) and **John** (male), with the English pronunciation data of
-  espeak-ng, so words the voices don't know are spelled out by their sound rather than skipped.
-  Pinned versions, sources and checksums are in [apps.md](apps.md#text-to-speech-sherpa-onnx).
-  On Android the download is about 51 MB and takes about 61 MB once installed; on the Mac about
-  51 MB and 70 MB.
+- **What is downloaded.** Two English Piper voices, **Kristin** (female) and **John** (male),
+  and an English pronunciation dictionary: about 48 MB to download and 43 MB once installed.
+  No program code is downloaded. Pinned sources and checksums are in
+  [apps.md](apps.md#text-to-speech-sherpa-onnx).
+- **Words outside the dictionary.** The dictionary has about 168,000 English words. A word it
+  doesn't have (a rare name, slang, a typo) can't be pronounced by the mux voices, so a sentence
+  with such a word is read with the system voice instead and nothing is left out.
 - **When it is offered.** The first time Talk mode opens, the talk area offers **Get mux voices
-  (51 MB)** with **Not now**; Talk settings offer the same row until it is done. Nothing downloads
+  (48 MB)** with **Not now**; Talk settings offer the same row until it is done. Nothing downloads
   before the user's tap, and until it is done replies use the system voice.
 - **Network.** On Wi-Fi the download starts at once. On mobile data mux asks first: **Use mobile
   data** downloads now, **Wait for Wi-Fi** starts it when Wi-Fi is next available while mux runs.
@@ -223,10 +224,11 @@ voices and reads with the system voices.
   failure shows its reason with **Retry**; a partial download stays until Retry or Delete.
 - **Storage.** The voices count in Storage as on-device models, and Talk settings show their size
   with **Delete**. Deleting them returns reading aloud to the system voice.
-- **Speed.** Speech is made one sentence at a time and played as each one is ready, so reading
-  starts after the first sentence. On a Mac (Apple silicon, two threads) the real-time factor is
-  about 0.15 for Kristin and 0.17 for John: a 4 s sentence takes under 0.7 s to make. The phone's
-  factor is measured after install; the app logs it per utterance without the text.
+- **Speed and memory.** Speech is made one sentence at a time and played as each one is ready, so
+  reading starts after the first sentence. The mux voices and friends' voices share one speech
+  thread, so they never synthesize at the same time, and a voice is unloaded when Talk mode
+  closes. The phone's real-time factor is measured after install; the app logs it per utterance
+  without the text.
 
 ## Platforms
 

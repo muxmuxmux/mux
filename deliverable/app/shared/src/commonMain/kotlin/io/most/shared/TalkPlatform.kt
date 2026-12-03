@@ -20,6 +20,11 @@ expect fun HeadsetTalkButton(enabled: Boolean, onPress: () -> Unit)
 @Composable
 fun rememberTalkOutput(): SpeechOutput {
     val system = rememberSpeechOutput()
+    // Words the mux voices can't say go to the system voice; their memory is freed when this closes.
+    androidx.compose.runtime.DisposableEffect(system) {
+        MuxVoices.platform?.setFallback(system)
+        onDispose { MuxVoices.platform?.release() }
+    }
     return androidx.compose.runtime.remember(system) {
         TalkSpeechRouter(system, mux = { MuxVoices.platform?.output }, muxInstalled = { MuxVoices.installed })
     }
