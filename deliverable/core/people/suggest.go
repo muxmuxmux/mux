@@ -100,6 +100,8 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 		hasChat bool
 		// hasCard is true when the person has a contact card.
 		hasCard bool
+		// hasPhoto is true when the person has a face the user named in Google Photos.
+		hasPhoto bool
 		// directory is true for a person of directory-only identities (no chat, no card).
 		directory bool
 		// relation is the strongest directory relation of its identities.
@@ -125,7 +127,7 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 				continue
 			}
 			nearbyNames[id.ID] = alias
-			key := strings.Join(nameWords(alias), " ")
+			key := strings.Join(personNameWords(alias), " ")
 			if owner, exists := nearbyNameOwners[key]; exists && owner != p.id {
 				ambiguousNearbyNames[key] = true
 			}
@@ -133,8 +135,9 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 		}
 	}
 	cands := make([]*cand, len(plans))
-	index := map[string][]int{}  // word → candidate indexes, ascending
-	nonDir := map[string][]int{} // the same, without directory persons
+	index := map[string][]int{}      // word → candidate indexes, ascending
+	nonDir := map[string][]int{}     // the same, without directory persons
+	canonIndex := map[string][]int{} // nickname-folded word → candidate indexes, ascending
 	for ci, p := range plans {
 		c := &cand{plan: p, networks: map[string]bool{}, keys: map[string]bool{}, cardNames: map[string]bool{}}
 		cands[ci] = c
@@ -155,7 +158,7 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 					c.fullNames[full] = true
 				}
 			}
-			words := nameWords(name)
+			words := personNameWords(name)
 			key := strings.Join(words, " ")
 			if len(words) == 0 {
 				return
@@ -189,7 +192,7 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			}
 			if IsNearbyNetwork(id.Ref.Network) {
 				alias, trusted := nearbyNames[id.ID]
-				if !trusted || ambiguousNearbyNames[strings.Join(nameWords(alias), " ")] {
+				if !trusted || ambiguousNearbyNames[strings.Join(personNameWords(alias), " ")] {
 					continue
 				}
 				id.Name, id.known = alias, true
@@ -200,6 +203,9 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			// Contact cards count as names, not as networks (people.md "Suggestions"), so a contact
 			// saved twice, or a card and a chat identity, can still be suggested.
 			card := IsContactNetwork(id.Ref.Network)
+			if id.Ref.Network == "gphotos" {
+				c.hasPhoto = true
+			}
 			if card {
 				c.hasCard = true
 			} else {
@@ -220,23 +226,47 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 				words[w] = true
 			}
 		}
-		c.directory = !c.hasChat && !c.hasCard && len(c.networks) > 0
+		// A named photo face is the user's own label, like a card (people.md "Suggestions").
+		c.directory = !c.hasChat && !c.hasCard && !c.hasPhoto && len(c.networks) > 0
 		for w := range words {
 			index[w] = append(index[w], ci)
 			if !c.directory {
 				nonDir[w] = append(nonDir[w], ci)
 			}
 		}
+		canon := map[string]bool{}
+		for _, n := range c.names {
+			for _, w := range canonicalWords(n) {
+				canon[w] = true
+			}
+		}
+		for w := range canon {
+			canonIndex[w] = append(canonIndex[w], ci)
+		}
 	}
 	for w := range index {
 		sort.Ints(index[w])
 		sort.Ints(nonDir[w])
 	}
+	for w := range canonIndex {
+		sort.Ints(canonIndex[w])
+	}
 
+	// curated persons are only the user's own labels: a contact card or a named photo face.
+	curated := func(c *cand) bool { return (c.hasCard || c.hasPhoto) && !c.hasChat }
+	photoOnly := func(c *cand) bool { return c.hasPhoto && !c.hasChat && !c.hasCard }
 	eligibleNamePair := func(a, b *cand) bool {
-		cardAndDirectory := (a.hasCard && !a.hasChat && b.directory) || (b.hasCard && !b.hasChat && a.directory)
-		return b.known && (a.hasChat || b.hasChat || cardAndDirectory) && !(a.directory && b.directory) &&
+		cardAndDirectory := (curated(a) && b.directory) || (curated(b) && a.directory)
+		photoAndCard := (photoOnly(a) && curated(b)) || (photoOnly(b) && curated(a))
+		return b.known && (a.hasChat || b.hasChat || cardAndDirectory || photoAndCard) && !(a.directory && b.directory) &&
 			disjoint(a.networks, b.networks) && disjoint(a.keys, b.keys)
+	}
+	// A photo face ranks below the same match between chat or card persons.
+	photoPenalty := func(a, b *cand) int {
+		if photoOnly(a) || photoOnly(b) {
+			return -3
+		}
+		return 0
 	}
 	evaluated := map[[2]int]*Suggestion{}
 	var out []*Suggestion
@@ -308,7 +338,7 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 				if a.cardNames[strings.Join(words, " ")] || cardHas(b.cardNames, words) {
 					reason = "Name in your contacts"
 				}
-				add(pk, reason, suggestionScore(a.names, b.names, words, a.hasCard || b.hasCard, max(a.relation, b.relation)))
+				add(pk, reason, suggestionScore(a.names, b.names, words, a.hasCard || b.hasCard, max(a.relation, b.relation))+photoPenalty(a, b))
 			}
 		}
 	}
@@ -454,6 +484,81 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			}
 		}
 	}
+	if !strict {
+		// Names that share at least two words in any order, nickname forms and one spelling
+		// included (people.md "Suggestions").
+		common := func(w string) bool { return len(canonIndex[w]) > commonNameWordPeople }
+		for ai, a := range cands {
+			if a.plan.self || !a.known {
+				continue
+			}
+			near := map[int]bool{}
+			for _, n := range a.names {
+				for _, w := range canonicalWords(n) {
+					if common(w) {
+						continue
+					}
+					for _, bi := range canonIndex[w] {
+						near[bi] = true
+					}
+				}
+			}
+			order := make([]int, 0, len(near))
+			for bi := range near {
+				order = append(order, bi)
+			}
+			sort.Ints(order)
+			for _, bi := range order {
+				pk := [2]int{min(ai, bi), max(ai, bi)}
+				if _, seen := evaluated[pk]; bi == ai || seen {
+					continue
+				}
+				b := cands[bi]
+				if !eligibleNamePair(a, b) {
+					continue
+				}
+				best, bestScore := tokenMatch{}, -1<<31
+				for _, na := range a.names {
+					for _, nb := range b.names {
+						m := matchTokens(na, nb)
+						if m.count() < 2 || len(m.shared) == 0 {
+							continue
+						}
+						distinct, rare := 0, 0
+						for _, w := range m.shared {
+							if !common(w) {
+								distinct++
+							}
+							if len(canonIndex[w]) == 2 && len(w) >= 4 {
+								rare++
+							}
+						}
+						if m.fuzzy[0] != "" && !common(canonicalWord(m.fuzzy[0])) {
+							distinct++
+						}
+						if distinct == 0 {
+							continue
+						}
+						if score := 2 + 3*rare; score > bestScore {
+							best, bestScore = m, score
+						}
+					}
+				}
+				if bestScore < 0 {
+					continue
+				}
+				evaluated[pk] = nil
+				if g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
+					continue
+				}
+				card := 0
+				if a.hasCard || b.hasCard {
+					card = 4
+				}
+				add(pk, tokenReason(best), bestScore+card+2*max(a.relation, b.relation)+photoPenalty(a, b))
+			}
+		}
+	}
 	out = capPerPerson(out, maxSuggestionsPerPerson)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PersonIDs[0] != out[j].PersonIDs[0] {
@@ -465,6 +570,10 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 }
 
 const similarPictureReason = "Similar profile pictures"
+
+// commonNameWordPeople is how many of the user's people may share a name word before it stops
+// being distinctive on its own ("John", "Smith").
+const commonNameWordPeople = 12
 
 // A common word can create too many unrelated pairs to provide useful spelling evidence.
 const maxSpellingAnchorPeople = 96
