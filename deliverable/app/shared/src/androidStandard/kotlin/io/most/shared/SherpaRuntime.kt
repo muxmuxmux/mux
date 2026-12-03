@@ -18,9 +18,9 @@ object SherpaRuntime {
      * so a plain lambda fails with NoSuchMethodError.
      */
     @Suppress("UNCHECKED_CAST")
-    fun callback(f: (FloatArray) -> Int): (FloatArray) -> Int = CallbackAdapter(f) as (FloatArray) -> Int
+    fun callback(f: (FloatArray) -> Int): (FloatArray) -> Int = ChunkCallback(f) as (FloatArray) -> Int
 
-    private class CallbackAdapter(private val f: (FloatArray) -> Int) : (FloatArray) -> Int? {
+    private class ChunkCallback(private val f: (FloatArray) -> Int) : (FloatArray) -> Int? {
         override fun invoke(samples: FloatArray): Int? = f(samples)
     }
 }
