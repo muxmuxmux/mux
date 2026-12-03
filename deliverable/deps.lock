@@ -181,7 +181,7 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 
 # Graph's gazetteer (graph.md "The gazetteer", NOTICE): GeoNames, CC-BY 4.0, compacted by
 # scripts/build-gazetteer.py into core/graph/geo/cities.tsv.gz and countries.tsv.
-#   geonames cities15000.zip  (dump of 2026-11-23)  sha256 acdd89371e0ae9c4b38e120c7d3cfe7cd40bf0613bb6c5910cb1dd416c2065d6
+#   geonames cities1000.zip   (dump of 2026-12-03)  sha256 92317bfafd30a56e0a0a7de2995ad663d72e0d25d609b891af9f6a6ba9671c00
 #   geonames countryInfo.txt                         sha256 79f8f59ea01cbb40438bf1856dd6c2ff201f03f8fc72d0530b2646aaf603ef04
 #   geonames admin1CodesASCII.txt                    sha256 2e4867f5397acb056ea26377601b57af37cb4c81399770225018e9e439e91ad3
 #   https://download.geonames.org/export/dump/

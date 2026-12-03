@@ -1,4 +1,4 @@
-// Package geo is Graph's on-device gazetteer (graph.md "The gazetteer"): GeoNames cities15000
+// Package geo is Graph's on-device gazetteer (graph.md "The gazetteer"): GeoNames cities1000
 // (CC-BY 4.0, see deliverable/NOTICE), compacted by deliverable/scripts/build-gazetteer.py into
 // cities.tsv.gz. Matching never leaves the device.
 package geo
@@ -9,6 +9,7 @@ import (
 	"compress/gzip"
 	_ "embed"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,7 +39,7 @@ type Place struct {
 var (
 	once      sync.Once
 	places    []Place
-	byName    map[string][]int // folded name or alternate name → place indexes
+	byName    nameIndex // folded name or alternate name → place indexes
 	countries map[string]string
 	names     map[string]string // country code → English name
 )
@@ -58,7 +59,7 @@ func Fold(s string) string {
 }
 
 func load() {
-	byName = map[string][]int{}
+	names0 := map[string][]int32{}
 	countries = map[string]string{}
 	names = map[string]string{}
 	for _, line := range strings.Split(countriesTSV, "\n") {
@@ -82,6 +83,7 @@ func load() {
 	if err != nil {
 		return
 	}
+	seen := map[string]bool{}
 	sc := bufio.NewScanner(zr)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	for sc.Scan() {
@@ -93,17 +95,102 @@ func load() {
 		lon, _ := strconv.ParseFloat(p[2], 64)
 		pop, _ := strconv.Atoi(p[5])
 		i := len(places)
-		places = append(places, Place{ID: i, Name: p[0], Lat: lat, Lon: lon, Country: p[3], Region: p[4], Population: pop})
-		seen := map[string]bool{}
+		// Copies, not substrings: a substring would keep the whole line with its alternate names.
+		places = append(places, Place{ID: i, Name: strings.Clone(p[0]), Lat: lat, Lon: lon, Country: intern(p[3]),
+			Region: intern(p[4]), Population: pop})
+		clear(seen)
 		for _, n := range append([]string{p[0]}, strings.Split(p[6], "|")...) {
 			k := Fold(n)
 			if k == "" || seen[k] {
 				continue
 			}
 			seen[k] = true
-			byName[k] = append(byName[k], i)
+			names0[k] = append(names0[k], int32(i))
 		}
 	}
+	places = slices.Clip(places)
+	byName = newNameIndex(names0)
+	grid = map[int32][]int32{}
+	for i := range places {
+		c := cellOf(places[i].Lat, places[i].Lon)
+		grid[c] = append(grid[c], int32(i))
+	}
+	interned = nil
+}
+
+// nameIndex maps folded names to place indexes in a few flat arrays: the sorted names in one
+// string, found by binary search. A Go map of the same ~200k names took several times the memory.
+type nameIndex struct {
+	keys   string
+	keyEnd []uint32 // keys[keyEnd[i-1]:keyEnd[i]] is name i
+	idEnd  []uint32 // ids[idEnd[i-1]:idEnd[i]] are name i's places
+	ids    []int32
+}
+
+func newNameIndex(m map[string][]int32) nameIndex {
+	sorted := make([]string, 0, len(m))
+	size, count := 0, 0
+	for k, v := range m {
+		sorted = append(sorted, k)
+		size += len(k)
+		count += len(v)
+	}
+	slices.Sort(sorted)
+	var b strings.Builder
+	b.Grow(size)
+	x := nameIndex{keyEnd: make([]uint32, len(sorted)), idEnd: make([]uint32, len(sorted)), ids: make([]int32, 0, count)}
+	for i, k := range sorted {
+		b.WriteString(k)
+		x.keyEnd[i] = uint32(b.Len())
+		x.ids = append(x.ids, m[k]...)
+		x.idEnd[i] = uint32(len(x.ids))
+	}
+	x.keys = b.String()
+	return x
+}
+
+func (x nameIndex) key(i int) string {
+	start := uint32(0)
+	if i > 0 {
+		start = x.keyEnd[i-1]
+	}
+	return x.keys[start:x.keyEnd[i]]
+}
+
+// lookup is the places of a folded name, nil when unknown.
+func (x nameIndex) lookup(k string) []int32 {
+	lo, hi := 0, len(x.keyEnd)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if x.key(mid) < k {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo == len(x.keyEnd) || x.key(lo) != k {
+		return nil
+	}
+	start := uint32(0)
+	if lo > 0 {
+		start = x.idEnd[lo-1]
+	}
+	return x.ids[start:x.idEnd[lo]]
+}
+
+// interned holds one copy of each repeated short string (country codes, regions) while loading.
+var interned map[string]string
+
+func intern(s string) string {
+	if interned == nil {
+		interned = map[string]string{}
+	}
+	if v, ok := interned[s]; ok {
+		return v
+	}
+	v := strings.Clone(s)
+	interned[v] = v
+	return v
 }
 
 func ensure() { once.Do(load) }
@@ -123,7 +210,7 @@ func CountryName(code string) string {
 // City matches a city name, optionally in a country (a name or code); the most populous match wins.
 func City(city, country string) (Place, bool) {
 	ensure()
-	cands := byName[Fold(city)]
+	cands := byName.lookup(Fold(city))
 	if len(cands) == 0 {
 		return Place{}, false
 	}
@@ -132,7 +219,8 @@ func City(city, country string) (Place, bool) {
 		cc = CountryCode(country)
 	}
 	best := -1
-	for _, i := range cands {
+	for _, j := range cands {
+		i := int(j)
 		if cc != "" && places[i].Country != cc {
 			continue
 		}
@@ -192,6 +280,12 @@ func LocateIn(text, country string) (Place, string, bool) {
 			if j > 0 && utf8.RuneCountInString(Fold(cand)) < 4 {
 				continue
 			}
+			// A part that is a region's whole name is no city; a word of it is no city either.
+			if j > 0 {
+				if _, ok := Region(parts[i], cc); ok {
+					break
+				}
+			}
 			if p, ok := City(cand, cc); ok && (cc == "" || p.Country == cc) {
 				return p, cc, true
 			}
@@ -229,15 +323,45 @@ func candidates(part string) []string {
 	return out
 }
 
+// grid lists the places in each 1° by 1° cell, so a search near a point reads only the cells
+// around it.
+var grid map[int32][]int32
+
+func cellOf(lat, lon float64) int32 {
+	return int32(math.Floor(lat)+90)*360 + int32(math.Floor(lon)+180)
+}
+
+// around calls f with every place within km of a point, and possibly some farther ones.
+func around(lat, lon, km float64, f func(i int)) {
+	dLat := km/111 + 1
+	cos := math.Cos(lat * math.Pi / 180)
+	if lat+dLat >= 90 || lat-dLat <= -90 || cos < 0.05 || km/(111*cos)+1 >= 180 {
+		for i := range places {
+			f(i)
+		}
+		return
+	}
+	dLon := km/(111*cos) + 1
+	for y := math.Floor(lat - dLat); y <= math.Floor(lat+dLat); y++ {
+		for x := math.Floor(lon - dLon); x <= math.Floor(lon+dLon); x++ {
+			// Wrap across the antimeridian.
+			wx := math.Mod(x+180+360, 360) - 180
+			for _, i := range grid[cellOf(y, wx)] {
+				f(int(i))
+			}
+		}
+	}
+}
+
 // Nearest is the nearest place to a point within maxKm.
 func Nearest(lat, lon, maxKm float64) (Place, bool) {
 	ensure()
 	best, bestD := -1, maxKm
-	for i := range places {
-		if d := Distance(lat, lon, places[i].Lat, places[i].Lon); d <= bestD {
+	around(lat, lon, maxKm, func(i int) {
+		if d := Distance(lat, lon, places[i].Lat, places[i].Lon); d < bestD || d == bestD && (best < 0 || i < best) {
 			best, bestD = i, d
 		}
-	}
+	})
 	if best < 0 {
 		return Place{}, false
 	}
@@ -248,11 +372,12 @@ func Nearest(lat, lon, maxKm float64) (Place, bool) {
 func Largest(lat, lon, km float64) (Place, bool) {
 	ensure()
 	best := -1
-	for i := range places {
-		if Distance(lat, lon, places[i].Lat, places[i].Lon) <= km && (best < 0 || places[i].Population > places[best].Population) {
+	around(lat, lon, km, func(i int) {
+		if Distance(lat, lon, places[i].Lat, places[i].Lon) <= km && (best < 0 || places[i].Population > places[best].Population ||
+			places[i].Population == places[best].Population && i < best) {
 			best = i
 		}
-	}
+	})
 	if best < 0 {
 		return Place{}, false
 	}
