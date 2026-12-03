@@ -11,10 +11,22 @@ import android.os.Looper
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.bluetooth.BluetoothDevice
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.OutcomeReceiver
+import android.telecom.CallEndpointException
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import android.telecom.InCallService
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
-import io.most.shared.AudioRouteUi
+import io.most.shared.AudioRouteKind
+import io.most.shared.AudioRouteOption
+import io.most.shared.CallAudio
+import io.most.shared.lastNonSpeaker
+import io.most.shared.speakerToggleTarget
 import io.most.shared.CallPhase
 import io.most.shared.CallUi
 import io.most.shared.InCallUi
@@ -32,6 +44,12 @@ object CellularCalls {
 
     private val calls = mutableListOf<Call>()
     private val names = ConcurrentHashMap<String, String>()
+    private val photos = ConcurrentHashMap<String, ImageBitmap>()
+    // Android 14+: the call endpoints Telecom reports; earlier, CallAudioState.
+    @Volatile private var endpoints: List<Any> = emptyList()
+    @Volatile private var endpoint: Any? = null
+    /** The route Speaker returns to (phone.md "Audio routes"). */
+    @Volatile private var speakerReturnTo: String? = null
     private val _ui = MutableStateFlow(InCallUi())
     val ui: StateFlow<InCallUi> = _ui
     private val main = Handler(Looper.getMainLooper())
@@ -54,8 +72,19 @@ object CellularCalls {
     fun onCallRemoved(call: Call) {
         call.unregisterCallback(callback)
         synchronized(calls) { calls -= call }
+        if (current().isEmpty()) {
+            speakerReturnTo = null
+            endpoint = null
+            endpoints = emptyList()
+        }
         publish()
     }
+
+    @androidx.annotation.RequiresApi(34)
+    fun onEndpointChanged(e: CallEndpoint) { endpoint = e; publish() }
+
+    @androidx.annotation.RequiresApi(34)
+    fun onAvailableEndpointsChanged(list: List<CallEndpoint>) { endpoints = list; publish() }
 
     fun onAudioStateChanged() = publish()
 
@@ -85,8 +114,8 @@ object CellularCalls {
 
     private fun publish() {
         val (primary, other) = pair()
-        val audio = service?.callAudioState
-        val routes = audio?.let { a -> routeMap.filter { (mask, _) -> a.supportedRouteMask and mask == mask }.map { it.value } }.orEmpty()
+        val audio = audio()
+        speakerReturnTo = lastNonSpeaker(speakerReturnTo, audio)
         val canMerge = primary != null && (primary.conferenceableCalls.isNotEmpty() ||
             primary.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE))
         val canSwap = (other != null && other.stateCompat() == Call.STATE_HOLDING) ||
@@ -94,20 +123,69 @@ object CellularCalls {
         _ui.value = InCallUi(
             primary = primary?.let(::toUi),
             secondary = other?.let(::toUi),
-            muted = audio?.isMuted == true,
-            route = audio?.route?.let(routeMap::get) ?: AudioRouteUi.Earpiece,
-            routes = routes,
+            muted = muted(),
+            audio = audio,
+            speakerReturnTo = speakerReturnTo,
             canMerge = canMerge,
             canSwap = canSwap,
         )
     }
 
-    private val routeMap = linkedMapOf(
-        CallAudioState.ROUTE_EARPIECE to AudioRouteUi.Earpiece,
-        CallAudioState.ROUTE_SPEAKER to AudioRouteUi.Speaker,
-        CallAudioState.ROUTE_WIRED_HEADSET to AudioRouteUi.Wired,
-        CallAudioState.ROUTE_BLUETOOTH to AudioRouteUi.Bluetooth,
-    )
+    @Suppress("DEPRECATION")
+    private fun muted(): Boolean = service?.callAudioState?.isMuted == true
+
+    /** The routes on offer and the active one, by endpoint on Android 14+, else by CallAudioState. */
+    @Suppress("DEPRECATION")
+    private fun audio(): CallAudio {
+        if (Build.VERSION.SDK_INT >= 34 && endpoints.isNotEmpty()) {
+            val list = endpoints.filterIsInstance<CallEndpoint>()
+            return CallAudio(
+                list.map { AudioRouteOption(it.identifier.toString(), endpointKind(it.endpointType), endpointName(it)) },
+                (endpoint as? CallEndpoint)?.identifier?.toString(),
+            )
+        }
+        val a = service?.callAudioState ?: return CallAudio()
+        val routes = buildList {
+            if (a.supportedRouteMask and CallAudioState.ROUTE_EARPIECE != 0) add(AudioRouteOption("route:earpiece", AudioRouteKind.Earpiece, "Phone"))
+            if (a.supportedRouteMask and CallAudioState.ROUTE_SPEAKER != 0) add(AudioRouteOption("route:speaker", AudioRouteKind.Speaker, "Speaker"))
+            if (a.supportedRouteMask and CallAudioState.ROUTE_WIRED_HEADSET != 0) add(AudioRouteOption("route:wired", AudioRouteKind.Wired, "Wired headset"))
+            if (a.supportedRouteMask and CallAudioState.ROUTE_BLUETOOTH != 0) {
+                val devices = a.supportedBluetoothDevices.orEmpty()
+                if (devices.isEmpty()) add(AudioRouteOption("route:bluetooth", AudioRouteKind.Bluetooth, "Bluetooth"))
+                for (d in devices) add(AudioRouteOption("bt:" + d.address, AudioRouteKind.Bluetooth, deviceName(d)))
+            }
+        }
+        val active = when (a.route) {
+            CallAudioState.ROUTE_EARPIECE -> "route:earpiece"
+            CallAudioState.ROUTE_SPEAKER -> "route:speaker"
+            CallAudioState.ROUTE_WIRED_HEADSET -> "route:wired"
+            CallAudioState.ROUTE_BLUETOOTH -> a.activeBluetoothDevice?.let { "bt:" + it.address }
+                ?.takeIf { id -> routes.any { it.id == id } } ?: routes.firstOrNull { it.kind == AudioRouteKind.Bluetooth }?.id
+            else -> null
+        }
+        return CallAudio(routes, active)
+    }
+
+    private fun endpointKind(type: Int): AudioRouteKind = when (type) {
+        CallEndpoint.TYPE_EARPIECE -> AudioRouteKind.Earpiece
+        CallEndpoint.TYPE_SPEAKER -> AudioRouteKind.Speaker
+        CallEndpoint.TYPE_WIRED_HEADSET -> AudioRouteKind.Wired
+        CallEndpoint.TYPE_BLUETOOTH -> AudioRouteKind.Bluetooth
+        else -> AudioRouteKind.Other
+    }
+
+    @androidx.annotation.RequiresApi(34)
+    private fun endpointName(e: CallEndpoint): String = when (e.endpointType) {
+        CallEndpoint.TYPE_EARPIECE -> "Phone"
+        CallEndpoint.TYPE_SPEAKER -> "Speaker"
+        CallEndpoint.TYPE_WIRED_HEADSET -> "Wired headset"
+        CallEndpoint.TYPE_BLUETOOTH -> e.endpointName?.toString()?.ifBlank { null } ?: "Bluetooth"
+        else -> e.endpointName?.toString()?.ifBlank { null } ?: "Other device"
+    }
+
+    /** A Bluetooth device's name; Android needs the nearby-devices permission to read it. */
+    private fun deviceName(d: BluetoothDevice): String =
+        runCatching { @Suppress("MissingPermission") d.name }.getOrNull()?.ifBlank { null } ?: "Bluetooth"
 
     private fun toUi(call: Call): CallUi {
         val num = number(call)
@@ -133,6 +211,7 @@ object CellularCalls {
             canHold = d.can(Call.Details.CAPABILITY_HOLD) || d.can(Call.Details.CAPABILITY_SUPPORT_HOLD),
             canSplit = d.can(Call.Details.CAPABILITY_SEPARATE_FROM_CONFERENCE),
             canDisconnectChild = d.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE),
+            photo = photos[num],
         )
     }
 
@@ -146,27 +225,28 @@ object CellularCalls {
         }.getOrDefault("")
     }
 
-    /** The front call's number and when it began, for its live transcript. */
-    fun primaryNumberAndStart(): Pair<String, Long>? = pair().first?.let { number(it) to it.details.creationTimeMillis }
-
     fun callId(call: Call): String = System.identityHashCode(call).toString()
 
     fun number(call: Call): String = call.details.handle?.schemeSpecificPart.orEmpty()
 
-    /** The name on the phone's contact card for [number], if contacts may be read. */
+    /** The name and photo on the phone's contact card for [number], if contacts may be read. */
     private fun lookUpName(context: Context, number: String) {
         if (number.isBlank() || names.containsKey(number)) return
         Thread {
-            val name = runCatching {
+            runCatching {
                 val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
-                context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else null
+                context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_URI),
+                    null, null, null)?.use {
+                    if (!it.moveToFirst()) return@use
+                    it.getString(0)?.takeIf { n -> n.isNotBlank() }?.let { n -> names[number] = n }
+                    it.getString(1)?.let { photo ->
+                        context.contentResolver.openInputStream(Uri.parse(photo))?.use { input ->
+                            BitmapFactory.decodeStream(input)?.asImageBitmap()?.let { b -> photos[number] = b }
+                        }
+                    }
                 }
-            }.getOrNull()
-            if (!name.isNullOrBlank()) {
-                names[number] = name
-                main.post { publish() }
             }
+            main.post { publish() }
         }.start()
     }
 
@@ -188,9 +268,32 @@ object CellularCalls {
 
     fun mute(on: Boolean) { service?.setMuted(on) }
 
-    fun route(r: AudioRouteUi) {
-        val mask = routeMap.entries.firstOrNull { it.value == r }?.key ?: return
-        service?.setAudioRoute(mask)
+    /** Switches to a route the user picked, or Speaker toggled (phone.md "Audio routes"). */
+    @Suppress("DEPRECATION")
+    fun route(id: String) {
+        val svc = service ?: return
+        if (Build.VERSION.SDK_INT >= 34 && endpoints.isNotEmpty()) {
+            val target = endpoints.filterIsInstance<CallEndpoint>().firstOrNull { it.identifier.toString() == id } ?: return
+            svc.requestCallEndpointChange(target, svc.mainExecutor, object : OutcomeReceiver<Void, CallEndpointException> {
+                override fun onResult(result: Void?) {}
+                override fun onError(error: CallEndpointException) { android.util.Log.w("most", "Audio route change failed: ${error.code}") }
+            })
+            return
+        }
+        when {
+            id.startsWith("bt:") -> svc.callAudioState?.supportedBluetoothDevices?.firstOrNull { "bt:" + it.address == id }
+                ?.let { svc.requestBluetoothAudio(it) }
+            id == "route:earpiece" -> svc.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
+            id == "route:speaker" -> svc.setAudioRoute(CallAudioState.ROUTE_SPEAKER)
+            id == "route:wired" -> svc.setAudioRoute(CallAudioState.ROUTE_WIRED_HEADSET)
+            id == "route:bluetooth" -> svc.setAudioRoute(CallAudioState.ROUTE_BLUETOOTH)
+        }
+    }
+
+    /** The notification's Speaker: on, or back to the route used before it. */
+    fun toggleSpeaker() {
+        val ui = _ui.value
+        speakerToggleTarget(ui.audio, ui.speakerReturnTo)?.let { route(it.id) }
     }
 
     fun dtmf(key: Char) {

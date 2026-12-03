@@ -1505,7 +1505,9 @@ icon.
 The **Call** button collects the ways the user can call the person and hands the call to the app
 that places it. `mux` never dials on its own. When `mux` is the phone app (see
 [phone.md](phone.md#default-phone-app)), a phone number opens `mux`'s own dial pad with the number
-filled in, and the user taps **Call** there.
+filled in, and the user taps **Call** there. The call then runs on `mux`'s in-call screen: a large
+avatar and name, a grid of round toggle buttons, and one red End button (see
+[phone.md](phone.md#in-call-screen)).
 
 - The options, in this order:
   - each of the person's phone numbers, from any identity (the phone's contacts, call history,
@@ -2311,7 +2313,8 @@ The composer has an attachment button and an emoji button in channel, group and 
     transcript from the field, leaving text the user typed before or around it, and closes the
     panel; when there is more than 10 seconds of audio or an edited transcript it asks first;
   - two send buttons, each sending only on the user's tap:
-    - **Send text** finishes the transcript ("Finishing transcript…"), closes the panel and sends
+    - **Send text** finishes the transcript ("Finishing transcript…", at most about 4 seconds,
+      then what was transcribed so far), closes the panel and sends
       the whole text field with the composer's own Send, so it goes as the reply, email body,
       scheduled or translated message the composer would send, with any earlier text included.
     - **Send voice** sends the audio as a voice note (see

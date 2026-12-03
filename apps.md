@@ -533,6 +533,14 @@ taps.
   the tail is 25 seconds long its text is settled and a new tail starts. The live transcript is the
   settled text followed by the tail's text. Pause stops both capture and transcription; Stop runs a
   last pass over the tail. Live passes take the same engine lock as voice-note transcriptions.
+- A live pass sizes Whisper's encoder window to the audio it covers instead of a padded 30 seconds,
+  returns one segment and skips the temperature fallback, so a pass over a few seconds of speech is
+  much faster than a full one. Voice-note transcription keeps the full settings.
+- Nothing waits on the engine without a bound: a pass that has not answered after 30 seconds fails
+  with "Transcription is taking too long", the final pass after a release or Send text gets 4
+  seconds before the transcript so far is used, and a pass abandoned this way keeps running in the
+  background while the next one is refused as busy until it ends. Decoding a voice note stops after
+  about 2 seconds without output once its input ended.
 - Why whisper.cpp and not the platform's on-device recognizer:
   - Android's `SpeechRecognizer.createOnDeviceSpeechRecognizer` (API 31+) is built for live
     microphone audio. Since API 33 it can read audio from a file descriptor

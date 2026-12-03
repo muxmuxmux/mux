@@ -65,8 +65,12 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit) {
                 Text("No text-to-speech voice is available on this device.", style = MaterialTheme.typography.bodySmall)
             } else {
                 val preview = { id: String -> output.stop(); output.speak("This is how replies will sound.", id, t.rate, t.pitch) }
-                VoiceRow("System default", t.voice.isBlank(), onPick = { set(TalkSettings.VOICE, "") }, onPreview = { preview("") })
-                for (v in voices) VoiceRow(v.label, t.voice == v.id, onPick = { set(TalkSettings.VOICE, v.id) }, onPreview = { preview(v.id) })
+                // The system voice first, then every voice installed on the device, by language.
+                VoiceRow("System voice", t.voice.isBlank(), onPick = { set(TalkSettings.VOICE, "") }, onPreview = { preview("") })
+                for ((language, group) in talkVoiceGroups(voices, deviceLanguage())) {
+                    Text(language, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                    for (v in group) VoiceRow(v.label, t.voice == v.id, onPick = { set(TalkSettings.VOICE, v.id) }, onPreview = { preview(v.id) })
+                }
                 ScaleSlider("Speed", t.rate) { set(TalkSettings.RATE, it.toString()) }
                 ScaleSlider("Pitch", t.pitch) { set(TalkSettings.PITCH, it.toString()) }
             }

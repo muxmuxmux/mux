@@ -6,7 +6,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -156,9 +158,10 @@ class VoiceComposeTest {
         val (s, rec, tr) = session()
         rec.feed(2.0)
         tr.gate = CompletableDeferred()
-        s.transcribeIfDue(); advanceUntilIdle()
+        // runCurrent, not advanceUntilIdle: idling would skip past the pass timeout while gated.
+        s.transcribeIfDue(); runCurrent()
         rec.feed(2.0)
-        s.transcribeIfDue(); advanceUntilIdle()
+        s.transcribeIfDue(); runCurrent()
         tr.gate!!.complete(Unit); advanceUntilIdle()
         assertEquals(1, tr.passes.size)
         s.transcribeIfDue(); advanceUntilIdle()
@@ -222,7 +225,7 @@ class VoiceComposeTest {
         val (s, rec, tr) = session()
         rec.feed(2.0)
         tr.gate = CompletableDeferred()
-        s.transcribeIfDue(); advanceUntilIdle()
+        s.transcribeIfDue(); runCurrent()
         s.edit("mine")
         tr.gate!!.complete(Unit); advanceUntilIdle()
         assertEquals("mine", s.transcript)
@@ -534,5 +537,66 @@ class VoiceComposeTest {
         advanceUntilIdle()
         assertEquals("w1 w2 w3", text)
         assertEquals(VoicePhase.Sending, s.phase)
+    }
+
+    // ---- never hang (talk-mode.md "What a press sends") ----
+
+    @Test
+    fun finishSendsWhatWasHeardWhenTheLastPassDoesNotReturn() = runTest {
+        val (s, rec, tr) = session()
+        rec.feed(2.0); s.transcribeIfDue(); advanceUntilIdle()
+        assertEquals("w1 w2", s.transcript)
+        rec.feed(2.0)
+        tr.gate = CompletableDeferred() // the engine never answers again
+        var text: String? = null
+        launch { text = s.finish() }
+        advanceTimeBy(VoiceSession.FINISH_WAIT_MS + 1)
+        runCurrent()
+        assertEquals("w1 w2", text, "the transcript so far, after a few seconds")
+        assertTrue(s.transcriptIncomplete)
+        assertFalse(s.transcribing, "the abandoned pass is cancelled")
+    }
+
+    @Test
+    fun aLivePassThatNeverReturnsFailsWithAReason() = runTest {
+        val (s, rec, tr) = session()
+        tr.gate = CompletableDeferred()
+        rec.feed(2.0); s.transcribeIfDue()
+        advanceTimeBy(VoiceSession.PASS_TIMEOUT_MS + 1)
+        runCurrent()
+        assertFalse(s.transcribing)
+        assertEquals("Transcription is taking too long", s.error)
+        // The next pass can run once the engine answers again.
+        tr.gate = null
+        rec.feed(1.0); s.transcribeIfDue(); advanceUntilIdle()
+        assertEquals("w1 w2 w3", s.transcript)
+    }
+
+    @Test
+    fun aBusyEngineIsNotShownAsAnError() = runTest {
+        val busy = object : LiveTranscriber {
+            override val ready = true
+            override suspend fun transcribe(samples: FloatArray): String = throw TranscriberBusy()
+        }
+        val rec = FakeVoiceRecorder()
+        val s = VoiceSession(rec, voiceSendability(ogg), 60_000, busy, CoroutineScope(StandardTestDispatcher(testScheduler)))
+        s.start()
+        rec.feed(2.0); s.transcribeIfDue(); advanceUntilIdle()
+        assertNull(s.error)
+        var text: String? = null
+        launch { text = s.finish() }
+        advanceUntilIdle()
+        assertEquals("", text, "finishing stops at a busy engine instead of retrying forever")
+    }
+
+    @Test
+    fun finishCompletesWithoutASpeechModel() = runTest {
+        val (s, rec) = session(transcriber = FakeTranscriber(ready = false))
+        rec.feed(2.0)
+        var text: String? = null
+        launch { text = s.finish() }
+        advanceUntilIdle()
+        assertEquals("", text)
+        assertFalse(s.transcriptIncomplete)
     }
 }

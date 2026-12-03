@@ -324,7 +324,12 @@ fun ComposerMediaButtons(
                 session.sendFailed("The recording was too short")
                 return@launch
             }
-            val err = runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) }
+            // Never left at "sending": a send that doesn't answer in time fails with a reason.
+            val started = nowMillis()
+            val err = kotlinx.coroutines.withTimeoutOrNull(TalkSender.VOICE_TIMEOUT_MS) {
+                runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) } ?: ""
+            }.let { if (it == null) "Sending the voice note timed out" else it.ifEmpty { null } }
+            voiceLog("voice panel send stage=voice ms=${nowMillis() - started} ok=${err == null}")
             sending = false
             if (err == null) {
                 // The voice note went instead of the text: only this recording's transcript leaves the draft.
@@ -346,15 +351,23 @@ fun ComposerMediaButtons(
             try {
                 if (host != null && binding != null) {
                     binding.push(session.finish())
-                    // Let the composer recompose with the new draft before its Send reads it.
-                    androidx.compose.runtime.withFrameNanos {}
-                    androidx.compose.runtime.withFrameNanos {}
+                    voiceLog("voice panel send stage=composer")
+                    // Let the composer recompose with the new draft before its Send reads it, without
+                    // waiting on frames that may not come.
+                    kotlinx.coroutines.withTimeoutOrNull(500) {
+                        androidx.compose.runtime.withFrameNanos {}
+                        androidx.compose.runtime.withFrameNanos {}
+                    }
                     session.close()
                     if (host.draft().isNotBlank()) host.send?.invoke()
                 } else {
                     val text = session.takeText()
                     if (text == null) { session.sendFailed("Nothing to send yet"); return@launch }
-                    val err = runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) }
+                    val started = nowMillis()
+                    val err = kotlinx.coroutines.withTimeoutOrNull(TalkSender.TEXT_TIMEOUT_MS) {
+                        runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) } ?: ""
+                    }.let { if (it == null) "Sending timed out" else it.ifEmpty { null } }
+                    voiceLog("voice panel send stage=text ms=${nowMillis() - started} ok=${err == null}")
                     if (err == null) { session.close(); onSent() } else session.sendFailed(err)
                 }
             } finally {
@@ -369,6 +382,7 @@ fun ComposerMediaButtons(
             sendability = if (canSend) voiceSendability(media) else VoiceSendability.No("This chat doesn't take voice messages"),
             maxDurationMs = voiceMaxDurationMs(media),
             sendVoice = { file -> runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
+            // TalkSender bounds both sends with a timeout.
             sendText = { text -> runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
             onExit = { talk = false },
             onSettings = { openTalkSettings?.invoke() })

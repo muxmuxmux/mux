@@ -431,7 +431,3 @@ func countCalls(ctx context.Context, st *store.Store) (int, error) {
 
 // NativeID is the native ID of the call item of a call-log row.
 func NativeID(rowID int64) string { return nativePrefix + strconv.FormatInt(rowID, 10) }
-
-// LiveTranscriptEngine marks a transcript made live during the call from the microphone only
-// (phone.md "Live transcription").
-const LiveTranscriptEngine = "whisper.cpp live microphone"

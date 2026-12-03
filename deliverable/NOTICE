@@ -217,7 +217,7 @@ Go modules in the core (125)
 - github.com/icholy/digest, v1.2.0, MIT, https://github.com/icholy/digest
 - github.com/imroc/req/v3 (github.com/beeper/req/v3), v3.0.0-20260925135712-b49593750e56, MIT, https://github.com/beeper/req
 - github.com/jmespath/go-jmespath, v0.4.0, Apache-2.0, https://github.com/jmespath/go-jmespath
-- github.com/keplersj/mautrix-xmpp (github.com/muxmuxmux/mautrix-xmpp), v0.2.2-0.20261202023956-029fc43f3ea1, MIT, https://github.com/muxmuxmux/mautrix-xmpp
+- github.com/keplersj/mautrix-xmpp (github.com/muxmuxmux/mautrix-xmpp), v0.2.2-0.20261202213512-2b5d6ed3f765, MIT, https://github.com/muxmuxmux/mautrix-xmpp
 - github.com/klauspost/compress, v1.20.4, Apache-2.0 AND MIT AND BSD-3-Clause, https://github.com/klauspost/compress
 - github.com/lib/pq, v1.12.3, MIT, https://github.com/lib/pq
 - github.com/mattn/go-colorable, v0.1.15, MIT, https://github.com/mattn/go-colorable
@@ -261,11 +261,11 @@ Go modules in the core (125)
 - go.mau.fi/mautrix-discord, v0.7.6-0.20261123104031-c0ade76546d2, AGPL-3.0, https://github.com/mautrix/discord
 - go.mau.fi/mautrix-gmessages, v0.2611.0, AGPL-3.0, https://github.com/mautrix/gmessages
 - go.mau.fi/mautrix-linkedin (github.com/muxmuxmux/linkedin), v0.2611.1-0.20261202174305-fe935a0e060b, AGPL-3.0, https://github.com/muxmuxmux/linkedin
-- go.mau.fi/mautrix-meta (github.com/muxmuxmux/meta), v0.2611.1-0.20261202173644-c44e0b0d2b3c, AGPL-3.0, https://github.com/muxmuxmux/meta
-- go.mau.fi/mautrix-signal (github.com/muxmuxmux/signal), v0.2611.1-0.20261202023725-ee2526f92bb5, AGPL-3.0, https://github.com/muxmuxmux/signal
-- go.mau.fi/mautrix-slack (github.com/muxmuxmux/slack), v0.2611.1-0.20261202020132-2f5938d559b5, AGPL-3.0, https://github.com/muxmuxmux/slack
-- go.mau.fi/mautrix-telegram (github.com/muxmuxmux/telegram), v0.2611.1-0.20261202022514-5846d299e680, AGPL-3.0, https://github.com/muxmuxmux/telegram
-- go.mau.fi/mautrix-twitter (github.com/muxmuxmux/twitter), v0.2609.1-0.20261202021546-e0dedb7584bb, AGPL-3.0, https://github.com/muxmuxmux/twitter
+- go.mau.fi/mautrix-meta (github.com/muxmuxmux/meta), v0.2611.1-0.20261202215312-1b418b02d716, AGPL-3.0, https://github.com/muxmuxmux/meta
+- go.mau.fi/mautrix-signal (github.com/muxmuxmux/signal), v0.2611.1-0.20261202192907-c6699245a66e, AGPL-3.0, https://github.com/muxmuxmux/signal
+- go.mau.fi/mautrix-slack (github.com/muxmuxmux/slack), v0.2611.1-0.20261202212937-b541e123f733, AGPL-3.0, https://github.com/muxmuxmux/slack
+- go.mau.fi/mautrix-telegram (github.com/muxmuxmux/telegram), v0.2611.1-0.20261202215312-403b5fddaf39, AGPL-3.0, https://github.com/muxmuxmux/telegram
+- go.mau.fi/mautrix-twitter (github.com/muxmuxmux/twitter), v0.2609.1-0.20261202202543-5d5eb21baeb4, AGPL-3.0, https://github.com/muxmuxmux/twitter
 - go.mau.fi/mautrix-whatsapp, v0.2611.0, AGPL-3.0, https://github.com/mautrix/whatsapp
 - go.mau.fi/util, v0.11.1, MPL-2.0, https://github.com/mautrix/go-util
 - go.mau.fi/webp, v0.3.0, BSD-3-Clause, https://pkg.go.dev/go.mau.fi/webp
@@ -296,7 +296,7 @@ Go modules in the core (125)
 - mellium.im/xmpp, v0.23.0, BSD-2-Clause AND BSD-3-Clause, https://codeberg.org/mellium/xmpp
 - rsc.io/qr, v0.2.0, BSD-3-Clause, https://pkg.go.dev/rsc.io/qr
 
-Android and Kotlin libraries (172)
+Android and Kotlin libraries (177)
 - Activity, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
 - Activity Compose, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
 - Activity Kotlin Extensions, 1.10.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/activity#1.10.1
@@ -316,6 +316,7 @@ Android and Kotlin libraries (172)
 - Annotation, 1.9.1, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/annotation#1.9.1
 - Annotation, 1.9.3, Apache-2.0, https://github.com/JetBrains/compose-jb
 - Apache Commons Lang, 3.20.0, Apache-2.0, https://commons.apache.org/proper/commons-lang/
+- atomicfu, 0.23.2, Apache-2.0, https://github.com/Kotlin/kotlinx.atomicfu
 - AutoValue Annotations, 1.6.3, Apache-2.0, https://github.com/google/auto/auto-value-parent/auto-value-annotations
 - barcode-scanning, 17.3.0, ML Kit Terms of Service, https://mvnrepository.com/artifact/com.google.mlkit/barcode-scanning
 - barcode-scanning-common, 17.0.0, ML Kit Terms of Service, https://mvnrepository.com/artifact/com.google.mlkit/barcode-scanning-common
@@ -360,6 +361,7 @@ Android and Kotlin libraries (172)
 - Compose Unit, 1.9.4, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/compose-ui#1.9.4
 - Compose Util, 1.9.3, Apache-2.0, https://github.com/JetBrains/compose-jb
 - Compose Util, 1.9.4, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/compose-ui#1.9.4
+- Compottie, 2.0.2, MIT, https://github.com/alexzhirkevich/compottie
 - Core, 1.16.0, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/core#1.16.0
 - Core Kotlin Extensions, 1.16.0, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/core#1.16.0
 - Emoji2, 1.4.0, Apache-2.0, https://developer.android.com/jetpack/androidx/releases/emoji2#1.4.0
@@ -372,6 +374,7 @@ Android and Kotlin libraries (172)
 - firebase-components, 16.1.0, Apache-2.0, https://mvnrepository.com/artifact/com.google.firebase/firebase-components
 - firebase-encoders, 16.1.0, Apache-2.0, https://mvnrepository.com/artifact/com.google.firebase/firebase-encoders
 - firebase-encoders-json, 17.1.0, Apache-2.0, https://mvnrepository.com/artifact/com.google.firebase/firebase-encoders-json
+- Fossify Phone (call handling, adapted), eb1d3859d2c060329a63bb8e8e2a5ccd2897b5ff, GPL-3.0-only, https://github.com/FossifyOrg/Phone
 - genai-common, 1.0.0-beta4, ML Kit Terms of Service, https://mvnrepository.com/artifact/com.google.mlkit/genai-common
 - genai-prompt, 1.0.0-beta4, ML Kit Terms of Service, https://mvnrepository.com/artifact/com.google.mlkit/genai-prompt
 - genai-schema, 1.0.0-alpha1, ASDKL, https://mvnrepository.com/artifact/com.google.mlkit/genai-schema
@@ -384,6 +387,7 @@ Android and Kotlin libraries (172)
 - javax.inject, 1, Apache-2.0, http://code.google.com/p/atinject/
 - JetBrains Java Annotations, 23.0.0, Apache-2.0, https://github.com/JetBrains/java-annotations
 - JSpecify annotations, 1.0.0, Apache-2.0, http://jspecify.org/
+- Keight, 0.0.04, MIT, https://github.com/alexzhirkevich/keight
 - Kotlin Stdlib, 2.3.21, Apache-2.0, https://kotlinlang.org/
 - Kotlin Stdlib Common, 2.3.21, Apache-2.0, https://kotlinlang.org/
 - Kotlin Stdlib Jdk7, 1.8.0, Apache-2.0, https://kotlinlang.org/
@@ -392,6 +396,7 @@ Android and Kotlin libraries (172)
 - kotlinx-coroutines-guava, 1.10.2, Apache-2.0, https://github.com/Kotlin/kotlinx.coroutines
 - kotlinx-coroutines-reactive, 1.10.2, Apache-2.0, https://github.com/Kotlin/kotlinx.coroutines
 - kotlinx-coroutines-slf4j, 1.10.2, Apache-2.0, https://github.com/Kotlin/kotlinx.coroutines
+- kotlinx-datetime, 0.7.1, Apache-2.0, https://github.com/Kotlin/kotlinx-datetime
 - kotlinx-io-bytestring, 0.8.0, Apache-2.0, https://github.com/Kotlin/kotlinx-io
 - kotlinx-io-core, 0.8.0, Apache-2.0, https://github.com/Kotlin/kotlinx-io
 - kotlinx-serialization-core, 1.9.0, Apache-2.0, https://github.com/Kotlin/kotlinx.serialization
