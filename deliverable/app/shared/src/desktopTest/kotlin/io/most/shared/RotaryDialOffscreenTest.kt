@@ -93,9 +93,12 @@ class RotaryDialOffscreenTest {
             checkPhone(width, 760, seen)
             val matches = assertNotNull(seen["matches"], "matches at $width dp")
             assertTrue(matches.bottom <= seen.getValue("handset").top + 1f, "matches not above the phone at $width dp")
+            // Text sits beside the number (phone.md "Placing a call"); ⌫ stays on the bottom row.
             val message = assertNotNull(seen["message"], "Message at $width dp")
-            assertTrue(message.top >= seen.getValue("dial").bottom, "Message not below the dial at $width dp")
-            assertTrue(message.bottom <= 760 + 1f, "Message off screen at $width dp")
+            assertTrue(message.bottom <= seen.getValue("handset").top + 1f, "Message not on the number row at $width dp")
+            val backspace = assertNotNull(seen["backspace"], "⌫ at $width dp")
+            assertTrue(backspace.top >= seen.getValue("dial").bottom, "⌫ not below the dial at $width dp")
+            assertTrue(backspace.bottom <= 760 + 1f, "⌫ off screen at $width dp")
             assertNull(seen["call"], "Call shows without a screen reader at $width dp")
         }
     }
