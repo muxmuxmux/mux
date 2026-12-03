@@ -50,5 +50,7 @@ class MostApp : Application() {
         // On-device transcription (apps.md "On-device language tools").
         io.most.shared.LanguageTools.speech = io.most.shared.AndroidSpeechEngine(this)
         io.most.shared.installAndroidTranslation(this)
+        // Friends' voices (talk-mode.md "Friends' voices"); none in the F-Droid edition.
+        io.most.shared.installAndroidVoiceClone(this)
     }
 }

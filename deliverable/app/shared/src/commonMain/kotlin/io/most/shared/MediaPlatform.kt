@@ -64,6 +64,9 @@ interface VoiceRecorder {
     fun dropSpeechBefore(index: Long)
 }
 
+/** A content-free diagnostic line for the voice panel and Talk mode (counts and timings only). */
+expect fun voiceLog(message: String)
+
 /** Pauses things that must not run in the background: runs [onBackground] when the app leaves the screen. */
 @Composable
 expect fun OnAppBackground(onBackground: () -> Unit)

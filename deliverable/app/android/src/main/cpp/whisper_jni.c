@@ -42,12 +42,28 @@ Java_io_most_shared_WhisperNative_nativeFree(JNIEnv *env, jclass cls, jlong hand
     if (handle != 0) whisper_free((struct whisper_context *) (intptr_t) handle);
 }
 
+static jbyteArray transcribe(JNIEnv *env, jlong handle, jfloatArray samples, jstring lang, jint threads, jboolean live);
+
 // Transcribes 16 kHz mono float samples. lang is a Whisper language code, or "auto" to detect it.
 // Returns "<detected language code>\n<text>" as UTF-8 bytes.
 JNIEXPORT jbyteArray JNICALL
 Java_io_most_shared_WhisperNative_nativeTranscribe(JNIEnv *env, jclass cls, jlong handle, jfloatArray samples,
                                                    jstring lang, jint threads) {
     (void) cls;
+    return transcribe(env, handle, samples, lang, threads, JNI_FALSE);
+}
+
+// The same for the voice panel's live transcript (apps.md "Transcription"): the encoder window is
+// sized to the audio instead of a padded 30 seconds, the output is one segment, and there is no
+// temperature fallback, so a pass over a few seconds of speech takes a fraction of a full one.
+JNIEXPORT jbyteArray JNICALL
+Java_io_most_shared_WhisperNative_nativeTranscribeLive(JNIEnv *env, jclass cls, jlong handle, jfloatArray samples,
+                                                       jstring lang, jint threads) {
+    (void) cls;
+    return transcribe(env, handle, samples, lang, threads, JNI_TRUE);
+}
+
+static jbyteArray transcribe(JNIEnv *env, jlong handle, jfloatArray samples, jstring lang, jint threads, jboolean live) {
     struct whisper_context *ctx = (struct whisper_context *) (intptr_t) handle;
     if (ctx == NULL) {
         throw_runtime(env, "speech model not loaded");
@@ -72,6 +88,15 @@ Java_io_most_shared_WhisperNative_nativeTranscribe(JNIEnv *env, jclass cls, jlon
     params.suppress_blank = true;
 
     jsize n = (*env)->GetArrayLength(env, samples);
+    if (live) {
+        // 50 encoder frames per second of audio, with a margin, never more than the model's window.
+        int ctx_frames = (int) (n / 320) + 64;
+        int full = whisper_model_n_audio_ctx(ctx);
+        params.audio_ctx = ctx_frames < full ? ctx_frames : 0;
+        params.single_segment = true;
+        params.no_context = true;
+        params.temperature_inc = 0.0f;
+    }
     jfloat *pcm = (*env)->GetFloatArrayElements(env, samples, NULL);
     int rc = whisper_full(ctx, params, pcm, n);
     (*env)->ReleaseFloatArrayElements(env, samples, pcm, JNI_ABORT);

@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // The composer's inline voice panel (views.md "Composer", "Voice"): one recording that is a voice
 // note and a live transcript at once, with Send voice and Send text.
@@ -199,6 +200,9 @@ class DraftSplice(base: String, cursor: Int) {
     fun clear(draft: String): String = if (extract(draft) != null) before + after else draft
 }
 
+/** The engine is still running an earlier pass; the next pass tries again. */
+class TranscriberBusy : IllegalStateException("The speech engine is busy")
+
 /** The live transcript's engine (apps.md "Transcription"). */
 interface LiveTranscriber {
     /** Whether a speech model is installed. */
@@ -294,7 +298,11 @@ class VoiceSession(
             // Whisper drops input under a second, so a short last tail is padded with silence.
             val n = (range.last + 1 - range.first).toInt()
             val samples = recorder.speechSamples(range.first).copyOf(maxOf(n, VoicePcm.SPEECH_RATE))
-            val text = transcriber.transcribe(samples)
+            val started = nowMillis()
+            // A pass that never returns must not hold the panel: it fails after PASS_TIMEOUT_MS.
+            val text = withTimeoutOrNull(PASS_TIMEOUT_MS) { transcriber.transcribe(samples) }
+            voiceLog("voice pass samples_s=${n / VoicePcm.SPEECH_RATE} ms=${nowMillis() - started} ok=${text != null}")
+            if (text == null) throw IllegalStateException("Transcription is taking too long")
             if (phase == VoicePhase.Closed || gen != generation) return@launch
             window.heard(range, text)
             recorder.dropSpeechBefore(window.tailStart)
@@ -303,7 +311,11 @@ class VoiceSession(
         } catch (e: Exception) {
             e.rethrowCancellation()
             passFailed = true
-            error = e.message ?: "Transcription failed"
+            // A busy engine is not an error the user can act on; the next pass tries again.
+            if (e !is TranscriberBusy) {
+                voiceLog("voice pass error=${e::class.simpleName}")
+                error = e.message ?: "Transcription failed"
+            }
         } finally {
             transcribing = false
         }
@@ -316,10 +328,12 @@ class VoiceSession(
         while (phase != VoicePhase.Closed) {
             val recorded = recorder.speechSampleCount
             if (recorded <= transcribedUpTo || recorded <= window.tailStart) break
+            val before = transcribedUpTo
             val job = runPass(recorded)
             pass = job
             job.join()
-            if (passFailed) break
+            // Stop on a failure, and on a pass that covered nothing new, so this never loops.
+            if (passFailed || transcribedUpTo == before) break
         }
     }
 
@@ -387,8 +401,25 @@ class VoiceSession(
         }
         if (phase != VoicePhase.Stopped) return transcript.trim()
         phase = VoicePhase.Sending
-        finishTranscript()
+        awaitTranscript(FINISH_WAIT_MS)
         return transcript.trim()
+    }
+
+    /** Set when the last [finish] gave up waiting and returned the transcript so far. */
+    var transcriptIncomplete by mutableStateOf(false)
+        private set
+
+    /**
+     * Waits up to [timeoutMs] for the rest of the transcript. On timeout the running pass is
+     * abandoned and what was transcribed so far stands (talk-mode.md "What a press sends").
+     */
+    suspend fun awaitTranscript(timeoutMs: Long): Boolean {
+        val started = nowMillis()
+        val done = withTimeoutOrNull(timeoutMs) { finishTranscript(); true } == true
+        if (!done) pass?.cancel()
+        transcriptIncomplete = !done && transcriber.ready && recorder.speechSampleCount > transcribedUpTo
+        voiceLog("voice finish ms=${nowMillis() - started} complete=$done")
+        return done
     }
 
     /** [finish], for a composer without a draft of its own: the text to send, or null when empty. */
@@ -422,5 +453,9 @@ class VoiceSession(
     companion object {
         const val LEVEL_BARS = 48
         const val MIN_VOICE_MS = 500L
+        /** How long a release waits for the final transcript before sending what it has. */
+        const val FINISH_WAIT_MS = 4_000L
+        /** The longest one transcription pass may take. */
+        const val PASS_TIMEOUT_MS = 30_000L
     }
 }

@@ -303,3 +303,36 @@ and it avoids a second runtime with no crash isolation, a native library, and an
 oi-kit passed the gates only in the variant where Go does the HTTP, which leaves mux writing the
 provider, error mapping and policy code either way. The spike's shim, harness and binaries stay
 outside the repository. Reconsider oi-kit if it gains official C or Android bindings.
+
+## 11. Call audio for a non-root default phone app (2026-12-02)
+
+Question: can `mux`, holding `ROLE_DIALER` on a non-rooted Samsung Galaxy S23 (One UI 8/9), read
+both sides of a cellular call, for recording or live transcription? Sources were AOSP main and
+public documentation; none of this was tested on the phone.
+
+| Route | Verdict |
+|---|---|
+| Samsung public or partner SDK | No call-audio API found. |
+| Knox SDK | Restricted methods need Device Owner or Profile Owner and a licence since Android 15. Its policies block recording; none enables it. |
+| Galaxy AI call features | Only in Samsung Phone and apps Samsung chose. No third-party API. |
+| One UI 9.5 "Record calls in other apps" (leaked, unconfirmed) | A Samsung Phone setting for VoIP apps. Another dialer cannot use it. |
+| `InCallService`, `CallScreeningService`, `CallRedirectionService` | Call control and metadata only. `CallStreamingService` is a `@SystemApi` behind a system-only role. |
+| `pm grant ... CAPTURE_AUDIO_OUTPUT` | Fails. The capture permissions are `signature|privileged|role`, so the shell gets "managed by role". |
+| `AudioPlaybackCapture` | Captures media, game and unknown usages only. The cellular downlink is not app playback. |
+| Microphone sources (`VOICE_RECOGNITION`, `VOICE_COMMUNICATION`, `MIC`) | The user's voice only. The other side is captured only acoustically, on speaker. |
+| A helper run as the shell user over wireless debugging | **Open.** The Shell package holds `CAPTURE_AUDIO_OUTPUT` and `CALL_AUDIO_INTERCEPTION`, and scrcpy records `voice-call`, `voice-call-uplink` and `voice-call-downlink` this way. It must be restarted after every reboot and would not be allowed on Play. Whether Samsung's audio HAL returns real downlink audio is **[unverified]**. |
+
+Test plan for the open route (the user places every call by hand, only to a second number they own,
+never an emergency number): with the phone on the earpiece, record each of scrcpy's
+`--audio-source=voice-call-downlink`, `voice-call-uplink`, `voice-call` and `mic-voice-communication`
+while the far phone talks alone for 10 s with the S23's microphone covered, then the S23 talks
+alone. A clean, line-level far-side voice with the microphone covered means the route works.
+A quiet, echo-like voice means acoustic pickup only.
+
+**Decision (2026-12-02):** the user removed the in-call live transcription that read only the
+microphone, because a transcript without the other person misses its purpose. Recording and live
+transcription stay out until this test shows a real downlink. See [phone.md](../phone.md).
+
+Sources: AOSP `core/res/AndroidManifest.xml` and `packages/Shell/AndroidManifest.xml`;
+PermissionController `roles.xml`; scrcpy `doc/audio.md` and PR #5870; Knox SDK FAQ (API
+restrictions); developer.android.com/media/platform/av-capture.
