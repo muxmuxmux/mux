@@ -68,7 +68,7 @@ func (c *Core) dirSync() *directory.Sync {
 	if c.dir.sync == nil {
 		c.dir.sync = &directory.Sync{
 			Store:   c.Store,
-			Targets: c.directoryTargets,
+			Targets: c.schedulerTargets,
 			Ready:   c.directoryReady,
 			Gate:    c.historyGate,
 			// Grouping is recomputed through the store's identity hook, only when a page changed
