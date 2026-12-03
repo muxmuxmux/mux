@@ -247,6 +247,22 @@ calls, messages, contacts, account readiness or linked identities change.
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
   letters. A WhatsApp privacy ID without its phone number counts as a network of its own here,
   so it can be suggested with the person that holds the phone-number identity.
+- **Names in another order or with a nickname.** Two names also match when they share at least two
+  words in any order, counting nickname forms as the same word (Ann, Anne and Annie; Bob and
+  Robert; Slovak diminutives such as Janko and Ján, Zuzka and Zuzana) and allowing one word of at
+  least four letters to differ by one letter. At least one of the shared words must be distinctive:
+  a word shared by many of the user's people ("John", "Smith") is weak on its own, and a rare word
+  that exactly these two persons share (a native given name such as "Yiming") ranks the suggestion
+  higher. The reason names the words: "Same names in a different order: Yiming, Chen", or
+  "Similar names: Ann and Anne" when a nickname or spelling made them match.
+- **Before comparing,** a name's parenthesized part counts as more of its words ("Ann (Yiming)
+  Chen" has the words Ann, Yiming and Chen), and words that only annotate the name are dropped:
+  network and source names (LinkedIn, WhatsApp, Facebook, FB, Messenger, Instagram, Telegram,
+  Signal, Gmail), and labels such as Work, Home, Mobile, Cell, Office and Private. Emoji and
+  punctuation never count.
+- **Google Photos faces.** A face the user named in Google Photos is compared like a contact card's
+  name: it can be suggested with a chat person, a contact card or a directory connection, ranked
+  below the same match between two chat or card persons.
 - An imported export record counts as its export, not as the live network it is filed under, so a
   contact holding the user's LinkedIn connection from an export can still be suggested with that
   person's live LinkedIn record. This holds for every export: LinkedIn, Facebook, Instagram and
