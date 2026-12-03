@@ -603,11 +603,16 @@ is a protected right. [Friends' voices](talk-mode.md#friends-voices) therefore f
   app storage. They are never uploaded, synced or shared. They are not part of portable backups,
   the sign-in file, the settings exchange, diagnostics, Android backup or any export. The MCP
   server, phone tools and the mux assistant cannot list, play or use them.
-- **Only for listening.** A cloned voice only reads messages the person sent, to the user, in Talk
-  mode. It is never used for anything sent: voice notes, calls, Blasts, replies or the mux
-  assistant. No action renders a cloned voice to a file or shares it.
-- **Only their own words.** It reads the person's exact message text, never translations,
-  summaries, descriptions or generated text.
+- **Only for listening.** A friend's cloned voice only reads messages that friend sent, to the user,
+  in Talk mode. No cloned voice is ever used for anything sent: voice notes, calls, Blasts or
+  replies. No action renders a cloned voice to a file or shares it.
+- **The user's own voice for mux.** By the user's explicit decision (December 2026), the mux
+  assistant may read its replies to the user in a synthetic copy of the user's own voice. Only a
+  voice built on the user's own profile can be mux's voice. A friend's voice can never be chosen
+  for mux, and the app enforces it.
+- **Only their own words.** A friend's voice reads only that friend's exact message text, never
+  translations, summaries, descriptions or generated text. The user's own voice reads only the mux
+  assistant's replies to the user.
 - **Always labelled.** While a cloned voice speaks, the talk area says "Synthetic voice" with the
   person's name.
 - **Easy to remove.** Each voice can be turned off or deleted on its page. **Delete all synthetic

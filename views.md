@@ -1828,7 +1828,7 @@ icon (see [Buttons](#buttons)); a group with no item shows nothing.
    thread moved to the hub's **Archived** filter, where it can be restored (see [Archive](#archive)).
 4. **Labels…** (see [Labels](#labels)); **Translation** when translation is available for the
    person's conversations; **Remote images** when automatic image loading is approved for the person;
-   **Voice clone** on Android, for other people, which opens their Voice clone page (see
+   **Voice clone** on Android, which opens the person's Voice clone page, or the user's own on their own profile (see
    [talk-mode.md](talk-mode.md#the-voice-clone-page)).
 5. **This is me** (see [people.md](people.md#marking-yourself)); on the user's own profile instead
    **This isn't me** when it holds identities the user marked, and the note **From your accounts:
@@ -1837,7 +1837,7 @@ icon (see [Buttons](#buttons)); a group with no item shows nothing.
    their name and every phone number and address, one per line.
 7. The [person actions](#person-actions): **In mux** and **On <network>**.
 
-The user's own profile has no thread, so groups 1 (except All activity), 3, 4 and 7 and This is me
+The user's own profile has no thread, so groups 1 (except All activity), 3, 4 (except Voice clone) and 7 and This is me
 are not there; group 5 has This isn't me and the accounts note instead.
 
 A hidden or blocked person's profile says "Hidden" or "Blocked in mux" under the name, with

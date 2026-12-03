@@ -87,8 +87,9 @@ the safeguards in [safety.md](safety.md#synthetic-voices) apply throughout.
 
 ### The Voice clone page
 
-The contact profile's ⋮ menu has **Voice clone** (see [views.md](views.md#profile-menu)), for other
-people only, on Android. It opens the person's Voice clone page:
+The contact profile's ⋮ menu has **Voice clone** (see [views.md](views.md#profile-menu)) on Android.
+It opens the person's Voice clone page. On the user's own profile it builds the user's own voice
+(see [Your own voice for mux](#your-own-voice-for-mux)):
 
 - **Clips from their chats**: what the person sent that has their voice, across all their networks
   and chats, 1:1 and group:
@@ -163,12 +164,33 @@ voice.
   text is read; descriptions ("a photo"), translations and anything generated are read in the
   normal voice.
 - In a group, "Alice says:" is read in the normal voice, then her message in hers.
-- The mux assistant, the user's own messages and anything sent never use a cloned voice.
+- A friend's cloned voice never reads the mux assistant, the user's own messages or anything sent.
+  The mux assistant can speak only in the user's own voice (see [Your own voice for mux](#your-own-voice-for-mux)).
 - While a cloned voice speaks, the talk area shows "Synthetic voice · <name>" beside
   "Speaking…".
 - Speed applies to cloned voices; pitch does not.
 - When the model is missing, the voice is off, or synthesis fails, the message is read in the
   normal voice without any notice.
+
+### Your own voice for mux
+
+The user decided that the mux assistant may speak in a synthetic copy of the user's own voice. Only
+the user's own voice can do this, never a friend's.
+
+- The user's own profile also has **Voice clone** in its ⋮ menu. Its page builds **My voice** from the
+  voice notes, videos and stories the user sent, and from samples recorded or picked on the
+  device, with the same steps, checks and controls as a friend's page. Instead of the permission
+  question it asks the user to confirm that the clips are their own voice.
+- **Settings → Talk mode → mux's voice** chooses the voice of the mux assistant's replies:
+  **Same as Talk voice** (the default), **System voice**, a system voice, the mux voices, or **My
+  voice** while the user's own voice is built and turned on.
+- **My voice** reads the mux assistant's replies in Talk mode, as they stream or when complete, in
+  English only. Anything else, and every failure, falls back to the Talk voice. While it speaks the
+  talk area shows "Synthetic voice · You".
+- The choice can never point at a friend's voice. The app only resolves **My voice** to a voice built
+  on the user's own profile, and a friend's voice never reads the mux assistant.
+- The user's voice has the same protections as a friend's: it stays on the device, is never
+  exported, and is never used for anything sent or for calls.
 
 ## Audio, screen and battery
 
@@ -205,6 +227,8 @@ Settings → **Talk mode**, also opened from the talk area:
 - **Leave Talk mode after**: Never, 2, 5, 10 or 30 minutes idle (5 by default).
 - **Headset button as talk button** (Android): on or off.
 - **Floating mux button**: Off, Chat button or Talk button.
+- **mux's voice**: **Same as Talk voice**, **System voice**, a system voice, the mux voices, or **My
+  voice** (see [Your own voice for mux](#your-own-voice-for-mux)).
 - **Friends' voices** (Android): the voice clone model, **Read people in their own voices**, and
   **Delete all synthetic voices** (see [Friends' voices](#friends-voices)).
 
