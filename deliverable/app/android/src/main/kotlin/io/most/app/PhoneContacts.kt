@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Event
+import android.provider.ContactsContract.CommonDataKinds.GroupMembership
 import android.provider.ContactsContract.CommonDataKinds.Im
 import android.provider.ContactsContract.CommonDataKinds.Relation
 import android.telephony.TelephonyManager
@@ -41,8 +42,8 @@ object PhoneContacts {
     private const val STARTUP_SKIP_MS = 10 * 60_000L
     // Part of the fingerprint: raising it makes the first start after an update sync in full, so cards
     // pick up what a newer core keeps of them (2: numbers that are not E.164, kept as written;
-    // 3: numbers read in a country the contact's address or person hints).
-    private const val SYNC_FORMAT = 5
+    // 3: numbers read in a country the contact's address or person hints; 6: contact labels).
+    private const val SYNC_FORMAT = 6
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -211,6 +212,8 @@ object PhoneContacts {
         val events: MutableList<CardEvent> = mutableListOf(),
         val addresses: MutableList<CardAddress> = mutableListOf(),
         val details: MutableSet<PhoneContactFieldValue> = linkedSetOf(),
+        val groupIds: MutableSet<Long> = linkedSetOf(),
+        var labels: List<String> = emptyList(),
     ) {
         fun detail(field: PhoneContactField, value: String?, label: String, region: String, providerNumber: String? = null) {
             if (details.size < MaxDetailsPerCard) field.detail(value, label, region, providerNumber)?.let(details::add)
@@ -251,7 +254,8 @@ object PhoneContacts {
         val data = ContactsContract.Data.CONTENT_URI
         val resources = app.resources
         val nameType = ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
-        val mimes = (PhoneContactField.entries.map { it.mime } + listOf(nameType, Relation.CONTENT_ITEM_TYPE, Im.CONTENT_ITEM_TYPE)).distinct()
+        val mimes = (PhoneContactField.entries.map { it.mime } + listOf(nameType, Relation.CONTENT_ITEM_TYPE, Im.CONTENT_ITEM_TYPE,
+            GroupMembership.CONTENT_ITEM_TYPE)).distinct()
         val args = mimes.toTypedArray()
         val projection = arrayOf(
             ContactsContract.Data.LOOKUP_KEY, ContactsContract.Data.DISPLAY_NAME_PRIMARY, ContactsContract.Data.MIMETYPE,
@@ -289,6 +293,10 @@ object PhoneContacts {
                         e.readDetail("phonetic_given_name", c.getString(10))
                         e.readDetail("phonetic_middle_name", c.getString(11))
                         e.readDetail("phonetic_family_name", c.getString(12))
+                        continue
+                    }
+                    GroupMembership.CONTENT_ITEM_TYPE -> {
+                        value.toLongOrNull()?.let(e.groupIds::add)
                         continue
                     }
                     Relation.CONTENT_ITEM_TYPE -> {
@@ -353,9 +361,31 @@ object PhoneContacts {
                 }
             }
         }
+        val titles = runCatching { userGroupTitles() }.getOrDefault(emptyMap())
         return byKey.values.filter { it.legacyAddressRow || it.details.isNotEmpty() }.onEach {
             it.name = fullName(it)
+            it.labels = it.groupIds.mapNotNull(titles::get).distinct()
         }
+    }
+
+    /**
+     * The contact groups the user made, by row ID: their labels for Graph (contacts.md "Graph
+     * fields"). System groups ("My Contacts", "Starred in Android"), groups that add every contact,
+     * and deleted groups are left out.
+     */
+    private fun userGroupTitles(): Map<Long, String> {
+        val out = HashMap<Long, String>()
+        val g = ContactsContract.Groups.CONTENT_URI
+        val projection = arrayOf(ContactsContract.Groups._ID, ContactsContract.Groups.TITLE)
+        val selection = "${ContactsContract.Groups.SYSTEM_ID} IS NULL AND ${ContactsContract.Groups.AUTO_ADD} = 0 AND " +
+            "${ContactsContract.Groups.DELETED} = 0"
+        app.contentResolver.query(g, projection, selection, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val title = c.getString(1)?.trim().orEmpty()
+                if (title.isNotEmpty()) out[c.getLong(0)] = title
+            }
+        }
+        return out
     }
 
     private fun photo(uri: String?): String? {
@@ -398,6 +428,7 @@ object PhoneContacts {
                     photo(e.photoUri)?.let { put("photo", it) }
                     // Graph's fields (contacts.md "Graph fields"): the core discards them while Graph is off.
                     if (e.company.isNotEmpty()) put("company", e.company)
+                    if (e.labels.isNotEmpty()) put("labels", JsonArray(e.labels.map { JsonPrimitive(it) }))
                     if (e.title.isNotEmpty()) put("title", e.title)
                     if (e.events.isNotEmpty()) put("events", JsonArray(e.events.map { ev ->
                         buildJsonObject { put("type", ev.type); put("date", ev.date); if (ev.label.isNotEmpty()) put("label", ev.label) }

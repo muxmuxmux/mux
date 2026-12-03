@@ -30,6 +30,8 @@ type bridgeTarget struct {
 	// noList turns the directory off for this account (Google Messages beside phone contacts).
 	noList         bool
 	rememberAvatar func(*bridgeTarget, networkid.UserID, *bridgev2.Avatar)
+	// roster is the account's roster reads, nil when the network has none (directory.md "Rosters").
+	roster rosterSource
 }
 
 func (t *bridgeTarget) Network() string   { return t.network }
@@ -271,6 +273,7 @@ func (c *Core) directoryTargets() []directory.Target {
 			if lp := c.nativeDirectory(network, l); lp != nil {
 				t.listPage = lp
 			}
+			t.roster = c.rosterOf(network, t.accountID, h.mx, h.br, l)
 			out = append(out, t)
 		}
 	}

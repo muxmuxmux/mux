@@ -392,3 +392,49 @@ func g0(g Grant) Grant {
 	g.Policy = Policy{GroupSend: DecisionAllow}
 	return g
 }
+
+// A tool whose group depends on the call is listed as needing no card when every group it can
+// fall in is allowed, so an Allow-all assistant reacts without a card; a delete still asks when
+// Delete does.
+func TestGroupOfToolHonoursAllowAll(t *testing.T) {
+	f := newFixture(t)
+	ran := 0
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.msg_action", Description: "react or delete", Group: GroupOrganize,
+		OtherGroups: []Group{GroupDelete}, Scopes: []Scope{ScopeChats}, Approval: ApprovalAlways,
+		GroupOf: func(c *Call) Group {
+			if strings.Contains(string(c.Args), "delete") {
+				return GroupDelete
+			}
+			return GroupOrganize
+		},
+		Prepare: func(context.Context, *Call) (*Review, error) { return &Review{Summary: "act"}, nil },
+		Execute: func(context.Context, *Call, *Review) (*Result, error) { ran++; return &Result{}, nil }})
+	listed := func(pol Policy) bool {
+		g := fullGrant
+		g.Policy = pol
+		p, _ := f.b.Open(Session{Source: SourceMuxAI, ID: "t-" + string(pol.Decide(GroupDelete)), Grant: g})
+		ds, _ := f.b.List(context.Background(), p)
+		for _, d := range ds {
+			if d.Name == "mux.msg_action" {
+				return d.NeedsApproval
+			}
+		}
+		t.Fatal("tool not listed")
+		return false
+	}
+	if listed(Policy{GroupOrganize: DecisionAllow, GroupDelete: DecisionAllow}) {
+		t.Fatal("listed as needing a card under Allow for every group it can fall in")
+	}
+	if !listed(Policy{GroupOrganize: DecisionAllow, GroupDelete: DecisionAsk}) {
+		t.Fatal("not listed as needing a card while Delete asks")
+	}
+	g := fullGrant
+	g.Policy = Policy{GroupOrganize: DecisionAllow, GroupDelete: DecisionAsk}
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c", Grant: g})
+	if r := f.b.Propose(context.Background(), p, "mux.msg_action", json.RawMessage(`{"profile_id":"p1","action":"react"}`)); r.Proposal != nil || ran != 1 {
+		t.Fatalf("allowed reaction = %+v ran=%d", r, ran)
+	}
+	if r := f.b.Propose(context.Background(), p, "mux.msg_action", json.RawMessage(`{"profile_id":"p1","action":"delete"}`)); r.Proposal == nil || ran != 1 {
+		t.Fatalf("delete under Ask = %+v ran=%d", r, ran)
+	}
+}

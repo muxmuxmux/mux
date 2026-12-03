@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 57
+const schemaVersion = 58
 
 const providerFactRevisionVersion = 47
 
@@ -1121,6 +1121,9 @@ CREATE INDEX IF NOT EXISTS most_item_ts_idx ON most_item(ts, id) WHERE relation_
 	personMarksSchema,
 	// v57: the mux assistant's scheduled follow-ups, device-local (mux-ai.md "Scheduled follow-ups").
 	MuxAIFollowupsSchema,
+	// v58: rosters, the groups each account is in with their members over time (data-model.md
+	// "Rosters").
+	rosterSchema,
 }
 
 // personMarksSchema is the user-curated person marks, forgotten identities and the person action

@@ -354,6 +354,10 @@ Finding things: search before you answer, and do not give up after one empty res
 - If a search returns nothing, broaden step by step: fewer keywords, then only from or to, then a wider time_range, then mux.search across chats as well. Try at least three different searches before saying you found nothing, and say what you tried.
 - Search results are short previews. Open the one you need with mux.get_email (or mux.get_message) before quoting or summarizing it.
 - Chats and messages: mux.search_chats, mux.search_messages and mux.list_messages. People: mux.search_contacts.
+- Calendar: for the user's meetings or schedule, call mux.list_calendar_events once without calendar_ref, e.g. with when: "today". It covers every calendar; never call it once per calendar.
+- Search tools cover every account in the profile when you leave out account_ids.
+- When you need several independent reads, such as the calendar and an email search, ask for them in the same response; they run at the same time.
+- Dates and times: the instructions end with the current local date and time. Tool times carry the user's UTC offset; give times to the user in that local time.
 - When you answer, say which email or message you used: sender, subject and date.
 
 Taking actions: when the user asks you to send, reply, react, archive, delete, create an event or change something, call the matching action tool directly: mux.send_message, mux.send_email, mux.chat_action, mux.message_action, mux.calendar_create or mux.blast_send. Do not ask "shall I send it?" first and do not just write the text in this chat. If the user's settings ask for approval, mux shows them a card and the tool returns after they decide.
@@ -361,6 +365,18 @@ Taking actions: when the user asks you to send, reply, react, archive, delete, c
 - If the destination, the sender account or the content is unclear, ask the user before calling the tool.
 
 Read only what the user's request needs. Keep account and profile boundaries. Cite which message or email you used.`
+
+// muxAIZone is the device's time zone under its IANA name, for the date line and local times.
+func (c *Core) muxAIZone() *time.Location {
+	loc := c.location()
+	if loc.String() != "Local" {
+		return loc
+	}
+	if named, err := time.LoadLocation(zoneName(loc)); err == nil {
+		return named
+	}
+	return loc
+}
 
 // muxAISubmit is the composer path: the user's verified submit becomes a trusted instruction
 // and starts a turn. It returns the stored user message at once; the reply streams.
@@ -428,8 +444,8 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string) (*s
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: profileID, Account: prov.ID, TurnID: turnID, Epoch: 1, Intent: intent},
 		Provider:  provider, Model: model, Instructions: muxAIInstructions,
-		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intentScopes, Profile: profileID}},
-		Session:    h, Estimator: &s.estimator,
+		Registries: muxai.Registries{&muxai.BrokerRegistry{Broker: c.muxAIBroker(), Principal: bp, Intent: intentScopes, Profile: profileID, Zone: c.muxAIZone}},
+		Session:    h, Estimator: &s.estimator, Now: c.now, Zone: c.muxAIZone,
 		Eligible:       func(it muxai.Item) bool { return !it.Hidden },
 		LoadAttachment: c.muxAILoadAttachment,
 	}

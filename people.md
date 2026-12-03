@@ -271,7 +271,8 @@ calls, messages, contacts, account readiness or linked identities change.
   suggestion card, must be people the user has a real relationship with. A person counts when one
   of its identities is:
   - someone the user chats with: in a 1:1 conversation, or in a group of at most 50 people
-    counting the user;
+    counting the user, including a group the account's roster lists (see
+    [directory.md](directory.md#rosters));
   - on a contact card;
   - someone the user emailed or got email from;
   - in a network's own chat list (directory `chat` provenance);

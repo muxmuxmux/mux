@@ -131,6 +131,8 @@ data class McpProposal(
     val profileId: String = "",
     val expires: String = "",
     val error: McpError? = null,
+    /** Why the card shows although its group is allowed; such a card offers no Always allow. */
+    val reason: String = "",
 )
 
 @Serializable
@@ -752,6 +754,7 @@ fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Review: ${p.summary}", fontWeight = FontWeight.SemiBold)
+            if (p.reason.isNotBlank()) Text(p.reason, style = MaterialTheme.typography.bodySmall)
             p.detail?.let { d ->
                 // Rendered as plain text: every value here may come from the client or other people.
                 SelectionContainer { Text(MostJsonPretty.encodeToString(JsonElement.serializer(), d), fontFamily = FontFamily.Monospace,
@@ -760,7 +763,7 @@ fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit
             Text("Expires ${p.expires.take(19).replace('T', ' ')}", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onApprove) { Text("Allow once") }
-                val always = alwaysAllowLabel(p.group)
+                val always = if (p.reason.isNotBlank()) null else alwaysAllowLabel(p.group)
                 if (onAlwaysAllow != null && always != null) OutlinedButton(onClick = onAlwaysAllow) { Text(always) }
                 OutlinedButton(onClick = onDecline) { Text("Decline") }
             }

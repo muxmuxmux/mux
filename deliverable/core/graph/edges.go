@@ -245,6 +245,10 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 	}); err != nil {
 		return nil, err
 	}
+	// Groups on an account's roster that have no chat in mux.
+	if err = g.linkRosters(ctx, n, link); err != nil {
+		return nil, err
+	}
 	since := now.AddDate(-historyYears, 0, 0).UnixMilli()
 	// Emails addressed to people together, and introductions.
 	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it
@@ -414,7 +418,7 @@ type Connection struct {
 	Manual []ManualRelationship `json:"manual,omitempty"`
 }
 
-var kindOrderEdge = []string{EdgeFamily, EdgeHousehold, EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread, EdgeGHThread}
+var kindOrderEdge = []string{EdgeFamily, EdgeHousehold, EdgeLabel, EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread, EdgeGHThread}
 
 func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 	var parts []string
@@ -474,6 +478,11 @@ func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 			parts = append(parts, "same address")
 			for _, ev := range k.Evidence {
 				why = append(why, Evidence{Source: SourceContacts, Label: ev})
+			}
+		case EdgeLabel:
+			parts = append(parts, "both labelled "+strings.Join(k.Evidence, ", "))
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: SourceContacts, Label: "Both labelled " + ev + " in your contacts"})
 			}
 		case EdgeGHThread:
 			line, ev := describeGitHub(k, plural)

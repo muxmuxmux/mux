@@ -51,13 +51,35 @@ Talk settings choose what a release sends:
 
 A release never leaves the talk area at "Sending…":
 
-- The final transcript gets about 4 seconds; after that what was transcribed so far is sent, and
-  the talk area says "Sent what was transcribed; the rest wasn't ready in time". If nothing was
-  transcribed yet, it says "Transcription didn't finish in time" with **Retry** (wait longer) and
-  **Discard**.
+- The final transcript gets about 4 seconds once the speech model is loaded; after that what was
+  transcribed so far is sent, and the talk area says "Sent what was transcribed; the rest wasn't
+  ready in time". If nothing was transcribed yet, it says "Transcription didn't finish in time"
+  with **Retry** and **Discard**. Retry transcribes the same recording again: the recording is
+  kept until it is sent or discarded, and Retry first waits for any earlier transcription still
+  running on the device.
 - Sending the voice note may take up to 60 seconds and sending the text up to 30. A send that fails
   or times out shows its reason with **Retry** (send the same voice note and text again) and
   **Discard**. A new press also discards it.
+
+### Loading speech
+
+The speech model takes a few seconds to load into memory the first time (longer for the small
+model), so mux loads it ahead of the first press:
+
+- Loading starts in the background when Talk mode opens, when the mux chat opens, and when the
+  user presses the microphone in any composer (recording starts at once while it loads). Having
+  the microphone on screen loads nothing, because the model is large. With a mux voice chosen,
+  opening Talk mode also loads that voice.
+- While it loads, the talk area says "Loading speech… hold to talk" (or "tap to talk"). Pressing
+  works at once: the recording starts, and the transcript follows when the model is ready. A
+  release that is waiting for the model says "Loading speech model…"; the voice panel shows the
+  same.
+- The load has its own bound of 60 seconds. The 4-second final-transcript wait and the 30-second
+  bound on one pass count only transcription, never the load. A model that doesn't load in 60
+  seconds offers **Retry** with the recording kept.
+- The model stays loaded while Talk mode or the voice panel is open and for 3 minutes after, so a
+  press never waits for it again. Memory pressure frees it after that; critical memory pressure
+  frees it at any time, and the next press loads it again.
 
 Without a speech model, Text sends nothing; the talk area offers **Get a speech model**, as the
 voice panel does. Voice note still works.

@@ -340,13 +340,15 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 // loadProvenance marks directory-only and search-only identities and their relation strength.
 func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	// Identities the user shares a 1:1 or a small group with: conversations of at most
-	// smallGroupMembers participants, counting the user.
+	// smallGroupMembers participants, counting the user, and groups of that size on an account's
+	// roster (directory.md "Rosters").
 	small := map[int64]bool{}
 	crows, err := db.QueryContext(ctx, `
 		SELECT DISTINCT ci.identity_id FROM most_conversation_identity ci
 		WHERE ci.conversation_id IN (
-			SELECT conversation_id FROM most_conversation_identity GROUP BY conversation_id HAVING COUNT(*) <= ?)`,
-		smallGroupMembers)
+			SELECT conversation_id FROM most_conversation_identity GROUP BY conversation_id HAVING COUNT(*) <= ?)
+		UNION SELECT identity_id FROM most_roster_member WHERE group_id IN (`+store.RosterSmallGroups+`)`,
+		smallGroupMembers, smallGroupMembers)
 	if err != nil {
 		return err
 	}
@@ -441,7 +443,7 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 		}
 		// An identity that wrote or was addressed in an item (a GitHub thread author the people
 		// pass also found) is engaged, not directory-only.
-		if strong == 0 && !inConv && !inItem && !IsContactNetwork(r.Ref.Network) {
+		if strong == 0 && !inConv && !inItem && !small[id] && !IsContactNetwork(r.Ref.Network) {
 			r.dirOnly = true
 			r.searchOnly = nonLive == 0
 		}

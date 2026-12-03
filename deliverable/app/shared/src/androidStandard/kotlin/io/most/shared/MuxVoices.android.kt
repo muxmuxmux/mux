@@ -58,6 +58,7 @@ class AndroidMuxVoices(context: Context) : MuxVoicesPlatform {
     override val output: SpeechOutput get() = engine
     override fun setFallback(fallback: SpeechOutput) { engine.fallback = fallback }
     override fun release() = engine.release()
+    override fun warmUp(voice: String) = engine.warmUp(voice)
 }
 
 /**
@@ -107,6 +108,19 @@ private class PiperSpeechOutput(private val dir: File, context: Context) : Speec
         track?.let { runCatching { it.pause(); it.flush() } }
         fallback?.stop()
         audio.abandonAudioFocusRequest(focus)
+    }
+
+    /** Loads [voice] and the lexicon on the speech thread, so the first reply doesn't wait for them. */
+    fun warmUp(voice: String) {
+        if (!available || !voice.startsWith("mux:")) return
+        SherpaRuntime.executor.execute {
+            try {
+                words()
+                tts(voice)
+            } catch (e: Throwable) {
+                voiceLog("mux voice warm error=${e::class.simpleName}")
+            }
+        }
     }
 
     /** Frees the loaded voice and lexicon (Talk mode closed, or the voices deleted). */

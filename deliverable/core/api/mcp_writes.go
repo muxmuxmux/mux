@@ -568,7 +568,8 @@ var messageActionScope = map[string]tb.Scope{"react": tb.ScopeChatReact, "edit":
 
 func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 	b.MustRegister(tb.RegistryMux, tb.Tool{
-		Name: "mux.message_action", Group: tb.GroupOrganize, Title: "React, edit or delete a message",
+		Name: "mux.message_action", Group: tb.GroupOrganize, OtherGroups: []tb.Group{tb.GroupDelete},
+		Title: "React, edit or delete a message",
 		// Deleting for everyone is a Delete; reactions and edits organize (mux-ai.md "Approval settings").
 		GroupOf: func(call *tb.Call) tb.Group {
 			var in struct {

@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +43,8 @@ type ContactCard struct {
 	Addresses []CardAddress `json:"addresses,omitempty"`
 	Company   string        `json:"company,omitempty"`
 	Title     string        `json:"title,omitempty"`
+	// Labels are the contact groups the user made that the card is in ("Family").
+	Labels []string `json:"labels,omitempty"`
 }
 
 // CardResult says what a card ingest changed.
@@ -146,6 +149,12 @@ func (g *Graph) IngestCards(ctx context.Context, network, accountID string, card
 // a card read twice gives the same payload.
 func normalizeCard(c *ContactCard) *ContactCard {
 	out := &ContactCard{NativeID: c.NativeID, Company: strings.TrimSpace(c.Company), Title: strings.TrimSpace(c.Title)}
+	for _, l := range c.Labels {
+		if l = strings.Join(strings.Fields(l), " "); l != "" && !slices.Contains(out.Labels, l) {
+			out.Labels = append(out.Labels, l)
+		}
+	}
+	slices.Sort(out.Labels)
 	for _, e := range c.Events {
 		t := strings.ToLower(strings.TrimSpace(e.Type))
 		if t != "birthday" && t != "anniversary" {
@@ -183,6 +192,9 @@ func normalizeCard(c *ContactCard) *ContactCard {
 // cardClaims derives the claims of one normalized card.
 func cardClaims(ctx context.Context, db execer, c *ContactCard) ([]newClaim, error) {
 	var out []newClaim
+	for _, l := range c.Labels {
+		out = append(out, newClaim{Predicate: PredLabelled, Value: map[string]any{"label": l}, Method: MethodStated, Confidence: 1})
+	}
 	birthday := false
 	for _, e := range c.Events {
 		y, m, d, _ := ParseCardDate(e.Date)

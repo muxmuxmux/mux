@@ -41,6 +41,8 @@ type Call struct {
 	epoch uint64
 	key   string
 	now   time.Time
+	// gate is why the safety gate sent an allowed action to a card, for the card to show.
+	gate string
 }
 
 // Decode unmarshals the arguments into v, rejecting unknown fields.

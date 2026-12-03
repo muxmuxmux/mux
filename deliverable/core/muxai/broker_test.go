@@ -234,9 +234,13 @@ func TestAlwaysCardProposalOffersNoAlwaysAllow(t *testing.T) {
 	f := newBrokerFixture(t)
 	f.b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.send_report", Group: toolbroker.GroupSend, Description: "Send a report.",
 		Scopes: []toolbroker.Scope{toolbroker.ScopeEmailSend}, Approval: toolbroker.ApprovalAlways, AlwaysCard: true,
-		Input:   json.RawMessage(`{"type":"object"}`),
-		Prepare: func(context.Context, *toolbroker.Call) (*toolbroker.Review, error) { return &toolbroker.Review{Summary: "Report"}, nil },
-		Execute: func(context.Context, *toolbroker.Call, *toolbroker.Review) (*toolbroker.Result, error) { return &toolbroker.Result{}, nil }})
+		Input: json.RawMessage(`{"type":"object"}`),
+		Prepare: func(context.Context, *toolbroker.Call) (*toolbroker.Review, error) {
+			return &toolbroker.Review{Summary: "Report"}, nil
+		},
+		Execute: func(context.Context, *toolbroker.Call, *toolbroker.Review) (*toolbroker.Result, error) {
+			return &toolbroker.Result{}, nil
+		}})
 	pr, err := f.b.Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: newID("turn_"), Grant: toolbroker.Grant{
 		Profiles: []string{"p1"}, AllAccounts: true, Scopes: []toolbroker.Scope{toolbroker.ScopeEmail, toolbroker.ScopeEmailSend}}})
 	if err != nil {
@@ -258,5 +262,59 @@ func TestAlwaysCardProposalOffersNoAlwaysAllow(t *testing.T) {
 	q, err := reg.Propose(context.Background(), Principal{}, "mux.send_email", json.RawMessage(`{"profile_id":"p1","To":"bob@example.com"}`))
 	if err != nil || q.Group != string(toolbroker.GroupSend) || q.AlwaysCard {
 		t.Fatalf("ordinary card: %+v %v", q, err)
+	}
+}
+
+// Under Allow, a tool whose group depends on the call is listed as allowed, and a card the safety
+// gate still raises carries its reason and no group, so it offers no Always allow.
+func TestAllowAllListsGroupOfToolsAllowedAndGateCardsSayWhy(t *testing.T) {
+	b := toolbroker.New(toolbroker.Options{AutoBlock: func(_ toolbroker.Source, _ toolbroker.Group, rv *toolbroker.Review) string {
+		if len(rv.Networks) > 0 && rv.Networks[0] == "discord" {
+			return "Discord can ban accounts for automated sends, so mux always asks here"
+		}
+		return ""
+	}})
+	sent := 0
+	b.MustRegister(toolbroker.RegistryMux, toolbroker.Tool{Name: "mux.message_action", Group: toolbroker.GroupOrganize,
+		OtherGroups: []toolbroker.Group{toolbroker.GroupDelete}, Description: "React or delete.",
+		Scopes: []toolbroker.Scope{toolbroker.ScopeChatSend}, Approval: toolbroker.ApprovalAlways, Input: json.RawMessage(`{"type":"object"}`),
+		GroupOf: func(c *toolbroker.Call) toolbroker.Group {
+			if strings.Contains(string(c.Args), "delete") {
+				return toolbroker.GroupDelete
+			}
+			return toolbroker.GroupOrganize
+		},
+		Prepare: func(_ context.Context, c *toolbroker.Call) (*toolbroker.Review, error) {
+			net := "signal"
+			if strings.Contains(string(c.Args), "discord") {
+				net = "discord"
+			}
+			return &toolbroker.Review{Summary: "React", Networks: []string{net}}, nil
+		},
+		Execute: func(context.Context, *toolbroker.Call, *toolbroker.Review) (*toolbroker.Result, error) {
+			sent++
+			return &toolbroker.Result{}, nil
+		}})
+	all := toolbroker.Policy{}
+	for _, g := range toolbroker.Groups {
+		all[g] = toolbroker.DecisionAllow
+	}
+	pr, err := b.Open(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: newID("turn_"), Grant: toolbroker.Grant{
+		Profiles: []string{"p1"}, AllAccounts: true, Scopes: []toolbroker.Scope{toolbroker.ScopeChatSend}, Policy: all}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = b.SetIntent(pr, []toolbroker.Scope{toolbroker.ScopeChatSend})
+	reg := &BrokerRegistry{Broker: b, Principal: pr}
+	ds, _ := reg.List(context.Background(), Principal{})
+	if len(ds) != 1 || !ds[0].AutoApproved {
+		t.Fatalf("message action under Allow-all: %+v", ds)
+	}
+	if r, _ := reg.Invoke(context.Background(), Principal{}, "mux.message_action", json.RawMessage(`{"profile_id":"p1","action":"react"}`), nil); r.Pending != nil || sent != 1 {
+		t.Fatalf("allowed reaction: %+v sent=%d", r, sent)
+	}
+	r, _ := reg.Invoke(context.Background(), Principal{}, "mux.message_action", json.RawMessage(`{"profile_id":"p1","action":"react","on":"discord"}`), nil)
+	if r.Pending == nil || r.Pending.Group != "" || r.Pending.Reason != "Discord can ban accounts for automated sends, so mux always asks here" || sent != 1 {
+		t.Fatalf("gate card: %+v sent=%d", r.Pending, sent)
 	}
 }

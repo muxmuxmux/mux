@@ -54,7 +54,8 @@ for the Google account in the phone's settings.
 - **Reading.** Kotlin code reads `ContactsContract`: each contact's display name, phone numbers,
   email addresses and thumbnail photo.
 - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
-  other), postal addresses, and company and job title. The core hands them to Graph (see
+  other), postal addresses, company and job title, and labels: the contact groups the user made,
+  such as "Family" (system groups such as "My Contacts" and "Starred in Android" are skipped). The core hands them to Graph (see
   [graph.md](graph.md#card-facts)) while Graph is on. The card retains the typed values for
   **About** even while Graph is off. A postal address's country can also hint the country of a
   number (below).

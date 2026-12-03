@@ -64,6 +64,9 @@ func (p *ChatCompletions) body(req Request) map[string]any {
 				"name": t.Name, "description": t.Description, "parameters": nonEmptyJSON(t.Parameters)}})
 		}
 		body["tools"] = tools
+		// No parallel_tool_calls: some OpenAI-compatible servers reject unknown fields, OpenAI
+		// itself is reached through Responses, and models may still return several calls, which
+		// the loop handles (mux-ai.md "Several calls in one response").
 	}
 	if req.MaxOutput > 0 {
 		body["max_tokens"] = req.MaxOutput

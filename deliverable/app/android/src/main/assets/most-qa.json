@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-graph-sources-places",
+  "buildId": "android-20261203-rosters-v58-calendar",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1896,6 +1896,36 @@
       "id": "contacts-sync-lighter",
       "description": "Editing a phone contact still syncs within seconds, while background contact churn no longer triggers full re-syncs",
       "destination": "graph"
+    },
+    {
+      "id": "graph-contact-labels",
+      "description": "Two contacts in the same address-book label (such as Family) show both labelled Family under Connections",
+      "destination": "graph"
+    },
+    {
+      "id": "approval-cards-explain",
+      "description": "Cards that still ask under Allow now say why, with an opt-in for networks that ban automation",
+      "destination": "settings"
+    },
+    {
+      "id": "talk-first-press-loads",
+      "description": "Open Talk mode and press right away: it says Loading speech, then sends what you said",
+      "destination": "inbox"
+    },
+    {
+      "id": "talk-retry-same-audio",
+      "description": "If Talk mode can't finish a transcript, Retry sends the same recording",
+      "destination": "inbox"
+    },
+    {
+      "id": "graph-shared-groups",
+      "description": "About a day after updating, a WhatsApp contact who shares a group with you shows Shared groups in Connections",
+      "destination": "graph"
+    },
+    {
+      "id": "mux-meetings-one-go",
+      "description": "Ask mux what your meetings are today: one quick answer with today's local events, each naming its calendar",
+      "destination": "inbox"
     }
   ]
 }

@@ -42,6 +42,8 @@ interface MuxVoicesPlatform {
     fun setFallback(fallback: SpeechOutput) {}
     /** Frees the loaded voice when Talk mode closes (talk-mode.md "Speed and memory"). */
     fun release() {}
+    /** Loads [voice] and the lexicon in the background, so the first reply starts without waiting. */
+    fun warmUp(voice: String) {}
 }
 
 sealed class MuxVoicesState {

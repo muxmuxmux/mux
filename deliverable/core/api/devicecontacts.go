@@ -82,4 +82,5 @@ type deviceContact struct {
 	Events  []graph.CardEvent `json:"events"`
 	Company string            `json:"company"`
 	Title   string            `json:"title"`
+	Labels  []string          `json:"labels"`
 }
