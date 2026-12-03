@@ -580,8 +580,8 @@ mux window, without a restart.
   from screen sharing, screen recording and casting through MediaProjection. The user's own
   screenshots still capture mux. Android may exempt some capture sessions, such as one started by
   the system or by an app holding a streaming role, and it may blank the whole window rather
-  than only the sensitive view **[unverified]**. `adb shell screenrecord` may not go through
-  MediaProjection, so it may not show the projection behavior **[unverified]**.
+  than only the sensitive view **[unverified]**. `adb shell screenrecord` does not go through
+  MediaProjection: on an Android 15 emulator it still records mux with the setting on.
 - **Android 14 and earlier.** Android offers no way to hide an app only from sharing. The page
   shows a second switch, **Also block screenshots**, off by default. Its note says that on this
   Android version blocking screenshots is the only way to hide mux from screen sharing. Turning it
@@ -590,8 +590,9 @@ mux window, without a restart.
   versions, and the main switch's note says so.
 - **Recent apps.** While the setting is on, on Android 13 and later, mux also asks Android not to
   keep a screenshot of it for the Recents screen (`Activity.setRecentsScreenshotEnabled(false)`,
-  API 33). Recents then shows a blank card for mux. On Android 12 and earlier, Recents hides mux
-  only when **Also block screenshots** is on.
+  API 33). Once mux is in the background, its Recents card is blank. Opening Recents straight from
+  mux can still show the live window while it animates. On Android 12 and earlier, Recents hides
+  mux only when **Also block screenshots** is on.
 - **Mac.** While the setting is on, every mux window, including its dialogs and popups, has its
   `NSWindow` sharing type set to none. Screen sharing, recording and other apps' captures do not
   see these windows. On macOS 27 this also leaves mux out of the user's own screenshots: a
