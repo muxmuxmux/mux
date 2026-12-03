@@ -261,13 +261,24 @@ through F-Droid; neither has the checker, the install permission or any of its U
   verified update installs without a prompt. The periodic tick that checks also tries the install,
   and every check above runs again first. The session sets
   `setRequireUserAction(USER_ACTION_NOT_REQUIRED)`, and the direct edition alone also declares
-  `UPDATE_PACKAGES_WITHOUT_USER_ACTION`. Android honours this for an installer that updates
-  itself. The app being installed must also target a recent enough API level: 29 on Android 12, 30
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION`. Android honours this only for an installer it lets
+  install apps. The app being installed must also target a recent enough API level: 29 on Android 12, 30
   on 13, 31 on 14, 33 on 15, 34 on 16 and 35 on the release after. The direct edition targets 35,
   and this floor must be rechecked whenever Android raises it. mux never requests update ownership
   (`setRequestUpdateOwnership`): Android applies it only to a first install, and mux only ever
   updates itself. With the switch off, below Android 12, or after **Not now**, the card and the
   Install tap stay as above.
+- **The first update after a browser install** needs the user once. Verified on Android 15 (API
+  35) with release-signed test builds first installed from a browser:
+  1. Until the user allows mux to install apps, no automatic attempt is made. The card's one line
+     reads "The first update needs your OK: tap Install, allow mux to install apps, then confirm.
+     Later updates install by themselves."
+  2. **Install** opens Android's "Install unknown apps" setting for mux. Back in mux, the card
+     reads only "Allow mux to install apps, then tap Install again".
+  3. **Install** again shows Android's own "Do you want to update this app?". **Update** installs
+     it, and mux becomes the app's installer of record.
+  
+  The next update installs with no prompt, as above.
 - **When it installs.** Installing restarts mux, so the install waits for a later tick while any of
   these holds:
   - a call is active (the phone's audio is in a call mode, Telecom reports a call, or mux is the
@@ -283,11 +294,12 @@ through F-Droid; neither has the checker, the install permission or any of its U
   
   It goes ahead with the screen off, with another app in front, or with mux idle on screen. The
   card says "Installs by itself when mux is idle" and names what it is waiting for.
-- **When Android still asks.** Android can still report `STATUS_PENDING_USER_ACTION`, for example
-  after a change to its rules or when mux may not install apps. In that case mux opens no screen
+- **When Android still asks.** Android can still report `STATUS_PENDING_USER_ACTION` with the
+  permission granted, for example after a change to its rules. In that case mux opens no screen
   and abandons the session. The card stays with **Install** and the line "Android asked to confirm
   this update. Tap Install." That version is not tried automatically again, and the tap installs it
-  with Android's confirmation as above.
+  with Android's confirmation as above. The card always shows a single current instruction. An
+  error line, such as the request to allow installing apps, replaces it.
 - **After an automatic install.** Android restarts mux on the new version. mux then posts one quiet
   notification, "mux updated to vX.Y.Z", on its silent **App updates** channel, and tapping it
   opens the release page. A tapped install posts none.

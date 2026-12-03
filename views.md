@@ -3408,8 +3408,10 @@ desktop app show none of these rows:
 - While an update is known, an **Update available: 1.2.0** card sits at the top of About and of the
   hub, with the release notes and one action: **Download**, **Download (uses mobile data)** on a
   metered network, or **Install** once the verified APK is ready. With automatic installs on, the
-  ready card adds "Installs by itself when mux is idle" and what it waits for. If Android asks to
-  confirm, it says "Android asked to confirm this update. Tap Install." A failed check shows the error on
+  ready card adds one line: "Installs by itself when mux is idle" and what it waits for. The first
+  update after a browser install instead says "The first update needs your OK: tap Install, allow
+  mux to install apps, then confirm. Later updates install by themselves." If Android asks to
+  confirm anyway, the line reads "Android asked to confirm this update. Tap Install." A failed check shows the error on
   the card ("The download did not match the release; it was deleted") and never offers Install.
   **Not now** hides the card until the next version.
 - A debuggable build shows only "Updates are off for development builds" in place of these rows,

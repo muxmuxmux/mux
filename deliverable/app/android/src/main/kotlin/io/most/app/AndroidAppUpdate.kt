@@ -196,6 +196,8 @@ object AndroidAppUpdate {
 
         override fun now() = System.currentTimeMillis()
 
+        override fun mayInstallPackages() = context.packageManager.canRequestPackageInstalls()
+
         override fun notifyUpdated(version: String, pageUrl: String) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

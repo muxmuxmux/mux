@@ -222,6 +222,11 @@ data class AppUpdateState(
     val waiting: String? = null,
     /** Android asked to confirm this version's automatic install; it waits for the Install tap. */
     val confirm: Boolean = false,
+    /**
+     * Android lets mux install apps ("Install unknown apps"). Until the user allows it, which the
+     * first update after a browser install asks for, no update can install by itself.
+     */
+    val installAllowed: Boolean = true,
 ) {
     enum class Status { Idle, Checking, UpToDate, Available, Downloading, Ready, Installing, Failed }
 
@@ -275,6 +280,8 @@ interface AppUpdateHost {
      * it could not start. A tapped install lets Android ask the user; an [automatic] one asks it not to.
      */
     suspend fun install(automatic: Boolean): Boolean
+    /** Whether Android lets mux install apps (`PackageManager.canRequestPackageInstalls`). */
+    fun mayInstallPackages(): Boolean
     /** Posts the quiet "mux updated to vX.Y.Z" notification that opens [pageUrl]. */
     fun notifyUpdated(version: String, pageUrl: String)
 }
@@ -381,6 +388,8 @@ class AppUpdater(
             restoreLocked()
             val st = _state.value
             if (st.status != AppUpdateState.Status.Ready || st.dismissed) return
+            // Without the install permission Android always asks: the card says what the first update needs.
+            if (!refreshInstallAllowed()) return
             val m = manifest ?: return
             val offer = (AppUpdatePolicy.evaluate(m, host.installed()) as? FeedVerdict.Available)?.offer ?: return
             if (prefs.confirmCode == offer.versionCode) return
@@ -405,6 +414,7 @@ class AppUpdater(
      * and this version is not tried automatically again. The file is kept for the tap.
      */
     fun onConfirmationRequired() {
+        refreshInstallAllowed()
         prefs.autoInstalling = null
         _state.value.offer?.versionCode?.let { prefs.confirmCode = it }
         _state.update {
@@ -423,6 +433,12 @@ class AppUpdater(
                 error = message?.takeIf { m -> m.isNotBlank() }?.let { m -> "The update was not installed: $m" }
                     ?: "The update was not installed")
         }
+    }
+
+    private fun refreshInstallAllowed(): Boolean {
+        val allowed = runCatching { host.mayInstallPackages() }.getOrDefault(true)
+        _state.update { it.copy(installAllowed = allowed) }
+        return allowed
     }
 
     /** The installer is waiting for the user to allow mux to install apps. */
@@ -480,6 +496,7 @@ class AppUpdater(
             }
             is FeedVerdict.Available -> {
                 val offer = v.offer
+                refreshInstallAllowed()
                 _state.update {
                     it.copy(offer = offer, notes = notes ?: it.notes.takeIf { _ -> it.offer?.versionCode == offer.versionCode },
                         metered = metered, error = null, dismissed = prefs.dismissedCode == offer.versionCode,
