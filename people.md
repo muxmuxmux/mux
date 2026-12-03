@@ -611,6 +611,10 @@ by default. Turning it off leaves verified joined-roster suggestions in the acti
   person (one `merge` op), and that person leaves the card: each ticked member is dismissed against
   each unticked one, so the merged person is not suggested against them again. If two or more
   members remain, the card stays with them so the user can select again; otherwise it goes away.
+- **Undo** after a card's merge or dismiss removes exactly the ops that action wrote (its `merge`
+  op and the `dismiss` ops for the unticked members, or the card's `dismiss` ops), so the people,
+  their links and names, and the suggestion come back as they were. It is offered only for the
+  latest merge or dismiss.
 - **Dismiss** rejects the rest of the card: every remaining member is dismissed against every other
   (one `dismiss` op per pair), so none of them is suggested against another again, directly or
   through the cluster.

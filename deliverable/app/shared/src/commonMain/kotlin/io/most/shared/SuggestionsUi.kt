@@ -79,6 +79,14 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
     internal val skipped = mutableStateListOf<String>()
     internal val personLeftovers = mutableStateListOf<SuggestionCard<PersonSummary>>()
     internal val mergingPersonCards = mutableStateListOf<String>()
+    /** Cards taken away at once by Merge or Dismiss while saving; restored if saving fails. */
+    internal val pendingRemoval = mutableStateListOf<String>()
+    /** The latest card merge or dismiss that Undo can reverse (views.md "Merge suggestions page"). */
+    var lastUndo by mutableStateOf<SuggestionUndo?>(null)
+        internal set
+    /** True for half a second after the shown cards change, so a tap never lands on a moved card. */
+    var tapGuard by mutableStateOf(false)
+        internal set
     internal var groupReview by mutableStateOf<GroupMergeReview?>(null)
         private set
     internal var mergingGroups by mutableStateOf(false)
@@ -92,9 +100,9 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
     internal val refresh = Channel<Unit>(CONFLATED)
 
     val personCardList: List<SuggestionCard<PersonSummary>>
-        get() = arrangeCards(personCards(clusters.orEmpty()), personLeftovers, { it.id }, skipped.toSet())
+        get() = arrangeCards(personCards(clusters.orEmpty()), personLeftovers, { it.id }, skipped.toSet() + pendingRemoval)
     internal val groupCardList: List<GroupSuggestionCard>
-        get() = loadedGroupCards.filterNot { it.key in skipped }
+        get() = loadedGroupCards.filterNot { it.key in skipped || it.key in pendingRemoval }
 
     /** The number of open cards. */
     val count: Int get() = personCardList.size + groupCardList.size
@@ -132,25 +140,66 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
         scope.launch { try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
 
-    /** Merges the ticked members of a person card; the rest stay as a card while two or more remain. */
+    /**
+     * Merges the ticked members of a person card; the rest stay as a card while two or more
+     * remain. The card leaves at once and comes back in its place if saving fails.
+     */
     fun mergePersons(api: Api, card: SuggestionCard<PersonSummary>, sel: CardSelection) {
         if (card.key in mergingPersonCards) return
         mergingPersonCards += card.key
-        act {
+        pendingRemoval += card.key
+        scope.launch {
             try {
-                api.mergeCluster(sel.chosen, sel.rest, profileId)
+                val result = api.mergeCluster(sel.chosen, sel.rest, profileId)
                 personLeftovers.removeAll { it.key == card.key }
                 leftoverAfterMerge(card, sel.chosen, { it.id }, "p:")?.let { personLeftovers.add(it) }
+                lastUndo = SuggestionUndo("Merged ${sel.chosen.size} contacts", result.undo).takeIf { result.undo.isNotEmpty() }
+                error = null
+                reload(api)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = "Couldn’t merge. The suggestion is back."
             } finally {
                 mergingPersonCards -= card.key
+                pendingRemoval -= card.key
             }
         }
     }
 
-    /** Dismisses the rest of a person card: every member against every other. */
-    fun dismissPersons(api: Api, card: SuggestionCard<PersonSummary>) = act {
-        api.dismissCluster(card.members.map { it.id })
-        personLeftovers.removeAll { it.key == card.key }
+    /** Dismisses the rest of a person card: every member against every other, at once, restored if it fails. */
+    fun dismissPersons(api: Api, card: SuggestionCard<PersonSummary>) {
+        if (card.key in pendingRemoval) return
+        pendingRemoval += card.key
+        scope.launch {
+            try {
+                val undo = api.dismissCluster(card.members.map { it.id })
+                personLeftovers.removeAll { it.key == card.key }
+                lastUndo = SuggestionUndo("Suggestion dismissed", undo).takeIf { undo.isNotEmpty() }
+                error = null
+                reload(api)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = "Couldn’t dismiss. The suggestion is back."
+            } finally {
+                pendingRemoval -= card.key
+            }
+        }
+    }
+
+    /** Reverses the latest card merge or dismiss. */
+    fun undoLast(api: Api) {
+        val undo = lastUndo ?: return
+        lastUndo = null
+        scope.launch {
+            try {
+                api.undoPeopleOps(undo.ops)
+                error = null
+                reload(api)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message ?: "Couldn’t undo."
+            }
+        }
     }
 
     internal fun reviewGroups(review: GroupMergeReview) {
@@ -231,7 +280,8 @@ fun SuggestionsScreen(
         return
     }
     GroupMergeReviewDialog(s, api)
-    Scaffold(topBar = {
+    SuggestionTapGuard(s)
+    Scaffold(snackbarHost = { SuggestionUndoBar(s, api) }, topBar = {
         TopAppBar(
             title = { Text("Merge suggestions") },
             navigationIcon = { BackIconButton(onBack) },
@@ -269,7 +319,8 @@ fun PeoplePage(
         return
     }
     GroupMergeReviewDialog(s, api)
-    Scaffold(topBar = {
+    SuggestionTapGuard(s)
+    Scaffold(snackbarHost = { SuggestionUndoBar(s, api) }, topBar = {
         TopAppBar(
             title = { Text("Merge suggestions") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
@@ -357,6 +408,7 @@ fun LazyListScope.suggestionCards(
             onSkip = { state.skipped += card.key },
             canMerge = { card.review(it) != null },
             review = true,
+            actionsEnabled = !state.tapGuard,
         )
     }
     items(visible.persons, key = { it.key }) { card ->
@@ -373,6 +425,7 @@ fun LazyListScope.suggestionCards(
             merging = card.key in state.mergingPersonCards,
             onDismiss = { state.dismissPersons(api, card) },
             onSkip = { state.skipped += card.key },
+            actionsEnabled = !state.tapGuard,
         )
     }
     if (visible.more > 0) item(key = "more-suggestions") {
@@ -468,6 +521,8 @@ fun <M> ClusterCard(
     review: Boolean = false,
     merging: Boolean = false,
     unavailableReason: String = "Choose groups supported by the same suggestion.",
+    /** False briefly after the shown cards change, so a tap never lands on a card that moved. */
+    actionsEnabled: Boolean = true,
 ) {
     val ids = members.map(memberId)
     var selection by remember(key) { mutableStateOf(CardSelection(ids)) }
@@ -495,7 +550,7 @@ fun <M> ClusterCard(
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Button(enabled = ready && !merging, onClick = { onMerge(sel) }) {
+                Button(enabled = ready && !merging && actionsEnabled, onClick = { onMerge(sel) }) {
                     Text(when {
                         merging -> "Merging…"
                         review -> "Review merge"
@@ -503,9 +558,9 @@ fun <M> ClusterCard(
                         else -> "Merge"
                     })
                 }
-                if (onDismiss != null) TextButton(onClick = onDismiss) { Text("Dismiss") }
+                if (onDismiss != null) TextButton(onClick = onDismiss, enabled = actionsEnabled) { Text("Dismiss") }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onSkip) { Text("Skip") }
+                TextButton(onClick = onSkip, enabled = actionsEnabled) { Text("Skip") }
             }
         }
     }
@@ -546,3 +601,46 @@ fun PersonCandidate(api: Api, p: PersonSummary, detail: MemberDetail?, accountNa
         }
     }
 }
+
+/** A card merge or dismiss Undo can reverse: its message and the ops it wrote. */
+data class SuggestionUndo(val message: String, val ops: List<String>)
+
+/** How long the Undo bar stays after a merge or dismiss. */
+const val SuggestionUndoMillis = 10_000L
+
+/** How long the cards ignore taps after the shown cards change. */
+const val SuggestionTapGuardMillis = 500L
+
+/** The keys of the cards on screen, in order: a change of this list starts the tap guard. */
+fun shownSuggestionKeys(state: SuggestionsState): List<String> {
+    val visible = visibleSuggestionCards(state.groupCardList, state.personCardList)
+    return visible.groups.map { it.key } + visible.persons.map { it.key }
+}
+
+/** Turns on the tap guard for half a second whenever the shown cards change. */
+@Composable
+fun SuggestionTapGuard(state: SuggestionsState) {
+    val keys = shownSuggestionKeys(state)
+    var first by remember(state) { mutableStateOf(true) }
+    LaunchedEffect(keys) {
+        if (first) { first = false; return@LaunchedEffect }
+        state.tapGuard = true
+        delay(SuggestionTapGuardMillis)
+        state.tapGuard = false
+    }
+}
+
+/** The floating Undo bar above the bottom of the page, for about ten seconds after a merge or dismiss. */
+@Composable
+fun SuggestionUndoBar(state: SuggestionsState, api: Api, modifier: Modifier = Modifier) {
+    val undo = state.lastUndo ?: return
+    LaunchedEffect(undo) {
+        delay(SuggestionUndoMillis)
+        if (state.lastUndo == undo) state.lastUndo = null
+    }
+    androidx.compose.material3.Snackbar(
+        modifier = modifier.padding(12.dp),
+        action = { TextButton(onClick = { state.undoLast(api) }) { Text("Undo") } },
+    ) { Text(undo.message) }
+}
+

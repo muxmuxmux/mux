@@ -946,19 +946,34 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err := c.people.CheckNearbyCluster(ctx, p.PersonIDs, c.discoveryHidden(ctx)); err != nil {
 			return nil, ok, err
 		}
-		person, change, err := c.people.MergeCluster(ctx, p.PersonIDs, p.RestIDs)
+		person, change, undo, err := c.people.MergeClusterOps(ctx, p.PersonIDs, p.RestIDs)
 		if err != nil {
 			return nil, ok, err
 		}
 		c.publishPeopleChange(change)
-		return map[string]any{"person_id": person}, ok, nil
+		// The ops it wrote: people.undo_ops removes them (views.md "Merge suggestions page").
+		return map[string]any{"person_id": person, "undo": undo}, ok, nil
 
 	case "people.cluster_dismiss":
 		p, err := parse[mergeParams](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		change, err := c.people.DismissCluster(ctx, p.PersonIDs)
+		change, undo, err := c.people.DismissClusterOps(ctx, p.PersonIDs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publishPeopleChange(change)
+		return map[string]any{"undo": undo}, ok, nil
+
+	case "people.undo_ops":
+		p, err := parse[struct {
+			Undo []string `json:"undo"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		change, err := c.people.UndoOps(ctx, p.Undo)
 		if err != nil {
 			return nil, ok, err
 		}
