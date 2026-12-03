@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
@@ -194,4 +196,9 @@ func (c *Core) portalConversation(ctx context.Context, br *bridgev2.Bridge, key 
 		return 0
 	}
 	return id
+}
+
+// sortRosterUsers orders members by ID, so a read from a map is stable.
+func sortRosterUsers(users []rosterUser) {
+	slices.SortFunc(users, func(a, b rosterUser) int { return strings.Compare(string(a.ID), string(b.ID)) })
 }
