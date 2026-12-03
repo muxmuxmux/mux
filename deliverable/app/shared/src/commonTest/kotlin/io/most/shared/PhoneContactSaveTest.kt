@@ -58,6 +58,20 @@ class PhoneContactSaveTest {
     }
 
     @Test
+    fun aMacContactCardIsAWritablePhoneContact() {
+        val mac = IdentityInfo(id = 4, network = "maccontacts", nativeId = "device/ABC-123:ABPerson")
+        assertEquals(listOf("ABC-123:ABPerson"), phoneContactKeys(listOf(mac)))
+        assertEquals(PhoneContactState.Saved, phoneContactState(true, listOf(mac), isSelf = false))
+    }
+
+    @Test
+    fun aPickedPhotoTravelsWithTheDraft() {
+        val draft = PhoneContactDraft(given = "Alice", photoPath = "/tmp/fixture.jpg")
+        assertTrue(draft.canSave)
+        assertEquals("", draft.copy(photoPath = "").photoPath)
+    }
+
+    @Test
     fun theProfileMenuOffersSaveForUnsavedAndEditForSaved() {
         val unsaved = profileMenu(ProfileMenuState(phoneContact = PhoneContactState.Unsaved)).flatten()
         assertTrue(ProfileAction.SaveToPhone in unsaved && ProfileAction.AddToPhoneContact in unsaved)

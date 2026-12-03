@@ -39,6 +39,8 @@ object PhoneContactsHook {
     var editDetail: (suspend (target: PhoneContactTarget, kind: String, oldValue: String, oldLabel: String, value: String, label: String) -> Unit)? = null
 
     // Saving new contacts and names (contacts.md "Saving and editing phone contacts").
+    /** The card network the platform's contacts arrive on: androidcontacts, or maccontacts on a Mac. */
+    var cardNetwork: String = "androidcontacts"
     /** Asks for read and write access at the first save; true once both are granted. */
     var requestSaveAccess: (suspend () -> Boolean)? = null
     /** The writable accounts, the system default's key or null, in the platform's order. */

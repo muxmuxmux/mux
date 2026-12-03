@@ -56,12 +56,38 @@ class DialActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(bottom = 24.dp), verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call)
+                        // An unsaved typed number can become a contact in mux (phone.md "Calling and messaging a number").
+                        val unsaved = androidx.compose.runtime.remember(number) { number.any(Char::isDigit) && !isSavedNumber(number) }
+                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call,
+                            saveActions = if (unsaved) ({
+                                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.OutlinedButton(onClick = { saveContact(existing = false) }) { Text("Create contact") }
+                                    androidx.compose.material3.OutlinedButton(onClick = { saveContact(existing = true) }) { Text("Add to existing contact") }
+                                }
+                            }) else null)
                     }
                     askSims?.let { sims -> SimSheet(sims) }
                 }
             }
         }
+    }
+
+    /** Whether a phone contact already holds the number; false when contacts can't be read. */
+    private fun isSavedNumber(number: String): Boolean {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        return runCatching {
+            contentResolver.query(
+                android.net.Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(number)),
+                arrayOf(android.provider.ContactsContract.PhoneLookup._ID), null, null, null,
+            )?.use { it.moveToFirst() } ?: false
+        }.getOrDefault(false)
+    }
+
+    /** mux's own new contact form, or Add to existing contact, in the app; nothing is saved until Save. */
+    private fun saveContact(existing: Boolean) {
+        startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_SAVE_CONTACT)
+            .putExtra(MainActivity.EXTRA_SAVE_NUMBER, number).putExtra(MainActivity.EXTRA_SAVE_EXISTING, existing)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 
     @OptIn(ExperimentalMaterial3Api::class)

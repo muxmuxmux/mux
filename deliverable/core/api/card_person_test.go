@@ -38,3 +38,20 @@ func TestSavedPhoneContactJoinsExistingChat(t *testing.T) {
 		t.Error("an unsynced card resolved")
 	}
 }
+
+// A contact saved to the Mac's Contacts resolves through its maccontacts card the same way.
+func TestSavedMacContactResolves(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	card, _, _ := c.Store.EnsureIdentity(ctx, "maccontacts", "device/ABC-123:ABPerson", "")
+	_ = c.Store.SetIdentityName(ctx, card, "Bob Example")
+	_ = c.Store.AddIdentityKey(ctx, card, "email", "bob@example.com")
+	var got map[string]int64
+	if err := json.Unmarshal(call(t, c, "contacts.card_person", map[string]string{"network": "maccontacts", "lookup_key": "ABC-123:ABPerson"}), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["person_id"] == 0 || got["person_id"] != batchPersonOf(t, c, card) {
+		t.Fatalf("person = %v", got)
+	}
+}
+

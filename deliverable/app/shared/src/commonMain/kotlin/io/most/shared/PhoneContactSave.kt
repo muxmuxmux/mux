@@ -39,14 +39,16 @@ val canSavePhoneContacts: Boolean get() = PhoneContactsHook.createContact != nul
 
 /** The phone contact card native IDs ("device/<lookup key>") of a person, as lookup keys. */
 fun phoneContactKeys(identities: List<IdentityInfo>): List<String> =
-    identities.filter { it.network == "androidcontacts" }.mapNotNull { it.nativeId.removePrefix("device/").takeIf { k -> k.isNotBlank() && k != it.nativeId } }
+    identities.filter { it.network == "androidcontacts" || it.network == "maccontacts" }.mapNotNull { it.nativeId.removePrefix("device/").takeIf { k -> k.isNotBlank() && k != it.nativeId } }
 
 /** The person a just-saved phone contact belongs to, once the phone contacts read has stored its card. */
 internal suspend fun Api.savedContactPerson(lookupKey: String, attempts: Int = 40): Long {
     var last: Exception? = null
     repeat(attempts) {
         try {
-            val result = client.request<Map<String, Long>>("contacts.card_person", buildJsonObject { put("lookup_key", lookupKey) })
+            val result = client.request<Map<String, Long>>("contacts.card_person", buildJsonObject {
+                put("lookup_key", lookupKey); put("network", PhoneContactsHook.cardNetwork)
+            })
             result["person_id"]?.takeIf { it > 0 }?.let { return it }
         } catch (e: Exception) {
             e.rethrowCancellation()
@@ -88,6 +90,14 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    // The system photo picker: no permission needed (contacts.md "Saving and editing phone contacts").
+    val pickPhoto = rememberPicker(onPicked = { _, f ->
+        when {
+            f == null -> {}
+            !f.mime.startsWith("image/") -> error = "Pick a photo, not a video."
+            else -> draft = draft.copy(photoPath = f.path)
+        }
+    }, onError = { error = it })
     suspend fun loadAccounts() {
         val (list, systemDefault) = PhoneContactsHook.writableAccounts?.invoke() ?: (emptyList<PhoneContactAccount>() to null)
         accounts = list
@@ -114,6 +124,13 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
                 }
                 TextButton(onClick = { draft = draft.copy(emails = draft.emails + "") }, enabled = !busy) { Text("Add email") }
                 OutlinedTextField(draft.note, { draft = draft.copy(note = it) }, label = { Text("Note") }, enabled = !busy)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (draft.photoPath.isBlank()) TextButton(onClick = { pickPhoto(PickSource.Gallery) }, enabled = !busy) { Text("Add photo") }
+                    else {
+                        Text("Photo added", style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { draft = draft.copy(photoPath = "") }, enabled = !busy) { Text("Remove") }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Save to ", style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = { accountMenu = true }, enabled = !busy && accounts.size > 1) {
