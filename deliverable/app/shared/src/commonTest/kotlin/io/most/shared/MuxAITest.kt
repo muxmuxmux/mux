@@ -248,4 +248,12 @@ class MuxAITest {
         assertEquals("Always allow send messages and replies", proposalAlwaysAllowLabel(send.proposal))
         assertNull(proposalAlwaysAllowLabel(null))
     }
+
+    @Test
+    fun aGateCardSaysWhyAndOffersNoAlwaysAllow() {
+        val gate = MostJson.decodeFromString(MuxAIApproval.serializer(),
+            """{"id":"a5","proposal":{"id":"p5","group":"send","reason":"Discord can ban accounts for automated sends, so mux always asks here"}}""")
+        assertEquals("Discord can ban accounts for automated sends, so mux always asks here", gate.proposal!!.reason)
+        assertNull(proposalAlwaysAllowLabel(gate.proposal))
+    }
 }

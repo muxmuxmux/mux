@@ -89,6 +89,8 @@ type Proposal struct {
 	Group string `json:"group,omitempty"`
 	// AlwaysCard: the card always shows and offers no Always allow.
 	AlwaysCard bool `json:"always_card,omitempty"`
+	// Reason says why this card shows although its group is allowed (mux-ai.md "Tools and approvals").
+	Reason string `json:"reason,omitempty"`
 }
 
 func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescriptor, error) {
@@ -161,7 +163,7 @@ func (r *BrokerRegistry) Invoke(ctx context.Context, _ Principal, name string, a
 	if res != nil && res.Proposal != nil {
 		pend := &Proposal{ID: res.Proposal.ID, Summary: res.Proposal.Summary, Group: string(res.Proposal.Group)}
 		if p, ok := r.Broker.Proposal(res.Proposal.ID); ok {
-			pend.Detail = p.Review.Detail
+			pend.Detail, pend.Group, pend.AlwaysCard, pend.Reason = p.Review.Detail, string(cardGroup(p)), p.AlwaysCard, p.Reason
 		}
 		return ToolResult{Pending: pend}, nil
 	}
@@ -202,16 +204,16 @@ func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, 
 	if !ok {
 		return Proposal{}, errors.New("the proposal is gone")
 	}
-	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(cardGroup(p)), AlwaysCard: p.AlwaysCard}, nil
+	return Proposal{ID: p.ID, Summary: p.Review.Summary, Detail: p.Review.Detail, Group: string(cardGroup(p)), AlwaysCard: p.AlwaysCard, Reason: p.Reason}, nil
 }
 
 func (r *BrokerRegistry) Approve(id string) (string, error) { return r.Broker.Approve(id) }
 func (r *BrokerRegistry) Decline(id string) error           { return r.Broker.Decline(id) }
 
-// cardGroup is the group the card may offer "Always allow" for: none for an AlwaysCard tool
-// (mux-ai.md "Approval settings").
+// cardGroup is the group the card may offer "Always allow" for: none for an AlwaysCard tool or a
+// card the safety gate raised in an allowed group (mux-ai.md "Tools and approvals").
 func cardGroup(p *toolbroker.Proposal) toolbroker.Group {
-	if p.AlwaysCard {
+	if p.AlwaysCard || p.Reason != "" {
 		return ""
 	}
 	return p.Group

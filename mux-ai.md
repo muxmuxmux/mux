@@ -544,11 +544,26 @@ user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **
 - **Allow** runs the action without a card. **Ask** shows the approval card. **Never** removes the
   group's tools: the mux assistant is told the user blocked them.
 - A tool whose group depends on the call, such as a message action that deletes, uses the group of
-  that call.
-- Allow never removes the tap that [safety.md](safety.md#rules) requires. A send, reaction, edit or
-  delete on a network that forbids automation (Discord, X, LINE, Google Chat, Meta networks,
-  LinkedIn, Slack, Reddit and any network that refuses broadcasts) always gets a card, and so
-  does a send or delete in a chat in Incognito. In a background turn such an action is not taken.
+  that call. It runs without a card when every group it can fall in is set to Allow.
+- Allow does not remove the tap that [safety.md](safety.md#rules) requires. A send, reaction, edit
+  or delete on a network that forbids automation (Discord, X, LINE, Google Chat, Meta networks,
+  LinkedIn, Slack, Reddit and any network that refuses broadcasts) gets a card, and so does a send
+  or delete in a chat in Incognito. In a background turn such an action is not taken.
+- **Cards that show under Allow say why.** Under the summary, the card names the reason in the
+  host's words, for example **Discord can ban accounts for automated sends, so mux always asks
+  here**, **Incognito is on for this chat, so mux always asks here**, or **Feedback reports can
+  hold private details, so mux always asks**. Such a card offers only **Allow once** and
+  **Decline**: its group is already allowed, so **Always allow** would change nothing.
+- **The exceptions are listed in Approvals.** Below the groups, the Approvals settings list what
+  still asks under Allow: networks that ban automation, Incognito chats and feedback reports.
+- **Also allow without asking on networks that ban automation.** This switch in Approvals is off
+  by default. Turning it on shows a warning first: **Discord, X, LINE, Google Chat, WhatsApp,
+  Messenger, Instagram, LinkedIn, Slack and Reddit can restrict or ban accounts they find
+  automated. With this on, the mux assistant sends, reacts, edits and deletes there without
+  asking, in groups you set to Allow, and you accept that risk for those accounts.** When it is
+  on, interactive mux assistant turns skip the network rule above. Incognito chats and feedback
+  reports keep their cards, MCP clients keep the network rule, and
+  [background turns](#sending-from-background-turns) keep their own list of networks.
 - Background turns (reply rules and scheduled follow-ups) have their own Send setting: they may
   send without a tap to SMS/RCS through Google Messages, Signal, Telegram, WhatsApp, Messenger and
   email, whatever **Send messages and replies** says for the chat. A background send to any other

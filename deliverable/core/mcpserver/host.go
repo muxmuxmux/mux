@@ -51,8 +51,9 @@ func (s *Server) approve(ctx context.Context, operationID string, always bool) (
 		res = s.broker.ExecuteApproved(ctx, ref)
 	}
 	// Otherwise the client's waiting call carries it out and returns the outcome to the client.
-	if always {
-		if _, err := s.SetClientPolicy(ctx, p.SessionID, p.Group, tb.DecisionAllow); err != nil {
+	// A card that offers no Always allow (an AlwaysCard tool, a safety-gate card) never sets a group.
+	if g := p.CardGroup(); always && g != "" {
+		if _, err := s.SetClientPolicy(ctx, p.SessionID, g, tb.DecisionAllow); err != nil {
 			return res, err
 		}
 	}
