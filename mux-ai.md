@@ -460,14 +460,50 @@ history is the only state; the loop reloads it before every model call.
 2. Core issues the turn's principal: profile, provider account, turn ID, grants, intent scope and
    grant epoch. The model cannot set or change it.
 3. Core builds the payload: host instructions, the tools the principal may use, the latest valid
-   compaction entry, the eligible history after it, and an output budget.
-4. The reply streams into the chat. Tool calls run in order. A read tool runs at once. A draft,
-   write or device tool posts an approval card and the turn waits.
+   compaction entry, the eligible history after it, and an output budget. The host instructions
+   end with the current date and time (see [Date and time](#date-and-time)).
+4. The reply streams into the chat. The model may ask for several tool calls in one response (see
+   [Several calls in one response](#several-calls-in-one-response)). A read tool runs at once. A
+   draft, write or device tool posts an approval card and the turn waits.
 5. The turn ends when the model replies without a tool call, the user stops it, or it reaches its
    limit of 20 model calls, enough to broaden a search several times.
 
 Cancelling writes a synthetic **cancelled** result for every unanswered call, keeps the partial
 reply marked **(cancelled)**, and never runs those calls later. An empty reply is retried once.
+
+### Date and time
+
+Every model call's host instructions end with one line naming the current local date, weekday,
+time and time zone, for example `Now: Thursday, 2026-12-03 08:00 (America/Toronto, UTC-05:00).`
+Core computes it from its clock and the device's time zone before each model call. It is never
+stored in history, so a compaction entry or a replayed conversation never carries a stale date. It
+is part of the host instructions, not a user message, so it never widens the turn's intent.
+Interactive turns, scheduled follow-ups and rule runs all get it.
+
+Times that tools return to the model carry the device's UTC offset. Calendar event `start` and
+`end` are RFC 3339 times with the local offset (`2026-12-03T09:00:00-05:00`), never bare UTC.
+Every record with a time also carries `time_local` in the same form next to its Unix-millisecond
+`time`. Dates the model passes without an offset, such as `time_range` `{"start":"2026-12-03"}`
+or a `before:2026/12/03` email operator, are read in the device's time zone.
+
+### Several calls in one response
+
+The ChatGPT sign-in and OpenAI API keys ask for parallel tool calls, so one response can carry
+several calls, such as a calendar read and an email search. Other OpenAI-compatible endpoints get
+their own default, since some reject the field, and may still return several calls.
+
+- Each call is stored in the model's order. The loop then walks them in that order.
+- A run of consecutive plain reads runs concurrently, at most 4 at a time. A plain read is a Mux
+  read tool: not a device tool, not a draft, write or allowed change, and not `mux.needs_tap`.
+  Their results are stored in the model's call order, each under its own call ID, after all of
+  them finish, so the transcript is the same whatever order they finished in.
+- Every other call (a draft, a write, an allowed change, a device tool, `mux.needs_tap`) runs on
+  its own, in order, with its usual intent check and approval card. A call that waits for approval
+  stops the walk; the calls after it stay open until the turn resumes.
+- While a batch of reads runs, the status shows the first read's label. It never names arguments.
+- Stopping the turn cancels the reads in flight. Every call still gets a result: the synthetic
+  **cancelled** result.
+- Background turns run their reads the same way.
 
 ### Compaction
 
@@ -504,6 +540,18 @@ The mux assistant calls two private in-process registries with the same `List(ct
   the first part of every body, and the sender's and recipients' names and addresses. A request
   with no filter lists the newest email, and Gmail-style operators become filters. Results are
   short previews with the IDs to open the full email.
+
+  `mux.list_calendar_events` without a `calendar_ref` lists the occurrences of every calendar
+  the turn's profile and grant can see, merged and sorted by start. Each occurrence names its
+  calendar, its calendar account and its account ID, so the answer can say where it came from.
+  Instead of `start` and `end` it takes `when`: `today`, `tomorrow` or `this_week`. Core computes
+  that range in the device's time zone from local midnight to local midnight; `this_week` runs from
+  Monday 00:00 to the next Monday 00:00. A day is the local calendar day, so a day when daylight
+  saving changes is 23 or 25 hours long. The model never computes the range. An all-day event
+  belongs to its own date, so it is listed on that date in any time zone. The mux assistant's
+  instructions say to call it once without `calendar_ref` for the user's meetings or schedule,
+  for example with `when: "today"`. A `calendar_ref` the profile and grant cannot list is refused
+  as an invalid argument, so the model cannot quietly read a calendar it made up.
 
   The turn's profile is the profile the user wrote in. Core fills it into every tool call, so the
   model never chooses a profile and is not offered the profile list or the tool help. The mux assistant's

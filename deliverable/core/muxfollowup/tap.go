@@ -70,7 +70,7 @@ func tapSchema() json.RawMessage {
 
 // List offers ToolNeedsTap as a read: it changes nothing outside this run.
 func (r *TapRegistry) List(context.Context, muxai.Principal) ([]muxai.ToolDescriptor, error) {
-	return []muxai.ToolDescriptor{{Name: ToolNeedsTap, Class: muxai.ClassRead, Schema: tapSchema(),
+	return []muxai.ToolDescriptor{{Name: ToolNeedsTap, Class: muxai.ClassRead, Sequential: true, Schema: tapSchema(),
 		Description: "Call this when the user's instruction needs an action you have no tool for in this " +
 			"scheduled run, such as sending, drafting or changing something. Name the kind of action; the user " +
 			"is told in the chat and can ask for it. Nothing is done."}}, nil

@@ -287,7 +287,7 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 	}
 	sess := &muxAIMemSession{}
 	ctxData, _ := json.Marshal(map[string]any{"followup_id": f.ID, "context": f.Context,
-		"scheduled_for_local": f.Local, "zone": f.Zone, "now": c.now().UTC().Format(time.RFC3339)})
+		"scheduled_for_local": f.Local, "zone": f.Zone, "now": c.now().In(c.muxAIZone()).Format(time.RFC3339)})
 	sess.items = []muxai.Item{
 		{ID: "fuc_" + turnID, Kind: muxai.KindCard, Trust: muxai.TrustHostCard, Text: "scheduled follow-up", Result: ctxData},
 		// The user's own words, saved from their message when they asked (muxfollowup.BindInstruction).
@@ -295,12 +295,12 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 	}
 	tap := &muxfollowup.TapRegistry{}
 	sendLog := &bgSendLog{c: c, h: h, source: "followup", sourceID: f.ID,
-		inner: &muxai.BrokerRegistry{Broker: b, Principal: bp, Intent: intent.BrokerScopes(), Profile: f.Profile}}
+		inner: &muxai.BrokerRegistry{Broker: b, Principal: bp, Intent: intent.BrokerScopes(), Profile: f.Profile, Zone: c.muxAIZone}}
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: f.Profile, Account: account, TurnID: turnID, Epoch: 1, Background: true, Intent: intent},
 		Provider:  provider, Model: model, Instructions: muxAIFollowupInstructions,
 		Registries: muxai.Registries{sendLog, tap},
-		Session:    sess, MaxCalls: run.Calls, MaxTokens: run.Tokens,
+		Session:    sess, MaxCalls: run.Calls, MaxTokens: run.Tokens, Now: c.now, Zone: c.muxAIZone,
 	}
 	tctx, cancel := context.WithTimeout(ctx, run.Timeout)
 	defer cancel()

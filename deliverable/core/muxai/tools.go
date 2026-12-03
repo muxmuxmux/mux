@@ -31,6 +31,16 @@ type ToolDescriptor struct {
 	Action       string `json:"action,omitempty"`
 	// Device tools (Phone/Mac) run only in interactive turns.
 	Device bool `json:"device,omitempty"`
+	// Sequential keeps a read out of concurrent batches: it records something for the run
+	// (mux.needs_tap) rather than plainly reading.
+	Sequential bool `json:"sequential,omitempty"`
+}
+
+// ConcurrentRead reports whether a call to this tool may run alongside other reads from the same
+// model response: a plain read that needs no approval, is no device tool and is not an allowed
+// change (mux-ai.md "Several calls in one response").
+func (d ToolDescriptor) ConcurrentRead() bool {
+	return d.Class == ClassRead && !d.Device && !d.AutoApproved && !d.Sequential
 }
 
 // NeedsApproval: drafts, writes and every device tool (per-use consent, phone-mcp.md) need a
