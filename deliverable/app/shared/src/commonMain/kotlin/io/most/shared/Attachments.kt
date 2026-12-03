@@ -159,9 +159,30 @@ private fun formatDuration(ms: Long): String {
     return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }
 
+internal data class SharedAttachments(val attachments: List<GalleryAttachment>, val error: String?)
+
+/** Which shared files a route takes, and why the rest are left out (views.md "Sharing to mux"). */
+internal fun sharedAttachments(files: List<PickedFile>, media: MediaFeatures?): SharedAttachments {
+    if (files.isEmpty()) return SharedAttachments(emptyList(), null)
+    if (media == null || media.kinds.isEmpty()) {
+        return SharedAttachments(emptyList(), "This chat doesn’t take files, so the shared ${if (files.size == 1) "file was" else "files were"} not attached")
+    }
+    val taken = files.mapNotNull { file ->
+        sendKind(PickSource.Gallery, file, media)?.let { GalleryAttachment(file, it, media.kinds[it]?.caption == true) }
+    }
+    val left = files.size - taken.size
+    val error = when {
+        left == 0 -> null
+        files.size == 1 -> "This chat doesn’t take this kind of file, so it was not attached"
+        else -> "This chat doesn’t take $left of the ${files.size} shared files, so ${if (left == 1) "it was" else "they were"} not attached"
+    }
+    return SharedAttachments(taken, error)
+}
+
 private sealed interface Pending {
     data class File(val source: PickSource, val file: PickedFile, val kind: String) : Pending
-    data class Gallery(val conversationId: Long, val files: List<GalleryAttachment>) : Pending
+    /** [conversationId] is null for a chat not started yet, which starts on Send. */
+    data class Gallery(val conversationId: Long?, val files: List<GalleryAttachment>) : Pending
     data object Location : Pending
     data object Event : Pending
     data object Emoji : Pending
@@ -189,6 +210,10 @@ fun ComposerMediaButtons(
     /** For Talk mode: a group chat says who is speaking; the mux assistant's replies stream (talk-mode.md). */
     talkGroup: Boolean = false,
     talkMux: Boolean = false,
+    /** The destination key ("c:<id>", "p:<id>") whose shared files this composer takes (views.md "Sharing to mux"). */
+    shareKey: String? = null,
+    /** False while the chat's features are still loading, so shared files wait for the real ones. */
+    mediaKnown: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val profileId = LocalProfiles.current?.scopeId
@@ -199,6 +224,7 @@ fun ComposerMediaButtons(
     val currentDestination by rememberUpdatedState(conversationId)
     val canSend = conversationId != null || startConversation != null
     val canAttach = canSend && media != null && media.offersAny
+    val offered = media
     @Suppress("NAME_SHADOWING") val media = media ?: MediaFeatures()
 
     LaunchedEffect(conversationId) {
@@ -275,6 +301,20 @@ fun ComposerMediaButtons(
             }
         },
     )
+    // Files shared from another app open in the preview, once this chat's features are known.
+    LaunchedEffect(shareKey, mediaKnown, canSend, conversationId, ShareLaunch.revision) {
+        if (shareKey == null || !mediaKnown || !canSend) return@LaunchedEffect
+        val files = ShareLaunch.take(shareKey)
+        if (files.isEmpty()) return@LaunchedEffect
+        val taken = sharedAttachments(files, offered)
+        taken.error?.let { onError(it) }
+        val accepted = taken.attachments
+        pending = when {
+            accepted.isEmpty() -> null
+            accepted.size == 1 && files.size == 1 -> Pending.File(PickSource.Gallery, accepted.single().file, accepted.single().kind)
+            else -> Pending.Gallery(conversationId, accepted)
+        }
+    }
     val services = rememberDeviceServices()
     val liveRunner = rememberLiveShareRunner()
 
@@ -477,9 +517,17 @@ fun ComposerMediaButtons(
                 val reply = replyTo()
                 scope.launch {
                     try {
-                        val result = api.sendGallerySelection(p.conversationId, p.files, caption, reply, profileId, captionLast)
+                        // A shared selection for a chat not started yet starts it now, on the user's Send.
+                        var started: Long? = null
+                        val startError = if (p.conversationId == null) runAction { started = startConversation!!() } else null
+                        val destination = p.conversationId ?: started
+                        if (destination == null) {
+                            onError(startError)
+                            return@launch
+                        }
+                        val result = api.sendGallerySelection(destination, p.files, caption, reply, profileId, captionLast)
                         if (pending === p) pending = null
-                        if (result.submitted > 0 && p.conversationId == currentDestination) onSent()
+                        if (result.submitted > 0 && (p.conversationId == null || p.conversationId == currentDestination)) onSent()
                         onError(result.error)
                     } finally {
                         sending = false

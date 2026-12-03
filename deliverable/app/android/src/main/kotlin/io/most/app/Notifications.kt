@@ -871,6 +871,17 @@ object Notifications {
             .putExtra(EXTRA_TAP, newTap())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
+    /** Opens a person's view, in [profileId] when set: a person's Direct Share target as a launcher shortcut. */
+    fun personIntent(context: Context, personId: Long, profileId: String?): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://person/$personId"))
+            .putExtra(EXTRA_SCREEN, "person")
+            .putExtra(EXTRA_PERSON, personId)
+            .apply { profileId?.let { putExtra(EXTRA_PROFILE, it) } }
+            .putExtra(EXTRA_TAP, TAP_SHORTCUT)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
     private fun blastIntent(context: Context, blast: BlastNotice): Intent =
         Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
@@ -887,7 +898,7 @@ object Notifications {
         intent.getLongExtra(EXTRA_PERSON, 0) > 0 && !intent.getStringExtra(EXTRA_PROFILE).isNullOrBlank())
         io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0), intent.getStringExtra(EXTRA_PROFILE))
         else if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
-            io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0))
+            io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0), intent.getStringExtra(EXTRA_PROFILE)?.takeIf { it.isNotBlank() })
         else if (intent.getLongExtra(EXTRA_BLAST, 0) > 0L)
             io.most.shared.NavRequest.Blast(intent.getLongExtra(EXTRA_BLAST, 0), intent.getLongExtra(EXTRA_BLAST_ITEM, 0))
         else if (intent.getStringExtra(EXTRA_SCREEN) == "requests") io.most.shared.NavRequest.Requests
@@ -1232,7 +1243,7 @@ object Notifications {
         return (badged ?: picture)?.let { IconCompat.createWithBitmap(it) }
     }
 
-    private fun conversationMemberAvatar(context: Context, network: String, members: List<AvatarMember>): IconCompat? {
+    fun conversationMemberAvatar(context: Context, network: String, members: List<AvatarMember>): IconCompat? {
         val night = notificationNight(context)
         val mode = io.most.shared.notificationBadgeMode(io.most.shared.NetworkLogos.colour, night)
         return runCatching {
