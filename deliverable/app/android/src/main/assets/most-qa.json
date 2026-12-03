@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-networks-live-location-play",
+  "buildId": "android-20261203-multisend-routes-map-guesses",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1766,6 +1766,16 @@
       "id": "live-shares-list",
       "description": "While sharing, open More → Sharing live location and stop a share there",
       "destination": "inbox"
+    },
+    {
+      "id": "multi-send-starts-chat",
+      "description": "Open someone with a WhatsApp chat and a Messenger contact but no Messenger chat, tap Send's arrow and Select multiple: Messenger is offered, and sending starts the chat",
+      "destination": "inbox"
+    },
+    {
+      "id": "map-guesses-default-on",
+      "description": "Open Map: people known only by phone number appear faded with a halo, and their card says Guessed from phone number",
+      "destination": "graph"
     }
   ]
 }
