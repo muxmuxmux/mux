@@ -440,4 +440,21 @@ class AppUpdateTest {
         updater(f).restore()
         assertTrue(f.notified.isEmpty())
     }
+
+    @Test fun firstTickAfterARestartInstallsWithoutWaitingForRestore() = runTest {
+        val f = fakes()
+        updater(f).check()
+        assertTrue(f.exists())
+        val fresh = updater(f)
+        fresh.autoInstall { idle() }
+        assertEquals(1, f.installs, "the known, verified update installs on the first tick")
+        fresh.restore()
+        assertEquals(AppUpdateState.Status.Installing, fresh.state.value.status, "a late restore() changes nothing")
+    }
+
+    @Test fun permissionErrorReplacesTheConfirmLine() {
+        val ready = AppUpdateState(enabled = true, status = AppUpdateState.Status.Ready, confirm = true, silentSupported = true)
+        assertEquals("Android asked to confirm this update. Tap Install.", autoInstallNote(ready))
+        assertNull(autoInstallNote(ready.copy(error = "Allow mux to install apps, then tap Install again")))
+    }
 }
