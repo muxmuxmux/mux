@@ -928,6 +928,15 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   `kept_hidden`; `person.actions` (`person_id`) lists the person's action history. A change
   publishes `people.marks_changed` and refreshes the hub. Hub threads carry `hidden` and
   `blocked`;
+- The profile's Connect row (see [people.md](people.md#connect-and-add)):
+  `person.connect_options` (`person_id`, `profile_id`) returns `options`, each with `kind` (`add`,
+  `start_chat`, `phone_contact` or `open_app`), `network`, `display_name`, `account_id`,
+  `identity_id`, `label`, `state` when already connected or pending, `confirm` (what happens on the
+  network), `url` for `open_app`, and `name`, `phones` and `emails` for `phone_contact`.
+  `person.connect` (`person_id`, `profile_id`, `network`, `account_id`, `identity_id`) runs one
+  `add` or `start_chat`, paced and logged in the person's history like the other network-side
+  person actions; `start_chat` returns the new `conversation_id`. `phone_contact` and `open_app`
+  are done by the app and change nothing in the core.
 - `channel.mention_candidates` accepts `conversation_id` and `profile_id`. It returns
   `[{id,name,handle?,avatar?}]` for joined people in that exact conversation and account,
   with an optional saved provider handle and local avatar. The IDs are opaque and usable only
