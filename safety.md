@@ -114,8 +114,14 @@ those accounts.
   [data-exports.md](data-exports.md#file-imports)).
 - Directory sync and live search follow [directory.md](directory.md#rate-limits): small pages, long
   pauses, daily budgets, and a stop at the first rate-limit answer or challenge. Bulk paging of
-  Messenger friends or LinkedIn connections is not done; it needs the user's approval of a
-  single-page test first.
+  LinkedIn connections is not done.
+- Rosters (approved by the user on 2026-12-03, see [directory.md](directory.md#rosters)): `mux`
+  reads the WhatsApp group list with its members, checks which address-book numbers are on
+  WhatsApp, and reads the Messenger friends list, each paced as directory.md states: small batches,
+  long pauses, daily budgets, chat first, and a stop at the first rate-limit answer or challenge.
+  The Messenger friends list starts with a single page and continues only if that page succeeded
+  without a challenge. These reads write identities and group membership only; they never send,
+  join, leave, create a chat or open a portal.
 - Slack is logged in only by the user, in the webview on Slack's own sign-in page or with an
   emailed code. `mux` stores only the session token and cookie the connector keeps, never a
   password. It never creates a Slack app, never asks a workspace admin for anything, never creates

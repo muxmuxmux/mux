@@ -245,6 +245,10 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 	}); err != nil {
 		return nil, err
 	}
+	// Groups on an account's roster that have no chat in mux.
+	if err = g.linkRosters(ctx, n, link); err != nil {
+		return nil, err
+	}
 	since := now.AddDate(-historyYears, 0, 0).UnixMilli()
 	// Emails addressed to people together, and introductions.
 	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it
