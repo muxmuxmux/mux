@@ -9,6 +9,11 @@ import (
 
 const confirmedDirectoryRelation = `('friend','connection','contact','address_book','photo')`
 
+// graphSmallGroup is the largest conversation, counting the user, whose members are people the user
+// chats with (people.md "Tiers and directory identities"); members seen only in bigger groups are
+// strangers to the Graph and the Map. It matches people.smallGroupMembers.
+const graphSmallGroup = 50
+
 // GraphKnownPeople identifies default people for both Graph and Map. Observed identities remain
 // queryable in Search even when they have no qualifying evidence for these views.
 func (s *Store) GraphKnownPeople(ctx context.Context, profileID string, githubOn bool) (map[int64]bool, error) {
@@ -27,16 +32,19 @@ func (s *Store) GraphKnownPeople(ctx context.Context, profileID string, githubOn
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.queryer().QueryContext(ctx, `WITH owners AS MATERIALIZED (SELECT key FROM json_each(?))
+	rows, err := s.queryer().QueryContext(ctx, `WITH owners AS MATERIALIZED (SELECT key FROM json_each(?)),
+		small AS MATERIALIZED (SELECT DISTINCT identity_id FROM most_conversation_identity WHERE conversation_id IN (
+			SELECT conversation_id FROM most_conversation_identity GROUP BY conversation_id HAVING COUNT(*) <= ?))
 		SELECT DISTINCT p.id FROM most_person p
 		JOIN most_person_identity pi ON pi.person_id=p.id JOIN most_identity i ON i.id=pi.identity_id
 		WHERE p.is_self=0 AND ((? AND i.network IN ('androidcontacts','maccontacts','qrcontacts','gphotos'))
 			OR EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id=i.id
 				AND (? OR src.account_id IN (SELECT key FROM owners))
 				AND ((i.network<>'github' AND src.origin='directory' AND src.relation IN `+confirmedDirectoryRelation+`)
-				OR src.origin IN ('card','email') OR (i.network<>'github' AND src.origin='chat' AND p.tier IN ('engaged','card'))))
+				OR src.origin IN ('card','email') OR (i.network<>'github' AND src.origin='chat' AND p.tier IN ('engaged','card')
+					AND i.id IN (SELECT identity_id FROM small))))
 			OR (? AND i.network<>'github' AND p.tier IN ('engaged','card') AND
-				NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id=i.id)))`, string(rawOwners), all, all, all)
+				NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id=i.id)))`, string(rawOwners), graphSmallGroup, all, all, all)
 	if err != nil {
 		return nil, err
 	}
