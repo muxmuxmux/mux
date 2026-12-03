@@ -383,14 +383,15 @@ internal fun ChatStoryLine(api: Api, personId: Long?, name: String, onOpenProfil
 
 /** The ring marks an active story; tapping the picture opens the profile, where the stories are. */
 @Composable
-fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network: String = "", onOpenProfile: (Long) -> Unit) {
+fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network: String = "", onOpenProfile: (Long) -> Unit,
+    networks: List<String> = emptyList()) {
     val graph = LocalGraph.current
     val story = if (graph?.state == "on") graph.storyPeople.firstOrNull { it.person.id == personId && it.preview.key.isNotBlank() } else null
     Box(Modifier.storyRing(story != null, story?.unseenTs?.let { it > 0 } == true)
         .clickable(onClickLabel = "View profile") {
             if (chatHeaderTap(hasStory = story != null) == ChatHeaderTap.Profile) onOpenProfile(personId)
         }) {
-        Avatar(name, network, uri, api, size = 34)
+        Avatar(name, network.ifBlank { networks.firstOrNull().orEmpty() }, uri, api, size = 34, networks = networks)
     }
 }
 

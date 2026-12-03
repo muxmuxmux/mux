@@ -50,6 +50,10 @@ type Thread struct {
 	// RecentNetworks are Networks ordered by each network's latest activity, most recent first
 	// (views.md "Network branding", the avatar's network cluster).
 	RecentNetworks []string `json:"recent_networks,omitempty"`
+	// ReachableNetworks are the other networks a person thread's person can be reached on in the
+	// profile, without a conversation there yet (views.md "Avatar badges"): an account of that
+	// network in the profile knows one of the person's identities on it.
+	ReachableNetworks []string `json:"reachable_networks,omitempty"`
 	// PreviewCall is set when the preview item is a call (views.md "Hub list").
 	PreviewCall  *CallPreview  `json:"preview_call,omitempty"`
 	PreviewEvent *EventPreview `json:"preview_event,omitempty"`
@@ -424,6 +428,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		t.RecentNetworks = append([]string(nil), t.Networks...)
 		sort.Strings(t.Networks)
 		out = append(out, t)
+	}
+	if err := s.addReachableNetworks(ctx, out, f.ProfileID); err != nil {
+		return nil, err
 	}
 	showPins := len(f.Networks) == 0
 	sort.SliceStable(out, func(i, j int) bool {
@@ -825,4 +832,58 @@ func threadMembership(threadID string) (string, int64, error) {
 	}
 	return `(NOT (c.thread_kind = 'person' AND c.thread_person_id IS NOT NULL) AND
 		CASE WHEN c.thread_kind = 'group' AND c.thread_group_id IS NOT NULL THEN c.thread_group_id ELSE c.id END = ?)`, id, nil
+}
+
+// addReachableNetworks fills each person thread's ReachableNetworks: the networks where an account
+// in the profile knows one of the person's identities on that same network, other than by a live
+// search or lookup, and where the thread has no conversation yet.
+func (s *Store) addReachableNetworks(ctx context.Context, threads []*Thread, profileID string) error {
+	byPerson := map[int64][]*Thread{}
+	for _, t := range threads {
+		if t.PersonID != nil {
+			byPerson[*t.PersonID] = append(byPerson[*t.PersonID], t)
+		}
+	}
+	if len(byPerson) == 0 {
+		return nil
+	}
+	allowed, all, err := s.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return err
+	}
+	ids := make([]any, 0, len(byPerson))
+	for id := range byPerson {
+		ids = append(ids, id)
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT pi.person_id, i.network, s.account_id
+		FROM most_person_identity pi
+		JOIN most_identity i ON i.id = pi.identity_id
+		JOIN most_identity_source s ON s.identity_id = i.id AND s.origin NOT IN ('search', 'lookup')
+		JOIN most_account a ON a.id = s.account_id AND a.network = i.network
+		WHERE pi.person_id IN (`+placeholders(len(ids))+`)`, ids...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var person int64
+		var network, account string
+		if err = rows.Scan(&person, &network, &account); err != nil {
+			return err
+		}
+		if !all && !allowed[account] {
+			continue
+		}
+		for _, t := range byPerson[person] {
+			if !containsStr(t.Networks, network) && !containsStr(t.ReachableNetworks, network) {
+				t.ReachableNetworks = append(t.ReachableNetworks, network)
+			}
+		}
+	}
+	for _, ts := range byPerson {
+		for _, t := range ts {
+			sort.Strings(t.ReachableNetworks)
+		}
+	}
+	return rows.Err()
 }

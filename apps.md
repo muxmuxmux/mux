@@ -537,6 +537,8 @@ no updates.
   notification with **Answer** and **Dismiss** instead, and Accounts shows a warning row linking to
   the "Full-screen notifications" setting (see
   [login-and-health.md](login-and-health.md#background-checks-android)).
+- The Play edition keeps `USE_FULL_SCREEN_INTENT` and `READ_CALL_LOG` under its Play Console
+  declarations: a calling app for incoming calls, and the default phone handler for call history.
 - `mux` is not the phone's default dialer and does not screen calls: cellular calls ring in the
   phone's own dialer, and `mux` records them from the call history (see [phone.md](phone.md)).
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"sort"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -42,6 +43,9 @@ type liveShare struct {
 	ID             string
 	ConversationID int64
 	network        string
+	networkName    string
+	accountID      string
+	title          string
 	login          *bridgev2.UserLogin
 	portal         networkid.PortalKey
 	msg            networkid.MessageID
@@ -56,8 +60,10 @@ type liveLocState struct {
 	seen   sync.Map
 	mu     sync.Mutex
 	shares map[string]*liveShare
-	next   int64
 	counts liveCounts
+	// senderOf and loginOf (connected logins only) replace the networks' senders and logins in tests.
+	senderOf func(network string) *networks.LiveSender
+	loginOf  func(network, account string) *bridgev2.UserLogin
 }
 
 func (s *liveLocState) firstFrom(network string) bool {
@@ -165,57 +171,130 @@ func validLivePoint(lat, lng float64) bool {
 	return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && !(lat == 0 && lng == 0)
 }
 
-// LiveShareInfo is one running share, for the app's notification and the chat's Stop.
+// LiveShareInfo is one running share, for the app's notification, the chat's Stop and the
+// Sharing live location list. UntilTS is 0 for a share that runs until the user stops it.
 type LiveShareInfo struct {
 	ID             string `json:"share_id"`
 	ConversationID int64  `json:"conversation_id"`
 	UntilTS        int64  `json:"until_ts"`
+	Network        string `json:"network"`
+	Title          string `json:"title,omitempty"`
 }
 
 func (s *liveShare) info() LiveShareInfo {
-	return LiveShareInfo{ID: s.ID, ConversationID: s.ConversationID, UntilTS: s.Until.UnixMilli()}
+	i := LiveShareInfo{ID: s.ID, ConversationID: s.ConversationID, Network: s.networkName, Title: s.title}
+	if !s.Until.IsZero() {
+		i.UntilTS = s.Until.UnixMilli()
+	}
+	return i
 }
 
-// startLiveShare starts sharing the user's live location in one chat, after their Share tap.
+// running reports whether the share has not reached its end at now.
+func (s *liveShare) running(now time.Time) bool { return s.Until.IsZero() || now.Before(s.Until) }
+
+// liveShareScope is the preference scope recording running shares, so the next start stops any a
+// crash, reboot or update left behind (location-sharing.md "Sending").
+const liveShareScope = "live_share"
+
+// liveShareRecord is what the next start needs to send a share's stop.
+type liveShareRecord struct {
+	Network        string `json:"network"`
+	AccountID      string `json:"account_id"`
+	PortalID       string `json:"portal_id"`
+	Receiver       string `json:"receiver,omitempty"`
+	Msg            string `json:"msg"`
+	ConversationID int64  `json:"conversation_id"`
+}
+
+// liveTarget is the chat a share goes to.
+type liveTarget struct {
+	ConversationID int64
+	Network        string
+	NetworkName    string
+	AccountID      string
+	Title          string
+	Login          *bridgev2.UserLogin
+	Portal         networkid.PortalKey
+}
+
+func (c *Core) liveSenderFor(network string) *networks.LiveSender {
+	if c.liveLoc.senderOf != nil {
+		return c.liveLoc.senderOf(network)
+	}
+	return networks.LiveSenderOf(network)
+}
+
+// startLiveShare starts sharing the user's live location in one chat, after their Share tap. A
+// zero d runs until the user stops it, where the network keeps a live location with no end.
 func (c *Core) startLiveShare(convID int64, lat, lng float64, d time.Duration) (*LiveShareInfo, error) {
 	if !validLivePoint(lat, lng) {
 		return nil, errors.New("not a valid location")
 	}
-	if d <= 0 || d > liveMaxDuration {
+	if d < 0 || d > liveMaxDuration {
 		return nil, errors.New("a live location runs for 15 minutes to 8 hours")
 	}
 	r, err := c.chatRoom(convID)
 	if err != nil {
 		return nil, err
 	}
-	sender := r.h.net.LiveLocation
-	if sender == nil {
-		return nil, errors.New(r.h.net.DisplayName + " does not take live locations")
-	}
 	login := r.login
 	if login == nil {
 		_, login, _ = c.chatLogin(r.h.net.ID, r.conv.AccountID)
 	}
+	if r.h.net.LiveLocation == nil {
+		return nil, errors.New(r.h.net.DisplayName + " does not take live locations")
+	}
 	if r.portal == nil || login == nil || login.Client == nil || !login.Client.IsLoggedIn() {
 		return nil, errors.New("Not connected to " + r.h.net.DisplayName)
 	}
+	return c.beginLiveShare(liveTarget{ConversationID: convID, Network: r.h.net.ID, NetworkName: r.h.net.DisplayName,
+		AccountID: r.conv.AccountID, Title: r.conv.Title, Login: login, Portal: r.portal.PortalKey}, lat, lng, d)
+}
+
+// beginLiveShare sends the start and records the running share.
+func (c *Core) beginLiveShare(t liveTarget, lat, lng float64, d time.Duration) (*LiveShareInfo, error) {
+	if !validLivePoint(lat, lng) {
+		return nil, errors.New("not a valid location")
+	}
+	sender := c.liveSenderFor(t.Network)
+	if sender == nil {
+		return nil, errors.New(t.NetworkName + " does not take live locations")
+	}
+	switch {
+	case d == 0 && !sender.UntilStopped:
+		return nil, errors.New(t.NetworkName + " ends a live location after at most 8 hours")
+	case d < 0 || d > liveMaxDuration:
+		return nil, errors.New("a live location runs for 15 minutes to 8 hours")
+	}
 	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 	defer cancel()
-	msg, err := sender.Start(ctx, login, r.portal.PortalKey, lat, lng, d)
+	msg, err := sender.Start(ctx, t.Login, t.Portal, lat, lng, d)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
+	s := &liveShare{ID: "live-" + strconv.FormatInt(now.UnixNano(), 36), ConversationID: t.ConversationID, network: t.Network,
+		networkName: t.NetworkName, accountID: t.AccountID, title: t.Title, login: t.Login, portal: t.Portal, msg: msg,
+		lat: lat, lng: lng, sent: now}
+	if d > 0 {
+		s.Until = now.Add(d)
+	}
+	rec, _ := json.Marshal(liveShareRecord{Network: t.Network, AccountID: t.AccountID, PortalID: string(t.Portal.ID),
+		Receiver: string(t.Portal.Receiver), Msg: string(msg), ConversationID: t.ConversationID})
+	if err := c.Store.SetPref(c.ctx, liveShareScope, s.ID, string(rec)); err != nil {
+		// Without the record a crash could leave it running: end it now rather than risk that.
+		_ = sender.Stop(ctx, t.Login, t.Portal, msg)
+		return nil, err
+	}
 	c.liveLoc.mu.Lock()
 	if c.liveLoc.shares == nil {
 		c.liveLoc.shares = map[string]*liveShare{}
 	}
-	c.liveLoc.next++
-	s := &liveShare{ID: "live-" + strconv.FormatInt(c.liveLoc.next, 10), ConversationID: convID, network: r.h.net.ID, login: login,
-		portal: r.portal.PortalKey, msg: msg, Until: now.Add(d), lat: lat, lng: lng, sent: now}
 	c.liveLoc.shares[s.ID] = s
-	// The network ends it at the period too; most only forgets it.
-	s.timer = time.AfterFunc(d, func() { c.forgetLiveShare(s.ID) })
+	if d > 0 {
+		// The network ends it at the period too; mux only forgets it.
+		s.timer = time.AfterFunc(d, func() { c.forgetLiveShare(s.ID) })
+	}
 	c.liveLoc.mu.Unlock()
 	c.liveLoc.counts.started.Add(1)
 	c.log.Info().Int64("started", c.liveLoc.counts.started.Load()).Msg("Live location share started")
@@ -225,11 +304,16 @@ func (c *Core) startLiveShare(convID int64, lat, lng float64, d time.Duration) (
 
 func (c *Core) forgetLiveShare(id string) *liveShare {
 	c.liveLoc.mu.Lock()
-	defer c.liveLoc.mu.Unlock()
 	s := c.liveLoc.shares[id]
 	if s != nil {
 		delete(c.liveLoc.shares, id)
-		s.timer.Stop()
+		if s.timer != nil {
+			s.timer.Stop()
+		}
+	}
+	c.liveLoc.mu.Unlock()
+	if s != nil {
+		_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
 	}
 	return s
 }
@@ -237,7 +321,7 @@ func (c *Core) forgetLiveShare(id string) *liveShare {
 func (c *Core) runningLiveShare(id string) *liveShare {
 	c.liveLoc.mu.Lock()
 	defer c.liveLoc.mu.Unlock()
-	if s := c.liveLoc.shares[id]; s != nil && time.Now().Before(s.Until) {
+	if s := c.liveLoc.shares[id]; s != nil && s.running(time.Now()) {
 		return s
 	}
 	return nil
@@ -262,7 +346,7 @@ func (c *Core) updateLiveShare(id string, lat, lng float64) (bool, error) {
 	if !due {
 		return false, nil
 	}
-	sender := networks.LiveSenderOf(s.network)
+	sender := c.liveSenderFor(s.network)
 	if sender == nil {
 		return false, errors.New("this network does not take live locations")
 	}
@@ -278,7 +362,7 @@ func (c *Core) updateLiveShare(id string, lat, lng float64) (bool, error) {
 	return true, nil
 }
 
-// stopLiveShare ends a running share on the user's Stop.
+// stopLiveShare ends a running share on the user's Stop, sending the network's stop.
 func (c *Core) stopLiveShare(id string) error {
 	s := c.forgetLiveShare(id)
 	if s == nil {
@@ -287,13 +371,33 @@ func (c *Core) stopLiveShare(id string) error {
 	c.liveLoc.counts.stopped.Add(1)
 	c.log.Info().Int64("updates", c.liveLoc.counts.updated.Load()).Int64("stopped", c.liveLoc.counts.stopped.Load()).
 		Msg("Live location share stopped")
-	sender := networks.LiveSenderOf(s.network)
-	if sender == nil || time.Now().After(s.Until) {
+	sender := c.liveSenderFor(s.network)
+	if sender == nil || !s.running(time.Now()) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 	defer cancel()
 	return sender.Stop(ctx, s.login, s.portal, s.msg)
+}
+
+// stopLiveSharesWhere stops every running share that match picks: those in a chat being deleted
+// or an account being removed. The first error is returned; every share is stopped regardless.
+func (c *Core) stopLiveSharesWhere(match func(*liveShare) bool) error {
+	c.liveLoc.mu.Lock()
+	var ids []string
+	for id, s := range c.liveLoc.shares {
+		if match(s) {
+			ids = append(ids, id)
+		}
+	}
+	c.liveLoc.mu.Unlock()
+	var first error
+	for _, id := range ids {
+		if err := c.stopLiveShare(id); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }
 
 func (c *Core) listLiveShares() []LiveShareInfo {
@@ -302,11 +406,89 @@ func (c *Core) listLiveShares() []LiveShareInfo {
 	out := []LiveShareInfo{}
 	now := time.Now()
 	for _, s := range c.liveLoc.shares {
-		if now.Before(s.Until) {
+		if s.running(now) {
 			out = append(out, s.info())
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// Waits for a leftover share's account to connect before sending its stop.
+var (
+	liveLeftoverPoll   = 15 * time.Second
+	liveLeftoverGiveUp = 10 * time.Minute
+)
+
+// leftoverLiveShares reads the shares a previous run left recorded. Called at start, before the
+// app can start a new one.
+func (c *Core) leftoverLiveShares() map[string]liveShareRecord {
+	prefs, err := c.Store.Prefs(c.ctx, liveShareScope)
+	if err != nil {
+		return nil
+	}
+	out := map[string]liveShareRecord{}
+	for id, v := range prefs {
+		var r liveShareRecord
+		if json.Unmarshal([]byte(v), &r) != nil || r.Network == "" || r.Msg == "" {
+			_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
+			continue
+		}
+		out[id] = r
+	}
+	return out
+}
+
+// liveLoginFor is the account's login while it is connected, or nil.
+func (c *Core) liveLoginFor(network, account string) *bridgev2.UserLogin {
+	if c.liveLoc.loginOf != nil {
+		return c.liveLoc.loginOf(network, account)
+	}
+	_, login, err := c.chatLogin(network, account)
+	if err != nil || login == nil || login.Client == nil || !login.Client.IsLoggedIn() {
+		return nil
+	}
+	return login
+}
+
+// stopLeftoverLiveShares sends the stop of each leftover share once its account is connected, and
+// never resumes one. A share whose account does not connect in time stays recorded for the next
+// start; one whose network no longer sends live locations is forgotten.
+func (c *Core) stopLeftoverLiveShares(left map[string]liveShareRecord) {
+	deadline := time.Now().Add(liveLeftoverGiveUp)
+	for len(left) > 0 {
+		for id, r := range left {
+			sender := c.liveSenderFor(r.Network)
+			if sender == nil {
+				_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
+				delete(left, id)
+				continue
+			}
+			login := c.liveLoginFor(r.Network, r.AccountID)
+			if login == nil {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+			err := sender.Stop(ctx, login, networkid.PortalKey{ID: networkid.PortalID(r.PortalID), Receiver: networkid.UserLoginID(r.Receiver)},
+				networkid.MessageID(r.Msg))
+			cancel()
+			if err != nil {
+				continue
+			}
+			_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
+			delete(left, id)
+			c.liveLoc.counts.stopped.Add(1)
+			c.log.Info().Msg("Live location share left by a previous run stopped")
+		}
+		if len(left) == 0 || !time.Now().Before(deadline) {
+			return
+		}
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(liveLeftoverPoll):
+		}
+	}
 }
 
 // LivePosition is a person's active live location, for the Map's live ring

@@ -125,7 +125,8 @@ func TestTeeInstallsOnce(t *testing.T) {
 }
 
 func TestTelegramLivePeriod(t *testing.T) {
-	for d, want := range map[time.Duration]int{15 * time.Minute: 900, time.Hour: 3600, 8 * time.Hour: 28800, 20 * time.Minute: 3600, 9 * time.Hour: 28800} {
+	for d, want := range map[time.Duration]int{15 * time.Minute: 900, time.Hour: 3600, 8 * time.Hour: 28800, 20 * time.Minute: 3600, 9 * time.Hour: 28800,
+		0: telegramLiveForever} { // Until I stop: Telegram's period with no end
 		if got := telegramLivePeriod(d); got != want {
 			t.Errorf("%v: %d, want %d", d, got, want)
 		}

@@ -43,10 +43,12 @@ func emitLive(e LiveEvent) {
 
 // LiveSender sends a live location in one chat: Start with the first point and how long it runs,
 // Update with later points, Stop to end it. Each is called only for a share the user started.
+// UntilStopped is whether Start takes a zero duration: a live location with no end.
 type LiveSender struct {
-	Start  func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, lat, lng float64, d time.Duration) (networkid.MessageID, error)
-	Update func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID, lat, lng float64) error
-	Stop   func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID) error
+	UntilStopped bool
+	Start        func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, lat, lng float64, d time.Duration) (networkid.MessageID, error)
+	Update       func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID, lat, lng float64) error
+	Stop         func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID) error
 }
 
 // LiveSenderOf is the network's live location sender, or nil.

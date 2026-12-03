@@ -47,15 +47,66 @@ data class LiveLocation(
     val follows: Boolean = false,
 )
 
-/** One of the user's running shares. */
+/** One of the user's running shares; [untilTs] is 0 for a share that runs until the user stops it. */
 @Serializable
-data class LiveShareInfo(val shareId: String = "", val conversationId: Long = 0, val untilTs: Long = 0)
+data class LiveShareInfo(
+    val shareId: String = "",
+    val conversationId: Long = 0,
+    val untilTs: Long = 0,
+    val network: String = "",
+    val title: String = "",
+) {
+    fun runningAt(now: Long): Boolean = untilTs <= 0 || untilTs > now
+}
 
 /** The longest live location the networks offer: 8 hours. */
 const val LiveLongestMs = 8 * 3_600_000L
 
 /** The durations Share live location offers (location-sharing.md "Sending"). */
 val LiveDurations: List<Pair<String, Long>> = listOf("15 min" to 15 * 60L, "1 h" to 3600L, "8 h" to 8 * 3600L)
+
+/** The duration of a share that runs until the user stops it. */
+const val LiveUntilStopped = 0L
+
+/** The sheet's durations: Until I stop only where the network keeps a live location with no end. */
+fun liveDurations(untilStopped: Boolean): List<Pair<String, Long>> =
+    if (untilStopped) LiveDurations + ("Until I stop" to LiveUntilStopped) else LiveDurations
+
+/** The warning under Share live location while Incognito is on (location-sharing.md "Sending"). */
+const val LiveIncognitoWarning = "Incognito is on. Sharing sends your location to this chat until it ends."
+
+/** When a share ends: "Ends 03:12", or "Until you stop". */
+fun liveShareEndLine(untilTs: Long, now: Long): String =
+    if (untilTs <= 0) "Until you stop" else "Ends " + timeOfDay(untilTs, now)
+
+/**
+ * The ongoing notification's title and text: "Sharing live location with Alice on Telegram" and
+ * "Ends 03:12" for one share, "Sharing live location in 2 chats" for several.
+ */
+fun liveNotificationText(shares: List<LiveShareInfo>, now: Long): Pair<String, String> {
+    if (shares.size > 1) return "Sharing live location in ${shares.size} chats" to "Tap to see them or stop"
+    val s = shares.firstOrNull() ?: return "Sharing live location" to ""
+    val title = buildString {
+        append("Sharing live location")
+        if (s.title.isNotBlank()) append(" with ").append(s.title)
+        if (s.network.isNotBlank()) append(" on ").append(s.network)
+    }
+    return title to liveShareEndLine(s.untilTs, now)
+}
+
+/**
+ * How often the phone asks for a new position (battery.md "Live location"): balanced power after
+ * 25 m and 30 s; with Battery Saver on or the battery at 15% or below, low power after 100 m and
+ * 2 minutes. [batteryPct] below 0 is unknown.
+ */
+data class LiveCadence(val intervalMs: Long, val distanceM: Float, val lowPower: Boolean)
+
+fun liveCadence(batteryPct: Int, saver: Boolean): LiveCadence =
+    if (saver || batteryPct in 0..15) LiveCadence(120_000L, 100f, lowPower = true)
+    else LiveCadence(30_000L, 25f, lowPower = false)
+
+/** The heartbeat while still: the core sends one after 5 minutes without a move. */
+const val LiveHeartbeatMs = 5 * 60_000L
 
 /** What a live card shows. */
 sealed interface LiveCard {
@@ -112,7 +163,9 @@ object LiveShares {
     }
 
     fun inConversation(conversationId: Long, now: Long): LiveShareInfo? =
-        running.firstOrNull { it.conversationId == conversationId && it.untilTs > now }
+        running.firstOrNull { it.conversationId == conversationId && it.runningAt(now) }
+
+    fun active(now: Long): List<LiveShareInfo> = running.filter { it.runningAt(now) }
 }
 
 /** Starts and stops the platform's share: its foreground service and notification. */
@@ -163,4 +216,61 @@ fun LiveLocationBubble(api: Api, item: Item, live: LiveLocation) {
             }
         }
     })
+}
+
+/**
+ * Sharing live location (location-sharing.md "Sending"): every running share with its chat,
+ * network and end, each with Stop, and Stop all. Opened from the notification and from More.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun LiveSharesScreen(api: Api, onBack: () -> Unit) {
+    val runner = rememberLiveShareRunner()
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            LiveShares.refresh(api)
+            kotlinx.coroutines.delay(15_000)
+        }
+    }
+    val now = MinuteClock.now
+    val shares = LiveShares.active(now)
+    fun stop(ids: List<String>) {
+        busy = true
+        scope.launch {
+            for (id in ids) {
+                runner.stop(id)
+                runCatching { api.liveStop(id) }
+            }
+            LiveShares.refresh(api)
+            busy = false
+        }
+    }
+    androidx.compose.material3.Scaffold(topBar = {
+        androidx.compose.material3.TopAppBar(
+            title = { Text("Sharing live location") },
+            navigationIcon = { BackIconButton(onBack) },
+            actions = {
+                if (shares.size > 1) TextButton(enabled = !busy, onClick = { stop(shares.map { it.shareId }) }) { Text("Stop all") }
+            },
+        )
+    }) { pad ->
+        Column(Modifier.padding(pad).padding(horizontal = 16.dp)) {
+            if (shares.isEmpty()) {
+                Text("You are not sharing your live location.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
+            }
+            for (s in shares) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title.ifBlank { "Chat" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOf(s.network, liveShareEndLine(s.untilTs, now)).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(enabled = !busy, onClick = { stop(listOf(s.shareId)) }) { Text("Stop") }
+                }
+            }
+        }
+    }
 }

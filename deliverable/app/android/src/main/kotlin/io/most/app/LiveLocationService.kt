@@ -23,11 +23,23 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.PowerManager
+import io.most.shared.LiveActionShowShares
 import io.most.shared.LiveActionStart
 import io.most.shared.LiveActionStop
+import io.most.shared.LiveCadence
 import io.most.shared.LiveExtraConversation
+import io.most.shared.LiveExtraNetwork
 import io.most.shared.LiveExtraShare
+import io.most.shared.LiveExtraTitle
 import io.most.shared.LiveExtraUntil
+import io.most.shared.LiveHeartbeatMs
+import io.most.shared.LiveShareInfo
+import io.most.shared.liveCadence
+import io.most.shared.liveNotificationText
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -36,20 +48,23 @@ import java.util.concurrent.Executors
 
 /**
  * Holds the user's running live location shares (location-sharing.md "Sending"): a foreground
- * service of type location with "Sharing live location with Alice · Stop". It asks for the fused
- * location at balanced power, at most every 30 s and only after 25 m (battery.md "Live
- * location"), hands each point to the core, which sends it when due, and stops at the share's end
- * or on Stop. It is started only from the user's Share tap and never restarts by itself.
+ * service of type location with "Sharing live location with Alice on Telegram · Stop". It asks
+ * for the fused location at balanced power, at most every 30 s and only after 25 m, or at low power
+ * after 100 m and 2 minutes on Battery Saver or a low battery (battery.md "Live location"), hands
+ * each point to the core, which sends it when due, and stops at the share's end (none for Until I
+ * stop) or on Stop. It is started only from the user's Share tap and never restarts by itself.
  * Nothing about a location is logged.
  */
 class LiveLocationService : Service() {
-    private data class Share(val id: String, val conversationId: Long, val untilTs: Long, var name: String = "")
+    private data class Share(val id: String, val conversationId: Long, val untilTs: Long, var name: String = "", val network: String = "")
 
     private val shares = linkedMapOf<String, Share>()
     private val main = Handler(Looper.getMainLooper())
     private val core = Executors.newSingleThreadExecutor()
     private var listening = false
     private var last: Location? = null
+    private var cadence: LiveCadence = liveCadence(-1, saver = false)
+    private var batteryReceiver: BroadcastReceiver? = null
 
     private val listener = LocationListener { loc -> onLocation(loc) }
 
@@ -57,7 +72,7 @@ class LiveLocationService : Service() {
     private val heartbeat = object : Runnable {
         override fun run() {
             last?.let { send(it) }
-            main.postDelayed(this, HEARTBEAT_MS)
+            main.postDelayed(this, LiveHeartbeatMs)
         }
     }
 
@@ -68,11 +83,13 @@ class LiveLocationService : Service() {
             LiveActionStart -> {
                 val id = intent.getStringExtra(LiveExtraShare).orEmpty()
                 val until = intent.getLongExtra(LiveExtraUntil, 0)
-                if (id.isEmpty() || until <= System.currentTimeMillis()) {
+                // until 0 is Until I stop.
+                if (id.isEmpty() || (until > 0 && until <= System.currentTimeMillis())) {
                     answerForegroundStart()
                     return finishIfIdle()
                 }
-                val share = Share(id, intent.getLongExtra(LiveExtraConversation, 0), until)
+                val share = Share(id, intent.getLongExtra(LiveExtraConversation, 0), until,
+                    intent.getStringExtra(LiveExtraTitle).orEmpty(), intent.getStringExtra(LiveExtraNetwork).orEmpty())
                 shares[id] = share
                 if (!goForeground()) {
                     // No permission any more: end the share at once rather than leave it silent.
@@ -80,8 +97,9 @@ class LiveLocationService : Service() {
                     stopShare(id)
                     return START_NOT_STICKY
                 }
-                lookUpName(share)
-                main.postDelayed({ endShare(id, tellCore = false) }, until - System.currentTimeMillis())
+                if (share.name.isBlank()) lookUpName(share)
+                if (until > 0) main.postDelayed({ endShare(id, tellCore = false) }, until - System.currentTimeMillis())
+                watchBattery()
                 listen()
             }
             LiveActionStop -> intent.getStringExtra(LiveExtraShare)?.let { stopShare(it) } ?: shares.keys.toList().forEach { stopShare(it) }
@@ -121,15 +139,11 @@ class LiveLocationService : Service() {
 
     private fun notification(): Notification {
         val share = shares.values.firstOrNull()
-        val names = shares.values.map { it.name }.filter { it.isNotBlank() }
-        val title = when {
-            shares.size > 1 -> "Sharing live location in ${shares.size} chats"
-            names.isNotEmpty() -> "Sharing live location with ${names.first()}"
-            else -> "Sharing live location"
-        }
+        val (title, text) = liveNotificationText(
+            shares.values.map { LiveShareInfo(it.id, it.conversationId, it.untilTs, it.network, it.name) }, System.currentTimeMillis())
         val stop = PendingIntent.getService(this, 1, Intent(this, LiveLocationService::class.java).setAction(LiveActionStop),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java),
+        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java).setAction(LiveActionShowShares),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -139,9 +153,11 @@ class LiveLocationService : Service() {
             .setContentIntent(open)
             .addAction(0, "Stop", stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (share != null) {
-            b.setContentText("Until " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(share.untilTs)))
+        if (text.isNotBlank()) b.setContentText(text)
+        if (shares.size == 1 && share != null && share.untilTs > 0) {
             b.setWhen(share.untilTs).setUsesChronometer(true).setChronometerCountDown(true)
+        } else {
+            b.setShowWhen(false)
         }
         return b.build()
     }
@@ -169,18 +185,52 @@ class LiveLocationService : Service() {
             LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
             .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) } ?: return
         try {
+            val c = cadence
             if (Build.VERSION.SDK_INT >= 31) {
-                val req = LocationRequest.Builder(MIN_INTERVAL_MS).setQuality(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY)
-                    .setMinUpdateDistanceMeters(MIN_DISTANCE_M).setMinUpdateIntervalMillis(MIN_INTERVAL_MS).build()
+                val quality = if (c.lowPower) LocationRequest.QUALITY_LOW_POWER else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
+                val req = LocationRequest.Builder(c.intervalMs).setQuality(quality)
+                    .setMinUpdateDistanceMeters(c.distanceM).setMinUpdateIntervalMillis(c.intervalMs).build()
                 lm.requestLocationUpdates(provider, req, mainExecutor, listener)
             } else {
-                lm.requestLocationUpdates(provider, MIN_INTERVAL_MS, MIN_DISTANCE_M, listener, Looper.getMainLooper())
+                lm.requestLocationUpdates(provider, c.intervalMs, c.distanceM, listener, Looper.getMainLooper())
             }
             listening = true
-            main.postDelayed(heartbeat, HEARTBEAT_MS)
+            main.removeCallbacks(heartbeat)
+            main.postDelayed(heartbeat, LiveHeartbeatMs)
         } catch (e: Exception) {
             Log.w(TAG, "Live location updates unavailable: ${e.javaClass.simpleName}")
         }
+    }
+
+    /** Follows Battery Saver and the battery level, asking again when the cadence changes. */
+    private fun watchBattery() {
+        if (batteryReceiver != null) return
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = applyCadence()
+        }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply { addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) }
+        runCatching { ContextCompat.registerReceiver(this, r, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
+            .onSuccess { batteryReceiver = r }
+        applyCadence()
+    }
+
+    private fun applyCadence() {
+        val pct = runCatching { getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }
+            .getOrDefault(-1).let { if (it in 0..100) it else -1 }
+        val saver = runCatching { getSystemService(PowerManager::class.java).isPowerSaveMode }.getOrDefault(false)
+        val next = liveCadence(pct, saver)
+        if (next == cadence) return
+        cadence = next
+        if (listening) {
+            runCatching { getSystemService(LocationManager::class.java).removeUpdates(listener) }
+            listening = false
+            listen()
+        }
+    }
+
+    private fun unwatchBattery() {
+        batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
+        batteryReceiver = null
     }
 
     private fun onLocation(loc: Location) {
@@ -216,6 +266,7 @@ class LiveLocationService : Service() {
                 listening = false
             }
             main.removeCallbacksAndMessages(null)
+            unwatchBattery()
             last = null
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -226,6 +277,7 @@ class LiveLocationService : Service() {
     override fun onDestroy() {
         if (listening) runCatching { getSystemService(LocationManager::class.java).removeUpdates(listener) }
         main.removeCallbacksAndMessages(null)
+        unwatchBattery()
         core.shutdown()
         super.onDestroy()
     }
@@ -234,9 +286,6 @@ class LiveLocationService : Service() {
         private const val TAG = "most"
         const val CHANNEL = "live_location"
         private const val NOTIFICATION_ID = 0x4c1ce
-        private const val MIN_INTERVAL_MS = 30_000L
-        private const val MIN_DISTANCE_M = 25f
-        private const val HEARTBEAT_MS = 5 * 60_000L
 
         fun createChannel(context: Context) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
