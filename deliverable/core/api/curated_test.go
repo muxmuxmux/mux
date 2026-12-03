@@ -102,9 +102,17 @@ func TestDraftsAreDebouncedAndSurviveRestart(t *testing.T) {
 	if d, _ := c.Store.Draft(c.ctx, "conv:!g:most.local"); d != "" {
 		t.Fatalf("draft written before typing paused: %q", d)
 	}
-	time.Sleep(draftDelay + 400*time.Millisecond)
-	if d, _ := c.Store.Draft(c.ctx, "conv:!g:most.local"); d != "hello" {
-		t.Fatalf("stored draft = %q", d)
+	// The debounce writes it once typing pauses; a loaded machine may fire the timer late.
+	deadline := time.Now().Add(draftDelay + 10*time.Second)
+	for {
+		if d, _ := c.Store.Draft(c.ctx, "conv:!g:most.local"); d == "hello" {
+			break
+		}
+		if time.Now().After(deadline) {
+			d, _ := c.Store.Draft(c.ctx, "conv:!g:most.local")
+			t.Fatalf("stored draft = %q", d)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	// The group thread's composer shares the conversation's draft, and the hub previews it.
 	if got := string(call(t, c, "draft.get", map[string]any{"thread_id": fmt.Sprintf("c:%d", conv)})); got != `{"text":"hello"}` {
@@ -407,5 +415,19 @@ func TestReminderFiresAndSnoozeHides(t *testing.T) {
 				t.Fatalf("hub after clearing the snooze = %+v", hub)
 			}
 		})
+	}
+}
+
+// Leaving the screen writes a pending draft at once: Android may stop the app without a shutdown.
+func TestDraftIsSavedWhenTheAppLeavesTheScreen(t *testing.T) {
+	c, _ := newBareCore(t)
+	conv := groupConversation(t, c, "!bg:most.local", "Fixture group")
+	call(t, c, "draft.set", map[string]any{"conversation_id": conv, "text": "on my way"})
+	if d, _ := c.Store.Draft(c.ctx, "conv:!bg:most.local"); d != "" {
+		t.Fatalf("written before the pause: %q", d)
+	}
+	call(t, c, "app.visible", map[string]any{"visible": false})
+	if d, _ := c.Store.Draft(c.ctx, "conv:!bg:most.local"); d != "on my way" {
+		t.Fatalf("draft after leaving the screen = %q", d)
 	}
 }

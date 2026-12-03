@@ -480,6 +480,10 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 		if p.Visible {
 			c.requestsOnOpen()
 			c.requestStoryRefresh()
+		} else {
+			// Android may stop a backgrounded app without a shutdown: write pending drafts now
+			// (views.md "Drafts").
+			c.flushDrafts()
 		}
 		return map[string]bool{"visible": p.Visible}, true, nil
 
