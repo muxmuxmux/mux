@@ -460,7 +460,13 @@ email account only after the user approves its card (see
 - **Opening it:** on Android, shaking the phone opens the feedback sheet from any screen. It
   also opens from **Diagnostics → Send feedback**. On the Mac it opens from **Help → Send
   Feedback…** in the menu bar and from Diagnostics.
-- **Shake:** two firm shakes within about a second. mux listens for a shake only while its own
+- **Shake:** a deliberate back-and-forth shake: within about a second, at least three changes of
+  direction along one axis, each a firm jolt (about 2.5 g of the phone's own movement, gravity left
+  out). A single bump, a tap, a phone slid across or picked up from a table, and walking with the
+  phone in a pocket do not count, and neither does movement while the phone stays lying flat.
+  **Settings → Developer → Shake sensitivity** sets how firm and how many: **Low** (four changes
+  of direction, about 3.2 g), **Normal** (the default: three, about 2.5 g) and **High** (two, about
+  1.8 g). mux listens for a shake only while its own
   screen is in front and the phone's screen is on and unlocked: never in the background, never
   while the screen is off or the lock screen shows, and never from the background service, so the
   sheet never opens over the lock screen or later on its own. Shaking also does nothing while the

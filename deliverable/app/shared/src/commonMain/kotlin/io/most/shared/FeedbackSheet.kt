@@ -75,18 +75,38 @@ internal const val FEEDBACK_SHAKE_PREF = "feedback.shake"
 
 internal fun shakeEnabled(prefs: Map<String, String>): Boolean = prefs[FEEDBACK_SHAKE_PREF] != "0"
 
+/** Settings → Developer → Shake sensitivity; Normal unless saved otherwise. */
+internal const val FEEDBACK_SHAKE_SENSITIVITY_PREF = "feedback.shake_sensitivity"
+
 /** The shake setting, read once at start and changed from Settings → Developer. */
 internal object FeedbackSettings {
     var shake by mutableStateOf(true)
         private set
     var saving by mutableStateOf(false)
         private set
+    var sensitivity by mutableStateOf(ShakeSensitivity.Normal)
+        private set
 
     suspend fun load(api: Api) {
         try {
-            shake = shakeEnabled(api.prefs())
+            val prefs = api.prefs()
+            shake = shakeEnabled(prefs)
+            sensitivity = ShakeSensitivity.of(prefs[FEEDBACK_SHAKE_SENSITIVITY_PREF])
         } catch (e: Exception) {
             e.rethrowCancellation()
+        }
+    }
+
+    suspend fun setSensitivity(api: Api, value: ShakeSensitivity) {
+        if (saving) return
+        saving = true
+        try {
+            api.setPref(key = FEEDBACK_SHAKE_SENSITIVITY_PREF, value = value.key)
+            sensitivity = value
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        } finally {
+            saving = false
         }
     }
 
