@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 )
 
 type EventPreview struct {
@@ -182,6 +183,7 @@ func ThreadIDOf(c *Conversation) string {
 
 // ListThreads returns the hub in activity order, with pins first outside network filters.
 func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error) {
+	phases := newListPhases()
 	// A pending message request lives in Requests, not in the hub (requests.md).
 	where := []string{`c.last_activity_ts > 0`, `c.kind <> 'story_feed'`, `NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`,
 		// A tracking chat that a trip gathers is listed as the trip (tracking.md "Trips").
@@ -232,6 +234,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	phases.mark("query")
 	if f.ProfileID != "" && f.ProfileID != EverythingProfile {
 		// A row in a profile is built from only its conversations in that profile.
 		m, err := s.LoadMembership(ctx)
@@ -264,10 +267,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	phases.mark("membership")
 	mentions, err := s.UnreadMentions(ctx)
 	if err != nil {
 		return nil, err
 	}
+	phases.mark("mentions")
 	trackingTypes, err := s.TrackingTypesByConversation(ctx)
 	if err != nil {
 		return nil, err
@@ -281,6 +286,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	phases.mark("tracking")
 	incognito, err := s.Prefs(ctx, incognitoScope)
 	if err != nil {
 		return nil, err
@@ -294,6 +300,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		return nil, err
 	}
 
+	phases.mark("people_pins")
 	senderPics, err := s.emailSenderPictures(ctx, 0)
 	if err != nil {
 		return nil, err
@@ -378,6 +385,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			photoConvs[tid] = append(photoConvs[tid], c)
 		}
 	}
+	phases.mark("sender_pictures_rows")
 	if err = s.applyThreadPhotos(ctx, byID, photoConvs); err != nil {
 		return nil, err
 	}
@@ -390,6 +398,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 	}
 
+	phases.mark("photos_titles")
 	if err = s.decorateThreads(ctx, order); err != nil {
 		return nil, err
 	}
@@ -429,6 +438,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		sort.Strings(t.Networks)
 		out = append(out, t)
 	}
+	phases.mark("decorate")
 	if err := s.addReachableNetworks(ctx, out, f.ProfileID); err != nil {
 		return nil, err
 	}
@@ -453,6 +463,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if f.Limit > 0 && len(out) > f.Limit {
 		out = out[:f.Limit]
 	}
+	phases.mark("reachable_sort")
 	if err = s.applyGroupAvatarMembers(ctx, out); err != nil {
 		return nil, err
 	}
@@ -463,6 +474,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			participantThreadIDs = append(participantThreadIDs, thread.ConversationID)
 		}
 	}
+	phases.mark("group_avatars")
 	threadMembers, err := s.ThreadAvatarMembers(ctx, participantThreadIDs, f.ProfileID)
 	if err != nil {
 		return nil, err
@@ -472,9 +484,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			thread.AvatarMembers = members
 		}
 	}
+	phases.mark("thread_members")
 	if err = s.applyCalendarAvatarMembers(ctx, out, f.ProfileID); err != nil {
 		return nil, err
 	}
+	phases.mark("calendar_avatars")
+	phases.report(s.SlowList, len(out))
 	return out, nil
 }
 
@@ -886,4 +901,34 @@ func (s *Store) addReachableNetworks(ctx context.Context, threads []*Thread, pro
 		}
 	}
 	return rows.Err()
+}
+
+// SlowListThreshold is how long a hub list may take before its phases are reported.
+const SlowListThreshold = 500 * time.Millisecond
+
+// listPhases times ListThreads' phases, so a slow hub list says where its time went
+// (diagnostics.md "What is recorded").
+type listPhases struct {
+	start, last time.Time
+	names       []string
+	ms          []int64
+}
+
+func newListPhases() *listPhases {
+	now := time.Now()
+	return &listPhases{start: now, last: now}
+}
+
+func (p *listPhases) mark(name string) {
+	now := time.Now()
+	p.names = append(p.names, name)
+	p.ms = append(p.ms, now.Sub(p.last).Milliseconds())
+	p.last = now
+}
+
+// report hands the phases to fn when the whole list took SlowListThreshold or more.
+func (p *listPhases) report(fn func(total time.Duration, rows int, phases []string, ms []int64), rows int) {
+	if total := time.Since(p.start); fn != nil && total >= SlowListThreshold {
+		fn(total, rows, p.names, p.ms)
+	}
 }

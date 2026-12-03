@@ -386,6 +386,14 @@ func New(cfg Config) (*Core, error) {
 	}
 	c.Store.ParticipantIcons = c.participantIcons
 	c.Store.HeaderParticipants = c.headerParticipants
+	// A slow hub list logs where its time went (diagnostics.md), counts and milliseconds only.
+	c.Store.SlowList = func(total time.Duration, rows int, phases []string, ms []int64) {
+		ev := c.log.Warn().Int64("total_ms", total.Milliseconds()).Int("rows", rows)
+		for i, p := range phases {
+			ev = ev.Int64(p+"_ms", ms[i])
+		}
+		ev.Msg("Hub list slow")
+	}
 	c.reads = c.Store.Reader(c.readDB)
 	c.broker = c.newBroker()
 	if err := c.phone.Register(c.broker); err != nil {

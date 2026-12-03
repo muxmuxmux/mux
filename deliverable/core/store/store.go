@@ -31,6 +31,8 @@ type Store struct {
 	// from their stored From, To and Cc headers (views.md "Hub rows"). exactAccount, when set,
 	// limits the threads to that account; limit 0 returns every participant. Nil keeps them empty.
 	HeaderParticipants func(ctx context.Context, conversationIDs []int64, exactAccount string, limit int) (map[int64][]AvatarMember, error)
+	// SlowList is told the phases of a hub list that took SlowListThreshold or more, for the log.
+	SlowList func(total time.Duration, rows int, phases []string, ms []int64)
 	// mentions caches UnreadMentions per conversation; shared by the Reader and read snapshots.
 	mentions *mentionCache
 }
@@ -72,7 +74,7 @@ func New(db *sql.DB) *Store {
 // on (architecture.md "The UI's reads"). Call it after Upgrade. Writes through it fail, and it
 // fires no hooks.
 func (s *Store) Reader(db *sql.DB) *Store {
-	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons, HeaderParticipants: s.HeaderParticipants, mentions: s.mentions}
+	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons, HeaderParticipants: s.HeaderParticipants, mentions: s.mentions, SlowList: s.SlowList}
 }
 
 type readQueryer interface {
