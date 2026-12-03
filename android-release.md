@@ -80,10 +80,11 @@ The Play edition uses `-PmuxPlay=true` and application ID `app.getmux`. It
 targets Android API 36 and produces a release App Bundle with
 `:android:bundleRelease`. The sideload and F-Droid editions use `io.most.app`.
 
-The Play edition omits Android call-log access and its setup prompt. It keeps
-existing imported history. Calls use an ordinary incoming-call notification.
-On Android versions requiring exact-alarm access, users can grant it through
-Android settings. Until then, mux uses the existing inexact alarm fallback.
+The Play edition keeps Android call-log access, for mux as the default phone app with its call
+history, and full-screen incoming-call notifications, as a calling app. Both rely on the
+approved Play Console permission declarations. On Android versions requiring exact-alarm access,
+users can grant it through Android settings. Until then, mux uses the existing inexact alarm
+fallback.
 
 Pass the approved version code as `-PmuxPlayVersionCode=<code>`. Use a code
 above the codes already uploaded for this package.
@@ -199,11 +200,13 @@ Configure the following prerequisites before enabling publication.
   existing Internal testing track. Keep the existing tester list.
 
 The F-Droid job builds and checks the unsigned `io.most.app` edition and
-produces private packaging evidence. Official listing still requires a
-reviewed public source Git revision and accepted fdroiddata metadata, followed
-by F-Droid's own build, signing and index publication. Keep the example
-metadata disabled until those prerequisites and upstream signing choice are
-verified. The dispatch makes no claim that a new official listing is live.
+produces private packaging evidence. The fdroiddata recipe is
+[io.most.app.yml](deliverable/fdroid/io.most.app.yml). F-Droid builds Go, libsignal and
+whisper.cpp from its own source libraries, and the store listing comes from the
+[Fastlane metadata](fastlane/metadata/android/en-US), with one changelog per version code.
+Official listing still requires a reviewed public source Git revision that the recipe's
+`Repo` and `commit` name, and accepted fdroiddata metadata, followed by F-Droid's own build,
+signing and index publication. The dispatch makes no claim that a new official listing is live.
 
 [Play Developer API edits](https://developers.google.com/android-publisher/edits) ·
 [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) ·

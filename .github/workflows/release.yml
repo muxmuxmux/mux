@@ -170,10 +170,11 @@ jobs:
           deliverable/scripts/check-release-android.py fdroid "$out/mux-fdroid-unsigned.apk" "$VERSION" "$VERSION_CODE" "$sdk"
           deliverable/scripts/check-release-android.py play "$out/mux-play-unsigned.aab" "$VERSION" "$VERSION_CODE" "$sdk" "$RUNNER_TEMP/bundletool.jar"
           cp "$stage/mux-unsigned.apk" "$out/mux-direct-unsigned.apk"
-          sed -e "s/versionName: 0.1.0/versionName: $VERSION/" \
-            -e "s/versionCode: 1$/versionCode: $VERSION_CODE/" \
+          sed -e "s/versionName: .*/versionName: $VERSION/" \
+            -e "s/versionCode: [0-9]*$/versionCode: $VERSION_CODE/" \
+            -e "s/commit: source-v.*/commit: source-v$VERSION/" \
             -e "s/-PmuxFdroid=true :android/-PmuxFdroid=true -PmuxReleaseVersionName=$VERSION -PmuxReleaseVersionCode=$VERSION_CODE :android/" \
-            deliverable/fdroid/io.most.app.yml.example > "$out/fdroid-candidate.yml"
+            deliverable/fdroid/io.most.app.yml > "$out/fdroid-candidate.yml"
       - name: Sign and reverify release artifacts
         if: inputs.publish
         env:

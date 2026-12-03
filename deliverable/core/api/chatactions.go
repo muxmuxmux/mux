@@ -52,6 +52,8 @@ func (c *Core) muteChat(convID int64, muted bool) error {
 	if err != nil {
 		return err
 	}
+	// A share in the chat ends with it, sending the network's stop first (location-sharing.md "Sending").
+	_ = c.stopLiveSharesWhere(func(s *liveShare) bool { return s.ConversationID == convID })
 	f, err := c.features(convID)
 	if err != nil {
 		return err

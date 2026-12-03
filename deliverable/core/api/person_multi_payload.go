@@ -73,7 +73,8 @@ func personMultiRouteMedia(conv *store.Conversation, media *MediaFeatures) *Medi
 
 func personMultiAddressAllowed(a DirectAddressRoute) bool {
 	return blastAddressAllowed(a) || a.Network == "googlechat" && a.Kind == directEmail &&
-		a.Address != "" && composeAddress(a.Address) == a.Address
+		a.Address != "" && composeAddress(a.Address) == a.Address ||
+		a.Kind == directIdentity && a.Address != "" && isChatNetwork(a.Network) && !isEmailNetwork(a.Network)
 }
 
 func parsePersonMultiAddress(key string) (DirectAddressRoute, bool) {
@@ -124,6 +125,14 @@ func (c *Core) personMultiPayloadRoutes(p personMultiSendParams) (map[string]*st
 		}
 		lanes[route.RouteID] = lane
 		routes = append(routes, route)
+	}
+	identityRoutes, err := c.personMultiIdentityRoutes(person, p, routes)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, ir := range identityRoutes {
+		lanes[ir.route.RouteID] = ir.lane
+		routes = append(routes, ir.route)
 	}
 	addresses, err := c.directAddressRoutes(p.ProfileID, p.PersonID, "", "")
 	if err != nil {
@@ -390,7 +399,8 @@ func (c *Core) verifiedPersonMultiAddressRoom(ctx context.Context, opened *store
 	if err != nil || conv.ThreadPersonID == nil || *conv.ThreadPersonID == *lane.PersonID {
 		return conv, err
 	}
-	if route.Network != "googlechat" || lane.ConversationID != 0 {
+	// A chat just started with an identity settles into its person after the room syncs.
+	if route.Network != "googlechat" && route.Kind != directIdentity || lane.ConversationID != 0 {
 		return nil, errPersonMultiChatOwnerConflict
 	}
 	tick := time.NewTicker(100 * time.Millisecond)
@@ -495,4 +505,81 @@ func (s *broadcastSender) sendPersonMultiContent(ctx context.Context, conv *stor
 	content.URL = c.blobs.URI(hash)
 	_, err = c.sendChatEventContext(ctx, conv, localmx.MessageEvent(id.RoomID(conv.NativeID), content, sticker))
 	return err
+}
+
+type personMultiIdentityRoute struct {
+	route store.PersonMultiSendRoute
+	lane  *store.BroadcastRecipient
+}
+
+// identityRouteChoices picks, for each network where the person has no chat route yet, the exact
+// identity and account that can start the 1:1 (views.md "Reply channel"): the first account in the
+// profile that can start chats on that network and knows the identity directly.
+func identityRouteChoices(person *people.PersonDetail, existing []store.PersonMultiSendRoute, allowed map[string]bool, all bool,
+	startAccounts func(network string) []string) []DirectAddressRoute {
+	have := map[string]bool{}
+	for _, r := range existing {
+		have[r.Network] = true
+	}
+	var out []DirectAddressRoute
+	for _, ii := range person.Identities {
+		if have[ii.Network] || !isChatNetwork(ii.Network) || isEmailNetwork(ii.Network) || ii.Network == "gmessages" ||
+			store.IsInstagramStoryAuthor(ii.Network, ii.NativeID) || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
+			continue
+		}
+		for _, account := range startAccounts(ii.Network) {
+			if (!all && !allowed[account]) || !identityRouteKnown(ii, account) {
+				continue
+			}
+			out = append(out, DirectAddressRoute{Network: ii.Network, AccountID: account, Kind: directIdentity, Address: ii.NativeID, IdentityID: ii.ID})
+			have[ii.Network] = true
+			break
+		}
+	}
+	return out
+}
+
+// personMultiIdentityRoutes turns the identity route choices into routes and lanes.
+func (c *Core) personMultiIdentityRoutes(person *people.PersonDetail, p personMultiSendParams,
+	existing []store.PersonMultiSendRoute) ([]personMultiIdentityRoute, error) {
+	allowed, all, err := c.Store.ProfileAccounts(c.ctx, p.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	startAccounts := func(network string) []string {
+		var ids []string
+		for _, account := range c.chatCaps(network).Accounts {
+			if account.StartChat {
+				ids = append(ids, account.AccountID)
+			}
+		}
+		return ids
+	}
+	var out []personMultiIdentityRoute
+	for _, address := range identityRouteChoices(person, existing, allowed, all, startAccounts) {
+		acc, err := c.Store.GetAccount(c.ctx, address.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if acc == nil || acc.Network != address.Network {
+			continue
+		}
+		label := networkDisplayName(address.Network)
+		for _, ii := range person.Identities {
+			if ii.ID == address.IdentityID && ii.DisplayName != "" {
+				label = ii.DisplayName
+			}
+		}
+		route := store.PersonMultiSendRoute{RouteID: blastAddressID(address), Network: address.Network, AccountID: acc.ID,
+			Address: address.Address, Label: label, AccountLabel: personMultiSendAccountLabel(acc)}
+		if h, login, err := c.chatLogin(address.Network, acc.ID); err == nil {
+			if media := personMultiChatMedia(c.dmMediaOf(h, login)); media != nil {
+				route.Media = media
+			}
+		}
+		lane := &store.BroadcastRecipient{PersonID: &p.PersonID, ProfileID: p.ProfileID, PersonMultiSend: true,
+			Network: address.Network, FrozenAccountID: acc.ID, Name: label, ThreadKey: directIdentity, AddressRoute: route.RouteID}
+		out = append(out, personMultiIdentityRoute{route, lane})
+	}
+	return out, nil
 }

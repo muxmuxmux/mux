@@ -80,7 +80,14 @@ func placeOfCardClaim(c *claim) (LocationPlace, string, bool) {
 			return regionPlace(p), PrecisionRegion, true
 		}
 	}
-	if co := c.str("country"); co != "" {
+	co := c.str("country")
+	if co == "" {
+		// A formatted-only address in a town the gazetteer does not know still names its country.
+		if f := c.str("formatted"); f != "" {
+			_, co, _ = geo.LocateIn(f, "")
+		}
+	}
+	if co != "" {
 		if p, ok := geo.Country(co); ok {
 			return countryPlace(p), PrecisionCountry, true
 		}
@@ -287,6 +294,10 @@ func profileCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Loca
 	return out, rows.Err()
 }
 
+// phoneGuess starts the evidence of every place guessed from a phone number (graph.md "Where
+// people live"), so a map card or Lives in row says plainly where the guess came from.
+const phoneGuess = "Guessed from phone number: "
+
 // nonGeographic are phone number types that say nothing about where someone lives.
 var nonGeographic = map[phonenumbers.PhoneNumberType]bool{phonenumbers.TOLL_FREE: true, phonenumbers.PREMIUM_RATE: true,
 	phonenumbers.SHARED_COST: true, phonenumbers.VOIP: true, phonenumbers.PERSONAL_NUMBER: true, phonenumbers.UAN: true,
@@ -313,9 +324,9 @@ func PhonePlaces(number string) []LocationCandidate {
 	if nanp && len(nsn) >= 3 {
 		area = nsn[:3]
 	}
-	countryEv := fmt.Sprintf("Country code +%d", n.GetCountryCode())
+	countryEv := fmt.Sprintf(phoneGuess+"country code +%d", n.GetCountryCode())
 	if area != "" {
-		countryEv = "Area code " + area + ", in " + country.Name
+		countryEv = phoneGuess + "area code " + area + ", in " + country.Name
 	}
 	out := []LocationCandidate{{Source: SourcePhonePlaces, Kind: LocPhoneCountry, Place: countryPlace(country),
 		Precision: PrecisionCountry, Certainty: certPhoneCountry, Evidence: countryEv}}
@@ -324,9 +335,9 @@ func PhonePlaces(number string) []LocationCandidate {
 	if text == "" || geo.CountryCode(text) == cc {
 		return out
 	}
-	ev := "Phone prefix in " + text
+	ev := phoneGuess + "prefix in " + text
 	if area != "" {
-		ev = "Area code " + area
+		ev = phoneGuess + "area code " + area
 	}
 	city, region, _ := strings.Cut(text, ", ")
 	if region != "" {

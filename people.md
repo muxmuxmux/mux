@@ -124,9 +124,14 @@ The rules apply in this order:
    carries P or E into one person.
 3. **A unique full name in your contacts links too.** A chat or email identity whose full name (at
    least two words, compared case-, accent- and punctuation-insensitively) equals a contact card's
-   is linked to that card automatically, but only when the match is unique: exactly one card has
-   that name, and the identity is the only one with that name on its network. A network that has
-   two identities with the name links neither of them, without affecting other networks. This is how keyless identities, such as
+   is linked to that card automatically, but only when the match is unique: the cards with that
+   name are one person by their phone and email keys (a SIM copy and a Google copy of one contact
+   count as one card), and the identity is the only one with that name on its network outside that
+   person. A network that has two such identities links neither of them, without affecting other
+   networks. When the person already holds an identity of the name on that network, only a keyless
+   one links (a WhatsApp privacy ID whose phone number WhatsApp has not shared yet); a namesake with
+   a number of their own never does. A name link never joins anyone to the user's own person, so a
+   namesake of the user's own card stays apart. This is how keyless identities, such as
    Messenger's, join the person their phone contact describes. A name that is only a phone number
    never counts. A Google Photos name (network `gphotos`) never links this way: it is a name and
    nothing else, so it is only ever suggested. Neither does a GitHub identity known only from the
@@ -224,7 +229,8 @@ calls, messages, contacts, account readiness or linked identities change.
 - A suggestion proposes merging two persons whose identities are on different networks, share no
   key, and have similar names: the words of one name all appear in the other ("Nadja" and "Nadia
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
-  letters.
+  letters. A WhatsApp privacy ID without its phone number counts as a network of its own here,
+  so it can be suggested with the person that holds the phone-number identity.
 - An imported export record counts as its export, not as the live network it is filed under, so a
   contact holding the user's LinkedIn connection from an export can still be suggested with that
   person's live LinkedIn record. This holds for every export: LinkedIn, Facebook, Instagram and

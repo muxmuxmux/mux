@@ -414,6 +414,10 @@ func New(cfg Config) (*Core, error) {
 	c.startPeople()
 	networks.SetCallHandler(c.onCallEvent)
 	networks.SetLiveHandler(c.onLiveEvent)
+	// Shares a previous run left running are stopped, never resumed (location-sharing.md "Sending").
+	if left := c.leftoverLiveShares(); len(left) > 0 {
+		go c.stopLeftoverLiveShares(left)
+	}
 	c.startSources()
 
 	want := cfg.Networks

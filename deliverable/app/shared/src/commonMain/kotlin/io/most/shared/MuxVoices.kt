@@ -59,11 +59,11 @@ sealed class MuxVoicesState {
 
 /** The download's state and actions, one per app process. */
 object MuxVoices {
+    /**
+     * Set at app start; reads nothing then. The state is read from disk by [refresh] when Talk mode
+     * or Talk settings open.
+     */
     var platform: MuxVoicesPlatform? = null
-        set(value) {
-            field = value
-            refresh()
-        }
     var state by mutableStateOf<MuxVoicesState>(MuxVoicesState.Unavailable)
         private set
     internal var scope: CoroutineScope = MainScope()

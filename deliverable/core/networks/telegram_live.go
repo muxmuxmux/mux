@@ -29,7 +29,7 @@ import (
 // handler so the connector bridges the sent message as it would one sent from another device.
 
 func init() {
-	registry["telegram"].LiveLocation = &LiveSender{Start: telegramLiveStart, Update: telegramLiveUpdate, Stop: telegramLiveStop}
+	registry["telegram"].LiveLocation = &LiveSender{UntilStopped: true, Start: telegramLiveStart, Update: telegramLiveUpdate, Stop: telegramLiveStop}
 }
 
 // tgConnector adds most's update handler to each login. Every other method is the connector's.
@@ -198,8 +198,11 @@ func telegramLiveOf(m tg.MessageClass, receiver networkid.UserLoginID) (LiveEven
 // telegramLivePeriods are the periods Telegram takes, in seconds: 15 min, 1 h, 8 h.
 var telegramLivePeriods = []int{15 * 60, 60 * 60, 8 * 60 * 60}
 
-// telegramLivePeriod is the shortest period Telegram takes that covers d.
+// telegramLivePeriod is the shortest period Telegram takes that covers d; zero is until stopped.
 func telegramLivePeriod(d time.Duration) int {
+	if d == 0 {
+		return telegramLiveForever
+	}
 	for _, p := range telegramLivePeriods {
 		if time.Duration(p)*time.Second >= d {
 			return p
