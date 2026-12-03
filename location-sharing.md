@@ -130,22 +130,39 @@ message stanza. mux does not use it:
 ## Sending
 
 Live sending is offered only where a network's capability says so (`live_location_send`, see
-[networks.md](networks.md#capabilities)); today that is Telegram and Matrix.
+[networks.md](networks.md#capabilities)); today that is Telegram and Matrix. WhatsApp, Messenger
+and Instagram stay No: their pinned connectors cannot send one, and only the companies' phone apps
+start a live location, so a linked device sending one would be traffic no official client sends,
+a risk to the account ([safety.md](safety.md)).
 
 - The composer has one **Location** entry ([views.md](views.md#attachments-and-emoji)). Its sheet
   offers **Send current location** and **Share a location** where the network takes locations,
-  and **Share live location** where it keeps one moving, with **15 min**, **1 h** and **8 h** and
-  the primary button **Share for 1 h**. A chat whose network takes neither has no Location entry.
-  Nothing is sent before the primary button.
+  and **Share live location** where it keeps one moving, with **15 min**, **1 h**, **8 h** and,
+  where the network keeps a live location with no end (Telegram), **Until I stop**, and the
+  primary button **Share for 1 h** (**Share until I stop** for that choice). A chat whose network
+  takes neither has no Location entry. Nothing is sent before the primary button.
+- While Incognito is on ([chat-networks.md](chat-networks.md#incognito)) the live choice carries a
+  warning line: "Incognito is on. Sharing sends your location to this chat until it ends." It
+  does not block the share, which the user starts explicitly.
 - Share asks for the location permission if it is missing, reads the current point and sends the
-  live location. A notification stays while it runs: "Sharing live location with Alice", with
-  **Stop**. The chat shows its own live card with **Stop sharing**.
+  live location. One notification stays while any share runs: with one share "Sharing live
+  location with Alice on Telegram" and "Ends 03:12" (or "Until you stop"), with several "Sharing
+  live location in 2 chats", each with **Stop**, which stops them all. Tapping it opens
+  **Sharing live location**. The chat shows its own live card with **Stop sharing**.
+- **Sharing live location** lists every running share: the chat, the network, and when it ends
+  ("Ends 03:12" or "Until you stop"), each with **Stop**, and **Stop all** at the top. It is in the
+  hub's **More** menu while a share runs, with the number of shares.
 - Updates follow [battery.md](battery.md#live-location): the phone's fused location at balanced
   power, sent only after moving at least 25 m and at most once every 30 seconds, and at least
-  every 5 minutes as a heartbeat while still.
-- It stops at the end time, on **Stop** in the notification or the chat, or when the user signs out
-  of the account. Telegram also ends it at the period it was started with, so a phone that dies
-  never leaves it running.
+  every 5 minutes as a heartbeat while still; with Battery Saver on or the battery at 15% or
+  below, at most once every 2 minutes and only after 100 m, at low power.
+- It stops, sending the network's stop, at the end time, on **Stop** in the notification, the chat
+  or Sharing live location, when the user signs out of the account, and when the user deletes the
+  chat. Telegram also ends a timed share at the period it was started with.
+- A share never outlives the app's process: the core records each running share, and at its next
+  start sends the stop for any share still recorded (after a crash, a reboot, an app update or a
+  force stop) as soon as that account is connected, and never resumes one. A share Until I stop
+  therefore ends when the phone dies, at the latest when mux next starts.
 
 ### Android permissions
 
