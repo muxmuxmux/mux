@@ -432,6 +432,13 @@ internal fun ProfileScreen(
                             onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
                             onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
                         )
+                        if (!p.isSelf) {
+                            // The Connect row (people.md "Connect and add").
+                            ConnectRow(api, p.id, p.displayName, profileId,
+                                onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                                onDone = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                                onOpenConversation = { conv -> onOpenConversation(conv, p.displayName) })
+                        }
                         marks?.takeIf { (it.hidden || it.blocked) && !p.isSelf }?.let { m ->
                             // A hidden or blocked person says so under the header, with its undo (views.md "Profile menu").
                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
