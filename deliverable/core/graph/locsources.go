@@ -256,11 +256,19 @@ func githubCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locat
 	return out, rows.Err()
 }
 
-// profileCandidates: a location other identities carry (LinkedIn), when a connector or import keeps one.
+// profileCandidates: a location other identities carry (LinkedIn, X), when a connector or import keeps
+// one: in the identity's extras, or as the profile.location fact a connector reported for it.
 func profileCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
 	where, args := in.scopedIdentitySQL()
-	rows, err := g.main.QueryContext(ctx, `SELECT network, native_id, json_extract(extra, '$.location') FROM most_identity
-		WHERE network <> 'github' AND json_valid(extra) AND COALESCE(json_extract(extra, '$.location'), '') <> ''`+where, args...)
+	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT network, native_id, loc FROM (
+		SELECT id, network, native_id, json_extract(extra, '$.location') AS loc FROM most_identity
+			WHERE json_valid(extra) AND COALESCE(json_extract(extra, '$.location'), '') <> ''
+		UNION ALL
+		SELECT i.id, i.network, i.native_id, f.value FROM most_identity i
+			JOIN most_provider_record r ON r.identity_id = i.id AND r.kind = 'identity'
+			JOIN most_provider_fact f ON f.stream_id = r.stream_id AND f.native_key = r.native_key
+			WHERE f.predicate = 'profile.location' AND f.value <> '')
+		WHERE network <> 'github'`+where, args...)
 	if err != nil {
 		return nil, err
 	}
