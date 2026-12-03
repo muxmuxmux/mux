@@ -205,7 +205,8 @@ class MostService : Service() {
             Arrivals.start(this)
             // The periodic syncs share one 15-minute tick, so they wake the process together: texts,
             // the export folders, Google Photos' folder and Quick Share arrivals every tick, the call
-            // history at start and every six hours (phone.md).
+            // history at start and every six hours (phone.md), and the direct edition's update check at
+            // start and at most every six hours (apps.md "Direct Android updates").
             scope.launch {
                 var tick = 0L
                 while (true) {
@@ -221,6 +222,7 @@ class MostService : Service() {
                     }
                     if (tick % CALL_HISTORY_TICKS == 0L) step("call history") { CallHistory.periodic(this@MostService) }
                     step("texts") { PhoneSms.refresh(this@MostService) }
+                    AndroidAppUpdate.periodic(scope)
                     step("export folders") { AccountExportFolders.scan(this@MostService, AndroidCore) }
                     step("LinkedIn exports") { LinkedInDeferredExports.scan(this@MostService) }
                     step("Meta exports") { MetaMonthlyExports.scan(this@MostService, allowMonthlyRequest = tick > 0) }

@@ -219,6 +219,44 @@ translation is limited to the included OPUS-MT language pairs. The LINE connecto
 
 The build recipe and publication gates are tracked in [F-Droid readiness](plan/fdroid-readiness.md).
 
+### Direct Android updates
+
+The sideloaded direct edition (`io.most.app` built without `muxPlay` or `muxFdroid`) updates itself
+from the public GitHub release. The Play edition updates through Play and the F-Droid edition
+through F-Droid; neither has the checker, the install permission or any of its UI.
+
+- **Disabled for development builds.** A debuggable build (`ApplicationInfo.FLAG_DEBUGGABLE`)
+  never checks, downloads or offers an update. Settings → About says "Updates are off for
+  development builds". The maintainer's phone runs such builds.
+- **When it checks.** When the app starts, and then at most every 6 hours, on the foreground
+  service's shared 15-minute periodic tick; it adds no alarm or wake of its own. **Automatically
+  check for updates** (Settings → About, on by default, a local setting) turns the automatic checks
+  off; **Check for updates** always checks at once.
+- **The feed.** `https://github.com/muxmuxmux/mux/releases/latest/download/release-manifest.json`
+  (see [the release manifest](android-release.md#update-feed)). mux ignores unknown fields. It offers
+  an update only when `androidPackage` is the installed package, `androidVariant` is `release`,
+  `androidSigningCertSha256` is the installed app's signing certificate, the manifest lists a
+  SHA-256 for `mux-android-arm64.apk`, and `androidVersionCode` is greater than the installed
+  version code. An equal or older code means up to date.
+- **Download.** The APK comes from the same release's tag,
+  `https://github.com/muxmuxmux/mux/releases/download/v<version>/mux-android-arm64.apk`, into the
+  app's cache. On an unmetered network it downloads automatically after a check finds the update.
+  On a metered network it checks but does not download; the card offers **Download (uses mobile
+  data)** and the user decides.
+- **Verification.** Before offering Install, mux checks that the file's SHA-256 equals the
+  manifest's, and that the APK, read with `PackageManager.getPackageArchiveInfo`, has the installed
+  package name and the manifest's version code, is not debuggable, is signed by the manifest's
+  certificate, and has the installed app's current signing certificate as its signer or in its
+  signing lineage. Any mismatch deletes the file and shows the reason; Install is never offered.
+- **Install.** **Install** hands the verified file to a `PackageInstaller` session. Android shows
+  its own confirmation and enforces the same signing key; mux never installs without the user's
+  tap. The direct edition alone declares `REQUEST_INSTALL_PACKAGES`; the first install may ask the
+  user to allow mux to install apps. The APK is deleted after the install finishes, fails or is
+  cancelled, and when a newer version is installed.
+- **Release notes.** The card shows the GitHub release's body for that tag
+  (`https://api.github.com/repos/muxmuxmux/mux/releases/tags/v<version>`) when it can be read, and
+  otherwise a link to the release page.
+
 ### What's new on Android
 
 **What's new** is off by default on every distribution. Enable it under **Settings → Developer**
