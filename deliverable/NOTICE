@@ -54,6 +54,8 @@ Native code
 - libwebp 1.6.0 (https://chromium.googlesource.com/webm/libwebp), BSD-3-Clause, compiled into
   libmost.so by go.mau.fi/webp.
 - LLVM libc++ from the Android NDK 27.1, Apache-2.0 WITH LLVM-exception, linked statically.
+- sherpa-onnx 2.0.3 (https://github.com/k2-fsa/sherpa-onnx), Apache-2.0, libsherpa-onnx-jni.so with
+  ONNX Runtime (MIT) linked in statically; not in the F-Droid edition.
 
 Models
 ------
@@ -69,6 +71,11 @@ Downloaded on the user's tap; none is in the APK.
   turns it on and trimmed on the device.
 - ML Kit translation models and Gemini Nano, downloaded by Google Play services and AICore, under the
   ML Kit Terms of Service.
+- Friends' voices (not in the F-Droid edition): Kyutai's Pocket TTS (huggingface.co/kyutai/pocket-tts),
+  CC-BY-4.0, as the int8 ONNX export of the sherpa-onnx project; Silero VAD
+  (github.com/snakers4/silero-vad), MIT; GTCRN (github.com/Xiaobin-Rong/gtcrn), MIT; and 3D-Speaker
+  CAM++ (github.com/modelscope/3D-Speaker), Apache-2.0. Kyutai forbids voice cloning without
+  explicit and lawful consent.
 
 Network marks
 -------------
