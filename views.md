@@ -3604,6 +3604,43 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   **Advanced** section with Wi-Fi only, the watched folder, Import an export file…, Delete after
   reading and Match photos now.
 
+## Sharing to mux
+
+On Android, `mux` is a share target for anything another app shares: text, links, images,
+videos, audio and other files, one item or several (`ACTION_SEND` and `ACTION_SEND_MULTIPLE`, any
+type). Sharing never sends anything. It fills a composer, and the user reviews and taps **Send**.
+
+- **Direct Share targets.** The system share sheet lists `mux` chats and people as direct targets.
+  See [apps.md](apps.md#sharing-to-mux) for how they are chosen. Picking one skips the chooser: a
+  chat target opens that exact chat, and a person target opens their person view on its default
+  route (see [Reply channel](#person-view)), the same route that opening them from the hub picks.
+- **The chooser.** Sharing to the `mux` app itself opens **Share to**. It shows what is being
+  shared (the text, or the number and names of the files), a search field, the recent chats of
+  the active profile, and the people and groups that match the search. Hidden people never appear.
+  Blocked people are left out of the recent list.
+  - Tapping a row selects it. A row that cannot take the shared files says why under its name
+    ("This chat doesn't take files", or the network's own send reason). When only files are shared,
+    such a row cannot be selected.
+  - With one row selected, **Open** opens that chat or person view with the composer filled in:
+    shared text is added to the composer (after any draft already there), and shared files open in
+    the composer's attachment preview, where the user can add a caption and tap **Send**. A file
+    the route cannot take is not attached, and the composer says why.
+  - With several rows selected, **Next** opens **Share to <n> chats**, a review in the style of a
+    Blast. Each chosen chat is listed with its exact route: the network, the account and, for a
+    person, the default route the person view would use. A person whose default route is an email
+    address, or who has no route in the active profile, cannot be sent to from the review, and the
+    row says to open them alone instead. The review has one text field filled with the shared text,
+    and the list of shared files. **Send** sends a separate copy to each route: the text, then
+    each file the route can take. Each row then shows **Sent** or **Failed** with the reason. A
+    failed or uncertain row is never retried by itself; the row offers **Open chat**.
+  - When LocalSend is on, a **Send with LocalSend** row opens LocalSend's device picker
+    ([localsend.md](localsend.md#sending)) for the same content.
+- Shared files are copied into the app's cache as soon as the share arrives, because the sending
+  app's permission to read them ends with the share. Copies older than a day are deleted.
+- The shared content waits only for this share. Closing the chooser or backing out of the review
+  discards it.
+- The Mac has no Share menu extension yet.
+
 ## Connect
 
 Connect trades contact details in person by QR code, like LinkedIn's connect: the screen shows one

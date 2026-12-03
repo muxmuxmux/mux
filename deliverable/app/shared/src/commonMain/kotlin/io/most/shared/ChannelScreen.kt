@@ -703,7 +703,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
                             onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
                             onError = { error = it }, captionLast = muxAI != null,
-                            talkGroup = conv?.kind == "group", talkMux = muxAI != null)
+                            talkGroup = conv?.kind == "group", talkMux = muxAI != null,
+                            shareKey = ShareDestination.Chat(conversationId).key, mediaKnown = features.known || threadWithoutFiles)
                     }
                 },
                 onSend = { mentions ->

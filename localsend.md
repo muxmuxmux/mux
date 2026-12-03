@@ -59,7 +59,8 @@ before dispatch, the share opens the conversation with a failed row and Retry fo
 - **From a LocalSend thread:** the composer's attachment buttons (camera, gallery, file) and the text
   field send to that thread's device, on the user's **Send**. The device must be nearby; otherwise
   the composer says it is not.
-- **From the share sheet (Android):** sharing files or text from another app to `mux` opens
+- **From the share sheet (Android):** sharing files or text from another app to `mux` opens the
+  **Share to** chooser ([views.md](views.md#sharing-to-mux)). Its **Send with LocalSend** row opens
   **Send with LocalSend**. It lists the devices nearby, with **Scan again**; the user picks one, then
   confirms **Send <n> files to <alias>?**. Nothing is sent before that confirmation.
 - `mux` never sends a file by itself: every transfer starts from one of those two actions.

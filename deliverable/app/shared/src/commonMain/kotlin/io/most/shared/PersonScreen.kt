@@ -845,7 +845,9 @@ fun PersonScreen(
                             ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                                 replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
                                 onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
-                                startConversation = newChat?.takeUnless { it.network == "steam" }?.let { o -> { api.startPersonChat(personId, profileId, o).id } })
+                                startConversation = newChat?.takeUnless { it.network == "steam" }?.let { o -> { api.startPersonChat(personId, profileId, o).id } },
+                                shareKey = ShareDestination.Person(personId).key,
+                                mediaKnown = target !is ReplyTarget.Existing || timeline.featuresFor(target.channel.id).known)
                         }
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
