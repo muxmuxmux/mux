@@ -443,6 +443,15 @@ func (c *Core) handleMessengerHistory(method string, params json.RawMessage) (an
 		}
 		return map[string]any{"enrolled": status.Enrolled, "pending": status.Pending,
 			"has_backup": status.HasBackup, "attempts_remaining": status.AttemptsRemaining}, nil
+	case "messenger_history.start":
+		// An enrolled device restores without a PIN.
+		account, _, history, err := c.encHistoryLogin(p.Account)
+		if err != nil {
+			return nil, err
+		} else if !history.Enrolled() {
+			return nil, errEncHistoryUnenrolled
+		}
+		return c.startEncHistory(account, history)
 	case "messenger_history.pause", "messenger_history.resume":
 		c.encHist.mu.Lock()
 		state, err := c.encHistoryState(p.Account)
