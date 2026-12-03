@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-imap-junk-archive",
+  "buildId": "android-20261203-silent-updates-suggestions",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2031,6 +2031,16 @@
       "id": "email-not-spam",
       "description": "Not spam moves an email back to the Inbox",
       "destination": "inbox"
+    },
+    {
+      "id": "merge-suggestions-four",
+      "description": "Merge suggestions show four at a time; the next appears as you handle one",
+      "destination": "graph"
+    },
+    {
+      "id": "auto-install-updates-switch",
+      "description": "Direct downloads now install updates by themselves when mux is idle",
+      "destination": "settings"
     }
   ]
 }
