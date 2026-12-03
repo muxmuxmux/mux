@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-voice-graph-dialpad",
+  "buildId": "android-20261203-messenger-history-shake-graph",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1801,6 +1801,26 @@
       "id": "dialpad-full-width",
       "description": "The dial pad spans the full screen width with larger keys, plus Call and Message buttons",
       "destination": "inbox"
+    },
+    {
+      "id": "messenger-encrypted-history-restore",
+      "description": "Restore older Messenger encrypted chats with your secure storage PIN",
+      "destination": "accounts"
+    },
+    {
+      "id": "shake-deliberate",
+      "description": "Shake to send feedback now needs a deliberate back-and-forth shake, with a sensitivity setting",
+      "destination": "settings"
+    },
+    {
+      "id": "map-profile-locations",
+      "description": "Map places people from the locations on their LinkedIn and X profiles",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-refresh-after-sync",
+      "description": "Map and Graph fill in after the first sync instead of staying empty",
+      "destination": "graph"
     }
   ]
 }
