@@ -1,4 +1,4 @@
-"""Builds Graph's compact gazetteer from GeoNames cities15000.txt, countryInfo.txt and admin1CodesASCII.txt.
+"""Builds Graph's compact gazetteer from GeoNames cities1000.txt, countryInfo.txt and admin1CodesASCII.txt.
 
 Output TSV lines (gzip): name, lat, lon, country code, admin1 name, population, alternate names (|-separated).
 Alternate names are kept only in Latin script, folded-unique (at most 200 per place), so card cities such
