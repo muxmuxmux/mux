@@ -538,7 +538,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             }
             val callRowContext = remember(rowPerson, conv?.network, conv?.accountId, features.openUrl) {
                 val links = conv?.let { c -> openInAppEntries(listOf(OpenInAppSource(c.network, c.accountId, c.lastActivityTs, features.openUrl))) }.orEmpty()
-                CallRowContext(rowPerson?.let { callOptions(it.identities, conv?.network.orEmpty(), chatLinks = links) }.orEmpty(), links)
+                CallRowContext(rowPerson?.let { callOptions(it.identities, conv?.network.orEmpty(), chatLinks = links) }.orEmpty(), links,
+                    saved = phoneContactKeys(rowPerson?.identities.orEmpty()).isNotEmpty())
             }
             Box(Modifier.weight(1f).fillMaxWidth().chatThemeBackground(features)) {
             LazyColumn(

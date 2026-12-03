@@ -2,15 +2,24 @@ package io.most.app
 
 import android.Manifest
 import android.content.ContentProviderOperation
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Email
 import android.provider.ContactsContract.CommonDataKinds.Event
+import android.provider.ContactsContract.CommonDataKinds.Note
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.ContactsContract.CommonDataKinds.Photo
+import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.provider.ContactsContract.Contacts
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
+import io.most.shared.PhoneContactAccount
+import io.most.shared.PhoneContactDraft
 import io.most.shared.PhoneContactTarget
 import java.security.MessageDigest
 
@@ -112,6 +121,138 @@ internal class PhoneContactWrites(private val context: Context, private val regi
         save(raw, target.lookupKey, mutation)
         verifySaved(raw, field, expected, values.getAsString(Data.DATA2)?.toIntOrNull(), values.getAsString(Data.DATA3), original.id,
             if (preserveLabel) original.label else null)
+    }
+
+    /**
+     * The accounts a new contact can be saved in (contacts.md "Saving and editing phone contacts"):
+     * contact accounts whose sync adapter uploads, and accounts already holding writable contacts,
+     * plus this phone. Messaging apps' contact accounts, which do not upload, are left out.
+     */
+    fun accounts(): Pair<List<PhoneContactAccount>, String?> {
+        val uploading = ContentResolver.getSyncAdapterTypes()
+            .filter { it.authority == ContactsContract.AUTHORITY && it.supportsUploading() && it.isUserVisible }
+            .map { it.accountType }.toSet()
+        val counts = linkedMapOf<Pair<String?, String?>, Int>()
+        cr.query(RawContacts.CONTENT_URI, arrayOf(RawContacts.ACCOUNT_NAME, RawContacts.ACCOUNT_TYPE),
+            "${RawContacts.DELETED} = 0 AND ${RawContacts.RAW_CONTACT_IS_READ_ONLY} = 0", null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val key = c.getString(0) to c.getString(1)
+                counts[key] = (counts[key] ?: 0) + 1
+            }
+        }
+        val accounts = counts.entries
+            .filter { (key, _) -> key.second == null || key.second in uploading }
+            .sortedByDescending { it.value }
+            .map { (key, _) -> PhoneContactAccount(key.first, key.second, key.first?.takeIf(String::isNotBlank) ?: "On this phone") }
+            .toMutableList()
+        if (accounts.none { it.type == null }) accounts += PhoneContactAccount(null, null, "On this phone")
+        val default = systemDefaultAccount()?.let { d -> accounts.firstOrNull { it.name == d.first && it.type == d.second } }
+        return accounts to (default ?: accounts.firstOrNull())?.key
+    }
+
+    private fun systemDefaultAccount(): Pair<String?, String?>? {
+        if (Build.VERSION.SDK_INT < 34) return null
+        return runCatching {
+            val account = ContactsContract.Settings.getDefaultAccount(cr) ?: return@runCatching null
+            account.name to account.type
+        }.getOrNull()
+    }
+
+    /** Saves a new contact in one step and returns its lookup key. Refuses a number that is already saved. */
+    fun create(account: PhoneContactAccount, draft: PhoneContactDraft): String {
+        check(PhoneContacts.granted(context) &&
+            context.checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            "Allow saving phone contacts first."
+        }
+        check(draft.canSave) { "Add a name, number or email address." }
+        for (number in draft.cleanPhones) {
+            savedNameFor(number)?.let { error("This number is already saved as $it.") }
+        }
+        val ops = arrayListOf(ContentProviderOperation.newInsert(RawContacts.CONTENT_URI)
+            .withValue(RawContacts.ACCOUNT_NAME, account.name)
+            .withValue(RawContacts.ACCOUNT_TYPE, account.type).build())
+        fun data(mime: String) = ContentProviderOperation.newInsert(Data.CONTENT_URI)
+            .withValueBackReference(Data.RAW_CONTACT_ID, 0).withValue(Data.MIMETYPE, mime)
+        if (draft.given.isNotBlank() || draft.family.isNotBlank()) {
+            ops += data(StructuredName.CONTENT_ITEM_TYPE)
+                .withValue(StructuredName.GIVEN_NAME, draft.given.trim().ifEmpty { null })
+                .withValue(StructuredName.FAMILY_NAME, draft.family.trim().ifEmpty { null }).build()
+        }
+        for (number in draft.cleanPhones) {
+            ops += data(Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, number).withValue(Phone.TYPE, Phone.TYPE_MOBILE).build()
+        }
+        for (address in draft.cleanEmails) {
+            ops += data(Email.CONTENT_ITEM_TYPE).withValue(Email.ADDRESS, address).withValue(Email.TYPE, Email.TYPE_OTHER).build()
+        }
+        if (draft.note.isNotBlank()) ops += data(Note.CONTENT_ITEM_TYPE).withValue(Note.NOTE, draft.note.trim()).build()
+        draft.photo?.let { ops += data(Photo.CONTENT_ITEM_TYPE).withValue(Photo.PHOTO, it).build() }
+        val rawId = try {
+            cr.applyBatch(ContactsContract.AUTHORITY, ops).firstOrNull()?.uri?.lastPathSegment?.toLongOrNull()
+        } catch (_: Exception) {
+            null
+        } ?: error("Android could not save this contact.")
+        return lookupKeyOf(rawId) ?: error("Android saved the contact but did not report it. Refresh phone contacts.")
+    }
+
+    /** The given and family name on the exact entry. */
+    fun name(target: PhoneContactTarget): Pair<String, String> {
+        val raw = resolve(target)
+        return nameRow(raw)?.let { it.given to it.family } ?: ("" to "")
+    }
+
+    /** Changes the name on the exact entry when it still holds the name the user saw. */
+    fun editName(target: PhoneContactTarget, oldGiven: String, oldFamily: String, given: String, family: String) {
+        val raw = resolve(target)
+        check(given.isNotBlank() || family.isNotBlank()) { "Add a name." }
+        val row = nameRow(raw)
+        val current = row?.let { it.given to it.family } ?: ("" to "")
+        if (current != oldGiven.trim() to oldFamily.trim()) {
+            error("This name changed in your phone contacts. Check the current name before saving.")
+        }
+        val mutation = if (row == null) {
+            ContentProviderOperation.newInsert(Data.CONTENT_URI)
+                .withValue(Data.RAW_CONTACT_ID, raw.id).withValue(Data.MIMETYPE, StructuredName.CONTENT_ITEM_TYPE)
+                .withValue(StructuredName.GIVEN_NAME, given.trim().ifEmpty { null })
+                .withValue(StructuredName.FAMILY_NAME, family.trim().ifEmpty { null }).build()
+        } else {
+            check(!row.readOnly) { "That phone contact's name is read-only." }
+            // The display name is rebuilt by Android from the structured parts.
+            ContentProviderOperation.newUpdate(ContentUris.withAppendedId(Data.CONTENT_URI, row.id))
+                .withSelection("${Data.RAW_CONTACT_ID} = ? AND ${Data.DATA_VERSION} = ? AND ${Data.IS_READ_ONLY} = 0",
+                    arrayOf(raw.id.toString(), row.version.toString()))
+                .withValue(StructuredName.GIVEN_NAME, given.trim().ifEmpty { null })
+                .withValue(StructuredName.FAMILY_NAME, family.trim().ifEmpty { null })
+                .withValue(StructuredName.DISPLAY_NAME, null)
+                .withExpectedCount(1).build()
+        }
+        save(raw, target.lookupKey, mutation)
+        val saved = nameRow(raw)
+        check(saved != null && saved.given == given.trim() && saved.family == family.trim()) {
+            "Android did not confirm the saved name. Refresh phone contacts before retrying."
+        }
+    }
+
+    private data class NameRow(val id: Long, val version: Long, val readOnly: Boolean, val given: String, val family: String)
+
+    private fun nameRow(raw: RawEntry): NameRow? = cr.query(Data.CONTENT_URI,
+        arrayOf(Data._ID, Data.DATA_VERSION, Data.IS_READ_ONLY, StructuredName.GIVEN_NAME, StructuredName.FAMILY_NAME),
+        "${Data.RAW_CONTACT_ID} = ? AND ${Data.MIMETYPE} = ?", arrayOf(raw.id.toString(), StructuredName.CONTENT_ITEM_TYPE), "${Data._ID} ASC",
+    )?.use { c ->
+        if (!c.moveToFirst()) null
+        else NameRow(c.getLong(0), c.getLong(1), c.getInt(2) != 0, c.getString(3)?.trim().orEmpty(), c.getString(4)?.trim().orEmpty())
+    }
+
+    /** The display name of a saved contact holding this number, or null. */
+    private fun savedNameFor(number: String): String? = cr.query(
+        Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+        arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null,
+    )?.use { c -> if (c.moveToFirst()) c.getString(0)?.ifBlank { null } ?: "a contact" else null }
+
+    private fun lookupKeyOf(rawId: Long): String? {
+        val contactId = cr.query(ContentUris.withAppendedId(RawContacts.CONTENT_URI, rawId), arrayOf(RawContacts.CONTACT_ID),
+            null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: return null
+        return cr.query(ContentUris.withAppendedId(Contacts.CONTENT_URI, contactId), arrayOf(Contacts.LOOKUP_KEY),
+            null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }
 
     private fun field(kind: String): PhoneContactField = PhoneContactField.entries.singleOrNull { it.kind == kind }

@@ -1,10 +1,13 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"most/core/graph"
+	"most/core/people"
 	"most/core/sources/devicecontacts"
 )
 
@@ -33,6 +36,22 @@ func (c *Core) handleDeviceContacts(method string, params json.RawMessage) (resu
 		}
 		c.publishAccount(devicecontacts.AccountID(p.Network))
 		return nil, true, nil
+	}
+	if method == "contacts.card_person" {
+		// The person a phone contact just saved from mux belongs to (contacts.md "Saving and editing
+		// phone contacts"), once the platform's read has stored its card.
+		p, err := parse[struct {
+			Network   string `json:"network"`
+			LookupKey string `json:"lookup_key"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if p.Network == "" {
+			p.Network = "androidcontacts"
+		}
+		personID, err := c.cardPerson(p.Network, p.LookupKey)
+		return map[string]int64{"person_id": personID}, true, err
 	}
 	if method != "contacts.device_sync" {
 		return nil, false, nil
@@ -83,4 +102,28 @@ type deviceContact struct {
 	Company string            `json:"company"`
 	Title   string            `json:"title"`
 	Labels  []string          `json:"labels"`
+}
+
+// errCardNotSynced reports a phone contact the platform has not read into a card yet.
+var errCardNotSynced = errors.New("This contact isn't in mux yet. Try again in a moment")
+
+// cardPerson regroups people and returns the person holding the phone contact's card.
+func (c *Core) cardPerson(network, lookupKey string) (int64, error) {
+	if lookupKey == "" || (network != "androidcontacts" && network != "maccontacts") {
+		return 0, errCardNotSynced
+	}
+	var id int64
+	if err := c.Store.DB.QueryRowContext(c.ctx, `SELECT id FROM most_identity WHERE network = ? AND native_id = ?`,
+		network, "device/"+lookupKey).Scan(&id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, errCardNotSynced
+		}
+		return 0, err
+	}
+	change, err := c.people.Recompute(c.ctx)
+	if err != nil {
+		return 0, err
+	}
+	c.publishPeopleChange(change)
+	return people.Resolve(c.ctx, c.Store, id)
 }
