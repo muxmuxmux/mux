@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -49,8 +51,11 @@ internal data class EmailReportOptions(
     val spamIncludesArchive: Boolean = false,
     /** The local-only choice of POP3 accounts, which have no server folders. */
     val hide: Boolean = false,
-    /** Moves an email mux put in Spam or Junk back to the Inbox, while the server still shows it there. */
-    val notSpam: Boolean = false,
+    /**
+     * The email is one mux moved to Spam or Junk on an IMAP account, so [Api.emailReportNotSpam] may
+     * offer Not spam. The options never wait for that server check.
+     */
+    val notSpamCheck: Boolean = false,
     /** On a generic IMAP account: "server" moves to the special-use folder, "local" hides in mux. */
     val spamRoute: String = "",
     val archiveRoute: String = "",
@@ -86,6 +91,33 @@ internal suspend fun Api.emailReportOptions(target: EmailReportTarget): EmailRep
         put("conversation_id", target.conversationId)
         put("account_id", target.accountId)
     })
+
+/** Whether the server's Junk mailbox still shows the email, so Not spam applies. */
+internal suspend fun Api.emailReportNotSpam(target: EmailReportTarget): Boolean =
+    client.request<EmailReportNotSpamCheck>("email.report.not_spam", buildJsonObject {
+        put("item_id", target.itemId)
+        put("conversation_id", target.conversationId)
+        put("account_id", target.accountId)
+    }).available
+
+@Serializable
+private data class EmailReportNotSpamCheck(val available: Boolean = false)
+
+/** The Not spam slot while its server check runs separately from the rest of the sheet. */
+internal enum class NotSpamSlot { Omitted, Checking, Offered }
+
+/**
+ * [answer] is null while the check runs; a timeout or error ([failed]) omits the choice quietly
+ * (email.md "Report an email", Not spam).
+ */
+internal fun notSpamSlot(check: Boolean, answer: Boolean?, failed: Boolean): NotSpamSlot = when {
+    !check || failed || answer == false -> NotSpamSlot.Omitted
+    answer == true -> NotSpamSlot.Offered
+    else -> NotSpamSlot.Checking
+}
+
+/** How long the sheet waits for the Not spam check before leaving the choice out. */
+internal const val NotSpamCheckMs = 12_000L
 
 internal suspend fun Api.applyEmailReport(
     target: EmailReportTarget,
@@ -128,13 +160,13 @@ internal fun emailReportSelection(
 internal fun emailReportScope(threadSize: Int): String =
     if (threadSize <= 1) "this email" else "this thread ($threadSize emails)"
 
-internal fun emailReportChoices(options: EmailReportOptions): List<EmailReportChoice> = buildList {
+internal fun emailReportChoices(options: EmailReportOptions, notSpam: Boolean = false): List<EmailReportChoice> = buildList {
     val scope = emailReportScope(options.threadSize)
     val title = scope.replaceFirstChar { it.uppercase() }
     options.unsubscribe?.takeIf { it.offered }?.let {
         add(EmailReportChoice("unsubscribe", "Unsubscribe", unsubscribeConfirmText(it)))
     }
-    if (options.notSpam) {
+    if (notSpam) {
         add(EmailReportChoice("notspam", "Not spam",
             "Moves this email from Spam back to the Inbox on the server. Best effort: the server may treat it only as a move."))
     }
@@ -271,6 +303,8 @@ internal fun EmailReportDialog(
     var busy by remember(target) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val browser = rememberLinkPlatform()
+    var notSpamAnswer by remember(target) { mutableStateOf<Boolean?>(null) }
+    var notSpamFailed by remember(target) { mutableStateOf(false) }
     LaunchedEffect(api, target, attempt) {
         loadingError = null
         try {
@@ -280,8 +314,21 @@ internal fun EmailReportDialog(
             loadingError = emailReportLoadError(e.message)
         }
     }
+    // The Not spam check runs on its own; the sheet never waits for it.
+    LaunchedEffect(api, target, options?.notSpamCheck) {
+        if (options?.notSpamCheck != true || notSpamAnswer != null) return@LaunchedEffect
+        notSpamFailed = try {
+            val answer = withTimeoutOrNull(NotSpamCheckMs) { api.emailReportNotSpam(target) }
+            notSpamAnswer = answer
+            answer == null
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            true
+        }
+    }
+    val slot = notSpamSlot(options?.notSpamCheck == true, notSpamAnswer, notSpamFailed)
 
-    val choices = options?.let(::emailReportChoices).orEmpty()
+    val choices = options?.let { emailReportChoices(it, notSpam = slot == NotSpamSlot.Offered) }.orEmpty()
     val usable = choices.filter { outcomes[it.id]?.retryable != false }.map { it.id }.toSet()
     val selection = emailReportSelection(selected, usable, options?.spamIncludesArchive == true)
     val finished = outcomes.isNotEmpty() && usable.isEmpty()
@@ -299,9 +346,17 @@ internal fun EmailReportDialog(
                     Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(bottom = 4.dp))
                 }
+                if (slot == NotSpamSlot.Checking) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("Not spam", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
                 when {
                     loadingError != null -> Text(loadingError.orEmpty(), color = MaterialTheme.colorScheme.error)
                     options == null -> Text("Checking available actions…")
+                    slot == NotSpamSlot.Checking && choices.isEmpty() -> {}
                     choices.isEmpty() && already.isNotEmpty() -> Text("Nothing else applies to this email.")
                     choices.isEmpty() -> Text("There are no report actions available for this email.")
                 }
@@ -338,7 +393,7 @@ internal fun EmailReportDialog(
         confirmButton = {
             if (loadingError != null) {
                 TextButton(onClick = { attempt++ }) { Text("Retry") }
-            } else if (finished || (options != null && choices.isEmpty())) {
+            } else if (finished || (options != null && choices.isEmpty() && slot != NotSpamSlot.Checking)) {
                 TextButton(onClick = onDismiss) { Text("Done") }
             } else {
                 TextButton(
