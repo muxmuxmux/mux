@@ -170,6 +170,12 @@ Nothing is sent until the user confirms the review.
   whose account is not connected waits, and is sent once the account is back.
 - A send that was in progress when the core stopped is never repeated on its own. It is marked
   failed ("interrupted; check the chat before retrying"), so a restart cannot send a duplicate.
+- A contact multi-send route on a network with no chat yet starts the one-to-one chat on the exact
+  account and identity the user selected, then sends in it, under the same throttle and Meta cap.
+  The identity must still belong to the person and be known to that account directly, not from a
+  live search or lookup. The chat is never started on another account or with another identity. A
+  start that fails or whose outcome is unclear is reported like an uncertain send and is never
+  retried automatically.
 
 ### Ban safety
 

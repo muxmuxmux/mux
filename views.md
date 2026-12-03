@@ -1635,7 +1635,11 @@ eligible in-app account such as paired Google Messages.
   profile, even when the person view was opened from a hub filtered to one network: the filter
   narrows the timeline, never the routes a message can go to.
   Choose one exact account and chat or address for each network. Eligible routes include direct
-  chats, configured email, paired Google Messages, and exact Google Chat email addresses. The
+  chats, configured email, paired Google Messages, and exact Google Chat email addresses. They
+  also include a network where the person has no chat yet, when an account of that network in the
+  profile knows the person's identity there directly, not from a live search or lookup: the send
+  starts that one-to-one chat on that exact account and identity (see
+  [outbound.md](outbound.md#sending-status-and-retry)). The
   round Send button shows the selected network marks. One tap on Send queues the draft on the selected routes. The
   checkboxes keep their selections after a successful send and reset when the person or profile
   changes.
