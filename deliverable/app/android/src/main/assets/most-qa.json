@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261202-call-screen-redesign",
+  "buildId": "android-20261202-call-screen-talk-hotfix",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1696,6 +1696,21 @@
       "id": "phone-call-speaker-and-audio",
       "description": "Speaker turns on and off, and Audio switches between the phone, speaker and Bluetooth devices",
       "destination": "accounts"
+    },
+    {
+      "id": "talk-send-never-hangs",
+      "description": "Talk mode: hold, speak and release. It sends within a few seconds or shows a reason with Retry",
+      "destination": "inbox"
+    },
+    {
+      "id": "voice-live-transcript-speed",
+      "description": "Voice panel: the transcript keeps up while you speak",
+      "destination": "inbox"
+    },
+    {
+      "id": "talk-voice-picker-installed",
+      "description": "Talk settings list System voice, then your installed voices by language",
+      "destination": "settings"
     }
   ]
 }
