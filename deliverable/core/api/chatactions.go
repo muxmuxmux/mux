@@ -9,6 +9,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/muxai"
+	"most/core/networks"
 	"most/core/store"
 )
 
@@ -109,7 +110,22 @@ func (c *Core) deleteChat(convID int64) error {
 	if err != nil {
 		return err
 	}
-	if err = c.queueToNetwork(convID, f.NetworkDeleteChat, func(room id.RoomID) *event.Event { return localmx.DeleteChatEvent(room) }); err != nil {
+	person := conv.Kind == "dm" && conv.ThreadPersonID != nil && f.NetworkDeleteChat
+	if person {
+		if err = c.personActionPace(conv.Network, conv.AccountID); err != nil {
+			return err
+		}
+	}
+	if r, rerr := c.chatRoom(convID); rerr == nil && c.canCloseDM(r) {
+		// Discord's connector has no delete-chat handler; mux closes the DM through its session.
+		err = networks.CloseDM(c.ctx, r.conv.Network, r.login, r.portal.PortalKey)
+	} else {
+		err = c.queueToNetwork(convID, f.NetworkDeleteChat, func(room id.RoomID) *event.Event { return localmx.DeleteChatEvent(room) })
+	}
+	if person {
+		c.logPersonNetworkAction(conv, ActionNetworkDeleteChat, err)
+	}
+	if err != nil {
 		return err
 	}
 	if err = c.Store.DeleteConversation(c.ctx, conv.ID); err != nil {
@@ -238,6 +254,16 @@ func (c *Core) forward(fromNativeID string, toConvID int64, profileID string) (*
 func (c *Core) handleChatActions(method string, params json.RawMessage) (result any, ok bool, err error) {
 	if method == "chat.blocking" {
 		return c.handleChatBlocking(params)
+	}
+	if method == "chat.remove_connection" {
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			ProfileID      string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		return nil, true, c.removeConnection(p.ConversationID, p.ProfileID)
 	}
 	p, err := parse[struct {
 		ConversationID   int64   `json:"conversation_id"`

@@ -245,6 +245,22 @@ internal class SteamFriendsTransport(
         )
     }
 
+    /** Ignores (blocks) or unignores a friend, as Steam's own client does (people.md "On the network"). */
+    suspend fun ignoreFriend(peerId: Long, ignore: Boolean) {
+        require(peerId != 0L)
+        val result = withTimeout(REQUEST_TIMEOUT_MS) { personas.ignoreFriend(SteamID(peerId), ignore).await() }
+        checkResult(if (ignore) "ignore" else "unignore", result.result)
+    }
+
+    /**
+     * Asks Steam to remove a friend. Steam sends no reply to this message; the next roster update
+     * drops the friend.
+     */
+    suspend fun removeFriend(peerId: Long) = withContext(Dispatchers.IO) {
+        require(peerId != 0L)
+        personas.removeFriend(SteamID(peerId))
+    }
+
     suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
         try {
             if (!client.isDisconnected) {

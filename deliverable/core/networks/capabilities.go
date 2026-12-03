@@ -64,6 +64,12 @@ type Capabilities struct {
 	// TypingSend is whether mux sends the user's own typing, always through presence.MayBroadcast
 	// (safety.md "Incognito and presence").
 	TypingSend Capability `json:"typing_send"`
+	// Block, ReportSpam, DeleteChat and RemoveConnection are the network-side person actions
+	// (people.md "On the network", safety.md "Person actions on a network").
+	Block            Capability `json:"block"`
+	ReportSpam       Capability `json:"report_spam"`
+	DeleteChat       Capability `json:"delete_chat"`
+	RemoveConnection Capability `json:"remove_connection"`
 }
 
 // PresenceMode is how a network delivers others' presence.
@@ -104,7 +110,8 @@ func (c Capabilities) fields() map[string]Capability {
 	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory,
 		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail, "realtime_custom_status": c.CustomStatus, "stories": c.Stories,
 		"presence_broadcast": c.PresenceBroadcast, "incoming_calls": c.IncomingCalls, "chat_customization": c.ChatCustomization,
-		"typing_receive": c.TypingReceive, "typing_send": c.TypingSend}
+		"typing_receive": c.TypingReceive, "typing_send": c.TypingSend,
+		"block": c.Block, "report_spam": c.ReportSpam, "delete_chat": c.DeleteChat, "remove_connection": c.RemoveConnection}
 }
 
 // BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
@@ -169,6 +176,10 @@ var IncomingMailCapabilities = Capabilities{
 	ChatCustomization:   No("email has no chat customizations"),
 	TypingReceive:       No("email has no typing"),
 	TypingSend:          No("email has no typing"),
+	Block:               No("email senders are blocked with the provider's filters, not from mux"),
+	ReportSpam:          No("email uses its own Report spam (email.md)"),
+	DeleteChat:          No("email threads are deleted per message"),
+	RemoveConnection:    No("email has no connections"),
 }
 
 // SteamCapabilities describes the Android Steam Friends source.
@@ -188,6 +199,10 @@ var SteamCapabilities = Capabilities{
 	ChatCustomization:   No("Steam Friends text carries no chat customizations"),
 	TypingReceive:       Yes("the friend's typing entry from the Android Friends session, 10 seconds"),
 	TypingSend:          No("mux never sends typing to Steam"),
+	Block:               Yes("SteamFriends.ignoreFriend on the Android transport: Ignore"),
+	ReportSpam:          No("Steam reports stay in Steam"),
+	DeleteChat:          No("Steam Friends chats have no delete"),
+	RemoveConnection:    Yes("SteamFriends.removeFriend on the Android transport: Remove friend"),
 }
 
 var MacMessagesCapabilities = Capabilities{
@@ -206,6 +221,10 @@ var MacMessagesCapabilities = Capabilities{
 	ChatCustomization:   No("the Mac source imports plain message content"),
 	TypingReceive:       No("the Messages store carries no typing"),
 	TypingSend:          No("sending stays in Messages"),
+	Block:               No("blocking stays in Messages"),
+	ReportSpam:          No("reporting stays in Messages"),
+	DeleteChat:          No("deleting stays in Messages"),
+	RemoveConnection:    No("Messages has no connections"),
 }
 
 // Source capabilities are declared separately from bridge registration and connector hooks.
@@ -229,6 +248,10 @@ var sourceCapabilities = map[string]Capabilities{
 		ChatCustomization:   No("SMS has no chat customizations"),
 		TypingReceive:       No("SMS has no typing"),
 		TypingSend:          No("SMS has no typing"),
+		Block:               No("blocking numbers needs the default SMS role"),
+		ReportSpam:          No("reporting stays in the SMS app"),
+		DeleteChat:          No("the SMS provider is read-only to mux"),
+		RemoveConnection:    No("SMS has no connections"),
 	},
 }
 
@@ -250,6 +273,10 @@ var MuxAICapabilities = Capabilities{
 	ChatCustomization:   No("the assistant chat has mux's own look"),
 	TypingReceive:       No("the assistant's progress shows as its own status, not as typing"),
 	TypingSend:          No("the assistant needs no typing from the user"),
+	Block:               No("the assistant cannot be blocked"),
+	ReportSpam:          No("the assistant cannot be reported"),
+	DeleteChat:          No("the assistant chat is cleared in its own settings"),
+	RemoveConnection:    No("the assistant is not a connection"),
 }
 
 // Reasons shared by several networks.
@@ -284,6 +311,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("the per-chat wallpaper lives only in the history sync and the connector does not read it"),
 		TypingReceive:       Yes("composing, paused and recording chat presence"),
 		TypingSend:          Yes("composing and paused through the connector"),
+		Block:               Yes("UpdateBlocklist through the connector (people.md \"On the network\")"),
+		ReportSpam:          No("the connector has no report call"),
+		DeleteChat:          Yes("app-state delete chat; leaving for groups"),
+		RemoveConnection:    No("WhatsApp contacts live in the phone's address book"),
 	},
 	"telegram": {
 		Broadcasts:          Yes("throttled"),
@@ -301,6 +332,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   Yes("custom and premium emoji in text and reactions; group, channel and direct chat themes and wallpaper colours through the fork's ChatLookObserver and UserChatLook"),
 		TypingReceive:       Yes("typing, recording and uploading actions"),
 		TypingSend:          Yes("setTyping through the connector"),
+		Block:               Yes("contacts.block and contacts.unblock"),
+		ReportSpam:          Yes("messages.reportSpam together with block"),
+		DeleteChat:          Yes("deleteHistory, leaving for basic groups"),
+		RemoveConnection:    Yes("contacts.deleteContacts: Remove from Telegram contacts (muxmuxmux/telegram RemoveConnection)"),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -318,6 +353,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   Yes("theme, bubble colour, chat emoji and nicknames through the Meta fork's chatcustom observer"),
 		TypingReceive:       Yes("LightSpeed typing activity, 5 seconds"),
 		TypingSend:          Yes("typing activity through the connector"),
+		Block:               Yes("Lightspeed SetUserBlockStatusTask"),
+		ReportSpam:          No("the connector has no report task"),
+		DeleteChat:          Yes("Lightspeed DeleteThreadTask"),
+		RemoveConnection:    No("unfriending on Facebook is not offered (safety.md)"),
 	},
 	"instagram": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -335,6 +374,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   Yes("nicknames from thread info; the connector's thread query carries no theme or chat emoji"),
 		TypingReceive:       Yes("typing activity, 6 seconds"),
 		TypingSend:          Yes("typing activity through the connector"),
+		Block:               Yes("the web client's block and unblock mutations"),
+		ReportSpam:          Yes("the thread's spam report with block (muxmuxmux/meta)"),
+		DeleteChat:          Yes("the web client's delete-thread mutation"),
+		RemoveConnection:    No("unfollowing on Instagram is not offered (safety.md)"),
 	},
 	"gmessages": {
 		Broadcasts:          Yes("throttled"),
@@ -352,6 +395,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("Google Messages has no per-chat theme the connector exposes"),
 		TypingReceive:       Yes("RCS typing events; SMS and MMS carry none"),
 		TypingSend:          Yes("RCS chats only, when the phone shows typing indicators"),
+		Block:               Yes("the paired phone's block"),
+		ReportSpam:          Yes("BLOCK_AND_REPORT together with block"),
+		DeleteChat:          Yes("DeleteConversation on the paired phone"),
+		RemoveConnection:    No("contacts live in the phone's address book"),
 	},
 	"signal": {
 		Broadcasts:          Yes("throttled"),
@@ -369,6 +416,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("chat colours and wallpapers stay on the phone; linked devices do not receive them (contact nicknames name the contact)"),
 		TypingReceive:       Yes("Signal typing messages"),
 		TypingSend:          Yes("Signal typing messages through the connector"),
+		Block:               Yes("message-request response BLOCK"),
+		ReportSpam:          Yes("BLOCK_AND_SPAM message-request response"),
+		DeleteChat:          Yes("message-request DELETE sync; leaving for groups"),
+		RemoveConnection:    No("Signal has no contact removal the connector makes"),
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
@@ -386,6 +437,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("LinkedIn messaging has no chat customizations"),
 		TypingReceive:       Yes("realtime typing indicators"),
 		TypingSend:          Yes("typing indicators through the connector"),
+		Block:               No("unblocking works only in LinkedIn's settings, so mux offers neither"),
+		ReportSpam:          No("the connector has no report call"),
+		DeleteChat:          Yes("DeleteConversation"),
+		RemoveConnection:    No("removing a connection on LinkedIn is not offered (safety.md)"),
 	},
 	"slack": {
 		Broadcasts:          Yes("throttled"),
@@ -403,6 +458,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   Yes("workspace custom emoji in text and reactions"),
 		TypingReceive:       Yes("RTM user_typing, 5 seconds"),
 		TypingSend:          Yes("RTM typing, repeated every 5 seconds; the connector omits the room feature, so typingWithoutRoomFeature enables it"),
+		Block:               No("Slack has no user block"),
+		ReportSpam:          No("Slack has no user report the connector makes"),
+		DeleteChat:          Yes("conversations.close for DMs (muxmuxmux/slack); channels stay on this device"),
+		RemoveConnection:    No("workspace membership is not the user's to remove"),
 	},
 	"discord": {
 		GatewayFriendStatus: Yes("friend custom status, presence and activity from the linked session"),
@@ -421,6 +480,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   Yes("server emoji, including animated ones, in text and reactions; stickers as images; server nicknames from per-message profiles"),
 		TypingReceive:       Yes("TYPING_START, 12 seconds"),
 		TypingSend:          Yes("channel typing, repeated every 10 seconds as Discord's client does (discordTypingRepeat); the connector omits the room feature, so typingWithoutRoomFeature enables it"),
+		Block:               Yes("RelationshipUserBlock and RelationshipDelete"),
+		ReportSpam:          No("reporting from an unofficial client breaks Discord's terms"),
+		DeleteChat:          Yes("DELETE /channels/{id} closes a DM, through the connector's session"),
+		RemoveConnection:    Yes("RelationshipDelete: Remove friend"),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -438,6 +501,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("Reddit chat has no chat customizations"),
 		TypingReceive:       Yes("Matrix m.typing from the Reddit chat homeserver"),
 		TypingSend:          Yes("m.typing to the Reddit chat homeserver"),
+		Block:               No("Reddit blocking is not wired"),
+		ReportSpam:          No("Reddit reports are not wired"),
+		DeleteChat:          No("Reddit chat deletes stay on this device"),
+		RemoveConnection:    No("Reddit has no connection to remove"),
 	},
 	"x": {
 		Broadcasts:          No("X chats never get broadcasts"),
@@ -455,6 +522,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("X Chat has no chat customizations"),
 		TypingReceive:       Yes("dm_typing stream events, 3 seconds"),
 		TypingSend:          Yes("DM and XChat typing notifications, once per typing burst; the connector omits the room feature, so typingWithoutRoomFeature enables it"),
+		Block:               Yes("DM-only block through the connector"),
+		ReportSpam:          No("reporting breaks X's automation rules"),
+		DeleteChat:          Yes("the X Chat delete through the connector"),
+		RemoveConnection:    No("unfollowing on X is not offered (safety.md)"),
 	},
 	"line": {
 		Broadcasts:          No("LINE chats never get broadcasts"),
@@ -472,6 +543,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   Yes("reactions as images with their shortcode; stickers as images"),
 		TypingReceive:       No("the connector bridges no typing events; whether LINE delivers them to linked clients is [unverified]"),
 		TypingSend:          No("the connector sends no typing"),
+		Block:               Yes("SetContactBlocked"),
+		ReportSpam:          No("the connector has no report call"),
+		DeleteChat:          Yes("the message-box cutoff through the connector"),
+		RemoveConnection:    No("removing LINE friends is not wired"),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
@@ -489,6 +564,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("custom emoji reactions are not rendered yet"),
 		TypingReceive:       Yes("typing state events"),
 		TypingSend:          Yes("set_typing_state through the connector"),
+		Block:               No("the connector has no block call"),
+		ReportSpam:          No("the connector has no report call"),
+		DeleteChat:          No("Google Chat DMs cannot be deleted; spaces are left in Google Chat"),
+		RemoveConnection:    No("Google Chat has no connection to remove"),
 	},
 	"matrix": {
 		Broadcasts:          Yes("throttled"),
@@ -506,6 +585,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("MSC2545 image packs are not read yet"),
 		TypingReceive:       Yes("m.typing ephemeral events"),
 		TypingSend:          Yes("m.typing with a 20 second timeout"),
+		Block:               Yes("m.ignored_user_list account data: Ignore (networks/matrix/ignore.go)"),
+		ReportSpam:          No("Matrix room reports are not wired"),
+		DeleteChat:          No("leaving Matrix rooms stays in the Matrix client"),
+		RemoveConnection:    No("Matrix has no connection to remove"),
 	},
 	"irc": {
 		Broadcasts:          No("IRC chats never get broadcasts"),
@@ -523,6 +606,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("IRC has no chat customizations"),
 		TypingReceive:       Yes("the IRCv3 +typing client tag where the server relays it"),
 		TypingSend:          Yes("+typing where the server allows client tags"),
+		Block:               No("IRC has no account block; only client-side ignore"),
+		ReportSpam:          No("IRC has no spam report"),
+		DeleteChat:          No("IRC channels are left with PART in an IRC client"),
+		RemoveConnection:    No("IRC has no contacts"),
 	},
 	"xmpp": {
 		Broadcasts:          Yes("throttled"),
@@ -540,6 +627,10 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("XMPP has no chat customizations"),
 		TypingReceive:       Yes("XEP-0085 chat states in 1:1 chats; group chats carry none"),
 		TypingSend:          Yes("XEP-0085 chat states in 1:1 chats"),
+		Block:               Yes("XEP-0191 blocking where the server advertises it (muxmuxmux/mautrix-xmpp)"),
+		ReportSpam:          No("XMPP has no spam report the connector makes"),
+		DeleteChat:          No("XMPP chats are deleted on this device only"),
+		RemoveConnection:    Yes("roster removal: Remove from contacts (muxmuxmux/mautrix-xmpp RemoveConnection)"),
 	},
 	"bonjour": {
 		Broadcasts:          No("Bonjour chats never get broadcasts"),
@@ -557,5 +648,9 @@ var declared = map[string]Capabilities{
 		ChatCustomization:   No("Bonjour chat has no chat customizations"),
 		TypingReceive:       Yes("XEP-0085 chat states"),
 		TypingSend:          Yes("XEP-0085 chat states on an open stream"),
+		Block:               No("Bonjour chat is local-network only, with no accounts"),
+		ReportSpam:          No("the network has no spam report"),
+		DeleteChat:          No("there is no chat to delete on the network"),
+		RemoveConnection:    No("the network has no connection to remove"),
 	},
 }

@@ -48,6 +48,8 @@ data class ChatFeatures(
     val networkBlock: Boolean = false,
     val networkBlocked: Boolean = false,
     val networkBlockReportSpam: Boolean = false,
+    /** The network's remove action ("Remove friend"), when the other person can be removed (people.md "On the network"). */
+    val networkRemoveConnection: String = "",
     val chat: Boolean = false,
     /** Whether channel.send delivers typed text here now: the composer's Send and a tapped suggested reply. */
     val send: Boolean = false,

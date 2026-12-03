@@ -220,7 +220,7 @@ connector supports them; otherwise they stay on this device, and the UI says so.
 |---|---|---|---|---|---|---|---|---|
 | Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device | this device | network |
 | Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network | this device | this device |
-| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | this device | this device |
+| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | network (closes a DM; channels stay) | network (closes a DM) |
 
 - Mute is always applied locally too: a muted conversation never notifies.
 - Mark unread sets the conversation's unread count to at least one. Opening the chat clears it.
@@ -261,15 +261,28 @@ Blocking on a network is separate from **Block in mux**, which only silences a p
 (see [people.md](people.md#hiding-blocking-and-forgetting)). Each network-side action below is
 logged in the person's action history (see [data-model.md](data-model.md#person-marks)).
 
-In a direct chat, the header menu can block or unblock the exact other account on WhatsApp,
-Telegram, or paired Google Messages. The connector must be signed in on the account that owns
-that chat in the active profile. The same person’s chats on other accounts stay as they are. Mux
-keeps the chat and its history after a block. The menu uses the block state known by the connector.
+In a direct chat, the header menu's **On <network>** group can block or unblock the exact other
+account on WhatsApp, Telegram, Google Messages, Signal, Messenger, Instagram, LINE, Discord, X (its
+DMs only) and XMPP (where the server supports XEP-0191 blocking), and ignore them on Matrix and Steam. The
+connector must be signed in on the account that owns that chat in the active profile. The
+same person's chats on other accounts stay as they are. Mux keeps the chat and its history after a
+block. The menu uses the block state known by the connector. See
+[people.md](people.md#on-the-network) for every network's actions.
 
-Google Messages also offers **Block and report spam** on a direct chat. The confirmation discloses
-that Google Messages may share message and sender details when filing the report. This action
-blocks the sender and files the report together. WhatsApp and Telegram reports are available in
-their own apps. Mux shows an error for an unconfirmed result and leaves another attempt to the user.
+**Block and report…** blocks the sender and files the network's spam report together, on Google
+Messages, Telegram (`messages.reportSpam`), Signal (its spam message-request response) and
+Instagram (the web client's delete-thread mutation with its "move future requests to spam" flag).
+The confirmation names what the network may receive and do: Google Messages may share message and
+sender details, Telegram and Signal report the chat, and on Instagram the thread is deleted and the
+person's future message requests go to spam. If Instagram blocks but does not take the report, the
+person stays blocked and the error says so. WhatsApp, Messenger, LinkedIn, LINE, X and Discord reports
+stay in their own apps. Mux shows an error for an unconfirmed result and leaves another attempt to
+the user.
+
+**Remove from Telegram contacts** (`contacts.deleteContacts`), **Remove friend** on Discord
+(`RelationshipDelete`) and Steam (`removeFriend`), and **Remove from contacts** on XMPP (a roster removal) remove the
+connection on the network and keep the chat. A remove is never offered for Facebook, Instagram,
+LinkedIn or X.
 
 Message actions that stay on this device:
 

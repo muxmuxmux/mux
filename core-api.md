@@ -877,6 +877,12 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   `profile_id`, and an `action` of `block`, `unblock`, or `block_report_spam`. Core checks the exact
   profile, conversation, provider recipient and signed-in account before it dispatches the action.
   It uses the connector’s result and never applies a local substitute for the provider action.
+  Blocking and reporting follow each network's `block` and `report_spam` capabilities. Every
+  network-side person action is paced on Meta, LinkedIn and X accounts and logged in the person's
+  action history (see [safety.md](safety.md#person-actions-on-a-network)).
+- `channel.features` carries `network_remove_connection`, the network's words for its remove action
+  ("Remove friend"), when the 1:1 chat's other person can be removed from the account's contacts or
+  friends. `chat.remove_connection` accepts `conversation_id` and `profile_id` and makes that call.
 - Person actions in mux (see [people.md](people.md#hiding-blocking-and-forgetting)), none of
   which reaches a network: `person.marks` (`person_id`) returns `{hidden, hidden_ts, blocked,
   blocked_ts}`; `person.mark` (`person_id`, `mark` of `hidden` or `blocked`, `on`) sets or undoes

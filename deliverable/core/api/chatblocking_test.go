@@ -36,7 +36,7 @@ func (c *blockingTestClient) HandleMatrixBlockUser(_ context.Context, msg *bridg
 }
 
 func TestChatBlockingUsesExactAccountAndProviderResult(t *testing.T) {
-	for _, network := range []string{"gmessages", "telegram", "whatsapp"} {
+	for _, network := range []string{"gmessages", "telegram", "whatsapp", "signal", "messenger", "instagram", "line", "discord", "x", "xmpp"} {
 		t.Run(network, func(t *testing.T) { testChatBlockingNetwork(t, network) })
 	}
 }
@@ -137,7 +137,8 @@ func testChatBlockingNetwork(t *testing.T, network string) {
 		}
 		return f
 	}
-	report := network == "gmessages"
+	_, reportCap, _, _ := networks.PersonCaps(network)
+	report := reportCap.Supported
 	if f := features(); !f.NetworkBlock || f.NetworkBlocked || f.NetworkBlockReportSpam != report {
 		t.Fatalf("wrong moderation features: %+v", f)
 	}

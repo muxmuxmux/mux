@@ -192,6 +192,11 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
   this room: its admins don't allow you to send messages", not the server's raw error.
 - `mux` creates no rooms, starts no chats, never joins, leaves, kicks, bans or reports, and hides
   those actions for Matrix.
+- **Ignore.** In a direct chat, **Block…** (labelled Ignore) adds the other user to the account's
+  `m.ignored_user_list` account data, and **Unblock…** removes them, on the user's tap (see
+  [people.md](people.md#on-the-network)). `mux` reads the whole list and writes it back with only that
+  user changed, so users ignored in another client stay ignored. The homeserver then stops sending
+  that user's events to every client of the account. It is never a report.
 
 ### Calls
 
