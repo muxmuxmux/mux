@@ -270,6 +270,7 @@ private fun FrameWindowScope.CoreWindow(
         }
         Menu("Help") {
             Item("Send Feedback…", enabled = started) { io.most.shared.FeedbackHost.open() }
+            Item("Show mux in Screenshots for 1 Minute", enabled = MacWindowSharing.canReveal) { MacWindowSharing.revealForAMinute() }
         }
     }
 

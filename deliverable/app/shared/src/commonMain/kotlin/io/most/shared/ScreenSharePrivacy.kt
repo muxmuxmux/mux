@@ -66,7 +66,7 @@ fun screenShareHideNote(kind: ScreenShareKind): String = when (kind) {
         "This Android version can hide mux from screen sharing only by also blocking screenshots, below. " +
             "Without that, nothing is hidden from sharing"
     ScreenShareKind.Mac ->
-        "Hidden from screen sharing, recording and other apps. Your own screenshots leave mux out too"
+        "Hidden from screen sharing, recording and other apps. On the Mac this also hides mux from your own screenshots"
 }
 
 /** The note under Also block screenshots. */

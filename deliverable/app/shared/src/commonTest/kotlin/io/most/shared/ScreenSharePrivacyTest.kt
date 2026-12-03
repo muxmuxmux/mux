@@ -89,7 +89,7 @@ class ScreenSharePrivacyTest {
         assertTrue(showsBlockScreenshots(ScreenShareKind.AndroidSecureFlag))
         assertFalse(showsBlockScreenshots(ScreenShareKind.AndroidContentSensitivity))
         assertFalse(showsBlockScreenshots(ScreenShareKind.Mac))
-        assertTrue("screenshots" in screenShareHideNote(ScreenShareKind.Mac))
+        assertTrue("On the Mac this also hides mux from your own screenshots" in screenShareHideNote(ScreenShareKind.Mac))
         assertTrue("screenshots still work" in screenShareHideNote(ScreenShareKind.AndroidContentSensitivity))
     }
 }
