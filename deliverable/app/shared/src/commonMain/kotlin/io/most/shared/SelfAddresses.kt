@@ -42,6 +42,8 @@ data class SelfAddress(
     val marked: Boolean = false,
     /** How many sent messages a candidate was seen on. */
     val messages: Int = 0,
+    /** Why a candidate that is not a sending address is offered (people.md "Is this you?"). */
+    val reason: String = "",
 )
 
 @Serializable
@@ -85,8 +87,11 @@ fun selfAddressNote(a: SelfAddress): String = when {
 }
 
 /** The line under an "Is this you?" candidate. */
-fun selfCandidateNote(c: SelfAddress): String =
-    if (c.messages == 1) "On 1 message you sent" else "On ${c.messages} messages you sent"
+fun selfCandidateNote(c: SelfAddress): String = when {
+    c.reason.isNotBlank() -> c.reason
+    c.messages == 1 -> "On 1 message you sent"
+    else -> "On ${c.messages} messages you sent"
+}
 
 /** Settings → People & contacts → My addresses. */
 @Composable

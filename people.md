@@ -85,10 +85,12 @@ A value is **verified** when the provider states it as the identity's own identi
 identity's handle or ID, an imported record's own profile URL or username, a phone or email the
 provider attaches to the account. A website, profile or IM link the user typed on their own
 address-book card counts as **user-verified**. Anything else someone typed into a free field is
-**text**: a bio, an email signature, a GitHub profile's blog or social links. A key joins
-identities automatically only when both sides are verified or user-verified and the key is on
-exactly one identity on each side (one card, one identity); otherwise a match only suggests a
-merge. Text only ever suggests. Splits and dismissals apply as always.
+**text**: a bio, an email signature, a GitHub profile's blog or social links. An account key
+(every row below but phone and email) joins identities automatically only when both sides are
+verified or user-verified and the key is on exactly one identity on each side (one card, one
+identity); otherwise a match only suggests a merge. Phones and emails join by the
+[merge rules](#merge-rules), which keep a number or address several contacts share from joining
+anyone. Text only ever suggests. Splits and dismissals apply as always.
 
 | Identifier | Canonical key | Verified sources | Text sources | Match |
 |---|---|---|---|---|
@@ -119,9 +121,17 @@ their contact card" or "Same X account on GitHub".
 The rules apply in this order:
 
 1. **Auto-merge on a strong key.** Any two identities that share a normalized phone or email key
-   belong to one person.
+   belong to one person, unless the key is **shared** (below).
 2. **Contact cards are glue.** A contact card with phone P and email E links every identity that
    carries P or E into one person.
+
+   **Shared numbers and addresses.** A phone or email on two or more contact cards whose names
+   differ (a household landline, a family email, an office switchboard) is shared. It never joins
+   the cards to each other or to anyone else. An identity that carries it joins the one card of
+   those whose full name equals its own, if exactly one does; identities that match no card stay
+   together as one person of their own, and each is suggested with each card that holds the key
+   ("Shared number in your contacts", or "Shared email in your contacts"). Two cards of one
+   person under the same name still join through it.
 3. **A unique full name in your contacts links too.** A chat or email identity whose full name (at
    least two words, compared case-, accent- and punctuation-insensitively) equals a contact card's
    is linked to that card automatically, but only when the match is unique: the cards with that
@@ -188,9 +198,15 @@ old address, their own contact card. Until marked, each shows up as another pers
   self person, each with its network and address. An account's own identity says "From your
   account" and cannot be removed. A marked one has **Remove**, which undoes the mark: the identity
   is grouped and shown as before.
+- **Your own card.** A contact card that carries one of the user's own phone numbers or email
+  addresses (an account's login, or a marked identity) joins the self person through those only.
+  Its other numbers and addresses, such as a home landline or a family email, never pull anyone
+  into the self person, and a name link never does either (see [Merge rules](#merge-rules)).
 - **Is this you?** The same screen suggests candidates, never applying them: email addresses that
   no account owns and that the user sends from, found in the `From` of email the user sent (in a
-  sent folder) and in the `Reply-To` of email from the user's own addresses. Each shows how many
+  sent folder) and in the `Reply-To` of email from the user's own addresses, and identities that
+  carry one of the other numbers or addresses on the user's own card and belong to no one with a
+  contact card. Each shows how many
   messages it was seen on, with **This is me** and **Not me**. Not me hides the candidate for good.
 - **Storage.** Marks and dismissed candidates are user-curated state in
   `self_identity(network, native_id, state, ts)` (`state` is `mine` or `not_mine`), keyed by the

@@ -12,6 +12,8 @@ class SelfAddressesTest {
         assertEquals("Marked by you", selfAddressNote(SelfAddress(network = "gmail", nativeId = "alice.alias@example.com", marked = true)))
         assertEquals("On 1 message you sent", selfCandidateNote(SelfAddress(nativeId = "alice.alias@example.com", messages = 1)))
         assertEquals("On 3 messages you sent", selfCandidateNote(SelfAddress(nativeId = "alice.alias@example.com", messages = 3)))
+        assertEquals("A number or address on your own contact card",
+            selfCandidateNote(SelfAddress(network = "androidcalllog", nativeId = "+16135550100", reason = "A number or address on your own contact card")))
     }
 
     @Test

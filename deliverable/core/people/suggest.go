@@ -349,6 +349,44 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			}
 		}
 	}
+	// A phone or email several contacts share joins nobody (people.md "Shared numbers and
+	// addresses"): an identity that carries it is suggested with each card that holds it.
+	cardsOfShared := map[string][]int{}
+	for ci, c := range cands {
+		if c.plan.self {
+			continue
+		}
+		for _, i := range c.plan.members {
+			for _, k := range snap.idents[i].sharedCard {
+				cardsOfShared[k] = append(cardsOfShared[k], ci)
+			}
+		}
+	}
+	for ai, a := range cands {
+		if a.plan.self || !a.known {
+			continue
+		}
+		for _, i := range a.plan.members {
+			for _, k := range snap.idents[i].sharedLoose {
+				for _, bi := range cardsOfShared[k] {
+					pk := [2]int{min(ai, bi), max(ai, bi)}
+					if _, seen := evaluated[pk]; bi == ai || seen {
+						continue
+					}
+					b := cands[bi]
+					evaluated[pk] = nil
+					if g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
+						continue
+					}
+					reason := "Shared number in your contacts"
+					if strings.HasPrefix(k, "email:") {
+						reason = "Shared email in your contacts"
+					}
+					add(pk, reason, 10+2*max(a.relation, b.relation))
+				}
+			}
+		}
+	}
 	if avatars := e.AvatarIndex; avatars != nil {
 		var owners []avatarOwner
 		byPerson := map[int64]int{}
