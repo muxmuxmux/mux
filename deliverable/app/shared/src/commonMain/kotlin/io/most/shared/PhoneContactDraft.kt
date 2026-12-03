@@ -17,17 +17,13 @@ data class PhoneContactDraft(
     val phones: List<String> = emptyList(),
     val emails: List<String> = emptyList(),
     val note: String = "",
-    val photo: ByteArray? = null,
+    /** A photo the user picked through the system photo picker, as a local file; blank for none. */
+    val photoPath: String = "",
 ) {
     /** A name or at least one number or address is needed; blank rows are ignored. */
     val canSave: Boolean get() = given.isNotBlank() || family.isNotBlank() || cleanPhones.isNotEmpty() || cleanEmails.isNotEmpty()
     val cleanPhones: List<String> get() = phones.map(String::trim).filter(String::isNotEmpty).distinct()
     val cleanEmails: List<String> get() = emails.map(String::trim).filter(String::isNotEmpty).distinctBy(String::lowercase)
-
-    override fun equals(other: Any?): Boolean = other is PhoneContactDraft && given == other.given && family == other.family &&
-        phones == other.phones && emails == other.emails && note == other.note && photo.contentEquals(other.photo)
-
-    override fun hashCode(): Int = listOf(given, family, phones, emails, note, photo?.contentHashCode()).hashCode()
 }
 
 /** Splits a display name into given and family names for the form: the last word is the family name. */

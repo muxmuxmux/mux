@@ -22,9 +22,9 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     -import-objc-header "$root/mac/HostNotifications.h" -I "$output" -L "$output" -lmost \
     "$output/HostNotifications.o" \
     -Xlinker -rpath -Xlinker @executable_path -o "$output/mux-host" "$root/mac/Host.swift" \
-    "$root/mac/MacContactsSource.swift" "$root/mac/MacCalendarSource.swift" \
+    "$root/mac/MacContactsSource.swift" "$root/mac/MacContactsWrites.swift" "$root/mac/MacCalendarSource.swift" \
     "$root/mac/MacMessagesSource.swift" "$root/mac/MacSystemSources.swift" \
-    "$root/mac/MacPhotosSource.swift" "$root/mac/MacPhoneTools.swift" "$root/mac/MacRequestNotifications.swift"
+    "$root/mac/MacPhotosSource.swift" "$root/mac/MacPhoneTools.swift" "$root/mac/MacRequestNotifications.swift" "$root/mac/SecretStoreKey.swift"
 
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     -o "$output/mux-auth" "$root/mac/CookieAuth.swift"

@@ -185,13 +185,37 @@ internal class PhoneContactWrites(private val context: Context, private val regi
             ops += data(Email.CONTENT_ITEM_TYPE).withValue(Email.ADDRESS, address).withValue(Email.TYPE, Email.TYPE_OTHER).build()
         }
         if (draft.note.isNotBlank()) ops += data(Note.CONTENT_ITEM_TYPE).withValue(Note.NOTE, draft.note.trim()).build()
-        draft.photo?.let { ops += data(Photo.CONTENT_ITEM_TYPE).withValue(Photo.PHOTO, it).build() }
+        contactPhoto(draft.photoPath)?.let { ops += data(Photo.CONTENT_ITEM_TYPE).withValue(Photo.PHOTO, it).build() }
         val rawId = try {
             cr.applyBatch(ContactsContract.AUTHORITY, ops).firstOrNull()?.uri?.lastPathSegment?.toLongOrNull()
         } catch (_: Exception) {
             null
         } ?: error("Android could not save this contact.")
         return lookupKeyOf(rawId) ?: error("Android saved the contact but did not report it. Refresh phone contacts.")
+    }
+
+    /**
+     * A picked photo as a JPEG of at most 720 px on its long side, small enough for one Android
+     * contacts write; null for none or an unreadable file.
+     */
+    private fun contactPhoto(path: String): ByteArray? {
+        if (path.isBlank()) return null
+        val file = java.io.File(path)
+        if (!file.isFile) return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, bounds)
+        val longSide = maxOf(bounds.outWidth, bounds.outHeight)
+        if (longSide <= 0) return null
+        var sample = 1
+        while (longSide / (sample * 2) >= 720) sample *= 2
+        val bitmap = android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val scale = 720f / maxOf(bitmap.width, bitmap.height)
+        val sized = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
+        return java.io.ByteArrayOutputStream().use { out ->
+            sized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+            out.toByteArray()
+        }
     }
 
     /** The given and family name on the exact entry. */

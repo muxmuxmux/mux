@@ -18,6 +18,12 @@ import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
 import java.nio.file.Path
 
+/**
+ * The Mac helper is waiting because the Keychain item of the secret store key is missing while the
+ * store exists (data-model.md, "Secrets"). Only the user's Retry or confirmed Start fresh continues.
+ */
+internal class KeychainMissingError(message: String) : IOException(message)
+
 internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClient {
     private val address = UnixDomainSocketAddress.of(path)
     private val coreEvents = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
@@ -96,6 +102,10 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
     }
 
     private fun result(frame: JsonObject): JsonElement {
+        if (frame["host_state"]?.jsonPrimitive?.contentOrNull == "keychain_missing") {
+            throw KeychainMissingError(frame["error"]?.jsonPrimitive?.contentOrNull
+                ?: "mux can't read its saved logins (Keychain item missing)")
+        }
         if (frame["ok"]?.jsonPrimitive?.booleanOrNull != true) {
             throw CoreError(frame["error"]?.jsonPrimitive?.contentOrNull ?: "Core rejected the request.")
         }

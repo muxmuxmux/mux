@@ -60,18 +60,18 @@ class DialPadFullWidthOffscreenTest {
         val bottomKey = keys.maxOf { it.bottom }
         val number = assertNotNull(seen["number"], "number line at $width dp")
         assertTrue(number.bottom <= keys.minOf { it.top } + tolerance, "number not above the keys at $width dp")
-        assertNotNull(seen["backspace"], "⌫ at $width dp")
+        // The bottom row (phone.md "Placing a call"): the contact button's slot, Call in the centre, ⌫ on the right.
         val call = assertNotNull(seen["call"], "Call at $width dp")
+        val backspace = assertNotNull(seen["backspace"], "⌫ at $width dp")
         assertTrue(call.top >= bottomKey, "Call at ${call.top} is not below the keys (${bottomKey}) at $width dp")
         assertTrue(call.bottom <= height + tolerance, "Call off screen at $width dp")
         assertTrue(call.height >= DialKeyMinHeight - tolerance, "Call is ${call.height} dp tall at $width dp")
-        assertTrue(abs(call.left - pad) <= tolerance, "Call does not start at the side padding at $width dp")
+        assertTrue(abs((call.left + call.right) / 2 - width / 2f) <= tolerance, "Call is not centred at $width dp")
+        assertTrue(backspace.top >= bottomKey && backspace.left >= call.right, "⌫ not right of Call at $width dp")
+        assertTrue(abs(backspace.right - (width - pad)) <= tolerance, "⌫ does not end at the side padding at $width dp")
         if (message) {
             val msg = assertNotNull(seen["message"], "Message at $width dp")
-            assertTrue(msg.top >= bottomKey && msg.left >= call.right, "Message not beside Call at $width dp")
-            assertTrue(abs(msg.right - (width - pad)) <= tolerance, "Message does not end at the side padding at $width dp")
-        } else {
-            assertTrue(abs(call.right - (width - pad)) <= tolerance, "Call does not span the width at $width dp")
+            assertTrue(msg.bottom <= keys.minOf { it.top } + tolerance, "Message not on the number row at $width dp")
         }
     }
 

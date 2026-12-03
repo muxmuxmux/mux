@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.ZoneId
@@ -31,7 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * CalendarContract only once READ_CALENDAR is granted, which most asks for only after the user taps
  * "Use phone calendar" (or the event picker already asked). Every sync sends every calendar and every
  * event instance from 30 days ago to 14 days ahead, so the core can match that window exactly; the
- * core shows each instance once it surfaces.
+ * core shows each instance once it surfaces. After each sync it reads one older window for the graph
+ * history pass.
  */
 object PhoneCalendar {
     private const val TAG = "most"
@@ -150,21 +152,52 @@ object PhoneCalendar {
                 // A read identical to the last one is not sent again.
                 val hash = data.toString().hashCode().toString()
                 val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                if (!forced && hash == prefs.getString(HASH, null)) return@execute
-                val params = JsonObject(data + mapOf(
-                    "network" to JsonPrimitive("androidcalendar"),
-                    "window_start" to JsonPrimitive(now - PAST_DAYS * DAY),
-                    "window_end" to JsonPrimitive(now + AHEAD_DAYS * DAY),
-                    // The midnight a daily meeting surfaces at is the phone's (calendar-meetings.md "Surfacing").
-                    "zone" to JsonPrimitive(ZoneId.systemDefault().id),
-                ))
-                AndroidCore.callBlocking("calendar.device_sync", params)
-                prefs.edit().putString(HASH, hash).putBoolean(SYNCED, true).apply()
-                Log.i(TAG, "Synced the phone calendar")
+                if (forced || hash != prefs.getString(HASH, null)) {
+                    send(now, data, hash)
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Phone calendar sync failed", e)
                 runCatching { reportState("error", "Sync failed: " + (e.message ?: e.javaClass.simpleName)) }
+                return@execute
             }
+            historyPage()
+        }
+    }
+
+    /** Sends one read of the sync window to the core. */
+    private fun send(now: Long, data: Map<String, JsonElement>, hash: String) {
+        val params = JsonObject(data + mapOf(
+            "network" to JsonPrimitive("androidcalendar"),
+            "window_start" to JsonPrimitive(now - PAST_DAYS * DAY),
+            "window_end" to JsonPrimitive(now + AHEAD_DAYS * DAY),
+            // The midnight a daily meeting surfaces at is the phone's (calendar-meetings.md "Surfacing").
+            "zone" to JsonPrimitive(ZoneId.systemDefault().id),
+        ))
+        AndroidCore.callBlocking("calendar.device_sync", params)
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(HASH, hash).putBoolean(SYNCED, true).apply()
+        Log.i(TAG, "Synced the phone calendar")
+    }
+
+    /**
+     * One page of the graph history pass (directory.md "History pass"): the core names the next
+     * older window, or none while the pass is off, paused, waiting for the device or done; the
+     * instances in it go back to the core, which keeps only who attended together.
+     */
+    private fun historyPage() {
+        try {
+            val next = AndroidCore.callBlocking("calendar.history_next", buildJsonObject { put("network", "androidcalendar") }) as? JsonObject
+                ?: return
+            val start = (next["window_start"] as? JsonPrimitive)?.longOrNull ?: return
+            val end = (next["window_end"] as? JsonPrimitive)?.longOrNull ?: return
+            if (end <= start) return
+            val params = JsonObject(read(start, end) + mapOf(
+                "network" to JsonPrimitive("androidcalendar"),
+                "window_start" to JsonPrimitive(start),
+                "window_end" to JsonPrimitive(end),
+            ))
+            AndroidCore.callBlocking("calendar.device_history", params)
+        } catch (e: Exception) {
+            Log.w(TAG, "Phone calendar history page failed", e)
         }
     }
 

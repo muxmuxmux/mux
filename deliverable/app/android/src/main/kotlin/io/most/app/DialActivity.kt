@@ -56,12 +56,40 @@ class DialActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(bottom = 24.dp), verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call)
+                        // The contact button (phone.md "Placing a call"): the profile of a saved number, else
+                        // Add contact. Android's indexed number lookup keeps typing fast; mux opens the result.
+                        val contact = io.most.shared.rememberDialContact(number, ::lookupContact)
+                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call,
+                            contactActions = io.most.shared.DialContactActions(contact,
+                                onCreate = { handOff(existing = false, openProfile = false) },
+                                onAddExisting = { handOff(existing = true, openProfile = false) },
+                                onOpenProfile = { handOff(existing = false, openProfile = true) }))
                     }
                     askSims?.let { sims -> SimSheet(sims) }
                 }
             }
         }
+    }
+
+    /** The saved contact holding the number, by Android's indexed number lookup; Unsaved when none or unreadable. */
+    private suspend fun lookupContact(number: String): io.most.shared.DialContact = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return@withContext io.most.shared.DialContact.Unsaved
+        }
+        runCatching {
+            contentResolver.query(
+                android.net.Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(number)),
+                arrayOf(android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null,
+            )?.use { if (it.moveToFirst()) io.most.shared.DialContact.Known(it.getString(0).orEmpty()) else null }
+        }.getOrNull() ?: io.most.shared.DialContact.Unsaved
+    }
+
+    /** Opens mux at the new contact form, Add to existing contact or the number's profile; nothing is saved until Save. */
+    private fun handOff(existing: Boolean, openProfile: Boolean) {
+        startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_SAVE_CONTACT)
+            .putExtra(MainActivity.EXTRA_SAVE_NUMBER, number).putExtra(MainActivity.EXTRA_SAVE_EXISTING, existing)
+            .putExtra(MainActivity.EXTRA_OPEN_PROFILE, openProfile)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 
     @OptIn(ExperimentalMaterial3Api::class)

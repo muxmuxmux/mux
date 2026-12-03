@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-phone-contact-save",
+  "buildId": "android-20261203-dialpad-report-coattendees",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -1996,6 +1996,31 @@
       "id": "phone-contact-save",
       "description": "Save new phone contacts and edit their names from mux, on the dial pad, call history, calls and profiles",
       "destination": "inbox"
+    },
+    {
+      "id": "dial-pad-contact-button",
+      "description": "The dial pad shows who a number belongs to and lets you add it as a contact, with Call in the middle and delete on the right",
+      "destination": "inbox"
+    },
+    {
+      "id": "contact-photo-mac-save",
+      "description": "New contacts can have a photo, and on the Mac contacts save to the Contacts app",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-report-whole-thread",
+      "description": "Report and Archive act on the whole email thread and close when done",
+      "destination": "inbox"
+    },
+    {
+      "id": "email-report-handled-states",
+      "description": "Show when an email was already reported, archived or moved",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-coattendees-graph",
+      "description": "People you share meetings with count as connections in the people graph",
+      "destination": "graph"
     }
   ]
 }

@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -17,8 +18,8 @@ import (
 const encryptedMagic = "most-secrets-v1\n"
 
 // EncryptedFileStore keeps secrets in one file encrypted with AES-256-GCM. Its 32-byte key comes
-// from the platform: on Android it is a random data key wrapped by a Keystore key, unwrapped by the
-// app and handed over in memory (data-model.md, "Secrets").
+// from the platform and is handed over in memory: on Android a random data key wrapped by a Keystore
+// key, on the Mac a random data key held in the login Keychain (data-model.md, "Secrets").
 type EncryptedFileStore struct {
 	path string
 	aead cipher.AEAD
@@ -180,26 +181,126 @@ func Open(dataDir string, key []byte, notes func(msg string)) (Store, error) {
 	return enc, nil
 }
 
-// migratePlain copies every secret from the plaintext file into dst, reads each back, and only
-// then deletes the plaintext file.
-func migratePlain(plainPath string, dst Store) error {
-	if _, err := os.Stat(plainPath); errors.Is(err, os.ErrNotExist) {
+// migratePlain merges every secret from the plaintext file, and any entry found only in a leftover
+// secrets.json.tmp from an unfinished write, into the encrypted store in one atomic write. A fresh
+// store decrypts the result from disk and must hold every value unchanged; only then are the
+// plaintext files overwritten and deleted. On any failure the plaintext files stay for the next
+// start.
+func migratePlain(plainPath string, enc *EncryptedFileStore) error {
+	tmpPath := plainPath + ".tmp"
+	plain, plainFound, err := readPlain(plainPath)
+	if err != nil {
+		return err
+	}
+	leftover, tmpFound, err := readPlain(tmpPath)
+	if err != nil {
+		return fmt.Errorf("leftover %s: %w", filepath.Base(tmpPath), err)
+	}
+	if !plainFound && !tmpFound {
 		return nil
 	}
-	src, err := NewFileStore(plainPath)
+	values := make(map[string]string, len(plain)+len(leftover))
+	for k, v := range leftover {
+		values[k] = v
+	}
+	// The committed plaintext file wins over an unfinished write.
+	for k, v := range plain {
+		values[k] = v
+	}
+	enc.mu.Lock()
+	merged, err := enc.load()
+	if err == nil {
+		for k, v := range values {
+			merged[k] = v
+		}
+		err = enc.save(merged)
+	}
+	enc.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	src.mu.Lock()
-	m, err := src.load()
-	src.mu.Unlock()
+	if err = verifyOnDisk(enc, values); err != nil {
+		return err
+	}
+	// The leftover goes first: if deleting it fails, the committed file still decides the next
+	// attempt.
+	for _, path := range []string{tmpPath, plainPath} {
+		if err = wipe(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readPlain reads a plaintext store file; a missing file reads as empty and not found.
+func readPlain(path string) (map[string]string, bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, true, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
+		return nil, true, err
+	}
+	if !bytes.ContainsFunc(data, func(r rune) bool { return r != 0 }) {
+		// Empty, or already overwritten by an interrupted wipe: nothing left to move.
+		return map[string]string{}, true, nil
+	}
+	m := map[string]string{}
+	if err = json.Unmarshal(data, &m); err != nil {
+		return nil, true, fmt.Errorf("%s is not a valid secret file", filepath.Base(path))
+	}
+	return m, true, nil
+}
+
+// verifyOnDisk decrypts the store file again with a fresh store and checks every value.
+func verifyOnDisk(enc *EncryptedFileStore, values map[string]string) error {
+	fresh := &EncryptedFileStore{path: enc.path, aead: enc.aead}
+	got, err := fresh.load()
+	if err != nil {
+		return fmt.Errorf("read back: %w", err)
+	}
+	for k, v := range values {
+		if have, ok := got[k]; !ok {
+			return fmt.Errorf("read back %s: missing", k)
+		} else if have != v {
+			return fmt.Errorf("read back %s: value differs", k)
+		}
+	}
+	return nil
+}
+
+// wipe overwrites a plaintext file with zeros, syncs it and deletes it. A copy-on-write file
+// system may keep the old blocks, which the disk's own encryption then protects.
+func wipe(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
 		return err
 	}
-	if err = Move(dst, m); err != nil {
-		return err
+	if info.Mode().IsRegular() {
+		file, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_, werr := file.Write(make([]byte, info.Size()))
+		if werr == nil {
+			werr = file.Sync()
+		}
+		if cerr := file.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr != nil {
+			return werr
+		}
 	}
-	return os.Remove(plainPath)
+	return os.Remove(path)
 }
 
 // Move writes every value into dst and verifies each one reads back unchanged.

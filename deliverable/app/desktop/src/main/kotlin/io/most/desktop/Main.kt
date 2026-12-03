@@ -1,8 +1,18 @@
 package io.most.desktop
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.prefs.Preferences
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 fun main(args: Array<String>) {
     // The app's recent console output, in memory, for Logs → App and feedback reports.
@@ -149,6 +161,10 @@ private fun FrameWindowScope.CoreWindow(
     var retry by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("Connecting to the local Core…") }
     var background by remember { mutableStateOf(false) }
+    // The helper waits for the user's decision about a missing Keychain item (data-model.md, "Secrets").
+    var keychainMissing by remember { mutableStateOf(false) }
+    var keyRecoveryBusy by remember { mutableStateOf(false) }
+    var keyRecoveryNotice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(exchange, connected) {
         if (connected && exchange != null) while (true) {
@@ -204,6 +220,26 @@ private fun FrameWindowScope.CoreWindow(
         }
     }
 
+    fun keyRecovery(method: String, confirmed: Boolean = false) {
+        if (keyRecoveryBusy) return
+        keyRecoveryBusy = true
+        keyRecoveryNotice = null
+        scope.launch {
+            try {
+                client.call(method, buildJsonObject { if (confirmed) put("confirmed", true) })
+                keychainMissing = false
+                message = "Connecting to the local Core…"
+            } catch (error: KeychainMissingError) {
+                keyRecoveryNotice = "The Keychain item is still missing."
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                keyRecoveryNotice = error.message
+            } finally {
+                keyRecoveryBusy = false
+            }
+        }
+    }
+
     fun action(method: String, onSuccess: suspend () -> Unit = {}) {
         scope.launch {
             try {
@@ -223,6 +259,7 @@ private fun FrameWindowScope.CoreWindow(
         while (true) {
             try {
                 client.collectEvents {
+                    keychainMissing = false
                     connected = true
                     started = true
                     scope.launch {
@@ -234,6 +271,13 @@ private fun FrameWindowScope.CoreWindow(
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 connected = false
+                if (error is KeychainMissingError) {
+                    keychainMissing = true
+                    message = error.message.orEmpty()
+                    delay(1_000)
+                    continue
+                }
+                keychainMissing = false
                 // The window never runs without the host: start it again while it stays unreachable.
                 val now = System.currentTimeMillis()
                 if (executable != null && Files.isExecutable(executable) && MacLifecycle.relaunchDue(lastLaunch, now, paused)) {
@@ -282,9 +326,52 @@ private fun FrameWindowScope.CoreWindow(
             })
         }
     }
-    if (started) App(client, startScreen = startScreen)
+    if (keychainMissing) MostTheme {
+        KeychainMissingScreen(
+            message, keyRecoveryNotice, keyRecoveryBusy,
+            onRetry = { keyRecovery("desktop.secrets.retry") },
+            onStartFresh = { keyRecovery("desktop.secrets.start_fresh", confirmed = true) },
+        )
+    }
+    else if (started) App(client, startScreen = startScreen)
     else MostTheme {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(message) }
     }
     phoneHost?.let { MostTheme { io.most.shared.PhoneToolsOverlay(it) } }
+}
+
+/** Blocks the app until the user retries the Keychain lookup or confirms a fresh secret store. */
+@Composable
+private fun KeychainMissingScreen(
+    message: String, notice: String?, busy: Boolean, onRetry: () -> Unit, onStartFresh: () -> Unit,
+) {
+    var confirm by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(message, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "The login Keychain no longer has the key that protects mux's saved logins. " +
+                    "If you restored or unlocked the Keychain, or switched back to the previous mux build, choose Retry.",
+            )
+            notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = onRetry, enabled = !busy) { Text("Retry") }
+                OutlinedButton(onClick = { confirm = true }, enabled = !busy) { Text("Start fresh") }
+            }
+        }
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Start fresh?") },
+        text = {
+            Text(
+                "mux keeps the old saved logins file aside and never deletes it, then creates a new key. " +
+                    "Your accounts and messages stay, but you need to sign in to them again.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { confirm = false; onStartFresh() }) { Text("Start fresh") }
+        },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+    )
 }
