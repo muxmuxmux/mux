@@ -1961,6 +1961,11 @@
       "id": "graph-rosters-more-networks",
       "description": "A week after updating, someone who shares a Telegram or Slack group with you shows Shared groups in Connections",
       "destination": "graph"
+    },
+    {
+      "id": "person-connect-github-steam",
+      "description": "A profile's Connect row can Follow on GitHub (when your account allows) and Add friend on Steam",
+      "destination": "graph"
     }
   ]
 }
