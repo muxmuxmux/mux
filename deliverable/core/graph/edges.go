@@ -414,7 +414,7 @@ type Connection struct {
 	Manual []ManualRelationship `json:"manual,omitempty"`
 }
 
-var kindOrderEdge = []string{EdgeFamily, EdgeHousehold, EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread, EdgeGHThread}
+var kindOrderEdge = []string{EdgeFamily, EdgeHousehold, EdgeLabel, EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread, EdgeGHThread}
 
 func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 	var parts []string
@@ -474,6 +474,11 @@ func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 			parts = append(parts, "same address")
 			for _, ev := range k.Evidence {
 				why = append(why, Evidence{Source: SourceContacts, Label: ev})
+			}
+		case EdgeLabel:
+			parts = append(parts, "both labelled "+strings.Join(k.Evidence, ", "))
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: SourceContacts, Label: "Both labelled " + ev + " in your contacts"})
 			}
 		case EdgeGHThread:
 			line, ev := describeGitHub(k, plural)

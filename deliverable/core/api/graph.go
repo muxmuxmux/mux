@@ -126,7 +126,7 @@ func (c *Core) graphCards(network string, contacts []deviceContact) {
 				Country: a.Country, Label: a.Label})
 		}
 		cards = append(cards, graph.ContactCard{NativeID: "device/" + ct.Key, Events: ct.Events, Addresses: addresses,
-			Company: ct.Company, Title: ct.Title})
+			Company: ct.Company, Title: ct.Title, Labels: ct.Labels})
 	}
 	res, err := c.graph.IngestCards(c.ctx, network, network+":device", cards)
 	if err != nil {

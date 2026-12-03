@@ -14,6 +14,7 @@ import (
 const (
 	EdgeFamily    = "family"
 	EdgeHousehold = "household"
+	EdgeLabel     = "label"
 
 	familyWeight    = 3
 	householdWeight = 2
@@ -147,7 +148,49 @@ func (g *Graph) linkFamily(ctx context.Context, n *network, ps *people, link fun
 			}
 		}
 	}
-	return g.linkHouseholds(ctx, n, ps, link)
+	if err = g.linkHouseholds(ctx, n, ps, link); err != nil {
+		return err
+	}
+	return g.linkLabels(ctx, n, ps, link)
+}
+
+// linkLabels links people whose contact cards share a label the user made, on at most 50 people.
+func (g *Graph) linkLabels(ctx context.Context, n *network, ps *people, link func(x, y int64, kind string, w, max float64, ev string)) error {
+	claims, err := g.activeClaims(ctx, []string{PredLabelled}, nil)
+	if err != nil {
+		return err
+	}
+	byLabel := map[string]map[int64]bool{}
+	display := map[string]string{}
+	for _, c := range claims {
+		l := strings.TrimSpace(c.str("label"))
+		key := geo.Fold(l)
+		p := ps.byAnchor[c.subject]
+		if key == "" || p == nil || n.persons[p.ID] == nil {
+			continue
+		}
+		if byLabel[key] == nil {
+			byLabel[key] = map[int64]bool{}
+			display[key] = l
+		}
+		byLabel[key][p.ID] = true
+	}
+	for key, members := range byLabel {
+		if len(members) < 2 || len(members) > maxGroupSize {
+			continue
+		}
+		ids := make([]int64, 0, len(members))
+		for id := range members {
+			ids = append(ids, id)
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		for i := range ids {
+			for j := i + 1; j < len(ids); j++ {
+				link(ids[i], ids[j], EdgeLabel, 1, 1.5, display[key])
+			}
+		}
+	}
+	return nil
 }
 
 // linkHouseholds links people whose contact cards carry the same street address.
