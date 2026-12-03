@@ -311,6 +311,9 @@ fun ComposerMediaButtons(
     }
     // The microphone is in every composer that can send text (views.md "Voice").
     val mic = recorder.available && (voiceHost != null || canSend)
+    // With the microphone or Talk button on screen, the speech model starts loading in the
+    // background (talk-mode.md "Loading speech").
+    LaunchedEffect(mic) { if (mic) api.itemTextState.liveTranscriber.warmUp() }
     // What didn't fit, for the "+" sheet; a plain holder, as writing state while composing would loop.
     val overflowHolder = remember { arrayOf<List<Any>>(emptyList()) }
     // Sends from the voice panel, only on the user's tap; the panel closes once the send is accepted.

@@ -39,7 +39,7 @@ internal object WhisperNative {
  */
 class AndroidSpeechEngine(context: Context) : SpeechEngine {
     private val dir = File(context.applicationContext.filesDir, "speech")
-    private var loadedId: String? = null
+    @Volatile private var loadedId: String? = null
     private var handle = 0L
 
     override val available = true
@@ -104,8 +104,32 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
     }
 
     override fun delete(modelId: String) {
-        if (loadedId == modelId) unload()
+        synchronized(this) { if (loadedId == modelId) unload() }
         file(modelId).delete()
+    }
+
+    override fun isLoaded(modelId: String): Boolean = loadedId == modelId
+
+    override suspend fun prepare(modelId: String) = withContext(Dispatchers.Default) {
+        synchronized(this@AndroidSpeechEngine) { load(modelId) }
+    }
+
+    /** Memory pressure (talk-mode.md "Loading speech"): free the model unless it's kept or the pressure is critical. */
+    override fun trim(critical: Boolean) {
+        if (!critical && SpeechResidency.keep()) return
+        synchronized(this) {
+            if (handle != 0L) voiceLog("voice engine unload critical=$critical")
+            unload()
+        }
+    }
+
+    private fun load(modelId: String) {
+        if (loadedId == modelId) return
+        unload()
+        val f = file(modelId)
+        if (!f.exists()) throw IllegalStateException("The speech model is not installed")
+        handle = WhisperNative.nativeInit(f.absolutePath)
+        loadedId = modelId
     }
 
     private fun unload() {
@@ -124,14 +148,10 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         if (samples.isEmpty()) Transcript(language, "") else run(samples, modelId, language, live = true)
     }
 
+    // Synchronized with prepare and trim, so the model is never freed during a pass.
+    @Synchronized
     private fun run(samples: FloatArray, modelId: String, language: String, live: Boolean = false): Transcript {
-        if (loadedId != modelId) {
-            unload()
-            val f = file(modelId)
-            if (!f.exists()) throw IllegalStateException("The speech model is not installed")
-            handle = WhisperNative.nativeInit(f.absolutePath)
-            loadedId = modelId
-        }
+        load(modelId)
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val bytes = if (live) WhisperNative.nativeTranscribeLive(handle, samples, language, threads)
             else WhisperNative.nativeTranscribe(handle, samples, language, threads)

@@ -67,7 +67,17 @@ class FakeVoiceRecorder(override val available: Boolean = true) : VoiceRecorder 
 class FakeTranscriber(override var ready: Boolean = true) : LiveTranscriber {
     val passes = mutableListOf<Int>()
     var gate: CompletableDeferred<Unit>? = null
+    /** The model is loading until this completes (talk-mode.md "Loading speech"). */
+    var loadGate: CompletableDeferred<Unit>? = null
+    /** An earlier, abandoned pass holds the engine until this completes. */
+    var busy: CompletableDeferred<Unit>? = null
+    var warmUps = 0
+    override val loading: Boolean get() = loadGate?.isCompleted == false
+    override fun warmUp() { warmUps++ }
+    override suspend fun awaitLoaded(timeoutMs: Long): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { loadGate?.await(); busy?.await(); true } == true
     override suspend fun transcribe(samples: FloatArray): String {
+        if (busy?.isCompleted == false) throw TranscriberBusy()
         gate?.await()
         passes += samples.size
         val words = samples.size / VoicePcm.SPEECH_RATE
@@ -598,5 +608,116 @@ class VoiceComposeTest {
         advanceUntilIdle()
         assertEquals("", text)
         assertFalse(s.transcriptIncomplete)
+    }
+
+    // ---- loading the model (talk-mode.md "Loading speech") ----
+
+    @Test
+    fun startingARecordingWarmsTheModelUp() = runTest {
+        val (_, _, tr) = session()
+        assertEquals(1, tr.warmUps)
+    }
+
+    @Test
+    fun aSlowModelLoadDoesNotTimeOutTheFirstPress() = runTest {
+        val tr = FakeTranscriber().apply { loadGate = CompletableDeferred() }
+        val (s, rec) = session(transcriber = tr)
+        rec.feed(3.0)
+        var text: String? = null
+        launch { text = s.finish() }
+        // Far past the 4 s final-transcript wait and the 30 s pass bound: the load doesn't count.
+        advanceTimeBy(VoiceSession.PASS_TIMEOUT_MS + 5_000)
+        runCurrent()
+        assertEquals(null, text, "still waiting for the model")
+        assertTrue(s.waitingForModel)
+        tr.loadGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("w1 w2 w3", text)
+        assertFalse(s.transcriptIncomplete)
+        assertFalse(s.waitingForModel)
+        assertNull(s.error)
+    }
+
+    @Test
+    fun aLivePassWaitsForTheModelWithoutAnError() = runTest {
+        val tr = FakeTranscriber().apply { loadGate = CompletableDeferred() }
+        val (s, rec) = session(transcriber = tr)
+        rec.feed(2.0); s.transcribeIfDue()
+        advanceTimeBy(VoiceSession.PASS_TIMEOUT_MS + 1)
+        runCurrent()
+        assertNull(s.error, "loading isn't 'taking too long'")
+        tr.loadGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("w1 w2", s.transcript)
+    }
+
+    @Test
+    fun aModelThatNeverLoadsGivesUpAfterItsOwnBound() = runTest {
+        val tr = FakeTranscriber().apply { loadGate = CompletableDeferred() }
+        val (s, rec) = session(transcriber = tr)
+        rec.feed(2.0)
+        var text: String? = null
+        launch { text = s.finish() }
+        advanceTimeBy(VoiceSession.LOAD_TIMEOUT_MS + 1)
+        runCurrent()
+        assertEquals("", text)
+        assertTrue(s.transcriptIncomplete, "Retry is offered for the same audio")
+    }
+
+    @Test
+    fun retryAfterATimeoutTranscribesTheSameAudio() = runTest {
+        val tr = FakeTranscriber()
+        val (s, rec) = session(transcriber = tr)
+        rec.feed(3.0)
+        // The first pass hangs (the engine is still working on it) past the final-transcript wait.
+        tr.gate = CompletableDeferred()
+        var first: String? = null
+        launch { first = s.finish() }
+        advanceTimeBy(VoiceSession.FINISH_WAIT_MS + 1)
+        runCurrent()
+        assertEquals("", first)
+        assertTrue(s.transcriptIncomplete)
+        // That abandoned pass still holds the engine when Retry is tapped.
+        tr.gate = null
+        tr.busy = CompletableDeferred()
+        var done: Boolean? = null
+        launch { done = s.awaitTranscript(15_000) }
+        advanceTimeBy(20_000)
+        runCurrent()
+        assertEquals(null, done, "Retry waits for the engine instead of saying nothing was heard")
+        tr.busy!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(true, done)
+        assertEquals("w1 w2 w3", s.transcript, "the same recording, kept for Retry")
+        assertFalse(s.transcriptIncomplete)
+    }
+
+    @Test
+    fun anEngineThatStaysBusyDoesNotLoopForever() = runTest {
+        val busyForever = object : LiveTranscriber {
+            override val ready = true
+            override suspend fun transcribe(samples: FloatArray): String = throw TranscriberBusy()
+        }
+        val rec = FakeVoiceRecorder()
+        val s = VoiceSession(rec, voiceSendability(ogg), 60_000, busyForever, CoroutineScope(StandardTestDispatcher(testScheduler)))
+        s.start()
+        rec.feed(2.0)
+        var text: String? = null
+        launch { text = s.finish() }
+        advanceUntilIdle()
+        assertEquals("", text)
+    }
+
+    @Test
+    fun theModelStaysLoadedWhileHeldAndForTheGracePeriod() {
+        SpeechResidency.reset()
+        assertFalse(SpeechResidency.keep(now = SpeechResidency.GRACE_MS + 1), "nothing holds it")
+        SpeechResidency.hold()
+        assertTrue(SpeechResidency.keep(now = 10 * SpeechResidency.GRACE_MS))
+        SpeechResidency.release()
+        val released = nowMillis()
+        assertTrue(SpeechResidency.keep(now = released + 1_000), "kept for the grace period after Talk mode closes")
+        assertFalse(SpeechResidency.keep(now = released + SpeechResidency.GRACE_MS + 1))
+        SpeechResidency.reset()
     }
 }

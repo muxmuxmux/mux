@@ -69,8 +69,18 @@ internal fun TalkPanel(
 ) {
     val st = api.itemTextState
     LaunchedEffect(Unit) {
+        // Speech is ready before the first press (talk-mode.md "Loading speech").
+        st.liveTranscriber.warmUp()
         if (st.globalPrefs == null) st.loadGlobal()
         MuxVoices.refresh()
+        if (resolveTalkVoice(TalkSettings.from(st.globalPrefs).voice, MuxVoices.installed).mux) {
+            MuxVoices.platform?.warmUp(TalkSettings.from(st.globalPrefs).voice.ifBlank { MuxVoiceList.first().id })
+        }
+    }
+    // The model stays loaded while Talk mode is open, and for a while after.
+    DisposableEffect(Unit) {
+        SpeechResidency.hold()
+        onDispose { SpeechResidency.release() }
     }
     val settings = TalkSettings.from(st.globalPrefs)
     val current by rememberUpdatedState(settings)
@@ -276,11 +286,15 @@ internal fun TalkPanel(
             if (speaking) TextButton(onClick = { reader?.stop() ?: output.stop() }) { Text("Stop speaking") }
             TextButton(onClick = onSettings) { Text("Talk settings") }
         }
+        val waitingModel = (session ?: failed?.session)?.waitingForModel == true
         val label = when {
+            busy && waitingModel -> "Loading speech model…"
             busy -> "Sending…"
             active && listening?.phase == VoicePhase.Starting -> "Starting…"
             active -> if (settings.press == TalkPress.Hold) "Listening… release to send" else "Listening… tap to send"
             speaking -> synthetic?.let { "Speaking… · Synthetic voice · $it" } ?: "Speaking…"
+            // Pressing works while the model loads; the transcript follows once it's ready.
+            st.liveTranscriber.loading -> if (settings.press == TalkPress.Hold) "Loading speech… hold to talk" else "Loading speech… tap to talk"
             settings.press == TalkPress.Hold -> "Hold to talk"
             else -> "Tap to talk"
         }
