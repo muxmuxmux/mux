@@ -37,6 +37,17 @@ func (c *Core) handleDeviceContacts(method string, params json.RawMessage) (resu
 		c.publishAccount(devicecontacts.AccountID(p.Network))
 		return nil, true, nil
 	}
+	if method == "contacts.person_by_phone" {
+		// The dial pad's live match (phone.md "Placing a call"): one indexed key lookup.
+		p, err := parse[struct {
+			Number string `json:"number"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		id, name, err := c.personByPhone(p.Number)
+		return map[string]any{"person_id": id, "name": name}, true, err
+	}
 	if method == "contacts.card_person" {
 		// The person a phone contact just saved from mux belongs to (contacts.md "Saving and editing
 		// phone contacts"), once the platform's read has stored its card.
@@ -126,4 +137,24 @@ func (c *Core) cardPerson(network, lookupKey string) (int64, error) {
 	}
 	c.publishPeopleChange(change)
 	return people.Resolve(c.ctx, c.Store, id)
+}
+
+// personByPhone returns the person holding a phone key for the number, read in the default region,
+// or 0. A short code or an incomplete number matches nobody.
+func (c *Core) personByPhone(number string) (int64, string, error) {
+	phone := people.NormalizePhone(number, "")
+	if phone == "" {
+		return 0, "", nil
+	}
+	var id int64
+	var name string
+	err := c.Store.DB.QueryRowContext(c.ctx, `SELECT p.id, p.display_name FROM most_identity_key k
+		JOIN most_person_identity pi ON pi.identity_id = k.identity_id
+		JOIN most_person p ON p.id = pi.person_id
+		WHERE k.type = 'phone' AND k.value = ? AND p.is_self = 0
+		ORDER BY p.tier = 'engaged' DESC, p.id LIMIT 1`, phone).Scan(&id, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", nil
+	}
+	return id, name, err
 }

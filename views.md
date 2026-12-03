@@ -757,15 +757,16 @@ scrolling page.
       **Message** hides the pad and searches for the number, so the person and their
       conversations show as usual.
     - The pad spans the full width of the screen. The typed number shows large at the top of the
-      pad with a ⌫ key beside it, which deletes a digit (holding it clears them). The matching
-      contacts sit between the number and the keys. The 12 keys form a 3 × 4 grid of equal,
+      pad. The matching contacts sit between the number and the keys. The 12 keys form a 3 × 4 grid of equal,
       large keys, each at least 64 dp tall, with the letters under each digit. Holding 0 types +.
-    - Below the keys, a large green **Call** places a call to the typed number, as on the dial pad
-      (see [phone.md](phone.md#placing-a-call)). Beside it, **Message** hides the pad and searches
-      for the typed number, as a match's **Message** does.
+    - Below the keys, one row holds the contact button on the left, a large green **Call** in the
+      centre, which places a call to the typed number as on the dial pad, and ⌫ on the right,
+      which deletes a digit (holding it clears them) (see [phone.md](phone.md#placing-a-call)).
+      **Text**, beside the typed number, hides the pad and searches for the number, as a match's
+      **Message** does.
     - With **Dial pad style** set to **Rotary** (the Phone account's settings; Keypad by default,
       see [phone.md](phone.md#rotary-dial)), a drawn rotary phone replaces the keys and the green
-      **Call**. The number, ⌫, the matches and **Message** stay where they are. Digits are dialled
+      **Call**. The number, the matches, **Text**, the contact button and ⌫ stay where they are. Digits are dialled
       on the wheel, and lifting the handset places the call.
     - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
       pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for

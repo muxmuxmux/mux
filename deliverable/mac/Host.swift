@@ -434,6 +434,20 @@ private final class Host {
             } catch {
                 _ = writeFrame(Data(#"{"ok":false,"error":"Mac system source unavailable."}"#.utf8), to: fd)
             }
+        case "desktop.contacts.containers", "desktop.contacts.create", "desktop.contacts.name",
+             "desktop.contacts.edit_name", "desktop.contacts.add":
+            let params = payload["params"] as? [String: Any] ?? [:]
+            do {
+                guard !synthetic else { throw MacSourceError.denied }
+                let result = try systemSources.contactsWrite(method, params)
+                let frame = try JSONSerialization.data(withJSONObject: ["ok": true, "result": result])
+                _ = writeFrame(frame, to: fd)
+            } catch let error as MacContactsWriteError {
+                let frame = (try? JSONSerialization.data(withJSONObject: ["ok": false, "error": error.message])) ?? Data()
+                _ = writeFrame(frame, to: fd)
+            } catch {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Contacts is unavailable."}"#.utf8), to: fd)
+            }
         case "desktop.phone.tools":
             let tools = synthetic ? [] : phoneTools.tools
             if let frame = try? JSONSerialization.data(withJSONObject: ["ok": true, "result": tools]) {

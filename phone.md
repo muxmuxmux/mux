@@ -87,8 +87,7 @@ Google Chat is a separate service that uses email addresses, and has no phone-nu
 A number that is not saved can be saved as a phone contact (see
 [contacts.md](contacts.md#saving-and-editing-phone-contacts)) from:
 
-- the dial pad in mux's search, for a typed number that no phone contact holds: **Create
-  contact** and **Add to existing contact**;
+- the dial pad's contact button, for a typed number nobody holds (see [Placing a call](#placing-a-call));
 - a call history row's menu for a number not saved as a phone contact, and the in-call screen's
   **More** for an unknown caller: the same two actions. The in-call screen opens them in mux;
 - the contact profile's menu of a person with a number or address but no phone contact, such as
@@ -161,9 +160,17 @@ Without the role, everything above works as described and the phone's own dialer
 - `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the hub's **Dial pad** button; see
   [views.md](views.md#hub-search)) places the call with `TelecomManager.placeCall` when the user taps
   **Call**.
-- The dial pad spans the full width of the screen: the typed number with ⌫ at the top, the 12 keys
-  in a 3 × 4 grid of equal keys at least 64 dp tall with the letters under the digits, and a large
-  green **Call** below them (see [views.md](views.md#hub-search)).
+- The dial pad spans the full width of the screen: the typed number at the top, the 12 keys in a
+  3 × 4 grid of equal keys at least 64 dp tall with the letters under the digits, and below them a
+  row with the contact button on the left, a large green **Call** in the centre and ⌫ on the
+  right, which deletes a digit (holding it clears them). Both the phone app's dial pad and the one
+  in mux's search use this layout (see [views.md](views.md#hub-search)).
+- **The contact button** appears once a digit is typed and follows the number as it is typed,
+  matched by its normalized form only, so typing never waits. For a number a saved contact or a
+  known person holds, it shows a person icon that opens their profile. For any other number it
+  shows **Add contact**, which offers **Create contact** and **Add to existing contact** (see
+  [contacts.md](contacts.md#saving-and-editing-phone-contacts)). The phone app's dial pad matches
+  through the phone's contacts and opens either in mux.
 - [Rotary dial](#rotary-dial) is the optional alternative to the keys and Call. The in-call
   **Keypad** always stays keys, because touch tones need speed.
 - **SIM choice:** with one SIM, or when Android has a default SIM for calls, the call uses it. With
@@ -179,8 +186,8 @@ Without the role, everything above works as described and the phone's own dialer
 ### Rotary dial
 
 With **Dial pad style** set to **Rotary**, the dial pad shows a drawn vintage telephone in place
-of the 12 keys and the green **Call**. The typed number with ⌫, the matches and **Message** stay as
-on the keypad. The phone is original vector art drawn by `mux`, with no bitmaps and no copy of any
+of the 12 keys and the green **Call**. The typed number, the matches, **Message**, the contact
+button and ⌫ stay as on the keypad. The phone is original vector art drawn by `mux`, with no bitmaps and no copy of any
 product's design. Its parts are a desk-phone body, a handset resting in its cradle on top and a
 finger wheel on the front.
 

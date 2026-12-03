@@ -6,7 +6,11 @@ import io.most.shared.CalendarOccurrence
 import io.most.shared.CalendarOccurrenceDetails
 import io.most.shared.EventPerson
 import io.most.shared.CoreClient
+import io.most.shared.PhoneContactAccount
+import io.most.shared.PhoneContactTarget
+import io.most.shared.PhoneContactsHook
 import io.most.shared.SystemSourcesHook
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -35,6 +39,77 @@ internal class MacSystemSources(
         CalendarHook.occurrences = ::occurrences
         CalendarHook.details = ::details
         CalendarHook.resync = { if ("maccalendar" in enabled) scope.launch { sync("maccalendar", false) } }
+        bindContactWrites()
+    }
+
+    /**
+     * Saving new contacts and names to the Mac's Contacts through the host's CNContactStore calls
+     * (contacts.md "Saving and editing phone contacts"). Each save reads Contacts again, so the
+     * card is in mux before the app opens its person.
+     */
+    private fun bindContactWrites() {
+        PhoneContactsHook.cardNetwork = "maccontacts"
+        suspend fun contacts(method: String, params: JsonObject = buildJsonObject {}): JsonElement = core.call(method, params)
+        suspend fun reread() { if ("maccontacts" in enabled) sync("maccontacts", false) }
+        PhoneContactsHook.requestSaveAccess = {
+            if (SystemSourcesHook.states.value["maccontacts"] != "ready") {
+                request("maccontacts")
+                // The Contacts prompt is answered in macOS; wait for its outcome, at most a minute.
+                kotlinx.coroutines.withTimeoutOrNull(60_000) {
+                    SystemSourcesHook.states.first { it["maccontacts"] !in setOf(null, "syncing", "waiting", "needs_access") }
+                }
+            }
+            SystemSourcesHook.states.value["maccontacts"] == "ready"
+        }
+        PhoneContactsHook.writableAccounts = {
+            val o = contacts("desktop.contacts.containers").jsonObject
+            val list = o["containers"]?.jsonArray.orEmpty().map { c ->
+                val id = c.jsonObject["id"]?.jsonPrimitive?.content.orEmpty()
+                PhoneContactAccount(id, "container", c.jsonObject["name"]?.jsonPrimitive?.content.orEmpty().ifBlank { "Contacts" })
+            }
+            val default = o["default"]?.jsonPrimitive?.content
+            list to list.firstOrNull { it.name == default }?.key
+        }
+        PhoneContactsHook.lastAccount = { preferences.get("contacts-save-account", null) }
+        PhoneContactsHook.rememberAccount = { preferences.put("contacts-save-account", it) }
+        PhoneContactsHook.createContact = { account, draft ->
+            val id = contacts("desktop.contacts.create", buildJsonObject {
+                put("container", account.name.orEmpty()); put("given", draft.given.trim()); put("family", draft.family.trim())
+                put("phones", JsonArray(draft.cleanPhones.map(::JsonPrimitive))); put("emails", JsonArray(draft.cleanEmails.map(::JsonPrimitive)))
+                put("photo_path", draft.photoPath)
+            }).jsonPrimitive.content
+            reread()
+            id
+        }
+        // A Mac contact is one entry: its identifier is both the card key and the target.
+        PhoneContactsHook.writableTargets = { key -> listOf(PhoneContactTarget(key, key, "Contacts")) }
+        PhoneContactsHook.addDetail = { target, kind, value, _ ->
+            contacts("desktop.contacts.add", buildJsonObject { put("id", target.id); put("kind", kind); put("value", value) })
+            reread()
+        }
+        PhoneContactsHook.currentName = { target ->
+            val o = contacts("desktop.contacts.name", buildJsonObject { put("id", target.id) }).jsonObject
+            (o["given"]?.jsonPrimitive?.content.orEmpty()) to (o["family"]?.jsonPrimitive?.content.orEmpty())
+        }
+        PhoneContactsHook.editName = { target, oldGiven, oldFamily, given, family ->
+            contacts("desktop.contacts.edit_name", buildJsonObject {
+                put("id", target.id); put("old_given", oldGiven); put("old_family", oldFamily); put("given", given.trim()); put("family", family.trim())
+            })
+            reread()
+        }
+    }
+
+    private fun unbindContactWrites() {
+        PhoneContactsHook.cardNetwork = "androidcontacts"
+        PhoneContactsHook.requestSaveAccess = null
+        PhoneContactsHook.writableAccounts = null
+        PhoneContactsHook.lastAccount = null
+        PhoneContactsHook.rememberAccount = null
+        PhoneContactsHook.createContact = null
+        PhoneContactsHook.writableTargets = null
+        PhoneContactsHook.addDetail = null
+        PhoneContactsHook.currentName = null
+        PhoneContactsHook.editName = null
     }
 
     fun unbind() {
@@ -47,6 +122,7 @@ internal class MacSystemSources(
         CalendarHook.occurrences = null
         CalendarHook.details = null
         CalendarHook.resync = null
+        unbindContactWrites()
     }
 
     private fun request(source: String) {

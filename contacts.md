@@ -136,7 +136,8 @@ contact sync, which is how an edit made in mux "syncs".
   contacts are not on yet, the same moment also asks to read them, because a saved contact appears
   in mux only through that read. Nothing is asked earlier, and a refusal saves nothing.
 - **New contact.** The form takes a given and family name, phone numbers, email addresses, an
-  optional note and an optional photo. **Save to** lists the writable accounts on the phone: the
+  optional note and an optional photo, chosen with the system photo picker, which needs no
+  permission and is saved at most 720 pixels on its long side. **Save to** lists the writable accounts on the phone: the
   Google and other accounts that hold or can sync contacts, and **On this phone**. It defaults to
   Android's default contacts account when the phone reports one, otherwise the account holding the
   most contacts, otherwise **On this phone**, and remembers the last choice. Saving inserts one new
@@ -161,8 +162,13 @@ contact sync, which is how an edit made in mux "syncs".
   the normal phone contacts sync (above): the change notice and fingerprint catch it, and the next
   read updates the card and its person.
 
-On macOS, mux reads Contacts through the Swift helper (below) and leaves saving and editing to the
-Contacts app.
+On macOS the same flows save to the Mac's Contacts through the Swift helper's `CNContactStore`
+(see [Device contacts on macOS](#device-contacts-on-macos-p2)). **Save to** lists the Contacts
+containers (iCloud, On My Mac and others), defaulting to the Contacts default. Saving the first
+contact asks for Contacts access and turns on reading Mac Contacts, which is how the saved card
+reaches mux. A Mac contact is one entry, so adding a number or address and editing the name go to
+that contact; the name edit re-reads it first and writes only if it still holds the name the user
+saw. A note is not saved on the Mac.
 
 ## Device contacts on macOS (P2)
 
@@ -170,7 +176,7 @@ Contacts app.
   the same request under the separate `maccontacts` account. Choose **Accounts → Add account → Contacts**
   to opt in. Mux reads names, phone numbers, email and postal addresses, organization, job title,
   department, birthday, websites and available thumbnails. It reapplies only a complete snapshot.
-  Thumbnails above the size budget keep their existing mux avatar. A denied or interrupted read keeps the previous snapshot. Mux leaves editing to Contacts.
+  Thumbnails above the size budget keep their existing mux avatar. A denied or interrupted read keeps the previous snapshot. New contacts, added numbers and addresses, and name edits made in mux are saved to Contacts (see [Saving and editing phone contacts](#saving-and-editing-phone-contacts)); everything else is edited in Contacts.
 
 ## Network contact names
 

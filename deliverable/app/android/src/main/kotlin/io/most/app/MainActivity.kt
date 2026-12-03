@@ -523,9 +523,11 @@ class MainActivity : ComponentActivity() {
             // From the in-call screen: mux's new contact form for the caller's number. Once.
             val number = intent.getStringExtra(EXTRA_SAVE_NUMBER).orEmpty()
             val existing = intent.getBooleanExtra(EXTRA_SAVE_EXISTING, false)
+            val openProfile = intent.getBooleanExtra(EXTRA_OPEN_PROFILE, false)
             intent.action = null
             if (number.isNotBlank()) {
-                io.most.shared.SaveContactRequests.pending.value = io.most.shared.SaveContactRequest(phone = number, existing = existing)
+                io.most.shared.SaveContactRequests.pending.value =
+                    io.most.shared.SaveContactRequest(phone = number, existing = existing, openProfile = openProfile)
             }
             return
         }
@@ -561,5 +563,6 @@ class MainActivity : ComponentActivity() {
         const val ACTION_SAVE_CONTACT = "io.most.app.SAVE_CONTACT"
         const val EXTRA_SAVE_NUMBER = "number"
         const val EXTRA_SAVE_EXISTING = "existing"
+        const val EXTRA_OPEN_PROFILE = "open_profile"
     }
 }
