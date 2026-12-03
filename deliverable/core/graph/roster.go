@@ -78,6 +78,9 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 		if size > maxGroupSize || gr.title == "" && len(members) == 0 {
 			continue
 		}
+		if gr.title == "" {
+			gr.title = "A group" // known only from history, which carries no name
+		}
 		w := 2 / math.Log2(float64(size)+1)
 		if !gr.left {
 			for _, m := range members {

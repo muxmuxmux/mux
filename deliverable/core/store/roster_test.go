@@ -153,3 +153,38 @@ func TestCardPhonesNotOn(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 }
+
+// History adds who wrote in a group and when, for a group no roster read listed too, and a later
+// roster read keeps the counts.
+func TestApplyRosterActivity(t *testing.T) {
+	s, ctx := rosterStore(t)
+	a, _, _ := s.EnsureIdentity(ctx, "whatsapp", "421905000101", "")
+	b, _, _ := s.EnsureIdentity(ctx, "whatsapp", "421905000102", "")
+	err := s.ApplyRosterActivity(ctx, "whatsapp:1", []RosterActivity{{NativeID: "old@g.us", Members: []RosterMemberActivity{
+		{IdentityID: a, Messages: 12, FirstTS: 1000, LastTS: 5000},
+		{IdentityID: b, Messages: 3, FirstTS: 2000, LastTS: 3000},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, _ := s.RosterMemberships(ctx, b)
+	if len(ms) != 1 || ms[0].FirstSeen != 2000 || ms[0].LastSeen != 3000 || ms[0].Left != 5000 {
+		t.Fatalf("history member, in a group not known to be current %+v", ms)
+	}
+	// Again with the same history: totals, not sums.
+	_ = s.ApplyRosterActivity(ctx, "whatsapp:1", []RosterActivity{{NativeID: "old@g.us", Members: []RosterMemberActivity{{IdentityID: a, Messages: 12, FirstTS: 1000, LastTS: 5000}}}})
+	var n int
+	if err = s.DB.QueryRow(`SELECT messages FROM most_roster_member WHERE identity_id = ?`, a).Scan(&n); err != nil || n != 12 {
+		t.Fatalf("messages %d %v", n, err)
+	}
+	if err = s.ApplyRoster(ctx, RosterRead{AccountID: "whatsapp:1", Now: 9000, Groups: []RosterGroup{{NativeID: "old@g.us", Title: "Old", Complete: true, Members: []int64{a}}}}); err != nil {
+		t.Fatal(err)
+	}
+	ms, _ = s.RosterMemberships(ctx, b)
+	if len(ms) != 1 || ms[0].Left != 9000 {
+		t.Fatalf("member gone from a complete read %+v", ms)
+	}
+	if err = s.DB.QueryRow(`SELECT messages FROM most_roster_member WHERE identity_id = ?`, a).Scan(&n); err != nil || n != 12 {
+		t.Fatalf("messages after roster read %d %v", n, err)
+	}
+}

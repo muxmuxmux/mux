@@ -162,6 +162,7 @@ type whatsappRoster struct {
 const (
 	rosterWhatsAppGroups  = "whatsapp.groups"
 	rosterWhatsAppNumbers = "whatsapp.numbers"
+	rosterWhatsAppHistory = "whatsapp.history"
 	// numbersBatch numbers per request, numbersDay requests a day, each number asked again only
 	// after numbersAgain (directory.md "Rosters").
 	numbersBatch = 20
@@ -176,6 +177,7 @@ func (r *whatsappRoster) jobs() []directory.RosterJob {
 	return []directory.RosterJob{
 		{Name: rosterWhatsAppGroups, Every: directory.Weekly, DayBudget: 1},
 		{Name: rosterWhatsAppNumbers, Every: numbersIdle, Pause: numbersPause, DayBudget: numbersDay},
+		{Name: rosterWhatsAppHistory, Every: 24 * time.Hour, DayBudget: 1},
 	}
 }
 
@@ -185,6 +187,8 @@ func (r *whatsappRoster) step(ctx context.Context, job, cursor string) (director
 		return r.groups(ctx)
 	case rosterWhatsAppNumbers:
 		return r.numbers(ctx)
+	case rosterWhatsAppHistory:
+		return r.history(ctx)
 	}
 	return directory.RosterStep{Done: true}, nil
 }
@@ -345,4 +349,81 @@ func whatsappRosterRead(accountID string, now int64, groups []*types.GroupInfo, 
 		read.Groups = append(read.Groups, g)
 	}
 	return read, nil
+}
+
+// historySenders counts, per group and sender, the messages in the history WhatsApp sent at linking
+// that the bridge still keeps, with the first and last time, in seconds. It never reads the text.
+const historySenders = `SELECT chat_jid, sender_jid, COUNT(*), MIN(timestamp), MAX(timestamp)
+	FROM whatsapp_history_sync_message
+	WHERE bridge_id = $1 AND user_login_id = $2 AND chat_jid LIKE '%@g.us'
+	GROUP BY chat_jid, sender_jid ORDER BY chat_jid, sender_jid`
+
+// historySender is one sender's messages in one group's history.
+type historySender struct {
+	chat, sender string
+	count        int
+	first, last  int64 // Unix seconds
+}
+
+// history records who wrote in each group and when from the bridge's kept history, read locally
+// (directory.md "Rosters"). It makes no network request.
+func (r *whatsappRoster) history(ctx context.Context) (directory.RosterStep, error) {
+	rows, err := r.br.DB.Database.Query(ctx, historySenders, r.br.ID, r.login.ID)
+	if err != nil {
+		return directory.RosterStep{}, err
+	}
+	var senders []historySender
+	for rows.Next() {
+		var h historySender
+		if err = rows.Scan(&h.chat, &h.sender, &h.count, &h.first, &h.last); err != nil {
+			rows.Close()
+			return directory.RosterStep{}, err
+		}
+		senders = append(senders, h)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return directory.RosterStep{}, err
+	}
+	groups, err := whatsappHistoryActivity(senders, []string{r.wa.JID.User, r.wa.LID.User},
+		func(group types.JID) int64 { return r.conversationOf(ctx, group) },
+		func(user networkid.UserID, jid types.JID) (int64, error) {
+			return r.mx.EnsureRosterIdentity(ctx, r.accountID, user, r.nameOf(ctx, types.GroupParticipant{JID: jid}), "member")
+		})
+	if err != nil {
+		return directory.RosterStep{}, err
+	}
+	if err = r.c.Store.ApplyRosterActivity(ctx, r.accountID, groups); err != nil {
+		return directory.RosterStep{}, err
+	}
+	return directory.RosterStep{Done: true, Changed: len(groups) > 0}, nil
+}
+
+// whatsappHistoryActivity turns history counts into roster activity, without the user and
+// without senders WhatsApp gave no account for.
+func whatsappHistoryActivity(senders []historySender, self []string, conversation func(types.JID) int64,
+	member func(networkid.UserID, types.JID) (int64, error)) ([]store.RosterActivity, error) {
+	var out []store.RosterActivity
+	for _, h := range senders {
+		chat, err := types.ParseJID(h.chat)
+		if err != nil || chat.Server != types.GroupServer {
+			continue
+		}
+		jid, err := types.ParseJID(h.sender)
+		if err != nil || jid.User == "" || slices.Contains(self, jid.User) ||
+			(jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer) {
+			continue
+		}
+		if len(out) == 0 || out[len(out)-1].NativeID != h.chat {
+			out = append(out, store.RosterActivity{NativeID: h.chat, ConversationID: conversation(chat)})
+		}
+		id, err := member(waid.MakeUserID(jid), jid)
+		if err != nil {
+			return nil, err
+		}
+		g := &out[len(out)-1]
+		g.Members = append(g.Members, store.RosterMemberActivity{IdentityID: id, Messages: h.count,
+			FirstTS: h.first * 1000, LastTS: h.last * 1000})
+	}
+	return out, nil
 }
