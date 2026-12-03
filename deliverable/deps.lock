@@ -119,6 +119,18 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 # by the app (SpeechModels in app/shared):
 #   ggml-base-q5_1.bin   59707625 bytes   sha256 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
 #   ggml-small-q5_1.bin  190085487 bytes  sha256 ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
+# mux voices for Talk mode (apps.md "Text to speech: sherpa-onnx"), downloaded on the user's tap and
+# checked by the app (MuxVoices in app/shared); nothing is in the APK. sherpa-onnx is Apache-2.0
+# with ONNX Runtime (MIT) and espeak-ng (GPL-3.0) inside; v1.13.8 is the last release with espeak-ng.
+github.com/k2-fsa/sherpa-onnx  v1.13.8  (release assets, SHA-256 from the GitHub release)  https://github.com/k2-fsa/sherpa-onnx
+#   Android: jni/arm64-v8a/libsherpa-onnx-jni.so (24169352 bytes, sha256 b4a53d915c19cb6d09b1cdc9a8084be54419b647aab9097ffdfb46f30c3c4dd8)
+#     read by HTTP range from sherpa-onnx-static-link-onnxruntime-1.13.8.aar (38691998 bytes,
+#     sha256 b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471)
+#   Mac: sherpa-onnx-native-lib-osx-aarch64-1.13.8.jar  9460832 bytes  sha256 42e272180c8836127f024f3335d7afcdfb30fe0164b78330d5d449034e34ce34
+#   Mac build dependency: sherpa-onnx-jvm-1.13.8.jar  187490 bytes  sha256 77b7b047fade4eadada96b568eb92615049aaf1dc317c7244e46c1ea38b9a63b
+#   Voices (tts-models release; public-domain Piper voices by Bryce Beattie, LibriVox data):
+#     vits-piper-en_US-kristin-medium-int8.tar.bz2  20882061 bytes  sha256 16289d7ee8e6b2311a0a0af6531a55f498f82499644a1bb6fddb991fe6fa950c
+#     vits-piper-en_US-john-medium-int8.tar.bz2     20800096 bytes  sha256 2ea2f6cf88bba033be71c941d00cd4d2af35d23655b5d68b7fe8239d519f17b4
 # OPUS-MT translation models for Mongolian (apps.md "OPUS-MT"), downloaded on the user's tap and
 # checked by the app (OpusModels in app/shared). Apache-2.0, ONNX int8 exports by Xenova:
 #   huggingface.co/Xenova/opus-mt-mul-en @ 72a05e47cee89c718a9db4dc70d02fef3bc39de8  (Mongolian → English)

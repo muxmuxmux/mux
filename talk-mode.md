@@ -97,12 +97,15 @@ voice panel does. Voice note still works.
 
 Settings → **Talk mode**, also opened from the talk area:
 
-- **Voice**: **System voice** first (the voice selected in the phone's text-to-speech settings,
-  used unless another is chosen), then every voice already installed on the device, grouped by
-  language with the device's language first, each with **Preview**. Voices that would need a
-  download or a network connection are not listed, and a locale's alias of its default voice is
-  not listed twice. **Speed** and **Pitch** sliders
-  (0.5× to 2×, 1× by default).
+- **Voice**: the **mux voices** first (see below): **Kristin** (female) and **John** (male),
+  or, until they are downloaded, one row that offers the download with its size. Then **System
+  voice** (the voice selected in the phone's text-to-speech settings), then every voice already
+  installed on the device, grouped by language with the device's language first. Each voice has
+  **Preview**. Voices that would need a download or a network connection are not listed, and a
+  locale's alias of its default voice is not listed twice. Until the user picks a voice, replies
+  are read with Kristin once the mux voices are downloaded, and with the system voice before.
+  **Speed** and **Pitch** sliders (0.5× to 2×, 1× by default); the mux voices take Speed and
+  have no Pitch.
 - **Press to talk**: **Hold to talk** or **Tap to talk**.
 - **A press sends**: **Text**, **Voice note** or **Both**.
 - **Read incoming messages aloud**: on or off; **Say who is speaking in groups**: on or off.
@@ -114,10 +117,38 @@ Settings → **Talk mode**, also opened from the talk area:
 
 The settings are stored in the Core's global preferences on the device.
 
+## mux voices
+
+mux has two voices of its own, so reading aloud sounds the same on every device and does not
+depend on the phone's text-to-speech engine. Nothing of them is in the APK: they are one optional
+download, English only.
+
+- **What is downloaded.** The speech engine (sherpa-onnx with ONNX Runtime) and two English Piper
+  voices, **Kristin** (female) and **John** (male), with the English pronunciation data of
+  espeak-ng, so words the voices don't know are spelled out by their sound rather than skipped.
+  Pinned versions, sources and checksums are in [apps.md](apps.md#text-to-speech-sherpa-onnx).
+  On Android the download is about 51 MB and takes about 61 MB once installed; on the Mac about
+  51 MB and 70 MB.
+- **When it is offered.** The first time Talk mode opens, the talk area offers **Get mux voices
+  (51 MB)** with **Not now**; Talk settings offer the same row until it is done. Nothing downloads
+  before the user's tap, and until it is done replies use the system voice.
+- **Network.** On Wi-Fi the download starts at once. On mobile data mux asks first: **Use mobile
+  data** downloads now, **Wait for Wi-Fi** starts it when Wi-Fi is next available while mux runs.
+  A download that loses its network continues where it stopped once it is back, from the bytes
+  already saved; so does one stopped by closing mux.
+- **Checks.** Each file is checked against its pinned SHA-256 before anything is installed. A
+  failure shows its reason with **Retry**; a partial download stays until Retry or Delete.
+- **Storage.** The voices count in Storage as on-device models, and Talk settings show their size
+  with **Delete**. Deleting them returns reading aloud to the system voice.
+- **Speed.** Speech is made one sentence at a time and played as each one is ready, so reading
+  starts after the first sentence. On a Mac (Apple silicon, two threads) a 7.6 s sentence group
+  took 1.0 s to make, a real-time factor of 0.14; the phone's factor is measured after install.
+
 ## Platforms
 
 - **Android** has all of Talk mode.
 - **Desktop** has no microphone recorder yet, so it has no talk button and no voice panel. Its
   system voices still read aloud: the floating mux button's Chat button works, and the Talk
   button and Talk mode's reading aloud wait for the recorder. Talk settings show the voice,
-  speed and pitch controls where a system voice is available (`say` on macOS).
+  speed and pitch controls where a system voice is available (`say` on macOS), and the mux
+  voices download and play on the Mac (Apple silicon) the same way as on Android.

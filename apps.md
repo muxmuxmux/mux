@@ -561,6 +561,34 @@ taps.
 - Cost: `libmost_whisper.so` adds about 1.7 MB to the APK (arm64 only). Transcribing uses several CPU
   cores for a few seconds per minute of audio with the base model, and longer with small.
 
+### Text to speech: sherpa-onnx
+
+Talk mode's own voices (see [talk-mode.md](talk-mode.md#mux-voices)) run on
+**sherpa-onnx v1.13.8** (Apache-2.0), with ONNX Runtime (MIT) linked into it and espeak-ng
+(GPL-3.0) for pronunciation. v1.13.8 is the last release with espeak-ng built in; 2.x dropped it.
+Nothing is in the APK: everything is downloaded on the user's tap into the app's private files
+under `voices/`, each file checked against its pinned SHA-256 (`deps.lock`).
+
+- **Android engine:** `jni/arm64-v8a/libsherpa-onnx-jni.so` of
+  `sherpa-onnx-static-link-onnxruntime-1.13.8.aar` from the sherpa-onnx GitHub release. Only that
+  entry is fetched, with HTTP range requests against the archive's zip directory (9.0 MB compressed,
+  24.2 MB installed). It needs only system libraries and is loaded with `System.load` from the
+  app's files. The Kotlin API (`Tts.kt` of the same tag, Apache-2.0) is vendored without its
+  `System.loadLibrary` call. Loading a native library from app storage on Android 15 is
+  **[unverified]** until the first install.
+- **Mac engine:** `sherpa-onnx-native-lib-osx-aarch64-1.13.8.jar` (9.5 MB; libonnxruntime and the
+  JNI library, 33 MB unpacked), loaded through `sherpa_onnx.native.path`; the Java API jar of the
+  same version is a build dependency.
+- **Voices:** `vits-piper-en_US-kristin-medium-int8` and `vits-piper-en_US-john-medium-int8`
+  (about 21 MB each, tar.bz2, from the sherpa-onnx `tts-models` release). Kristin and John are
+  public-domain Piper voices; voices trained on non-commercial or research-only data (lessac, ryan,
+  hfc, semaine, alan) are not offered. From each archive mux keeps the model (18 MB) and
+  `tokens.txt`, and from the first one only espeak-ng's English data: `phondata`, `phonindex`,
+  `phontab`, `intonations`, `en_dict`, `lang/gmw/en` and `lang/gmw/en-US` (about 0.8 MB).
+  Archives are unpacked with Apache Commons Compress.
+- **Playback:** the engine's per-sentence callback hands 22.05 kHz float PCM to `AudioTrack`
+  (Android) or Java Sound (Mac), with the same audio focus as the system voice.
+
 ### Translation: three engines, routed per language pair
 
 Translation uses up to three on-device engines. For each source and target pair the first one that
