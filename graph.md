@@ -1290,7 +1290,7 @@ is sent anywhere.
 |---|---|---|
 | `group` | Both are members of the same group chat, or of the same group on an account's roster (see [directory.md](directory.md#rosters)), with at most 50 members; a group either left counts for the time they were both in it | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
 | `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it), including email the history pass read only the headers of (see [directory.md](directory.md#history-pass)) | 0.5 per email, at most 3 |
-| `meeting` | Both attend the same phone calendar event, unless it was cancelled or the user declined it | 1 per event, at most 4 |
+| `meeting` | Both attend the same phone calendar event, unless it was cancelled or the user declined it, including events the history pass counted (see [directory.md](directory.md#history-pass)) | 1 per event, at most 4 |
 | `org` | Both work at the same `org` (card company) | 1.5 |
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
@@ -1312,6 +1312,9 @@ is sent anywhere.
   pass's correspondent count (received plus sent). A history row counts when its last message is
   within the window; its count is the whole history's. A header-only count has no subject, so it
   adds no named evidence.
+- A `meeting` edge and the user's `meeting` link count each event once the same way: the larger of
+  the stored events and the history pass's count from the calendar accounts' rows. A history count
+  has no title, so it adds no named evidence.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name, the photos' cities, the repository, team or organization), so
   **how they know each other** can be said in words: "Both participated in example-org/api#12",
@@ -1335,7 +1338,7 @@ kinds:
 | `call` | Calls in that thread (the last 3 years) | 1 per call, at most 3 |
 | `group` | A group chat the user has not archived, or a roster group the account is still in, with at most 50 members (the user is in each) | as `group` above |
 | `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |
-| `meeting` | A phone calendar event the person attends, unless it was cancelled or the user declined it | as `meeting` above |
+| `meeting` | A phone calendar event the person attends, unless it was cancelled or the user declined it, including events the history pass counted | as `meeting` above |
 | `photo` | A Google Photos photo the user is tagged in with the person | as `photo` above |
 | `gh_thread` | The user and this person authored activity in the same saved GitHub issue or pull request | as above |
 | `family` | A relation on the user's own contact card names the person, or a relation on the person's card names the user | as `family` above |

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"hash/fnv"
 	"sort"
 	"strings"
@@ -97,12 +98,7 @@ func (s *Store) RecordMailHistory(ctx context.Context, accountID string, msgs []
 		}
 		count := func(id int64, received, sent int) error {
 			correspondents[id] = true
-			_, err := tx.ExecContext(ctx, `INSERT INTO most_mail_correspondent (account_id, identity_id, received, sent, first_ts, last_ts)
-				VALUES (?, ?, ?, ?, ?, ?)
-				ON CONFLICT (account_id, identity_id) DO UPDATE SET received = received + excluded.received,
-					sent = sent + excluded.sent, first_ts = MIN(first_ts, excluded.first_ts), last_ts = MAX(last_ts, excluded.last_ts)`,
-				accountID, id, received, sent, m.TS, m.TS)
-			return err
+			return countCorrespondent(ctx, tx, accountID, id, received, sent, m.TS)
 		}
 		if m.FromMe {
 			for _, id := range distinctIDs(m.Recipients) {
@@ -115,17 +111,8 @@ func (s *Store) RecordMailHistory(ctx context.Context, accountID string, msgs []
 				return 0, err
 			}
 		}
-		others := distinctIDs(m.Others)
-		for i := range others {
-			for j := i + 1; j < len(others); j++ {
-				if _, err = tx.ExecContext(ctx, `INSERT INTO most_mail_pair (account_id, a, b, messages, first_ts, last_ts)
-					VALUES (?, ?, ?, 1, ?, ?)
-					ON CONFLICT (account_id, a, b) DO UPDATE SET messages = messages + 1,
-						first_ts = MIN(first_ts, excluded.first_ts), last_ts = MAX(last_ts, excluded.last_ts)`,
-					accountID, others[i], others[j], m.TS, m.TS); err != nil {
-					return 0, err
-				}
-			}
+		if err = countPairs(ctx, tx, accountID, distinctIDs(m.Others), m.TS); err != nil {
+			return 0, err
 		}
 	}
 	// A correspondent is someone the user knows through this account (people.md "Only people the
@@ -140,6 +127,100 @@ func (s *Store) RecordMailHistory(ctx context.Context, accountID string, msgs []
 	}
 	if fresh > 0 {
 		// New provenance and counts: people's known status and Graph links are recomputed.
+		s.identityChanged(0)
+	}
+	return fresh, nil
+}
+
+// countCorrespondent adds one message or event to an identity's correspondent row.
+func countCorrespondent(ctx context.Context, tx *sql.Tx, accountID string, id int64, received, sent int, ts int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO most_mail_correspondent (account_id, identity_id, received, sent, first_ts, last_ts)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (account_id, identity_id) DO UPDATE SET received = received + excluded.received,
+			sent = sent + excluded.sent, first_ts = MIN(first_ts, excluded.first_ts), last_ts = MAX(last_ts, excluded.last_ts)`,
+		accountID, id, received, sent, ts, ts)
+	return err
+}
+
+// countPairs adds one message or event to every pair of the distinct, sorted ids.
+func countPairs(ctx context.Context, tx *sql.Tx, accountID string, ids []int64, ts int64) error {
+	for i := range ids {
+		for j := i + 1; j < len(ids); j++ {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO most_mail_pair (account_id, a, b, messages, first_ts, last_ts)
+				VALUES (?, ?, ?, 1, ?, ?)
+				ON CONFLICT (account_id, a, b) DO UPDATE SET messages = messages + 1,
+					first_ts = MIN(first_ts, excluded.first_ts), last_ts = MAX(last_ts, excluded.last_ts)`,
+				accountID, ids[i], ids[j], ts, ts); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// CalendarMaxAttendees is the most other attendees an event may have to count for anyone, the
+// graph's limit for a meeting.
+const CalendarMaxAttendees = 20
+
+// CalendarHistoryEvent is one phone calendar event instance the history pass counts
+// (data-model.md "Email correspondents", directory.md "History pass").
+type CalendarHistoryEvent struct {
+	// Key is the instance's stable key: its event and start.
+	Key string
+	// TS is the instance's start, Unix ms.
+	TS int64
+	// FromMe says the user organized it.
+	FromMe bool
+	// Others are the organizer and attendees other than the user, as identities.
+	Others []int64
+	// Skip marks an event counted for no one: cancelled, declined, not started yet or with more
+	// than CalendarMaxAttendees others.
+	Skip bool
+}
+
+// RecordCalendarHistory counts a page of event instances for a calendar account in one transaction,
+// in the email history tables: each other attendee as a correspondent (sent when the user
+// organized the event, received otherwise) and each pair of them. An instance the account has
+// already counted is skipped. Attendees get no provenance. It reports how many instances were new.
+func (s *Store) RecordCalendarHistory(ctx context.Context, accountID string, events []CalendarHistoryEvent) (int, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	fresh := 0
+	for _, ev := range events {
+		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO most_mail_seen (account_id, hash) VALUES (?, ?)`,
+			accountID, MailKeyHash(ev.Key))
+		if err != nil {
+			return 0, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			continue
+		}
+		fresh++
+		others := distinctIDs(ev.Others)
+		if ev.Skip || len(others) == 0 || len(others) > CalendarMaxAttendees {
+			continue
+		}
+		received, sent := 1, 0
+		if ev.FromMe {
+			received, sent = 0, 1
+		}
+		for _, id := range others {
+			if err = countCorrespondent(ctx, tx, accountID, id, received, sent, ev.TS); err != nil {
+				return 0, err
+			}
+		}
+		if err = countPairs(ctx, tx, accountID, others, ev.TS); err != nil {
+			return 0, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	if fresh > 0 {
+		// New counts: Graph links are recomputed.
 		s.identityChanged(0)
 	}
 	return fresh, nil

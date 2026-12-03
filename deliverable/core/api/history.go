@@ -132,6 +132,11 @@ func (c *Core) historyStatus() (*HistoryStatus, error) {
 			out.Sources = append(out.Sources, historySourceOf(t, st, j, out))
 		}
 	}
+	cals, err := c.calendarHistorySources(out)
+	if err != nil {
+		return nil, err
+	}
+	out.Sources = append(out.Sources, cals...)
 	return out, nil
 }
 
