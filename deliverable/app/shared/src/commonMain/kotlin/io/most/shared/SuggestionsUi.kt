@@ -321,13 +321,30 @@ private fun SuggestionRecalculationStatus(state: SuggestionsState) {
 }
 
 /** The suggestion cards as list items: group cards, then person cards (people.md "Suggestions"). */
+/** At most this many suggestion cards show at once (views.md "Merge suggestions page"). */
+const val VisibleSuggestionCards = 4
+
+/** The cards on screen, in order (group cards first), and how many more wait. Display only. */
+data class VisibleSuggestions<G, P>(val groups: List<G>, val persons: List<P>, val more: Int)
+
+fun <G, P> visibleSuggestionCards(groups: List<G>, persons: List<P>, limit: Int = VisibleSuggestionCards): VisibleSuggestions<G, P> {
+    val shownGroups = groups.take(limit)
+    val shownPersons = persons.take(limit - shownGroups.size)
+    return VisibleSuggestions(shownGroups, shownPersons, groups.size + persons.size - shownGroups.size - shownPersons.size)
+}
+
+/** The line under the shown cards: "1 more suggestion", "6 more suggestions". */
+fun moreSuggestionsLine(more: Int): String = "$more more ${if (more == 1) "suggestion" else "suggestions"}"
+
 fun LazyListScope.suggestionCards(
     state: SuggestionsState,
     api: Api,
     onOpenPerson: (Long) -> Unit,
     onOpenGroup: (Long) -> Unit,
 ) {
-    items(state.groupCardList, key = { it.key }) { card ->
+    // Up to 4 at a time; the next moves up when one is merged, dismissed or skipped.
+    val visible = visibleSuggestionCards(state.groupCardList, state.personCardList)
+    items(visible.groups, key = { it.key }) { card ->
         ClusterCard(
             key = card.key,
             heading = card.heading,
@@ -342,7 +359,7 @@ fun LazyListScope.suggestionCards(
             review = true,
         )
     }
-    items(state.personCardList, key = { it.key }) { card ->
+    items(visible.persons, key = { it.key }) { card ->
         val cluster = state.clusters.orEmpty().firstOrNull { "p:" + it.id == card.key }
         val details = state.clusters.orEmpty().flatMap { it.details }.associateBy { it.personId }
         ClusterCard(
@@ -357,6 +374,10 @@ fun LazyListScope.suggestionCards(
             onDismiss = { state.dismissPersons(api, card) },
             onSkip = { state.skipped += card.key },
         )
+    }
+    if (visible.more > 0) item(key = "more-suggestions") {
+        Text(moreSuggestionsLine(visible.more), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
 }
 

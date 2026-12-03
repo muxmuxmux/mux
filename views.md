@@ -3497,6 +3497,10 @@ Settings → People & contacts → **Merge suggestions** opens the **Merge sugge
 - The page shows the open merge suggestions as cards (see [people.md](people.md#suggestions-1)),
   one card per cluster of persons or groups that look alike, under a header that says how many
   ("3 suggested merges").
+- At most 4 cards show at once, in their usual order (group cards first, then person cards by
+  rank). Under them a line counts the rest ("6 more suggestions"); there is no show-all control.
+  When the user merges, dismisses or skips a card, the next one moves up, so up to 4 stay visible.
+  This only limits what is shown: the suggestions themselves and the header's count are unchanged.
 - Tapping a person candidate's row or picture opens their [contact profile](#contact-profile),
   never their chat.
 - Name and handle suggestions use the usual known-person rules (see [people.md](people.md#suggestions)).
