@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-voice-clone-sources",
+  "buildId": "android-20261203-hide-from-screen-share",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1845,6 +1845,11 @@
     {
       "id": "mux-own-voice",
       "description": "mux can read its replies in your own synthetic voice (Talk settings → mux's voice)",
+      "destination": "settings"
+    },
+    {
+      "id": "hide-from-screen-share",
+      "description": "Hide mux from screen sharing and recording, on by default (Settings → Privacy & security)",
       "destination": "settings"
     }
   ]
