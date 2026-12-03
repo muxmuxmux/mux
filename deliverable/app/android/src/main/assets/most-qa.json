@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-messenger-history-shake-graph",
+  "buildId": "android-20261203-background-ai-hub-refresh",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1821,6 +1821,21 @@
       "id": "graph-refresh-after-sync",
       "description": "Map and Graph fill in after the first sync instead of staying empty",
       "destination": "graph"
+    },
+    {
+      "id": "mux-background-ai-setting",
+      "description": "Choose how much mux works in the background: off, with your limits, or without limits",
+      "destination": "settings"
+    },
+    {
+      "id": "hub-pull-to-refresh",
+      "description": "Hub: pull down refreshes every account (spinner up to 15 s); a second pull within 30 s just flashes it",
+      "destination": "inbox"
+    },
+    {
+      "id": "hub-button-stack",
+      "description": "Hub: Search, +, Dial pad and mux buttons stack at the bottom right at one size and hide while scrolling",
+      "destination": "inbox"
     }
   ]
 }
