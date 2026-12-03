@@ -186,23 +186,52 @@ mark and the accessible name **Report email**. The popup checks the
 selected message and its receiving account. The choices start unchecked. **Apply** runs only the
 selected actions and reports their outcomes separately.
 
+- **Scope.** Archive, Report spam and Hide act on the provider thread of the selected email,
+  never on other threads. Gmail's thread is its `X-GM-THRID`. Outlook, IMAP and POP3 threads are
+  the reply chain on the same account (`Message-ID`, `In-Reply-To`, `References`); a message with
+  none of those headers joins by its normalized subject only together with the same participants
+  on the same account. Other threads shown in the same person or group view are untouched. The
+  choice names its scope: **Archive this email** for a one-message thread, otherwise **Archive
+  this thread (4 emails)**. In a view that shows several threads, such as the person view, the
+  popup also shows the thread's subject.
 - **Unsubscribe** is offered when the selected email's cached headers pass the authentication
   gate and provide a trusted unsubscribe method. The popup describes an email sent from the
   receiving account or a browser page the user needs to finish. The action uses the selected
   email's method. The thread menu still offers the sender's usual Unsubscribe flow.
 - **Mute this thread in mux** silences future alerts in this thread on this device. Mail still
   arrives. The action creates no rule for other messages from the sender.
-- **Archive this email** appears for a message in an active Inbox with a verified archive route.
-  Gmail removes its Inbox label. Outlook uses its existing IMAP Archive folder, retaining the
-  local message. **Report spam** moves a Gmail message to Spam. It requires the account's Spam
-  mailbox and server support for IMAP UID MOVE. Outlook Junk is outside the popup's supported
-  routes. IMAP and POP3 accounts keep their existing incoming server access.
-- When Gmail's **Report spam** is selected, the available **Archive this email** option
-  becomes checked and disabled. Its description explains that moving to Spam removes the email
-  from Inbox. Clearing Spam restores the user's previous Archive choice. **Apply** issues one
-  move to Spam for these effects and runs any selected independent actions. The core verifies
-  the exact account and mailbox UID before changing it. A confirmed action is kept when another
-  action fails. An unconfirmed external action is shown so the user can check its outcome.
+- **Archive** appears while a message of the thread is in an active Inbox with a verified archive
+  route. Gmail removes the Inbox label from every message of the thread, found on the server with
+  `UID SEARCH X-GM-THRID`. Outlook moves the thread's Inbox messages to its existing IMAP Archive
+  folder, retaining the local messages. **Report spam** moves every message of a Gmail thread to
+  Spam. It requires the account's Spam mailbox and server support for IMAP UID MOVE. Outlook Junk
+  is outside the popup's supported routes.
+- **Hide this thread in mux** is the choice for IMAP and POP3 accounts. These accounts never move
+  or delete mail on the server, and POP3 has no server folders at all, so the popup says so: the
+  thread leaves the `mux` Inbox on this device and the mail stays on the server. A new message in
+  the thread brings it back.
+- When Gmail's **Report spam** is selected, the available Archive option becomes checked and
+  disabled. Its description explains that moving to Spam removes the thread from Inbox. Clearing
+  Spam restores the user's previous Archive choice. **Apply** issues one move to Spam for these
+  effects and runs any selected independent actions. The core verifies the exact account,
+  mailbox and thread before changing it. The thread leaves the Inbox view at once and returns if
+  the server does not confirm the change. A confirmed action is kept when another action fails.
+- **After Apply.** When every selected action succeeds, the popup closes and a short
+  confirmation appears ("Reported as spam", "Archived", "Hidden in mux", "Unsubscribed" or
+  "Muted"). If the thread was the email channel's only content left in the Inbox, the channel
+  view closes too and returns to the previous screen; a person or group view stays and shows what
+  remains. When an action fails or its outcome is unconfirmed, the popup stays open with each
+  action's result, and failed actions can be selected again.
+- **Already handled.** Reporting an email that `mux` already moved to Spam or Trash, that left
+  the Inbox, or whose sender is already unsubscribed shows that state ("Already reported as
+  spam", "Already in Trash", "Already archived", "Unsubscribed") instead of an error, and offers
+  only the actions that still apply, such as Mute. An email that is no longer in `mux` for
+  another reason says "This email is no longer in this mailbox". `mux` offers no **Not spam** or
+  **Block sender** here: Gmail does not document moving a message out of Spam over IMAP
+  **[unverified]**, Outlook Junk is outside the popup's routes, and `mux` has no block of its own
+  for email (see [Unsubscribe](#confirmation-and-after)).
+- **Errors.** Only a real failure, such as an unreadable stored email or a mismatched account,
+  shows "Couldn't check the available actions" with what failed and a **Retry** button.
 
 ### Login
 
