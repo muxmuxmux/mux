@@ -172,7 +172,9 @@ internal class AndroidStorage private constructor(context: Context) {
             "databases" -> StorageCategory.Database
             "code_cache" -> StorageCategory.Temporary
             else -> if (path.startsWith(coreDir.resolveSibling("speech")) || path.startsWith(coreDir.resolveSibling("opus")) ||
-                path.startsWith(coreDir.resolveSibling("voiceclone-model"))) {
+                path.startsWith(coreDir.resolveSibling("voiceclone-model")) ||
+                // The mux voices (talk-mode.md "mux voices").
+                path.startsWith(coreDir.resolveSibling("voices"))) {
                 StorageCategory.Models
             } else StorageCategory.Other
         }

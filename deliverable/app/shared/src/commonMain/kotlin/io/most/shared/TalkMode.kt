@@ -42,6 +42,10 @@ data class TalkSettings(
         const val HEADSET = "talk.headset"
         const val FLOATING = "talk.floating"
         const val CLONED = "talk.cloned"
+        /** `talk.voice` for the system's default voice, chosen explicitly. */
+        const val SYSTEM_VOICE = "system"
+        /** Set once the talk area's mux voices offer was answered with Not now. */
+        const val VOICES_OFFER = "talk.voices_offer"
 
         val idleChoices = listOf(0, 2, 5, 10, 30)
 

@@ -39,7 +39,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.UUID
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 import kotlin.math.log10
@@ -70,7 +69,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
     private var denoiser: OfflineSpeechDenoiser? = null
 
     /** Synthesis runs on one thread; [generation] moves on at every stop, which ends the current utterance. */
-    private val speaker = Executors.newSingleThreadExecutor { r -> java.lang.Thread(r, "voice-clone-tts") }
+    // The speech thread shared with the mux voices, so the two never synthesize at once (SherpaRuntime).
+    private val speaker = SherpaRuntime.executor
     private var tts: OfflineTts? = null
     private val references = HashMap<Long, FloatArray>()
     private val generation = AtomicInteger()
