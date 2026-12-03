@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-labels-approval-cards",
+  "buildId": "android-20261203-labels-approval-talk",
   "items": [
     {
       "id": "connect-nfc-tap-share",
@@ -1906,6 +1906,16 @@
       "id": "approval-cards-explain",
       "description": "Cards that still ask under Allow now say why, with an opt-in for networks that ban automation",
       "destination": "settings"
+    },
+    {
+      "id": "talk-first-press-loads",
+      "description": "Open Talk mode and press right away: it says Loading speech, then sends what you said",
+      "destination": "inbox"
+    },
+    {
+      "id": "talk-retry-same-audio",
+      "description": "If Talk mode can't finish a transcript, Retry sends the same recording",
+      "destination": "inbox"
     }
   ]
 }
