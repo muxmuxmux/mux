@@ -20,7 +20,19 @@ data class VoiceNoteClip(
 )
 
 suspend fun Api.personVoiceNotes(personId: Long, limit: Int = 200): List<VoiceNoteClip> =
-    client.request("person.voice_notes", buildJsonObject { put("person_id", personId); put("limit", limit) })
+    client.request<List<VoiceNoteClip>?>("person.voice_notes", buildJsonObject { put("person_id", personId); put("limit", limit) })
+        .orEmpty()
+
+/**
+ * What the Voice clone page says when something fails: a [VoiceCloneError]'s own words, otherwise
+ * [fallback]. The failure's class goes to the content-free log; its message never reaches the screen,
+ * since raw errors can quote stored data.
+ */
+fun voiceCloneProblem(e: Exception, fallback: String): String {
+    if (e is VoiceCloneError) return e.message ?: fallback
+    voiceLog("voice clone: ${fallback.trimEnd('.')}: ${e::class.simpleName}")
+    return fallback
+}
 
 /** One file the voice clone model is made of, with its pinned size and hash. */
 data class VoiceCloneFile(val name: String, val url: String, val sizeBytes: Long, val sha256: String)

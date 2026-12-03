@@ -31,7 +31,8 @@ func (s *Store) PersonVoiceNotes(ctx context.Context, personID int64, limit int)
 		return nil, err
 	}
 	defer rows.Close()
-	var out []*VoiceNote
+	// An empty list, never null: the app decodes a JSON array.
+	out := []*VoiceNote{}
 	for rows.Next() {
 		v := &VoiceNote{}
 		it, err := scanItem(rowExtra{rows, []any{&v.Network, &v.ChatTitle, &v.ChatKind}})
