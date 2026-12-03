@@ -88,3 +88,34 @@ func TestMessengerFriends(t *testing.T) {
 		t.Fatal("nil table")
 	}
 }
+
+// History counts become roster activity per group, in milliseconds, without the user, direct chats
+// or broadcast senders.
+func TestWhatsAppHistoryActivity(t *testing.T) {
+	senders := []historySender{
+		{chat: "120363000000000001@g.us", sender: "421905000101@s.whatsapp.net", count: 4, first: 10, last: 20},
+		{chat: "120363000000000001@g.us", sender: "421905000100@s.whatsapp.net", count: 9, first: 5, last: 30},
+		{chat: "120363000000000001@g.us", sender: "987654321@lid", count: 1, first: 15, last: 15},
+		{chat: "120363000000000002@g.us", sender: "421905000102@s.whatsapp.net", count: 2, first: 40, last: 50},
+		{chat: "120363000000000002@g.us", sender: "status@broadcast", count: 2, first: 40, last: 50},
+		{chat: "421905000103@s.whatsapp.net", sender: "421905000103@s.whatsapp.net", count: 2, first: 40, last: 50},
+	}
+	ids := map[networkid.UserID]int64{}
+	got, err := whatsappHistoryActivity(senders, []string{"421905000100"},
+		func(types.JID) int64 { return 0 },
+		func(u networkid.UserID, _ types.JID) (int64, error) {
+			if ids[u] == 0 {
+				ids[u] = int64(len(ids) + 1)
+			}
+			return ids[u], nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || len(got[0].Members) != 2 || len(got[1].Members) != 1 {
+		t.Fatalf("activity %+v", got)
+	}
+	if m := got[0].Members[0]; m.Messages != 4 || m.FirstTS != 10000 || m.LastTS != 20000 {
+		t.Fatalf("member %+v", m)
+	}
+}

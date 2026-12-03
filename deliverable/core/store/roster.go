@@ -254,3 +254,63 @@ func (s *Store) CardPhonesNotOn(ctx context.Context, network string) ([]string, 
 	}
 	return out, rows.Err()
 }
+
+// RosterActivity is who wrote in one group and when, from history.
+type RosterActivity struct {
+	NativeID string
+	// ConversationID is the group's chat in mux, 0 when it has none.
+	ConversationID int64
+	Members        []RosterMemberActivity
+}
+
+// RosterMemberActivity is one member's messages in a group's history.
+type RosterMemberActivity struct {
+	IdentityID      int64
+	Messages        int
+	FirstTS, LastTS int64 // Unix ms
+}
+
+// ApplyRosterActivity records history counts in one transaction. A group or member history alone
+// shows is added, seen from their first to their last message. Counts are the history's totals and
+// never go down, since the bridge drops history it has copied into a chat.
+func (s *Store) ApplyRosterActivity(ctx context.Context, accountID string, groups []RosterActivity) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, g := range groups {
+		if g.NativeID == "" || len(g.Members) == 0 {
+			continue
+		}
+		first, last := g.Members[0].FirstTS, g.Members[0].LastTS
+		for _, m := range g.Members {
+			first, last = min(first, m.FirstTS), max(last, m.LastTS)
+		}
+		var id int64
+		var conv any
+		if g.ConversationID != 0 {
+			conv = g.ConversationID
+		}
+		// A group only history shows counts as left until a roster read finds the account in it.
+		if err = tx.QueryRowContext(ctx, `INSERT INTO most_roster_group (account_id, native_id, first_seen, last_seen, conversation_id, left_at)
+			VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (account_id, native_id) DO UPDATE SET first_seen = MIN(first_seen, excluded.first_seen),
+				conversation_id = COALESCE(excluded.conversation_id, most_roster_group.conversation_id)
+			RETURNING id`, accountID, g.NativeID, first, last, conv, last).Scan(&id); err != nil {
+			return err
+		}
+		for _, m := range g.Members {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO most_roster_member (group_id, identity_id, first_seen, last_seen, messages, first_ts, last_ts)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (group_id, identity_id) DO UPDATE SET messages = MAX(messages, excluded.messages),
+					first_ts = MIN(COALESCE(first_ts, excluded.first_ts), excluded.first_ts),
+					last_ts = MAX(COALESCE(last_ts, excluded.last_ts), excluded.last_ts),
+					first_seen = MIN(first_seen, excluded.first_ts)`,
+				id, m.IdentityID, m.FirstTS, m.LastTS, m.Messages, m.FirstTS, m.LastTS); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}

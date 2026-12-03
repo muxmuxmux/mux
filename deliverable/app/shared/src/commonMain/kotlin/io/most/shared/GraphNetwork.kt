@@ -289,6 +289,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var overridesLoaded by remember { mutableStateOf(false) }
     // Show me (graph.md "Show me"): off by default, kept in the global prefs.
     var showMe by remember { mutableStateOf(false) }
+    // The small-graph card (graph.md "Graph page"): its syncing line, Dismiss for this visit, and Add more sources.
+    val accounts = rememberAccountsList(api)
+    var growthDismissed by remember { mutableStateOf(false) }
+    var sourcesOpen by remember { mutableStateOf(false) }
     LaunchedEffect(api, networkScope) {
         api.client.events.collect { evt ->
             evt.exchangedPreference(ShowMePrefKey)?.let { showMe = showMeOf(it) }
@@ -491,7 +495,20 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     controller.insetEnd = panel.insetEndPx
                     val waitingForUnlinked = filters.wantsUnlinked && withUnlinked == null
                     val showWarning = !searchOpen && !waitingForUnlinked && shown.total > shown.nodes.size && !warningDismissed
-                    val showBottomCards = !shareState.framing && (showWarning || picked != null || circleSelected || comparing)
+                    val growth = graphGrowthCard(nodes.count { !it.me }, filters.wantsUnlinked, showMe, canShowMe = n.me != null,
+                        hidden = growthDismissed || searchOpen || shareState.framing || waitingForUnlinked || picked != null ||
+                            circleSelected || comparing, accounts = accounts)
+                    fun setShowMe(on: Boolean) {
+                        showMe = on
+                        scope.launch { try { api.setPref(0, ShowMePrefKey, if (on) "1" else "0") } catch (e: Exception) { e.rethrowCancellation() } }
+                    }
+                    val growthView: @Composable (Modifier) -> Unit = { modifier ->
+                        if (growth != null) GraphGrowthCardView(growth, modifier,
+                            onShowUnlinked = { filters = filters.copy(minStrength = 0) }, onShowMe = { setShowMe(true) },
+                            onAddSources = { sourcesOpen = true }, onDismiss = { growthDismissed = true })
+                    }
+                    val bottomGrowth = growth != null && !growth.centred
+                    val showBottomCards = !shareState.framing && (showWarning || bottomGrowth || picked != null || circleSelected || comparing)
                     val avoidBottomCards = picked != null || circleSelected || comparing || (showWarning && maxWidth - clearEnd < 328.dp)
                     var bottomCardsHeight by remember(showBottomCards) { mutableIntStateOf(0) }
                     val accountGraph = withUnlinked ?: n
@@ -525,12 +542,13 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             waitingForUnlinked -> Text(
                                 if (unlinkedFailed) "Couldn't load people with no links." else "Loading people with no links…",
                                 modifier = Modifier.align(Alignment.TopStart).padding(end = clearEnd).padding(16.dp))
-                            nodes.isEmpty() -> Text(
+                            nodes.isEmpty() && !(n.nodes.isEmpty() && growth != null) -> Text(
                                 if (n.nodes.isEmpty()) "No connections yet: people appear here once they share groups, emails or meetings."
                                 else "No people match these filters.",
                                 modifier = Modifier.align(Alignment.TopStart).padding(end = clearEnd).padding(16.dp))
                         }
                     }
+                    if (growth != null && growth.centred) growthView(Modifier.align(Alignment.Center).padding(end = clearEnd).padding(24.dp))
                     if (!shareState.framing) Column(Modifier.align(Alignment.BottomEnd).padding(end = clearEnd, bottom = clearBottom).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MapControlButton("Find a person", enabled = true, onClick = { searchOpen = true }) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
@@ -557,6 +575,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                 onDismiss = { warningDismissed = true },
                                 onShowAll = { filters = filters.copy(maxPeople = Int.MAX_VALUE) },
                             )
+                        }
+                        if (bottomGrowth) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val start = if (maxWidth >= 328.dp) 72.dp else 12.dp
+                            growthView(Modifier.align(Alignment.Center).padding(start = start, end = 72.dp))
                         }
                         if (comparing) {
                             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 72.dp)
@@ -649,16 +671,14 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                         onCircleSize = { circleSize = it }, onRetryCircleSize = { requestedRevision++ },
                         onReset = { filters = NetworkFilters(); circleSize = 0 },
                         auto = auto, overrides = overrides, onOverrides = { overrides = it },
-                        showMe = showMe, onShowMe = { on ->
-                            showMe = on
-                            scope.launch { try { api.setPref(0, ShowMePrefKey, if (on) "1" else "0") } catch (e: Exception) { e.rethrowCancellation() } }
-                        })
+                        showMe = showMe, onShowMe = ::setShowMe)
                     ShareFraming(shareState, shareLayer, "mux graph", onError = { error = it })
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.TopCenter).padding(48.dp)) }
         }
     }
+    if (sourcesOpen) AddSourcesSheet(accounts, onDismiss = { sourcesOpen = false })
 }
 
 /** The Graph's inline cap warning. Its buttons leave the graph interactive around the card. */
@@ -706,6 +726,29 @@ private fun GraphLimitWarning(shown: Int, eligible: Int, modifier: Modifier, onD
         FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onDismiss, colors = buttonColors) { Text("Dismiss") }
             TextButton(onClick = onShowAll, colors = buttonColors) { Text("Show all") }
+        }
+    }
+}
+
+/** The Graph page's small-graph card (graph.md "Graph page"): why it is small and what grows it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GraphGrowthCardView(
+    card: GraphGrowthCard, modifier: Modifier, onShowUnlinked: () -> Unit, onShowMe: () -> Unit,
+    onAddSources: () -> Unit, onDismiss: () -> Unit,
+) {
+    Column(modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+        .padding(horizontal = 12.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+        Text(GraphGrowthText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        card.syncing?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
+            if (card.showUnlinked) TextButton(onClick = onShowUnlinked) { Text("Show people with no links") }
+            if (card.showMe) TextButton(onClick = onShowMe) { Text("Show me") }
+            TextButton(onClick = onAddSources) { Text("Add more sources") }
+            TextButton(onClick = onDismiss) { Text("Dismiss") }
         }
     }
 }
