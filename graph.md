@@ -220,7 +220,9 @@ only while exact addresses are on, the phone's geocoder.
   `androidcontacts/device/<lookup key>`, the card's identity. A sync that finds the same fields
   adds nothing.
 - A card's **birthday** gives a `born_on` claim with the month, the day and, when the card has one,
-  the year. Android writes a yearless date as `--MM-DD`; both forms are read.
+  the year. Android writes a yearless date as `--MM-DD`. mux also reads day-month-year dates
+  with periods, dates with English month names, and slash dates when the day and month can be
+  distinguished without guessing.
 - A card's **anniversary** gives an `anniversary_on` claim; other dated events (custom labels) give
   an `anniversary_on` claim with their label as a qualifier.
 - A card's **postal address** gives a `lives_at` claim with the formatted address, city, region

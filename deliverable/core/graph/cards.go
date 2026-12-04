@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Card facts (graph.md "Card facts"): the extra fields of each phone contact card, handed to Graph
@@ -264,11 +265,12 @@ var (
 	isoDate      = regexp.MustCompile(`^(\d{4})-(\d{1,2})-(\d{1,2})`)
 	yearlessDate = regexp.MustCompile(`^--(\d{1,2})-?(\d{1,2})$`)
 	compactDate  = regexp.MustCompile(`^(\d{4})(\d{2})(\d{2})$`)
+	dottedDate   = regexp.MustCompile(`^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$`)
+	slashDate    = regexp.MustCompile(`^(\d{1,2})/(\d{1,2})/(\d{4})$`)
 )
 
-// ParseCardDate reads an address book's date: YYYY-MM-DD (with an optional time after it),
-// YYYYMMDD, or a yearless --MM-DD (graph.md "Card facts"). The year is 0 when unknown; years
-// before 1900 (placeholders such as 1604) count as unknown.
+// ParseCardDate reads a contact card's date, including recognizable legacy display formats
+// (graph.md "Card facts"). Years before 1900 (including placeholders such as 1604) are unknown.
 func ParseCardDate(s string) (year, month, day int, ok bool) {
 	s = strings.TrimSpace(s)
 	m := isoDate.FindStringSubmatch(s)
@@ -280,12 +282,13 @@ func ParseCardDate(s string) (year, month, day int, ok bool) {
 			m = []string{y[0], "0", y[1], y[2]}
 		}
 	}
-	if m == nil {
-		return 0, 0, 0, false
+	if m != nil {
+		year, _ = strconv.Atoi(m[1])
+		month, _ = strconv.Atoi(m[2])
+		day, _ = strconv.Atoi(m[3])
+	} else {
+		year, month, day = parseDisplayCardDate(s)
 	}
-	year, _ = strconv.Atoi(m[1])
-	month, _ = strconv.Atoi(m[2])
-	day, _ = strconv.Atoi(m[3])
 	if month < 1 || month > 12 || day < 1 || day > daysIn(month) {
 		return 0, 0, 0, false
 	}
@@ -293,6 +296,34 @@ func ParseCardDate(s string) (year, month, day int, ok bool) {
 		year = 0
 	}
 	return year, month, day, true
+}
+
+func parseDisplayCardDate(s string) (year, month, day int) {
+	if m := dottedDate.FindStringSubmatch(s); m != nil {
+		day, _ = strconv.Atoi(m[1])
+		month, _ = strconv.Atoi(m[2])
+		year, _ = strconv.Atoi(m[3])
+		return year, month, day
+	}
+	if m := slashDate.FindStringSubmatch(s); m != nil {
+		first, _ := strconv.Atoi(m[1])
+		second, _ := strconv.Atoi(m[2])
+		year, _ = strconv.Atoi(m[3])
+		switch {
+		case first > 12 || first == second:
+			return year, second, first
+		case second > 12:
+			return year, first, second
+		default:
+			return 0, 0, 0
+		}
+	}
+	for _, layout := range []string{"2 January 2006", "2 Jan 2006", "January 2, 2006", "Jan 2, 2006"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.Year(), int(t.Month()), t.Day()
+		}
+	}
+	return 0, 0, 0
 }
 
 func daysIn(month int) int {
