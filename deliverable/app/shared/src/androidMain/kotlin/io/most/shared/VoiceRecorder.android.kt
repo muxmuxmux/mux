@@ -37,11 +37,11 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorder {
     override val available = true
     var requestPermission: (() -> Unit)? = null
-    private var pending: Triple<VoiceFormat?, () -> Unit, (String) -> Unit>? = null
+    private var pending: (() -> Unit)? = null
+    private var permissionDenied: ((String) -> Unit)? = null
 
     private val lock = Any()
-    private var worker: java.lang.Thread? = null
-    private var record: AudioRecord? = null
+    @Volatile private var worker: java.lang.Thread? = null
     private var encoder: VoiceEncoder? = null
     private var format: VoiceFormat? = null
     @Volatile private var running = false
@@ -52,19 +52,31 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
     private val levels = ArrayList<Int>()
     private val speech = SpeechBuffer()
 
-    override fun start(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) {
+    private var speechFile: RecordedSpeech? = null
+    override val recordingError: String? get() = failure
+
+    override fun start(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) =
+        start(format, false, onStarted, onError)
+
+    override fun startTalk(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) =
+        start(format, true, onStarted, onError)
+
+    private fun start(format: VoiceFormat?, talk: Boolean, onStarted: () -> Unit, onError: (String) -> Unit) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            pending = Triple(format, onStarted, onError)
+            pending = { begin(format, talk, onStarted, onError) }
+            permissionDenied = onError
             requestPermission?.invoke()
             return
         }
-        begin(format, onStarted, onError)
+        begin(format, talk, onStarted, onError)
     }
 
     fun permissionResult(granted: Boolean) {
-        val (format, onStarted, onError) = pending ?: return
+        val start = pending ?: return
+        val denied = permissionDenied
         pending = null
-        if (granted) begin(format, onStarted, onError) else onError("mux needs the microphone to record")
+        permissionDenied = null
+        if (granted) start() else denied?.invoke("mux needs the microphone to record")
     }
 
     private val audio = context.getSystemService(android.media.AudioManager::class.java)
@@ -77,8 +89,12 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
         .build()
 
     @SuppressLint("MissingPermission")
-    private fun begin(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) {
+    private fun begin(format: VoiceFormat?, talk: Boolean, onStarted: () -> Unit, onError: (String) -> Unit) {
         cancel()
+        if (worker != null) {
+            onError("The previous recording is still stopping")
+            return
+        }
         if (inCall(audio)) {
             onError("Recording isn't available during a call")
             return
@@ -117,7 +133,17 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
             onError("Recording failed: the microphone is busy")
             return
         }
-        record = r
+        if (talk) {
+            try {
+                speechFile = RecordedSpeech(File(context.cacheDir, "talk").apply { mkdirs() })
+            } catch (e: Exception) {
+                r.release()
+                enc?.abort()
+                enc?.file?.delete()
+                onError("Could not open recording storage: ${e.message ?: "storage unavailable"}")
+                return
+            }
+        }
         encoder = enc
         this.format = format
         captured = 0
@@ -158,10 +184,10 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
                 slicePeak = maxOf(slicePeak, level)
                 sliceSamples += n
                 synchronized(lock) {
-                    speech.append(samples)
+                    speechFile?.append(samples) ?: speech.append(samples)
                     // One waveform value per 100 ms.
                     if (sliceSamples >= VoicePcm.CAPTURE_RATE / 10) {
-                        levels.add(slicePeak)
+                        if (enc != null && levels.size <= MAX_WAVEFORM_SLICES) levels.add(slicePeak)
                         slicePeak = 0
                         sliceSamples = 0
                     }
@@ -190,24 +216,32 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
 
     override fun level(): Int = if (paused) 0 else peak.getAndSet(0)
 
-    override val speechSampleCount: Long get() = synchronized(lock) { speech.size }
-    override fun speechSamples(from: Long): FloatArray = synchronized(lock) { speech.from(from) }
+    override val speechSampleCount: Long get() = synchronized(lock) { speechFile?.size ?: speech.size }
+    override fun speechSamples(from: Long): FloatArray = speechChunk(from, (speechSampleCount - from).coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
+    override fun speechChunk(from: Long, count: Int): FloatArray = synchronized(lock) {
+        speechFile?.read(from, count) ?: speech.from(from, count)
+    }
     override fun dropSpeechBefore(index: Long) = synchronized(lock) { speech.dropBefore(index) }
 
-    private fun halt() {
+    private fun halt(): Boolean {
         audio.abandonAudioFocusRequest(focus)
         running = false
-        worker?.join(2_000)
-        worker = null
-        record = null
+        val thread = worker ?: return true
+        thread.join(2_000)
+        if (thread.isAlive) {
+            failure = "The microphone did not stop cleanly"
+            return false
+        }
+        synchronized(lock) { if (worker === thread) worker = null }
+        return true
     }
 
     override fun stop(): PickedFile? {
         if (worker == null) return null
-        halt()
+        if (!halt()) return null
         val enc = encoder ?: return null
         encoder = null
-        val duration = elapsedMs.toInt()
+        val duration = elapsedMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val f = format ?: VoiceFormat.OggOpus
         val ok = failure == null && runCatching { enc.finish(captured) }.isSuccess
         if (!ok || enc.file.length() == 0L || duration < VoiceSession.MIN_VOICE_MS) {
@@ -215,16 +249,35 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
             enc.file.delete()
             return null
         }
-        val wave = synchronized(lock) { VoicePcm.waveform(levels) }
+        val wave = synchronized(lock) { if (levels.size > MAX_WAVEFORM_SLICES) emptyList() else VoicePcm.waveform(levels) }
         return PickedFile(enc.file.path, f.mime, f.fileName, durationMs = duration, waveform = wave)
     }
 
     override fun cancel() {
         pending = null
-        halt()
+        permissionDenied = null
+        if (halt()) {
+            synchronized(lock) { discardCapture() }
+        } else {
+            val stopping = worker ?: return
+            java.lang.Thread({
+                stopping.join()
+                synchronized(lock) {
+                    if (worker === stopping) {
+                        discardCapture()
+                        worker = null
+                    }
+                }
+            }, "mux-voice-cleanup").start()
+        }
+    }
+
+    private fun discardCapture() {
         encoder?.let { it.abort(); it.file.delete() }
         encoder = null
-        synchronized(lock) { speech.clear() }
+        speech.clear()
+        speechFile?.close()
+        speechFile = null
     }
 
     override fun discard(file: PickedFile) {
@@ -234,6 +287,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
     private companion object {
         /** 20 ms at 48 kHz. */
         const val FRAME = 960
+        const val MAX_WAVEFORM_SLICES = 18_000
     }
 }
 
@@ -265,12 +319,15 @@ private class VoiceEncoder(format: VoiceFormat, val file: File) {
 
     fun feed(pcm: ShortArray, count: Int, firstSample: Long) {
         var off = 0
+        var idle = 0
         while (off < count) {
             val idx = codec.dequeueInputBuffer(10_000)
             if (idx < 0) {
+                check(++idle <= 100) { "The voice encoder stopped accepting audio" }
                 drain(false)
                 continue
             }
+            idle = 0
             val buf = codec.getInputBuffer(idx)!!
             buf.clear()
             val n = minOf(count - off, buf.remaining() / 2)

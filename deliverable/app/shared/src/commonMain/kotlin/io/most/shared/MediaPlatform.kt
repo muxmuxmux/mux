@@ -44,6 +44,10 @@ interface VoiceRecorder {
      * the microphone runs.
      */
     fun start(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit)
+    /** Talk keeps captured speech in temporary storage independently of inference speed. */
+    fun startTalk(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) =
+        start(format, onStarted, onError)
+    val recordingError: String? get() = null
     fun pause()
     fun resume()
     /** Stops and returns the note, or null when nothing was recorded or no format was asked for. */
@@ -60,6 +64,11 @@ interface VoiceRecorder {
     val speechSampleCount: Long
     /** The speech samples from [from] (absolute) to now. */
     fun speechSamples(from: Long): FloatArray
+    /** Reads at most one inference window starting at an absolute sample index. */
+    fun speechChunk(from: Long, count: Int): FloatArray = speechSamples(from).let {
+        check(it.size >= count) { "Recorded audio is missing" }
+        if (it.size == count) it else it.copyOf(count)
+    }
     /** Lets the recorder forget the speech samples before [index]. */
     fun dropSpeechBefore(index: Long)
 }

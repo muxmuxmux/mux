@@ -239,14 +239,15 @@ class TalkModeTest {
     private val note = PickedFile("/tmp/voice.ogg", VoiceFormat.OggOpus.mime, VoiceFormat.OggOpus.fileName, durationMs = 3000)
 
     @Test
-    fun aVoiceSendThatNeverAnswersTimesOutAndKeepsTheNoteForRetry() = kotlinx.coroutines.test.runTest {
+    fun aVoiceSendThatNeverAnswersKeepsTheNoteAndBlocksBlindRetry() = kotlinx.coroutines.test.runTest {
         val sender = TalkSender(sendVoice = { kotlinx.coroutines.awaitCancellation() }, sendText = { null })
         var result: TalkSendResult? = null
         launch { result = sender.send(TalkSendPlan(voice = true, text = true), note, "hello") }
         testScheduler.advanceTimeBy(TalkSender.VOICE_TIMEOUT_MS + 1)
         testScheduler.runCurrent()
-        assertEquals("Sending the voice note timed out", result?.notice)
-        assertEquals(TalkRetry(note, "hello"), result?.retry)
+        assertEquals("Voice-note delivery is unconfirmed. Check the chat before sending again.", result?.notice)
+        assertEquals(TalkRetry(note, "hello", unconfirmed = true), result?.retry)
+        assertTrue(sender.retry(result!!.retry!!).failed)
     }
 
     @Test
@@ -265,7 +266,8 @@ class TalkModeTest {
         launch { result = sender.send(TalkSendPlan(voice = false, text = true), null, "hi") }
         testScheduler.advanceTimeBy(TalkSender.TEXT_TIMEOUT_MS + 1)
         testScheduler.runCurrent()
-        assertEquals("Sending timed out", result?.notice)
+        assertEquals("Text delivery is unconfirmed. Check the chat before sending again.", result?.notice)
+        assertEquals(TalkRetry(null, "hi", unconfirmed = true), result?.retry)
     }
 
     @Test

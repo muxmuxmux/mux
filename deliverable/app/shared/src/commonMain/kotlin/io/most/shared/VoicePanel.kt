@@ -66,6 +66,7 @@ class ComposerVoiceHost(
     val active: MutableState<Boolean> = mutableStateOf(false),
     /** Set while Talk mode is on: the composer then shows only the talk area (talk-mode.md). */
     val talk: MutableState<Boolean> = mutableStateOf(false),
+    val submitTalk: (suspend (String, String) -> String?)? = null,
 )
 
 val LocalComposerVoice = compositionLocalOf<ComposerVoiceHost?> { null }

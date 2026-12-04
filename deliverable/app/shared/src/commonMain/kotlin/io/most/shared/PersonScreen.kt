@@ -711,7 +711,7 @@ fun PersonScreen(
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.personCursor())
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
-            suspend fun sendOn(t: ReplyTarget, text: String, mentions: ChatMentionContext? = null): Item? {
+            suspend fun sendOn(t: ReplyTarget, text: String, mentions: ChatMentionContext? = null, talk: Boolean = false): Item? {
                 // Email: a reply to the chosen email, or a new email to the chosen address (views.md).
                 emailReply?.let { r ->
                     val sent = api.emailReply(r.itemId, r.all, text, profileId)
@@ -762,6 +762,9 @@ fun PersonScreen(
                     is ReplyTarget.Existing -> t.channel.id
                     is ReplyTarget.New -> api.startPersonChat(personId, profileId, t.option).id
                     is ReplyTarget.Email -> return null
+                }
+                if (talk && t is ReplyTarget.New) {
+                    talkTextLimitError(text, api.features(conv).maxTextLength)?.let { error(it) }
                 }
                 // A reply or an edit in progress goes with it (views.md "Person view").
                 val sent = timeline.send(conv, text, mentions)
@@ -858,6 +861,11 @@ fun PersonScreen(
                     pending = pendingSends.takeUnless { multiMode },
                     translate = translateSend.takeIf { !multiMode && targetConv != null && emailReply == null },
                     api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
+                    talkTextLimit = targetConv?.let { timeline.featuresFor(it).maxTextLength } ?: 0,
+                    onTalkSend = { text, mentions ->
+                        check(activeNow && profileNow == profileId && !sending) { "The selected chat is no longer ready to send" }
+                        sendOn(target, text, mentions, talk = true)
+                    },
                     onSend = send@{ mentions ->
                         if (multiMode) {
                             if (multiSending || !canSendMulti || !activeNow || profileNow != profileId) return@send

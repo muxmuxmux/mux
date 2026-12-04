@@ -266,7 +266,13 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
             }
         }
 
-        override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+        override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String =
+            recognize(samples, true, onInferenceStarted)
+
+        override suspend fun transcribeChunk(samples: FloatArray, onInferenceStarted: () -> Unit): String =
+            recognize(samples, false, onInferenceStarted)
+
+        private suspend fun recognize(samples: FloatArray, livePreview: Boolean, onInferenceStarted: () -> Unit): String {
             val waitStart = nowMillis()
             // Native inference can't be interrupted. Let the caller stop waiting without releasing
             // the shared lock until the native call returns.
@@ -274,7 +280,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
                 engineLock.withLock {
                     val model = activeModel ?: throw IllegalStateException("No speech model is installed")
                     voiceLog("voice engine lock_wait_ms=${nowMillis() - waitStart} model=$model")
-                    LanguageTools.speech.transcribeSamples(samples, model, "auto", onInferenceStarted)
+                    LanguageTools.speech.transcribeSamples(samples, model, "auto", livePreview, onInferenceStarted)
                 }.text.trim()
             }
             try {

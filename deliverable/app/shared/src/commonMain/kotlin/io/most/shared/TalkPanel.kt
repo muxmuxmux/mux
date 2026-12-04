@@ -31,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The talk area (talk-mode.md "The talk area"): the whole composer as one hold-to-talk button,
@@ -61,7 +59,7 @@ internal fun TalkPanel(
     recorder: VoiceRecorder,
     host: ComposerVoiceHost?,
     sendability: VoiceSendability,
-    maxDurationMs: Long,
+    voiceLimitMs: Long?,
     sendVoice: suspend (PickedFile) -> String?,
     sendText: suspend (String) -> String?,
     onExit: () -> Unit,
@@ -97,8 +95,11 @@ internal fun TalkPanel(
     }
     var synthetic by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<VoiceSession?>(null) }
-    var binding by remember { mutableStateOf<VoiceDraft?>(null) }
+    var splice by remember { mutableStateOf<DraftSplice?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var finalizing by remember { mutableStateOf(false) }
+    var cancelled by remember { mutableStateOf(false) }
+    var recordingMode by remember { mutableStateOf(settings.sends) }
     var speaking by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var model by remember { mutableStateOf(false) }
@@ -140,13 +141,12 @@ internal fun TalkPanel(
     OnAppBackground { exit() }
     DisposableEffect(Unit) {
         onDispose {
-            session?.let { s -> binding?.clear(); s.close() }
+            session?.let { s -> s.close() }
             failed?.session?.close()
         }
     }
 
     val listening = session?.takeIf { it.phase != VoicePhase.Closed }
-    listening?.let { s -> binding?.let { b -> if (host != null) BindVoiceDraft(b, s, host) } }
     LaunchedEffect(listening) {
         val s = listening ?: return@LaunchedEffect
         var n = 0
@@ -165,65 +165,76 @@ internal fun TalkPanel(
         output.stop()
         notice = null
         lastActivity = nowMillis()
-        val s = VoiceSession(recorder, sendability, maxDurationMs, st.liveTranscriber, scope)
-        binding = host?.let { VoiceDraft(it, s) }
+        recordingMode = current.sends
+        val format = (sendability as? VoiceSendability.Yes)?.format.takeUnless { recordingMode == TalkSends.Text }
+        val s = VoiceSession(recorder, sendability, Long.MAX_VALUE, st.liveTranscriber, scope,
+            talk = true, captureFormat = format)
+        splice = host?.let { DraftSplice(it.draft(), it.cursor()) }
         session = s
         s.start()
         if (s.phase == VoicePhase.Closed) {
             notice = s.error
             session = null
-            binding = null
+            splice = null
         }
     }
 
     fun cancel(reason: String?) {
         val s = session ?: return
-        binding?.clear()
         s.close()
         session = null
-        binding = null
+        splice = null
         notice = reason
     }
 
-    // Text goes through the composer's own Send where there is one, after the draft holds it.
-    fun textSender(b: VoiceDraft?): suspend (String) -> String? = { text ->
-        if (host != null && b != null && host.send != null) {
-            b.push(text)
-            // Let the composer see the new draft before its Send reads it; never wait for frames that
-            // may not come (screen off): a short bound is enough.
-            withTimeoutOrNull(500) { withFrameNanos {}; withFrameNanos {} }
-            host.send.invoke()
-            null
+    fun textSender(draft: DraftSplice?): suspend (String) -> String? = { text ->
+        val submit = host?.submitTalk
+        if (submit != null && draft != null) {
+            val base = draft.before + draft.after
+            submit(draft.compose(text), base)
         } else sendText(text)
     }
 
     /** Runs one release, or a Retry of a failed one, and settles the talk area either way. */
     fun settle(s: VoiceSession, run: suspend (TalkSender) -> TalkSendResult) {
         busy = true
+        cancelled = false
         lastActivity = nowMillis()
         scope.launch {
             var keep = false
             try {
-                val result = run(TalkSender(sendVoice, textSender(binding)))
-                notice = result.notice
-                if (result.retry != null) {
+                val result = run(TalkSender(sendVoice, textSender(splice)))
+                val outcome = if (cancelled) TalkSendResult("Transcription cancelled", TalkRetry(null, null)) else result
+                notice = outcome.notice
+                if (outcome.retry != null) {
                     keep = true
-                    failed = TalkFailure(s, result.notice ?: "Sending failed", result.retry)
+                    failed = TalkFailure(s, outcome.notice ?: "Sending failed", outcome.retry)
                 } else failed = null
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 notice = e.message ?: "Sending failed"
+                keep = true
+                failed = TalkFailure(s, notice!!, TalkRetry(null, null))
             } finally {
                 if (!keep) {
                     s.close()
                     if (failed?.session === s) failed = null
                 }
-                if (session === s) {
-                    session = null
-                    if (!keep) binding = null
-                }
+                if (session === s) session = null
+                if (!keep) splice = null
                 busy = false
+                finalizing = false
                 lastActivity = nowMillis()
+            }
+        }
+    }
+
+    fun finish(s: VoiceSession) {
+        finalizing = true
+        settle(s) { sender ->
+            sendTalkRecording(s, recordingMode, voiceLimitMs, sender) {
+                finalizing = false
+                !cancelled
             }
         }
     }
@@ -231,43 +242,25 @@ internal fun TalkPanel(
     // A release (or the second tap) sends; nothing else does (talk-mode.md "What a press sends").
     fun release() {
         val s = session ?: return
+        if (busy) return
         if (s.phase == VoicePhase.Starting) return cancel(null)
-        if (current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500) return cancel("Hold to talk")
-        settle(s) { sender ->
-            val text = s.finish(keepTranscribing = true, transcriptTimeoutMs = VoiceSession.PASS_TIMEOUT_MS)
-            val plan = talkSendPlan(current.sends, sendability, text, s.hasSpeechModel)
-            if (!plan.text && !plan.voice && s.transcriptIncomplete) {
-                TalkSendResult(s.error ?: "Transcription didn't finish in time", TalkRetry(null, null))
-            } else {
-                if (!plan.text) binding?.clear()
-                val r = sender.send(plan, s.recordedFile, text)
-                if (!r.failed && plan.text && s.transcriptIncomplete) r.copy(notice = "Sent what was transcribed; the rest wasn't ready in time") else r
-            }
+        if (current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500 && s.captureError == null) {
+            return cancel("Hold to talk")
         }
+        finish(s)
     }
 
-    /** Retry of a failed release: waits longer for a transcript that wasn't ready, or resends. */
     fun retry() {
         val f = failed ?: return
-        settle(f.session) { sender ->
-            if (f.retry.voice == null && f.retry.text == null) {
-                val s = f.session
-                s.awaitTranscript(VoiceSession.PASS_TIMEOUT_MS, keepTranscribing = true)
-                val text = s.transcript.trim()
-                val plan = talkSendPlan(current.sends, sendability, text, s.hasSpeechModel)
-                if (!plan.text && !plan.voice && s.transcriptIncomplete) {
-                    TalkSendResult(s.error ?: "Transcription didn't finish in time", f.retry)
-                } else sender.send(plan, s.recordedFile, text)
-            } else sender.retry(f.retry)
-        }
+        if (f.retry.voice == null && f.retry.text == null) finish(f.session)
+        else settle(f.session) { sender -> sender.retry(f.retry) }
     }
 
     fun discard() {
         val f = failed ?: return
         failed = null
-        if (binding != null) binding?.clear()
         f.session.close()
-        binding = null
+        splice = null
         notice = null
     }
 
@@ -277,7 +270,7 @@ internal fun TalkPanel(
     // The gesture detector outlives recompositions; it calls the latest handlers.
     val onDown by rememberUpdatedState<() -> Unit>({ start() })
     val onUp by rememberUpdatedState<() -> Unit>({ release() })
-    val onCancel by rememberUpdatedState<() -> Unit>({ cancel("Cancelled") })
+    val onCancel by rememberUpdatedState<() -> Unit>({ if (!busy) cancel("Cancelled") })
     val onTap by rememberUpdatedState<() -> Unit>({ toggle() })
 
     val colors = MaterialTheme.colorScheme
@@ -292,11 +285,22 @@ internal fun TalkPanel(
             TextButton(onClick = onSettings) { Text("Talk settings") }
         }
         val settling = session ?: failed?.session
+        if (busy && finalizing && settling != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${formatVoiceDuration(settling.transcribedMs)} of ${formatVoiceDuration(settling.elapsedMs)} transcribed",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    cancelled = true
+                    settling.cancelTranscription()
+                }) { Text("Cancel") }
+            }
+        }
         val label = when {
             busy && settling?.waitingForModel == true -> "Preparing speech model…"
-            busy && settling?.transcribing == true -> "Finishing transcript…"
+            busy && finalizing -> "Finishing transcript…"
             busy -> "Sending…"
             active && listening?.phase == VoicePhase.Starting -> "Starting…"
+            active && listening?.captureError != null -> listening?.captureError ?: "Recording failed"
             active -> if (settings.press == TalkPress.Hold) "Listening… release to send" else "Listening… tap to send"
             speaking -> synthetic?.let { "Speaking… · Synthetic voice · $it" } ?: "Speaking…"
             // Pressing works while the model loads; the transcript follows once it's ready.
@@ -338,7 +342,7 @@ internal fun TalkPanel(
                         Spacer(Modifier.width(8.dp))
                         LevelBars(s.levels, colors.onPrimaryContainer, Modifier.width(160.dp).height(20.dp))
                     }
-                    if (s.transcript.isNotBlank()) Text(s.transcript, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    if (s.transcript.isNotBlank()) Text(s.transcript.takeLast(600), maxLines = 3, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -356,10 +360,24 @@ internal fun TalkPanel(
             TextButton(onClick = { model = true }) { Text("Get a speech model") }
         }
         val f = failed
-        if (f != null && !busy) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(f.reason, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = colors.error)
-            TextButton(onClick = { retry() }) { Text("Retry") }
-            TextButton(onClick = { discard() }) { Text("Discard") }
+        if (f != null && !busy) {
+            Text(f.reason, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = colors.error)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val fullText = f.session.completeTalkTranscript
+                val draft = splice
+                if (host != null && draft != null && !fullText.isNullOrBlank()) {
+                    TextButton(onClick = {
+                        val currentDraft = host.draft()
+                        val insertion = if (currentDraft == draft.before + draft.after) draft
+                            else DraftSplice(currentDraft, host.cursor())
+                        host.setDraft(insertion.compose(fullText))
+                        discard()
+                        exit()
+                    }) { Text("Use as draft") }
+                }
+                if (!f.retry.unconfirmed) TextButton(onClick = { retry() }) { Text("Retry") }
+                TextButton(onClick = { discard() }) { Text("Discard") }
+            }
         } else notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 2.dp)) }
     }
     if (model) SpeechModelDialog(st, onDismiss = { model = false }, onInstalled = { model = false })

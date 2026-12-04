@@ -423,7 +423,7 @@ fun ComposerMediaButtons(
     if (talk && mic) {
         TalkPanel(api, conversationId, talkGroup, talkMux, recorder, voiceHost,
             sendability = if (canSend) voiceSendability(media) else VoiceSendability.No("This chat doesn't take voice messages"),
-            maxDurationMs = voiceMaxDurationMs(media),
+            voiceLimitMs = media?.kinds?.get("voice")?.maxDurationS?.takeIf { it > 0 }?.let { it * 1000 },
             sendVoice = { file -> runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
             // TalkSender bounds both sends with a timeout.
             sendText = { text -> runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },

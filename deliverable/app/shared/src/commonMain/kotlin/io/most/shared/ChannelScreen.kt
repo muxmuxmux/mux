@@ -709,6 +709,22 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             shareKey = ShareDestination.Chat(conversationId).key, mediaKnown = features.known || threadWithoutFiles)
                     }
                 },
+                talkTextLimit = features.maxTextLength,
+                onTalkSend = { text, mentions ->
+                    check(activeNow && profileNow == profileId && editing == null) { "The selected chat is no longer ready to send" }
+                    val mail = emailReply
+                    val item = if (mail != null) api.emailReply(mail.itemId, mail.all, text, profileId)
+                        else api.sendMessage(conversationId, text, replyingTo?.nativeId, mentions, profileId)
+                    replyingTo = null
+                    emailReply = null
+                    error = null
+                    if (mail == null) muxAI?.started()
+                    if (item != null && item.conversationId == conversationId && items.none { it.id == item.id }) {
+                        items = (items + item).sortedBy { it.ts }
+                    }
+                    dirty.trySend(Unit)
+                    toNewest()
+                },
                 onSend = { mentions ->
                     if (mentions == null && editing == null && emailReply == null && translateSend.interceptSend()) return@ReplyComposer
                     val original = draft

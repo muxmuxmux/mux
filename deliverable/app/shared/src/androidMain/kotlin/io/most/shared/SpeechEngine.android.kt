@@ -149,6 +149,7 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         samples: FloatArray,
         modelId: String,
         language: String,
+        livePreview: Boolean,
         onInferenceStarted: () -> Unit,
     ): Transcript = withContext(Dispatchers.Default) {
         val context = coroutineContext
@@ -157,7 +158,7 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
             load(modelId)
             context.ensureActive()
             onInferenceStarted()
-            recognize(samples, language, live = true)
+            recognize(samples, language, live = livePreview)
         }
     }
 
