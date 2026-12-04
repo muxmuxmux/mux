@@ -223,11 +223,15 @@ the user's own voice can do this, never a friend's.
 - **Settings → Talk mode → mux's voice** chooses the voice of the mux assistant's replies:
   **Same as Talk voice** (the default), **System voice**, a system voice, the mux voices, or **My
   voice** while the user's own voice is built and turned on. On supported Android builds,
-  **Set up my voice** in the same section opens the user's own Voice clone page. After the
-  voice is built, **Manage my voice** returns to that page.
+  **Set up my voice** in the same section opens the owner's Voice clone page, as does **Voice clone**
+  in the mux assistant profile menu. **Build voice** prepares a voice for preview. On the owner's
+  page, **Use this voice** accepts it and selects **My voice** for the mux assistant.
+  If a voice was already accepted, **Use for mux** selects it without rebuilding. A later choice
+  in Talk settings takes precedence. This selection applies to mux assistant replies across profiles.
+  After the voice is built, **Manage my voice** returns to the page.
 - **My voice** reads the mux assistant's replies in Talk mode, as they stream or when complete, in
   English only. Anything else, and every failure, falls back to the Talk voice. While it speaks the
-  talk area shows "Synthetic voice · You".
+  talk area shows "Synthetic voice · You". Queued replies use the selection when playback starts.
 - The choice can never point at a friend's voice. The app only resolves **My voice** to a voice built
   on the user's own profile, and a friend's voice never reads the mux assistant.
 - The user's voice has the same protections as a friend's: it stays on the device, is never

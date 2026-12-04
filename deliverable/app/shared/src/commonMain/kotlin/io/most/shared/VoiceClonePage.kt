@@ -61,6 +61,9 @@ private fun clipLength(ms: Long): String = "${ms / 60000}:${((ms / 1000) % 60).t
 @Composable
 fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
     val engine = VoiceCloning.engine
+    val prefs = api.itemTextState
+    val ownerId = rememberMuxVoiceOwner(api)
+    LaunchedEffect(ownerId) { if (ownerId == personId) prefs.loadGlobal() }
     val scope = rememberCoroutineScope()
     val player = LocalAudioPlayer.current ?: rememberAudioPlayer()
     val recorder = rememberVoiceRecorder()
@@ -173,6 +176,23 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         }
     }
 
+    fun useVoice(v: PersonVoice) {
+        building = true
+        error = null
+        scope.launch {
+            try {
+                val currentOwner = if (v.self) api.primarySelfPersonId() else null
+                useBuiltVoice(engine, v, currentOwner, prefs::saveMuxVoice)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = voiceCloneProblem(e, "Couldn't save the voice selection. Try again.")
+            } finally {
+                voice = engine.voices().firstOrNull { it.personId == personId }
+                building = false
+            }
+        }
+    }
+
     fun preview(v: PersonVoice) {
         if (speaking) { engine.stop(); speaking = false; return }
         speaking = true
@@ -220,7 +240,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Text(if (self) "Build a synthetic copy of your own voice from voice notes you sent or a sample you record. " +
-                    "mux can then read its replies to you in it (Talk settings → mux's voice). It stays on this device."
+                    "Preview it, then choose Use this voice to select it for mux replies in Talk mode. It stays on this device."
                     else "Build a synthetic copy of $name's voice from voice notes they sent or a sample you record. " +
                     "Talk mode can then read their messages to you in it. It stays on this device.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -254,8 +274,17 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                 }
             }
 
-            voice?.let { v -> item { VoiceCard(v, speaking, building, onPreview = { preview(v) },
-                onUse = { engine.save(v.copy(accepted = true, enabled = true)); voice = engine.voices().firstOrNull { it.personId == personId } },
+            voice?.let { v -> item {
+                val muxSelected = prefs.globalPrefs?.get(TalkSettings.MUX_VOICE) == TalkSettings.MUX_VOICE_SELF
+                VoiceCard(v, speaking, building, muxSelected && v.self && personId == ownerId, onPreview = { preview(v) },
+                onUse = {
+                    if (v.self) useVoice(v)
+                    else {
+                        engine.save(v.copy(accepted = true, enabled = true))
+                        voice = engine.voices().firstOrNull { it.personId == personId }
+                    }
+                },
+                onUseForMux = if (v.active && v.self && personId == ownerId && !muxSelected) ({ useVoice(v) }) else null,
                 onDiscard = { engine.stop(); engine.deleteVoice(personId, withSamples = false); voice = null },
                 onToggle = { engine.save(v.copy(enabled = !v.enabled)); voice = engine.voices().firstOrNull { it.personId == personId } },
                 onDelete = { confirmingDelete = true }) } }
@@ -356,19 +385,21 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
 
 @Composable
 private fun VoiceCard(
-    v: PersonVoice, speaking: Boolean, building: Boolean,
-    onPreview: () -> Unit, onUse: () -> Unit, onDiscard: () -> Unit, onToggle: () -> Unit, onDelete: () -> Unit,
+    v: PersonVoice, speaking: Boolean, building: Boolean, muxSelected: Boolean,
+    onPreview: () -> Unit, onUse: () -> Unit, onUseForMux: (() -> Unit)?, onDiscard: () -> Unit, onToggle: () -> Unit, onDelete: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(when {
                 !v.accepted -> "New voice: listen before using it"
+                v.enabled && v.self -> if (muxSelected) "Selected for mux Talk" else "Voice ready"
                 v.enabled -> "Voice in use"
                 else -> "Voice turned off"
             }, style = MaterialTheme.typography.titleSmall)
             Text("Built ${clipDate(v.builtAt)} from ${v.clips} ${if (v.clips == 1) "clip" else "clips"}, " +
                 "${(v.speechMs + 500) / 1000} s of speech. Permission confirmed ${clipDate(v.consentAt)}.",
                 style = MaterialTheme.typography.bodySmall)
+            if (onUseForMux != null) TextButton(enabled = !building, onClick = onUseForMux) { Text("Use for mux") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !building, onClick = onPreview) { Text(if (speaking) "Stop" else "Preview") }
                 if (!v.accepted) {

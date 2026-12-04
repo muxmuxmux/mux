@@ -86,6 +86,7 @@ internal fun TalkPanel(
         if (selection.mux) MuxVoices.platform?.warmUp(selection.voice)
     }
     val current by rememberUpdatedState(settings)
+    val ownerId by rememberUpdatedState(rememberMuxVoiceOwner(api, mux && VoiceCloning.engine.available))
     val scope = rememberCoroutineScope()
     // The mux voices or the system voices, by the Talk voice setting (talk-mode.md "mux voices").
     val systemOutput = rememberTalkOutput()
@@ -107,12 +108,13 @@ internal fun TalkPanel(
     var failed by remember { mutableStateOf<TalkFailure?>(null) }
     var lastActivity by remember { mutableLongStateOf(nowMillis()) }
     val exit by rememberUpdatedState(onExit)
-    val reader = remember(conversationId) {
+    val reader = remember(conversationId, mux, group, output) {
         conversationId?.let { id ->
             TalkReader(output, id, group, mux, nowMillis(), settings = { current },
                 onSpeaking = { speaking = it; lastActivity = nowMillis() },
                 onNotice = { notice = it },
                 voices = { VoiceCloning.engine.voices() },
+                ownerId = { ownerId },
                 onSynthetic = { synthetic = it })
         }
     }

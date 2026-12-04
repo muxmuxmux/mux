@@ -23,7 +23,7 @@ class FakeVoiceEngine(var installed: Boolean = true, var fails: Boolean = false)
     override suspend fun build(personId: Long, identityIds: List<Long>, name: String, consentAt: Long, paths: List<String>): PersonVoice =
         throw VoiceCloneError("not in tests")
     override fun voices() = stored
-    override fun save(voice: PersonVoice) {}
+    override fun save(voice: PersonVoice) { stored = stored.filterNot { it.personId == voice.personId } + voice }
     override fun deleteVoice(personId: Long, withSamples: Boolean) {}
     override fun deleteAllVoices() {}
     override fun samples(personId: Long) = emptyList<VoiceSample>()

@@ -69,6 +69,21 @@ internal suspend fun Api.myVoiceDestination(): Screen {
     return personId?.let { Screen.VoiceClone(it) } ?: settingsRouteScreen("my-addresses")
 }
 
+@Composable
+internal fun rememberMuxVoiceOwner(api: Api, enabled: Boolean = true): Long? {
+    var ownerId by remember(api, enabled) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(api, enabled) {
+        if (!enabled) return@LaunchedEffect
+        suspend fun refresh() {
+            ownerId = try { api.primarySelfPersonId() }
+            catch (e: Exception) { e.rethrowCancellation(); null }
+        }
+        refresh()
+        api.client.events.collect { if (it.type() == "people.changed") refresh() }
+    }
+    return ownerId
+}
+
 suspend fun Api.selfAddresses(): SelfAddresses = client.request("people.self_addresses", buildJsonObject {})
 
 /** This is me (a whole person) or This address is mine (some of its identities). */

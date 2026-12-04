@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,9 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit, onMyVoice: () -> Unit) {
     val st = api.itemTextState
     LaunchedEffect(Unit) { st.loadGlobal() }
     val t = TalkSettings.from(st.globalPrefs)
+    val ownerId = rememberMuxVoiceOwner(api, VoiceCloning.engine.available)
+    val scope = rememberCoroutineScope()
+    var muxVoiceError by remember { mutableStateOf<String?>(null) }
     val output = rememberTalkOutput()
     LaunchedEffect(Unit) { MuxVoices.refresh() }
     var voices by remember { mutableStateOf<List<TalkVoice>>(emptyList()) }
@@ -97,7 +101,7 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit, onMyVoice: () -> Unit) {
             }
             // mux's voice (talk-mode.md "Your own voice for mux"): only the user's own synthetic voice can be offered.
             Text("mux's voice", style = MaterialTheme.typography.labelLarge)
-            val savedVoice = VoiceCloning.engine.voices().firstOrNull { it.self }
+            val savedVoice = VoiceCloning.engine.voices().firstOrNull { it.self && it.personId == ownerId }
             val ownVoice = savedVoice?.takeIf { it.active }
             Choices(t.muxVoice, buildList {
                 add("" to "Same as Talk voice")
@@ -107,7 +111,18 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit, onMyVoice: () -> Unit) {
                 if (ownVoice != null || t.muxVoice == TalkSettings.MUX_VOICE_SELF) {
                     add(TalkSettings.MUX_VOICE_SELF to if (ownVoice != null) "My voice (synthetic)" else "My voice (not built or turned off)")
                 }
-            }) { set(TalkSettings.MUX_VOICE, it) }
+            }) { choice ->
+                scope.launch {
+                    try {
+                        st.saveMuxVoice(choice)
+                        muxVoiceError = null
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        muxVoiceError = "Couldn't save mux's voice. Try again."
+                    }
+                }
+            }
+            muxVoiceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (VoiceCloning.engine.available) {
                 TextButton(onClick = onMyVoice) {
                     Text(if (savedVoice == null) "Set up my voice" else "Manage my voice")
