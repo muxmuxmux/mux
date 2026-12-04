@@ -23,6 +23,7 @@ internal data class NotificationConversationAppearance(
     val members: List<AvatarMember>,
     val group: Boolean,
     val newestEmailSenderIcon: Boolean,
+    val directSenderIcon: Boolean,
 )
 
 internal fun notificationConversationAppearance(
@@ -37,6 +38,7 @@ internal fun notificationConversationAppearance(
         members = if (conversation.avatar.isBlank()) members else emptyList(),
         group = if (email) members.isNotEmpty() || unreadEmailSenders > 1 else conversation.kind != "dm",
         newestEmailSenderIcon = email && members.isEmpty() && conversation.avatar.isBlank(),
+        directSenderIcon = !email && conversation.kind == "dm",
     )
 }
 

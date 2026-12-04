@@ -957,6 +957,14 @@ object Notifications {
             .setConversationTitle(blast?.name ?: if (appearance.group) emailText?.title ?: conv.title else null)
             .setGroupConversation(groupStyle)
         val people = HashMap<String, Person>()
+        // A sender can acquire a photo while older lines are still in the notification.
+        val directSender = if (appearance.directSenderIcon) lines.lastOrNull { it.sender != null } else null
+        val directPerson = directSender?.let { line ->
+            val name = line.sender ?: conv.title
+            val key = line.senderKey ?: name
+            val icon = avatarIcon(context, line.avatar, conv.network, name, fallbackUri = conv.avatar)
+            Person.Builder().setName(name).setKey(key).setIcon(icon).build().also { people[key] = it }
+        }
         for (l in lines) {
             val email = l.email
             val sender = (email?.sender?.ifBlank { null } ?: l.sender)?.let { name ->
@@ -977,7 +985,7 @@ object Notifications {
             avatarIcon(context, l.avatar, conv.network, l.email?.sender.orEmpty())
         }
         val collage = appearance.members.takeIf { it.isNotEmpty() }?.let { conversationMemberAvatar(context, conv.network, it) }
-        val conversationIcon = collage ?: emailIcon ?: avatarIcon(context, conv.avatar, conv.network, conv.title)
+        val conversationIcon = collage ?: emailIcon ?: directPerson?.icon ?: avatarIcon(context, conv.avatar, conv.network, conv.title)
 
         // A long-lived shortcut puts the notification in Android's Conversations section.
         val shortcut = ShortcutInfoCompat.Builder(context, shortcutId(conv.id))
@@ -987,7 +995,7 @@ object Notifications {
             .setIcon(conversationIcon ?: IconCompat.createWithResource(context, R.drawable.ic_launcher))
             .apply {
                 if (!appearance.group) {
-                    val person = if (emailText != null) emailPerson else people.values.firstOrNull()
+                    val person = if (emailText != null) emailPerson else directPerson ?: people.values.firstOrNull()
                     person?.let { setPerson(it) }
                 }
             }
@@ -1065,7 +1073,7 @@ object Notifications {
             .setWhen(lines.last().ts)
             .setNumber(lines.size)
             .apply {
-                if (emailText != null || appearance.group) {
+                if (emailText != null || appearance.group || directPerson != null) {
                     conversationIcon?.let { setLargeIcon(it.toIcon(context)) }
                 }
             }
@@ -1247,13 +1255,15 @@ object Notifications {
      * badge has something to sit on. Without a network it is the plain picture, or null to let
      * Android draw the initial.
      */
-    fun avatarIcon(context: Context, uri: String, network: String? = null, name: String = ""): IconCompat? {
-        val picture = cachedAvatar(context, uri)
+    fun avatarIcon(context: Context, uri: String, network: String? = null, name: String = "", fallbackUri: String = ""): IconCompat? {
+        val primary = cachedAvatar(context, uri)
+        val picture = primary ?: fallbackUri.takeUnless { it == uri }?.let { cachedAvatar(context, it) }
+        val pictureUri = if (primary != null || picture == null) uri else fallbackUri
         if (network == null) return picture?.let { IconCompat.createWithBitmap(it) }
         val night = notificationNight(context)
         val mode = io.most.shared.notificationBadgeMode(io.most.shared.NetworkLogos.colour, night)
         // A letter avatar takes the theme's colours, so it is kept per theme.
-        val key = io.most.shared.notificationBadgeKey(network, uri, if (picture == null) "$name|${if (night) "dark" else "light"}" else "", mode)
+        val key = io.most.shared.notificationBadgeKey(network, pictureUri, if (picture == null) "$name|${if (night) "dark" else "light"}" else "", mode)
         val badged = synchronized(avatars) { avatars[key] } ?: runCatching {
             NotificationIcons.badged(context, picture ?: NotificationIcons.letterAvatar(name, AVATAR_PX, night), network, mode)
         }.getOrNull()?.also { synchronized(avatars) { avatars[key] = it } }

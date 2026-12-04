@@ -457,8 +457,10 @@ no updates.
   network photo, else their sender logo (see [sender-logos.md](sender-logos.md#picture-priority)),
   else the app's letter avatar: the first letter (a phone number's last 3 digits, see
   [views.md](views.md#hub-list)) in bold on the theme's secondary container colour,
-  as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
-  picture is the sender's. A one-time code's notification shows its sender's picture too, and a
+  as the in-app avatar draws it, in the phone's light or dark theme. For a one-to-one chat, use the
+  newest incoming sender's picture for the sender, conversation shortcut, and private large icon.
+  If that picture cannot be loaded, try the chat's picture before using the letter. A one-time
+  code's notification shows its sender's picture too, and a
   request's notification shows the requester's (see [requests.md](requests.md#notifications)).
   For conversations with multiple member pictures in the app, the private notification and
   conversation shortcut show the same arrangement of up to four members. A chosen conversation
