@@ -1,14 +1,45 @@
 package io.most.shared
 
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Saving and editing phone contacts (contacts.md "Saving and editing phone contacts"). */
 class PhoneContactSaveTest {
     private val google = PhoneContactAccount("alice@example.com", "com.google", "alice@example.com")
     private val local = PhoneContactAccount(null, null, "On this phone")
+
+    @Test
+    fun aDialPadRequestOpensTheTemporaryMuxProfileOnce() {
+        val number = "+16135550103"
+        val stack = BackStack(Screen.Hub)
+        val request = NavRequest.DialContact(number)
+        applyNavRequest(stack, request)
+        applyNavRequest(stack, request)
+        assertEquals(Screen.DialContactProfile(number), stack.top.screen)
+        stack.pop()
+        assertEquals(Screen.Hub, stack.top.screen)
+    }
+
+    @Test
+    fun dialPadUsesTheExactCardOrAnExistingMuxPersonAndLeavesUnknownNumbersUnsaved() = runTest {
+        val number = "+16135550103"
+        assertEquals(42L, resolveDialContactProfile(number,
+            lookupKey = { "bob" },
+            cardPerson = { assertEquals("bob", it); 42L },
+            knownPerson = { error("an exact device contact wins") }))
+        assertEquals(43L, resolveDialContactProfile(number,
+            lookupKey = { null },
+            cardPerson = { error("no device contact to sync") },
+            knownPerson = { assertEquals(number, it); DialContact.Known("Bob Example", 43L) }))
+        assertNull(resolveDialContactProfile(number,
+            lookupKey = { null },
+            cardPerson = { error("opening an unsaved number must not create a card") },
+            knownPerson = { DialContact.Unsaved }))
+    }
 
     @Test
     fun aDraftNeedsANameNumberOrAddressAndDropsBlankRows() {

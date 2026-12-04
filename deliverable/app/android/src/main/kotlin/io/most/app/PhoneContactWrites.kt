@@ -1,6 +1,7 @@
 package io.most.app
 
 import android.Manifest
+import android.accounts.AccountManager
 import android.content.ContentProviderOperation
 import android.content.ContentResolver
 import android.content.ContentUris
@@ -129,9 +130,7 @@ internal class PhoneContactWrites(private val context: Context, private val regi
      * plus this phone. Messaging apps' contact accounts, which do not upload, are left out.
      */
     fun accounts(): Pair<List<PhoneContactAccount>, String?> {
-        val uploading = ContentResolver.getSyncAdapterTypes()
-            .filter { it.authority == ContactsContract.AUTHORITY && it.supportsUploading() && it.isUserVisible }
-            .map { it.accountType }.toSet()
+        val uploading = writableContactAccountTypes()
         val counts = linkedMapOf<Pair<String?, String?>, Int>()
         cr.query(RawContacts.CONTENT_URI, arrayOf(RawContacts.ACCOUNT_NAME, RawContacts.ACCOUNT_TYPE),
             "${RawContacts.DELETED} = 0 AND ${RawContacts.RAW_CONTACT_IS_READ_ONLY} = 0", null, null)?.use { c ->
@@ -140,6 +139,9 @@ internal class PhoneContactWrites(private val context: Context, private val regi
                 counts[key] = (counts[key] ?: 0) + 1
             }
         }
+        // On Android 8+, only accounts visible to mux (including those explicitly chosen) appear.
+        runCatching { AccountManager.get(context).accounts }.getOrDefault(emptyArray())
+            .filter { it.type in uploading }.forEach { counts.putIfAbsent(it.name to it.type, 0) }
         val accounts = counts.entries
             .filter { (key, _) -> key.second == null || key.second in uploading }
             .sortedByDescending { it.value }
@@ -165,6 +167,7 @@ internal class PhoneContactWrites(private val context: Context, private val regi
             "Allow saving phone contacts first."
         }
         check(draft.canSave) { "Add a name, number or email address." }
+        check(accounts().first.any { it.key == account.key }) { "That contacts account is no longer available." }
         for (number in draft.cleanPhones) {
             savedNameFor(number)?.let { error("This number is already saved as $it.") }
         }
@@ -379,3 +382,7 @@ internal class PhoneContactWrites(private val context: Context, private val regi
         }
     }
 }
+
+internal fun writableContactAccountTypes(): Set<String> = ContentResolver.getSyncAdapterTypes()
+    .filter { it.authority == ContactsContract.AUTHORITY && it.supportsUploading() && it.isUserVisible }
+    .map { it.accountType }.toSet()

@@ -29,6 +29,8 @@ final class MacSystemSources {
         try queue.sync {
             func text(_ key: String) -> String { params[key] as? String ?? "" }
             switch method {
+            case "desktop.contacts.capabilities":
+                return ["notes": contacts.notesAllowed]
             case "desktop.contacts.containers":
                 return try contacts.writableContainers()
             case "desktop.contacts.create":
@@ -36,12 +38,16 @@ final class MacSystemSources {
                 let path = text("photo_path")
                 if !path.isEmpty { photo = try? Data(contentsOf: URL(fileURLWithPath: path)) }
                 return try contacts.createContact(container: text("container"), given: text("given"), family: text("family"),
-                    phones: params["phones"] as? [String] ?? [], emails: params["emails"] as? [String] ?? [], photo: photo)
+                    phones: params["phones"] as? [String] ?? [], emails: params["emails"] as? [String] ?? [],
+                    note: text("note"), photo: photo)
             case "desktop.contacts.name":
                 return try contacts.name(of: text("id"))
             case "desktop.contacts.edit_name":
                 try contacts.editName(of: text("id"), oldGiven: text("old_given"), oldFamily: text("old_family"),
                     given: text("given"), family: text("family"))
+                return NSNull()
+            case "desktop.contacts.edit_note":
+                try contacts.writeNote(to: text("id"), old: text("old"), value: text("value"))
                 return NSNull()
             case "desktop.contacts.add":
                 try contacts.addDetail(to: text("id"), kind: text("kind"), value: text("value"))

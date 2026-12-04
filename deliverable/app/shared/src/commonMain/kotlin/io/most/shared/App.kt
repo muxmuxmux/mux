@@ -48,6 +48,8 @@ sealed interface Screen {
     @Serializable
     data class Profile(val personId: Long) : Screen
     @Serializable
+    data class DialContactProfile(val number: String) : Screen
+    @Serializable
     data class ComparePeople(val personIds: List<Long>, val openPicker: Boolean = false) : Screen
     @Serializable
     data class Activity(val personId: Long) : Screen
@@ -256,7 +258,10 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         LocalOpenTalkSettings provides { push(Screen.TalkSettings) },
         LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
         LocalCalendarOpenSource provides { source -> push(Screen.Channel(source.conversationId, source.title)) },
-    ) { SaveContactHost(api, onOpenPerson = { push(Screen.Profile(it)) }) {
+    ) { SaveContactHost(api, onOpenPerson = {
+        val profile = Screen.Profile(it)
+        if (stack.top.screen is Screen.DialContactProfile) replace(profile) else push(profile)
+    }) {
         Surface {
             LinkSheetHost(api) // every link's tap and long-press (links.md)
             // Each stack entry gets its own state, so two person views in a row never share a filter.
@@ -345,6 +350,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                         onOpenProfile = { push(Screen.Profile(it)) })
                 }
+                is Screen.DialContactProfile -> DialContactProfileScreen(api, s.number, onBack = { pop() },
+                    onResolved = { replace(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
                     onOpenMuxProfile = { replace(Screen.MuxAssistantProfile) },
                     onDeviceOwnerChanged = { replace(Screen.Profile(it)) },

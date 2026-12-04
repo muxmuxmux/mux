@@ -166,11 +166,14 @@ Without the role, everything above works as described and the phone's own dialer
   right, which deletes a digit (holding it clears them). Both the phone app's dial pad and the one
   in mux's search use this layout (see [views.md](views.md#hub-search)).
 - **The contact button** appears once a digit is typed and follows the number as it is typed,
-  matched by its normalized form only, so typing never waits. For a number a saved contact or a
-  known person holds, it shows a person icon that opens their profile. For any other number it
-  shows **Add contact**, which offers **Create contact** and **Add to existing contact** (see
-  [contacts.md](contacts.md#saving-and-editing-phone-contacts)). The phone app's dial pad matches
-  through the phone's contacts and opens either in mux.
+  matched by its normalized form, so typing never waits. The phone app's dial pad opens the
+  contact's profile in mux. It checks the phone's address book when access is granted and mux's
+  existing people even when phone contacts are off. A number with no match opens a temporary mux
+  profile with the number and **Create contact** and **Add to existing contact** actions (see
+  [contacts.md](contacts.md#saving-and-editing-phone-contacts)). The temporary profile creates no
+  person, contact or conversation. If phone contacts are off, the profile offers **Use phone
+  contacts** to check for an existing contact. Saving explicitly opens the permanent profile.
+  In hub search, **Add contact** offers the two save actions directly.
 - [Rotary dial](#rotary-dial) is the optional alternative to the keys and Call. The in-call
   **Keypad** always stays keys, because touch tones need speed.
 - **SIM choice:** with one SIM, or when Android has a default SIM for calls, the call uses it. With

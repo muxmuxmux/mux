@@ -79,7 +79,15 @@ internal data class ContactField(val kind: String, val value: String, val source
 }
 
 @Serializable
-private data class DetailsPhoneCard(val key: String, val name: String, val identityId: Long)
+private data class DetailsPhoneCard(
+    val key: String, val name: String, val identityId: Long, val network: String = "androidcontacts",
+)
+
+private fun String.deviceContactFieldWritable(kind: String, notesSupported: Boolean): Boolean = when (this) {
+    "androidcontacts" -> kind in phoneWritableKinds
+    "maccontacts" -> kind == "note" && notesSupported
+    else -> false
+}
 
 @Serializable
 private data class ContactDetailsData(
@@ -295,11 +303,13 @@ internal fun ContactDetailsPresentation(
                             TextButton(onClick = { storage = null; editor = current }) { Text("Edit in mux") }
                             TextButton(onClick = { storage = null; removing = current }) { Text("Remove") }
                         }
-                        if (source.network == "androidcontacts" && field.kind in phoneWritableKinds && PhoneContactsHook.editDetail != null) {
+                        val notesSupported by PhoneContactsHook.nativeNoteSupported.collectAsState()
+                        if (source.network == PhoneContactsHook.cardNetwork &&
+                            source.network.deviceContactFieldWritable(field.kind, notesSupported) && PhoneContactsHook.editDetail != null) {
                             TextButton(onClick = {
                                 storage = null
                                 editor = ContactFieldDraft(field.kind, source.value, source.label, phoneOriginal = source)
-                            }) { Text("Edit in Phone contacts") }
+                            }) { Text(if (source.network == "maccontacts") "Edit in Mac Contacts" else "Edit in Phone contacts") }
                         }
                     }
                     TextButton(onClick = {
@@ -328,8 +338,9 @@ internal fun ContactDetailsPresentation(
         )
     }
     editor?.let { draft ->
-        val cards = draft.phoneOriginal?.let { source -> details.phoneCards.filter { it.identityId == source.identityId } }
-            ?: details.phoneCards
+        val nativeCards = details.phoneCards.filter { it.network == PhoneContactsHook.cardNetwork }
+        val cards = draft.phoneOriginal?.let { source -> nativeCards.filter { it.identityId == source.identityId } }
+            ?: nativeCards
         EditContactFieldDialog(draft, cards, busy = busy, failure = error,
             onDismiss = { editor = null; error = null }) { changed, target ->
             busy = true
@@ -383,8 +394,11 @@ private fun EditContactFieldDialog(
     var selectedStorage by remember { mutableStateOf<String?>(null) }
     var targets by remember { mutableStateOf<List<PhoneContactTarget>>(emptyList()) }
     val writeAccess by PhoneContactsHook.writeAccess.collectAsState()
+    val notesSupported by PhoneContactsHook.nativeNoteSupported.collectAsState()
+    val network = PhoneContactsHook.cardNetwork
+    val contactsLabel = if (network == "maccontacts") "Mac Contacts" else "Phone contacts"
     val phoneSupported = PhoneContactsHook.addDetail != null && phoneCards.isNotEmpty() && initial.local == null &&
-        initial.correction == null && draft.kind in phoneWritableKinds
+        initial.correction == null && network.deviceContactFieldWritable(draft.kind, notesSupported)
     val phoneOnly = initial.phoneOriginal != null
     var checkingTargets by remember(phoneCards, writeAccess, phoneSupported) {
         mutableStateOf(writeAccess && phoneSupported)
@@ -427,7 +441,7 @@ private fun EditContactFieldDialog(
                     label = { Text(if (draft.kind == "birthday") "Date · YYYY-MM-DD" else "Value") },
                     singleLine = draft.kind !in setOf("postal", "note", "bio"), enabled = !busy)
                 TextButton(onClick = { targetMenu = true }, enabled = !busy && phoneSupported) {
-                    Text(target?.let { "Phone contacts · ${it.label}" } ?: when {
+                    Text(target?.let { "$contactsLabel · ${it.label}" } ?: when {
                         checkingTargets -> "Checking phone contacts…"
                         phoneOnly -> "Choose phone card"
                         needsDestination -> "Choose storage"
@@ -439,11 +453,11 @@ private fun EditContactFieldDialog(
                         selectedStorage = "most"; targetMenu = false
                     })
                     if (phoneSupported) {
-                        if (!writeAccess) DropdownMenuItem(text = { Text("Allow editing phone contacts") }, onClick = {
+                        if (!writeAccess) DropdownMenuItem(text = { Text("Allow editing $contactsLabel") }, onClick = {
                             targetMenu = false
                             PhoneContactsHook.requestWrite?.invoke()
                         })
-                        for (destination in targets) DropdownMenuItem(text = { Text("Phone contacts · ${destination.label}") }, onClick = {
+                        for (destination in targets) DropdownMenuItem(text = { Text("$contactsLabel · ${destination.label}") }, onClick = {
                             selectedStorage = destination.id; targetMenu = false
                         })
                     }

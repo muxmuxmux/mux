@@ -83,6 +83,36 @@ func TestContactDetailsUnionAndLocalEdits(t *testing.T) {
 	}
 }
 
+func TestContactDetailsMacContactNote(t *testing.T) {
+	c, _ := newBareCore(t)
+	const fixtureNote = "Met at the library."
+	const lookupKey = "fixture-mac-card"
+	call(t, c, "contacts.device_sync", map[string]any{"network": "maccontacts", "region": "CA", "contacts": []map[string]any{{
+		"key": lookupKey, "name": "Alice Fixture", "emails": []string{"alice@example.com"},
+		"details": []store.ContactDetailValue{{Kind: "note", Value: fixtureNote}},
+	}}})
+	id, err := c.cardPerson("maccontacts", lookupKey)
+	if err != nil || id <= 0 {
+		t.Fatalf("resolve Mac contact: id %d, err %v", id, err)
+	}
+	var details contactDetails
+	if err := json.Unmarshal(call(t, c, "person.details", contactDetailParams{
+		PersonID: id, ProfileID: store.EverythingProfile,
+	}), &details); err != nil {
+		t.Fatal(err)
+	}
+	if len(details.PhoneCards) != 1 || details.PhoneCards[0].Network != "maccontacts" ||
+		details.PhoneCards[0].Key != lookupKey {
+		t.Fatalf("native Mac write target missing: %+v", details.PhoneCards)
+	}
+	if !slices.ContainsFunc(details.Rows, func(row contactDetailRow) bool {
+		return row.Kind == "note" && row.Value == fixtureNote && len(row.Sources) == 1 &&
+			row.Sources[0].IdentityID == details.PhoneCards[0].IdentityID
+	}) {
+		t.Fatalf("note did not retain its original native Mac card: %+v", details.Rows)
+	}
+}
+
 func TestContactDetailsProviderAccountAndCorrection(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := c.ctx

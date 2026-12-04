@@ -242,6 +242,7 @@ class DialContactActions(
     val onCreate: () -> Unit,
     val onAddExisting: () -> Unit,
     val onOpenProfile: (DialContact.Known) -> Unit,
+    val onOpenUnsavedProfile: (() -> Unit)? = null,
 )
 
 /**
@@ -333,7 +334,7 @@ fun DialContactButton(actions: DialContactActions, modifier: Modifier = Modifier
             Icon(Glyphs.Contact, contentDescription = "View ${contact.name.ifBlank { "contact" }}", modifier = Modifier.size(26.dp))
         }
         DialContact.Unsaved -> Box(modifier) {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(DialSideButton.dp)) {
+            IconButton(onClick = { actions.onOpenUnsavedProfile?.invoke() ?: run { menu = true } }, modifier = Modifier.size(DialSideButton.dp)) {
                 Icon(Glyphs.PersonAdd, contentDescription = "Add contact", modifier = Modifier.size(26.dp))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

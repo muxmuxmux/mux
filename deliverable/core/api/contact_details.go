@@ -41,6 +41,7 @@ type contactDetailRow struct {
 }
 
 type contactPhoneCard struct {
+	Network    string `json:"network"`
 	Key        string `json:"key"`
 	Name       string `json:"name"`
 	IdentityID int64  `json:"identity_id"`
@@ -229,8 +230,8 @@ func (c *Core) contactDetails(ctx context.Context, personID int64, profileID str
 				typedPhones = typedPhones || value.Kind == "phone"
 				typedEmails = typedEmails || value.Kind == "email"
 			}
-			if ident.Network == "androidcontacts" && strings.HasPrefix(ident.NativeID, "device/") {
-				out.PhoneCards = append(out.PhoneCards, contactPhoneCard{Key: strings.TrimPrefix(ident.NativeID, "device/"),
+			if strings.HasPrefix(ident.NativeID, "device/") {
+				out.PhoneCards = append(out.PhoneCards, contactPhoneCard{Network: ident.Network, Key: strings.TrimPrefix(ident.NativeID, "device/"),
 					Name: ident.DisplayName, IdentityID: ident.ID})
 			}
 		}
