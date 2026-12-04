@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-contacts-calendar-graph",
+  "buildId": "android-20261204-story-pager",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2155,6 +2155,11 @@
     {
       "id": "graph-bulk-email-filter",
       "description": "Keep bulk mail out of Graph relationships and extracted facts",
+      "destination": "graph"
+    },
+    {
+      "id": "story-viewer-pager-stable",
+      "description": "Contact stories stay open when the story list changes",
       "destination": "graph"
     }
   ]
