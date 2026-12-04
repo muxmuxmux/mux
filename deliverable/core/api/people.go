@@ -508,6 +508,16 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		about, err := c.refreshProfileAbout(ctx, p.ConversationID)
 		return about, ok, err
 
+	case "person.linkedin_open":
+		p, err := parse[struct {
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		return c.openLinkedInProfile(ctx, p.PersonID, p.ProfileID), ok, nil
+
 	case "person.get":
 		p, err := parse[struct {
 			mergeParams

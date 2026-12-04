@@ -356,6 +356,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
                     onOpenMuxProfile = { replace(Screen.MuxAssistantProfile) },
                     onDeviceOwnerChanged = { replace(Screen.Profile(it)) },
+                    onPersonRegrouped = { replace(Screen.Profile(it)) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
                     onMessage = { id -> stack.openChatFromProfile(id) },
                     onMessageSteam = { id, option -> push(Screen.Person(id, steamAccount = option.accountId, steamIdentity = option.identityId)) },

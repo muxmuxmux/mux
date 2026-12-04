@@ -3562,7 +3562,7 @@ Each chat account's settings page has a **Contacts sync** section (see
 
 - **Sync contacts:** Off, On demand or Weekly, the account's contacts-sync setting, shown when the
   network has a directory; Messenger and LinkedIn instead say that `mux` only searches them while
-  the user types.
+  the user types, with one additional check when opening an imported LinkedIn profile.
 - Its status: how many people, the last full pass, the next step, today's requests and the last
   error.
 - **Remove synced contacts** drops the account's directory and search provenance.
