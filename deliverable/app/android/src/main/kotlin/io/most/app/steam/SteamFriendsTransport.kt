@@ -160,7 +160,7 @@ internal class SteamFriendsTransport(
 
     suspend fun connect() = withContext(Dispatchers.IO) {
         if (endpoint == null) client.connect() else client.connect(endpoint)
-        withTimeout(REQUEST_TIMEOUT_MS) { connected.await() }
+        awaitSteamRequest("connect", REQUEST_TIMEOUT_MS) { connected.await() }
     }
 
     suspend fun approveQr(onChallenge: (String) -> Unit): SteamCredentials {
@@ -190,7 +190,7 @@ internal class SteamFriendsTransport(
             ),
             machineId,
         )
-        val result = withTimeout(REQUEST_TIMEOUT_MS) { loggedOn.await() }
+        val result = awaitSteamRequest("logon", REQUEST_TIMEOUT_MS) { loggedOn.await() }
         checkResult("logon", result.result)
         return result.clientSteamID?.convertToUInt64()?.takeIf { it != 0L }
             ?: client.steamID?.convertToUInt64()?.takeIf { it != 0L }
@@ -198,7 +198,7 @@ internal class SteamFriendsTransport(
     }
 
     suspend fun activePeers(): List<Long> {
-        val response = withTimeout(REQUEST_TIMEOUT_MS) {
+        val response = awaitSteamRequest("conversation list", REQUEST_TIMEOUT_MS) {
             friends.getActiveMessageSessions(
                 CFriendsMessages_GetActiveMessageSessions_Request.newBuilder()
                     .setOnlySessionsWithMessages(true).build(),
@@ -209,7 +209,7 @@ internal class SteamFriendsTransport(
     }
 
     suspend fun recentMessages(ownId: Long, peerId: Long): List<SteamFriendMessage> {
-        val response = withTimeout(REQUEST_TIMEOUT_MS) {
+        val response = awaitSteamRequest("history", REQUEST_TIMEOUT_MS) {
             friends.getRecentMessages(
                 CFriendMessages_GetRecentMessages_Request.newBuilder()
                     .setSteamid1(ownId).setSteamid2(peerId).setCount(50)
