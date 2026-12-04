@@ -414,7 +414,12 @@ second copy, and the chat's **⋯** menu has no Account, Model or Rules items.
 
 The header shows the assistant's avatar, the name **mux**, and one line naming the selected
 account and its model, for example "Example · gpt-test". It says **No account yet**, **Choose an
-account** or "<account> · Sign in again" when that is the state. The sections follow, in order:
+account** or "<account> · Sign in again" when that is the state. On Android builds with voice
+cloning, the profile's **⋮ → Voice clone** opens **My voice**, the setup for the user's own
+voice. If mux has no self address yet, it opens **My addresses** first. See
+[Your own voice for mux](talk-mode.md#your-own-voice-for-mux).
+
+The sections follow, in order:
 
 1. **Accounts and models.** The provider accounts with their login health: select one for the next
    turn, pick each signed-in account's model, **Sign in again**, **Remove**, and **Add another

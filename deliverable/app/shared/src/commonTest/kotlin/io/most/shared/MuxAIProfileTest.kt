@@ -1,5 +1,11 @@
 package io.most.shared
 
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -86,6 +92,22 @@ class MuxAIProfileTest {
         // Even with a person attached to the thread, the mux chat opens the mux profile.
         assertTrue(Conversation(1, network = MuxAINetwork, kind = "dm", threadPersonId = 7).opensMuxProfile())
         assertFalse(Conversation(2, network = "telegram", kind = "dm", threadPersonId = 7).opensMuxProfile())
+    }
+
+    @Test
+    fun theVoiceCloneShortcutUsesTheOwnerFromCore() = runTest {
+        var owner: Long? = 42
+        val client = object : CoreClient by FakeCore() {
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("people.me", method)
+                assertTrue(params.isEmpty(), "the request uses neither the assistant's person ID nor its provider account")
+                return buildJsonObject { owner?.let { put("person_id", it) } }
+            }
+        }
+        val api = Api(client)
+        assertEquals(Screen.VoiceClone(42), api.myVoiceDestination())
+        owner = null
+        assertEquals(settingsRouteScreen("my-addresses"), api.myVoiceDestination())
     }
 
     @Test

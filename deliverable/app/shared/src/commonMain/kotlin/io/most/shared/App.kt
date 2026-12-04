@@ -418,6 +418,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenMuxProfile = { push(Screen.MuxAssistantProfile) })
                 Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
                     onMcpServer = { push(Screen.McpServer) },
+                    onVoiceClone = { navScope.launch { push(api.myVoiceDestination()) } },
                     // Delete chat… removes the mux chat, so the inbox is where the user lands.
                     onDeleted = { stack.popToRoot() })
                 Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
@@ -458,13 +459,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
-                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() }, onMyVoice = {
-                    navScope.launch {
-                        val id = try { api.primarySelfPersonId() }
-                            catch (e: Exception) { e.rethrowCancellation(); null }
-                        push(id?.let { Screen.VoiceClone(it) } ?: settingsRouteScreen("my-addresses"))
-                    }
-                })
+                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() },
+                    onMyVoice = { navScope.launch { push(api.myVoiceDestination()) } })
                 Screen.People -> PeoplePage(api, onBack = { pop() },
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })

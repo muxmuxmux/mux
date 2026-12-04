@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,8 +15,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -140,7 +144,13 @@ fun MuxAssistantAvatar(api: Api?, avatarUri: String = "", size: Int = 44, badge:
 /** The mux profile screen. [onDeleted] runs after Delete chat… removes the mux chat. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MuxAssistantProfileScreen(api: Api, onBack: () -> Unit, onMcpServer: () -> Unit, onDeleted: () -> Unit) {
+fun MuxAssistantProfileScreen(
+    api: Api,
+    onBack: () -> Unit,
+    onMcpServer: () -> Unit,
+    onDeleted: () -> Unit,
+    onVoiceClone: () -> Unit,
+) {
     var providers by remember { mutableStateOf<MuxAIProviders?>(null) }
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var stats by remember { mutableStateOf<MuxAIStats?>(null) }
@@ -173,7 +183,27 @@ fun MuxAssistantProfileScreen(api: Api, onBack: () -> Unit, onMcpServer: () -> U
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("mux assistant") }, navigationIcon = { BackIconButton(onBack) })
+        TopAppBar(
+            title = { Text("mux assistant") },
+            navigationIcon = { BackIconButton(onBack) },
+            actions = {
+                if (VoiceCloning.engine.available) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp))
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(ProfileAction.VoiceClone.label) },
+                                leadingIcon = { Icon(Glyphs.Talk, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                                onClick = { menuOpen = false; onVoiceClone() },
+                            )
+                        }
+                    }
+                }
+            },
+        )
     }) { padding ->
         // One column, edge to edge on a phone and at most 720 dp wide, centred, like a contact profile.
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
