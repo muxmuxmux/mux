@@ -3,6 +3,9 @@
 **Calendar** in the sidebar opens a calendar in the main app area. The same event can appear in
 the conversation with its attendees and enter the inbox shortly before it starts.
 
+Calendar providers can mark an attendee as a room or other resource. These entries stay in
+the event details and do not create people or Graph co-attendee links.
+
 Calendar events and Zoom meetings become items that deduplicate into activities (see
 [dedup.md](dedup.md)). The phone's calendar is P1, pulled forward at the user's request. The Google
 Calendar API source and Zoom are P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, which is on hold.

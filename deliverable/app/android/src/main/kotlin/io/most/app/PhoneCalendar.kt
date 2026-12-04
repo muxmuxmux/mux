@@ -281,11 +281,13 @@ object PhoneCalendar {
             cr.query(CalendarContract.Attendees.CONTENT_URI, arrayOf(
                 CalendarContract.Attendees.EVENT_ID, CalendarContract.Attendees.ATTENDEE_NAME, CalendarContract.Attendees.ATTENDEE_EMAIL,
                 CalendarContract.Attendees.ATTENDEE_RELATIONSHIP, CalendarContract.Attendees.ATTENDEE_STATUS,
+                CalendarContract.Attendees.ATTENDEE_TYPE,
             ), "${CalendarContract.Attendees.EVENT_ID} IN ($inList)", null, null)?.use { c ->
                 while (c.moveToNext()) {
                     attendees.getOrPut(c.getLong(0)) { ArrayList() } += buildJsonObject {
                         put("name", c.str(1)); put("email", c.str(2)); put("status", c.getInt(4))
                         put("organizer", c.getInt(3) == CalendarContract.Attendees.RELATIONSHIP_ORGANIZER)
+                        if (c.getInt(5) == CalendarContract.Attendees.TYPE_RESOURCE) put("resource", true)
                     }
                 }
             }

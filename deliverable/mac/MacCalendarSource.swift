@@ -152,17 +152,20 @@ struct MacCalendarParticipant {
     let name: String
     let status: EKParticipantStatus
     let currentUser: Bool
+    let resource: Bool
 
-    init(url: URL, name: String = "", status: EKParticipantStatus = .unknown, currentUser: Bool = false) {
+    init(url: URL, name: String = "", status: EKParticipantStatus = .unknown, currentUser: Bool = false, resource: Bool = false) {
         self.url = url
         self.name = name
         self.status = status
         self.currentUser = currentUser
+        self.resource = resource
     }
 
     init(_ participant: EKParticipant) {
         self.init(url: participant.url, name: participant.name ?? "", status: participant.participantStatus,
-                  currentUser: participant.isCurrentUser)
+                  currentUser: participant.isCurrentUser,
+                  resource: participant.participantType == .room || participant.participantType == .resource)
     }
 
     var email: String? {
@@ -356,6 +359,7 @@ struct MacCalendarSnapshot {
                 "email": email,
                 "status": participant.response == 0 ? previousStatus : participant.response,
                 "organizer": organizer || previous?["organizer"] as? Bool == true,
+                "resource": participant.resource || previous?["resource"] as? Bool == true,
             ]
         }
         for participant in event.attendees { include(participant, organizer: false) }

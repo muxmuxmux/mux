@@ -63,6 +63,8 @@ type Attendee struct {
 	Status int `json:"status,omitempty"`
 	// Organizer is true for the event's organizer.
 	Organizer bool `json:"organizer,omitempty"`
+	// Resource is a provider-designated room or other calendar resource.
+	Resource bool `json:"resource,omitempty"`
 }
 
 // Instance is one occurrence of an event as the platform reads it.
@@ -107,9 +109,10 @@ type Request struct {
 
 // Person is an organizer or attendee as stored in the payload.
 type Person struct {
-	Name   string `json:"name,omitempty"`
-	Email  string `json:"email"`
-	Status string `json:"status,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Email    string `json:"email"`
+	Status   string `json:"status,omitempty"`
+	Resource bool   `json:"resource,omitempty"`
 }
 
 // Payload is what an event item stores (data-model.md "Item").
@@ -375,6 +378,17 @@ func isSelf(cal Calendar, email string) bool {
 	return m == people.MatchEmail(cal.Owner) || m == people.MatchEmail(cal.AccountName)
 }
 
+// resourceAddresses keeps the provider's explicit resource flag for each attendee address.
+func resourceAddresses(attendees []Attendee) map[string]bool {
+	resources := map[string]bool{}
+	for _, a := range attendees {
+		if key := people.NormalizeEmail(a.Email); a.Resource && key != "" {
+			resources[key] = true
+		}
+	}
+	return resources
+}
+
 // writeInstance stores one instance and returns its item native ID.
 func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time.Location, acc string, cal Calendar, in *Instance,
 	idents map[string]int64, res *Result) (string, error) {
@@ -398,10 +412,13 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 	}
 	p.JoinURL, p.JoinKind = dedup.JoinLink(in.Location, in.Description)
 	organizer := strings.TrimSpace(in.Organizer)
+	attendees := req.Attendees[in.EventID]
+	resources := resourceAddresses(attendees)
+	organizerIsResource := resources[people.NormalizeEmail(organizer)]
 	p.FromMe = organizer == "" || isSelf(cal, organizer)
 	var others []Person
 	var organizerName string
-	for _, a := range req.Attendees[in.EventID] {
+	for _, a := range attendees {
 		email := strings.TrimSpace(a.Email)
 		if people.NormalizeEmail(email) == "" {
 			continue
@@ -415,12 +432,13 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 			}
 			continue
 		}
-		others = append(others, Person{Name: strings.TrimSpace(a.Name), Email: email, Status: statusName(a.Status)})
+		others = append(others, Person{Name: strings.TrimSpace(a.Name), Email: email, Status: statusName(a.Status),
+			Resource: resources[people.NormalizeEmail(email)]})
 	}
 	sort.SliceStable(others, func(i, j int) bool { return strings.ToLower(others[i].Email) < strings.ToLower(others[j].Email) })
 	p.Attendees = others
 	if organizer != "" {
-		p.Organizer = &Person{Name: organizerName, Email: organizer}
+		p.Organizer = &Person{Name: organizerName, Email: organizer, Resource: organizerIsResource}
 	}
 	if p.FromMe {
 		// The user's own event: the RSVP is implied.
@@ -450,7 +468,7 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 		summary = "📅 Cancelled: " + title
 	}
 	var senderID int64
-	if !p.FromMe && organizer != "" {
+	if !p.FromMe && organizer != "" && !organizerIsResource {
 		if senderID, err = identity(ctx, st, idents, organizer, organizerName); err != nil {
 			return "", err
 		}
@@ -482,6 +500,11 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 		if err = st.ClearItemIdentities(ctx, itemID); err != nil {
 			return "", err
 		}
+		if organizerIsResource && existing.SenderIdentityID != nil {
+			if _, err = st.DB.ExecContext(ctx, `UPDATE most_item SET sender_identity_id = NULL WHERE id = ?`, itemID); err != nil {
+				return "", err
+			}
+		}
 		if senderID != 0 {
 			if err = st.AddItemIdentity(ctx, itemID, senderID, "from"); err != nil {
 				return "", err
@@ -495,6 +518,9 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 		}
 	}
 	for _, a := range others {
+		if a.Resource {
+			continue
+		}
 		id, err := identity(ctx, st, idents, a.Email, a.Name)
 		if err != nil {
 			return "", err

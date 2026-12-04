@@ -78,15 +78,17 @@ func historyEvent(ctx context.Context, st *store.Store, req *Request, acc string
 	organizer := strings.TrimSpace(in.Organizer)
 	ev.FromMe = organizer == "" || isSelf(cal, organizer)
 	selfStatus := statusName(in.SelfStatus)
+	attendees := req.Attendees[in.EventID]
+	resources := resourceAddresses(attendees)
 	// Addresses by their normalized form, each with the address as the event gives it.
 	emails := map[string]string{}
-	if norm := people.NormalizeEmail(organizer); !ev.FromMe && norm != "" {
+	if norm := people.NormalizeEmail(organizer); !ev.FromMe && norm != "" && !resources[norm] {
 		emails[norm] = organizer
 	}
-	for _, a := range req.Attendees[in.EventID] {
+	for _, a := range attendees {
 		email := strings.TrimSpace(a.Email)
 		norm := people.NormalizeEmail(email)
-		if norm == "" {
+		if norm == "" || resources[norm] {
 			continue
 		}
 		if isSelf(cal, email) {
@@ -102,7 +104,7 @@ func historyEvent(ctx context.Context, st *store.Store, req *Request, acc string
 		return ev, nil
 	}
 	for _, email := range emails {
-		id, err := identity(ctx, st, idents, email, attendeeName(req.Attendees[in.EventID], email))
+		id, err := identity(ctx, st, idents, email, attendeeName(attendees, email))
 		if err != nil {
 			return ev, err
 		}

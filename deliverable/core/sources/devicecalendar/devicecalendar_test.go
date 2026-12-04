@@ -298,3 +298,46 @@ func TestRefreshEventActivity(t *testing.T) {
 		t.Errorf("a second refresh changes nothing: %d", n)
 	}
 }
+
+func TestCalendarResourcesStayInEventDetailsWithoutPeopleLinks(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	req := request(now)
+	req.Instances = req.Instances[:1]
+	req.Instances[0].Organizer = "room@example.com"
+	req.Attendees["10"] = []Attendee{
+		{Email: "room@example.com", Name: "Meeting room", Organizer: true, Resource: true},
+		{Email: "equipment@example.com", Name: "Equipment", Resource: true},
+		{Email: "alice@example.com", Name: "Alice", Status: 1},
+	}
+	st := openStore(t)
+	if _, err := Sync(ctx, st, req); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	var sender sql.NullInt64
+	if err := st.DB.QueryRow(`SELECT payload, sender_identity_id FROM most_item WHERE kind = 'event'`).Scan(&raw, &sender); err != nil {
+		t.Fatal(err)
+	}
+	var payload Payload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if sender.Valid || payload.Organizer == nil || !payload.Organizer.Resource || len(payload.Attendees) != 3 ||
+		!payload.Attendees[1].Resource || !payload.Attendees[2].Resource {
+		t.Fatalf("resources were lost from event details or linked as a person: %+v", payload)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM most_identity WHERE network = 'email' AND native_id IN ('room@example.com', 'equipment@example.com')`); n != 0 {
+		t.Fatal("live sync created resource identities")
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM most_item_identity WHERE role = 'attendee'`); n != 1 {
+		t.Fatalf("got %d linked attendees, want Alice only", n)
+	}
+	older := openStore(t)
+	if _, err := History(ctx, older, req, now); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, older, `SELECT COUNT(*) FROM most_identity WHERE network = 'email' AND native_id IN ('room@example.com', 'equipment@example.com')`); n != 0 {
+		t.Fatal("history backfill created resource identities")
+	}
+}
