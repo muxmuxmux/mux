@@ -31,6 +31,7 @@ type MapMarker struct {
 	ID        int64   `json:"id"`
 	Name      string  `json:"name"`
 	Avatar    string  `json:"avatar,omitempty"`
+	Archived  bool    `json:"archived,omitempty"`
 	Lat       float64 `json:"lat"`
 	Lon       float64 `json:"lon"`
 	City      string  `json:"city,omitempty"`
@@ -44,7 +45,7 @@ type MapMarker struct {
 }
 
 func markerFromPerson(p MapPerson) MapMarker {
-	return MapMarker{ID: p.ID, Name: p.Name, Avatar: p.Avatar, Lat: p.Lat, Lon: p.Lon,
+	return MapMarker{ID: p.ID, Name: p.Name, Avatar: p.Avatar, Archived: p.Archived, Lat: p.Lat, Lon: p.Lon,
 		City: p.City, Country: p.Country, Inferred: p.Inferred, Tier: p.Tier, Precision: p.Precision,
 		Exact: p.Exact, ExactLat: p.ExactLat, ExactLon: p.ExactLon}
 }
@@ -148,10 +149,11 @@ func (g *Graph) openingMapMarkers(ctx context.Context, in *LocationInput, exclud
 }
 
 type MapMarkerQuery struct {
-	Bounds   *MapMarkerBounds `json:"bounds,omitempty"`
-	Revision int64            `json:"revision"`
-	Offset   int              `json:"offset"`
-	Limit    int              `json:"limit"`
+	ProfileID string           `json:"profile_id"`
+	Bounds    *MapMarkerBounds `json:"bounds,omitempty"`
+	Revision  int64            `json:"revision"`
+	Offset    int              `json:"offset"`
+	Limit     int              `json:"limit"`
 }
 
 type MapMarkerPage struct {
@@ -169,7 +171,7 @@ func (g *Graph) MapMarkers(ctx context.Context, q MapMarkerQuery) (MapMarkerPage
 	if q.Revision == 0 && q.Offset == 0 {
 		opening = q.Bounds
 	}
-	res, err := g.mapProjection(ctx, false, opening, q.Revision)
+	res, err := g.mapProjection(ctx, false, opening, q.Revision, q.ProfileID)
 	if errors.Is(err, errMapProjectionChanged) {
 		return MapMarkerPage{Restart: true}, nil
 	}

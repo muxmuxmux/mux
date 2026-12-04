@@ -10,11 +10,12 @@ import (
 
 // Person is a person of the main store as Graph shows it.
 type Person struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	Avatar string `json:"avatar,omitempty"`
-	self   bool
-	tier   string
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Avatar   string `json:"avatar,omitempty"`
+	Archived bool   `json:"archived,omitempty"`
+	self     bool
+	tier     string
 	// anchors are the person's identities, "<network>/<native_id>", sorted.
 	anchors []string
 }
