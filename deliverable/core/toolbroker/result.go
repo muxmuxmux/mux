@@ -83,6 +83,7 @@ type Record struct {
 	SourceAccountID string          `json:"source_account_id,omitempty"`
 	ProfileID       string          `json:"profile_id,omitempty"`
 	ConversationID  string          `json:"conversation_id,omitempty"`
+	LocalLink       string          `json:"local_link,omitempty"`
 	ItemID          string          `json:"item_id,omitempty"`
 	Sender          *Sender         `json:"sender,omitempty"`
 	Time            int64           `json:"time,omitempty"` // unix milliseconds

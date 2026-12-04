@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.delay
@@ -68,6 +69,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     onVerifyLocalSend: (Long, String) -> Unit = { _, _ -> },
     /** Opens the mux profile, from the mux chat's header and its account prompts (mux-ai.md "Profile"). */
     onOpenMuxProfile: () -> Unit = {},
+    muxLink: String? = null,
+    onOpenMuxLink: (String, MuxAILinkDestination) -> Unit = { _, _ -> },
 ) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
@@ -131,6 +134,17 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
     val profileNow by rememberUpdatedState(profileId)
     val activeNow by rememberUpdatedState(active)
+    val openMuxLinkNow by rememberUpdatedState(onOpenMuxLink)
+    var linkJob by remember { mutableStateOf<Job?>(null) }
+    fun openMuxLink(link: String) {
+        linkJob?.cancel()
+        linkJob = scope.launch {
+            val dest = try { api.resolveMuxAILink(link, profileId) }
+                catch (e: Exception) { e.rethrowCancellation(); null }
+            if (!activeNow || profileNow != profileId) return@launch
+            if (dest == null) error = MuxAILinkUnavailable else openMuxLinkNow(link, dest)
+        }
+    }
     val unread = opener.mark
     val dirty = remember(conversationId) { Channel<Unit>(CONFLATED) }
     LaunchedEffect(active) { if (active) dirty.trySend(Unit) }
@@ -155,10 +169,27 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         items = older + latest
     }
 
+    suspend fun jumpToMessage(hit: Item, isCurrent: () -> Boolean = { true }): Boolean {
+        val since = rowKeys.version
+        val page = items.takeIf { rows -> rows.any { it.id == hit.id } } ?: jumpPage(hit, { q ->
+            api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.ts, item = it) }
+        }, emptyList()).mapNotNull { it.item }
+        if (!isCurrent() || page.none { it.id == hit.id && !it.redacted }) return false
+        items = page
+        hasOlder = true
+        val target = groupAlbums(page).visibleRowId(hit)
+        searchHighlight = target
+        chatSearch.close()
+        val key = page.firstOrNull { it.id == target }?.channelRowKey() ?: target
+        return rowKeys.awaitIndex(key, since)?.let { listState.scrollToItem(it); true } ?: false
+    }
+
     // Opening a direct chat lets the core read its theme where the network offers that, at most once
     // a day and under the network's pacing (chat-networks.md "Telegram").
     LaunchedEffect(conversationId, conv?.kind) {
-        if (conv?.kind == "dm") try { api.openedChatLook(conversationId) } catch (e: Exception) { e.rethrowCancellation() }
+        if (muxLink == null && conv?.kind == "dm") try {
+            api.openedChatLook(conversationId)
+        } catch (e: Exception) { e.rethrowCancellation() }
     }
     LaunchedEffect(conversationId, profileId) {
         launch {
@@ -172,7 +203,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                     "person.avatars_changed", "people.changed" ->
                         if (conv?.let { it.kind == "email_thread" || it.isGitHubThread() } == true) dirty.trySend(Unit)
-                    "account.changed", "core.ready" -> accountRevision++
+                    "account.changed", "core.ready" -> {
+                        accountRevision++
+                        if (muxLink != null) dirty.trySend(Unit)
+                    }
+                    "profiles.changed" -> if (muxLink != null) dirty.trySend(Unit)
                     // The chat's customizations or its Use network theme choice (chat-networks.md "Chat customizations").
                     "conversation.customization_changed", "prefs.changed" -> {
                         val changed = evt.long("conversation_id")
@@ -183,10 +218,36 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
         dirty.trySend(Unit)
         var markedRead = false
+        var linkOpened = false
+        if (muxLink != null) {
+            items = emptyList()
+            conv = null
+        }
         dirty.receiveAsFlow().collect {
             try {
+                val linked = muxLink?.let { api.resolveMuxAILink(it, profileId) }
+                if (linked != null && (linked.conversationId != conversationId || profileNow != profileId)) {
+                    throw CoreError(MuxAILinkUnavailable)
+                }
                 conv = api.conversation(conversationId, profileId)
+                if (conv == null && muxLink != null) {
+                    error = MuxAILinkUnavailable
+                    items = emptyList()
+                    return@collect
+                }
                 reloadLatest()
+                if (linked != null && !linkOpened) {
+                    val anchor = linked.item
+                    if (anchor != null && !jumpToMessage(anchor) { activeNow && profileNow == profileId }) {
+                        items = emptyList()
+                        conv = null
+                        error = MuxAILinkUnavailable
+                        return@collect
+                    }
+                    error = null
+                    linkOpened = true
+                }
+                if (muxLink != null) return@collect
                 if (!markedRead && scheduledId == null) {
                     // Open at the unread divider (views.md): rows are the typing line, then the
                     // messages newest first, with the divider right after the first unread one.
@@ -205,6 +266,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     reading.read(api, conversationId) { activeNow }
                 }
             } catch (e: Exception) { e.rethrowCancellation();
+                if (muxLink != null) {
+                    conv = null
+                    items = emptyList()
+                    error = MuxAILinkUnavailable
+                    return@collect
+                }
                 error = e.message
             }
             delay(300)
@@ -225,21 +292,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 loadingOlder = false
             }
         }
-    }
-
-    suspend fun jumpToMessage(hit: Item, isCurrent: () -> Boolean = { true }): Boolean {
-        val since = rowKeys.version
-        val page = items.takeIf { rows -> rows.any { it.id == hit.id } } ?: jumpPage(hit, { q ->
-            api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.ts, item = it) }
-        }, emptyList()).mapNotNull { it.item }
-        if (!isCurrent() || page.none { it.id == hit.id && !it.redacted }) return false
-        items = page
-        hasOlder = true
-        val target = groupAlbums(page).visibleRowId(hit)
-        searchHighlight = target
-        chatSearch.close()
-        val key = page.firstOrNull { it.id == target }?.channelRowKey() ?: target
-        return rowKeys.awaitIndex(key, since)?.let { listState.scrollToItem(it); true } ?: false
     }
 
     // Pending scheduled messages of this chat (views.md "Pending scheduled messages").
@@ -562,7 +614,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 // The same item list as the rows below, so a reply is never both live and stored.
                 val muxReplies = if (muxAI != null) muxCache.of(items) else MuxAIReplyCache.None
                 muxAI?.stream?.liveRows(muxReplies.stored)?.asReversed()?.forEach { view ->
-                    item(key = view.key, contentType = MuxAIReplyContentType) { MuxAIReplyRow(view, null, actions) }
+                    item(key = view.key, contentType = MuxAIReplyContentType) { MuxAIReplyRow(view, null, actions, ::openMuxLink) }
                 }
                 // Pending scheduled messages, after the newest message (views.md "Pending scheduled messages").
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -599,7 +651,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             onReply = { editing = null; replyingTo = it }, onError = { error = it },
                             sender = item.senderIdentityId?.let(senderAvatars::get), onOpenProfile = onOpenProfile)
                         // A mux assistant reply: the same bubble it streamed in (mux-ai.md "Replies").
-                        else if (muxReply != null) MuxAIReplyRow(muxReply.withStatus(muxStatus), item, actions)
+                        else if (muxReply != null) MuxAIReplyRow(muxReply.withStatus(muxStatus), item, actions, ::openMuxLink)
                         else if (!albums.hides(item)) MessageRow(api, item, isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
                             actions = actions, album = albums.albumOf(item),

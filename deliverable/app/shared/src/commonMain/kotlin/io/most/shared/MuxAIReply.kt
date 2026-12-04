@@ -249,7 +249,7 @@ fun muxAICopyText(view: MuxAIReplyView): String = markdownPlainText(view.markdow
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MuxAIReplyRow(view: MuxAIReplyView, item: Item?, actions: MessageActions?) {
+fun MuxAIReplyRow(view: MuxAIReplyView, item: Item?, actions: MessageActions?, onLocalLink: (String) -> Unit = {}) {
     val layout = remember(view.markdown, view.status, item != null) { muxAIReplyLayout(view, stored = item != null) }
     val style = layout.style
     val chip = muxAIReplyChip(view)
@@ -276,7 +276,8 @@ fun MuxAIReplyRow(view: MuxAIReplyView, item: Item?, actions: MessageActions?) {
                     if (layout.placeholder != null) {
                         Text(layout.placeholder, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        MarkdownView(view.markdown, "", flavor = MdFlavor.Assistant, textStyle = LocalTextStyle.current)
+                        MarkdownView(view.markdown, "", flavor = MdFlavor.Assistant, textStyle = LocalTextStyle.current,
+                            onMuxLocalLink = onLocalLink)
                     }
                 }
             }

@@ -307,6 +307,14 @@ plain text.
 - **Untrusted output.** A reply is model output, so it is data, never markup the app obeys. Raw
   HTML shows as its literal text. An image is never loaded: it shows as its alt text, linked to its
   address. GitHub's `@mention` and `#123` links do not apply.
+- **Open in Mux.** When a result includes a local link, the assistant can cite it with descriptive
+  Markdown link text. It copies the tool-provided destination verbatim. Chats open the exact
+  conversation, messages and emails jump to the exact stored item, and people open their profile.
+  Calendar events that have surfaced in the inbox open their exact occurrence.
+  A tap verifies that the destination still belongs to the active Mux profile and is currently
+  accessible through its source account. If it is unavailable, Mux shows an error and keeps the
+  reply open. Local links stay inside Mux and only navigate. External web links retain their
+  existing behavior.
 - **Copying.** A reply's long-press menu has **Copy**, which copies the raw Markdown, and **Copy
   text**, which copies the text without Markdown marks.
 

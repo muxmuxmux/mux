@@ -1,5 +1,7 @@
 package io.most.shared
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -86,6 +88,39 @@ class MuxAIReplyTest {
         assertEquals(listOf<MdBlock>(MdBlock.Paragraph("a <!-- note --> b")), md("a <!-- note --> b"))
         // GitHub keeps its own rules.
         assertTrue(parseInline("<b>hi</b>").none { "<b>" in it.text })
+    }
+
+    @Test
+    fun localMarkdownLinksStayInTheAssistant() {
+        val local = "mux-local://v1/fixture__token." + "A".repeat(43)
+        val markdown = "[Open Alice’s lunch message]($local) and [docs](https://example.com/help)"
+        val paragraph = md(markdown).single() as MdBlock.Paragraph
+        assertEquals(markdown, paragraph.text)
+        val parsed = spans(paragraph.text)
+        var opened: String? = null
+        val annotated = spansToAnnotated(parsed, Color.Unspecified) { opened = it }
+        val native = annotated.getLinkAnnotations(0, annotated.length).single().item as LinkAnnotation.Clickable
+        native.linkInteractionListener?.onClick(native)
+        assertEquals(local, opened)
+        assertEquals(listOf("https://example.com/help"),
+            annotated.getStringAnnotations(LINK_TAG, 0, annotated.length).map { it.item })
+
+        val partial = md("[Open Alice](" + local.dropLast(1)).single() as MdBlock.Paragraph
+        assertEquals(listOf(MdSpan("Open Alice")), spans(partial.text))
+        assertNull(parseInline("[Open Alice]($local)").single().link)
+        assertNull(spans("[Open Alice]($local/extra)").single().link)
+        assertNull(spans("![Open Alice]($local)").single().link)
+        assertTrue(isMuxLocalScheme(" MUX-LOCAL:invalid"))
+    }
+
+    @Test
+    fun localDestinationsUseNativeRoutes() {
+        val token = "signed fixture"
+        assertEquals(Screen.Profile(7), MuxAILinkDestination(personId = 7).toScreen(token, "work"))
+        assertEquals(Screen.Channel(42, "Alice", muxLink = token),
+            MuxAILinkDestination(42, "Alice", Item(9, conversationId = 42, ts = 900)).toScreen(token, "work"))
+        assertEquals(Screen.CalendarEventDetails("work", CalendarEventReference.Timeline(13, 3, 500)),
+            MuxAILinkDestination(13, "Planning", Item(3, conversationId = 13, kind = "event", ts = 500)).toScreen(token, "work"))
     }
 
     @Test

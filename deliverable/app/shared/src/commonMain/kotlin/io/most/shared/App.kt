@@ -25,6 +25,7 @@ sealed interface Screen {
         val title: String,
         val blastReply: BlastReply? = null,
         val scheduledId: Long? = null,
+        val muxLink: String? = null,
     ) : Screen
     @Serializable
     data object Accounts : Screen
@@ -415,7 +416,11 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
-                    onOpenMuxProfile = { push(Screen.MuxAssistantProfile) })
+                    onOpenMuxProfile = { push(Screen.MuxAssistantProfile) },
+                    muxLink = s.muxLink,
+                    onOpenMuxLink = { link, dest ->
+                        push(dest.toScreen(link, profiles.scopeId))
+                    })
                 Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
                     onMcpServer = { push(Screen.McpServer) },
                     // Delete chat… removes the mux chat, so the inbox is where the user lands.
