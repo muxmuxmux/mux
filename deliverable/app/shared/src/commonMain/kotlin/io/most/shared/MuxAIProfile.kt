@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -36,24 +39,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
 
-// The mux profile (mux-ai.md "Profile"): the assistant's avatar, name and selected account and model,
-// then every one of its settings. The chat header and the mux account's settings open it.
+// The mux assistant's read-only profile and the separate Settings → Mux AI controls (mux-ai.md).
 
-/** The mux profile's sections, in the order they show. */
-enum class MuxAIProfileSection(val title: String) {
-    Accounts("Accounts and models"),
-    Approvals("Approvals"),
+internal enum class MuxAIProfileSection(val title: String) {
+    Conversation("Conversation"),
     Rules("Rules"),
     Scheduled("Scheduled"),
-    Background("Background AI"),
-    Devices("Phone and Mac tools"),
-    Conversation("Conversation"),
-    Mcp("MCP server"),
 }
 
-/** The sections that show: Conversation only once the mux chat is known. */
-fun muxAIProfileSections(hasConversation: Boolean): List<MuxAIProfileSection> =
-    MuxAIProfileSection.entries.filter { it != MuxAIProfileSection.Conversation || hasConversation }
+internal fun muxAIProfileSections(hasConversation: Boolean, hasRules: Boolean, hasFollowups: Boolean) =
+    buildList {
+        if (hasConversation) add(MuxAIProfileSection.Conversation)
+        if (hasRules) add(MuxAIProfileSection.Rules)
+        if (hasFollowups) add(MuxAIProfileSection.Scheduled)
+    }
 
 /** The header's line under the name: the selected account and its model, or what is missing. */
 fun muxAIProfileSubtitle(ps: MuxAIProviders?): String {
@@ -68,6 +67,7 @@ fun muxAIProfileSubtitle(ps: MuxAIProviders?): String {
 /** The mux chat's totals (core-api.md "muxai.usage"). */
 @Serializable
 data class MuxAIStats(
+    val conversationId: Long = 0,
     val replies: Int = 0,
     val modelCalls: Int = 0,
     val inputTokens: Long = 0,
@@ -109,19 +109,12 @@ fun muxAIContextLine(s: MuxAIStats, time: (Long) -> String): String {
     else "Last summarized ${time(s.lastSummaryTs)} · $messages since"
 }
 
-/** The MCP server row's state: On, Off, or nothing while unknown. */
-fun muxAIMcpSummary(enabled: Boolean?): String = when (enabled) {
-    true -> "On"
-    false -> "Off"
-    null -> ""
-}
-
 /** The one row a mux account's settings page shows in place of the assistant's settings. */
 data class MuxAIAssistantRow(val title: String, val summary: String, val target: Screen)
 
-/** The mux account's settings row, which opens the mux profile; null for other networks. */
+/** The mux account's link to Settings → Mux AI. */
 fun muxAIAssistantSettingsRow(network: String): MuxAIAssistantRow? =
-    if (network == MuxAINetwork) MuxAIAssistantRow("mux assistant", "Accounts, models, approvals and rules", Screen.MuxAssistantProfile)
+    if (network == MuxAINetwork) MuxAIAssistantRow("mux assistant", "Accounts, models, approvals and rules", settingsRouteScreen("mux-ai"))
     else null
 
 /** Whether the chat header opens the mux profile; checked before any person or thread profile. */
@@ -137,87 +130,168 @@ fun MuxAssistantAvatar(api: Api?, avatarUri: String = "", size: Int = 44, badge:
     Avatar(MuxAIName, if (badge) MuxAINetwork else "", avatarUri, api, size = size)
 }
 
-/** The mux profile screen. [onDeleted] runs after Delete chat… removes the mux chat. */
+/** The assistant's profile, with usage and any existing rules and follow-ups. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MuxAssistantProfileScreen(api: Api, onBack: () -> Unit, onMcpServer: () -> Unit, onDeleted: () -> Unit) {
-    var providers by remember { mutableStateOf<MuxAIProviders?>(null) }
-    var conv by remember { mutableStateOf<Conversation?>(null) }
-    var stats by remember { mutableStateOf<MuxAIStats?>(null) }
-    var mcpOn by remember { mutableStateOf<Boolean?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val chatActions = rememberChatActions(api) { onDeleted() }
+fun MuxAssistantProfileScreen(
+    api: Api,
+    onBack: () -> Unit,
+    onConfiguration: () -> Unit,
+    onVoiceClone: () -> Unit,
+) {
+    var providers by remember(api) { mutableStateOf<MuxAIProviders?>(null) }
+    var avatar by remember(api) { mutableStateOf("") }
+    var stats by remember(api) { mutableStateOf<MuxAIStats?>(null) }
+    var infoError by remember(api) { mutableStateOf(false) }
     val profileId = LocalProfiles.current?.scopeId
+    var rules by remember(api, profileId) { mutableStateOf<List<MuxAIRule>>(emptyList()) }
+    var followups by remember(api, profileId) { mutableStateOf<MuxAIFollowupList?>(null) }
+    var rulesPaused by remember(api, profileId) { mutableStateOf(false) }
+    var rulesError by remember(api, profileId) { mutableStateOf(false) }
+    var followupsError by remember(api, profileId) { mutableStateOf(false) }
+    val accounts = LocalAccounts.current
+
     LaunchedEffect(api) {
-        suspend fun loadProviders() {
-            try { providers = api.muxAIProviders() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-        }
-        suspend fun loadChat() {
+        suspend fun loadInfo() {
+            infoError = false
             try {
-                val id = conv?.id ?: api.muxAIOpen()
-                conv = api.conversation(id)
-                stats = api.muxAIUsage()
+                providers = api.muxAIProviders()
+                val usage = api.muxAIUsage()
+                stats = usage
+                avatar = if (usage.conversationId > 0) api.conversation(usage.conversationId)?.avatar.orEmpty() else ""
             } catch (e: Exception) {
-                e.rethrowCancellation(); error = e.message
+                e.rethrowCancellation()
+                infoError = true
             }
         }
-        loadProviders()
-        loadChat()
-        mcpOn = try { api.mcpStatus().enabled } catch (e: Exception) { e.rethrowCancellation(); null }
+        loadInfo()
         api.client.events.collect { evt ->
             when (evt.type()) {
-                "network.changed", "account.changed", "muxai.chatgpt.changed", "core.ready" -> loadProviders()
-                "muxai.turn" -> loadChat()
-                "item.added", "item.changed" -> if (evt.long("conversation_id") == conv?.id) loadChat()
+                "network.changed", "account.changed", "muxai.chatgpt.changed", "core.ready", "muxai.turn" -> loadInfo()
+                "item.added", "item.changed" -> if (evt.long("conversation_id") == stats?.conversationId) loadInfo()
+            }
+        }
+    }
+    LaunchedEffect(api, profileId) {
+        suspend fun loadRules() {
+            try {
+                rules = api.muxAIRules(profileId)
+                rulesPaused = api.muxAIRulesPaused(profileId)
+                rulesError = false
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                rulesError = true
+            }
+        }
+        suspend fun loadFollowups() {
+            try {
+                followups = api.muxAIFollowups(profileId)
+                followupsError = false
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                followupsError = true
+            }
+        }
+        loadRules()
+        loadFollowups()
+        api.client.events.collect { evt ->
+            when (evt.type()) {
+                "muxai.rule_group" -> loadRules()
+                "muxai.followups.changed" -> loadFollowups()
             }
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("mux assistant") }, navigationIcon = { BackIconButton(onBack) })
+        TopAppBar(
+            title = { Text("mux assistant") },
+            navigationIcon = { BackIconButton(onBack) },
+            actions = {
+                var menuOpen by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        MenuItem("Configuration", MenuGlyphs.Settings, onClick = { menuOpen = false; onConfiguration() })
+                        if (VoiceCloning.engine.available) {
+                            MenuItem(ProfileAction.VoiceClone.label, Glyphs.Talk, onClick = { menuOpen = false; onVoiceClone() })
+                        }
+                    }
+                }
+            },
+        )
     }) { padding ->
-        // One column, edge to edge on a phone and at most 720 dp wide, centred, like a contact profile.
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                MuxAIProfileHeader(api, conv?.avatar.orEmpty(), muxAIProfileSubtitle(providers))
-                (error ?: chatActions.error)?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                MuxAIProfileHeader(api, avatar, muxAIProfileSubtitle(providers))
+                if (infoError || rulesError || followupsError) {
+                    Text("Couldn’t load some profile details.", color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
-                for (section in muxAIProfileSections(conv != null)) {
-                    MuxAIProfileCard(section) {
+                val usage = stats
+                val schedule = followups
+                for (section in muxAIProfileSections(usage?.conversationId?.let { it > 0 } == true,
+                    rules.isNotEmpty(), !schedule?.followups.isNullOrEmpty())) {
+                    MuxAISectionCard(section.title) {
                         when (section) {
-                            MuxAIProfileSection.Accounts -> MuxAISettingsSection(api, onChanged = { providers = it })
-                            MuxAIProfileSection.Approvals -> AssistantApprovalSettings(api)
-                            MuxAIProfileSection.Rules -> MuxAIRulesPanel(api, profileId, titled = false)
-                            MuxAIProfileSection.Scheduled -> MuxAIScheduledPanel(api, profileId)
-                            MuxAIProfileSection.Background -> MuxAIBackgroundPanel(api, providers)
-                            MuxAIProfileSection.Devices -> {
-                                MuxAIProfileNote("Phone and Mac tools run only in a chat turn whose message asks for a device " +
-                                    "action, never in a rule's background run. Each use asks on the device's own card, which " +
-                                    "names the provider and model that will receive the value.")
-                                MuxAIProfileNote("Whether they ask is the Phone tools row in Approvals.")
-                            }
-                            MuxAIProfileSection.Conversation -> conv?.let { c ->
+                            MuxAIProfileSection.Conversation -> if (usage != null) {
                                 ProfileSubheading("Usage")
-                                val s = stats
-                                val usage = if (s == null) listOf("Loading…") else muxAIUsageLines(s)
-                                for (line in usage) MuxAIProfileLine(line)
+                                for (line in muxAIUsageLines(usage)) MuxAIProfileLine(line)
                                 ProfileSubheading("Context")
-                                if (s != null) MuxAIProfileLine(muxAIContextLine(s) { friendlyTime(it) })
-                                ProfileCardDivider()
-                                SettingsRow("Delete chat…", "Removes the mux chat and its history from this device",
-                                    onClick = { chatActions.confirmDelete(c.id, c.title.ifBlank { MuxAIName }) })
+                                MuxAIProfileLine(muxAIContextLine(usage) { friendlyTime(it) })
                             }
-                            MuxAIProfileSection.Mcp -> SettingsRow("MCP server settings",
-                                "Clients that use your mux data. Also in the inbox's ⋯ menu.",
-                                onClick = onMcpServer, value = muxAIMcpSummary(mcpOn).ifBlank { null })
+                            MuxAIProfileSection.Rules -> {
+                                for (rule in rules) {
+                                    val accountName: (String) -> String = { id -> accountLabel(accounts, id) ?: id }
+                                    val trigger = muxAIRuleTrigger(rule.spec, accountName)
+                                    val action = muxAIRuleAction(rule.spec, accountName)
+                                    val display = rule.display.ifBlank { rule.state }
+                                    val state = muxAIRuleStateLabel(if (rulesPaused && display == "enabled") "paused" else display)
+                                    MuxAIProfileSummary(trigger, "$action · $state")
+                                }
+                            }
+                            MuxAIProfileSection.Scheduled -> if (schedule != null) {
+                                for (followup in schedule.followups) {
+                                    val whenLine = muxAIFollowupWhen(followup, schedule.nowLocal, schedule.zone)
+                                    val detail = listOfNotNull(whenLine, muxAIFollowupRepeatLine(followup)).joinToString(" · ")
+                                    MuxAIProfileSummary(followup.instruction, detail)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
-    chatActions.Dialogs()
+}
+
+/** Accounts, permissions and operational controls live in Settings → Mux AI. */
+@Composable
+internal fun MuxAIConfiguration(api: Api) {
+    val profileId = LocalProfiles.current?.scopeId
+    var providers by remember(api) { mutableStateOf<MuxAIProviders?>(null) }
+    LaunchedEffect(api) {
+        try { providers = api.muxAIProviders() } catch (e: Exception) { e.rethrowCancellation() }
+    }
+    MuxAISectionCard("Accounts and models") { MuxAISettingsSection(api, onChanged = { providers = it }) }
+    MuxAISectionCard("Approvals") { AssistantApprovalSettings(api) }
+    MuxAISectionCard("Rules") { MuxAIRulesPanel(api, profileId, titled = false) }
+    MuxAISectionCard("Scheduled") { MuxAIScheduledPanel(api, profileId) }
+    MuxAISectionCard("Background AI") { MuxAIBackgroundPanel(api, providers) }
+    MuxAISectionCard("Phone and Mac tools") {
+        MuxAIProfileNote("Device tools are available in chat turns where you ask for a device action. " +
+            "The Phone tools group in Approvals controls whether they ask.")
+    }
+}
+
+@Composable
+private fun MuxAIProfileSummary(title: String, detail: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** The header, like a contact profile's: picture, name and the selected account and model. */
@@ -237,13 +311,13 @@ private fun MuxAIProfileHeader(api: Api, avatar: String, subtitle: String) {
 
 /** One titled, collapsible section card, drawn like the contact profile's. */
 @Composable
-private fun MuxAIProfileCard(section: MuxAIProfileSection, content: @Composable () -> Unit) {
-    var collapsed by rememberSaveable(section) { mutableStateOf(false) }
+private fun MuxAISectionCard(title: String, content: @Composable () -> Unit) {
+    var collapsed by rememberSaveable(title) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)
         .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (collapsed) "Expand" else "Collapse") { collapsed = !collapsed }
             .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(vertical = 8.dp))
             Icon(Glyphs.ArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(8.dp).size(18.dp).rotate(if (collapsed) 0f else 180f))

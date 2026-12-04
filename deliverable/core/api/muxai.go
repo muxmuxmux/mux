@@ -984,11 +984,19 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 		c.muxAICancel()
 		return nil, nil
 	case "muxai.usage":
-		h, err := c.muxAIHistory()
+		id, _, err := c.Store.ConversationIDByNativeID(c.ctx, muxai.ConversationNativeID)
 		if err != nil {
 			return nil, err
 		}
-		return h.Stats(c.ctx)
+		out := struct {
+			ConversationID int64 `json:"conversation_id"`
+			muxai.Stats
+		}{ConversationID: id}
+		if id > 0 {
+			history := muxai.History{Store: c.Store, ConvID: id}
+			out.Stats, err = history.Stats(c.ctx)
+		}
+		return out, err
 	}
 	return nil, fmt.Errorf("unknown method %s", method)
 }

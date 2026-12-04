@@ -7,8 +7,8 @@ reachable over the network.
 
 ## At a glance
 
-- **Turn it on from ⋯.** **MCP server** sits in the hub's overflow menu directly above
-  **Settings**, on Android and Mac. It starts off after a clean install or restore. Turning it off
+- **Turn it on in Settings → MCP server** on Android or Mac. It starts off after a clean install
+  or restore. Turning it off
   disconnects every client and cancels outstanding approvals.
 - **Connect a client.** Add a named client and pick its profiles, accounts and allowed actions.
   Then enter the Mux URL and credential in the MCP client. Mux uses standard MCP Streamable HTTP
@@ -125,9 +125,9 @@ Mux sends these instructions when a client initializes:
 
 ## Clients and grants
 
-**MCP server** in the overflow menu toggles the server; its arrow opens the server panel. Turning
-it on with no clients yet opens the panel too. The panel has the on/off switch, availability, LAN access, the
-certificate fingerprint, the client list and the audit.
+**Settings → MCP server** opens the server panel. It has the on/off switch, availability,
+LAN access, the certificate fingerprint, authorization requests, the client list and the
+**Activity log**.
 
 **Add client** asks for a name, an expiry (default 30 days), the allowed profiles, explicit network
 and account allowlists, read domains and optional action grants. A new client starts with no data
@@ -137,7 +137,7 @@ chosen. Calls for a locked or inactive profile are rejected where Mux policy blo
 Mux shows the server URL, trust instructions and a random 256-bit bearer credential once, in the
 local UI. The user transfers it out of band after checking the URL and certificate fingerprint.
 OAuth enrollment uses the same named client and grant. Each client row shows **Connected** or
-**Last used** and offers **Edit access**, **Rotate**, **Revoke** and **Audit**.
+**Last used**. Its chat offers **Edit access**, **Rotate credential** and **Revoke**.
 
 Mux stores only a verifier for each credential, in the encrypted secret store. It compares
 verifiers in constant time. Credentials never appear in URLs, logs, backups, sample configuration
@@ -283,8 +283,10 @@ Mux keeps a device-local audit of 30 days or 10,000 entries. Each entry records 
 tool, outcome, profile, item count and an opaque operation ID. Grant changes, failed
 authentication, actions, approvals, declines, expiries and revocations are recorded too. Entries
 never contain message content, search terms, people's identifiers, locations, secrets, headers,
-payloads or client-supplied labels. Failed-authentication logging is rate limited. The user reviews
-and clears the audit in the server panel.
+payloads or client-supplied labels. Failed-authentication logging is rate limited.
+**Settings → MCP server → Activity log** shows the most recent entries first with events, outcomes,
+and their times. An empty log and a failed load are distinct. **Clear activity log** asks for
+confirmation before removing the server's audit records.
 
 ## Broker
 

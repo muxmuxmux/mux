@@ -81,10 +81,10 @@ func (s *Server) ClearActivity(ctx context.Context, clientID string) error {
 
 // Audit returns MCP audit entries, newest last.
 func (s *Server) Audit() []tb.AuditEntry {
+	out := []tb.AuditEntry{}
 	if s.auditR == nil {
-		return nil
+		return out
 	}
-	var out []tb.AuditEntry
 	for _, e := range s.auditR.Entries("") {
 		if e.Source == tb.SourceMCPClient {
 			out = append(out, e)
@@ -95,10 +95,13 @@ func (s *Server) Audit() []tb.AuditEntry {
 
 // ClearAudit clears the audit.
 func (s *Server) ClearAudit(ctx context.Context) error {
-	if s.auditR != nil {
-		s.auditR.Clear()
+	if err := s.db.clearAudit(ctx); err != nil {
+		return err
 	}
-	return s.db.clearAudit(ctx)
+	if s.auditR != nil {
+		s.auditR.ClearSource(tb.SourceMCPClient)
+	}
+	return nil
 }
 
 // ClientSummary is a client's Inbox row (mcp-server.md "Client activity chats"). Its preview names

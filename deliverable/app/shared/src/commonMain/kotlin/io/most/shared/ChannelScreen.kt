@@ -68,6 +68,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     onVerifyLocalSend: (Long, String) -> Unit = { _, _ -> },
     /** Opens the mux profile, from the mux chat's header and its account prompts (mux-ai.md "Profile"). */
     onOpenMuxProfile: () -> Unit = {},
+    onOpenMuxSettings: () -> Unit = onOpenMuxProfile,
 ) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
@@ -591,7 +592,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         }
                         else if (item.kind == "event") CalendarEventCard(item)
                         else if (item.kind == "call") CompositionLocalProvider(LocalCallRowContext provides callRowContext) { CallRow(item, conv?.network.orEmpty()) }
-                        else if (item.kind == MuxAICardKind) MuxAICard(api, item, items, muxAI, onSettings = onOpenMuxProfile)
+                        else if (item.kind == MuxAICardKind) MuxAICard(api, item, items, muxAI, onSettings = onOpenMuxSettings)
                         // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
                         else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
@@ -661,7 +662,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             ) return@Column
             // With no mux assistant account left, the composer offers to add one (mux-ai.md "Accounts and providers").
             if (muxAI != null && muxAI.providers?.providers?.isEmpty() == true) {
-                MuxAINoAccount(onAdd = onOpenMuxProfile)
+                MuxAINoAccount(onAdd = onOpenMuxSettings)
                 return@Column
             }
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),

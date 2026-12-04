@@ -93,8 +93,10 @@ sealed interface Screen {
     @Serializable
     data object McpServer : Screen
     @Serializable
+    data object McpActivityLog : Screen
+    @Serializable
     data class McpClient(val clientId: String) : Screen
-    /** The mux assistant's profile, with all its settings (mux-ai.md "Profile"). */
+    /** The mux assistant's profile (mux-ai.md "Profile"). */
     @Serializable
     data object MuxAssistantProfile : Screen
     @Serializable
@@ -296,7 +298,6 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenChannel = { id, title -> openHubConversation(Screen.Channel(id, title)) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
-                    onMcpServer = { push(Screen.McpServer) },
                     onDiagnostics = { push(Screen.Diagnostics) },
                     onOpenSearchDestination = settingsNav::go,
                     onQa = visibleUpdates?.let { { push(Screen.Qa) } },
@@ -415,11 +416,11 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
-                    onOpenMuxProfile = { push(Screen.MuxAssistantProfile) })
+                    onOpenMuxProfile = { push(Screen.MuxAssistantProfile) },
+                    onOpenMuxSettings = { push(settingsRouteScreen("mux-ai")) })
                 Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
-                    onMcpServer = { push(Screen.McpServer) },
-                    // Delete chat… removes the mux chat, so the inbox is where the user lands.
-                    onDeleted = { stack.popToRoot() })
+                    onConfiguration = { push(settingsRouteScreen("mux-ai")) },
+                    onVoiceClone = { navScope.launch { push(api.myVoiceDestination()) } })
                 Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
                 Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() },
                     onImportedArchive = { push(Screen.ImportedArchive()) })
@@ -448,7 +449,9 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 Screen.LiveShares -> LiveSharesScreen(api, onBack = { pop() })
                 Screen.Diagnostics -> DiagnosticsScreen(onBack = { pop() }, onLogs = { push(Screen.Logs) },
                     onPerformance = { push(Screen.SettingsPage(SettingsSection.Performance)) })
-                Screen.McpServer -> McpServerScreen(api, onBack = { pop() }, onOpenClient = { push(Screen.McpClient(it.id)) })
+                Screen.McpServer -> McpServerScreen(api, onBack = { pop() },
+                    onOpenClient = { push(Screen.McpClient(it.id)) }, onOpenActivityLog = { push(Screen.McpActivityLog) })
+                Screen.McpActivityLog -> McpActivityLogScreen(api, onBack = { pop() })
                 is Screen.McpClient -> McpClientScreen(api, s.clientId, onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) },
@@ -458,13 +461,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
-                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() }, onMyVoice = {
-                    navScope.launch {
-                        val id = try { api.primarySelfPersonId() }
-                            catch (e: Exception) { e.rethrowCancellation(); null }
-                        push(id?.let { Screen.VoiceClone(it) } ?: settingsRouteScreen("my-addresses"))
-                    }
-                })
+                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() },
+                    onMyVoice = { navScope.launch { push(api.myVoiceDestination()) } })
                 Screen.People -> PeoplePage(api, onBack = { pop() },
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })

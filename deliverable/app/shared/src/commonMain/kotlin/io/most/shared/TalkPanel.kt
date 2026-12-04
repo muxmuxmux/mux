@@ -234,8 +234,7 @@ internal fun TalkPanel(
         if (s.phase == VoicePhase.Starting) return cancel(null)
         if (current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500) return cancel("Hold to talk")
         settle(s) { sender ->
-            // The final transcript gets a few seconds; after that what was heard so far is sent.
-            val text = s.finish(keepTranscribing = true)
+            val text = s.finish(keepTranscribing = true, transcriptTimeoutMs = VoiceSession.PASS_TIMEOUT_MS)
             val plan = talkSendPlan(current.sends, sendability, text, s.hasSpeechModel)
             if (!plan.text && !plan.voice && s.transcriptIncomplete) {
                 TalkSendResult(s.error ?: "Transcription didn't finish in time", TalkRetry(null, null))
@@ -253,7 +252,7 @@ internal fun TalkPanel(
         settle(f.session) { sender ->
             if (f.retry.voice == null && f.retry.text == null) {
                 val s = f.session
-                s.awaitTranscript(15_000, keepTranscribing = true)
+                s.awaitTranscript(VoiceSession.PASS_TIMEOUT_MS, keepTranscribing = true)
                 val text = s.transcript.trim()
                 val plan = talkSendPlan(current.sends, sendability, text, s.hasSpeechModel)
                 if (!plan.text && !plan.voice && s.transcriptIncomplete) {
@@ -292,9 +291,10 @@ internal fun TalkPanel(
             if (speaking) TextButton(onClick = { reader?.stop() ?: output.stop() }) { Text("Stop speaking") }
             TextButton(onClick = onSettings) { Text("Talk settings") }
         }
-        val waitingModel = (session ?: failed?.session)?.waitingForModel == true
+        val settling = session ?: failed?.session
         val label = when {
-            busy && waitingModel -> "Loading speech model…"
+            busy && settling?.waitingForModel == true -> "Preparing speech model…"
+            busy && settling?.transcribing == true -> "Finishing transcript…"
             busy -> "Sending…"
             active && listening?.phase == VoicePhase.Starting -> "Starting…"
             active -> if (settings.press == TalkPress.Hold) "Listening… release to send" else "Listening… tap to send"

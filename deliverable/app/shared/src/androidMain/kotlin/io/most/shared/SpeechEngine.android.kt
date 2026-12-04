@@ -145,14 +145,30 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         run(samples, modelId, language)
     }
 
-    override suspend fun transcribeSamples(samples: FloatArray, modelId: String, language: String): Transcript = withContext(Dispatchers.Default) {
-        if (samples.isEmpty()) Transcript(language, "") else run(samples, modelId, language, live = true)
+    override suspend fun transcribeSamples(
+        samples: FloatArray,
+        modelId: String,
+        language: String,
+        onInferenceStarted: () -> Unit,
+    ): Transcript = withContext(Dispatchers.Default) {
+        val context = coroutineContext
+        synchronized(this@AndroidSpeechEngine) {
+            context.ensureActive()
+            load(modelId)
+            context.ensureActive()
+            onInferenceStarted()
+            recognize(samples, language, live = true)
+        }
     }
 
     // Synchronized with prepare and trim, so the model is never freed during a pass.
     @Synchronized
-    private fun run(samples: FloatArray, modelId: String, language: String, live: Boolean = false): Transcript {
+    private fun run(samples: FloatArray, modelId: String, language: String): Transcript {
         load(modelId)
+        return recognize(samples, language, live = false)
+    }
+
+    private fun recognize(samples: FloatArray, language: String, live: Boolean): Transcript {
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val bytes = if (live) WhisperNative.nativeTranscribeLive(handle, samples, language, threads)
             else WhisperNative.nativeTranscribe(handle, samples, language, threads)

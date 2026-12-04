@@ -353,9 +353,6 @@ Everything the hub shows is stored on the device, so opening the app never waits
     [Accounts page](login-and-health.md#accounts-page) directly, the same screen as Settings →
     Accounts. While any account is [failing](#failing-accounts), it shows a red badge after its name
     with the number of failing accounts;
-  - **MCP server**, always, a toggle with a checkmark while the server is on. Turning it on
-    opens the server panel the first time. Its trailing arrow opens the panel (see
-    [mcp-server.md](mcp-server.md#clients-and-grants));
   - **Diagnostics**, always. It opens one page with **Logs**, **Send feedback** and the
     performance and battery diagnostics (see
     [login-and-health.md](login-and-health.md#diagnostics));
@@ -3029,7 +3026,7 @@ New conversation shows its results in groups (see
 ## Settings
 
 **Settings**, from the hub's overflow menu, is the one home for everything that is not a quick
-action. It is a list of fourteen groups, each with an icon, under a search field.
+action. It shows its sections with icons under a search field.
 
 - On a phone, Settings is the search field and the list of groups. Tapping a group opens its page;
   a group that is a single screen (Accounts, Profiles, Graph, Logs) opens that screen directly.
@@ -3048,8 +3045,7 @@ The groups, in order, and what each page holds:
   A Messenger account's settings hold **Restore encrypted chat history**, a PIN dialog with the
   attempts Messenger reports left and the restore's progress (see
   [login-and-health.md](login-and-health.md#account-settings)).
-  The mux assistant's account opens a settings page whose one **mux assistant** row opens the
-  [mux profile](mux-ai.md#profile); its accounts, models, approvals and rules are set only there.
+  The assistant account's **mux assistant** row opens [Mux AI settings](mux-ai.md#settings).
   The **Mux** row directly below Global settings opens archive export, scheduled backup and the Export folder
   where supported. The **Import from Mux** row in **Imports** opens archive review. On Mac it also
   opens the Import folder and recovery code controls. Both rows show the white Mux mark on its teal
@@ -3060,6 +3056,8 @@ The groups, in order, and what each page holds:
   before requesting another. When Facebook asks for a password during download, the existing
   export stays ready and its action returns to Facebook for confirmation. Manual files, watched
   folders and removal are available under import options.
+- **Mux AI:** accounts, models, approvals, rules, follow-ups, Background AI and device-tool details.
+- **MCP server:** availability, access grants, clients, authorization requests and the activity log.
 - **Import:** Google Photos Takeout setup and mux archive restore. See
   [Data exports](data-exports.md).
 - **Notifications:** the [notification settings](#notification-settings) page: everything that

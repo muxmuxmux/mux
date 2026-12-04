@@ -8,8 +8,7 @@ import kotlin.test.assertTrue
 
 class SettingsRoutesTest {
     @Test
-    fun settingsHasAboutTenGroupsEachWithItsOwnIcon() {
-        assertTrue(SettingsGroups.size in 8..14, "${SettingsGroups.size} groups")
+    fun settingsGroupTitlesAreUniqueAndSubpagesHaveAHome() {
         assertEquals(SettingsGroups.size, SettingsGroups.map { it.title }.toSet().size, "group titles are unique")
         // Every page that is not a group sits under one.
         for (s in SettingsSection.entries) assertTrue(s in SettingsGroups || s.parentSection in SettingsGroups, s.key)
@@ -28,6 +27,18 @@ class SettingsRoutesTest {
         for (key in listOf("import", "mux-import")) {
             assertNull(settingsRoute(key))
         }
+    }
+
+    @Test
+    fun muxAIAndMcpServerHaveIndependentSettingsEntries() {
+        assertEquals(
+            listOf(SettingsSection.Accounts, SettingsSection.MuxAI, SettingsSection.McpServer),
+            SettingsGroups.take(3),
+        )
+        assertEquals(Screen.SettingsPage(SettingsSection.MuxAI), settingsRouteScreen("mux-ai"))
+        assertEquals(Screen.McpServer, settingsRouteScreen("mcp-server"))
+        assertEquals("Mux AI", settingsItem("mux-ai").label)
+        assertEquals("MCP server", settingsItem("mcp-server").label)
     }
 
     @Test

@@ -598,7 +598,7 @@ private fun NoticeCard(v: MuxAICardView.Notice, onSettings: () -> Unit) {
 
 /**
  * Stop while a turn runs, and the chat's last error, above the field. The account and model are
- * chosen in the mux profile (mux-ai.md "Profile").
+ * chosen in Settings → Mux AI (mux-ai.md "Settings").
  */
 @Composable
 fun MuxAIComposerBar(api: Api, chat: MuxAIChatState) {

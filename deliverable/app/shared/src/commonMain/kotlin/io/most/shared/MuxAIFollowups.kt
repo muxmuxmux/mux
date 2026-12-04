@@ -219,7 +219,7 @@ fun muxAIFollowupEditParams(f: MuxAIFollowup, text: String, date: String, time: 
     }.let { o -> if (o.isEmpty()) o else JsonObject(o + ("id" to JsonPrimitive(f.id))) }
 }
 
-/** The Scheduled section of the mux profile. */
+/** Scheduled follow-ups in Settings → Mux AI. */
 @Composable
 fun MuxAIScheduledPanel(api: Api, profileId: String?) {
     val scope = rememberCoroutineScope()

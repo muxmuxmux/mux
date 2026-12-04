@@ -398,6 +398,33 @@ func TestFailedAuthIsRateLimitedAndAudited(t *testing.T) {
 	}
 }
 
+func TestClearAuditKeepsOtherSourcesAndClientActivity(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	muxEntry := tb.AuditEntry{Source: tb.SourceMuxAI, Event: tb.AuditCall, Time: e.s.now()}
+	e.s.auditR.Append(muxEntry)
+	if audit := e.s.Audit(); audit == nil || len(audit) != 0 {
+		t.Fatalf("an empty MCP server must return an empty list: %+v", audit)
+	}
+	c, cred := e.addClient(readGrant)
+	e.rpcOK(cred, "", "tools/call", map[string]any{"name": "mux_search_chats", "arguments": map[string]any{"profile_id": "global"}})
+	if len(e.s.Audit()) == 0 {
+		t.Fatal("MCP server did not record its calls")
+	}
+	if err := e.s.ClearAudit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if audit := e.s.Audit(); len(audit) != 0 {
+		t.Fatalf("MCP audit still contains entries: %+v", audit)
+	}
+	if audit := e.s.auditR.Entries(""); len(audit) != 1 || audit[0] != muxEntry {
+		t.Fatalf("clearing MCP activity changed another source: %+v", audit)
+	}
+	if entries, err := e.s.Activity(ctx, c.ID, 0, 20); err != nil || len(entries) == 0 {
+		t.Fatalf("client activity was cleared: %+v, %v", entries, err)
+	}
+}
+
 func TestActivityRedactsAndBounds(t *testing.T) {
 	e := newEnv(t)
 	c, cred := e.addClient(readGrant)

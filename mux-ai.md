@@ -84,15 +84,14 @@ shows the stored entry with the same fields. When the provider does not name the
 Info says **Model not reported**; when it reports no usage, Info says **Usage not reported**.
 
 The mux assistant appears once on the Accounts page, as the network's own account (`muxai:assistant`) that
-holds the conversation. Its account settings have one **mux assistant** row, which opens the
-[mux profile](#profile). The profile lists the provider accounts, each with its login health (see
-[login-and-health.md](login-and-health.md#account-health)): **Sign in again** for a ChatGPT
-account whose refresh failed permanently. Provider accounts are not separate account rows, so they
-never add a contact, a conversation or a profile membership. **Remove** deletes a provider's
-credentials locally. The conversation and its history stay until the user deletes the chat. With no account
-left, the composer offers **Add a mux assistant account**, which opens the mux profile. A
-**Sign in again** or not-eligible card in the chat has a **mux assistant accounts** button that
-opens the profile too.
+holds the conversation. Its account settings have one **mux assistant** row that opens
+**Settings → Mux AI**. This page lists the provider accounts and their login health, including
+**Sign in again** for a ChatGPT account whose refresh failed permanently (see
+[login-and-health.md](login-and-health.md#account-health)). Provider accounts share the assistant's
+contact, conversation and profile membership. **Remove** deletes a provider's credentials
+locally. The conversation and its history stay until the user deletes the chat. The composer's
+**Add a mux assistant account** button and the **mux assistant accounts** button on a sign-in or
+eligibility card also open **Settings → Mux AI**.
 
 ### Sign in with ChatGPT
 
@@ -406,49 +405,45 @@ person grouping, routing and broadcast audiences, so the assistant never ingests
 ## Profile
 
 The mux assistant has a profile, like a contact. Tapping the mux chat's title or avatar opens it,
-the same way a 1:1 chat's header opens the other person's contact profile. The mux account's row
-in Settings → Accounts opens a settings page with one **mux assistant** row, which opens the same
-profile. Where People or contact search finds the assistant's own person, opening it opens this
-profile too, not a generic contact profile. The profile is the one place for the assistant's settings: Settings and the chat keep no
-second copy, and the chat's **⋯** menu has no Account, Model or Rules items.
+as does opening the assistant from People or contact search. On a wide window the profile opens
+in the conversation pane.
 
-The header shows the assistant's avatar, the name **mux**, and one line naming the selected
-account and its model, for example "Example · gpt-test". It says **No account yet**, **Choose an
-account** or "<account> · Sign in again" when that is the state. The sections follow, in order:
+The header shows the assistant's avatar, the name **mux**, and its selected account and model.
+It shows **No account yet**, **Choose an account**, or **Sign in again** as appropriate.
+**Conversation** shows the existing chat's usage and context from
+[`muxai.usage`](core-api.md#mux-assistant). This includes replies, reported tokens and the
+latest summary. Opening the profile only reads an existing conversation.
 
-1. **Accounts and models.** The provider accounts with their login health: select one for the next
-   turn, pick each signed-in account's model, **Sign in again**, **Remove**, and **Add another
-   account** (see [Accounts and providers](#accounts-and-providers)).
-2. **Approvals.** Allow, Ask or Never for each action group (see
-   [Approval settings](#tools-and-approvals)).
-3. **Rules.** The rule list and run log, with pause and resume, edit, test, approve, delete and
-   **Pause all rules** (see [Rules list and run log](#rules-list-and-run-log)). A rule that sends by
-   itself shows a **Sends automatically** badge and its own switch (see
-   [Sending from background turns](#sending-from-background-turns)); there is no profile-wide
-   auto-send setting.
-4. **Scheduled.** The active [scheduled follow-ups](#scheduled-follow-ups): when each runs next,
-   its recurrence and its exact instruction, with **Edit** (time and text) and **Cancel**.
-5. **Background AI.** The [Background AI setting](#background-ai-setting): **Off**, **With limits**
-   or **No limits**. With limits shows each limit as an editable number next to today's usage, for
-   example "12 of 200,000 tokens today". Off says plainly that rules and scheduled follow-ups do
-   not run. No limits says that each run still stops at a chat reply's bounds, 20 model calls and
-   10 minutes, and that the provider's own rate limits still apply. Every choice says "Sending
-   limits that protect your accounts still apply." The values, their allowed ranges and the usage
-   come from Core (`muxai.background.get`); the app keeps no copy of them.
-6. **Phone and Mac tools.** How device tools ask: each per-use action on the device's own card,
-   naming the provider and model that receive its value, only in a chat turn whose message asks for
-   it, never in a background turn. Whether they ask is the **Phone tools** row in Approvals (see
-   [phone-tools.md](phone-tools.md#consent)).
-7. **Conversation.** The mux chat's usage and context from `muxai.usage` (see
-   [core-api.md](core-api.md#mux-assistant)): the number of replies, the input and output tokens
-   providers reported, cached and reasoning tokens when reported, how many messages came after the
-   latest summary and when it was written ([Compaction](#compaction)), or that nothing was
-   summarized yet. **Delete chat…** asks the same confirmation as the chat's **⋯** menu, removes the
-   conversation and its history from this device, and returns to the inbox.
-8. **MCP server.** Whether the MCP server is on, and a row that opens its settings, which stay in
-   the hub's **⋯** menu (see [mcp-server.md](mcp-server.md)).
+At the bottom, **Rules** summarizes the current profile's rules and their states, and
+**Scheduled** shows the current profile's follow-ups and when they run next. Each section is
+read-only and appears only when it has entries.
 
-On a wide window the profile opens in the conversation pane, like a contact profile.
+The profile's **⋯ → Configuration** opens **Settings → Mux AI**. On Android builds with voice
+cloning, **⋯ → Voice clone** opens **My voice**, the setup for the user's own voice. If mux has no
+self address yet, it opens **My addresses** first. See
+[Your own voice for mux](talk-mode.md#your-own-voice-for-mux). **Delete chat…** is available in the
+chat's **⋯** menu and opens its existing confirmation.
+
+## Settings
+
+**Settings → Mux AI** contains the assistant's configuration:
+
+- **Accounts and models** selects a provider and model, adds a provider, signs in again or removes
+  an account. See [Accounts and providers](#accounts-and-providers).
+- **Approvals** sets Allow, Ask or Never for each action group, including the **Phone tools**
+  group. See [Approval settings](#tools-and-approvals).
+- **Rules** manages the rules and run log, including editing, testing, approving, pausing, resuming,
+  deleting and **Pause all rules**. A rule that can send shows its own **Sends automatically**
+  switch. See [Rules list and run log](#rules-list-and-run-log).
+- **Scheduled** edits or cancels active [scheduled follow-ups](#scheduled-follow-ups).
+- **Background AI** selects Off, With limits or No limits and shows editable limits and current
+  usage where applicable. It uses the values and limits from Core. See
+  [Background AI](#background-ai-setting).
+- **Phone and Mac tools** explains when the device tools are available and which approval group
+  controls them. See [Device tool consent](phone-tools.md#consent).
+
+MCP clients, their authorizations and server activity are managed from
+[Settings → MCP server](mcp-server.md#clients-and-grants).
 
 ## How a turn runs
 

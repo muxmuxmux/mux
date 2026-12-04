@@ -1,5 +1,10 @@
 package io.most.shared
 
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -9,6 +14,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class McpServerTest {
+    @Test
+    fun activityLogAcceptsAnEmptyLegacyAuditAndShowsMetadataOnly() = runTest {
+        val core = object : CoreClient by FakeCore() {
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("mcp.audit", method)
+                return JsonNull
+            }
+        }
+        assertTrue(Api(core).mcpAudit().isEmpty())
+        val call = McpAuditEntry(event = "call", tool = "mux_list_chats", outcome = "ok", itemCount = 2)
+        assertEquals("Tool call · mux_list_chats", call.activityTitle())
+        assertEquals("Yesterday · Fixture client · Succeeded · 2 items",
+            call.activityDetails("Fixture client", "Yesterday"))
+        assertEquals("Authentication failed", McpAuditEntry(event = "auth_failure").activityTitle())
+    }
+
     @Test
     fun configAndGrantUseCoreFieldNames() {
         // MostJson omits defaults; Core reads a missing field as its default (off, foreground, port 47630).

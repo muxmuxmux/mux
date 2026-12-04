@@ -58,6 +58,17 @@ private data class MeProfile(val personId: Long? = null)
 suspend fun Api.primarySelfPersonId(): Long? =
     client.request<MeProfile>("people.me", buildJsonObject {}).personId
 
+/** Both voice shortcuts resolve the owner's profile through Core. */
+internal suspend fun Api.myVoiceDestination(): Screen {
+    val personId = try {
+        primarySelfPersonId()
+    } catch (e: Exception) {
+        e.rethrowCancellation()
+        null
+    }
+    return personId?.let { Screen.VoiceClone(it) } ?: settingsRouteScreen("my-addresses")
+}
+
 suspend fun Api.selfAddresses(): SelfAddresses = client.request("people.self_addresses", buildJsonObject {})
 
 /** This is me (a whole person) or This address is mine (some of its identities). */

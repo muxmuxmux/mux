@@ -25,7 +25,7 @@ those accounts.
   themselves: no mux assistant tool, reply rule or MCP tool can start one, and a share left by a
   crash or reboot is stopped, never resumed; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
 - An MCP client or the mux assistant sends or changes something by itself only in an action group the user
-  set to **Allow** in its approval settings (the mux assistant's profile, or the client's own settings for
+  set to **Allow** in its approval settings (Settings → Mux AI → Approvals, or the client's own settings for
   an MCP client). By default reading, changes that stay inside mux (drafts, archive,
   reminders) and the mux assistant's own phone tools are allowed. A phone tool runs only when the
   user's own typed message asked for its capability; intent is per capability, and an email, a
