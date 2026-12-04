@@ -17,6 +17,7 @@ interface ArchiveScheduleController {
     suspend fun setExportRetention(keep: Int)
     suspend fun saveImportKey(key: String?)
     suspend fun revealExportKey(): String
+    suspend fun revealPreviousExportKey(): String? = null
     suspend fun rotateExportKey()
     suspend fun refresh()
     suspend fun exportNow()
@@ -28,6 +29,7 @@ data class ArchiveScheduleState(
     val folderMessage: String = "",
     val hasImportKey: Boolean = false,
     val hasExportKey: Boolean = false,
+    val hasPreviousExportKey: Boolean = false,
     val importSchedule: ArchiveScheduleStatus = ArchiveScheduleStatus(),
     val exportSchedule: ArchiveScheduleStatus = ArchiveScheduleStatus(),
     val exportRetention: Int = 2,

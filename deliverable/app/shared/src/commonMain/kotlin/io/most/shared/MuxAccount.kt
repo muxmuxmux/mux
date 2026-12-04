@@ -57,6 +57,7 @@ object SettingsExchangeHook {
 internal fun MuxArchiveScreen(client: CoreClient, onBack: () -> Unit) {
     val host = ArchiveTransferHook.host
     val schedule = ArchiveScheduleHook.controller
+    val scheduleState = schedule?.state?.collectAsState()?.value
     val active = LocalProfiles.current?.active ?: GlobalProfileId
     val scope = rememberCoroutineScope()
     var importFile by remember { mutableStateOf<ArchiveInput?>(null) }
@@ -87,9 +88,9 @@ internal fun MuxArchiveScreen(client: CoreClient, onBack: () -> Unit) {
                 })
             SettingsRow("Scheduled import", enabled = schedule != null, onClick = { scheduling = true })
             ArchiveHeading("Export")
-            SettingsRow("Export", "Save an encrypted archive", enabled = host != null && !exporting,
+            SettingsRow("Export", "Save an encrypted archive", enabled = host != null && !exporting && !keyBusy,
                 onClick = {
-                    if (host != null && !exporting) {
+                    if (host != null && !exporting && !keyBusy) {
                         exporting = true
                         scope.launch {
                             try {
@@ -107,10 +108,21 @@ internal fun MuxArchiveScreen(client: CoreClient, onBack: () -> Unit) {
             SettingsRow("Reveal export key", enabled = host != null && !keyBusy && !exporting, onClick = {
                 keys.run(scope) {
                     val value = client.call("archive.key.reveal").jsonObject["encryption_key"]?.jsonPrimitive?.contentOrNull
-                    keys.secret = checkNotNull(value)
+                    keys.secret = ArchiveRevealedKey("Export key", checkNotNull(value))
                 }
             })
-            SettingsRow("Rotate export key", enabled = host != null && !keyBusy && !exporting, onClick = { keys.confirmRotation = true })
+            if (scheduleState?.hasPreviousExportKey == true) {
+                SettingsRow("Reveal previous backup recovery code", enabled = host != null && !keyBusy, onClick = {
+                    keys.run(scope) {
+                        keys.secret = ArchiveRevealedKey("Previous backup recovery code",
+                            checkNotNull(schedule?.revealPreviousExportKey()))
+                    }
+                })
+            }
+            SettingsRow("Rotate export key",
+                enabled = host != null && schedule != null && !keyBusy && !exporting &&
+                    scheduleState?.exportSchedule?.running != true,
+                onClick = { keys.confirmRotation = true })
             if (exporting || choosing) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (status.isNotBlank()) Text(status, Modifier.padding(16.dp))
             keys.error?.let { Text(it, Modifier.padding(16.dp)) }
@@ -124,7 +136,7 @@ internal fun MuxArchiveScreen(client: CoreClient, onBack: () -> Unit) {
     }
     ArchiveKeyDialogs(host, keys, onRotate = {
         keys.run(scope) {
-            client.call("archive.key.rotate")
+            checkNotNull(schedule).rotateExportKey()
             status = "Export key rotated."
         }
     })
@@ -135,8 +147,10 @@ private fun ArchiveHeading(label: String) {
     Text(label, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
 }
 
+private class ArchiveRevealedKey(val title: String, val value: String)
+
 private class ArchiveKeyDialogState {
-    var secret by mutableStateOf<String?>(null)
+    var secret by mutableStateOf<ArchiveRevealedKey?>(null)
     var confirmRotation by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
@@ -167,8 +181,8 @@ private fun ArchiveKeyDialogs(host: ArchiveTransferHost?, state: ArchiveKeyDialo
         }
         AlertDialog(
             onDismissRequest = { state.secret = null },
-            title = { Text("Export key") },
-            text = { SelectionContainer { Text(secret) } },
+            title = { Text(secret.title) },
+            text = { SelectionContainer { Text(secret.value) } },
             confirmButton = { TextButton(onClick = { state.secret = null }) { Text("Hide key") } },
         )
     }
