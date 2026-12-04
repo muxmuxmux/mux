@@ -527,12 +527,10 @@ background turns never see it.
 - **Delivery:** the files are zipped under a `mux-feedback/` folder and attached to an email to
   `mux.feedback@smotana.com` with the subject "mux feedback" unless the user gave another. It
   goes through the normal email send path and outbox, like any email the user sends.
-- **Always a card:** the card names the recipient, the from account, the user's text, each
-  included part, the number of log lines and the time span they cover, and the attachment size,
-  for example "Send feedback to mux.feedback@smotana.com from alice@example.com · logs,
-  diagnostics, device, account health · 84 KB". Logs can hold private details, so this card
-  appears even when **Send messages and replies** is set to Allow, and **Always allow** does not
-  skip it. The report sent is exactly the one the card describes.
+- **Approvals:** reports follow **Send messages and replies**. With Allow the assistant can send
+  a masked report when asked. To include personal data, set the group to Ask and review the
+  report. The card names the recipient, from account, the user's text, included parts, log line
+  count and time span, and attachment size. The report sent is exactly the one the card describes.
 - **Only when asked:** the user's own message must ask to send feedback, report a bug or a
   problem, or send logs (see [mux-ai.md](mux-ai.md#prompt-injection-safety)). A message that only
   mentions feedback, such as asking for feedback on a draft, does not.

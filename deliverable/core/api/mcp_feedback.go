@@ -102,12 +102,10 @@ func (c *Core) registerMuxFeedbackTool(b *tb.Broker) {
 		Name: "mux.send_feedback", Group: tb.GroupSend, Title: "Send feedback",
 		Description: "Sends the user's feedback or bug report to the mux developers (" + feedback.Address + ") as a redacted " +
 			"report ZIP, from one of the user's email accounts that can send. Pass from_account only as the user chose it; if it " +
-			"is missing or cannot send, the call fails and lists the accounts that can send, so ask the user which one. The " +
-			"user always reviews a card first. Report only the outcome the result gives: queued is not delivered.",
+			"is missing or cannot send, the call fails and lists the accounts that can send, so ask the user which one. " +
+			"Send follows the user's approval settings. Report only the outcome the result gives: queued is not delivered.",
 		// Only the mux assistant, in a foreground turn: MCP clients and background turns never see it.
 		Interactive: true,
-		AlwaysCard:  true,
-		CardReason:  "Feedback reports can hold private details, so mux always asks",
 		Scopes:      []tb.Scope{muxai.ScopeFeedbackSend},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},
@@ -120,7 +118,7 @@ func (c *Core) registerMuxFeedbackTool(b *tb.Broker) {
 			`"include_personal_data":{"type":"boolean","default":false},"request_id":{"type":"string"}`,
 			"profile_id", "message"),
 		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
-			card, _, err := c.resolveFeedback(ctx, call)
+			card, err := c.resolveFeedback(ctx, call)
 			if err != nil {
 				return nil, err
 			}
@@ -131,15 +129,18 @@ func (c *Core) registerMuxFeedbackTool(b *tb.Broker) {
 			}
 			return rv, nil
 		},
-		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
+		Execute: func(ctx context.Context, call *tb.Call, review *tb.Review) (*tb.Result, error) {
 			if !call.Approved {
 				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
 			}
-			card, key, err := c.resolveFeedback(ctx, call)
-			if err != nil {
-				return nil, err
+			var card feedbackCard
+			if err := json.Unmarshal(review.Detail, &card); err != nil {
+				return nil, tb.Errorf(tb.ErrStaleReview, "the report changed; ask again")
 			}
-			rep := c.takeFeedbackReport(key, card.ReportSHA256)
+			if call.AutoApproved && card.PersonalData == "included" {
+				return nil, tb.Errorf(tb.ErrDenied, "set Send messages and replies to Ask to review a feedback report that includes personal data")
+			}
+			rep := c.takeFeedbackReport(feedbackKey(call), card.ReportSHA256)
 			if rep == nil {
 				return nil, tb.Errorf(tb.ErrStaleReview, "the report changed; ask again")
 			}
@@ -188,10 +189,10 @@ func boolArg(p *bool, def bool) bool {
 	return *p
 }
 
-// resolveFeedback validates the call and returns its card and report cache key. The report is
+// resolveFeedback validates the call and describes the prepared report. The report is
 // built once per exact call and reused until it is sent or expires, so the card, the
 // revalidation before the tap and the send all see the same bytes.
-func (c *Core) resolveFeedback(ctx context.Context, call *tb.Call) (*feedbackCard, string, error) {
+func (c *Core) resolveFeedback(ctx context.Context, call *tb.Call) (*feedbackCard, error) {
 	var in struct {
 		ProfileID   string `json:"profile_id"`
 		Message     string `json:"message"`
@@ -207,18 +208,18 @@ func (c *Core) resolveFeedback(ctx context.Context, call *tb.Call) (*feedbackCar
 		RequestID   string `json:"request_id"`
 	}
 	if err := call.Decode(&in); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	a := feedbackArgs{message: strings.TrimSpace(in.Message), accountID: strings.TrimSpace(in.FromAccount),
 		subject: strings.TrimSpace(in.Subject), screenshot: boolArg(in.Screenshot, true)}
 	if a.message == "" || !utf8.ValidString(a.message) || len([]rune(a.message)) > mcpDraftMax {
-		return nil, "", tb.Errorf(tb.ErrInvalidArgument, "message must be 1 to %d characters", mcpDraftMax)
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "message must be 1 to %d characters", mcpDraftMax)
 	}
 	if a.subject == "" {
 		a.subject = feedback.Subject
 	}
 	if strings.ContainsAny(a.subject, "\r\n") || len([]rune(a.subject)) > 300 {
-		return nil, "", tb.Errorf(tb.ErrInvalidArgument, "invalid subject")
+		return nil, tb.Errorf(tb.ErrInvalidArgument, "invalid subject")
 	}
 	a.choices = feedback.Choices{Logs: boolArg(in.Logs, true), Diagnostics: boolArg(in.Diagnostics, true),
 		Device: boolArg(in.Device, true), Health: boolArg(in.Health, true), Screenshot: a.screenshot,
@@ -226,12 +227,12 @@ func (c *Core) resolveFeedback(ctx context.Context, call *tb.Call) (*feedbackCar
 
 	from, err := c.feedbackSender(ctx, call, a.accountID)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	key := feedbackKey(call)
 	rep, err := c.feedbackReportFor(ctx, key, a)
 	if err != nil {
-		return nil, "", tb.Errorf(tb.ErrTemporarilyUnavailable, "the report could not be built")
+		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the report could not be built")
 	}
 	card := &feedbackCard{Action: "send_feedback", AccountID: a.accountID, From: from, To: feedback.Address,
 		Subject: a.subject, Message: feedback.Redact(a.message, a.choices.IncludePersonal), Included: rep.included,
@@ -247,7 +248,7 @@ func (c *Core) resolveFeedback(ctx context.Context, call *tb.Call) (*feedbackCar
 	if a.screenshot {
 		card.Unavailable = append(card.Unavailable, "screenshot")
 	}
-	return card, key, nil
+	return card, nil
 }
 
 // feedbackSender checks from_account against the profile's verified sending accounts. When it is
