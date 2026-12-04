@@ -706,7 +706,7 @@ is a protected right. [Friends' voices](talk-mode.md#friends-voices) therefore f
   the sign-in file, the settings exchange, diagnostics, Android backup or any export. The MCP
   server, phone tools and the mux assistant cannot list, play or use them.
 - **Only for listening.** A friend's cloned voice only reads messages that friend sent, to the user,
-  in Talk mode. No cloned voice is ever used for anything sent: voice notes, calls, Blasts or
+  in Talk mode or when the user chooses **Speak aloud** on that message. No cloned voice is ever used for anything sent: voice notes, calls, Blasts or
   replies. No action renders a cloned voice to a file or shares it.
 - **The user's own voice for mux.** By the user's explicit decision (December 2026), the mux
   assistant may read its replies to the user in a synthetic copy of the user's own voice. Only a

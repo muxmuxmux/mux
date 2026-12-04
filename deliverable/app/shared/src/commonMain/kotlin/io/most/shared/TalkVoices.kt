@@ -35,7 +35,7 @@ class TalkVoiceRouter(
         onStart: (PersonVoice?) -> Unit, onDone: () -> Unit) =
         enqueue(Utterance(text, { clone to voice }, rate, pitch, onStart, onDone))
 
-    override fun speakMux(text: String, resolve: () -> Pair<PersonVoice?, String>, rate: Float, pitch: Float,
+    override fun speakResolved(text: String, resolve: () -> Pair<PersonVoice?, String>, rate: Float, pitch: Float,
         onStart: (PersonVoice?) -> Unit, onDone: () -> Unit) =
         enqueue(Utterance(text, resolve, rate, pitch, onStart, onDone))
 

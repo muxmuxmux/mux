@@ -427,7 +427,8 @@ At the bottom, **Rules** summarizes the current profile's rules and their states
 read-only and appears only when it has entries.
 
 The profile's **⋯ → Configuration** opens **Settings → Mux AI**. On Android builds with voice
-cloning, **⋯ → Voice clone** opens **My voice**, the setup for the user's own voice. If mux has no
+cloning, **⋯ → Voice clone** opens **My voice**. **Build and use for mux** selects the owner's
+voice for assistant playback after training succeeds. If mux has no
 self address yet, it opens **My addresses** first. See
 [Your own voice for mux](talk-mode.md#your-own-voice-for-mux). **Delete chat…** is available in the
 chat's **⋯** menu and opens its existing confirmation.
