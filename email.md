@@ -831,10 +831,8 @@ device from the message's own headers, subject and text. Nothing is fetched or s
 
 ## Generic IMAP and POP3
 
-The opt-in [sign-in file](data-exports.md#sign-ins-between-devices) copies Gmail app passwords
-and IMAP and POP3 logins with their SMTP settings to another device, which verifies each against
-the server before saving it. Outlook signs in again on the other device because its refresh
-tokens rotate.
+Mux archives carry account descriptors without mail passwords or OAuth tokens. Use the
+ordinary account sign-in flow on the other device.
 
 - In **Accounts → IMAP** or **Accounts → POP3**, add the email address, incoming server host,
   password or app password, and an optional username if it differs from the email address.
