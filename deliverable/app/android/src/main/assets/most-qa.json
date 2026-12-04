@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261204-bounded-voice-training",
+  "buildId": "android-20261204-voice-consent-archive",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2241,6 +2241,41 @@
       "id": "voice-clone-bounded-video-training",
       "description": "Voice clone can train from long videos without exhausting memory",
       "destination": "settings"
+    },
+    {
+      "id": "voice-profile-build-and-use",
+      "description": "Build and select your voice from the mux assistant profile",
+      "destination": "settings"
+    },
+    {
+      "id": "contact-voice-enable-and-scope",
+      "description": "Use accepted contact voices for messages from their verified sender",
+      "destination": "graph"
+    },
+    {
+      "id": "voice-clone-reference-quality",
+      "description": "Voice training levels clips and reports when clearer speech is needed",
+      "destination": "settings"
+    },
+    {
+      "id": "mail-remote-image-consent",
+      "description": "Load remote images once or approve an exact verified sender",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-archive-encrypted-export-review",
+      "description": "Export an encrypted Mux archive and review it before importing",
+      "destination": "accounts"
+    },
+    {
+      "id": "mux-archive-shared-schedule-folder",
+      "description": "Scheduled import and export share one folder",
+      "destination": "accounts"
+    },
+    {
+      "id": "mux-archive-imported-data-normal-views",
+      "description": "Find imported contacts, read-only chats, Graph and Map in their usual views",
+      "destination": "inbox"
     }
   ]
 }
