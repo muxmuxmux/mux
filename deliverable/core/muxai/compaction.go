@@ -217,16 +217,14 @@ func (t *Turn) compact(ctx context.Context, st *loopState, items []Item, covered
 		}
 		split = i
 	}
-	// After a context-length error the estimate was wrong: keep only the current turn, from the
-	// latest user instruction on.
-	if force {
-		for i := len(items) - 1; i > coveredEnd; i-- {
-			if items[i].Kind == KindUser && items[i].Trust == TrustUserInstruction {
-				if i > split {
-					split = i
-				}
-				break
+	// Preserve the current instruction even if it alone exceeds the tail budget.
+	// On a context-length retry, drop as much older context as possible.
+	for i := len(items) - 1; i > coveredEnd; i-- {
+		if items[i].Kind == KindUser && items[i].Trust == TrustUserInstruction && t.eligible(items[i]) {
+			if force || split > i {
+				split = i
 			}
+			break
 		}
 	}
 	// Never end the span between a call and its result, and keep the latest user instruction.

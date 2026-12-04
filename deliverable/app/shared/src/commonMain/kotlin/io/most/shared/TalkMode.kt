@@ -108,7 +108,7 @@ fun talkSendPlan(sends: TalkSends, voice: VoiceSendability, transcript: String, 
 }
 
 /** What a failed release keeps for Retry: the voice note and the text still to send. */
-data class TalkRetry(val voice: PickedFile?, val text: String?)
+data class TalkRetry(val voice: PickedFile?, val text: String?, val unconfirmed: Boolean = false)
 
 /** The outcome of one release: a note to show, and what Retry would send when a stage failed. */
 data class TalkSendResult(val notice: String?, val retry: TalkRetry? = null) {
@@ -130,37 +130,78 @@ class TalkSender(
         if (plan.voice) {
             if (file == null) return TalkSendResult("The recording was too short")
             val started = nowMillis()
-            val err = kotlinx.coroutines.withTimeoutOrNull(voiceTimeoutMs) { sendVoice(file) ?: "" }
+            val err = kotlinx.coroutines.withTimeoutOrNull(voiceTimeoutMs) {
+                try { sendVoice(file) ?: "" }
+                catch (e: Exception) { e.rethrowCancellation(); e.message ?: "Could not send the voice note" }
+            }
             voiceLog("talk send stage=voice ms=${nowMillis() - started} ok=${err == ""}")
             val reason = when (err) {
-                null -> "Sending the voice note timed out"
+                null -> "Voice-note delivery is unconfirmed. Check the chat before sending again."
                 "" -> null
                 else -> err
             }
-            if (reason != null) return TalkSendResult(reason, TalkRetry(file, text.takeIf { plan.text }))
+            if (reason != null) return TalkSendResult(reason, TalkRetry(file, text.takeIf { plan.text }, unconfirmed = err == null))
         }
         if (plan.text) {
             val started = nowMillis()
-            val err = kotlinx.coroutines.withTimeoutOrNull(textTimeoutMs) { sendText(text) ?: "" }
+            val err = kotlinx.coroutines.withTimeoutOrNull(textTimeoutMs) {
+                try { sendText(text) ?: "" }
+                catch (e: Exception) { e.rethrowCancellation(); e.message ?: "Could not send the text" }
+            }
             voiceLog("talk send stage=text ms=${nowMillis() - started} ok=${err == ""}")
             val reason = when (err) {
-                null -> "Sending timed out"
+                null -> "Text delivery is unconfirmed. Check the chat before sending again."
                 "" -> null
                 else -> err
             }
-            if (reason != null) return TalkSendResult(reason, TalkRetry(null, text))
+            if (reason != null) return TalkSendResult(reason, TalkRetry(null, text, unconfirmed = err == null))
         }
         return TalkSendResult(plan.note)
     }
 
     /** Sends what a failed release kept. */
-    suspend fun retry(r: TalkRetry): TalkSendResult =
-        send(TalkSendPlan(voice = r.voice != null, text = r.text != null), r.voice, r.text.orEmpty())
+    suspend fun retry(r: TalkRetry): TalkSendResult {
+        if (r.unconfirmed) return TalkSendResult("Check the chat before sending again.", r)
+        return send(TalkSendPlan(voice = r.voice != null, text = r.text != null), r.voice, r.text.orEmpty())
+    }
 
     companion object {
         const val VOICE_TIMEOUT_MS = 60_000L
         const val TEXT_TIMEOUT_MS = 30_000L
     }
+}
+
+internal fun talkTextLimitError(text: String, maxLength: Int): String? =
+    if (maxLength > 0 && text.length > maxLength) "This chat accepts up to $maxLength characters in one message"
+    else null
+
+/** Finalizes one release before either send can see its transcript. */
+internal suspend fun sendTalkRecording(
+    session: VoiceSession,
+    sends: TalkSends,
+    voiceLimitMs: Long?,
+    sender: TalkSender,
+    onReadyToSend: () -> Boolean = { true },
+): TalkSendResult {
+    val canVoice = session.sendability is VoiceSendability.Yes
+    if (!session.finishTalk(sends != TalkSends.Voice || !canVoice)) {
+        return TalkSendResult(session.captureError ?: session.error ?: "Transcription did not finish", TalkRetry(null, null))
+    }
+    val text = session.transcript.trim()
+    val plan = talkSendPlan(sends, session.sendability, text, session.hasSpeechModel)
+    val maxVoiceMs = minOf(voiceLimitMs ?: Long.MAX_VALUE, Int.MAX_VALUE.toLong())
+    if (plan.voice && session.elapsedMs > maxVoiceMs) {
+        val reason = if (voiceLimitMs == maxVoiceMs) "The recording exceeds this chat's voice-note duration limit"
+            else "The recording exceeds the supported voice-note duration"
+        if (!plan.text) return TalkSendResult(reason, TalkRetry(null, null))
+        if (!onReadyToSend()) return TalkSendResult("Transcription cancelled", TalkRetry(null, null))
+        return sender.send(plan.copy(voice = false, note = "$reason. Sent text."), null, text)
+    }
+    if (plan.voice && session.recordedFile == null) {
+        return TalkSendResult("Could not prepare the voice note", TalkRetry(null, null))
+    }
+    if (!onReadyToSend()) return TalkSendResult("Transcription cancelled", TalkRetry(null, null))
+    return sender.send(plan, session.recordedFile, text)
 }
 
 /** What reading [item] aloud says, or null when it is not read (talk-mode.md "Reading replies aloud"). */

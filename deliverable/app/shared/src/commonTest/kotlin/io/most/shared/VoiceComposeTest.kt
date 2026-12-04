@@ -53,6 +53,7 @@ class FakeVoiceRecorder(override val available: Boolean = true) : VoiceRecorder 
     override fun level() = if (paused) 0 else nextLevel
     override val speechSampleCount: Long get() = speech.size
     override fun speechSamples(from: Long) = speech.from(from)
+    override fun speechChunk(from: Long, count: Int) = speech.from(from, count)
     override fun dropSpeechBefore(index: Long) = speech.dropBefore(index)
 
     /** [seconds] of speech arrive; ignored while paused or stopped, as on a phone. */
@@ -732,6 +733,113 @@ class VoiceComposeTest {
         assertTrue(s.awaitTranscript(VoiceSession.PASS_TIMEOUT_MS, keepTranscribing = true))
         assertEquals("w1 w2", s.transcript)
         assertEquals(1, tr.passes.size)
+    }
+
+    @Test
+    fun longTalkSendsEveryChunkIncludingTheSubSecondEnd() = runTest {
+        val fullChunks = 72
+        val totalSamples = fullChunks.toLong() * SpeechWindow.TAIL_SAMPLES + 8_000
+        val reads = mutableListOf<Pair<Long, Int>>()
+        val rec = object : VoiceRecorder by FakeVoiceRecorder() {
+            override val elapsedMs = 1_800_500L
+            override val speechSampleCount = totalSamples
+            override fun speechSamples(from: Long): FloatArray = error("Talk must read bounded chunks")
+            override fun speechChunk(from: Long, count: Int): FloatArray {
+                check(count <= SpeechWindow.TAIL_SAMPLES)
+                reads += from to count
+                return FloatArray(count) { 0.25f }
+            }
+        }
+        val preparing = CompletableDeferred<Unit>()
+        val recognizing = CompletableDeferred<Unit>()
+        val parts = List(fullChunks) { "chunk $it " + "alpha ".repeat(30).trimEnd() } + "final words"
+        var pass = 0
+        val tr = object : LiveTranscriber {
+            override val ready = true
+            override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                preparing.await()
+                onInferenceStarted()
+                val index = pass++
+                if (index == parts.lastIndex) {
+                    assertEquals(VoicePcm.SPEECH_RATE, samples.size)
+                    assertEquals(8_000, samples.count { it != 0f })
+                    recognizing.await()
+                } else assertEquals(SpeechWindow.TAIL_SAMPLES, samples.size)
+                return parts[index]
+            }
+        }
+        val session = VoiceSession(rec, voiceSendability(ogg), 10_000, tr, this, talk = true, captureFormat = null)
+        session.start()
+        session.tick()
+        assertFalse(session.limitReached)
+        val submitted = mutableListOf<String>()
+        val sender = TalkSender({ error("Text mode must not send audio") }, { submitted += it; null })
+        val release = launch { assertFalse(sendTalkRecording(session, TalkSends.Text, 10_000, sender).failed) }
+        advanceTimeBy(90_000)
+        assertTrue(session.waitingForModel)
+        assertTrue(submitted.isEmpty())
+        preparing.complete(Unit)
+        advanceTimeBy(90_000)
+        assertEquals(List(fullChunks) { it.toLong() * SpeechWindow.TAIL_SAMPLES to SpeechWindow.TAIL_SAMPLES } +
+            (fullChunks.toLong() * SpeechWindow.TAIL_SAMPLES to 8_000), reads)
+        assertEquals(1_800_000L, session.transcribedMs)
+        assertTrue(submitted.isEmpty())
+        recognizing.complete(Unit)
+        release.join()
+        assertEquals(listOf(parts.joinToString(" ")), submitted)
+        session.close()
+    }
+
+    @Test
+    fun retryResumesAfterTheLastSettledChunkWithoutSendingAPrefix() = runTest {
+        val rec = FakeVoiceRecorder()
+        var calls = 0
+        val tr = object : LiveTranscriber {
+            override val ready = true
+            override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                onInferenceStarted()
+                return when (++calls) {
+                    1 -> "first"
+                    2 -> error("Synthetic engine error")
+                    3 -> "last"
+                    else -> error("Unexpected pass")
+                }
+            }
+        }
+        val session = VoiceSession(rec, voiceSendability(ogg), Long.MAX_VALUE, tr, this, talk = true)
+        session.start()
+        rec.feed(26.0)
+        val submitted = mutableListOf<String>()
+        val sender = TalkSender({ error("Text mode must not send audio") }, { submitted += it; null })
+        val failure = sendTalkRecording(session, TalkSends.Text, null, sender)
+        assertEquals("Synthetic engine error", failure.notice)
+        assertTrue(failure.failed)
+        assertTrue(submitted.isEmpty())
+        assertEquals(0, rec.cancelled)
+        assertFalse(sendTalkRecording(session, TalkSends.Text, null, sender).failed)
+        assertEquals(listOf("first last"), submitted)
+        session.close()
+    }
+
+    @Test
+    fun cancelledTalkRetainsAudioAndCanRetryPreparation() = runTest {
+        val rec = FakeVoiceRecorder()
+        val tr = FakeTranscriber().apply { loadGate = CompletableDeferred() }
+        val session = VoiceSession(rec, voiceSendability(ogg), Long.MAX_VALUE, tr, this, talk = true)
+        session.start()
+        rec.feed(2.0)
+        val submitted = mutableListOf<String>()
+        val sender = TalkSender({ error("Text mode must not send audio") }, { submitted += it; null })
+        val release = launch { assertTrue(sendTalkRecording(session, TalkSends.Text, null, sender).failed) }
+        runCurrent()
+        session.cancelTranscription()
+        release.join()
+        assertTrue(submitted.isEmpty())
+        assertEquals(0, rec.cancelled)
+        tr.loadGate!!.complete(Unit)
+        assertFalse(sendTalkRecording(session, TalkSends.Text, null, sender).failed)
+        assertEquals(listOf("w1 w2"), submitted)
+        session.close()
     }
 
     @Test

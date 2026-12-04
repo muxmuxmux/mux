@@ -272,10 +272,12 @@ internal fun ReplyComposer(
     pending: PendingSends? = null,
     multi: PersonMultiMenu? = null,
     multiHasContent: Boolean = false,
+    onTalkSend: (suspend (String, ChatMentionContext?) -> Unit)? = null,
+    talkTextLimit: Int = 0,
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, draftMentions,
     onMentionDraft, allowMentions, extraEntries, leading,
     emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, contextBar,
-    onSchedule, translate, onSentInMode, api, pending, multi, multiHasContent, p.defaultRoutes)
+    onSchedule, translate, onSentInMode, api, pending, multi, multiHasContent, onTalkSend, talkTextLimit, p.defaultRoutes)
 
 /**
  * The composer (views.md "Composer"): a context bar, a slim toolbar of extra buttons, an optional
@@ -322,6 +324,8 @@ internal fun ReplyComposer(
     pending: PendingSends? = null,
     multi: PersonMultiMenu? = null,
     multiHasContent: Boolean = false,
+    onTalkSend: (suspend (String, ChatMentionContext?) -> Unit)? = null,
+    talkTextLimit: Int = 0,
     defaultRoutes: List<PersonDefaultRoute> = emptyList(),
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel, defaultRoutes = defaultRoutes)
@@ -403,6 +407,53 @@ internal fun ReplyComposer(
                 }
             }
             else -> onSend(draftMentions?.forSending(draft))
+        }
+    }
+
+    suspend fun submitTalk(body: String, base: String): String? {
+        val submit = onTalkSend ?: return "Talk cannot send to this composer"
+        if (modeBusy || sending || draft != base) return "The composer changed. Review the draft and try again."
+        val text = body.trim()
+        val mentions = draftMentions?.updated(base, body)?.forSending(body)
+        if (mentionsBlocked || (draftMentions != null && mentions == null)) return "Review the mentions in the draft"
+        modeBusy = true
+        try {
+            val timing = later
+            val to = translateTo
+            if (to == null && translate?.alwaysLang != null && tr.available && mentions == null) {
+                return "Use the transcript as a draft to preview the automatic translation"
+            }
+            val translated = if (to != null) {
+                when (val result = st?.translatePreview(text, to, translateFrom)) {
+                    is TranslatePreview.Ready -> result
+                    is TranslatePreview.Failed -> return result.reason
+                    is TranslatePreview.NeedsModels -> return "Download the translation models to send this message"
+                    null -> return "Translation is unavailable"
+                }
+            } else null
+            talkTextLimitError(translated?.text ?: text, talkTextLimit)?.let { return it }
+            when {
+                timing != null && onSchedule != null -> {
+                    sendTimeError(timing.dueTs, nowMillis())?.let { return it }
+                    val confirmed = timing.confirm()
+                    onSchedule(translated?.text ?: text, confirmed.dueTs, if (translated != null) text else "")
+                    later = null
+                }
+                translated != null && translate != null -> {
+                    translate.confirm(translated.text, text, translated.from, translated.to, always = false, engine = translated.engine)
+                    onSentInMode()
+                }
+                else -> submit(text, mentions)
+            }
+            if (draftNow.value == base) onDraft("")
+            preview = null
+            modeError = null
+            return null
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            return e.message ?: "Could not send the message"
+        } finally {
+            modeBusy = false
         }
     }
 
@@ -505,6 +556,7 @@ internal fun ReplyComposer(
             val currentOnMentionDraft by rememberUpdatedState(onMentionDraft)
             val cursor = remember { intArrayOf(-1) }
             val sendFromVoice by rememberUpdatedState<() -> Unit>({ sendNow() })
+            val submitFromTalk by rememberUpdatedState<suspend (String, String) -> String?>({ body, base -> submitTalk(body, base) })
             val voiceHost = remember {
                 ComposerVoiceHost(
                     draft = { currentDraft },
@@ -514,6 +566,7 @@ internal fun ReplyComposer(
                         if (handler != null) handler(text, currentMentions?.updated(currentDraft, text)) else currentOnDraft(text)
                     },
                     send = { sendFromVoice() },
+                    submitTalk = { body, base -> submitFromTalk(body, base) },
                 )
             }
             Row(

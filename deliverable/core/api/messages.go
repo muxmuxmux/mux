@@ -69,8 +69,9 @@ type Features struct {
 	// Send is whether channel.send can deliver typed text in this conversation right now, by the
 	// same dispatch the composer's Send uses. SendReason says why not, in words for the user
 	// (views.md "Composer"): a suggested reply shows only where Send is true.
-	Send       bool   `json:"send"`
-	SendReason string `json:"send_reason,omitempty"`
+	Send          bool   `json:"send"`
+	SendReason    string `json:"send_reason,omitempty"`
+	MaxTextLength int    `json:"max_text_length,omitempty"`
 	// Media is what the network takes for sending (chat-networks.md "Sending media").
 	Media *MediaFeatures `json:"media,omitempty"`
 	// Customization is the chat's theme, quick reaction and nicknames from its network
@@ -302,6 +303,7 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	_, canDelete := r.login.Client.(bridgev2.RedactionHandlingNetworkAPI)
 	_, canRead := r.login.Client.(bridgev2.ReadReceiptHandlingNetworkAPI)
 	_, canType := r.login.Client.(bridgev2.TypingHandlingNetworkAPI)
+	f.MaxTextLength = caps.MaxTextLength
 	f.Reply = caps.Reply.Partial()
 	f.React = canReact && caps.Reaction.Partial()
 	f.MaxReactions = caps.ReactionCount

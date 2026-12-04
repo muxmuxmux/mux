@@ -69,6 +69,7 @@ data class ChatFeatures(
     val customization: ChatCustomization? = null,
     /** False for a stand-in while the core has not answered (loading, or the request failed). */
     @Transient val known: Boolean = true,
+    val maxTextLength: Int = 0,
 ) {
     /** Whether the composer offers attachments: a chat, or a thread that takes files (LocalSend). */
     val attachable: Boolean get() = chat || media != null

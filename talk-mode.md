@@ -49,17 +49,24 @@ Talk settings choose what a release sends:
 - **Both**: the voice note, then the transcript as text. Where the chat takes no voice notes, only
   the text.
 
-A release never leaves the talk area at "Sending…":
+Talk finishes every recorded speech chunk before sending anything that requires a transcript.
+It shows the amount of audio transcribed and offers **Cancel** during preparation and recognition.
+Cancel stops the send and keeps the recording for **Retry** or **Discard** while Talk stays open.
+Recognition errors also keep the audio and offer those controls. A new press discards the old take.
 
-- The final transcript gets up to 30 seconds of recognition time. If that runs out, mux sends
-  the recognized text so far and says "Sent what was transcribed; the rest wasn't ready in time".
-  If nothing has been recognized, it offers **Retry** and **Discard**. Retry uses the running
-  pass's result or processes the remaining samples from the same recording. It keeps the audio
-  if preparation or recognition still fails. The voice panel's shorter 4-second wait remains
-  separate from Talk mode.
-- Sending the voice note may take up to 60 seconds and sending the text up to 30. A send that fails
-  or times out shows its reason with **Retry** (send the same voice note and text again) and
-  **Discard**. A new press also discards it.
+Talk has no recording duration limit for text. It uses private temporary storage for speech audio
+and processes bounded chunks. A recording or storage failure is shown and prevents automatic sending
+of the captured prefix. Voice-note delivery still depends on the chat's supported format and
+duration. If Both exceeds a known voice duration limit, Talk sends the complete text and says why
+the voice note was skipped. Text is submitted as one complete message. A destination can reject it
+due to its own limits. The mux assistant keeps the full message in chat, and reports a context error
+if its model cannot accept the prompt. The voice panel's shorter final wait is separate from Talk.
+
+Sending the voice note may take up to 60 seconds and sending the text up to 30. A send failure
+shows its reason and keeps the recording for **Retry** or **Discard**. **Use as draft** returns
+the complete transcript to the composer for editing or a required translation preview.
+If delivery times out, Talk keeps the recording and asks the user to check the chat before
+sending again.
 
 ### Loading speech
 
@@ -75,10 +82,8 @@ model), so mux loads it ahead of the first press:
   works at once: the recording starts, and the transcript follows when the model is ready.
   A released recording shows "Preparing speech model…" while the engine is occupied or
   the selected model is loading, then "Finishing transcript…" during recognition.
-- Each pass has up to 60 seconds to acquire the engine and load the model. The recognition
-  deadline starts when the engine's lock is held and the model is ready to run. If preparation
-  times out, mux keeps the recording and offers **Retry** with a preparation error. A model
-  download is separate from processing a recording.
+- Talk waits for the engine and model until they are ready, preparation fails, or the user cancels.
+  Recognition has no elapsed-time cutoff in Talk. A model download is separate from processing a recording.
 - The model stays loaded while Talk mode or the voice panel is open and for 3 minutes after, so a
   press never waits for it again. Memory pressure frees it after that; critical memory pressure
   frees it at any time, and the next press loads it again.

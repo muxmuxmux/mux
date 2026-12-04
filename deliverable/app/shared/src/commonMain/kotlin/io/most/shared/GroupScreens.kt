@@ -362,6 +362,14 @@ fun GroupScreen(
                         timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.filter {
                             (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
                         }.map { it.id }) },
+                    talkTextLimit = timeline.featuresFor(target.channel.id).maxTextLength,
+                    onTalkSend = { text, mentions ->
+                        check(activeNow && profileNow == profileId && !sending) { "The selected chat is no longer ready to send" }
+                        timeline.send(target.channel.id, text, mentions)
+                        error = null
+                        refresh.trySend(Unit)
+                        toNewest()
+                    },
                     onSend = { mentions ->
                     if (mentions == null && translateSend.interceptSend()) return@ReplyComposer
                     val original = draft

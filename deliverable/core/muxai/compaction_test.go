@@ -146,3 +146,54 @@ func TestHostCardWhileCallsOpenMovesAfterTheirResults(t *testing.T) {
 		t.Fatalf("payload order %s", got)
 	}
 }
+
+type longPromptProvider struct {
+	t       *testing.T
+	prompt  string
+	summary int
+	main    int
+}
+
+func (p *longPromptProvider) Name() string { return "synthetic" }
+
+func (p *longPromptProvider) Stream(_ context.Context, req Request, emit func(Event)) error {
+	if req.Instructions == summaryInstructions {
+		p.summary++
+		for _, it := range req.Items {
+			if strings.Contains(string(it.Result), "FINAL-CHUNK") {
+				p.t.Fatal("the current prompt was sent for summarization")
+			}
+		}
+		emit(Event{Type: EventTextDelta, Text: "Older conversation summary"})
+		emit(Event{Type: EventDone})
+		return nil
+	}
+	p.main++
+	for _, it := range req.Items {
+		if it.Kind == KindUser && it.Text == p.prompt {
+			return &ProviderError{Class: ErrContextLength, Message: "synthetic model context limit"}
+		}
+	}
+	p.t.Fatal("the complete prompt did not reach the model request")
+	return nil
+}
+
+func TestLongCurrentPromptStaysVerbatimAtContextLimit(t *testing.T) {
+	s := &memSession{}
+	longHistory(s, 2)
+	prompt := strings.Repeat("synthetic words ", 3000) + "FINAL-CHUNK"
+	s.user(prompt)
+	provider := &longPromptProvider{t: t, prompt: prompt}
+	turn := newTurn(provider, s, &fakeRegistry{t: t}, prompt)
+	turn.ContextLimit = 4096
+	res := turn.Run(context.Background())
+	if res.Status != StatusFailed || !IsClass(res.Err, ErrContextLength) {
+		t.Fatalf("expected an explicit context error, got %s %v", res.Status, res.Err)
+	}
+	if provider.summary < 1 || provider.main < 1 {
+		t.Fatalf("summary calls %d, prompt calls %d", provider.summary, provider.main)
+	}
+	if got := s.last(KindUser); got == nil || got.Text != prompt {
+		t.Fatal("the original prompt was not preserved in history")
+	}
+}

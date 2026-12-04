@@ -59,6 +59,7 @@ interface SpeechEngine {
         samples: FloatArray,
         modelId: String,
         language: String,
+        livePreview: Boolean,
         onInferenceStarted: () -> Unit,
     ): Transcript =
         throw UnsupportedOperationException("Live transcription is not available on this device")
