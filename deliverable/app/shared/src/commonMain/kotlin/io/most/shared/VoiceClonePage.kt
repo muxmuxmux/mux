@@ -384,7 +384,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit, forMux: Boolean
                 }
                 val n = selection.orEmpty().count { k -> clips.any { it.key == k } }
                 Text(if (building) "Building the voice…" else "$n ${if (n == 1) "clip" else "clips"} selected. Clean clips of one person " +
-                    "speaking, at least five seconds each, work best.", style = MaterialTheme.typography.bodySmall)
+                    "speaking for at least five seconds, with little background sound, work best.", style = MaterialTheme.typography.bodySmall)
                 if (building) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
             }
 

@@ -211,6 +211,26 @@ Decision: whisper.cpp for voice notes, ML Kit for translation (see apps.md). Evi
   language list includes English, Slovak and Mongolian; Mongolian accuracy is low in the published
   per-language error rates.
 
+### Pocket TTS reference audio (2026-12-04)
+
+- The pinned [Sherpa-ONNX v2.0.3 runtime](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.3/sherpa-onnx/csrc/offline-tts-pocket-impl.h#L431-L510)
+  resamples the mono reference to 24 kHz and defaults to a ten-second prefix before passing audio
+  to Mimi. The cache also keys on that prefix. The [Pocket export documentation](https://k2-fsa.github.io/sherpa/onnx/tts/pocket.html)
+  describes short audio-only conditioning. Kyutai's separate export CLI cap does not govern this runtime.
+  A rank-then-reorder pipeline must fit the entire selected reference, including joins, before encoding.
+
+- Reproduction used offline Samantha speech from a neutral generated script, decoded to 16 kHz PCM
+  with FFmpeg. A copy with seeded pink noise (`anoisesrc` seed 93, amplitude 0.33) was ordered before
+  the clean source but ranked below it. Three contiguous three-second clean intervals and three
+  contiguous four-second noisy intervals were passed to the baseline and revised packers. The
+  baseline's ten-second encoder prefix matched the noisy input (Pearson 1.0000 vs 0.9336 against
+  clean). The revised nine-second reference matched the clean input (1.0000 vs 0.9363 against noisy).
+  This measures reference selection, not the perceived similarity of synthesized speech.
+- The prior speaker check used distance to an averaged embedding. Two equally represented,
+  orthogonal synthetic speaker embeddings both pass the existing 0.45 cosine threshold against
+  that average. The revised check anchors to a measured interval and requires a majority. The
+  fixture rejects the equal mixture and retains a clear majority.
+
 ### 8.1 Mongolian translation on device (2026-11-23)
 
 ML Kit has no Mongolian. These on-device options were checked:
