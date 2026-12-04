@@ -8,7 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
-class CoreError(message: String) : Exception(message)
+class CoreError(message: String, val code: String? = null) : Exception(message)
 
 /** The UI's view of the Go core: one JSON call and the event stream (core-api.md). */
 interface CoreClient {

@@ -33,131 +33,74 @@ one account matches, Mux opens its import page directly without asking. The sele
 account opens its existing import page. The email's links remain in the original message.
 **Check status** verifies availability directly with the provider.
 
-**Accounts → Mux**, directly below **Global settings**, opens export. From there the user
-can save or schedule one portable Mux archive where supported. The **Import from Mux**
-row in **Imports** opens archive review and restore.
-On Mac, **Import Mux archive** adds selected contacts, message history, and recorded Graph data into
-the current library. After verification, review shows the destination profile and counts for supported
-data. It names the record types that stay in the archive, including any history and contacts retained
-by a prior restore. Message history reports the group memberships and supported email participant
-roles it can import. Rows without usable source references stay in the archive. The Mac import flow uses the current library. Existing restored library files
-remain available for recovery.
-Confirm **Import into current library** to apply the selection. The Everything view uses the Global
-profile as the destination. If the active profile changes, review the selection again before importing.
+## Mux archives
 
-**Imported archive data** on the same page opens saved contacts and read-only conversations in Mux.
-The import preserves source identity, message direction, timestamps and supported message
-attachments. Archived chat info shows the recorded roster. Archived emails show To and Cc, and
-show Bcc only for sent mail. Participants link to their imported archive contacts when available,
-and show a placeholder when the contact is missing or was not selected. A later Contacts import
-can resolve those links. Importing the same Message history again adds any missing roster and
-participant records. Older archives remain readable when they lack those records. Existing messages, contacts, preferences, and linked accounts stay intact. Reapplying
-the same archive adds only rows that were omitted from the earlier selection. Separate source
-snapshots remain distinguishable. Imported contacts and chats can be read offline. A network action
-requires a separately authorized desktop route. Photos, preferences, and saved blasts stay in the
-original archive. Calendar events and account sessions are outside this archive format.
+**Settings → Accounts → Mux** is the same entry on Android and Mac. It contains two sections,
+**Import** and **Export**. Each offers one one-off action and a schedule control beneath it.
+**Import** opens a file picker and a single review flow. **Export** opens the destination picker.
+**Scheduled import** and **Scheduled export** configure their jobs. Their settings use one shared
+archive folder on that device. Choose or change that folder from schedule settings.
 
-Selecting **Graph** adds a profile-scoped archive snapshot for offline reading. Each source
-snapshot retains its own people, relationship evidence and local Graph edits within the
-archive's portable data boundary. The preview reports which Graph coverage is present.
-Existing archives that contain Graph facts remain readable. When an archive lacks a current
-Graph view snapshot, Mux reports that coverage and shows the facts and relationships that
-were recorded. A complete new snapshot includes the source Graph's rendered relationships,
-directory-only people, and isolated people, including contacts on networks that have no
-desktop sign-in. Refer to [Graph](graph.md#archived-graph) for the distinction between
-reading the archive and using a live network.
+### Import
 
-Android restores during fresh setup. Mux asks for a recovery code after identifying an encrypted
-archive. Empty, incomplete and unsupported files have distinct messages. For a file still syncing,
-make the complete copy available and retry. Review and import stay on the device.
+Mux stages the file privately and verifies the exact bytes. Supply the export's encryption key
+when requested. Review the destination profile, supported categories and counts, and records that
+will stay in the file. Everything uses Global as the destination. Choose **Contacts**, **Message
+history**, and **Graph & Map** where present. Account descriptors are always included when present.
+Confirm only after review. Changing the file, selection, or destination requires a fresh verified
+review. Apply verifies the same file and target and commits the selected changes atomically.
+An unreadable, empty, incomplete, locked, or unsupported file leaves the library untouched.
 
-On Mac, **Import from Mux** also watches the selected **Import folder** for complete Mux
-backups. An already configured import folder carries forward when no archive folder was
-chosen. A previously chosen archive folder takes priority. Disconnecting stops archive
-checks and incoming device preferences. **Check folder now** reports progress and the
-result of archive verification. The app checks changed files while it runs, identifies the
-newest backup it can verify, and reports newer empty, incomplete, or locked copies.
-**Save recovery code** and **Change recovery code** show whether a code is saved in Mac
-Keychain or its status is unavailable. The app never displays the saved value. It uses the
-code on that Mac to unlock encrypted backups and leaves the value out of all transfers.
-Verification uses bounded temporary storage. **Review latest backup** opens the checked
-file for selection and confirmation. Folder checks leave the current library unchanged.
+Imported data appears in ordinary Contacts, Inbox and chat history, Graph, and Map where supported.
+It stays scoped to the chosen profile. Everything can see those profiles' records. History
+preserves available source identity, direction, times, supported attachments, chat members, and
+email participants including Bcc only on sent mail. Imported-only conversations are read-only.
+Missing contacts can be resolved by a later compatible import. An import never establishes a
+sending route. Graph and Map use recorded, supported evidence and locations. Existing live data
+and relationships take precedence where the source can be matched exactly. Unmatched records keep
+their archive provenance. Existing live accounts, preferences, and messages are preserved.
+Reapplying the same source adds only records that were missing or omitted from earlier selections.
+
+### Export and keys
+
+New one-off and scheduled exports write encrypted **.mux** archives with the same generated
+export key until the user rotates it. **Reveal export key** shows the key only on explicit request
+in a protected control. The user must keep a separate copy to import elsewhere. **Rotate export
+key** asks for confirmation and warns the user to retain the previous key. Rotation changes
+future exports and leaves existing files encrypted with their original key. Keys are stored in
+protected device storage and omitted from diagnostics and archives.
+
+Every new archive includes descriptors for all configured accounts in addition to supported
+portable data. A descriptor supplies account setup context and may offer the provider's normal
+manual sign-in. It carries no passwords, tokens, cookies, auth material, provider browser sessions,
+device identities, or runnable jobs. Neither exporting nor importing signs in, pairs, or disconnects
+an account. An existing live account is preserved. There is no separate sign-in export or import.
+
+### Schedules and compatibility
+
+The import and export schedules can be enabled independently. Enabling scheduled import records
+the destination profile, selected categories, and permission to import verified archives from the
+chosen folder. Supply the import key in schedule settings. The scheduler skips self-origin files,
+validates each exact archive and target before applying, and leaves unverifiable files untouched.
+Scheduled transfer uses one operation at a time. If both jobs are due, import runs before export.
+
+**Scheduled export** lists detected files with their status, including empty or unreadable files,
+and shows how many verified owned exports to keep. **Export now** runs the scheduled export
+immediately. Mux first verifies a private staged artifact, then publishes it through the document
+provider. It uses a temporary provider object and finalizes it when supported. Mux reopens the output
+and verifies the nonempty authenticated bytes against the staged receipt before reporting success
+or pruning older owned exports. A failed attempt cleans up only objects proven to belong to that
+attempt. Unrelated files and prior valid backups survive an unverified write. Legacy suffixes are
+recognized by verified content and ownership, and suffix alone never authorizes deletion.
+
+Legacy encrypted and plaintext archives stay eligible for manual review, including existing
+**.age**, **.most**, and **.mux** files. Legacy data that has no supported canonical representation
+stays in the archive. Legacy Android fresh-setup recovery remains available during setup.
+Previous folder grants, settings, keys and files are preserved during migration. Conflicting
+legacy folder choices require explicit selection before scheduled writes. Legacy separate settings
+exchange folders remain separate from the shared archive folder.
 
 Google Photos Takeout remains under its own account.
-
-## Sign-ins between devices
-
-A Mux archive never carries sign-ins. To set up the Mac with the phone's accounts, the export can
-also write a separate **sign-in file** (`.muxlogins`). It is opt-in for each export and is never
-part of a scheduled backup. Before writing it, the export warns that anyone with the file and its
-passphrase can use the mail passwords, tokens and keys inside. The user chooses a passphrase of
-at least 12 characters, separate from the archive's recovery code.
-
-The phone stays the primary device. Nothing in the export or import signs the phone out, unlinks
-a device, or revokes or refreshes a credential the phone uses. Each account type has one of four
-treatments:
-
-| Treatment | Accounts | On the Mac |
-|---|---|---|
-| **Copy** | Gmail app passwords; IMAP and POP3 logins with their SMTP settings; Slack browser sessions; GitHub tokens; the GitHub and Outlook OAuth client IDs; the Telegram `api_id` and `api_hash`; tracking service keys; the Safe Browsing and Giphy keys | Restored after the same check a manual sign-in runs: Gmail, IMAP and POP3 sign in to the server and SMTP authenticates; Slack checks the session through its own token sign-in; GitHub confirms the token still names the same login. A value that fails its check is reported and not saved. |
-| **Link this Mac** | Telegram, Signal, WhatsApp, Messenger, Instagram, Google Chat, Discord, X, LinkedIn, Reddit, Matrix, XMPP, IRC | The Mac signs in as a new, separate device or session. Telegram, Signal and WhatsApp offer a QR code to scan with the phone's own app. The phone's session stays as it is. |
-| **Sign in again** | Outlook, Mux AI's ChatGPT sign-in, Steam | These refresh tokens rotate or are bound to one session, so a copy would sign one device out when the other refreshes. The Mac signs in on its own; the Outlook client ID is copied so this is one step. |
-| **Stays on the phone** | Google Messages, LINE, Android SMS and call log, device contacts and calendars | Google Messages keeps one active web session and LINE one desktop-class slot, so a second Mux would take it from the phone. The others are phone system sources. |
-
-Device identities never leave the device: KDE Connect, LocalSend and bitchat pair the Mac as its
-own device, and the Matrix store key belongs to one install. Provider browser sessions for data
-exports and Google Photos Takeout stay on the phone. Mux AI endpoint keys and calendar
-subscription links are copied in a later release.
-
-The sign-in file is encrypted on its own, with a key derived from the passphrase by Argon2id
-(3 passes, 64 MiB, 4 lanes, a random 16-byte salt) and XChaCha20-Poly1305. The authenticated
-header records a random export ID, when the file was made, when it expires, and the digest of the
-exact archive written in the same export. The file expires 24 hours after export. The Mac accepts
-it only together with that archive, only before it expires, and only once: it records each
-imported export ID and refuses the same file again. A restore in which no account could be verified, for example
-while offline, does not use up the file. The expiry and the single use are enforced by
-Mux, not by the encryption, so the passphrase remains the protection for a copied file.
-
-On Mac, the **Import Mux archive** result offers **Choose sign-in file…** after the archive's data
-has been imported. The user picks the sign-in file and enters the passphrase. A wrong passphrase, an altered file, an
-expired or already-used file, and a file from another export each have their own message and
-change nothing. The preview lists accounts by network and treatment, without any secret value.
-Confirming restores the Copy accounts one at a time, each verified before it is saved and
-connected. An account already on the Mac is left unchanged and reported. The Mac then shows
-**Finish setting up this device**: one row per Link or Sign-in account, each opening that network's
-normal sign-in on the Mac in one tap. Rows run quickest first: Telegram and Signal by QR code,
-the other links, the sign-ins, then the Meta accounts. WhatsApp, Messenger and Instagram are
-offered one at a time and at least three days after the newest Meta account on the Mac (see
-[safety](safety.md#rules)); a waiting row says when it opens. Rows for accounts that stay on the
-phone explain why and offer only **Dismiss**. A copied sign-in that its server refuses becomes a
-**Sign in again** row.
-
-Contacts, message history and Graph come from the archive's existing current-library import.
-Neither the sign-in file nor its values appear in logs, diagnostics or feedback reports.
-
-## Mux settings between devices
-
-Choose distinct **Import folder** and **Export folder** directories for each device.
-Set a source device's Export folder as the receiving device's Import folder. Google Drive
-can carry the files when desktop sync or Android's document provider makes those folders
-available. Folder selections, permissions and exchange status stay on each device.
-The existing device-preference transfer keeps its configured folders and runs independently
-of archive verification. **Check device preferences now** checks both configured directions
-where shown. Android also checks periodically when its job scheduler and a network connection
-are available. On Mac, **Check folder now** on **Import from Mux** checks for full archives.
-
-Synthetic voices from Talk mode never leave the device: no backup, sign-in file, settings
-exchange or export includes them (see [safety.md](safety.md#synthetic-voices)).
-
-The exchange transfers network icon colors, the default Calendar view, Hub rail labels and
-Graph's Show me preference. Account identifiers, credentials, device setup, privacy and
-delivery settings, contacts, messages and backups stay outside the exchange. Choose folders
-you control or trust. Mux verifies newly published files by reopening them. A settings file
-contains an opaque source identifier and revisions for the preferences edited on that device.
-Mux applies each file's accepted changes together, ignores its own files and repeated or
-superseded revisions, and leaves received changes out of its own exports. Edits to different
-preferences can transfer independently. Competing edits to one preference use the revision
-and source identifier to select a consistent value. Unrelated files stay in their folders.
 
 ## File imports
 
