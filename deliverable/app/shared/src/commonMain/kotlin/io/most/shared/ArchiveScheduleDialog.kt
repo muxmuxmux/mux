@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,19 +34,37 @@ internal fun ArchiveScheduleDialog(
 ) {
     val state by controller.state.collectAsState()
     val current = if (importing) state.importSchedule else state.exportSchedule
-    val dest = archiveDestination(profile)
-    val destination = LocalProfiles.current?.profile(dest)?.name ?: "Global"
+    val target = current.profileId?.takeIf { current.enabled } ?: profile
+    val destinationId = archiveDestination(target)
+    val destination = LocalProfiles.current?.profile(destinationId)?.name
+        ?: if (destinationId == GlobalProfileId) "Global" else "Unavailable profile"
     val scope = rememberCoroutineScope()
     val host = ArchiveTransferHook.host
-    var categories by remember { mutableStateOf(current.categories.ifEmpty { archiveCategories.keys.toSet() }) }
+    var categories by remember(current.profileId, current.categories) {
+        mutableStateOf(if (current.profileId == null) archiveCategories.keys.toSet() else current.categories)
+    }
     var key by remember { mutableStateOf("") }
     var retention by remember(state.exportRetention) { mutableStateOf(state.exportRetention.toString()) }
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
-    val enabled = !busy && !current.running
+    var refreshRequest by remember { mutableStateOf(0) }
+    var refreshing by remember { mutableStateOf(true) }
+    val enabled = !busy && !refreshing && !current.running
     DisposableEffect(host, importing) {
         if (importing) host?.protectKey(true)
         onDispose { if (importing) host?.protectKey(false) }
+    }
+    LaunchedEffect(controller, refreshRequest) {
+        refreshing = true
+        issue = null
+        try {
+            controller.refresh()
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            issue = "Could not refresh the archive folder or keys."
+        } finally {
+            refreshing = false
+        }
     }
     fun run(action: suspend () -> Unit) {
         if (busy) return
@@ -70,6 +89,10 @@ internal fun ArchiveScheduleDialog(
                 SettingsRow("Shared archive folder", state.folderLabel ?: "Choose a folder for both schedules",
                     enabled = enabled, onClick = controller::chooseFolder)
                 if (state.folderMessage.isNotBlank()) Text(state.folderMessage)
+                TextButton(enabled = enabled, onClick = {
+                    refreshing = true
+                    refreshRequest++
+                }) { Text("Refresh") }
                 if (current.message.isNotBlank()) Text(current.message)
                 current.lastSuccessAt?.let { Text("Last successful run · ${exactTime(it)}") }
                 current.nextDueAt?.let { Text("Next scheduled run · ${exactTime(it)}") }
@@ -98,7 +121,7 @@ internal fun ArchiveScheduleDialog(
                     TextButton(enabled = enabled && count != null && count in 1..10 && count != state.exportRetention,
                         onClick = { run { controller.setExportRetention(checkNotNull(count)) } }) { Text("Save retention") }
                     Text("Detected files", style = MaterialTheme.typography.titleSmall)
-                    if (state.exportFiles.isEmpty()) Text("No archive files detected.")
+                    if (state.exportFiles.isEmpty() && state.folderAccessible && !refreshing) Text("No archive files detected.")
                     state.exportFiles.forEach { file ->
                         val label = when (file.status.name) {
                             "VerifiedOwned" -> "Previously verified"
@@ -126,7 +149,7 @@ internal fun ArchiveScheduleDialog(
                     }
                 }) { Text(if (current.enabled) "Turn off schedule" else "Turn on schedule") }
                 issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (busy || current.running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busy || refreshing || current.running) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         confirmButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Done") } },

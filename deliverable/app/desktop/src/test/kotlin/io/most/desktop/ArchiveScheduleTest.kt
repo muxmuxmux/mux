@@ -1,7 +1,11 @@
 package io.most.desktop
 
 import io.most.shared.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import java.io.File
@@ -22,6 +26,7 @@ class ArchiveScheduleTest {
         var nextExport = 1
         var failVerification = 0
         var verifications = 0
+        var onVerify: suspend () -> Unit = {}
         val previewed = mutableListOf<String>()
         private var preview = ""
         private val applied = mutableSetOf<String>()
@@ -61,13 +66,14 @@ class ArchiveScheduleTest {
                     else file.inputStream().use { it.copyArchive() }.json()
                 }
                 "archive.current.verify_export" -> {
+                    onVerify()
                     if (++verifications == failVerification) throw CoreError("", "archive_corrupt")
                     File(text("path")).inputStream().use { it.copyArchive() }.also {
                         assertEquals(it.sha256, text("sha256"))
                         assertEquals(it.bytes, text("bytes").toLong())
                     }.json()
                 }
-                "archive.import_key.status", "archive.key.status" -> buildJsonObject { put("configured", true) }
+                "archive.import_key.status", "archive.key.status", "archive.key.rotate" -> buildJsonObject { put("configured", true) }
                 else -> error(method)
             }
         }
@@ -99,6 +105,48 @@ class ArchiveScheduleTest {
         } finally {
             temp.toFile().deleteRecursively()
         }
+    }
+
+    @Test fun refreshUpdatesTheSharedFolderWithoutRunningEitherSchedule() = scenario { dir, scratch ->
+        val core = Core()
+        val scheduler = Scheduler(core, Store(ArchiveScheduleRecord(folder = dir.toString())), scratch,
+            MacArchiveScheduleFolder(dir), start)
+        scheduler.refresh()
+        assertTrue(scheduler.state.value.folderAccessible)
+        assertTrue(scheduler.state.value.exportFiles.isEmpty())
+
+        val file = dir.resolve("new.mux").toFile().apply { writeText("synthetic") }
+        scheduler.refresh()
+        assertEquals(listOf(file.name), scheduler.state.value.exportFiles.map { it.name })
+        assertTrue(file.delete())
+        scheduler.refresh()
+        assertTrue(scheduler.state.value.exportFiles.isEmpty())
+        assertTrue(core.methods.all { it == "archive.import_key.status" || it == "archive.key.status" })
+    }
+
+    @Test fun scheduledExportFinishesReadbackBeforeQueuedRotation() = scenario { dir, scratch ->
+        val core = Core()
+        val verifying = CompletableDeferred<Unit>()
+        val continueExport = CompletableDeferred<Unit>()
+        core.onVerify = {
+            verifying.complete(Unit)
+            continueExport.await()
+        }
+        val scheduler = Scheduler(core, Store(ArchiveScheduleRecord(folder = dir.toString())), scratch,
+            MacArchiveScheduleFolder(dir), start)
+        scheduler.setExportEnabled(true)
+
+        coroutineScope {
+            val export = launch { scheduler.tick() }
+            verifying.await()
+            val rotation = launch(start = CoroutineStart.UNDISPATCHED) { scheduler.rotateExportKey() }
+            continueExport.complete(Unit)
+            export.join()
+            rotation.join()
+        }
+        val finalVerification = core.methods.lastIndexOf("archive.current.verify_export")
+        assertTrue(finalVerification > core.methods.indexOf("archive.current.export"))
+        assertTrue(core.methods.indexOf("archive.key.rotate") > finalVerification)
     }
 
     @Test fun restartKeepsAnOverdueWeeklyDateAndRunsImportBeforeExport() = scenario { dir, scratch ->

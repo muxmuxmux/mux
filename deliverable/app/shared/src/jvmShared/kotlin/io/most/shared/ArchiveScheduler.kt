@@ -135,6 +135,7 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
     }
 
     protected open fun wake(at: Long?) {}
+    protected open fun hasPreviousExportKey(): Boolean = false
     protected open fun now(): Long = System.currentTimeMillis()
 
     private fun persist(next: ArchiveScheduleRecord) {
@@ -251,7 +252,8 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
             due != null, due, success, false, message, profile, categories,
         )
         mutableState.value = mutableState.value.copy(importSchedule = record.importing.status(),
-            exportSchedule = record.exporting.status(), exportRetention = record.keep)
+            exportSchedule = record.exporting.status(), exportRetention = record.keep,
+            hasPreviousExportKey = hasPreviousExportKey())
     }
 
     private suspend fun refreshKeys() {

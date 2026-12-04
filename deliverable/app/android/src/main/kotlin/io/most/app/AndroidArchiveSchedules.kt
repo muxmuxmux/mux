@@ -89,6 +89,12 @@ internal class AndroidArchiveScheduler private constructor(private val context: 
         ).also(::save)
     }
 
+    override fun hasPreviousExportKey(): Boolean =
+        runCatching { !ScheduledBackup.get(context)?.wrappedCode.isNullOrEmpty() }.getOrDefault(false)
+
+    override suspend fun revealPreviousExportKey(): String? =
+        if (withContext(kotlinx.coroutines.Dispatchers.IO) { hasPreviousExportKey() }) ScheduledBackup.reveal(context) else null
+
     override fun save(record: ArchiveScheduleRecord) {
         check(settings.edit().putString("record", MostJson.encodeToString(ArchiveScheduleRecord.serializer(), record)).commit())
     }
