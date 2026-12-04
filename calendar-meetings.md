@@ -348,6 +348,11 @@ when EventKit supplies the series identifier. They preserve local all-day dates,
 event and participant statuses, and Apple Calendar alerts that can be expressed as whole minutes
 before the event. Participant identities use email addresses supplied by the provider.
 
+The graph history pass reads Mac Calendar in 90-day pages back three years while the history and
+device conditions allow it (see [directory.md](directory.md#history-pass)). It uses the calendar
+selection already in effect and retains co-attendee counts. A page with an interrupted read or a
+permission change is retried at the same window.
+
 ## Google Calendar API (deferred)
 
 The `gcal` source is deferred indefinitely: Gmail has no Google OAuth grant to reuse, so it would

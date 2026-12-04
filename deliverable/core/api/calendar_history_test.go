@@ -8,25 +8,32 @@ import (
 	"most/core/sources/devicecalendar"
 )
 
-// The phone calendar's history pass walks back 3 years in 90-day pages from when it started,
+// The device calendar's history pass walks back 3 years in 90-day pages from when it started,
 // ignores a stale page, stops while paused, and shows each calendar account in history.status
 // (directory.md "History pass").
 func TestCalendarHistoryPass(t *testing.T) {
+	for _, network := range []string{devicecalendar.NetworkAndroid, devicecalendar.NetworkMac} {
+		t.Run(network, func(t *testing.T) { checkCalendarHistoryPass(t, network) })
+	}
+}
+
+func checkCalendarHistoryPass(t *testing.T, network string) {
+	t.Helper()
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	c, _ := newBareCoreWith(t, func() time.Time { return now }, time.UTC)
 	cal := devicecalendar.Calendar{ID: "1", AccountName: "me@example.com", AccountType: "test", Owner: "me@example.com", Access: 700, Visible: true}
-	call(t, c, "calendar.device_sync", devicecalendar.Request{Network: devicecalendar.NetworkAndroid, Calendars: []devicecalendar.Calendar{cal}})
+	call(t, c, "calendar.device_sync", devicecalendar.Request{Network: network, Calendars: []devicecalendar.Calendar{cal}})
 
 	next := func() calendarHistoryWindow {
 		var w calendarHistoryWindow
-		if err := json.Unmarshal(call(t, c, "calendar.history_next", map[string]any{"network": "androidcalendar"}), &w); err != nil {
+		if err := json.Unmarshal(call(t, c, "calendar.history_next", map[string]any{"network": network}), &w); err != nil {
 			t.Fatal(err)
 		}
 		return w
 	}
 	page := func(w calendarHistoryWindow, instances []devicecalendar.Instance, attendees map[string][]devicecalendar.Attendee) calendarHistoryWindow {
 		var out calendarHistoryWindow
-		raw := call(t, c, "calendar.device_history", devicecalendar.Request{Network: devicecalendar.NetworkAndroid,
+		raw := call(t, c, "calendar.device_history", devicecalendar.Request{Network: network,
 			WindowStart: w.WindowStart, WindowEnd: w.WindowEnd, Calendars: []devicecalendar.Calendar{cal}, Instances: instances, Attendees: attendees})
 		if err := json.Unmarshal(raw, &out); err != nil {
 			t.Fatal(err)
@@ -39,7 +46,7 @@ func TestCalendarHistoryPass(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, s := range st.Sources {
-			if s.Network == devicecalendar.NetworkAndroid {
+			if s.Network == network {
 				return s
 			}
 		}
@@ -66,15 +73,17 @@ func TestCalendarHistoryPass(t *testing.T) {
 		map[string][]devicecalendar.Attendee{"7": {{Email: "alice@example.com"}, {Email: "bob@example.com"}}})
 	var pairs int
 	if err := c.Store.DB.QueryRow(`SELECT COUNT(*) FROM most_mail_pair WHERE account_id = ?`,
-		devicecalendar.AccountID(devicecalendar.NetworkAndroid, "test", "me@example.com")).Scan(&pairs); err != nil || pairs != 1 {
+		devicecalendar.AccountID(network, "test", "me@example.com")).Scan(&pairs); err != nil || pairs != 1 {
 		t.Fatalf("pairs %d %v", pairs, err)
 	}
 	if s := status(); s.Read != 90 || s.Total < 1095 || s.Percent != int(s.Read*100/s.Total) || s.Year != 2026 {
 		t.Fatalf("after one page %+v", s)
 	}
 
-	// Paused: no window.
+	// Pausing blocks both new windows and a page still being read.
+	inFlight := next()
 	call(t, c, "history.set", map[string]any{"paused": true})
+	page(inFlight, nil, nil)
 	if w := next(); w.WindowEnd != 0 || w.Done {
 		t.Fatalf("paused %+v", w)
 	}
@@ -82,6 +91,9 @@ func TestCalendarHistoryPass(t *testing.T) {
 		t.Fatalf("paused %+v", s)
 	}
 	call(t, c, "history.set", map[string]any{"paused": false})
+	if resumed := next(); resumed != inFlight {
+		t.Fatalf("paused page moved the cursor: %+v", resumed)
+	}
 
 	horizon := now.AddDate(-3, 0, 0).UnixMilli()
 	for i := 0; ; i++ {

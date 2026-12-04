@@ -44,6 +44,19 @@ final class MacCalendarSource {
     }
 
     func snapshot(now: Date) throws -> [String: Any] {
+        try snapshot(window: MacCalendarSnapshot.window(around: now), historyOnly: false)
+    }
+
+    func history(start: Int64, end: Int64) throws -> [String: Any] {
+        guard start > 0, end > start, end - start <= 90 * 86_400_000 else {
+            throw MacCalendarReadError.invalidOccurrence
+        }
+        let window = DateInterval(start: Date(timeIntervalSince1970: Double(start) / 1_000),
+                                  end: Date(timeIntervalSince1970: Double(end) / 1_000))
+        return try snapshot(window: window, historyOnly: true)
+    }
+
+    private func snapshot(window: DateInterval, historyOnly: Bool) throws -> [String: Any] {
         try snapshotLock.withLock {
             let changes = MacCalendarReadChanges()
             let observer = NotificationCenter.default.addObserver(
@@ -63,21 +76,21 @@ final class MacCalendarSource {
 
             try checkpoint()
             let zone = TimeZone.current
-            let window = try MacCalendarSnapshot.window(around: now)
             let calendars = store.calendars(for: .event)
             guard calendars.count <= 512 else { throw MacCalendarReadError.limitExceeded }
             let records = try calendars.map { calendar in
                 try checkpoint()
                 return try MacCalendarRecord(calendar)
             }
-            var result = try MacCalendarSnapshot(window: window, zone: zone, calendars: records)
+            var result = try MacCalendarSnapshot(window: window, zone: zone, calendars: records,
+                                                 historyOnly: historyOnly)
             if !calendars.isEmpty {
                 let predicate = store.predicateForEvents(withStart: window.start, end: window.end, calendars: calendars)
                 var failure: Error?
                 store.enumerateEvents(matching: predicate) { event, stop in
                     do {
                         try checkpoint()
-                        try result.add(MacCalendarOccurrence(event))
+                        try result.add(MacCalendarOccurrence(event, historyOnly: historyOnly))
                     } catch {
                         failure = error
                         stop.pointee = true
@@ -160,8 +173,8 @@ struct MacCalendarParticipant {
         self.currentUser = currentUser
     }
 
-    init(_ participant: EKParticipant) {
-        self.init(url: participant.url, name: participant.name ?? "", status: participant.participantStatus,
+    init(_ participant: EKParticipant, historyOnly: Bool) {
+        self.init(url: participant.url, name: historyOnly ? "" : participant.name ?? "", status: participant.participantStatus,
                   currentUser: participant.isCurrentUser)
     }
 
@@ -214,7 +227,7 @@ struct MacCalendarOccurrence {
         self.end = end
     }
 
-    init(_ event: EKEvent) throws {
+    init(_ event: EKEvent, historyOnly: Bool) throws {
         guard let calendar = event.calendar, let start = event.startDate, let end = event.endDate else {
             throw MacCalendarReadError.invalidOccurrence
         }
@@ -224,16 +237,18 @@ struct MacCalendarOccurrence {
         occurrenceDate = event.occurrenceDate
         allDay = event.isAllDay
         timeZone = event.timeZone
-        title = event.title ?? ""
-        location = event.location ?? ""
-        notes = event.notes ?? ""
-        url = event.url
         status = event.status
         recurring = event.hasRecurrenceRules || event.isDetached || occurrenceDate != nil
-        daily = event.recurrenceRules?.contains { $0.frequency == .daily } == true
-        organizer = event.organizer.map(MacCalendarParticipant.init)
-        attendees = event.attendees?.map(MacCalendarParticipant.init) ?? []
-        alarms = event.alarms ?? []
+        organizer = event.organizer.map { MacCalendarParticipant($0, historyOnly: historyOnly) }
+        attendees = event.attendees?.map { MacCalendarParticipant($0, historyOnly: historyOnly) } ?? []
+        if !historyOnly {
+            title = event.title ?? ""
+            location = event.location ?? ""
+            notes = event.notes ?? ""
+            url = event.url
+            daily = event.recurrenceRules?.contains { $0.frequency == .daily } == true
+            alarms = event.alarms ?? []
+        }
     }
 
     var eventStatus: Int {
@@ -249,6 +264,7 @@ struct MacCalendarSnapshot {
     let window: DateInterval
     let zone: TimeZone
     private let calendars: [String: MacCalendarRecord]
+    private let historyOnly: Bool
     private var instances: [[String: Any]] = []
     private var attendees: [String: [[String: Any]]] = [:]
     private var reminders: [String: [Int]] = [:]
@@ -265,9 +281,10 @@ struct MacCalendarSnapshot {
         return DateInterval(start: start, end: end)
     }
 
-    init(window: DateInterval, zone: TimeZone, calendars: [MacCalendarRecord]) throws {
+    init(window: DateInterval, zone: TimeZone, calendars: [MacCalendarRecord], historyOnly: Bool = false) throws {
         self.window = window
         self.zone = zone
+        self.historyOnly = historyOnly
         var index: [String: MacCalendarRecord] = [:]
         for calendar in calendars {
             guard !calendar.identifier.isEmpty, !calendar.sourceIdentifier.isEmpty,
@@ -307,6 +324,7 @@ struct MacCalendarSnapshot {
         // EventKit supplies floating all-day dates in the Mac's local zone.
         let start = event.allDay ? local.startOfDay(for: event.start) : event.start
         let end = event.allDay ? local.startOfDay(for: event.end) : event.end
+        if historyOnly && (start < window.start || start >= window.end) { return }
         let begin = try Self.millis(start)
         let finish = try Self.millis(end)
         let external = event.externalIdentifier.flatMap { $0.isEmpty ? nil : $0 }
@@ -346,13 +364,13 @@ struct MacCalendarSnapshot {
             let key = email.lowercased()
             if participant.currentUser {
                 owners[event.calendarIdentifier, default: []].insert(key)
-                if !organizer { return }
+                if historyOnly || !organizer { return }
             }
             let previous = participants[key]
             let previousName = previous?["name"] as? String ?? ""
             let previousStatus = previous?["status"] as? Int ?? 0
             participants[key] = [
-                "name": participant.name.isEmpty ? previousName : participant.name,
+                "name": historyOnly ? "" : (participant.name.isEmpty ? previousName : participant.name),
                 "email": email,
                 "status": participant.response == 0 ? previousStatus : participant.response,
                 "organizer": organizer || previous?["organizer"] as? Bool == true,
@@ -362,38 +380,42 @@ struct MacCalendarSnapshot {
         if let organizer = event.organizer { include(organizer, organizer: true) }
         if !participants.isEmpty { attendees[eventID] = participants.keys.sorted().compactMap { participants[$0] } }
 
-        let alerts = Set(event.alarms.compactMap { alarm -> Int? in
-            guard alarm.structuredLocation == nil, alarm.proximity == .none,
-                  alarm.type == .display || alarm.type == .audio else { return nil }
-            let lead = alarm.absoluteDate.map { start.timeIntervalSince($0) } ?? -alarm.relativeOffset
-            guard lead >= 0 else { return nil }
-            return Int(exactly: lead / 60)
-        })
-        if !alerts.isEmpty { reminders[eventID] = alerts.sorted() }
-
-        var notes = event.notes
-        if let url = event.url, ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-           !notes.contains(url.absoluteString), !event.location.contains(url.absoluteString) {
-            // Core extracts meeting links from the location and notes.
-            notes = [notes, url.absoluteString].filter { !$0.isEmpty }.joined(separator: "\n")
-        }
         var instance: [String: Any] = [
             "event_id": eventID,
             "calendar_id": calendar.id,
             "begin": begin,
-            "end": finish,
-            "all_day": event.allDay,
-            "tz": (event.allDay ? zone : event.timeZone ?? zone).identifier,
-            "title": event.title,
-            "location": event.location,
-            "description": notes,
-            "organizer": event.organizer?.email ?? "",
+            "organizer": historyOnly && event.organizer?.currentUser == true ? "" : event.organizer?.email ?? "",
             "status": event.eventStatus,
             "self_status": selfResponse,
-            "recurring": event.recurring,
-            "daily": event.daily,
         ]
         if event.recurring { instance["series_id"] = item }
+        if !historyOnly {
+            let alerts = Set(event.alarms.compactMap { alarm -> Int? in
+                guard alarm.structuredLocation == nil, alarm.proximity == .none,
+                      alarm.type == .display || alarm.type == .audio else { return nil }
+                let lead = alarm.absoluteDate.map { start.timeIntervalSince($0) } ?? -alarm.relativeOffset
+                guard lead >= 0 else { return nil }
+                return Int(exactly: lead / 60)
+            })
+            if !alerts.isEmpty { reminders[eventID] = alerts.sorted() }
+
+            var notes = event.notes
+            if let url = event.url, ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+               !notes.contains(url.absoluteString), !event.location.contains(url.absoluteString) {
+                // Core extracts meeting links from the location and notes.
+                notes = [notes, url.absoluteString].filter { !$0.isEmpty }.joined(separator: "\n")
+            }
+            instance.merge([
+                "end": finish,
+                "all_day": event.allDay,
+                "tz": (event.allDay ? zone : event.timeZone ?? zone).identifier,
+                "title": event.title,
+                "location": event.location,
+                "description": notes,
+                "recurring": event.recurring,
+                "daily": event.daily,
+            ]) { _, new in new }
+        }
         // EventKit's server identifier groups occurrences but is not guaranteed to be an iCalendar UID.
         instances.append(instance)
     }

@@ -9,9 +9,10 @@ struct MacCalendarSourceTests {
         try permissionStates()
         try snapshotWindowAndCalendars()
         try occurrenceIdentityAndPayload()
+        try historyPayload()
         try allDayAndDST()
         try cancellationAndMalformedReads()
-        print("Mac Calendar synthetic checks passed (5 cases)")
+        print("Mac Calendar synthetic checks passed (6 cases)")
     }
 
     static let zone = TimeZone(identifier: "America/Toronto")!
@@ -145,6 +146,37 @@ struct MacCalendarSourceTests {
         try anotherSync.add(rescheduled)
         let renewed = try anotherSync.finish(checkpoint: {})
         try check((renewed["instances"] as! [[String: Any]])[0]["event_id"] as? String == exceptionID, "reschedule preserves occurrence ID")
+    }
+
+    static func historyPayload() throws {
+        let window = DateInterval(start: now, duration: 90 * 86_400)
+        var snapshot = try MacCalendarSnapshot(window: window, zone: zone, calendars: [work], historyOnly: true)
+        try snapshot.add(MacCalendarOccurrence(calendarIdentifier: work.identifier, itemIdentifier: "earlier",
+                                               start: now.addingTimeInterval(-300), end: now.addingTimeInterval(300)))
+        try snapshot.add(MacCalendarOccurrence(calendarIdentifier: work.identifier, itemIdentifier: "boundary",
+                                               start: window.end, end: window.end.addingTimeInterval(300)))
+        var event = MacCalendarOccurrence(calendarIdentifier: work.identifier, itemIdentifier: "fixture",
+                                          start: now, end: now.addingTimeInterval(3_600))
+        event.organizer = participant("mailto:alice@example.com", "Alice", .accepted, selfParticipant: true)
+        event.attendees = [participant("mailto:bob@example.com", "Bob", .accepted)]
+        event.title = "Fixture title"
+        event.notes = "Fixture notes"
+        event.location = "Fixture location"
+        event.url = URL(string: "https://example.com")
+        event.alarms = [EKAlarm(relativeOffset: -600)]
+        try snapshot.add(event)
+        let result = try snapshot.finish {}
+        let instances = result["instances"] as? [[String: Any]] ?? []
+        try check(instances.count == 1, "include only starts in the history page")
+        try check(Set(instances[0].keys) == ["event_id", "calendar_id", "begin", "organizer", "status", "self_status"],
+                 "history sends only counting fields")
+        try check(instances[0]["organizer"] as? String == "", "the current user isn't a co-attendee")
+        let attendees = result["attendees"] as? [String: [[String: Any]]] ?? [:]
+        let people = attendees.values.flatMap { $0 }
+        try check(people.map { $0["email"] as? String } == ["bob@example.com"],
+                  "history sends only the other attendee addresses")
+        try check(people.allSatisfy { $0["name"] as? String == "" }, "history omits attendee names")
+        try check((result["reminders"] as? [String: [Int]])?.isEmpty == true, "history omits alarms")
     }
 
     static func allDayAndDST() throws {
