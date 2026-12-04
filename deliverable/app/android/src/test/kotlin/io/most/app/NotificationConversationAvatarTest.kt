@@ -20,6 +20,7 @@ class NotificationConversationAvatarTest {
         assertTrue(appearance.group)
         assertEquals(listOf(alice, bob), appearance.members)
         assertFalse(appearance.newestEmailSenderIcon)
+        assertFalse(appearance.directSenderIcon)
         assertEquals(alice.avatar, notificationAvatar(alice.avatar, alice.name, thread.kind, thread.avatar, thread.title).uri)
         assertEquals("", notificationAvatar("", bob.name, thread.kind, thread.avatar, thread.title).uri)
     }
@@ -45,11 +46,21 @@ class NotificationConversationAvatarTest {
         assertTrue(group.group)
         assertTrue(group.members.isEmpty())
         assertFalse(group.newestEmailSenderIcon)
+        assertFalse(group.directSenderIcon)
 
         val direct = notificationConversationAppearance(conversation.copy(kind = "dm"), email = false, unreadEmailSenders = 0)
         assertFalse(direct.group)
+        assertTrue(direct.directSenderIcon)
         assertTrue(direct.members.isEmpty())
         assertEquals(conversation.avatar, notificationAvatar("", alice.name, "dm", conversation.avatar, "").uri)
+    }
+
+    @Test
+    fun directMessageUsesSenderPhotoEvenWithoutARoomPhoto() {
+        val direct = Conversation(1, network = "whatsapp", kind = "dm", title = "Alice")
+
+        assertTrue(notificationConversationAppearance(direct, email = false, unreadEmailSenders = 0).directSenderIcon)
+        assertEquals(alice.avatar, notificationAvatar(alice.avatar, alice.name, direct.kind, direct.avatar, direct.title).uri)
     }
 
     @Test
