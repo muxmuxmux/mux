@@ -766,7 +766,8 @@ scrolling page.
       **Call**. The number, the matches, **Text**, the contact button and ⌫ stay where they are. Digits are dialled
       on the wheel, and lifting the handset places the call.
     - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
-      pad again. **Hide dial pad** under the pad shows the usual empty state until search closes. A search that finds nothing says **No results for
+      pad again. **Regular dial pad** below the rotary pad switches to Keypad and keeps the typed
+      number and matches. The regular pad has no style button. A search that finds nothing says **No results for
     "<query>"** with a hint to check the spelling or try another type.
   - Entering and leaving search fade the hub list and the results into each other.
 - **System Back** (gesture or button) in search mode dismisses search in one step, whether the
