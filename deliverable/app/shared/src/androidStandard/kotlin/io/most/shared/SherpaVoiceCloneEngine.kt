@@ -291,10 +291,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
             val speech = speechOf(samples).filter { audibleVoice(it.samples) }
             val speechMs = speech.sumOf { it.samples.size.toLong() } * 1000 / RATE
             val parts = pieces(speech).map { it.embedding }
-            val oneSpeaker = if (parts.size < 2) null else {
-                val c = centroid(parts)
-                parts.all { cosine(it, c) >= SAME_SPEAKER }
-            }
+            val oneSpeaker = if (parts.size < 2) null
+                else dominantVoiceIndices(parts, SAME_SPEAKER).size == parts.size
             val quality = if (speech.isEmpty()) ClipQuality(0, NoiseLevel.Clean, null, noSound = true)
                 else ClipQuality(speechMs, noiseOf(snrDb(samples, speech)), oneSpeaker,
                     embedding = if (parts.isEmpty()) null else centroid(parts).toList())
@@ -342,17 +340,12 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
                     }
                 }
                 if (all.isEmpty()) throw VoiceCloneError("No clear, audible speech was found. Choose a clip with a louder voice and less background noise.")
-                // The person's dominant voice: refine the centroid on the pieces that match it.
-                var kept: List<Piece> = all
-                var c = centroid(all.map { it.emb })
-                repeat(3) {
-                    kept = all.filter { cosine(it.emb, c) >= SAME_SPEAKER }
-                    if (kept.isEmpty()) throw VoiceCloneError("Couldn't find one clear voice in these clips")
-                    c = centroid(kept.map { it.emb })
-                }
+                val kept = dominantVoiceIndices(all.map { it.emb }, SAME_SPEAKER).map(all::get)
+                if (kept.isEmpty()) throw VoiceCloneError("Couldn't find one dominant speaker. Choose clips with only the target voice.")
+                val c = centroid(kept.map { it.emb })
                 val ranked = kept.sortedByDescending { cosine(it.emb, c) * (1 + it.snr.coerceIn(0.0, 40.0) / 40) }
                 val reference = packVoiceReference(ranked.map { it.reference },
-                    (CLONE_MAX_SPEECH_MS * RATE / 1000).toInt(), gapSamples = RATE / 5)
+                    POCKET_REFERENCE_SECONDS * RATE, gapSamples = RATE / 5, minPieceSamples = RATE)
                 val speechMs = reference.speechSamples * 1000L / RATE
                 if (speechMs < CLONE_MIN_SPEECH_MS) {
                     throw VoiceCloneError("Only ${speechMs / 1000} seconds of clear speech were found. Select more clips or record a sample.")
@@ -468,7 +461,7 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
         try {
             out.play()
             val config = GenerationConfig(speed = rate.coerceIn(0.5f, 2f), referenceAudio = reference, referenceSampleRate = RATE,
-                numSteps = 3)
+                numSteps = 3, extra = mapOf("max_reference_audio_len" to POCKET_REFERENCE_SECONDS.toString()))
             engine.generateWithConfigAndCallback(text, config, jniFloatCallback { chunk ->
                 if (generation.get() != gen) return@jniFloatCallback 0
                 var offset = 0
@@ -530,7 +523,7 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
     companion object {
         private const val RATE = 16_000
         /** Recheck clips when the audio-quality rules change. */
-        private const val QUALITY_FILE = "quality-v3.json"
+        private const val QUALITY_FILE = "quality-v4.json"
         private const val WINDOW = 512
         private const val FRAME = 320
         private const val PIECE = 4 * RATE

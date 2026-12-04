@@ -112,7 +112,7 @@ fun ClipQuality.hint(): String = if (noSound) "No sound" else buildList {
 const val CLONE_MIN_SPEECH_MS = 5_000L
 
 /** The most speech a voice keeps. */
-const val CLONE_MAX_SPEECH_MS = 20_000L
+internal const val POCKET_REFERENCE_SECONDS = 10
 
 /** Whether a clip is good enough to be checked automatically. */
 fun ClipQuality.usable(): Boolean = !noSound && speechMs >= CLONE_MIN_SPEECH_MS && noise != NoiseLevel.Noisy && oneSpeaker != false
@@ -340,7 +340,7 @@ interface VoiceCloneEngine {
 
     /**
      * Builds a draft voice from [paths]: finds the speech, reduces noise, keeps the person's dominant
-     * voice and up to [CLONE_MAX_SPEECH_MS] of the best speech. Throws [VoiceCloneError].
+     * voice, within the Pocket TTS reference duration. Throws [VoiceCloneError].
      */
     suspend fun build(personId: Long, identityIds: List<Long>, name: String, consentAt: Long, paths: List<String>): PersonVoice
 

@@ -158,10 +158,13 @@ It opens the person's Voice clone page. On the user's own profile it builds the 
   one speaker, their usual voice, at least five seconds of speech each. The user can change the selection freely.
 - **Build voice** needs the voice clone model (see below) and the consent confirmation. It
   processes the selected clips on the device: finds the speech, drops silence, reduces noise,
-  keeps only the segments whose speaker matches the person's dominant voice, and keeps up to
-  20 seconds of usable speech, in source order. Very quiet fragments are dropped. The reference is
-  levelled without clipping peaks. With less than five seconds left, the page asks for clearer or
-  longer clips.
+  and checks for one dominant speaker against a real speech segment. If no speaker dominates, the page
+  asks for clips with one voice. From the matching segments it builds
+  a reference of up to ten seconds including pauses, matching the Pocket TTS conditioning window.
+  mux selects the best usable speech within that window before restoring source order. Very quiet
+  fragments are dropped and peaks are levelled without clipping. With less than five seconds of
+  usable speech, the page asks for clearer or longer clips. Use clips with one speaker and little
+  background sound. Rebuild an existing voice to apply the new reference selection.
 - **Preview** reads a test sentence in the new voice. **Use this voice** accepts it for Talk and
   **Speak aloud**. **Discard** deletes it. The contact page shows whether the voice is enabled, the
   model is installed, and **Read people in their own voices** is on. The page can enable that

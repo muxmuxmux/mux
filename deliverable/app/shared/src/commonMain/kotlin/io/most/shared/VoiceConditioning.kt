@@ -15,30 +15,57 @@ internal fun audibleVoice(samples: FloatArray): Boolean {
     return variance >= 0.003 * 0.003
 }
 
-/** Fits ranked speech within the sample budget, then restores source order for conditioning. */
+/** An averaged speaker embedding can sit between two unrelated speakers. Anchor to real speech. */
+internal fun dominantVoiceIndices(embeddings: List<FloatArray>, threshold: Float): List<Int> {
+    if (embeddings.isEmpty()) return emptyList()
+    val sum = FloatArray(embeddings.first().size)
+    for (embedding in embeddings) for (i in sum.indices) sum[i] += embedding[i]
+    fun similarity(a: FloatArray, b: FloatArray): Float {
+        var dot = 0f
+        for (i in a.indices) dot += a[i] * b[i]
+        return dot
+    }
+    // Embeddings are unit vectors, so dot product against the unnormalized sum orders the anchors.
+    val anchor = embeddings[embeddings.indices.maxBy { similarity(embeddings[it], sum) }]
+    val matching = embeddings.indices.filter { similarity(embeddings[it], anchor) >= threshold }
+    return if (matching.size > embeddings.size / 2) matching else emptyList()
+}
+
+/** Selects by rank within the encoder's complete reference budget, then writes in source order. */
 internal fun packVoiceReference(
     ranked: List<VoiceReferencePiece>,
-    maxSpeechSamples: Int,
+    maxReferenceSamples: Int,
     gapSamples: Int,
+    minPieceSamples: Int = 1,
 ): PackedVoiceReference {
-    var remaining = maxSpeechSamples
+    var remaining = maxReferenceSamples
+    var speech = 0
     val selected = ArrayList<VoiceReferencePiece>()
+    fun adjacent(left: VoiceReferencePiece?, right: VoiceReferencePiece?): Boolean =
+        left != null && right != null && left.clip == right.clip && left.start + left.samples.size == right.start
+
+    fun gap(left: VoiceReferencePiece?, right: VoiceReferencePiece?): Int =
+        if (left != null && right != null && !adjacent(left, right)) gapSamples else 0
+
+    val order = compareBy<VoiceReferencePiece>({ it.clip }, { it.start })
     for (piece in ranked) {
-        if (remaining == 0) break
-        val count = minOf(remaining, piece.samples.size)
-        if (count == 0) continue
-        selected += if (count == piece.samples.size) piece else piece.copy(samples = piece.samples.copyOf(count))
-        remaining -= count
+        val index = selected.indexOfFirst { order.compare(it, piece) > 0 }.let { if (it < 0) selected.size else it }
+        val left = selected.getOrNull(index - 1)
+        val right = selected.getOrNull(index)
+        val leftCost = gap(left, piece) - gap(left, right)
+        val fullCost = leftCost + piece.samples.size + gap(piece, right)
+        // A trimmed piece no longer meets the right neighbor, even if the full interval did.
+        val count = if (fullCost <= remaining) piece.samples.size
+            else remaining - leftCost - if (right == null) 0 else gapSamples
+        if (count < minPieceSamples) continue
+        val chosen = if (count == piece.samples.size) piece else piece.copy(samples = piece.samples.copyOf(count))
+        selected.add(index, chosen)
+        speech += count
+        remaining -= count + leftCost + gap(chosen, right)
     }
-    selected.sortWith(compareBy({ it.clip }, { it.start }))
-    val speech = maxSpeechSamples - remaining
     if (speech == 0) return PackedVoiceReference(FloatArray(0), 0, 0)
 
-    fun adjacent(left: VoiceReferencePiece, right: VoiceReferencePiece) =
-        left.clip == right.clip && left.start + left.samples.size == right.start
-
-    val gaps = selected.zipWithNext().count { (left, right) -> !adjacent(left, right) }
-    val out = FloatArray(speech + gaps * gapSamples)
+    val out = FloatArray(maxReferenceSamples - remaining)
     var sum = 0.0
     var squares = 0.0
     var low = Float.POSITIVE_INFINITY
