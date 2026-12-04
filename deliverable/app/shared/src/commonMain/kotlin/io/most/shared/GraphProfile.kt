@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -428,14 +430,14 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
         LaunchedEffect(activeProfile, profileId) { onDismiss() }
         return
     }
-    val pager = rememberPagerState(initialPage = start.coerceIn(0, stories.lastIndex)) { stories.size }
+    val currentStories = rememberUpdatedState(stories)
+    val pager = rememberPagerState(initialPage = start.coerceIn(0, stories.lastIndex)) { currentStories.value.size }
     val videoPlayback = remember { PhotoVideoPlayback() }
     val scope = rememberCoroutineScope()
     val settled = stories.getOrNull(pager.settledPage)
     val receipts = remember { mutableStateMapOf<String, WhatsAppStoryReceiptState>() }
     val presented = remember { mutableSetOf<String>() }
     val autoLoadAttempted = remember { mutableSetOf<String>() }
-    val currentStories by rememberUpdatedState(stories)
     val privateViewing = IncognitoState.privacy.storiesPrivate
     var note by remember(settled?.key) { mutableStateOf<String?>(null) }
     var loadingStory by remember(settled?.key) { mutableStateOf(false) }
@@ -507,7 +509,7 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
         }
         fun onPresented(story: GraphStory) {
             if ((!window.isWindowFocused && !platformCapabilities.macSystemSources) || pager.isScrollInProgress ||
-                currentStories.getOrNull(pager.settledPage)?.key != story.key ||
+                currentStories.value.getOrNull(pager.settledPage)?.key != story.key ||
                 story.stub || !presented.add(story.key)) return
             val automatic = !IncognitoState.privacy.storiesPrivate && (profiles == null || profiles.loaded)
             if (!story.viewed) scope.launch {
@@ -538,8 +540,7 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                 else if (dx > dismissDistance && onPreviousPerson != null) step(StoryStep.PreviousPerson)
             }) { _, delta -> dx += delta }
         }) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), key = { stories[it].key }, userScrollEnabled = false) { page ->
-                val story = stories[page]
+            StoryPager(pager, currentStories) { page, story ->
                 Box(Modifier.fillMaxSize().background(if (story.kind == "text") storyColor(story) else Color.Black)
                     .pointerInput(page, stories.size) {
                         detectTapGestures(
@@ -587,7 +588,7 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                     NetworkIcon(s.network, 16)
                     val openAuthor: (() -> Unit)? = if (s.personId > 0 && (s.groupId > 0 || s.personId == personId) && profiles?.loaded != false && !pager.isScrollInProgress) {
                         {
-                            val current = currentStories.getOrNull(pager.settledPage)
+                            val current = currentStories.value.getOrNull(pager.settledPage)
                             val sameProfile = openedProfile == ((profiles?.active ?: GlobalProfileId) to profiles?.scopeId)
                             if (sameProfile && profiles?.loaded != false && !pager.isScrollInProgress &&
                                 current != null && current.key == s.key && current.personId == s.personId) {
@@ -640,6 +641,19 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                 note?.let { Text(it, color = Color.White, fontSize = 12.sp) }
             }
         }
+    }
+}
+
+@Composable
+internal fun StoryPager(pager: PagerState, stories: State<List<GraphStory>>, content: @Composable (Int, GraphStory) -> Unit) {
+    // Pager layout can run during a feed update. Read the same snapshot as the page count,
+    // and allow for a layout request for an index that has just disappeared.
+    HorizontalPager(
+        pager, Modifier.fillMaxSize(),
+        key = { index -> stories.value.getOrNull(index)?.key ?: index },
+        userScrollEnabled = false,
+    ) { page ->
+        stories.value.getOrNull(page)?.let { content(page, it) }
     }
 }
 
