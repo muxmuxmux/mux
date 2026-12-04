@@ -430,14 +430,7 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 		if item == nil || (item.Pk.String() != chosen.Media && strings.SplitN(item.ID, "_", 2)[0] != chosen.Media) {
 			continue
 		}
-		var mediaURL, kind string
-		switch {
-		case item.MediaType == 2 && len(item.VideoVersions) > 0:
-			mediaURL, kind = item.VideoVersions[0].URL, "video"
-		case item.MediaType == 1 && len(item.ImageVersions2.Candidates) > 0:
-			mediaURL, kind = item.ImageVersions2.Candidates[0].URL, "image"
-		}
-		data, mime, err := downloadInstagramStoryMedia(ctx, mediaURL, kind)
+		data, kind, mime, err := downloadInstagramStoryRendition(ctx, item, nil)
 		if err != nil {
 			c.logInstagramMedia(read, "download_"+orNone(kind), len(reel.Items), err)
 			return c.instagramStoryFailed(ctx, accountID, err)
@@ -453,7 +446,6 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 		c.logInstagramMedia(read, "no_media_version", len(reel.Items), networks.ErrInstagramStoryResponse)
 		return networks.ErrInstagramStoryResponse
 	}
-	c.logInstagramMedia(read, "stored", len(reel.Items), nil)
 	if err = c.graph.SaveInstagramStories(ctx, accountID, updates, false); err != nil {
 		return err
 	}
@@ -462,23 +454,61 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 			return err
 		}
 	}
+	c.logInstagramMedia(read, "stored", len(reel.Items), nil)
 	c.storiesChanged()
 	return nil
 }
 
-func downloadInstagramStoryMedia(ctx context.Context, rawURL, kind string) ([]byte, string, error) {
+func downloadInstagramStoryRendition(ctx context.Context, item *responses.ReelItem, transport http.RoundTripper) ([]byte, string, string, error) {
+	var kind string
+	var urls []string
+	switch item.MediaType {
+	case 1:
+		kind = "image"
+		for _, candidate := range item.ImageVersions2.Candidates {
+			urls = append(urls, candidate.URL)
+		}
+	case 2:
+		kind = "video"
+		for _, candidate := range item.VideoVersions {
+			urls = append(urls, candidate.URL)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	client := http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	const maxRenditions = 3
+	attempted := make(map[string]bool, maxRenditions)
+	for _, rawURL := range urls {
+		if len(attempted) == maxRenditions || ctx.Err() != nil {
+			break
+		}
+		if rawURL == "" || attempted[rawURL] {
+			continue
+		}
+		attempted[rawURL] = true
+		data, mime, err := downloadInstagramStoryMedia(ctx, &client, rawURL, kind)
+		if err == nil || errors.Is(err, networks.ErrInstagramStoryRateLimit) {
+			return data, kind, mime, err
+		}
+	}
+	return nil, kind, "", networks.ErrInstagramStoryResponse
+}
+
+func downloadInstagramStoryMedia(ctx context.Context, client *http.Client, rawURL, kind string) ([]byte, string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" ||
 		(!strings.HasSuffix(u.Hostname(), ".cdninstagram.com") && !strings.HasSuffix(u.Hostname(), ".fbcdn.net")) {
 		return nil, "", networks.ErrInstagramStoryResponse
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, "", networks.ErrInstagramStoryResponse
 	}
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, "", networks.ErrInstagramStoryResponse
