@@ -8,10 +8,12 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import android.provider.ContactsContract.PhoneLookup
 import android.provider.ContactsContract.CommonDataKinds.Event
 import android.provider.ContactsContract.CommonDataKinds.GroupMembership
 import android.provider.ContactsContract.CommonDataKinds.Im
 import android.provider.ContactsContract.CommonDataKinds.Relation
+import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
@@ -65,10 +67,39 @@ object PhoneContacts {
     fun granted(context: Context) =
         context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
+    /** Android's lookup is indexed but can return approximate matches. Require the exact normalized number. */
+    internal suspend fun contactByDialNumber(context: Context, number: String): Pair<String, String>? =
+        withContext(Dispatchers.IO) {
+            if (!granted(context) || number.any { it == '*' || it == '#' }) return@withContext null
+            val country = region(context)
+            fun normalized(value: String): String =
+                PhoneNumberUtils.formatNumberToE164(value, country) ?: PhoneNumberUtils.normalizeNumber(value)
+            val expected = normalized(number)
+            if (expected.isBlank()) return@withContext null
+            val uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+            val matches = context.contentResolver.query(uri,
+                arrayOf(PhoneLookup.LOOKUP_KEY, PhoneLookup.DISPLAY_NAME, PhoneLookup.NUMBER, PhoneLookup.NORMALIZED_NUMBER),
+                null, null, null,
+            )?.use { cursor ->
+                buildMap {
+                    while (cursor.moveToNext()) {
+                        val original = cursor.getString(2).orEmpty()
+                        val canonical = cursor.getString(3)
+                        val key = cursor.getString(0)
+                        if (!key.isNullOrBlank() && (canonical == expected || normalized(original) == expected)) {
+                            put(key, cursor.getString(1).orEmpty())
+                        }
+                    }
+                }
+            }.orEmpty()
+            matches.entries.singleOrNull()?.let { it.key to it.value }
+        }
+
     /** Publishes the access state, and syncs or clears as needed. Called at start and after the permission result. */
     fun start(context: Context) {
         app = context.applicationContext
         refreshWriteAccess(context)
+        PhoneContactsHook.dialContactLookupKey = { number -> contactByDialNumber(app, number)?.first }
         PhoneContactsHook.writableTargets = { lookupKey ->
             withContext(Dispatchers.IO) {
                 if (!granted(app)) emptyList() else PhoneContactWrites(app, region()).targets(lookupKey)
@@ -428,8 +459,8 @@ object PhoneContacts {
     }
 
     /** The country numbers without a country code are read in: the SIM's, else the locale's. */
-    private fun region(): String {
-        val tm = app.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    private fun region(context: Context = app): String {
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
         val sim = tm?.simCountryIso?.takeIf { it.length == 2 } ?: tm?.networkCountryIso?.takeIf { it.length == 2 }
         return (sim ?: Locale.getDefault().country).uppercase(Locale.ROOT)
     }

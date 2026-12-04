@@ -186,7 +186,7 @@ a subject or an attachment. It never creates a chat, an inbox item or a notifica
 | Gmail | The From, To, Cc, Date and Message-ID headers and the bulk-mail headers (`List-Unsubscribe`, `List-Id`, `Precedence`) of every message in All Mail, over IMAP: a `UID FETCH` of those header fields only (`BODY.PEEK[HEADER.FIELDS (…)]`) | 100 messages | at least 1 minute apart, 5,000 messages a day |
 | Outlook | The same fields of every message in every folder except Deleted Items, Junk Email and Drafts, over IMAP the same way | 100 messages | at least 1 minute apart, 5,000 messages a day |
 | IMAP | The same fields of every message in every folder except Trash, Spam and Drafts, the same way | 200 messages | at least 1 minute apart, 5,000 messages a day |
-| Phone calendar | Every event instance on the calendars `mux` reads (see [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android)), read on the device: the attendees' addresses, the organizer, the start and the statuses, never a title, a location or notes | 90 days of events, from the start of the pass back 3 years | one page with each phone calendar sync, at most every 30 minutes |
+| Android and Mac calendars | Every event instance on the device calendars `mux` reads (see [calendar-meetings.md](calendar-meetings.md)), using only the attendees' addresses, the organizer, the start and the statuses | 90 days of events, from the start of the pass back 3 years | one page with each device calendar sync, at most every 30 minutes |
 
 - **What it keeps.** A Messenger group thread becomes a roster group with its name and members; a
   one-to-one thread becomes a roster group of kind `dm` with the other person. If a thread that had
@@ -194,14 +194,14 @@ a subject or an attachment. It never creates a chat, an inbox item or a notifica
   these reads must never open a chat. Email becomes
   correspondents and co-recipients (see [data-model.md](data-model.md#email-correspondents)). Bulk
   mail and messages with more than 20 addresses are counted for no one.
-- **Calendar co-attendees.** A phone calendar event counts the other attendees for the user and for
+- **Calendar co-attendees.** A device calendar event counts the other attendees for the user and for
   each other in the same tables as email (see [data-model.md](data-model.md#email-correspondents)),
   keyed by the calendar account. An event that was cancelled, that the user declined, or that has
   more than 20 attendees is counted for no one, and so is an event that has not started yet. The
   pass covers the 3 years before it started, including the sync window, so the graph can take the
   larger of the stored events and the pass's count. Attendees it counts get no provenance: being on
   an invitation alone does not make someone a person the user knows (see
-  [people.md](people.md#event-attendees)). The Mac runs no calendar history pass yet.
+  [people.md](people.md#event-attendees)). Android and Mac calendar cursors advance independently.
 - **Email over IMAP.** Gmail and Outlook are read over the same IMAP connection details as their
   normal sync (an app password, or the IMAP-scoped Outlook sign-in), so the pass needs no Gmail API
   project and no Microsoft Graph permission. Each page opens its own short IMAP session, examines
@@ -223,7 +223,7 @@ a subject or an attachment. It never creates a chat, an inbox item or a notifica
   its state: Running, Waiting for charging or Wi-Fi, Paused, Done or the last error. The percentage
   is the messages read out of the account's total where the provider gives one (Gmail's message
   count, Outlook's folder totals, each IMAP folder's message count); Messenger shows the threads
-  read and the year reached instead, and a phone calendar account the part of its 3 years read
+  read and the year reached instead, and a device calendar account the part of its 3 years read
   and the year reached. **Build graph history** is on by default. **Pause** stops every
   history request until **Resume**; turning the switch off stops them and keeps what was recorded.
   An account whose **Sync contacts** is **Off** runs no history pass.

@@ -473,8 +473,9 @@ rules on every network. The user asked for both directions; each is theirs to st
 - Unfriending on Facebook, Instagram, LinkedIn and X, and Restrict, are not offered.
 - Connect and add never run from a suggestion, a search result or Graph by themselves: the user
   taps the button on one person's profile and confirms. An invitation note is only what the user
-  typed. **Add to phone contacts** opens Android's own new-contact screen, pre-filled, and the user
-  saves it there; it writes nothing by itself.
+  typed. The dial pad's contact button opens a profile inside mux. The user chooses **Create
+  contact** or **Add to existing contact** on an unsaved profile, then saves explicitly.
+  Viewing the profile writes nothing to the address book.
 
 ## Incognito and presence
 

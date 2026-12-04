@@ -157,6 +157,16 @@ class MainActivity : ComponentActivity() {
         contactsSaveResult = null
     }
 
+    private var contactAccountResult: kotlinx.coroutines.CompletableDeferred<io.most.shared.PhoneContactAccount?>? = null
+    private val contactAccountChooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val name = result.data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
+        val type = result.data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_TYPE)
+        val account = if (result.resultCode == RESULT_OK && !name.isNullOrBlank() && type != null && type in writableContactAccountTypes())
+            io.most.shared.PhoneContactAccount(name, type, name) else null
+        contactAccountResult?.complete(account)
+        contactAccountResult = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -212,6 +222,21 @@ class MainActivity : ComponentActivity() {
                 contactsSaveResult = waiting
                 contactsSavePermission.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
                 waiting.await()
+            }
+        }
+        io.most.shared.PhoneContactsHook.chooseWritableAccount = {
+            val types = writableContactAccountTypes().toTypedArray()
+            if (types.isEmpty()) error("Android has no account that can sync contacts.")
+            val waiting = kotlinx.coroutines.CompletableDeferred<io.most.shared.PhoneContactAccount?>()
+            contactAccountResult?.complete(null)
+            contactAccountResult = waiting
+            try {
+                contactAccountChooser.launch(android.accounts.AccountManager.newChooseAccountIntent(
+                    null, null, types, "Choose an account to save this contact", null, null, null,
+                ))
+                waiting.await()
+            } finally {
+                if (contactAccountResult === waiting) contactAccountResult = null
             }
         }
         if (CallHistory.available(this)) {
@@ -531,8 +556,9 @@ class MainActivity : ComponentActivity() {
             val openProfile = intent.getBooleanExtra(EXTRA_OPEN_PROFILE, false)
             intent.action = null
             if (number.isNotBlank()) {
-                io.most.shared.SaveContactRequests.pending.value =
-                    io.most.shared.SaveContactRequest(phone = number, existing = existing, openProfile = openProfile)
+                if (openProfile) AppNavigation.request(io.most.shared.NavRequest.DialContact(number))
+                else io.most.shared.SaveContactRequests.pending.value =
+                    io.most.shared.SaveContactRequest(phone = number, existing = existing)
             }
             return
         }

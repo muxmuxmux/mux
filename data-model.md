@@ -119,7 +119,7 @@ never a body or a subject:
 - Every correspondent identity also gets `email` provenance with the relation `correspondent` from
   its account (see [Identity sources](#identity-sources)). Co-recipients get an identity for their
   address and no provenance.
-- A calendar account's rows count phone calendar events instead (see
+- A calendar account's rows count device calendar events instead (see
   [directory.md](directory.md#history-pass)): `mail_correspondent` is an attendee the user met,
   with `sent` the events the user organized and `received` the others; `mail_pair` is two other
   attendees of one event; `mail_seen` holds a hash of each counted instance (its event ID and

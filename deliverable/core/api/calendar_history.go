@@ -8,7 +8,7 @@ import (
 	"most/core/sources/devicecalendar"
 )
 
-// The phone calendar's part of the history pass (directory.md "History pass"): the platform asks
+// The device calendar's part of the history pass (directory.md "History pass"): the platform asks
 // for the next window after each calendar sync, reads its instances, and sends them back; the core
 // counts who attended together. One cursor per device calendar network covers all its accounts.
 
@@ -116,6 +116,9 @@ func (c *Core) calendarHistoryPage(req *devicecalendar.Request) (*calendarHistor
 	if cur.Anchor == 0 || cur.done() {
 		return &calendarHistoryWindow{Done: cur.done()}, nil
 	}
+	if enabled, paused := c.historySettings(); !enabled || paused || c.historyDevice() != "" {
+		return &calendarHistoryWindow{}, nil
+	}
 	if start, end := cur.next(); req.WindowStart != start || req.WindowEnd != end {
 		return &calendarHistoryWindow{}, nil
 	}
@@ -151,10 +154,6 @@ func (c *Core) calendarHistorySources(s *HistoryStatus) ([]*HistorySource, error
 		cur, err := c.calendarHistoryCursor(network)
 		if err != nil {
 			return nil, err
-		}
-		if network == devicecalendar.NetworkMac && cur.Anchor == 0 {
-			// The Mac runs no calendar history pass yet.
-			continue
 		}
 		for _, a := range accs {
 			src := &HistorySource{AccountID: a.ID, Network: network, Name: a.RemoteName, Job: calendarHistoryJob, Error: cur.Err}

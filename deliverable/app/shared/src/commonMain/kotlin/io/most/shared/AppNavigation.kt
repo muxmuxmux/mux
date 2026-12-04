@@ -26,6 +26,7 @@ sealed interface NavRequest {
 
     /** Open a person's contact profile (a person chip in the photo viewer, google-photos.md). */
     data class Profile(val personId: Long) : NavRequest
+    data class DialContact(val number: String) : NavRequest
 
     /** Open the existing import for a user-chosen account from a verified ready email. */
     data class EmailExportImport(val itemId: Long) : NavRequest
@@ -94,6 +95,10 @@ fun applyNavRequest(
         NavRequest.LiveShares -> if (stack.top.screen != Screen.LiveShares) stack.push(Screen.LiveShares)
         is NavRequest.Person -> if (stack.top.screen != Screen.Person(r.personId)) stack.push(Screen.Person(r.personId))
         is NavRequest.Profile -> if (stack.top.screen != Screen.Profile(r.personId)) stack.push(Screen.Profile(r.personId))
+        is NavRequest.DialContact -> {
+            val screen = Screen.DialContactProfile(r.number)
+            if (stack.top.screen != screen) stack.push(screen)
+        }
         is NavRequest.EmailExportImport -> {
             val screen = Screen.EmailExportImport(r.itemId)
             if (stack.top.screen != screen) stack.push(screen)

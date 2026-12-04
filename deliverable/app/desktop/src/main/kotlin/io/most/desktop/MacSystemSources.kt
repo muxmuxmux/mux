@@ -51,6 +51,15 @@ internal class MacSystemSources(
         PhoneContactsHook.cardNetwork = "maccontacts"
         suspend fun contacts(method: String, params: JsonObject = buildJsonObject {}): JsonElement = core.call(method, params)
         suspend fun reread() { if ("maccontacts" in enabled) sync("maccontacts", false) }
+        PhoneContactsHook.nativeNoteSupported.value = false
+        suspend fun refreshNoteSupport() {
+            PhoneContactsHook.nativeNoteSupported.value = contacts("desktop.contacts.capabilities").jsonObject
+                .get("notes")?.jsonPrimitive?.booleanOrNull == true
+        }
+        scope.launch {
+            try { refreshNoteSupport() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+        PhoneContactsHook.requestWrite = { request("maccontacts") }
         PhoneContactsHook.requestSaveAccess = {
             if (SystemSourcesHook.states.value["maccontacts"] != "ready") {
                 request("maccontacts")
@@ -62,6 +71,7 @@ internal class MacSystemSources(
             SystemSourcesHook.states.value["maccontacts"] == "ready"
         }
         PhoneContactsHook.writableAccounts = {
+            refreshNoteSupport()
             val o = contacts("desktop.contacts.containers").jsonObject
             val list = o["containers"]?.jsonArray.orEmpty().map { c ->
                 val id = c.jsonObject["id"]?.jsonPrimitive?.content.orEmpty()
@@ -76,7 +86,7 @@ internal class MacSystemSources(
             val id = contacts("desktop.contacts.create", buildJsonObject {
                 put("container", account.name.orEmpty()); put("given", draft.given.trim()); put("family", draft.family.trim())
                 put("phones", JsonArray(draft.cleanPhones.map(::JsonPrimitive))); put("emails", JsonArray(draft.cleanEmails.map(::JsonPrimitive)))
-                put("photo_path", draft.photoPath)
+                put("note", draft.note.trim()); put("photo_path", draft.photoPath)
             }).jsonPrimitive.content
             reread()
             id
@@ -85,6 +95,13 @@ internal class MacSystemSources(
         PhoneContactsHook.writableTargets = { key -> listOf(PhoneContactTarget(key, key, "Contacts")) }
         PhoneContactsHook.addDetail = { target, kind, value, _ ->
             contacts("desktop.contacts.add", buildJsonObject { put("id", target.id); put("kind", kind); put("value", value) })
+            reread()
+        }
+        PhoneContactsHook.editDetail = { target, kind, oldValue, _, value, _ ->
+            check(kind == "note")
+            contacts("desktop.contacts.edit_note", buildJsonObject {
+                put("id", target.id); put("old", oldValue.trim()); put("value", value)
+            })
             reread()
         }
         PhoneContactsHook.currentName = { target ->
@@ -108,6 +125,10 @@ internal class MacSystemSources(
         PhoneContactsHook.createContact = null
         PhoneContactsHook.writableTargets = null
         PhoneContactsHook.addDetail = null
+        PhoneContactsHook.editDetail = null
+        PhoneContactsHook.nativeNoteSupported.value = true
+        PhoneContactsHook.requestWrite = null
+        PhoneContactsHook.writeAccess.value = false
         PhoneContactsHook.currentName = null
         PhoneContactsHook.editName = null
     }
@@ -149,6 +170,7 @@ internal class MacSystemSources(
                 }
             }
             if (source == "maccalendar") CalendarHook.access.value = CalendarAccess.Unavailable
+            if (source == "maccontacts") PhoneContactsHook.writeAccess.value = false
         }
     }
 
@@ -175,6 +197,7 @@ internal class MacSystemSources(
         }
         if (source in enabled) {
             SystemSourcesHook.states.value += source to state
+            if (source == "maccontacts") PhoneContactsHook.writeAccess.value = state == "ready"
             if (source == "maccalendar") {
                 if (state == "ready") {
                     CalendarHook.access.value = CalendarAccess.On

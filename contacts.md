@@ -138,9 +138,13 @@ contact sync, which is how an edit made in mux "syncs".
 - **New contact.** The form takes a given and family name, phone numbers, email addresses, an
   optional note and an optional photo, chosen with the system photo picker, which needs no
   permission and is saved at most 720 pixels on its long side. **Save to** lists the writable accounts on the phone: the
-  Google and other accounts that hold or can sync contacts, and **On this phone**. It defaults to
-  Android's default contacts account when the phone reports one, otherwise the account holding the
-  most contacts, otherwise **On this phone**, and remembers the last choice. Saving inserts one new
+  Google and other accounts that hold or can sync contacts, and **On this phone**. **Choose another
+  account** opens Android's account chooser, which only lists account types with an uploading
+  contacts sync adapter. On Android 8 and later that chooser lets the selected account become
+  visible to mux, including an account that has no saved contacts yet. mux uses the account name and
+  type locally as the save destination. It requests no sign-in credentials. The picker defaults
+  to Android's default contacts account when available, otherwise the account holding the most
+  contacts, otherwise **On this phone**, and remembers the last choice. Saving inserts one new
   contact in that account in a single step, then reads the address book at once, so the person
   appears in mux immediately. The saved card's phone and email keys join it to the person's
   existing chats by the usual rules (see [people.md](people.md#merge-rules)), so an existing SMS or
@@ -168,14 +172,19 @@ containers (iCloud, On My Mac and others), defaulting to the Contacts default. S
 contact asks for Contacts access and turns on reading Mac Contacts, which is how the saved card
 reaches mux. A Mac contact is one entry, so adding a number or address and editing the name go to
 that contact; the name edit re-reads it first and writes only if it still holds the name the user
-saw. A note is not saved on the Mac.
+saw. Creating a contact with a note and adding or editing a note on a linked Mac contact require
+Apple's Contacts notes entitlement in the signed native helper. When available, mux checks the
+current note before editing and verifies the written note. A build without that entitlement leaves
+the note field out of its native Contacts save form and keeps regular contact writes available.
+Apple requires approval before distributing a build with the entitlement. [Apple Contacts notes entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.contacts.notes)
 
 ## Device contacts on macOS (P2)
 
 - On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through
   the same request under the separate `maccontacts` account. Choose **Accounts → Add account → Contacts**
   to opt in. Mux reads names, phone numbers, email and postal addresses, organization, job title,
-  department, birthday, websites and available thumbnails. It reapplies only a complete snapshot.
+  department, birthday, websites and available thumbnails. A helper signed with Apple's Contacts
+  notes entitlement also reads the note. It reapplies only a complete snapshot.
   Thumbnails above the size budget keep their existing mux avatar. A denied or interrupted read keeps the previous snapshot. New contacts, added numbers and addresses, and name edits made in mux are saved to Contacts (see [Saving and editing phone contacts](#saving-and-editing-phone-contacts)); everything else is edited in Contacts.
 
 ## Network contact names

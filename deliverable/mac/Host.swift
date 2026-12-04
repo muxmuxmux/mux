@@ -434,8 +434,8 @@ private final class Host {
             } catch {
                 _ = writeFrame(Data(#"{"ok":false,"error":"Mac system source unavailable."}"#.utf8), to: fd)
             }
-        case "desktop.contacts.containers", "desktop.contacts.create", "desktop.contacts.name",
-             "desktop.contacts.edit_name", "desktop.contacts.add":
+        case "desktop.contacts.capabilities", "desktop.contacts.containers", "desktop.contacts.create",
+             "desktop.contacts.name", "desktop.contacts.edit_name", "desktop.contacts.add", "desktop.contacts.edit_note":
             let params = payload["params"] as? [String: Any] ?? [:]
             do {
                 guard !synthetic else { throw MacSourceError.denied }

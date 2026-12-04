@@ -1,5 +1,6 @@
 import Contacts
 import Foundation
+import Security
 
 enum MacSourceError: Error {
     case denied, incomplete, provider
@@ -7,6 +8,11 @@ enum MacSourceError: Error {
 
 final class MacContactsSource {
     private let store = CNContactStore()
+
+    private(set) lazy var notesAllowed: Bool = {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        return SecTaskCopyValueForEntitlement(task, "com.apple.developer.contacts.notes" as CFString, nil) as? Bool == true
+    }()
 
     func access() -> String {
         Self.access(for: CNContactStore.authorizationStatus(for: .contacts))
@@ -31,7 +37,7 @@ final class MacContactsSource {
 
     func snapshot(isCancelled: () -> Bool = { false }) throws -> [String: Any] {
         guard access() == "ready" else { throw MacSourceError.denied }
-        let keys: [CNKeyDescriptor] = [
+        var keys: [CNKeyDescriptor] = [
             CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
             CNContactIdentifierKey as NSString,
             CNContactPhoneNumbersKey as NSString,
@@ -44,7 +50,19 @@ final class MacContactsSource {
             CNContactBirthdayKey as NSString,
             CNContactUrlAddressesKey as NSString,
         ]
+        if notesAllowed { keys.append(CNContactNoteKey as NSString) }
         let request = CNContactFetchRequest(keysToFetch: keys)
+        do {
+            return try collectContacts(with: request, isCancelled: isCancelled)
+        } catch let error as NSError where notesAllowed && error.domain == CNErrorDomain &&
+                                            error.code == CNError.Code.unauthorizedKeys.rawValue {
+            // Preserve ordinary sync if the signed entitlement cannot be used by Contacts.
+            notesAllowed = false
+            return try self.snapshot(isCancelled: isCancelled)
+        }
+    }
+
+    private func collectContacts(with request: CNContactFetchRequest, isCancelled: () -> Bool) throws -> [String: Any] {
         var snapshot = MacContactsSnapshot()
         var interrupted = false
         try withoutActuallyEscaping(isCancelled) { cancelled in
@@ -89,6 +107,7 @@ final class MacContactsSource {
             ])
             add("postal", formatted, postal.label)
         }
+        if contact.isKeyAvailable(CNContactNoteKey) { add("note", contact.note) }
         add("company", contact.organizationName)
         add("department", contact.departmentName)
         add("title", contact.jobTitle)

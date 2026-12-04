@@ -17,6 +17,8 @@ final class MacSystemSources {
     private var pendingPermission: [String: UUID] = [:]
     private var permissionErrors: Set<String> = []
     private var cachedCalendar: [String: Any]?
+    private var nextCalendarHistoryAttempt: TimeInterval = 0
+    private lazy var historyDevice = SystemMacPhoneDevice()
 
     init(core: @escaping (String, [String: Any]) throws -> Any) {
         self.core = core
@@ -27,6 +29,8 @@ final class MacSystemSources {
         try queue.sync {
             func text(_ key: String) -> String { params[key] as? String ?? "" }
             switch method {
+            case "desktop.contacts.capabilities":
+                return ["notes": contacts.notesAllowed]
             case "desktop.contacts.containers":
                 return try contacts.writableContainers()
             case "desktop.contacts.create":
@@ -34,12 +38,16 @@ final class MacSystemSources {
                 let path = text("photo_path")
                 if !path.isEmpty { photo = try? Data(contentsOf: URL(fileURLWithPath: path)) }
                 return try contacts.createContact(container: text("container"), given: text("given"), family: text("family"),
-                    phones: params["phones"] as? [String] ?? [], emails: params["emails"] as? [String] ?? [], photo: photo)
+                    phones: params["phones"] as? [String] ?? [], emails: params["emails"] as? [String] ?? [],
+                    note: text("note"), photo: photo)
             case "desktop.contacts.name":
                 return try contacts.name(of: text("id"))
             case "desktop.contacts.edit_name":
                 try contacts.editName(of: text("id"), oldGiven: text("old_given"), oldFamily: text("old_family"),
                     given: text("given"), family: text("family"))
+                return NSNull()
+            case "desktop.contacts.edit_note":
+                try contacts.writeNote(to: text("id"), old: text("old"), value: text("value"))
                 return NSNull()
             case "desktop.contacts.add":
                 try contacts.addDetail(to: text("id"), kind: text("kind"), value: text("value"))
@@ -120,7 +128,10 @@ final class MacSystemSources {
             do {
                 let snapshot = try isContacts ? contacts.snapshot() : calendar.snapshot(now: Date())
                 _ = try core(method + ".device_sync", snapshot)
-                if !isContacts { cachedCalendar = snapshot }
+                if !isContacts {
+                    cachedCalendar = snapshot
+                    syncCalendarHistory()
+                }
                 return "ready"
             } catch {
                 _ = try? core(method + ".device_state", [
@@ -128,6 +139,23 @@ final class MacSystemSources {
                 ])
                 return "error"
             }
+        }
+    }
+
+    private func syncCalendarHistory() {
+        let uptime = ProcessInfo.processInfo.systemUptime
+        guard uptime >= nextCalendarHistoryAttempt else { return }
+        do {
+            guard let window = try core("calendar.history_next", ["network": "maccalendar"]) as? [String: Any],
+                  let start = window["window_start"] as? NSNumber, let end = window["window_end"] as? NSNumber,
+                  !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                  let path = historyDevice.networkPath(), path.satisfied, !path.expensive else { return }
+            nextCalendarHistoryAttempt = uptime + 1_800
+            let page = try calendar.history(start: start.int64Value, end: end.int64Value)
+            _ = try core("calendar.device_history", page)
+        } catch {
+            // A failed history page keeps its cursor. It cannot invalidate the live calendar snapshot.
+            nextCalendarHistoryAttempt = uptime + 1_800
         }
     }
 

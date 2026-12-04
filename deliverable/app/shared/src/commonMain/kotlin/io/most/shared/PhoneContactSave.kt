@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,7 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val notesSupported by PhoneContactsHook.nativeNoteSupported.collectAsState()
     // The system photo picker: no permission needed (contacts.md "Saving and editing phone contacts").
     val pickPhoto = rememberPicker(onPicked = { _, f ->
         when {
@@ -126,7 +128,7 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
                         label = { Text("Email") }, singleLine = true, enabled = !busy)
                 }
                 TextButton(onClick = { draft = draft.copy(emails = draft.emails + "") }, enabled = !busy) { Text("Add email") }
-                OutlinedTextField(draft.note, { draft = draft.copy(note = it) }, label = { Text("Note") }, enabled = !busy)
+                if (notesSupported) OutlinedTextField(draft.note, { draft = draft.copy(note = it) }, label = { Text("Note") }, enabled = !busy)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (draft.photoPath.isBlank()) TextButton(onClick = { pickPhoto(PickSource.Gallery) }, enabled = !busy) { Text("Add photo") }
                     else {
@@ -136,11 +138,30 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Save to ", style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { accountMenu = true }, enabled = !busy && accounts.size > 1) {
+                    TextButton(onClick = { accountMenu = true }, enabled = !busy && (accounts.size > 1 || PhoneContactsHook.chooseWritableAccount != null)) {
                         Text(account?.label ?: "Your default contacts account")
                     }
                     DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
                         for (a in accounts) DropdownMenuItem(text = { Text(a.label) }, onClick = { account = a; accountMenu = false })
+                        PhoneContactsHook.chooseWritableAccount?.let { choose ->
+                            DropdownMenuItem(text = { Text("Choose another account") }, onClick = {
+                                accountMenu = false
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        choose()?.let { selected ->
+                                            loadAccounts()
+                                            val offered = accounts.firstOrNull { it.key == selected.key }
+                                            if (offered == null) accounts = accounts + selected
+                                            account = offered ?: selected
+                                        }
+                                    } catch (e: Exception) {
+                                        e.rethrowCancellation()
+                                        error = e.message ?: "Couldn’t choose a contacts account."
+                                    } finally { busy = false }
+                                }
+                            })
+                        }
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -156,8 +177,10 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
                             error = "Allow access to your phone contacts to save this contact."
                             return@launch
                         }
-                        if (accounts.isEmpty()) loadAccounts()
-                        val target = account ?: error("No contacts account can save this contact.")
+                        val chosen = account
+                        loadAccounts()
+                        val target = if (chosen == null) account else accounts.firstOrNull { it.key == chosen.key }
+                        checkNotNull(target) { "The selected contacts account is unavailable. Choose a destination again." }
                         val key = requireNotNull(PhoneContactsHook.createContact)(target, draft)
                         PhoneContactsHook.rememberAccount?.invoke(target.key)
                         onSaved(api.savedContactPerson(key))
@@ -342,8 +365,6 @@ fun phoneNameTargets(entries: List<Triple<String, String, String>>, shownName: S
 /** A request to save a number or address as a phone contact, new or added to an existing one. */
 data class SaveContactRequest(
     val phone: String = "", val email: String = "", val name: String = "", val existing: Boolean = false,
-    /** Open the profile of the person holding [phone] instead, as the phone app's dial pad asks. */
-    val openProfile: Boolean = false,
 )
 
 /** A save requested from outside the app's screens, such as the in-call screen; the host opens it. */
@@ -367,14 +388,6 @@ fun SaveContactHost(api: Api, onOpenPerson: (Long) -> Unit, content: @Composable
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalSaveContact provides open) { content() }
     request?.let { r ->
-        if (r.openProfile) {
-            LaunchedEffect(r) {
-                val found = try { api.dialContact(r.phone) } catch (e: Exception) { e.rethrowCancellation(); null }
-                request = null
-                (found as? DialContact.Known)?.takeIf { it.personId > 0 }?.let { onOpenPerson(it.personId) }
-            }
-            return@let
-        }
         if (r.existing) AddToExistingContactDialog(api, r.phone, r.email, onDismiss = { request = null },
             onDone = { request = null; onOpenPerson(it) }, onCreateNew = { request = null; creating = it })
         else {

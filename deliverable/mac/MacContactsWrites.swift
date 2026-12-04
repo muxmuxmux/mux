@@ -29,7 +29,7 @@ extension MacContactsSource {
 
     /// Saves a new contact in the container and returns its identifier. Refuses a number already saved.
     func createContact(container: String, given: String, family: String, phones: [String], emails: [String],
-                       photo: Data?) throws -> String {
+                       note: String, photo: Data?) throws -> String {
         try requireAccess()
         let store = writeStore
         let numbers = phones.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -50,6 +50,11 @@ extension MacContactsSource {
         contact.familyName = family
         contact.phoneNumbers = numbers.map { CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: $0)) }
         contact.emailAddresses = addresses.map { CNLabeledValue(label: CNLabelOther, value: $0 as NSString) }
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty {
+            try requireNotes()
+            contact.note = note
+        }
         if let photo { contact.imageData = photo }
         let save = CNSaveRequest()
         save.add(contact, toContainerWithIdentifier: container)
@@ -58,7 +63,43 @@ extension MacContactsSource {
         } catch {
             throw MacContactsWriteError(message: "Contacts could not save this contact.")
         }
+        if !note.isEmpty {
+            try verifyNote(id: contact.identifier, expected: note,
+                           failure: "Contact saved, but Contacts did not confirm the note. Refresh it before retrying.")
+        }
         return contact.identifier
+    }
+
+    private func requireNotes() throws {
+        guard notesAllowed else {
+            throw MacContactsWriteError(message: "This build cannot write notes in Mac Contacts.")
+        }
+    }
+
+    private func verifyNote(id: String, expected: String, failure: String) throws {
+        guard let saved = try? fetch(id, keys: [CNContactNoteKey as NSString]),
+              saved.note == expected else { throw MacContactsWriteError(message: failure) }
+    }
+
+    /// Updates the contact's one note, only while it holds the value mux showed.
+    func writeNote(to id: String, old: String, value: String) throws {
+        try requireAccess()
+        try requireNotes()
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw MacContactsWriteError(message: "Enter a note.") }
+        let contact = try fetch(id, keys: [CNContactNoteKey as NSString])
+        if old.isEmpty && contact.note == trimmed { return }
+        guard contact.note.trimmingCharacters(in: .whitespacesAndNewlines) == old,
+              let mutable = contact.mutableCopy() as? CNMutableContact else {
+            throw MacContactsWriteError(message: "This note changed in Contacts. Check the current note before saving.")
+        }
+        mutable.note = trimmed
+        let save = CNSaveRequest()
+        save.update(mutable)
+        do { try writeStore.execute(save) } catch {
+            throw MacContactsWriteError(message: "Contacts could not save this note.")
+        }
+        try verifyNote(id: id, expected: trimmed, failure: "Contacts did not confirm the saved note. Refresh it before retrying.")
     }
 
     private func fetch(_ id: String, keys: [CNKeyDescriptor]) throws -> CNContact {
@@ -96,6 +137,10 @@ extension MacContactsSource {
 
     /// Adds a phone number or email address to a contact unless it already has it.
     func addDetail(to id: String, kind: String, value: String) throws {
+        if kind == "note" {
+            try writeNote(to: id, old: "", value: value)
+            return
+        }
         try requireAccess()
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, kind == "phone" || kind == "email" else { throw MacContactsWriteError(message: "This detail can't be saved to Contacts.") }
