@@ -525,15 +525,15 @@ handled in the order above; the snackbar says how many were unsubscribed and how
 - **Remote images** are blocked by default. One prompt covers the whole view, never one per email:
   when any email in a thread or a person view has blocked remote images, a small banner at the top
   of the timeline offers:
-  - **Load once:** remote images load in every email of this thread or view, including emails that
-    render later while scrolling, until the app restarts. The core also remembers each of those
-    emails, so a shop email's product pictures may be fetched for its order's chat (see
-    [shopping.md](shopping.md#chat-pictures));
-  - **Always for this contact:** the core remembers the approval for the person behind each sender
-    of the blocked emails, so every email from that person, in every thread and on every account,
-    loads its images from then on. It is stored against the sender's identity and applies to every
-    identity of the person holding it, so it survives merges and follows a split identity. A sender
-    who belongs to no person is approved as that sender alone.
+  - **Load once:** remote images load for the blocked emails already displayed in this view at
+    the time of the tap, until the app restarts. This works even without a mapped sender. Emails
+    that appear later stay blocked until approved. The core also records the exact selected
+    emails so a shop email's product pictures may be fetched for its order's chat (see
+    [shopping.md](shopping.md#chat-pictures)).
+  - **Always for this contact:** this is offered only when every blocked email in the banner
+    maps to the same exact sender identity, verified against its From address and mail network.
+    Approval applies to that sender identity across accounts on that network. A linked identity,
+    recipient, display label, or unmapped automated sender cannot receive that approval.
   - Tracking pixels stay removed either way.
 - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
   contact profile's **⋮ → Remote images** dialog.

@@ -1742,8 +1742,9 @@ eligible in-app account such as paired Google Messages.
   composes a new email with a Subject field, from the address's default sending account (see
   [email.md](email.md)); it replaces listing each email thread separately.
 - When emails in the view have blocked remote images, one banner at the top of the timeline offers
-  **Load once** and **Always for this contact** for all of them (see [email.md](email.md#rendering));
-  email bubbles carry no image buttons of their own.
+  **Load once** for the blocked emails shown. It offers **Always for this contact** when those
+  emails share one verified sender (see [email.md](email.md#rendering)). Email bubbles carry no
+  image buttons of their own.
 - An email bubble's **Reply** and **Reply all** in the long-press menu put the composer
   in reply mode for that message: a context bar reads "Replying to: <subject>" with a close button,
   the Subject field is hidden, and the reply goes out with its threading headers. Closing the bar

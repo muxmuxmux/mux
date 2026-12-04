@@ -90,7 +90,11 @@ func (c *Core) picturesAllowed(ctx context.Context, native string) bool {
 	if err != nil {
 		return false
 	}
-	ok, _ := c.remoteImagesApproved(it, payload)
+	sender, err := c.remoteImageSender(it, payload)
+	if err != nil {
+		return false
+	}
+	ok, _ := c.remoteImagesApproved(it, sender)
 	return ok
 }
 

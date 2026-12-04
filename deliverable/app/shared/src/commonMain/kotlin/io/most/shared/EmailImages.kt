@@ -22,9 +22,9 @@ import kotlinx.coroutines.launch
 
 // Remote images in emails (email.md, Rendering): one prompt for a whole thread or person view.
 
-/** Views whose remote images the user loaded once, until the app restarts. */
+/** Exact emails the user loaded once in each view, until the app restarts. */
 object RemoteImagesSession {
-    val loadedOnce = mutableStateMapOf<String, Boolean>()
+    val loadedOnce = mutableStateMapOf<String, Set<Long>>()
 }
 
 /**
@@ -33,19 +33,22 @@ object RemoteImagesSession {
  * still have blocked images.
  */
 class RemoteImagesScope(val viewKey: String) {
-    val loadOnce: Boolean get() = RemoteImagesSession.loadedOnce[viewKey] == true
     var version by mutableIntStateOf(0)
         private set
-    private val blocked = mutableStateMapOf<Long, Boolean>()
+    private val blocked = mutableStateMapOf<Long, Long?>()
 
-    val blockedItems: Set<Long> get() = blocked.keys
+    val blockedItems: Set<Long> get() = blocked.keys - RemoteImagesSession.loadedOnce[viewKey].orEmpty()
 
-    fun setBlocked(itemId: Long, isBlocked: Boolean) {
-        if (isBlocked) blocked[itemId] = true else blocked.remove(itemId)
+    val permanentSenderId: Long? get() = blockedItems.map { blocked[it] }.toSet().singleOrNull()
+
+    fun setBlocked(itemId: Long, isBlocked: Boolean, senderId: Long? = null) {
+        if (isBlocked) blocked[itemId] = senderId else blocked.remove(itemId)
     }
 
-    fun loadOnceHere() {
-        RemoteImagesSession.loadedOnce[viewKey] = true
+    fun loadsOnce(itemId: Long): Boolean = itemId in RemoteImagesSession.loadedOnce[viewKey].orEmpty()
+
+    fun loadOnceHere(itemIds: Collection<Long>) {
+        RemoteImagesSession.loadedOnce[viewKey] = RemoteImagesSession.loadedOnce[viewKey].orEmpty() + itemIds
     }
 
     fun approved() {
@@ -60,14 +63,14 @@ fun rememberRemoteImages(viewKey: String): RemoteImagesScope = remember(viewKey)
 
 /**
  * The banner at the top of a timeline when any email in it has blocked remote images. "Load once"
- * covers every email of this view for the session; "Always for this contact" approves the people (or
- * senders) of the blocked emails in the core. Tracking pixels stay removed either way.
+ * covers the exact blocked emails on screen. Permanent approval requires a single verified sender.
  */
 @Composable
 fun EmailImagesBanner(api: Api, scope: RemoteImagesScope) {
     val blocked = scope.blockedItems
-    if (blocked.isEmpty() || scope.loadOnce) return
-    var error by remember { mutableStateOf<String?>(null) }
+    if (blocked.isEmpty()) return
+    val senderId = scope.permanentSenderId
+    var error by remember(scope, senderId) { mutableStateOf<String?>(null) }
     val co = rememberCoroutineScope()
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 12.dp, vertical = 2.dp),
@@ -78,19 +81,20 @@ fun EmailImagesBanner(api: Api, scope: RemoteImagesScope) {
             modifier = Modifier.weight(1f))
         TextButton(onClick = {
             val items = blocked.toList()
-            scope.loadOnceHere()
+            error = null
+            scope.loadOnceHere(items)
             // The core remembers these emails, so a shop email's product pictures load for its order.
             co.launch { try { api.emailRemoteImagesOnce(items) } catch (e: Exception) { e.rethrowCancellation() } }
         }) { Text("Load once", style = MaterialTheme.typography.labelMedium) }
-        TextButton(onClick = {
+        if (senderId != null) TextButton(onClick = {
             val items = blocked.toList()
             co.launch {
                 try {
-                    api.emailRemoteImages(items, always = true)
+                    api.emailRemoteImages(items, senderId)
                     scope.approved()
                 } catch (e: Exception) {
                     e.rethrowCancellation()
-                    error = e.message
+                    error = "Could not save remote image permission"
                 }
             }
         }) { Text("Always for this contact", style = MaterialTheme.typography.labelMedium) }

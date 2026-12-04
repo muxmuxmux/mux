@@ -30,16 +30,18 @@ data class EmailRenderResponse(
     val rendered: EmailRendered = EmailRendered(),
     val remoteAllowed: Boolean = false,
     val alwaysRemote: Boolean = false,
+    val remoteImageSenderId: Long? = null,
 )
 
 suspend fun Api.emailRender(itemId: Long, allowRemote: Boolean): EmailRenderResponse =
     client.request("email.html", buildJsonObject { put("item_id", itemId); put("allow_remote", allowRemote) })
 
-/** Approves (or withdraws) remote images for the people or senders of these emails. */
-suspend fun Api.emailRemoteImages(itemIds: Collection<Long>, always: Boolean) {
+/** Approves remote images for the exact sender shared by these emails. */
+suspend fun Api.emailRemoteImages(itemIds: Collection<Long>, senderIdentityId: Long) {
     client.call("email.remote_images", buildJsonObject {
         put("item_ids", kotlinx.serialization.json.JsonArray(itemIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
-        put("always", always)
+        put("sender_identity_id", senderIdentityId)
+        put("always", true)
     })
 }
 
