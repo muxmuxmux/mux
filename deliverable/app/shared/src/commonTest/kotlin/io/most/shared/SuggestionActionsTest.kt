@@ -84,6 +84,42 @@ class SuggestionActionsTest {
     }
 
     @Test
+    fun anOlderRefreshCannotHideTheRestoredCard() = runTest {
+        val oldGroupRead = CompletableDeferred<Unit>()
+        var undone = false
+        var groupReads = 0
+        val core = TestCore { method ->
+            when (method) {
+                "people.clusters" -> if (undone) """[{"id":"people","persons":[{"id":1},{"id":3}]}]""" else "[]"
+                "groups.suggestions" -> {
+                    if (groupReads++ == 0) oldGroupRead.await()
+                    "[]"
+                }
+                "people.undo_ops" -> {
+                    undone = true
+                    "null"
+                }
+                else -> error(method)
+            }
+        }
+        val api = Api(core)
+        val state = SuggestionsState(this, EverythingProfileId)
+        state.lastUndo = SuggestionUndo("Merged 2 contacts", listOf("merge-op"))
+
+        val oldRefresh = launch(start = CoroutineStart.UNDISPATCHED) { state.reload(api) }
+        assertEquals(1, groupReads)
+        state.undoLast(api)
+        testScheduler.runCurrent()
+        assertTrue(undone)
+        oldGroupRead.complete(Unit)
+        oldRefresh.join()
+        testScheduler.runCurrent()
+
+        assertEquals(listOf("p:people"), shownSuggestionKeys(state))
+        assertEquals(listOf(1L, 3L), state.personCardList.single().members.map { it.id })
+    }
+
+    @Test
     fun settingsUseDeviceWideWireAndDecodeBothModes() = runTest {
         val core = TestCore { method ->
             when (method) {

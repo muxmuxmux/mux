@@ -1,6 +1,7 @@
 package people
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -51,6 +52,42 @@ func TestUndoCardMergeRestoresEverything(t *testing.T) {
 	// The same ops cannot be undone twice.
 	if _, err = f.e.UndoOps(f.ctx, undo); err == nil {
 		t.Error("an undone change was undone again")
+	}
+}
+
+func TestUndoRestoresEqualScoreClusterToItsPreviousRank(t *testing.T) {
+	f := newFixture(t)
+	alice := f.chatIdent("signal:1", "signal", "alice-signal", "Alice Example")
+	for i, name := range []string{"Cameron Peak", "Lillian Stone", "Fernando Wood", "Amelia River"} {
+		f.chatIdent("whatsapp:1", "whatsapp", fmt.Sprintf("1613555011%d", i), name)
+		f.chatIdent("telegram:1", "telegram", fmt.Sprint(310+i), name)
+	}
+	// The later person already groups two identities, so the merge retains its row ID.
+	other := f.chatIdent("telegram:1", "telegram", "319", "Alice Example", "phone:+16135550101")
+	f.chatIdent("whatsapp:1", "whatsapp", "16135550101", "Alice Example", "phone:+16135550101")
+	f.recompute()
+
+	clusters, err := f.e.ClusterViews(f.ctx)
+	if err != nil || len(clusters) != 5 || clusters[0].Title != "Alice Example" {
+		t.Fatalf("fixture: expected Alice as the first of five clusters, got %#v (%v)", clusters, err)
+	}
+	want := clusters[0].ID
+	_, _, undo, err := f.e.MergeClusterOps(f.ctx, []int64{f.personOf(alice), f.personOf(other)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.UndoOps(f.ctx, undo); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(alice) == f.personOf(other) {
+		t.Fatal("undo left the people merged")
+	}
+	clusters, err = f.e.ClusterViews(f.ctx)
+	if err != nil || len(clusters) != 5 {
+		t.Fatalf("undo did not restore five clusters: %d (%v)", len(clusters), err)
+	}
+	if got := slices.IndexFunc(clusters, func(c *ClusterView) bool { return c.ID == want }); got != 0 {
+		t.Errorf("restored cluster ranked %d, want 0", got)
 	}
 }
 
