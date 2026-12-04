@@ -86,3 +86,39 @@ func TestAndroidSMSRequiresOptInAndPausesForGoogleMessages(t *testing.T) {
 		t.Fatalf("app resumed forgotten SMS: %+v", s)
 	}
 }
+
+func TestAndroidSMSImportsRowsThatBecomeSentBehindTheCursor(t *testing.T) {
+	c, _ := newBareCore(t)
+	call(t, c, "sms.access", map[string]any{"enable": true, "granted": true})
+	now := c.now().UnixMilli()
+	row := func(id int64, rowType int) androidsms.Row {
+		return androidsms.Row{ID: id, Type: rowType, Date: now + id, Address: "+16135550110", Body: "Fictional SMS"}
+	}
+	sync := func(scan *androidsms.ScanPage, rows ...androidsms.Row) androidsms.Status {
+		t.Helper()
+		var s androidsms.Status
+		if err := json.Unmarshal(call(t, c, "sms.sync", map[string]any{"region": "CA", "rows": rows, "scan": scan}), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := sync(nil, row(12, androidsms.Inbox)); s.AfterID != 12 || s.Scan != nil {
+		t.Fatalf("legacy cursor: %+v", s)
+	}
+	legacy := &androidsms.ScanPage{Through: 12, Waiting: []int64{10, 11}}
+	if s := sync(legacy, row(12, androidsms.Inbox)); s.Scan == nil || len(s.Scan.Waiting) != 2 {
+		t.Fatalf("provider replay did not retain unfinished rows: %+v", s.Scan)
+	}
+	newer := &androidsms.ScanPage{Base: 12, Through: 14}
+	sync(newer, row(14, androidsms.Inbox))
+	sync(newer, row(14, androidsms.Inbox))
+	finished := &androidsms.ScanPage{Base: 14, Through: 14, Recheck: []int64{10, 11}}
+	if s := sync(finished, row(10, androidsms.Sent)); s.Scan == nil || s.Scan.Through != 14 || len(s.Scan.Waiting) != 0 {
+		t.Fatalf("late sent/deleted recheck did not settle: %+v", s.Scan)
+	}
+	var total, sent int
+	err := c.Store.DB.QueryRowContext(c.ctx, `SELECT COUNT(*), SUM(from_me) FROM most_item WHERE account_id = ?`, androidsms.AccountID).Scan(&total, &sent)
+	if err != nil || total != 3 || sent != 1 {
+		t.Fatalf("legacy and new scans must deduplicate and import the late sent row: total=%d sent=%d err=%v", total, sent, err)
+	}
+}

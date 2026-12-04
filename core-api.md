@@ -423,8 +423,10 @@ It also offers the actions the hub, person view and merge screens need:
   its text and, for an email, its item) and set the link settings (`settings.set_links`)
 - [Phone SMS](chat-networks.md#native-sms-fallback-android) uses `sms.access` to report Android's
   permission and enable the local account from the user's opt-in, `sms.status` to read whether
-  import is active and its provider cursor, and `sms.sync` to apply one page. An inactive source
-  accepts no rows and advances no cursor. The channel offers an external compose link.
+  import is active and its provider cursor, and `sms.sync` to apply one page. The optional `scan`
+  member carries `base`, `through`, `recheck` and `waiting` row IDs. `sms.status` returns the saved
+  scan cursor and waiting IDs in `scan`. An inactive source accepts no rows and advances no cursor.
+  The channel offers an external compose link.
 - one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
   its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
   its why line, the text that was read and the rule choices. The **Not a code** notification

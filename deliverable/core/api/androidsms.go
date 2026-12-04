@@ -36,13 +36,14 @@ func (c *Core) handleAndroidSMS(method string, raw json.RawMessage) (any, error)
 		return status, err
 	case "sms.sync":
 		p, err := parse[struct {
-			Region string           `json:"region"`
-			Rows   []androidsms.Row `json:"rows"`
+			Region string               `json:"region"`
+			Rows   []androidsms.Row     `json:"rows"`
+			Scan   *androidsms.ScanPage `json:"scan,omitempty"`
 		}](raw)
 		if err != nil {
 			return nil, err
 		}
-		status, items, err := androidsms.Sync(ctx, c.Store, p.Region, p.Rows)
+		status, items, err := androidsms.SyncProvider(ctx, c.Store, p.Region, p.Rows, p.Scan)
 		if err != nil {
 			return nil, err
 		}
