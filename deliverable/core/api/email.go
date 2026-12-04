@@ -409,14 +409,17 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		} else if it == nil || it.Kind != "email" {
 			return nil, true, errors.New("no such email")
 		}
-		payload, _ := gmail.DecodePayload(it.Payload)
-		approved, err := c.remoteImagesApproved(it, payload)
+		payload, decodeErr := gmail.DecodePayload(it.Payload)
+		var sender *store.Identity
+		if decodeErr == nil {
+			sender, err = c.remoteImageSender(it, payload)
+			if err != nil {
+				return nil, true, err
+			}
+		}
+		approved, err := c.remoteImagesApproved(it, sender)
 		if err != nil {
 			return nil, true, err
-		}
-		always := ""
-		if approved {
-			always = "1"
 		}
 		allow := p.AllowRemote || approved
 		var r *gmail.Rendered
@@ -434,7 +437,11 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			// The raw MIME is only a cache (data-model.md): fall back to the stored text.
 			r = &gmail.Rendered{Plain: true, Text: payload.Text, QuotedText: payload.Quoted, CSP: gmail.CSP(allow)}
 		}
-		return map[string]any{"rendered": r, "remote_allowed": allow, "always_remote": always != ""}, true, nil
+		out := map[string]any{"rendered": r, "remote_allowed": allow, "always_remote": approved}
+		if sender != nil {
+			out["remote_image_sender_id"] = sender.ID
+		}
+		return out, true, nil
 
 	case "email.view_height":
 		// The app reports a rendered email's settled height (email.md, Rendering).
@@ -682,12 +689,12 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		return out, true, err
 
 	case "email.remote_images":
-		// "Always for this contact" (email.md, Rendering); sent only on the user's tap. Each email's
-		// sender identity is approved, which covers the whole person holding it.
+		// Validate the entire selection before changing the one sender's preference.
 		p, err := parse[struct {
-			ItemID  int64   `json:"item_id"`
-			ItemIDs []int64 `json:"item_ids"`
-			Always  bool    `json:"always"`
+			ItemID           int64   `json:"item_id"`
+			ItemIDs          []int64 `json:"item_ids"`
+			SenderIdentityID int64   `json:"sender_identity_id"`
+			Always           bool    `json:"always"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -696,36 +703,43 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if p.ItemID != 0 {
 			ids = append(ids, p.ItemID)
 		}
-		approved := 0
+		var sender *store.Identity
 		for _, id := range ids {
 			it, err := c.Store.GetItem(c.ctx, id)
 			if err != nil {
 				return nil, true, err
 			}
-			if it == nil || it.Kind != "email" || it.SenderIdentityID == nil {
-				continue
+			if it == nil || it.Kind != "email" {
+				return nil, true, errors.New("select emails from one verified sender")
 			}
-			ident, err := c.Store.GetIdentity(c.ctx, *it.SenderIdentityID)
-			if err != nil || ident == nil {
-				continue
+			payload, err := gmail.DecodePayload(it.Payload)
+			if err != nil {
+				return nil, true, errors.New("select emails from one verified sender")
 			}
-			value := ""
-			if p.Always {
-				value = "1"
-			}
-			if err = c.Store.SetMeta(c.ctx, remoteImagesMetaKey(ident.Network, ident.NativeID), value); err != nil {
+			candidate, err := c.remoteImageSender(it, payload)
+			if err != nil {
 				return nil, true, err
 			}
-			approved++
+			if candidate == nil || (sender != nil && candidate.ID != sender.ID) ||
+				(p.SenderIdentityID != 0 && candidate.ID != p.SenderIdentityID) {
+				return nil, true, errors.New("select emails from one verified sender")
+			}
+			sender = candidate
 		}
-		if approved == 0 {
-			return nil, true, errors.New("these emails have no sender to approve")
+		if sender == nil {
+			return nil, true, errors.New("select emails from one verified sender")
+		}
+		value := ""
+		if p.Always {
+			value = "1"
+		}
+		if err = c.Store.SetMeta(c.ctx, remoteImagesMetaKey(sender.Network, sender.NativeID), value); err != nil {
+			return nil, true, err
 		}
 		if p.Always {
-			// Shop emails' product pictures may load now (shopping.md "Chat pictures").
 			c.kickTrackingPictures()
 		}
-		return map[string]any{"always_remote": p.Always, "approved": approved}, true, nil
+		return map[string]any{"always_remote": p.Always, "approved": len(ids)}, true, nil
 
 	case "email.remote_images_once":
 		// "Load once" (email.md, Rendering), sent only on the user's tap: the view loads the remote
@@ -765,7 +779,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if err != nil {
 			return nil, true, err
 		}
-		refs, err := c.personIdentityRefs(p.PersonID, 0)
+		refs, err := c.personIdentityRefs(p.PersonID)
 		if err != nil {
 			return nil, true, err
 		}
@@ -972,22 +986,10 @@ func remoteImagesMetaKey(network, nativeID string) string {
 	return "remote_images:" + network + "/" + nativeID
 }
 
-// personIdentityRefs lists the (network, native_id) of a person's identities; with personID 0, those
-// of the person holding identityID, or that identity alone when it belongs to no person.
-func (c *Core) personIdentityRefs(personID, identityID int64) ([][2]string, error) {
-	q := `SELECT i.network, i.native_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id WHERE pi.person_id = ?`
-	arg := personID
-	if personID == 0 {
-		q = `SELECT network, native_id FROM most_identity WHERE id = ? OR id IN (
-			SELECT identity_id FROM most_person_identity WHERE person_id IN (
-				SELECT person_id FROM most_person_identity WHERE identity_id = ?))`
-		arg = identityID
-	}
-	args := []any{arg}
-	if personID == 0 {
-		args = append(args, identityID)
-	}
-	rows, err := c.Store.DB.QueryContext(c.ctx, q, args...)
+// personIdentityRefs lists the network and native ID of each identity in a contact.
+func (c *Core) personIdentityRefs(personID int64) ([][2]string, error) {
+	rows, err := c.Store.DB.QueryContext(c.ctx, `SELECT i.network, i.native_id
+		FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id WHERE pi.person_id = ?`, personID)
 	if err != nil {
 		return nil, err
 	}
@@ -1003,26 +1005,36 @@ func (c *Core) personIdentityRefs(personID, identityID int64) ([][2]string, erro
 	return out, rows.Err()
 }
 
-// remoteImagesApproved reports whether an email's remote images always load: an identity of its
-// sender's person (or the sender itself) was approved, or the sender address under the older
-// per-account approval.
-func (c *Core) remoteImagesApproved(it *store.Item, payload *gmail.Payload) (bool, error) {
-	if it.SenderIdentityID != nil {
-		refs, err := c.personIdentityRefs(0, *it.SenderIdentityID)
-		if err != nil {
-			return false, err
-		}
-		for _, r := range refs {
-			v, err := c.Store.Meta(c.ctx, remoteImagesMetaKey(r[0], r[1]))
-			if err != nil {
-				return false, err
-			}
-			if v != "" {
-				return true, nil
-			}
-		}
+// remoteImageSender verifies a stored sender against the message's exact From address and source.
+func (c *Core) remoteImageSender(it *store.Item, payload *gmail.Payload) (*store.Identity, error) {
+	address := people.NormalizeEmail(payload.From.Addr)
+	if it.SenderIdentityID == nil || address == "" || people.IsGitHubSystemAddress(address) {
+		return nil, nil
 	}
-	legacy, err := c.Store.SourceState(c.ctx, it.AccountID, remoteImagesKey(payload.From.Addr))
+	sender, err := c.Store.GetIdentity(c.ctx, *it.SenderIdentityID)
+	if err != nil || sender == nil {
+		return nil, err
+	}
+	if !isEmailNetwork(sender.Network) || people.NormalizeEmail(sender.NativeID) != address {
+		return nil, nil
+	}
+	account, err := c.Store.GetAccount(c.ctx, it.AccountID)
+	if err != nil || account == nil || account.Network != sender.Network {
+		return nil, err
+	}
+	return sender, nil
+}
+
+// remoteImagesApproved honors the exact sender's approval, including legacy per-account approvals.
+func (c *Core) remoteImagesApproved(it *store.Item, sender *store.Identity) (bool, error) {
+	if sender == nil {
+		return false, nil
+	}
+	value, err := c.Store.Meta(c.ctx, remoteImagesMetaKey(sender.Network, sender.NativeID))
+	if err != nil || value != "" {
+		return value != "", err
+	}
+	legacy, err := c.Store.SourceState(c.ctx, it.AccountID, remoteImagesKey(sender.NativeID))
 	return legacy != "", err
 }
 

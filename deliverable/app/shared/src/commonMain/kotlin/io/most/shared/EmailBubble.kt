@@ -117,7 +117,7 @@ fun EmailBubble(
     var info by remember(item.id) { mutableStateOf(false) }
     var readerOpen by remember(item.id) { mutableStateOf(false) }
     var showQuoted by rememberSaveable(item.id) { mutableStateOf(false) }
-    val allowRemote = images?.loadOnce == true
+    val allowRemote = images?.loadsOnce(item.id) == true
     val approvals = images?.version ?: 0
     val preparation = if (hasHtml) key(item.id, allowRemote, approvals) {
         val result by produceState(EmailRenderCache.get("${item.id}/$allowRemote")?.let { Result.success(it) }) {
@@ -135,7 +135,8 @@ fun EmailBubble(
     val remoteOn = prepared?.response?.remoteAllowed == true
     val blocked = rendered?.remoteImages == true && !remoteOn
     if (hasHtml) {
-        LaunchedEffect(images, item.id, blocked) { images?.setBlocked(item.id, blocked) }
+        val senderId = prepared?.response?.remoteImageSenderId
+        LaunchedEffect(images, item.id, blocked, senderId, approvals) { images?.setBlocked(item.id, blocked, senderId) }
         DisposableEffect(images, item.id) { onDispose { images?.setBlocked(item.id, false) } }
     }
 
