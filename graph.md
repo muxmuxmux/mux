@@ -1303,7 +1303,9 @@ is sent anywhere.
 | `label` | Their contact cards carry the same label the user made ("Family", "Climbing club"), a label on at most 50 people | 1 per label, at most 1.5 |
 
 - The group-size limit includes the user once. If a linked roster reports more than 50 members or
-  cannot establish the group size, a partial chat member list does not make that group small.
+  cannot establish the group size, a partial chat member list does not make that group small. A
+  complete current roster supplies the members of its linked chat, including members missing
+  from the chat’s initial sync.
 - Graph and Map admit known people, contact cards, named Google Photos people and confirmed
   roster relationships such as friends and connections. Incidental observations stay searchable.
   An issue or pull request contributes GitHub contacts only when its exact account has an authored

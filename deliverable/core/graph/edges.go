@@ -277,12 +277,28 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 		e.add(kind, w, max, ev)
 	}
 	// Group chats the user has not archived, at most 50 members; a merged group counts once.
-	if err = g.scanMembers(ctx, `SELECT COALESCE(c.thread_group_id, c.id), c.title, pi.person_id, c.id
-		FROM most_conversation c JOIN most_conversation_identity ci ON ci.conversation_id = c.id
-		JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
-		WHERE c.kind = 'group' AND c.id NOT IN (`+store.RosterUnboundedConversations+`)
+	if err = g.scanMembers(ctx, `WITH chats AS MATERIALIZED (
+		SELECT c.id, COALESCE(c.thread_group_id, c.id) AS group_id, c.title, c.account_id
+		FROM most_conversation c WHERE c.kind = 'group' AND c.id NOT IN (`+store.RosterUnboundedConversations+`)
+		AND c.id NOT IN (SELECT conversation_id FROM most_roster_group WHERE conversation_id IS NOT NULL AND left_at IS NOT NULL)
 		AND NOT EXISTS (SELECT 1 FROM most_archive a WHERE a.thread_key = 'conv:' || c.native_id AND a.archived = 1)
-		ORDER BY 1, c.id, pi.person_id`, []any{maxGroupSize}, func(conversationID int64, title string, members []int64) {
+	), current_roster AS MATERIALIZED (
+		SELECT chats.id AS conversation_id, MAX(gr.id) AS roster_id FROM most_roster_group gr
+		JOIN chats ON chats.id = gr.conversation_id AND chats.account_id = gr.account_id
+		WHERE gr.complete AND gr.left_at IS NULL
+		GROUP BY chats.id
+	), members AS (
+		SELECT ci.conversation_id, ci.identity_id FROM chats
+		JOIN most_conversation_identity ci ON ci.conversation_id = chats.id
+		WHERE chats.id NOT IN (SELECT conversation_id FROM current_roster)
+		UNION ALL
+		SELECT cr.conversation_id, rm.identity_id FROM current_roster cr
+		JOIN most_roster_member rm ON rm.group_id = cr.roster_id AND rm.left_at IS NULL
+	)
+	SELECT c.group_id, c.title, pi.person_id, c.id
+	FROM chats c JOIN members m ON m.conversation_id = c.id
+	JOIN most_person_identity pi ON pi.identity_id = m.identity_id
+	ORDER BY 1, c.id, pi.person_id`, []any{maxGroupSize}, func(conversationID int64, title string, members []int64) {
 		// The user is in every group chat they hold, whether represented by a ghost or not.
 		_, others := n.splitSelf(members)
 		size := len(others) + 1
@@ -305,7 +321,7 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 	}); err != nil {
 		return nil, err
 	}
-	// Groups on an account's roster that have no chat in mux.
+	// Roster-only groups and historical membership in chats.
 	if err = g.linkRosters(ctx, n, link); err != nil {
 		return nil, err
 	}

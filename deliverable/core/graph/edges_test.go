@@ -295,3 +295,45 @@ func TestPartialGroupChatUsesLinkedRosterSize(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupChatUsesCurrentCompleteRoster(t *testing.T) {
+	f := newFixture(t)
+	me := f.person("Me", "engaged", "whatsapp/me")
+	if _, err := f.st.DB.Exec(`UPDATE most_person SET is_self = 1 WHERE id = ?`, me); err != nil {
+		t.Fatal(err)
+	}
+	alice := f.person("Alice", "engaged", "whatsapp/alice")
+	bob := f.person("Bob", "engaged", "whatsapp/bob")
+	carol := f.person("Carol", "engaged", "whatsapp/carol")
+	f.group("Workshop", "whatsapp/alice", "whatsapp/carol")
+	cid, _, err := f.st.ConversationIDByNativeID(f.ctx, "grp1")
+	if err != nil || cid == 0 {
+		t.Fatalf("conversation: id %d, err %v", cid, err)
+	}
+	members, err := f.st.IdentityIDsByNative(f.ctx, "whatsapp", []string{"alice", "bob", "carol"})
+	if err != nil || len(members) != 3 {
+		t.Fatalf("fixture members: count %d, err %v", len(members), err)
+	}
+	for i, peer := range []string{"carol", "bob"} {
+		read := store.RosterRead{AccountID: "whatsapp:1", Now: f.now.UnixMilli() + int64(i), Groups: []store.RosterGroup{{
+			NativeID: "grp1", Size: 3, Complete: true, ConversationID: cid, Members: []int64{members["alice"], members[peer]},
+		}}}
+		if err := f.st.ApplyRoster(f.ctx, read); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.on()
+	n, err := f.g.networkOf(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := n.edges[pairOf(alice, bob)]; e == nil || e.kinds[EdgeGroup] == nil {
+		t.Fatal("current roster member missing from the chat's group edges")
+	}
+	if c := mustConn(t, f, alice, "Carol"); !strings.Contains(c.Line, fmt.Sprintf("(%d)", f.now.Year())) {
+		t.Fatalf("the member who left should have only a historical group link: %+v", c)
+	}
+	if n.meEdges[bob] == nil || n.meEdges[carol] != nil {
+		t.Fatal("the user should link only to current members of the group")
+	}
+}
