@@ -252,6 +252,7 @@ func (g *Graph) WithManualConnections(ctx context.Context, base *NetworkResult, 
 		p := pairOf(e.A.ID, e.B.ID)
 		if i, exists := links[p]; exists {
 			out.Links[i].Manual = true
+			out.Links[i].Archived = false
 		} else {
 			links[p] = len(out.Links)
 			out.Links = append(out.Links, NetworkLink{A: p.a, B: p.b, Weight: 1, Manual: true})

@@ -427,11 +427,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
                     onConfiguration = { push(settingsRouteScreen("mux-ai")) },
                     onVoiceClone = { navScope.launch { push(api.myVoiceDestination(forMux = true)) } })
-                Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
-                Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() },
-                    onImportedArchive = { push(Screen.ImportedArchive()) })
-                is Screen.ImportedArchive -> CurrentArchiveScreen(api, s.conversationId, s.title, onBack = { pop() },
-                    onOpen = { id, title -> push(Screen.ImportedArchive(id, title)) })
+                Screen.MuxAccount, Screen.MuxImport, is Screen.ImportedArchive ->
+                    MuxArchiveScreen(api.client, onBack = { pop() })
                 is Screen.EmailExportImport -> EmailExportImportScreen(api, s.itemId, onBack = { pop() })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
@@ -439,8 +436,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onTelegramSetup = { hasAccount -> push(Screen.TelegramAddSetup(hasAccount)) },
                     onAccount = { push(Screen.AccountSettings(it)) },
                     onGlobalSettings = { settingsNav.go(SettingsSection.AccountsGlobal.target) },
-                    onMuxAccount = { push(Screen.MuxAccount) },
-                    onMuxImport = { push(Screen.MuxImport) })
+                    onMuxAccount = { push(Screen.MuxAccount) })
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTrackingSettings = { push(settingsRouteScreen("tracking")) },
@@ -569,6 +565,7 @@ fun threadScreen(
     return when {
         // An MCP client's activity chat (mcp-server.md "Client activity chats").
         t.kind == McpClientThreadKind -> Screen.McpClient(t.id.removePrefix("mcp:"))
+        t.archiveReadOnly -> Screen.Channel(t.conversationId, t.title)
         t.kind == "person" && person != null -> Screen.Person(person)
         t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
         t.conversationKind == "event" && t.conversationId > 0 -> {

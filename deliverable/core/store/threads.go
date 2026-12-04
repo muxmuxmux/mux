@@ -23,6 +23,7 @@ type Thread struct {
 	GroupID int64 `json:"group_id,omitempty"`
 	// ConversationID is the thread's most recently active conversation.
 	ConversationID           int64          `json:"conversation_id"`
+	ArchiveReadOnly          bool           `json:"archive_read_only,omitempty"`
 	ConversationKind         string         `json:"conversation_kind"`
 	ConversationIDs          []int64        `json:"conversation_ids"`
 	IncognitoOptionIDs       []int64        `json:"incognito_option_ids,omitempty"`
@@ -198,7 +199,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		where = append(where, `c.archived = 0`)
 	}
 	if len(f.Networks) > 0 {
-		where = append(where, `COALESCE(a.network, '') IN (`+placeholders(len(f.Networks))+`)`)
+		where = append(where, `coalesce(a.network,ac.network,'') IN (`+placeholders(len(f.Networks))+`)`)
 		for _, n := range f.Networks {
 			args = append(args, n)
 		}
@@ -267,6 +268,10 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		convs = kept
 	}
+	convs, err = s.preferLiveArchiveChats(ctx, convs)
+	if err != nil {
+		return nil, err
+	}
 	phases.mark("membership")
 	mentions, err := s.UnreadMentions(ctx)
 	if err != nil {
@@ -316,7 +321,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		t := byID[tid]
 		if t == nil {
 			// Conversations arrive newest first, so the first one is the thread's latest.
-			t = &Thread{ID: tid, Kind: c.ThreadKind, ConversationID: c.ID, ConversationKind: c.Kind,
+			t = &Thread{ID: tid, Kind: c.ThreadKind, ConversationID: c.ID, ConversationKind: c.Kind, ArchiveReadOnly: c.ArchiveReadOnly,
 				Title: c.Title, Avatar: c.Avatar, LastActivityTS: c.LastActivityTS, Muted: true,
 				Preview: c.Preview, PreviewFromMe: c.PreviewFromMe, PreviewSender: c.PreviewSender,
 				PreviewNetwork: c.Network, PreviewCall: c.PreviewCall, PreviewEvent: c.PreviewEvent, Networks: []string{}, AccountIDs: []string{}, TrackingType: trackingTypes[c.ID]}
@@ -601,8 +606,9 @@ func (s *Store) PersonTimeline(ctx context.Context, personID int64, q TimelineQu
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.timelineItems(ctx, `it.conversation_id IN (
-			SELECT id FROM most_conversation WHERE thread_kind = 'person' AND thread_person_id = ?)`, []any{personID}, q)
+	scope, args := archiveTimeline(`SELECT id FROM most_conversation WHERE thread_kind='person' AND thread_person_id=?`,
+		[]any{personID}, q.ArchiveProfile)
+	items, err := s.timelineItems(ctx, scope, args, q)
 	if err != nil {
 		return nil, err
 	}
@@ -725,9 +731,9 @@ func (s *Store) GroupTimeline(ctx context.Context, id int64, q TimelineQuery) ([
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.timelineItems(ctx, `it.conversation_id IN (
-			SELECT id FROM most_conversation WHERE id = ? OR thread_group_id = (SELECT thread_group_id FROM most_conversation WHERE id = ?))`,
-		[]any{id, id}, q)
+	scope, args := archiveTimeline(`SELECT id FROM most_conversation WHERE id = ?
+		OR thread_group_id = (SELECT thread_group_id FROM most_conversation WHERE id = ?)`, []any{id, id}, q.ArchiveProfile)
+	items, err := s.timelineItems(ctx, scope, args, q)
 	if err != nil {
 		return nil, err
 	}
@@ -739,7 +745,8 @@ func (s *Store) GroupTimeline(ctx context.Context, id int64, q TimelineQuery) ([
 }
 
 func (s *Store) accountNetworks(ctx context.Context) (map[string]string, error) {
-	rows, err := s.queryer().QueryContext(ctx, `SELECT id, network FROM most_account`)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT id, network FROM most_account UNION ALL
+		SELECT 'archive-chat:'||id,network FROM most_current_archive_conversation`)
 	if err != nil {
 		return nil, err
 	}

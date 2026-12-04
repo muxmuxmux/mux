@@ -227,11 +227,14 @@ type Core struct {
 	suggestionSettingsMu sync.Mutex
 
 	// Native sources (email.md): credentials and the running Gmail accounts.
-	secrets       secrets.Store
-	gmail         map[string]*gmailHandle
-	gmailServers  gmailServers
-	genericMailMu sync.Mutex
-	sourcesWG     sync.WaitGroup
+	secrets             secrets.Store
+	archiveMu           sync.Mutex
+	archiveReviews      map[string]*archiveTransferReview
+	archiveScratchReady bool
+	gmail               map[string]*gmailHandle
+	gmailServers        gmailServers
+	genericMailMu       sync.Mutex
+	sourcesWG           sync.WaitGroup
 	// tracking is the Tracking source (tracking.md); trk its scan and poll state.
 	tracking *srctracking.Engine
 	trk      trackingState
@@ -886,6 +889,9 @@ func (c *Core) shutdown() {
 	c.closeMCP()
 	c.cancel()
 	c.callWG.Wait()
+	for token := range c.archiveReviews {
+		c.discardArchiveTransfer(token)
+	}
 	c.receiptWorkMu.Lock()
 	c.receiptWorkMu.Unlock()
 	// Close admission to history workers before waiting for them below.

@@ -234,7 +234,7 @@ func carryUnified(ctx context.Context, db *sql.DB, live, scratch string) (string
 	}
 	for _, t := range unifiedBaseTables(version) {
 		table := t.carried()
-		if _, err = tx.ExecContext(ctx, "INSERT INTO "+table.name+" SELECT "+table.columnNames()+" FROM saved."+table.name); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO "+table.name+" SELECT "+table.columnNames()+" FROM saved."+table.name); err != nil {
 			return "", err
 		}
 	}

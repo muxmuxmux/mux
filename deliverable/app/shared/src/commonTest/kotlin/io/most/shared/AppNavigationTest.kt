@@ -27,11 +27,23 @@ class AppNavigationTest {
     }
 
     @Test
-    fun muxImportAndExportRemainDistinctSavedRoutes() {
+    fun legacyMuxRoutesRemainDecodableAndArchiveEntryRedirectsToMux() {
         val legacy = """{"type":"io.most.shared.Screen.MuxAccount"}"""
         assertEquals(Screen.MuxAccount, MostJson.decodeFromString<Screen>(legacy))
         val routes = listOf<Screen>(Screen.MuxAccount, Screen.MuxImport)
         assertEquals(routes, MostJson.decodeFromString<List<Screen>>(MostJson.encodeToString(routes)))
+        val stack = BackStack(Screen.Hub, Screen.Accounts)
+        applyNavRequest(stack, NavRequest.ImportedArchive)
+        applyNavRequest(stack, NavRequest.MuxArchives)
+        assertEquals(listOf(Screen.Hub, Screen.Accounts, Screen.MuxAccount), stack.screens)
+    }
+
+    @Test
+    fun importedHistoryOpensInTheOrdinaryReadOnlyChannel() {
+        val thread = Thread("archive:fixture", kind = "person", personId = 42, groupId = 17,
+            conversationId = 5, title = "Fixture", archiveReadOnly = true)
+        assertEquals(Screen.Channel(5, "Fixture"), threadScreen(thread))
+        assertEquals(Screen.Person(42), threadScreen(thread.copy(archiveReadOnly = false)))
     }
 
     @Test

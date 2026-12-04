@@ -122,41 +122,26 @@ before a transaction applies the changes. The result contains `status` (`applied
 `unchanged` or `own_device`) and the number of settings `changed`. Changed preferences
 emit `prefs.changed` with `origin: "settings_exchange"` after commit. The host manages folder permissions, reads and writes.
 
-### Sign-in files
+### Mux archive transfer
 
-These Core methods implement [sign-ins between devices](data-exports.md#sign-ins-between-devices).
-`file` is the sign-in file's bytes, base64-encoded in JSON. Answers carry networks, account IDs,
-labels and statuses, never a secret value.
+The Android and Mac hosts stage a private copy of the picked document and call
+`archive.current.preview` with its `path`, the active `profile_id`, optional `encryption_key`,
+and `selection.categories` (`contacts`, `history`, `graph`). The response binds an opaque
+`token` to the exact `sha256`, destination profile and selection and reports category counts
+and unsupported records. The Graph category feeds both Graph and Map. Scheduled import can use
+its protected stored key and skips verified self-origin exports.
 
-- `logins.export` takes `passphrase` and `archive_digest`, the SHA-256 of the archive written in
-  the same export. It returns `file`, `export_id`, `expires_ms`, the `copied` count and the other
-  accounts counted by treatment. It reads the phone's secrets and changes nothing.
-- `logins.preview` takes `file`, `passphrase` and `archive_digest`, the digest of the archive the
-  user just reviewed. It returns `export_id`, `expires_ms` and `items`, each with `network`,
-  `account`, `label`, `kind`, `treatment` and `status` (`new` or `exists`).
-- `logins.restore` takes the same parameters, verifies and saves each copied sign-in, and
-  returns `results` (`connected`, `exists` or `failed` with a `reason`), the `checklist` and
-  whether the file is now `consumed`.
-- `logins.checklist` returns the saved checklist; `logins.checklist_dismiss` takes `network` and
-  `account` and removes one row. A row's `status` is `done` once an account of its network exists.
+`archive.current.apply` requires the exact token, digest, destination and selection.
+It reports added and skipped counts and emits `archive.current.changed` after commit.
+`archive.current.discard` releases abandoned review staging. Imported-only conversations and items
+carry `archive_read_only` in their normal reads. Imported account placeholders carry
+`imported_placeholder` and have no delivery route or authentication state.
 
-### Import into the current library
-
-The macOS host applies a reviewed portable archive to its running Core. The host validates the
-archive's prepared selection against the original verification receipt before handing Core typed
-contact and history records. An archive content ID and each record's original ID make reapplying
-the same selection safe. A later selection can add missing rows from the same archive.
-
-Contacts keep their source identities and fields as imported evidence. Imported history is
-read-only and can be shown with an existing conversation when its network, source account,
-provider login and native conversation match that destination. Imported contacts and history
-have no delivery routes. The transaction preserves the current library's sessions, queues,
-unread counts and preferences. The review reports unsupported selections before applying.
-
-The current-library reader exposes `archive.current.contacts`, `archive.current.conversations`
-and `archive.current.items` with `profile_id`, `after` and `limit`. Conversation lookup accepts
-an optional live `conversation_id` for exact-scoped matches. Items take an
-`archive_conversation_id`. Read results carry a next cursor when more rows are available.
+`archive.current.export` writes to an absent private `path` using the device's current export
+key and returns byte count and SHA-256. The host publishes the file and reopens it.
+`archive.current.verify_export` checks a staged read-back by path against that exact receipt.
+`archive.key.status`, `archive.key.reveal` and `archive.key.rotate` manage the export key.
+Only explicit reveal returns the key. Legacy sign-in file APIs are outside the Mux archive flow.
 
 ### mux assistant ChatGPT sign-in
 
@@ -625,6 +610,13 @@ It also offers the actions the hub, person view and merge screens need:
   `blast.preview` with `example_only` checks which template fields are defined across the current
   routes and can render one sample. It returns no send-review ID. Full Preview still resolves and
   freezes every exact message and destination before the user can confirm sending.
+- Ordinary `graph.network` and Map reads include retained archive evidence. Supply
+  `profile_id` on `graph.map`, `graph.map.markers` (all pages), `graph.map.person` and
+  `graph.map.search_people` to select archived data. An omitted archive scope means Global.
+  `everything` includes every owned profile. Archived-only people have opaque negative IDs
+  and `archived: true` and can be read in Map focus. Live mutations and routes need live IDs.
+  Network links supplied solely by an archive also carry `archived: true`.
+
 - World Map loading uses `graph.map.settings` for the current state, city, exact-address
   preferences and layer choices. `graph.map.markers` returns bounded batches of display people
   from the current local map projection. The first batch may prioritise a supplied viewport.

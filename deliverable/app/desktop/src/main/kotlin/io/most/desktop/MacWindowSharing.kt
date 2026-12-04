@@ -28,18 +28,19 @@ object MacWindowSharing {
 
     @Volatile private var hidden = false
     @Volatile private var wanted = false
+    @Volatile private var required = false
     @Volatile private var revealUntil = 0L
     private val timer by lazy { java.util.Timer("mux-window-sharing", true) }
 
     /** Whether the menu item can lift the hiding now. */
-    val canReveal: Boolean get() = available && wanted
+    val canReveal: Boolean get() = available && wanted && !required
 
     /**
      * Help → Show mux in Screenshots for 1 Minute (safety.md "Screen sharing"): windows show in
      * captures for one minute, then hide again if the setting is still on.
      */
     fun revealForAMinute() {
-        if (!available || !wanted) return
+        if (!canReveal) return
         val until = System.currentTimeMillis() + 60_000
         revealUntil = until
         hidden = false
@@ -48,10 +49,17 @@ object MacWindowSharing {
             override fun run() {
                 if (revealUntil != until) return
                 revealUntil = 0
-                hidden = wanted
+                hidden = wanted || required
                 setHidden(hidden)
             }
         }, 60_000)
+    }
+
+    fun requireSecure(on: Boolean) {
+        required = on
+        if (!available) return
+        hidden = required || wanted && System.currentTimeMillis() >= revealUntil
+        setHidden(hidden)
     }
 
     /** Reads the switch from [prefs] and applies it now and to every window AWT opens later. */
@@ -64,7 +72,7 @@ object MacWindowSharing {
             override fun apply(settings: ScreenShareSettings) {
                 wanted = macWindowsHidden(settings)
                 // A running one-minute reveal keeps windows visible until it ends.
-                hidden = wanted && System.currentTimeMillis() >= revealUntil
+                hidden = required || wanted && System.currentTimeMillis() >= revealUntil
                 setHidden(hidden)
             }
         })

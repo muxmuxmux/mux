@@ -118,7 +118,10 @@ object AndroidCore : CoreClient {
         val raw = MostNative.nativeCall(req.toString().encodeToByteArray()).decodeToString()
         val res = MostJson.parseToJsonElement(raw).jsonObject
         if (res["ok"] != JsonPrimitive(true)) {
-            throw CoreError((res["error"] as? JsonPrimitive)?.content ?: "unknown error")
+            throw CoreError(
+                (res["error"] as? JsonPrimitive)?.content ?: "unknown error",
+                (res["error_code"] as? JsonPrimitive)?.content,
+            )
         }
         return res["result"] ?: JsonNull
     }

@@ -165,6 +165,7 @@ func selectUnified(ctx context.Context, source, dest string, selection UnifiedSe
 	}
 	summary := *original.Unified
 	summary.Version = unifiedVersion
+	summary.Origin = nil
 	return assembleUnified(ctx, dest, files, summary)
 }
 

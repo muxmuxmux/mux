@@ -17,6 +17,8 @@ import (
 type CurrentArchivePreview struct {
 	ProfileID     string           `json:"profile_id,omitempty"`
 	ProfileName   string           `json:"profile_name,omitempty"`
+	Accounts      int64            `json:"accounts"`
+	MapRows       int64            `json:"map_rows"`
 	Contacts      int64            `json:"contacts"`
 	Conversations int64            `json:"conversations"`
 	Items         int64            `json:"items"`
@@ -33,11 +35,23 @@ type CurrentArchivePreview struct {
 func WithCurrentArchive(ctx context.Context, parent, token string, expected UnifiedInputReceipt,
 	selection UnifiedSelection, use func(CurrentArchivePreview, store.CurrentArchiveImport) error,
 ) error {
+	return withCurrentArchive(ctx, parent, token, expected, selection, false, use)
+}
+
+func WithTransferArchive(ctx context.Context, parent, token string, expected UnifiedInputReceipt,
+	selection UnifiedSelection, use func(CurrentArchivePreview, store.CurrentArchiveImport) error,
+) error {
+	return withCurrentArchive(ctx, parent, token, expected, selection, true, use)
+}
+
+func withCurrentArchive(ctx context.Context, parent, token string, expected UnifiedInputReceipt,
+	selection UnifiedSelection, transfer bool, use func(CurrentArchivePreview, store.CurrentArchiveImport) error,
+) error {
 	stage, original, err := openUnifiedReview(ctx, parent, token, expected)
 	if err != nil {
 		return err
 	}
-	if validateSelection(*original.Unified, selection) != nil || len(selection.Categories) == 0 || selection.Networks != nil {
+	if validateSelection(*original.Unified, selection) != nil || (!transfer && len(selection.Categories) == 0) || selection.Networks != nil {
 		return errInvalid
 	}
 	for _, category := range selection.Categories {
@@ -56,7 +70,7 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 	}
 	defer root.Close()
 	files := make(map[string]bool, len(original.Files))
-	archive := store.CurrentArchiveImport{}
+	archive := store.CurrentArchiveImport{Transfer: transfer, Origin: original.Unified.OriginID()}
 	for _, file := range original.Files {
 		files[file.Name] = true
 		if file.Name == unifiedDB {
@@ -88,6 +102,23 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 	if err = countCurrentArchiveRemainders(ctx, db, selection, preview.Unsupported); err != nil {
 		return err
 	}
+	if transfer {
+		delete(preview.Unsupported, "account_records")
+		if err = db.QueryRowContext(ctx, `SELECT count(*) FROM accounts WHERE network<>'muxai'`).Scan(&preview.Accounts); err != nil {
+			return err
+		}
+		query := `SELECT network,account_id,kind,provider_id,'' FROM accounts WHERE network<>'muxai' ORDER BY account_id`
+		if original.Unified.Version >= 5 {
+			query = `SELECT a.network,a.account_id,a.kind,a.provider_id,coalesce(l.label,'')
+				FROM accounts a LEFT JOIN account_labels l ON l.account_id=a.account_id AND l.network=a.network
+				WHERE a.network<>'muxai' ORDER BY a.account_id`
+		}
+		archive.Accounts = archiveRows(ctx, db, query,
+			func(row *sql.Rows, value *store.CurrentArchiveAccount) error {
+				return row.Scan(&value.Network, &value.SourceID, &value.Kind, &value.ProviderID, &value.Label)
+			})
+	}
+
 	if includes(selection.Categories, "contacts") {
 		var withoutIdentity int64
 		if err = db.QueryRowContext(ctx, currentArchiveContactCounts).Scan(&preview.Contacts, &withoutIdentity); err != nil {
@@ -104,34 +135,32 @@ func WithCurrentArchive(ctx context.Context, parent, token string, expected Unif
 			Scan(&preview.Conversations, &preview.Items, &preview.Attachments, &preview.Unavailable); err != nil {
 			return err
 		}
-		archive.Conversations = archiveRows(ctx, db, `SELECT id,network,account_id,provider_id,native_id,kind,title
-			FROM conversations WHERE id>0 AND native_id<>'' ORDER BY id`, func(row *sql.Rows, value *store.CurrentArchiveConversation) error {
-			return row.Scan(&value.SourceID, &value.Network, &value.AccountID, &value.ProviderID, &value.NativeID, &value.Kind, &value.Title)
-		})
-		archive.Items = archiveRows(ctx, db, `SELECT m.id,m.conversation_id,m.timestamp,m.native_id,m.kind,coalesce(i.name,''),
-			m.summary,m.relation_type,m.relates_to,m.attachment,m.outgoing,m.retained,m.attachment_unavailable`+currentArchiveMessagesFrom+
-			` ORDER BY m.id`, func(row *sql.Rows, value *store.CurrentArchiveItem) error {
-			return row.Scan(&value.SourceID, &value.ConversationSourceID, &value.Timestamp, &value.NativeID, &value.Kind,
-				&value.SenderName, &value.Summary, &value.RelationType, &value.RelatesTo, &value.Attachment, &value.Outgoing,
-				&value.Retained, &value.AttachmentUnavailable)
-		})
+		setArchiveHistory(ctx, db, "", &archive)
 		if err = db.QueryRowContext(ctx, "SELECT count(*)"+currentArchiveMembersFrom).Scan(&preview.Members); err != nil {
 			return err
 		}
 		if err = db.QueryRowContext(ctx, "SELECT count(*)"+currentArchiveParticipantsFrom).Scan(&preview.Participants); err != nil {
 			return err
 		}
-		archive.Members = archiveRows(ctx, db, "SELECT r.conversation_id,r.identity_id"+currentArchiveMembersFrom,
-			func(row *sql.Rows, value *store.CurrentArchiveParticipant) error {
-				return row.Scan(&value.ParentSourceID, &value.IdentitySourceID)
-			})
-		archive.Participants = archiveRows(ctx, db, "SELECT r.message_id,r.identity_id,r.role"+currentArchiveParticipantsFrom,
-			func(row *sql.Rows, value *store.CurrentArchiveParticipant) error {
-				return row.Scan(&value.ParentSourceID, &value.IdentitySourceID, &value.Role)
-			})
 	}
 	if preview.GraphRows > 0 {
 		archive.Graph = currentArchiveGraph(ctx, db, original.Unified.Version)
+		if transfer {
+			for row, err := range archive.Graph {
+				if err != nil {
+					return err
+				}
+				if archiveMapEvidence(row) {
+					preview.MapRows++
+				}
+			}
+		}
+	}
+	if transfer && original.Unified.Version >= 2 {
+		archive.Carried, err = currentCarriedArchives(ctx, db, archive, *original.Unified, selection, &preview)
+		if err != nil {
+			return err
+		}
 	}
 	return use(preview, archive)
 }
@@ -233,6 +262,10 @@ const currentArchiveContactCounts = currentArchiveContactsCTE + `, contacts AS M
 	(SELECT count(*) FROM people WHERE id NOT IN (SELECT contact_id FROM contacts))`
 
 func currentArchiveContacts(ctx context.Context, db *sql.DB, version int) iter.Seq2[store.CurrentArchiveContact, error] {
+	return scopedArchiveContacts(ctx, db, version, "")
+}
+
+func currentArchiveContactFields(version int) string {
 	fields := `SELECT k.identity_id,k.kind,k.value FROM identity_keys k WHERE k.kind IN ('email','phone','username')`
 	if version >= 4 {
 		fields += ` UNION SELECT i.id,c.value->>'$.kind',c.value->>'$.value' FROM seats i JOIN contact_details c
@@ -240,7 +273,12 @@ func currentArchiveContacts(ctx context.Context, db *sql.DB, version int) iter.S
 			UNION SELECT d.identity_id,j.value->>'$.kind',j.value->>'$.value' FROM device_contact_details d,
 			json_each(CASE WHEN json_valid(d.details) THEN d.details ELSE '[]' END) j WHERE j.type='object'`
 	}
-	return archiveRows(ctx, db, currentArchiveContactsCTE+`, all_fields AS (`+fields+`), identity_fields AS (
+	return fields
+}
+
+func scopedArchiveContacts(ctx context.Context, db *sql.DB, version int, prefix string) iter.Seq2[store.CurrentArchiveContact, error] {
+	fields := currentArchiveContactFields(version)
+	return archiveRows(ctx, db, prependArchiveScope(prefix, currentArchiveContactsCTE)+`, all_fields AS (`+fields+`), identity_fields AS (
 		SELECT identity_id,json_group_array(json_object('kind',kind,'value',value) ORDER BY kind,value) AS fields
 		FROM all_fields WHERE length(kind) BETWEEN 1 AND 64 AND length(value) BETWEEN 1 AND 4096 GROUP BY identity_id
 	) SELECT i.contact_id,coalesce(p.name,min(i.name)),json_group_array(json_object('SourceID',i.id,'Network',i.network,
@@ -278,4 +316,17 @@ func archiveRows[T any](ctx context.Context, db *sql.DB, query string, scan func
 			yield(zero, err)
 		}
 	}
+}
+
+func archiveMapEvidence(row store.CurrentArchiveGraphRecord) bool {
+	switch row.Table {
+	case "graph_claims":
+		var fields struct{ Predicate, Status string }
+		return json.Unmarshal([]byte(row.Data), &fields) == nil && fields.Status == "active" &&
+			(fields.Predicate == "located_in" || fields.Predicate == "lives_at" || fields.Predicate == "lives_in")
+	case "graph_edits":
+		var fields struct{ Kind string }
+		return json.Unmarshal([]byte(row.Data), &fields) == nil && fields.Kind == "location"
+	}
+	return false
 }

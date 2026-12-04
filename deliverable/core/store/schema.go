@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 59
+const schemaVersion = 60
 
 const providerFactRevisionVersion = 47
 
@@ -1127,6 +1127,8 @@ CREATE INDEX IF NOT EXISTS most_item_ts_idx ON most_item(ts, id) WHERE relation_
 	// v59: email correspondents and co-recipients from the history pass, with each account's
 	// Message-ID seen set (data-model.md "Email correspondents").
 	mailHistorySchema,
+	// v60: canonical read projections and inert account descriptors from portable imports.
+	archiveTransferSchema,
 }
 
 // personMarksSchema is the user-curated person marks, forgotten identities and the person action

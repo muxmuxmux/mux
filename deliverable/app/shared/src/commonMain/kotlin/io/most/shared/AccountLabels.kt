@@ -19,7 +19,7 @@ fun rememberAccounts(api: Api): List<Account> {
             value = try { api.accounts() } catch (e: Exception) { e.rethrowCancellation(); value }
         }
         load()
-        api.client.events.collect { if (it.type() == "account.changed" || it.type() == "core.ready") load() }
+        api.client.events.collect { if (it.type() in setOf("account.changed", "core.ready", "archive.current.changed")) load() }
     }
     return accounts
 }

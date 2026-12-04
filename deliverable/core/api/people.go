@@ -526,6 +526,13 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
+		owner, err := c.reads.ArchivePersonScope(ctx, p.PersonID)
+		if err != nil {
+			return nil, ok, err
+		}
+		if owner != "" && !c.archiveProfileAllows(ctx, p.ProfileID, owner) {
+			return nil, ok, errors.New("no such person")
+		}
 		d, err := c.people.Person(ctx, p.PersonID)
 		if err != nil {
 			return nil, ok, err
@@ -674,6 +681,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if p.AfterCursor != nil {
 			p.AfterID, p.AfterIDSet = *p.AfterCursor, true
 		}
+		p.ArchiveProfile = c.archiveReadProfile(ctx, p.ProfileID)
 		var entries []*store.TimelineEntry
 		if method == "person.timeline" && p.ProfileID != "" {
 			entries, err = c.reads.ScopedPersonTimeline(ctx, p.PersonID, p.ProfileID, p.TimelineQuery)

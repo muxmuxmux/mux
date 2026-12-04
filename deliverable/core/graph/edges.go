@@ -52,9 +52,10 @@ type EdgeKind struct {
 }
 
 type edge struct {
-	a, b   int64
-	weight float64
-	kinds  map[string]*EdgeKind
+	a, b     int64
+	weight   float64
+	kinds    map[string]*EdgeKind
+	archived bool
 }
 
 func (e *edge) add(kind string, w float64, max float64, evidence string) {
@@ -938,10 +939,11 @@ type NetworkNode struct {
 
 // NetworkLink is one link between two people on the whole-network graph.
 type NetworkLink struct {
-	A      int64   `json:"a"`
-	B      int64   `json:"b"`
-	Weight float64 `json:"weight"`
-	Manual bool    `json:"manual,omitempty"`
+	A        int64   `json:"a"`
+	B        int64   `json:"b"`
+	Weight   float64 `json:"weight"`
+	Manual   bool    `json:"manual,omitempty"`
+	Archived bool    `json:"archived,omitempty"`
 }
 
 // CircleNameSource identifies the source selected by the naming algorithm.
@@ -1037,6 +1039,7 @@ func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked b
 	if circleSize < -circleSizeLimit || circleSize > circleSizeLimit {
 		return nil, errors.New("circle size must be between -20 and 20")
 	}
+	archiveProfile := profileID
 	if profileID == store.EverythingProfile {
 		profileID = ""
 	}
@@ -1055,7 +1058,7 @@ func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked b
 		return nil, err
 	}
 	key := networkCacheKey{limit: limit, unlinked: unlinked}
-	cacheable := profileID == "" && circleSize == 0
+	cacheable := archiveProfile == "" && circleSize == 0
 	if c := g.netU[key]; cacheable && c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
 		return c.res, nil
 	}
@@ -1075,6 +1078,11 @@ func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked b
 			return nil, err
 		}
 	}
+	archive, err := g.archiveProjection(ctx, archiveProfile, hidden, excluded)
+	if err != nil {
+		return nil, err
+	}
+	n = withArchiveNetwork(n, archive)
 	var ids []int64
 	strength := map[int64]float64{}
 	for id, es := range n.adj {
@@ -1117,9 +1125,9 @@ func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked b
 	}
 	var lone []int64
 	for id, p := range n.persons {
-		if p != nil && len(n.adj[id]) == 0 && (unlinked || n.steamFriends[id]) {
+		if p != nil && len(n.adj[id]) == 0 && (unlinked || n.steamFriends[id] || p.Archived) {
 			lone = append(lone, id)
-			if n.steamFriends[id] || len(linkedInOwners[id]) > 0 {
+			if n.steamFriends[id] || len(linkedInOwners[id]) > 0 || p.Archived {
 				res.Total++
 			}
 		}
@@ -1150,6 +1158,12 @@ func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked b
 		node := networkNodeOf(p, label[id], math.Round(strength[id]*10)/10)
 		node.SteamFriend = n.steamFriends[id]
 		node.LinkedInImportOwners = linkedInOwners[id]
+		if archive != nil {
+			node.Profiles = append(node.Profiles, archive.profiles[id]...)
+			if loc := archive.locations[id]; loc != nil {
+				node.City, node.Country = loc.Place.Label, loc.Place.Country
+			}
+		}
 		k := keepOf(p, keeps)
 		node.Starred, node.CadenceDays = k.Starred, k.CadenceDays
 		if h, ok := home[id]; ok {
@@ -1167,7 +1181,7 @@ func (g *Graph) NetworkWithCircleSize(ctx context.Context, limit int, unlinked b
 	}
 	sortNetworkCircles(res.Circles)
 	for _, e := range sub {
-		res.Links = append(res.Links, NetworkLink{A: e.a, B: e.b, Weight: math.Round(e.weight*10) / 10})
+		res.Links = append(res.Links, NetworkLink{A: e.a, B: e.b, Weight: math.Round(e.weight*10) / 10, Archived: e.archived})
 	}
 	sort.Slice(res.Links, func(i, j int) bool {
 		if res.Links[i].A != res.Links[j].A {

@@ -1,0 +1,262 @@
+package io.most.desktop
+
+import io.most.shared.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.name
+import kotlin.test.*
+
+class ArchiveScheduleTest {
+    private val start = 1_000_000L
+
+    private class Store(var record: ArchiveScheduleRecord)
+    private class Core : CoreClient {
+        val methods = mutableListOf<String>()
+        override val events = MutableSharedFlow<JsonObject>()
+        var profile = "everything"
+        var emptyExport = false
+        var nextExport = 1
+        var failVerification = 0
+        var verifications = 0
+        var onVerify: suspend () -> Unit = {}
+        val previewed = mutableListOf<String>()
+        private var preview = ""
+        private val applied = mutableSetOf<String>()
+
+        override suspend fun call(method: String, params: JsonObject): JsonElement {
+            methods += method
+            fun text(key: String) = params.getValue(key).jsonPrimitive.content
+            return when (method) {
+                "prefs.get" -> buildJsonObject { put("profile.active", profile) }
+                "archive.current.preview" -> {
+                    assertEquals(profile, text("profile_id"))
+                    val file = File(text("path"))
+                    preview = file.readText()
+                    previewed += preview
+                    when (preview) {
+                        "locked" -> throw CoreError("", "archive_wrong_key")
+                        "corrupt" -> throw CoreError("", "archive_corrupt")
+                    }
+                    val fingerprint = file.inputStream().use { it.copyArchive() }
+                    buildJsonObject {
+                        put("token", "synthetic")
+                        put("profile_id", "global")
+                        put("sha256", fingerprint.sha256)
+                        put("own_origin", preview == "own")
+                    }
+                }
+                "archive.current.apply" -> {
+                    assertEquals("global", text("profile_id"))
+                    buildJsonObject { putJsonObject("added") { put("contacts", if (applied.add(preview)) 1 else 0) } }
+                }
+                "archive.current.discard" -> JsonObject(emptyMap())
+                "archive.current.export" -> {
+                    val file = File(text("path"))
+                    assertFalse(file.exists())
+                    file.writeText(if (emptyExport) "" else "export-${nextExport++}")
+                    if (emptyExport) buildJsonObject { put("sha256", "0".repeat(64)); put("bytes", 0) }
+                    else file.inputStream().use { it.copyArchive() }.json()
+                }
+                "archive.current.verify_export" -> {
+                    onVerify()
+                    if (++verifications == failVerification) throw CoreError("", "archive_corrupt")
+                    File(text("path")).inputStream().use { it.copyArchive() }.also {
+                        assertEquals(it.sha256, text("sha256"))
+                        assertEquals(it.bytes, text("bytes").toLong())
+                    }.json()
+                }
+                "archive.import_key.status", "archive.key.status", "archive.key.rotate" -> buildJsonObject { put("configured", true) }
+                else -> error(method)
+            }
+        }
+
+        private fun ArchiveFingerprint.json() = buildJsonObject {
+            put("sha256", sha256)
+            put("bytes", bytes)
+        }
+    }
+
+    private class Scheduler(
+        core: Core, private val store: Store, private val scratch: Path, private val provider: ArchiveScheduleFolder,
+        var time: Long,
+    ) : ArchiveScheduler(core) {
+        var registeredWake: Long? = null
+        override fun load() = store.record
+        override fun save(record: ArchiveScheduleRecord) { store.record = record }
+        override fun folder(id: String) = provider
+        override fun stage() = Files.createTempDirectory(scratch, "op-").resolve("stage.mux").toFile()
+        override fun wake(at: Long?) { registeredWake = at }
+        override fun now() = time
+        override fun chooseFolder() = Unit
+    }
+
+    private fun scenario(block: suspend (Path, Path) -> Unit) {
+        val temp = Files.createTempDirectory("mux-schedule-test-")
+        try {
+            runBlocking { block(Files.createDirectory(temp.resolve("files")), Files.createDirectory(temp.resolve("scratch"))) }
+        } finally {
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun refreshUpdatesTheSharedFolderWithoutRunningEitherSchedule() = scenario { dir, scratch ->
+        val core = Core()
+        val scheduler = Scheduler(core, Store(ArchiveScheduleRecord(folder = dir.toString())), scratch,
+            MacArchiveScheduleFolder(dir), start)
+        scheduler.refresh()
+        assertTrue(scheduler.state.value.folderAccessible)
+        assertTrue(scheduler.state.value.exportFiles.isEmpty())
+
+        val file = dir.resolve("new.mux").toFile().apply { writeText("synthetic") }
+        scheduler.refresh()
+        assertEquals(listOf(file.name), scheduler.state.value.exportFiles.map { it.name })
+        assertTrue(file.delete())
+        scheduler.refresh()
+        assertTrue(scheduler.state.value.exportFiles.isEmpty())
+        assertTrue(core.methods.all { it == "archive.import_key.status" || it == "archive.key.status" })
+    }
+
+    @Test fun scheduledExportFinishesReadbackBeforeQueuedRotation() = scenario { dir, scratch ->
+        val core = Core()
+        val verifying = CompletableDeferred<Unit>()
+        val continueExport = CompletableDeferred<Unit>()
+        core.onVerify = {
+            verifying.complete(Unit)
+            continueExport.await()
+        }
+        val scheduler = Scheduler(core, Store(ArchiveScheduleRecord(folder = dir.toString())), scratch,
+            MacArchiveScheduleFolder(dir), start)
+        scheduler.setExportEnabled(true)
+
+        coroutineScope {
+            val export = launch { scheduler.tick() }
+            verifying.await()
+            val rotation = launch(start = CoroutineStart.UNDISPATCHED) { scheduler.rotateExportKey() }
+            continueExport.complete(Unit)
+            export.join()
+            rotation.join()
+        }
+        val finalVerification = core.methods.lastIndexOf("archive.current.verify_export")
+        assertTrue(finalVerification > core.methods.indexOf("archive.current.export"))
+        assertTrue(core.methods.indexOf("archive.key.rotate") > finalVerification)
+    }
+
+    @Test fun restartKeepsAnOverdueWeeklyDateAndRunsImportBeforeExport() = scenario { dir, scratch ->
+        val core = Core()
+        val store = Store(ArchiveScheduleRecord(folder = dir.toString()))
+        val original = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start)
+        original.setImportEnabled(true, "everything", setOf("contacts"))
+        original.setExportEnabled(true)
+        original.tick()
+        val due = start + ArchiveWeekMillis
+        assertEquals(due, original.registeredWake)
+        dir.resolve("foreign.age").toFile().writeText("foreign")
+        core.methods.clear()
+
+        store.record = MostJson.decodeFromString(
+            ArchiveScheduleRecord.serializer(), MostJson.encodeToString(ArchiveScheduleRecord.serializer(), store.record),
+        )
+        val afterRestart = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), due + 10_000)
+        afterRestart.refresh()
+        assertEquals(due, afterRestart.registeredWake)
+        afterRestart.tick()
+        assertTrue(core.methods.indexOf("archive.current.apply") in 0 until core.methods.indexOf("archive.current.export"))
+        assertEquals(due + ArchiveWeekMillis, afterRestart.registeredWake)
+    }
+
+    @Test fun importSkipsOwnDuplicateLockedCorruptAndPendingFilesAndAcceptsReplacement() = scenario { dir, scratch ->
+        val core = Core()
+        val store = Store(ArchiveScheduleRecord(folder = dir.toString()))
+        val scheduler = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start)
+        for ((name, body) in mapOf("a.mux" to "foreign", "b.most" to "foreign", "c.age" to "own",
+                "d.mux" to "locked", "e.mux" to "corrupt", "pending-f.mux.part" to "pending", "empty.mux" to "")) {
+            dir.resolve(name).toFile().writeText(body)
+        }
+        scheduler.setImportEnabled(true, "everything", setOf("contacts"))
+        scheduler.tick()
+        assertEquals(1, core.methods.count { it == "archive.current.apply" })
+        assertEquals(1, core.previewed.count { it == "foreign" })
+        assertFalse("pending" in core.previewed)
+        assertTrue("1 locked" in scheduler.state.value.importSchedule.message)
+        assertTrue("1 corrupt" in scheduler.state.value.importSchedule.message)
+        assertEquals(ArchiveScheduleFileStatus.Empty, scheduler.state.value.exportFiles.single { it.name == "empty.mux" }.status)
+        dir.resolve("a.mux").toFile().writeText("replacement")
+        scheduler.time += ArchiveWeekMillis
+        scheduler.tick()
+        assertTrue("replacement" in core.previewed)
+        assertTrue("1 imported" in scheduler.state.value.importSchedule.message)
+    }
+
+    @Test fun activeProfileChangeFailsClosedAndKeepsTheDueDate() = scenario { dir, scratch ->
+        val core = Core()
+        val store = Store(ArchiveScheduleRecord(folder = dir.toString()))
+        val scheduler = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start)
+        dir.resolve("foreign.mux").toFile().writeText("foreign")
+        scheduler.setImportEnabled(true, "everything", setOf("contacts"))
+        core.profile = "global"
+        scheduler.tick()
+        assertFalse("archive.current.preview" in core.methods)
+        assertEquals(start, scheduler.state.value.importSchedule.nextDueAt)
+        assertTrue(checkNotNull(scheduler.registeredWake) > start)
+    }
+
+    @Test fun emptyStageAndFailedProviderReadbackPreservePreviousVerifiedExport() = scenario { dir, scratch ->
+        val core = Core()
+        val store = Store(ArchiveScheduleRecord(folder = dir.toString()))
+        val scheduler = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start)
+        scheduler.setExportRetention(1)
+        scheduler.exportNow()
+        val old = store.record.owned.single()
+        core.emptyExport = true
+        scheduler.exportNow()
+        assertEquals(listOf(old.entry.name), dir.toFile().list()!!.toList())
+        assertEquals(1, store.record.owned.size)
+        core.emptyExport = false
+        core.failVerification = core.verifications + 2
+        scheduler.exportNow()
+        assertEquals(listOf(old.entry.name), dir.toFile().list()!!.toList())
+        assertTrue("could not be verified" in scheduler.state.value.exportSchedule.message)
+    }
+
+    @Test fun restartAdoptsAnAuthenticatedPublishedExportWithoutWritingAnother() = scenario { dir, scratch ->
+        val core = Core()
+        val path = dir.resolve("mux-interrupted.mux").toFile().apply { writeText("complete-archive") }
+        val fingerprint = path.inputStream().use { it.copyArchive() }
+        val store = Store(ArchiveScheduleRecord(folder = dir.toString(),
+            exporting = ArchiveScheduleSlot(due = start),
+            pendingExport = PendingArchiveExport(path.name, fingerprint, scheduled = true),
+        ))
+        val restarted = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start + 1)
+        restarted.tick()
+        assertFalse("archive.current.export" in core.methods)
+        assertEquals(fingerprint, store.record.owned.single().fingerprint)
+        assertEquals(start + ArchiveWeekMillis, restarted.registeredWake)
+        assertNull(store.record.pendingExport)
+    }
+
+    @Test fun retentionNeverDeletesAnUntrackedFileOrAReplacementAtAnOwnedPath() = scenario { dir, scratch ->
+        val core = Core()
+        val store = Store(ArchiveScheduleRecord(folder = dir.toString()))
+        val scheduler = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start)
+        scheduler.setExportRetention(1)
+        scheduler.exportNow()
+        val replaced = dir.resolve(store.record.owned.single().entry.name)
+        replaced.toFile().writeText("replacement")
+        val unrelated = dir.resolve("unrelated.mux").toFile().apply { writeText("unrelated") }
+        scheduler.exportNow()
+        val verified = dir.resolve(store.record.owned.last().entry.name)
+        scheduler.exportNow()
+        assertEquals("replacement", replaced.toFile().readText())
+        assertEquals("unrelated", unrelated.readText())
+        assertFalse(Files.exists(verified), verified.name)
+        assertTrue("older files could not be removed safely" in scheduler.state.value.exportSchedule.message)
+    }
+}

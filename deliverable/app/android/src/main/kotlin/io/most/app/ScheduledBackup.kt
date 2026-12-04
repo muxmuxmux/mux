@@ -32,7 +32,7 @@ internal object ScheduledBackup {
     private val jobMutex = Mutex()
     private val control = Mutex()
     @Volatile private var writingSchedule: String? = null
-    private class UncertainDestination(val reason: FolderListingFailure = FolderListingFailure.Unconfirmed) :
+    internal class UncertainDestination(val reason: FolderListingFailure = FolderListingFailure.Unconfirmed) :
         IllegalStateException()
     private class LedgerFull : IllegalStateException()
     private class DestinationCollision : IllegalStateException()
@@ -431,7 +431,7 @@ internal object ScheduledBackup {
         )
     }
 
-    private fun folder(context: Context, tree: Uri): Uri {
+    internal fun folder(context: Context, tree: Uri): Uri {
         val resolver = context.contentResolver
         check(DocumentsContract.isTreeUri(tree) && resolver.persistedUriPermissions.any {
             it.uri == tree && it.isReadPermission && it.isWritePermission
@@ -441,13 +441,13 @@ internal object ScheduledBackup {
         return folder
     }
 
-    private fun flags(context: Context, uri: Uri): Int =
+    internal fun flags(context: Context, uri: Uri): Int =
         checkNotNull(context.contentResolver.query(uri, arrayOf(Document.COLUMN_FLAGS), null, null, null)).use {
             check(it.moveToFirst())
             it.getInt(0)
         }
 
-    private fun identity(uri: Uri, tree: Uri): BackupDocumentId? = runCatching {
+    internal fun identity(uri: Uri, tree: Uri): BackupDocumentId? = runCatching {
         val authority = checkNotNull(uri.authority)
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         check(uri.authority == tree.authority && DocumentsContract.getTreeDocumentId(uri) == treeId)
@@ -460,7 +460,7 @@ internal object ScheduledBackup {
     private fun children(context: Context, tree: Uri): Set<BackupDocumentId>? =
         runCatching { queryChildren(context, tree) }.getOrNull()
 
-    private fun queryChildren(context: Context, tree: Uri): Set<BackupDocumentId> = try {
+    internal fun queryChildren(context: Context, tree: Uri): Set<BackupDocumentId> = try {
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         val authority = checkNotNull(tree.authority)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
@@ -486,7 +486,7 @@ internal object ScheduledBackup {
         throw UncertainDestination()
     }
 
-    private fun documentPresence(context: Context, tree: Uri, uri: Uri): BackupDocumentPresence = runCatching {
+    internal fun documentPresence(context: Context, tree: Uri, uri: Uri): BackupDocumentPresence = runCatching {
         val expected = checkNotNull(identity(uri, tree))
         checkNotNull(context.contentResolver.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)).use { rows ->
             check(rows.complete())
@@ -497,7 +497,7 @@ internal object ScheduledBackup {
         }
     }.getOrDefault(BackupDocumentPresence.Unknown)
 
-    private fun documentName(context: Context, uri: Uri, expected: BackupDocumentId): String? = runCatching {
+    internal fun documentName(context: Context, uri: Uri, expected: BackupDocumentId): String? = runCatching {
         val fields = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME)
         checkNotNull(context.contentResolver.query(uri, fields, null, null, null)).use { rows ->
             check(rows.complete() && rows.moveToFirst() && rows.count == 1 && rows.getString(0) == expected.document)
@@ -505,14 +505,14 @@ internal object ScheduledBackup {
         }
     }.getOrNull()
 
-    private fun checkChild(context: Context, tree: Uri, folder: Uri, uri: Uri) {
+    internal fun checkChild(context: Context, tree: Uri, folder: Uri, uri: Uri) {
         check(uri.authority == tree.authority && DocumentsContract.isDocumentUri(context, uri) &&
             DocumentsContract.getTreeDocumentId(uri) == DocumentsContract.getTreeDocumentId(tree) &&
             DocumentsContract.getDocumentId(uri) != DocumentsContract.getTreeDocumentId(tree) &&
             DocumentsContract.isChildDocument(context.contentResolver, folder, uri))
     }
 
-    private fun verify(context: Context, tree: Uri, folder: Uri, item: VerifiedBackup): Boolean = runCatching {
+    internal fun verify(context: Context, tree: Uri, folder: Uri, item: VerifiedBackup): Boolean = runCatching {
         val uri = Uri.parse(item.document)
         checkChild(context, tree, folder, uri)
         checkNotNull(context.contentResolver.openInputStream(uri)).use {

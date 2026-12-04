@@ -79,6 +79,10 @@ var ErrCurrentArchiveProfile = errors.New("The active profile changed. Review th
 // local to that archive, and the same content ID may be applied in multiple selections.
 type CurrentArchiveImport struct {
 	ID                    string
+	Transfer              bool
+	Origin                string
+	Carried               []CurrentArchiveImport
+	Accounts              iter.Seq2[CurrentArchiveAccount, error]
 	ExpectedActiveProfile string
 	Contacts              iter.Seq2[CurrentArchiveContact, error]
 	Conversations         iter.Seq2[CurrentArchiveConversation, error]
@@ -93,6 +97,10 @@ type CurrentArchiveImport struct {
 // Origin is the original archive when the enclosing export carried it forward.
 type CurrentArchiveGraphRecord struct {
 	Origin, Table, Key, Data string
+}
+
+type CurrentArchiveAccount struct {
+	SourceID, Network, Kind, ProviderID, Label string
 }
 
 type CurrentArchiveContact struct {
@@ -126,6 +134,7 @@ type CurrentArchiveItem struct {
 type CurrentArchiveReceipt struct {
 	ArchiveID              string `json:"archive_id"`
 	ProfileID              string `json:"profile_id"`
+	AccountsAdded          int64  `json:"accounts_added"`
 	ContactsAdded          int64  `json:"contacts_added"`
 	IdentitiesAdded        int64  `json:"identities_added"`
 	ConversationsAdded     int64  `json:"conversations_added"`
@@ -183,35 +192,47 @@ func (s *Store) ApplyCurrentArchive(ctx context.Context, profileID string, archi
 			return CurrentArchiveReceipt{}, ErrCurrentArchive
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO most_current_archive (id,profile_id,imported_ts) VALUES (?,?,?)
-		ON CONFLICT (id) DO NOTHING`, archive.ID, profileID, now()); err != nil {
-		return CurrentArchiveReceipt{}, err
-	}
-	var owner string
-	if err = tx.QueryRowContext(ctx, `SELECT profile_id FROM most_current_archive WHERE id = ?`, archive.ID).Scan(&owner); err != nil {
-		return CurrentArchiveReceipt{}, err
-	}
-	if owner != profileID {
-		return CurrentArchiveReceipt{}, errors.New("this archive was already imported into another profile")
-	}
-
 	receipt := CurrentArchiveReceipt{ArchiveID: archive.ID, ProfileID: profileID}
-	if err = applyCurrentArchiveContacts(ctx, tx, archive, &receipt); err != nil {
+	if err = applyCurrentArchiveScope(ctx, tx, archive, &receipt); err != nil {
 		return CurrentArchiveReceipt{}, err
 	}
-	if err = applyCurrentArchiveHistory(ctx, tx, archive, &receipt); err != nil {
-		return CurrentArchiveReceipt{}, err
-	}
-	if err = applyCurrentArchiveParticipants(ctx, tx, archive, &receipt); err != nil {
-		return CurrentArchiveReceipt{}, err
-	}
-	if err = applyCurrentArchiveGraph(ctx, tx, archive, &receipt); err != nil {
-		return CurrentArchiveReceipt{}, err
+	for _, carried := range archive.Carried {
+		if err = applyCurrentArchiveScope(ctx, tx, carried, &receipt); err != nil {
+			return CurrentArchiveReceipt{}, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return CurrentArchiveReceipt{}, err
 	}
 	return receipt, nil
+}
+
+func applyCurrentArchiveScope(ctx context.Context, tx *sql.Tx, archive CurrentArchiveImport, receipt *CurrentArchiveReceipt) error {
+	if !ValidCurrentArchiveHash(archive.ID) {
+		return ErrCurrentArchive
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO most_current_archive (id,profile_id,imported_ts) VALUES (?,?,?)
+		ON CONFLICT (id) DO NOTHING`, archive.ID, receipt.ProfileID, now()); err != nil {
+		return err
+	}
+	var owner string
+	if err := tx.QueryRowContext(ctx, `SELECT profile_id FROM most_current_archive WHERE id = ?`, archive.ID).Scan(&owner); err != nil {
+		return err
+	}
+	if owner != receipt.ProfileID {
+		return ErrCurrentArchiveProfile
+	}
+	for _, apply := range []func(context.Context, *sql.Tx, CurrentArchiveImport, *CurrentArchiveReceipt) error{
+		applyCurrentArchiveContacts, applyCurrentArchiveHistory, applyCurrentArchiveParticipants, applyCurrentArchiveGraph,
+	} {
+		if err := apply(ctx, tx, archive, receipt); err != nil {
+			return err
+		}
+	}
+	if archive.Transfer {
+		return applyTransferProjection(ctx, tx, archive, receipt)
+	}
+	return nil
 }
 
 func applyCurrentArchiveContacts(ctx context.Context, tx *sql.Tx, archive CurrentArchiveImport, receipt *CurrentArchiveReceipt) error {

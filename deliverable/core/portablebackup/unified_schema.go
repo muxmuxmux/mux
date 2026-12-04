@@ -5,7 +5,7 @@ import "strings"
 const (
 	unifiedScope      = "unified-storage"
 	unifiedDB         = "storage.sqlite"
-	unifiedVersion    = 4
+	unifiedVersion    = 5
 	unifiedPlainMagic = "MOST-PORTABLE-PLAIN/1\n"
 	maxUnifiedBytes   = 1 << 30
 	maxUnifiedStream  = maxUnifiedBytes + (192 << 20)
@@ -36,14 +36,16 @@ func (t unifiedTable) carried() unifiedTable {
 }
 
 func unifiedBaseTables(version int) []unifiedTable {
-	if version >= 4 {
+	if version >= 5 {
 		return unifiedTables
 	}
 	tables := make([]unifiedTable, 0, len(unifiedTables))
 	for _, table := range unifiedTables {
-		if table.name != "contact_details" && table.name != "device_contact_details" {
-			tables = append(tables, table)
+		if table.name == "account_labels" || (version < 4 &&
+			(table.name == "contact_details" || table.name == "device_contact_details")) {
+			continue
 		}
+		tables = append(tables, table)
 	}
 	return tables
 }
@@ -71,6 +73,8 @@ const carriedIdentityRefsDDL = "CREATE TABLE " + carriedIdentityRefs + " (" +
 var unifiedTables = []unifiedTable{
 	{"accounts", "contacts", "account_id TEXT NOT NULL, kind TEXT NOT NULL, provider_id TEXT NOT NULL", "account_id",
 		`SELECT network, id, kind, coalesce(login_id,'') FROM live.most_account`},
+	{"account_labels", "contacts", "account_id TEXT NOT NULL, label TEXT NOT NULL", "account_id",
+		`SELECT network,id,substr(remote_name,1,1024) FROM live.most_account WHERE remote_name<>''`},
 	{"people", "contacts", "id INTEGER NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL, is_self INTEGER NOT NULL, include_groups INTEGER NOT NULL, tier TEXT NOT NULL", "id",
 		`SELECT 'local', id, display_name, avatar, is_self, include_groups, tier FROM live.most_person`},
 	{"identities", "contacts", "id INTEGER NOT NULL, native_id TEXT NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL, face_photo INTEGER", "id",

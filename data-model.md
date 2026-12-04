@@ -857,11 +857,8 @@ The store has at least these indexes:
   screen refuses to start, rather than create a key, when the item is absent and the data
   directory is not empty; it shows only the waiting message. A build or tool that starts the core without a key leaves `secrets.enc`
   untouched and keeps new secrets in `secrets.json`; the next start with a key moves them in.
-- An opt-in sign-in file can copy a fixed allowlist of these secrets to another device (see
-  [data exports](data-exports.md#sign-ins-between-devices)). Each entry names its kind, account
-  and values; nothing else from the secret store or the database is read for it. The receiving
-  device records imported export IDs in the `logins.consumed` meta value, which holds IDs and
-  times only.
+- Mux archive account descriptors omit secrets. Prior sign-in-file receipts may remain in
+  the local store for compatibility.
 - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
   operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
   decided during Phase 1.

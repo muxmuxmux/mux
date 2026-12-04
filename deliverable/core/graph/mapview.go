@@ -103,17 +103,22 @@ func (g *Graph) SetMapPhotosOn(ctx context.Context, on bool) error {
 }
 
 type mapCache struct {
-	at       time.Time
-	gen      int64
-	excluded map[int64]bool
-	full     bool
-	partial  bool
-	res      *MapResult
+	profileID string
+	at        time.Time
+	gen       int64
+	excluded  map[int64]bool
+	full      bool
+	partial   bool
+	res       *MapResult
 }
 
 // Map supplies the legacy full response, including bands and the unplaced list.
 func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
-	res, err := g.readMapProjection(ctx, true)
+	return g.MapInProfile(ctx, "")
+}
+
+func (g *Graph) MapInProfile(ctx context.Context, profileID string) (*MapResult, error) {
+	res, err := g.readMapProjection(ctx, true, profileID)
 	if err != nil || res.State != StateOn {
 		return res, err
 	}
@@ -124,7 +129,11 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 
 // MapPeople shares the marker projection with the Map's explicit person search.
 func (g *Graph) MapPeople(ctx context.Context) (map[string]MapPerson, error) {
-	res, err := g.readMapProjection(ctx, false)
+	return g.MapPeopleInProfile(ctx, "")
+}
+
+func (g *Graph) MapPeopleInProfile(ctx context.Context, profileID string) (map[string]MapPerson, error) {
+	res, err := g.readMapProjection(ctx, false, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -133,10 +142,10 @@ func (g *Graph) MapPeople(ctx context.Context) (map[string]MapPerson, error) {
 
 // A one-shot reader can accept a newer generation. Marker pages instead tell their caller to
 // restart traversal so cached and rebuilt pages never mix.
-func (g *Graph) readMapProjection(ctx context.Context, full bool) (*MapResult, error) {
+func (g *Graph) readMapProjection(ctx context.Context, full bool, profileID string) (*MapResult, error) {
 	const maxAttempts = 3
 	for attempt := 1; ; attempt++ {
-		res, err := g.mapProjection(ctx, full, nil, 0)
+		res, err := g.mapProjection(ctx, full, nil, 0, profileID)
 		if !errors.Is(err, errMapProjectionChanged) || attempt == maxAttempts {
 			return res, err
 		}
@@ -146,7 +155,7 @@ func (g *Graph) readMapProjection(ctx context.Context, full bool) (*MapResult, e
 	}
 }
 
-func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarkerBounds, continuingRevision int64) (*MapResult, error) {
+func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarkerBounds, continuingRevision int64, profileID string) (*MapResult, error) {
 	res := &MapResult{State: g.State(), Bands: map[string][]MapCluster{}, People: map[string]MapPerson{}, Unplaced: []MapPerson{}}
 	if res.State != StateOn {
 		return res, nil
@@ -156,7 +165,7 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 	gen := g.gen.Load()
 	excluded := g.DiscoveryHidden(ctx)
 	var openingRevision int64
-	if c := g.mapC; c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute &&
+	if c := g.mapC; c != nil && c.profileID == profileID && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute &&
 		(!c.partial || continuingRevision == c.res.revision) {
 		if (!c.res.opening && (!full || c.full)) || (c.res.opening && opening != nil && opening.hasVisible(c.res.markers)) {
 			if g.gen.Load() != gen || g.State() != StateOn {
@@ -176,13 +185,17 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 	if err != nil {
 		return nil, err
 	}
+	archive, err := g.archiveProjection(ctx, profileID, hidden, excluded)
+	if err != nil {
+		return nil, err
+	}
 	res.revision = 1
 	if openingRevision != 0 {
 		res.revision = openingRevision
 	} else if g.mapC != nil {
 		res.revision = g.mapC.res.revision + 1
 	}
-	if opening != nil && openingRevision == 0 && len(in.Persons) > openingMapScope {
+	if opening != nil && openingRevision == 0 && len(in.Persons) > openingMapScope && (archive == nil || len(archive.locations) == 0) {
 		markers, err := g.openingMapMarkers(ctx, in, excluded, opening)
 		if err != nil {
 			return nil, err
@@ -192,13 +205,21 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 				return nil, errMapProjectionChanged
 			}
 			res.markers, res.opening = markers, true
-			g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, partial: in.sourceFailed, res: res}
+			g.mapC = &mapCache{profileID: profileID, at: g.now(), gen: gen, excluded: excluded, partial: in.sourceFailed, res: res}
 			return res, nil
 		}
 	}
 	locs, err := g.resolveLocations(ctx, in)
 	if err != nil {
 		return nil, err
+	}
+	if archive != nil {
+		for id, place := range archive.locations {
+			if locs[id] == nil {
+				locs[id] = place
+				in.Persons[id] = archive.people[id]
+			}
+		}
 	}
 	type acc struct {
 		label    string
@@ -317,7 +338,7 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 	if g.gen.Load() != gen || g.State() != StateOn {
 		return nil, errMapProjectionChanged
 	}
-	g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, full: full, partial: in.sourceFailed, res: res}
+	g.mapC = &mapCache{profileID: profileID, at: g.now(), gen: gen, excluded: excluded, full: full, partial: in.sourceFailed, res: res}
 	return res, nil
 }
 
