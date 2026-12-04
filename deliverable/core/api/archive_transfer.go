@@ -84,8 +84,12 @@ func archiveErrorCode(method string, err error) string {
 		return "archive_wrong_key"
 	case errors.Is(err, store.ErrCurrentArchiveProfile):
 		return "archive_wrong_profile"
-	case errors.Is(err, errArchiveTooLarge):
+	case errors.Is(err, errArchiveTooLarge), errors.Is(err, portablebackup.ErrUnifiedTooLarge):
 		return "archive_too_large"
+	case errors.Is(err, portablebackup.ErrArchiveSettingsTooLarge):
+		return "archive_settings_too_large"
+	case errors.Is(err, portablebackup.ErrArchiveIntegrity):
+		return "archive_integrity"
 	case errors.Is(err, errArchiveReviewExpired):
 		return "archive_review_expired"
 	case errors.Is(err, errArchiveMismatch):

@@ -331,6 +331,12 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 						continue
 					}
 					item, err := projectHistoryBlob(ctx, blobs, stage, hash, budget)
+					if errors.Is(err, errSpace) {
+						return nil, ErrUnifiedTooLarge
+					}
+					if !carried && errors.Is(err, ErrArchiveIntegrity) {
+						break
+					}
 					if err != nil {
 						return nil, err
 					}
@@ -345,7 +351,7 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 			}
 			if !found {
 				if carried {
-					return nil, errInvalid
+					return nil, ErrArchiveIntegrity
 				}
 				hash = ""
 				// Keep explicit evidence of an unavailable history attachment without

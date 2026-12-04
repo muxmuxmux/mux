@@ -102,9 +102,79 @@ func TestCoreExportRetainedAttachment(t *testing.T) {
 			}
 			out.Reset()
 			err := WriteTransfer(t.Context(), &out, live, scratch, key, origin)
-			if !errors.Is(err, errInvalid) || out.Len() != 0 {
+			if !errors.Is(err, ErrArchiveIntegrity) || out.Len() != 0 {
 				t.Fatalf("invalid attachment: error=%v bytes=%d", err, out.Len())
 			}
 		})
+	}
+}
+
+func TestUnifiedExportOptionalAttachmentAndLimits(t *testing.T) {
+	ctx := t.Context()
+	live, scratch := t.TempDir(), t.TempDir()
+	db, err := sql.Open("sqlite3", filepath.Join(live, "most.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = store.New(db).Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("good"))
+	hash := hex.EncodeToString(sum[:])
+	bucket := filepath.Join(live, "blobs", hash[:2])
+	if err = os.MkdirAll(bucket, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	blob := filepath.Join(bucket, hash)
+	if err = os.WriteFile(blob, []byte("fake"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`
+		INSERT INTO most_conversation(id,account_id,native_id) VALUES(1,'fixture','synthetic-chat');
+		INSERT INTO most_item(id,account_id,conversation_id,kind,native_id,ts,blob_ref)
+			VALUES(1,'fixture',1,'message','synthetic-message',1,?);`, localBlobPrefix+hash); err != nil {
+		t.Fatal(err)
+	}
+	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	origin := ed25519.NewKeyFromSeed(make([]byte, 32))
+	var out bytes.Buffer
+	if err = WriteTransfer(ctx, &out, live, scratch, key, origin); err != nil {
+		t.Fatal(err)
+	}
+	stage, _, err := verifyUnified(ctx, bytes.NewReader(out.Bytes()), scratch, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected, err := openUnified(filepath.Join(stage, unifiedDB), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer projected.Close()
+	var ref string
+	var unavailable bool
+	if err = projected.QueryRow(`SELECT attachment,attachment_unavailable FROM messages`).Scan(&ref, &unavailable); err != nil || ref != "" || !unavailable {
+		t.Fatalf("expected unavailable attachment: present=%t unavailable=%t err=%v", ref != "", unavailable, err)
+	}
+	if _, err = os.Lstat(filepath.Join(stage, "blobs", hash[:2], hash)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("corrupt bytes escaped into the verified archive: %v", err)
+	}
+	if got, err := os.ReadFile(blob); err != nil || string(got) != "fake" {
+		t.Fatalf("live cache changed: %v", err)
+	}
+
+	if err = os.Truncate(blob, maxUnifiedBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err = WriteTransfer(ctx, &out, live, scratch, key, origin); !errors.Is(err, ErrUnifiedTooLarge) || out.Len() != 0 {
+		t.Fatalf("payload limit: bytes=%d err=%v", out.Len(), err)
+	}
+	settings := `{"padding":"` + strings.Repeat("x", maxSettingsBytes) + `"}`
+	if err = os.WriteFile(filepath.Join(live, "settings.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = WriteTransfer(ctx, &out, live, scratch, key, origin); !errors.Is(err, ErrArchiveSettingsTooLarge) || out.Len() != 0 {
+		t.Fatalf("settings limit: bytes=%d err=%v", out.Len(), err)
 	}
 }

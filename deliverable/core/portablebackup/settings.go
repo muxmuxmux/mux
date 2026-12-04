@@ -10,6 +10,8 @@ import (
 
 const maxSettingsBytes = 64 << 10
 
+var ErrArchiveSettingsTooLarge = errors.New("settings exceed the portable archive size limit")
+
 // Only explicitly selected app preferences transfer. Connector configuration,
 // the old device label, provider credentials, and network-specific values
 // require fresh setup on the target device.
@@ -34,8 +36,11 @@ func readSettings(filename string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxSettingsBytes {
+	if !info.Mode().IsRegular() {
 		return nil, errInvalid
+	}
+	if info.Size() > maxSettingsBytes {
+		return nil, ErrArchiveSettingsTooLarge
 	}
 	f, err := os.Open(filename)
 	if err != nil {
@@ -44,7 +49,7 @@ func readSettings(filename string) ([]byte, error) {
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxSettingsBytes+1))
 	if len(data) > maxSettingsBytes {
-		return nil, errInvalid
+		return nil, ErrArchiveSettingsTooLarge
 	}
 	return data, err
 }
