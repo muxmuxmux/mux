@@ -88,6 +88,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     val conversationPrefs = mutableStateMapOf<Long, Map<String, String>>()
     private val conversationPrefLoads = mutableMapOf<Long, Job>()
     private var globalPrefsLoad: Job? = null
+    private val muxVoicePrefLock = Mutex()
 
     // ---- translation state (Translation.kt) ----
     /** item ID → translation languages whose models are missing; the bubble asks before downloading. */
@@ -171,6 +172,17 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     fun setGlobal(key: String, value: String) {
         globalPrefs = (globalPrefs ?: emptyMap()).let { if (value.isEmpty()) it - key else it + (key to value) }
         scope.launch { try { api.setPref(0, key, value) } catch (_: Exception) {} }
+    }
+
+    /** Publish the selection to open Talk panels only after storage confirms it. */
+    internal suspend fun saveMuxVoice(value: String) = muxVoicePrefLock.withLock {
+        loadGlobal()
+        globalPrefsLoad?.join()
+        val loaded = globalPrefs ?: api.prefs()
+        api.setPref(0, TalkSettings.MUX_VOICE, value)
+        val prefs = globalPrefs ?: loaded
+        globalPrefs = if (value.isEmpty()) prefs - TalkSettings.MUX_VOICE
+            else prefs + (TalkSettings.MUX_VOICE to value)
     }
 
     fun setConversation(conversationId: Long, key: String, value: String) {
