@@ -67,11 +67,11 @@ Reapplying the same source adds only records that were missing or omitted from e
 ### Export and keys
 
 New one-off and scheduled exports write encrypted **.mux** archives with the same generated
-export key until the user rotates it. **Reveal export key** shows the key only on explicit request
-in a protected control. The user must keep a separate copy to import elsewhere. **Rotate export
-key** asks for confirmation and warns the user to retain the previous key. Rotation changes
-future exports and leaves existing files encrypted with their original key. Keys are stored in
-protected device storage and omitted from diagnostics and archives.
+export key until the user rotates it. **Export key** opens a protected dialog with **Copy**,
+**Rotate**, and **Close**. Save the old key before confirming rotation. The dialog shows the new
+key after rotation, and existing archives still need the key that encrypted them. On Android,
+the protected import flow can use the previous backup recovery code if it is still on this device.
+Keys are stored in protected device storage and omitted from diagnostics and archives.
 
 Every new archive includes descriptors for all configured accounts in addition to supported
 portable data. A descriptor supplies account setup context and may offer the provider's normal
