@@ -4,10 +4,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 // The composer's inline voice panel (views.md "Composer", "Voice"): one recording that is a voice
 // note and a live transcript at once, with Send voice and Send text.
@@ -200,9 +206,6 @@ class DraftSplice(base: String, cursor: Int) {
     fun clear(draft: String): String = if (extract(draft) != null) before + after else draft
 }
 
-/** The engine is still running an earlier pass; the next pass tries again. */
-class TranscriberBusy : IllegalStateException("The speech engine is busy")
-
 /** The live transcript's engine (apps.md "Transcription"). */
 interface LiveTranscriber {
     /** Whether a speech model is installed. */
@@ -211,10 +214,8 @@ interface LiveTranscriber {
     val loading: Boolean get() = false
     /** Starts loading the model in the background, if it isn't loaded; returns at once. */
     fun warmUp() {}
-    /** Waits until the model is loaded and no earlier pass holds the engine; false after [timeoutMs]. */
-    suspend fun awaitLoaded(timeoutMs: Long): Boolean = true
-    /** Transcribes 16 kHz mono samples. */
-    suspend fun transcribe(samples: FloatArray): String
+    /** Transcribes 16 kHz mono samples, signaling immediately before inference starts. */
+    suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String
 }
 
 /** Where the voice panel is. */
@@ -233,6 +234,7 @@ class VoiceSession(
     private val maxDurationMs: Long,
     private val transcriber: LiveTranscriber,
     private val scope: CoroutineScope,
+    private val clock: TimeSource = TimeSource.Monotonic,
 ) {
     var phase by mutableStateOf(VoicePhase.Starting)
         private set
@@ -252,17 +254,15 @@ class VoiceSession(
     var limitReached by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
-    /** Set while a transcript waits for the speech model to load (talk-mode.md "Loading speech"). */
+    /** Set while a pass waits for the engine and prepares its model. */
     var waitingForModel by mutableStateOf(false)
         private set
     val hasSpeechModel: Boolean get() = transcriber.ready
 
     private val window = SpeechWindow()
-    private var pass: Job? = null
+    private var pass: SpeechPass? = null
     private var transcribedUpTo = -1L
     private var file: PickedFile? = null
-    private var passFailed = false
-    private var passBusy = false
     /** Bumped by an edit, so a pass that started before it is dropped. */
     private var generation = 0
 
@@ -293,71 +293,95 @@ class VoiceSession(
 
     /** Starts a live pass when new speech arrived and none is running. */
     fun transcribeIfDue() {
-        if (!transcriber.ready) return
-        if (phase != VoicePhase.Recording || pass?.isActive == true) return
-        val recorded = recorder.speechSampleCount
-        if (recorded == transcribedUpTo || recorded - window.tailStart < VoicePcm.SPEECH_RATE) return
-        pass = runPass(recorded)
+        if (!transcriber.ready || phase != VoicePhase.Recording) return
+        if (recorder.speechSampleCount - window.tailStart < VoicePcm.SPEECH_RATE) return
+        nextPass()
     }
 
-    private fun runPass(recorded: Long): Job = scope.launch {
-        val range = window.range(recorded)
-        if (range.isEmpty()) return@launch
-        transcribing = true
-        passFailed = false
-        passBusy = false
-        val gen = generation
-        try {
-            // Whisper drops input under a second, so a short last tail is padded with silence.
-            val n = (range.last + 1 - range.first).toInt()
-            val samples = recorder.speechSamples(range.first).copyOf(maxOf(n, VoicePcm.SPEECH_RATE))
-            // Loading the model has its own, longer bound and doesn't count toward the pass's.
-            if (!waitForModel()) throw IllegalStateException("The speech model didn't load")
-            val started = nowMillis()
-            // A pass that never returns must not hold the panel: it fails after PASS_TIMEOUT_MS.
-            val text = withTimeoutOrNull(PASS_TIMEOUT_MS) { transcriber.transcribe(samples) }
-            voiceLog("voice pass samples_s=${n / VoicePcm.SPEECH_RATE} ms=${nowMillis() - started} ok=${text != null}")
-            if (text == null) throw IllegalStateException("Transcription is taking too long")
-            if (phase == VoicePhase.Closed || gen != generation) return@launch
-            window.heard(range, text)
-            recorder.dropSpeechBefore(window.tailStart)
-            transcribedUpTo = range.last + 1
-            transcript = window.text
-            error = null
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            passFailed = true
-            passBusy = e is TranscriberBusy
-            // A busy engine is not an error the user can act on; the next pass tries again.
-            if (e !is TranscriberBusy) {
-                voiceLog("voice pass error=${e::class.simpleName}")
-                error = e.message ?: "Transcription failed"
-            }
-        } finally {
-            transcribing = false
+    private class SpeechPass(val started: CompletableDeferred<TimeMark>, val job: Job) {
+        suspend fun awaitInference(): Boolean = select {
+            started.onAwait { true }
+            job.onJoin { false }
         }
     }
 
-    /** Runs passes until every recorded sample is covered; used after the recording stopped. */
-    private suspend fun finishTranscript() {
-        pass?.join()
-        if (!transcriber.ready) return
-        var busyWaits = 0
-        while (phase != VoicePhase.Closed) {
-            val recorded = recorder.speechSampleCount
-            if (recorded <= transcribedUpTo || recorded <= window.tailStart) break
-            val before = transcribedUpTo
-            val job = runPass(recorded)
-            pass = job
-            job.join()
-            // An earlier pass still holds the engine: wait for it, then go on with this audio. A few
-            // times at most, so an engine that never frees up can't keep this going.
-            if (passBusy) {
-                if (++busyWaits > 3 || !waitForModel()) break
-                continue
+    private fun nextPass(): SpeechPass? {
+        pass?.takeIf { it.job.isActive }?.let { return it }
+        val recorded = recorder.speechSampleCount
+        if (recorded <= transcribedUpTo || recorded <= window.tailStart) return null
+        return runPass(recorded).also { pass = it }
+    }
+
+    private fun runPass(recorded: Long): SpeechPass {
+        val started = CompletableDeferred<TimeMark>()
+        val job = scope.launch {
+            val range = window.range(recorded)
+            if (range.isEmpty()) return@launch
+            transcribing = true
+            waitingForModel = true
+            error = null
+            val gen = generation
+            try {
+                // Whisper drops input under a second, so a short last tail is padded with silence.
+                val n = (range.last + 1 - range.first).toInt()
+                val samples = recorder.speechSamples(range.first).copyOf(maxOf(n, VoicePcm.SPEECH_RATE))
+                val text = recognize(samples, started)
+                voiceLog("voice pass samples_s=${n / VoicePcm.SPEECH_RATE} ms=${started.await().elapsedNow().inWholeMilliseconds} ok=true")
+                if (phase == VoicePhase.Closed || gen != generation) return@launch
+                window.heard(range, text)
+                recorder.dropSpeechBefore(window.tailStart)
+                transcribedUpTo = range.last + 1
+                transcript = window.text
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                voiceLog("voice pass error=${e::class.simpleName}")
+                error = e.message ?: "Transcription failed"
+            } finally {
+                waitingForModel = false
+                transcribing = false
             }
-            // Stop on a failure, and on a pass that covered nothing new, so this never loops.
-            if (passFailed || transcribedUpTo == before) break
+        }
+        return SpeechPass(started, job)
+    }
+
+    private suspend fun recognize(samples: FloatArray, started: CompletableDeferred<TimeMark>): String = coroutineScope {
+        val result = async { transcriber.transcribe(samples) { started.complete(clock.markNow()) } }
+        try {
+            val start = withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+                select<TimeMark> {
+                    started.onAwait { it }
+                    result.onAwait { error("The speech engine did not signal recognition") }
+                }
+            } ?: throw IllegalStateException("Speech preparation timed out. Check the speech model in Talk settings and retry.")
+            waitingForModel = false
+            val remaining = PASS_TIMEOUT_MS - start.elapsedNow().inWholeMilliseconds
+            withTimeoutOrNull(remaining.coerceAtLeast(1)) { result.await() }
+                ?: throw IllegalStateException("Transcription is taking too long")
+        } finally {
+            result.cancel()
+        }
+    }
+
+    /** Finishes the remaining audio, spending the wait budget only during recognition. */
+    private suspend fun finishTranscript(timeoutMs: Long? = null, keepTranscribing: Boolean = false) {
+        var remaining = timeoutMs
+        while (phase != VoicePhase.Closed && transcriber.ready && (remaining == null || remaining > 0)) {
+            val before = transcribedUpTo
+            val current = nextPass() ?: break
+            val began = current.awaitInference()
+            val budget = remaining
+            if (budget == null || !began) {
+                current.job.join()
+            } else {
+                val waited = clock.markNow()
+                val done = withTimeoutOrNull(budget) { current.job.join(); true } == true
+                if (!done) {
+                    if (!keepTranscribing) current.job.cancel()
+                    break
+                }
+                remaining = budget - waited.elapsedNow().inWholeMilliseconds
+            }
+            if (transcribedUpTo == before) break
         }
     }
 
@@ -417,7 +441,7 @@ class VoiceSession(
     }
 
     /** Stops if needed and finishes the transcript; the panel is then sending or inserting it. */
-    suspend fun finish(keepTranscribing: Boolean = false): String {
+    suspend fun finish(keepTranscribing: Boolean = false, transcriptTimeoutMs: Long = FINISH_WAIT_MS): String {
         if (phase == VoicePhase.Recording || phase == VoicePhase.Paused) {
             elapsedMs = recorder.elapsedMs
             file = recorder.stop()
@@ -425,43 +449,19 @@ class VoiceSession(
         }
         if (phase != VoicePhase.Stopped) return transcript.trim()
         phase = VoicePhase.Sending
-        awaitTranscript(FINISH_WAIT_MS, keepTranscribing)
+        awaitTranscript(transcriptTimeoutMs, keepTranscribing)
         return transcript.trim()
     }
 
-    /** Waits for the speech model, showing it; false when it didn't load within [LOAD_TIMEOUT_MS]. */
-    private suspend fun waitForModel(): Boolean {
-        if (!transcriber.ready) return true
-        val shown = transcriber.loading
-        if (shown) waitingForModel = true
-        try {
-            return transcriber.awaitLoaded(LOAD_TIMEOUT_MS)
-        } finally {
-            if (shown) waitingForModel = false
-        }
-    }
-
-    /** Set when the last [finish] gave up waiting and returned the transcript so far. */
+    /** Whether recorded speech still needs a pass after the last release or retry. */
     var transcriptIncomplete by mutableStateOf(false)
         private set
 
-    /**
-     * Waits up to [timeoutMs] for the rest of the transcript after the model loads.
-     * [keepTranscribing] lets Talk reuse the in-flight pass if the user retries.
-     */
+    /** Waits up to [timeoutMs] of inference, with a separate preparation deadline inside each pass. */
     suspend fun awaitTranscript(timeoutMs: Long, keepTranscribing: Boolean = false): Boolean {
-        // The current pass already waits for its model. Avoid joining that same native pass
-        // outside the final-transcript timeout once the model is ready.
-        if ((pass?.isActive != true || transcriber.loading) && !waitForModel()) {
-            transcriptIncomplete = transcriber.ready && recorder.speechSampleCount > maxOf(0L, transcribedUpTo)
-            voiceLog("voice finish model_loaded=false")
-            return false
-        }
-        val started = nowMillis()
-        val done = withTimeoutOrNull(timeoutMs) { finishTranscript(); true } == true
-        if (!done && !keepTranscribing) pass?.cancel()
+        finishTranscript(timeoutMs, keepTranscribing)
         transcriptIncomplete = transcriber.ready && recorder.speechSampleCount > maxOf(0L, transcribedUpTo)
-        voiceLog("voice finish ms=${nowMillis() - started} complete=${!transcriptIncomplete}")
+        voiceLog("voice finish complete=${!transcriptIncomplete}")
         return !transcriptIncomplete
     }
 
@@ -487,7 +487,7 @@ class VoiceSession(
     fun close() {
         if (phase == VoicePhase.Closed) return
         phase = VoicePhase.Closed
-        pass?.cancel()
+        pass?.job?.cancel()
         recorder.cancel()
         file?.let { recorder.discard(it) }
         file = null
@@ -500,7 +500,7 @@ class VoiceSession(
         const val FINISH_WAIT_MS = 4_000L
         /** The longest one transcription pass may take, after the model is loaded. */
         const val PASS_TIMEOUT_MS = 30_000L
-        /** The longest the speech model may take to load. */
+        /** The longest a pass may wait to acquire the engine and prepare its model. */
         const val LOAD_TIMEOUT_MS = 60_000L
     }
 }

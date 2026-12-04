@@ -176,7 +176,7 @@ internal fun VoicePanel(
         }
         val status = when {
             !session.hasSpeechModel -> null
-            session.waitingForModel -> "Loading speech model…"
+            session.waitingForModel -> "Preparing speech model…"
             session.phase == VoicePhase.Sending -> "Finishing transcript…"
             session.transcribing && session.phase != VoicePhase.Recording -> "Finishing transcript…"
             session.phase == VoicePhase.Recording -> if (session.transcript.isBlank()) "Listening…" else "Transcribing into the message…"

@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -239,12 +238,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     /** The voice panel's live transcriber: the active model, under the same engine lock as voice notes. */
     val liveTranscriber: LiveTranscriber = object : LiveTranscriber {
         override val ready: Boolean get() = LanguageTools.speech.available && activeModel != null
-        // The engine runs in this state's own scope, so a caller that stops waiting (a timeout, a
-        // closed panel) is released at once; a native pass cannot be interrupted. One live pass
-        // runs at a time: while an abandoned one still runs, the next is refused as busy.
-        private var running: Deferred<String>? = null
         // Loading the model ahead of the first press (talk-mode.md "Loading speech").
-        private var warming: Deferred<Unit>? = null
         private var warmingModel by mutableStateOf<String?>(null)
 
         override val loading: Boolean
@@ -255,11 +249,11 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
             if (!LanguageTools.speech.available || LanguageTools.speech.isLoaded(model)) return
             if (warmingModel == model) return
             warmingModel = model
-            warming = scope.async {
+            scope.launch {
                 val started = nowMillis()
                 try {
                     engineLock.withLock {
-                        if (activeModel != model) return@async
+                        if (activeModel != model) return@launch
                         LanguageTools.speech.prepare(model)
                     }
                     voiceLog("voice engine load ms=${nowMillis() - started} model=$model")
@@ -272,32 +266,22 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
             }
         }
 
-        override suspend fun awaitLoaded(timeoutMs: Long): Boolean {
-            return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-                var model: String
-                do {
-                    model = activeModel ?: return@withTimeoutOrNull false
-                    warmUp()
-                    warming?.await()
-                    // An earlier pass that was given up on still holds the engine; wait for it too.
-                    running?.join()
-                } while (model != activeModel)
-                LanguageTools.speech.isLoaded(model)
-            } == true
-        }
-
-        override suspend fun transcribe(samples: FloatArray): String {
-            val model = activeModel ?: throw IllegalStateException("No speech model is installed")
-            if (running?.isActive == true) throw TranscriberBusy()
+        override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
             val waitStart = nowMillis()
+            // Native inference can't be interrupted. Let the caller stop waiting without releasing
+            // the shared lock until the native call returns.
             val job = scope.async {
                 engineLock.withLock {
+                    val model = activeModel ?: throw IllegalStateException("No speech model is installed")
                     voiceLog("voice engine lock_wait_ms=${nowMillis() - waitStart} model=$model")
-                    LanguageTools.speech.transcribeSamples(samples, model, "auto")
+                    LanguageTools.speech.transcribeSamples(samples, model, "auto", onInferenceStarted)
                 }.text.trim()
             }
-            running = job
-            return job.await()
+            try {
+                return job.await()
+            } finally {
+                job.cancel()
+            }
         }
     }
 

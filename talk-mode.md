@@ -51,13 +51,12 @@ Talk settings choose what a release sends:
 
 A release never leaves the talk area at "Sending…":
 
-- The final transcript gets about 4 seconds once the speech model is loaded; after that what was
-  transcribed so far is sent, and the talk area says "Sent what was transcribed; the rest wasn't
-  ready in time". If nothing was transcribed yet, it says "Transcription didn't finish in time"
-  with **Retry** and **Discard**. The current transcription can finish in the background, and
-  Retry uses its result or processes the remaining samples from the same recording. The
-  recording is kept until it is sent or discarded. If transcription still cannot finish,
-  the error continues to offer Retry and Discard.
+- The final transcript gets up to 30 seconds of recognition time. If that runs out, mux sends
+  the recognized text so far and says "Sent what was transcribed; the rest wasn't ready in time".
+  If nothing has been recognized, it offers **Retry** and **Discard**. Retry uses the running
+  pass's result or processes the remaining samples from the same recording. It keeps the audio
+  if preparation or recognition still fails. The voice panel's shorter 4-second wait remains
+  separate from Talk mode.
 - Sending the voice note may take up to 60 seconds and sending the text up to 30. A send that fails
   or times out shows its reason with **Retry** (send the same voice note and text again) and
   **Discard**. A new press also discards it.
@@ -73,12 +72,13 @@ model), so mux loads it ahead of the first press:
   the microphone on screen loads nothing, because the model is large. With a mux voice chosen,
   opening Talk mode also loads that voice.
 - While it loads, the talk area says "Loading speech… hold to talk" (or "tap to talk"). Pressing
-  works at once: the recording starts, and the transcript follows when the model is ready. A
-  release that is waiting for the model says "Loading speech model…"; the voice panel shows the
-  same.
-- The load has its own bound of 60 seconds. The 4-second final-transcript wait and the 30-second
-  bound on one pass count only transcription, never the load. A model that doesn't load in 60
-  seconds offers **Retry** with the recording kept.
+  works at once: the recording starts, and the transcript follows when the model is ready.
+  A released recording shows "Preparing speech model…" while the engine is occupied or
+  the selected model is loading, then "Finishing transcript…" during recognition.
+- Each pass has up to 60 seconds to acquire the engine and load the model. The recognition
+  deadline starts when the engine's lock is held and the model is ready to run. If preparation
+  times out, mux keeps the recording and offers **Retry** with a preparation error. A model
+  download is separate from processing a recording.
 - The model stays loaded while Talk mode or the voice panel is open and for 3 minutes after, so a
   press never waits for it again. Memory pressure frees it after that; critical memory pressure
   frees it at any time, and the next press loads it again.

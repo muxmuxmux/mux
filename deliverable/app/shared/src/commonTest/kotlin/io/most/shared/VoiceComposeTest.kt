@@ -74,10 +74,10 @@ class FakeTranscriber(override var ready: Boolean = true) : LiveTranscriber {
     var warmUps = 0
     override val loading: Boolean get() = loadGate?.isCompleted == false
     override fun warmUp() { warmUps++ }
-    override suspend fun awaitLoaded(timeoutMs: Long): Boolean =
-        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { loadGate?.await(); busy?.await(); true } == true
-    override suspend fun transcribe(samples: FloatArray): String {
-        if (busy?.isCompleted == false) throw TranscriberBusy()
+    override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+        loadGate?.await()
+        busy?.await()
+        onInferenceStarted()
         gate?.await()
         passes += samples.size
         val words = samples.size / VoicePcm.SPEECH_RATE
@@ -95,7 +95,7 @@ class VoiceComposeTest {
         transcriber: FakeTranscriber = FakeTranscriber(),
     ): Triple<VoiceSession, FakeVoiceRecorder, FakeTranscriber> {
         val s = VoiceSession(recorder, voiceSendability(media), voiceMaxDurationMs(media), transcriber,
-            CoroutineScope(StandardTestDispatcher(testScheduler)))
+            CoroutineScope(StandardTestDispatcher(testScheduler)), testScheduler.timeSource)
         s.start()
         return Triple(s, recorder, transcriber)
     }
@@ -583,23 +583,6 @@ class VoiceComposeTest {
     }
 
     @Test
-    fun aBusyEngineIsNotShownAsAnError() = runTest {
-        val busy = object : LiveTranscriber {
-            override val ready = true
-            override suspend fun transcribe(samples: FloatArray): String = throw TranscriberBusy()
-        }
-        val rec = FakeVoiceRecorder()
-        val s = VoiceSession(rec, voiceSendability(ogg), 60_000, busy, CoroutineScope(StandardTestDispatcher(testScheduler)))
-        s.start()
-        rec.feed(2.0); s.transcribeIfDue(); advanceUntilIdle()
-        assertNull(s.error)
-        var text: String? = null
-        launch { text = s.finish() }
-        advanceUntilIdle()
-        assertEquals("", text, "finishing stops at a busy engine instead of retrying forever")
-    }
-
-    @Test
     fun finishCompletesWithoutASpeechModel() = runTest {
         val (s, rec) = session(transcriber = FakeTranscriber(ready = false))
         rec.feed(2.0)
@@ -662,6 +645,10 @@ class VoiceComposeTest {
         runCurrent()
         assertEquals("", text)
         assertTrue(s.transcriptIncomplete, "Retry is offered for the same audio")
+        assertTrue(s.error.orEmpty().startsWith("Speech preparation timed out"))
+        tr.loadGate!!.complete(Unit)
+        assertTrue(s.awaitTranscript(VoiceSession.PASS_TIMEOUT_MS, keepTranscribing = true))
+        assertEquals("w1 w2", s.transcript)
     }
 
     @Test
@@ -715,20 +702,36 @@ class VoiceComposeTest {
     }
 
     @Test
-    fun anEngineThatStaysBusyDoesNotLoopForever() = runTest {
-        val busyForever = object : LiveTranscriber {
-            override val ready = true
-            override suspend fun transcribe(samples: FloatArray): String = throw TranscriberBusy()
-        }
-        val rec = FakeVoiceRecorder()
-        val s = VoiceSession(rec, voiceSendability(ogg), 60_000, busyForever, CoroutineScope(StandardTestDispatcher(testScheduler)))
-        s.start()
+    fun talkReleaseWhileALivePassWaitsForTheEngineCountsOnlyInference() = runTest {
+        val (s, rec, tr) = session()
+        tr.busy = CompletableDeferred()
+        tr.gate = CompletableDeferred()
         rec.feed(2.0)
+        s.transcribeIfDue()
+        runCurrent()
+        assertFalse(tr.loading, "a queued pass need not have a warm-up in flight")
         var text: String? = null
-        launch { text = s.finish() }
-        advanceUntilIdle()
+        launch { text = s.finish(keepTranscribing = true, transcriptTimeoutMs = VoiceSession.PASS_TIMEOUT_MS) }
+        advanceTimeBy(35_000)
+        runCurrent()
+        assertNull(text)
+        assertTrue(s.waitingForModel)
+
+        tr.busy!!.complete(Unit)
+        advanceTimeBy(VoiceSession.PASS_TIMEOUT_MS - 1)
+        runCurrent()
+        assertNull(text, "the whole recognition budget starts once the engine is ready")
+        assertFalse(s.waitingForModel)
+        advanceTimeBy(2)
+        runCurrent()
         assertEquals("", text)
         assertTrue(s.transcriptIncomplete)
+        assertEquals("Transcription is taking too long", s.error)
+
+        tr.gate = null
+        assertTrue(s.awaitTranscript(VoiceSession.PASS_TIMEOUT_MS, keepTranscribing = true))
+        assertEquals("w1 w2", s.transcript)
+        assertEquals(1, tr.passes.size)
     }
 
     @Test
