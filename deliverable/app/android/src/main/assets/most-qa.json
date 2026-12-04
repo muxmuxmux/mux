@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261204-voice-and-speak",
+  "buildId": "android-20261204-bounded-voice-training",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2236,6 +2236,11 @@
       "id": "message-speak-aloud",
       "description": "Speak individual chat messages aloud with local Talk voices",
       "destination": "inbox"
+    },
+    {
+      "id": "voice-clone-bounded-video-training",
+      "description": "Voice clone can train from long videos without exhausting memory",
+      "destination": "settings"
     }
   ]
 }
