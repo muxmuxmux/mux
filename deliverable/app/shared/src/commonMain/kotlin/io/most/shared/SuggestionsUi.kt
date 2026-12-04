@@ -50,6 +50,8 @@ import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // The person and group suggestion cards (views.md "Merge suggestions page").
 
@@ -98,6 +100,7 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
     internal var recalculationError by mutableStateOf<String?>(null)
         private set
     internal val refresh = Channel<Unit>(CONFLATED)
+    private val reloadLock = Mutex()
 
     val personCardList: List<SuggestionCard<PersonSummary>>
         get() = arrangeCards(personCards(clusters.orEmpty()), personLeftovers, { it.id }, skipped.toSet() + pendingRemoval)
@@ -122,7 +125,9 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
         refresh.trySend(Unit)
     }
 
-    internal suspend fun reload(api: Api) {
+    // Event refreshes and action refreshes share one order, so a read started before Undo
+    // cannot replace the restored card after the Undo refresh has already loaded it.
+    internal suspend fun reload(api: Api) = reloadLock.withLock {
         val force = recalculating
         try {
             if (force) api.recalculateSuggestions(profileId)
