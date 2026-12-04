@@ -1,6 +1,8 @@
 package io.most.desktop
 
+import io.most.shared.ArchiveFingerprint
 import io.most.shared.ArchiveInput
+import io.most.shared.exportAfterChoosing
 import io.most.shared.ArchiveTransferFiles
 import io.most.shared.ArchiveTransferHost
 import java.awt.FileDialog
@@ -9,9 +11,21 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 internal class MacArchiveTransfer(private val client: HostClient, private val window: Frame) : ArchiveTransferHost {
     override fun protectKey(on: Boolean) = MacWindowSharing.requireSecure(on)
+
+    override suspend fun copyExportKey(key: String): Boolean =
+        client.call("desktop.phone.run", buildJsonObject {
+            put("tool", "phone.clipboard.copy_text")
+            putJsonObject("args") { put("text", key) }
+        }).jsonObject["result"]?.jsonObject?.get("copied")?.jsonPrimitive?.booleanOrNull == true
 
     override suspend fun chooseImport(): ArchiveInput? {
         val selected = chooseMacPath(window, "Choose Mux archive") ?: return null
@@ -30,12 +44,10 @@ internal class MacArchiveTransfer(private val client: HostClient, private val wi
         }
     }
 
-    override suspend fun export(): Boolean {
-        val directory = Files.createTempDirectory("mux-archive-export-").toFile()
-        val staged = directory.resolve("archive.mux")
-        try {
-            val receipt = withContext(Dispatchers.IO) { ArchiveTransferFiles.create(client, staged) }
-            val destination = FileDialog(window, "Save Mux archive", FileDialog.SAVE).let { dialog ->
+    override suspend fun export(): Boolean = exportAfterChoosing(
+        client,
+        choose = {
+            FileDialog(window, "Save Mux archive", FileDialog.SAVE).let { dialog ->
                 try {
                     dialog.file = "mux-data.mux"
                     dialog.isVisible = true
@@ -45,32 +57,14 @@ internal class MacArchiveTransfer(private val client: HostClient, private val wi
                 } finally {
                     dialog.dispose()
                 }
-            } ?: return false
-            withContext(Dispatchers.IO) {
-                val pending = Files.createTempFile(destination.parent, ".mux-pending-", ".tmp")
-                try {
-                    staged.inputStream().use { source ->
-                        Files.newOutputStream(pending).use { output -> check(ArchiveTransferFiles.copy(source, output) == receipt) }
-                    }
-                    // A link publishes verified bytes atomically and refuses an occupied name.
-                    Files.createLink(destination, pending)
-                    val reopened = Files.createTempFile("mux-archive-read-back-", ".tmp").toFile()
-                    try {
-                        Files.newInputStream(destination).use { source ->
-                            reopened.outputStream().use { output -> check(ArchiveTransferFiles.copy(source, output) == receipt) }
-                        }
-                        ArchiveTransferFiles.verify(client, reopened, receipt)
-                    } finally {
-                        reopened.delete()
-                    }
-                } finally {
-                    Files.deleteIfExists(pending)
-                }
             }
-            return true
-        } finally {
-            staged.delete()
-            directory.delete()
+        },
+        scratch = { Files.createTempDirectory("mux-archive-export-").toFile() },
+    ) { destination, draft, receipt, verify ->
+        val folder = MacArchiveScheduleFolder(destination.parent.toRealPath())
+        val filename = destination.fileName.toString().let { if (it.endsWith(".mux", ignoreCase = true)) it else "$it.mux" }
+        folder.publish(filename, draft, ArchiveFingerprint(receipt.sha256, receipt.bytes)) {
+            verify(folder.open(it))
         }
     }
 }

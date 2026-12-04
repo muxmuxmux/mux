@@ -165,9 +165,13 @@ internal class AndroidArchiveScheduler private constructor(private val context: 
     }
 }
 
-private class AndroidArchiveFolder(private val context: Context, private val tree: Uri) : ArchiveScheduleFolder {
+internal class AndroidArchiveFolder(
+    private val context: Context,
+    private val tree: Uri,
+    transientGrant: Boolean = false,
+) : ArchiveScheduleFolder {
     private val resolver = context.contentResolver
-    private val folder = ScheduledBackup.folder(context, tree)
+    private val folder = if (transientGrant) ScheduledBackup.writableFolder(context, tree) else ScheduledBackup.folder(context, tree)
     override val label = ScheduledBackup.identity(folder, tree)?.let {
         ScheduledBackup.documentName(context, folder, it)
     } ?: "Selected Android folder"

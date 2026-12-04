@@ -3,7 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -27,13 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.flow.MutableStateFlow
 
 enum class ExchangeFolder { Inbox, Outbox }
@@ -64,9 +63,11 @@ internal fun MuxArchiveScreen(client: CoreClient, onBack: () -> Unit) {
     var scheduling by remember { mutableStateOf<Boolean?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
+    var importStatus by remember { mutableStateOf("") }
+    var exportStatus by remember { mutableStateOf("") }
+    var exportFailed by remember { mutableStateOf(false) }
     val keys = remember { ArchiveKeyDialogState() }
-    val keyBusy = keys.busy
+    val keyBusy = keys.open || keys.busy
     Scaffold(topBar = { TopAppBar(title = { Text("Mux") }, navigationIcon = { BackIconButton(onBack) }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             ArchiveHeading("Import")
@@ -79,67 +80,58 @@ internal fun MuxArchiveScreen(client: CoreClient, onBack: () -> Unit) {
                                 importFile = host.chooseImport()
                             } catch (e: Exception) {
                                 e.rethrowCancellation()
-                                status = "Could not read the selected archive."
+                                importStatus = "Could not read the selected archive."
                             } finally {
                                 choosing = false
                             }
                         }
                     }
                 })
+            if (importStatus.isNotBlank()) ArchiveActionStatus(importStatus, error = true)
             SettingsRow("Scheduled import", enabled = schedule != null, onClick = { scheduling = true })
             ArchiveHeading("Export")
             SettingsRow("Export", "Save an encrypted archive", enabled = host != null && !exporting && !keyBusy,
                 onClick = {
                     if (host != null && !exporting && !keyBusy) {
                         exporting = true
+                        exportStatus = ""
+                        exportFailed = false
                         scope.launch {
                             try {
-                                if (host.export()) status = "Archive saved and verified."
+                                if (host.export()) exportStatus = "Archive saved and verified."
                             } catch (e: Exception) {
                                 e.rethrowCancellation()
-                                status = "Could not verify the export."
+                                exportFailed = true
+                                exportStatus = (e as? ArchiveExportFailure)?.message ?: "Export could not be completed."
                             } finally {
                                 exporting = false
                             }
                         }
                     }
                 })
+            if (exporting) ArchiveActionStatus("Export in progress.", modifier = Modifier.padding(horizontal = 16.dp))
+            if (exportStatus.isNotBlank()) ArchiveActionStatus(exportStatus, error = exportFailed, modifier = Modifier.padding(horizontal = 16.dp))
             SettingsRow("Scheduled export", enabled = schedule != null, onClick = { scheduling = false })
-            SettingsRow("Reveal export key", enabled = host != null && !keyBusy && !exporting, onClick = {
-                keys.run(scope) {
-                    val value = client.call("archive.key.reveal").jsonObject["encryption_key"]?.jsonPrimitive?.contentOrNull
-                    keys.secret = ArchiveRevealedKey("Export key", checkNotNull(value))
-                }
-            })
-            if (scheduleState?.hasPreviousExportKey == true) {
-                SettingsRow("Reveal previous backup recovery code", enabled = host != null && !keyBusy, onClick = {
-                    keys.run(scope) {
-                        keys.secret = ArchiveRevealedKey("Previous backup recovery code",
-                            checkNotNull(schedule?.revealPreviousExportKey()))
-                    }
-                })
-            }
-            SettingsRow("Rotate export key",
-                enabled = host != null && schedule != null && !keyBusy && !exporting &&
-                    scheduleState?.exportSchedule?.running != true,
-                onClick = { keys.confirmRotation = true })
-            if (exporting || choosing) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (status.isNotBlank()) Text(status, Modifier.padding(16.dp))
-            keys.error?.let { Text(it, Modifier.padding(16.dp)) }
+            SettingsRow("Export key", enabled = host != null && schedule != null && !keyBusy && !exporting,
+                onClick = { if (schedule != null) scope.launch { keys.reveal(schedule::revealExportKey) } })
+            if (choosing) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
     importFile?.let { file ->
-        ArchiveImportDialog(client, file, active, host, onClose = { importFile = null })
+        ArchiveImportDialog(client, file, active, host,
+            previousKey = schedule?.takeIf { scheduleState?.hasPreviousExportKey == true }?.let {
+                { it.revealPreviousExportKey() }
+            }, onClose = { importFile = null })
     }
     scheduling?.let { importing ->
         if (schedule != null) ArchiveScheduleDialog(schedule, importing, active, onClose = { scheduling = null })
     }
-    ArchiveKeyDialogs(host, keys, onRotate = {
-        keys.run(scope) {
-            checkNotNull(schedule).rotateExportKey()
-            status = "Export key rotated."
-        }
-    })
+    if (host != null && schedule != null && keys.open) {
+        ArchiveKeyDialogs(host, keys, rotatingEnabled = scheduleState?.exportSchedule?.running != true,
+            onCopy = { scope.launch { keys.copy(host::copyExportKey) } },
+            onRetry = { scope.launch { keys.retryReveal(schedule::revealExportKey) } },
+            onRotate = { scope.launch { keys.rotate(schedule::rotateExportKey) } })
+    }
 }
 
 @Composable
@@ -147,57 +139,51 @@ private fun ArchiveHeading(label: String) {
     Text(label, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
 }
 
-private class ArchiveRevealedKey(val title: String, val value: String)
-
-private class ArchiveKeyDialogState {
-    var secret by mutableStateOf<ArchiveRevealedKey?>(null)
-    var confirmRotation by mutableStateOf(false)
-    var error by mutableStateOf<String?>(null)
-    var busy by mutableStateOf(false)
-
-    fun run(scope: CoroutineScope, action: suspend () -> Unit) {
-        if (busy) return
-        busy = true
-        error = null
-        scope.launch {
-            try {
-                action()
-            } catch (e: Exception) {
-                e.rethrowCancellation()
-                error = "Could not access the export key."
-            } finally {
-                busy = false
-            }
-        }
-    }
+@Composable
+internal fun ArchiveActionStatus(message: String, error: Boolean = false, modifier: Modifier = Modifier) {
+    Text(message, modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun ArchiveKeyDialogs(host: ArchiveTransferHost?, state: ArchiveKeyDialogState, onRotate: () -> Unit) {
-    state.secret?.let { secret ->
-        DisposableEffect(host) {
-            host?.protectKey(true)
-            onDispose { host?.protectKey(false) }
-        }
+private fun ArchiveKeyDialogs(
+    host: ArchiveTransferHost, state: ArchiveKeyDialogState, rotatingEnabled: Boolean,
+    onCopy: () -> Unit, onRetry: () -> Unit, onRotate: () -> Unit,
+) {
+    DisposableEffect(host) {
+        host.protectKey(true)
+        onDispose { host.protectKey(false) }
+    }
+    if (state.confirmingRotation) {
         AlertDialog(
-            onDismissRequest = { state.secret = null },
-            title = { Text(secret.title) },
-            text = { SelectionContainer { Text(secret.value) } },
-            confirmButton = { TextButton(onClick = { state.secret = null }) { Text("Hide key") } },
+            onDismissRequest = state::cancelRotation,
+            title = { Text("Rotate export key?") },
+            text = { Text("Save the current key first. You still need it to open archives encrypted with it.") },
+            dismissButton = { TextButton(onClick = state::cancelRotation) { Text("Cancel") } },
+            confirmButton = { TextButton(enabled = rotatingEnabled, onClick = onRotate) { Text("Rotate key") } },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = state::close,
+            title = { Text("Export key") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.key?.let { Text(it) }
+                    state.message?.let { ArchiveActionStatus(it) }
+                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (state.key != null) {
+                        TextButton(enabled = !state.busy, onClick = onCopy) { Text("Copy") }
+                        TextButton(enabled = !state.busy && rotatingEnabled, onClick = state::requestRotation) { Text("Rotate") }
+                    } else if (!state.busy) TextButton(onClick = onRetry) { Text("Retry") }
+                }
+            },
+            confirmButton = { TextButton(enabled = !state.busy, onClick = state::close) { Text("Close") } },
         )
     }
-    if (state.confirmRotation) AlertDialog(
-        onDismissRequest = { state.confirmRotation = false },
-        title = { Text("Rotate export key?") },
-        text = { Text("Keep the previous key. You still need it to open every archive encrypted with that key.") },
-        dismissButton = { TextButton(onClick = { state.confirmRotation = false }) { Text("Cancel") } },
-        confirmButton = {
-            TextButton(onClick = {
-                state.confirmRotation = false
-                onRotate()
-            }) { Text("Rotate key") }
-        },
-    )
 }
 
 @Composable
@@ -206,6 +192,7 @@ private fun ArchiveImportDialog(
     input: ArchiveInput,
     active: String,
     host: ArchiveTransferHost?,
+    previousKey: (suspend () -> String?)?,
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -291,8 +278,13 @@ private fun ArchiveImportDialog(
                             }
                         }
                     }
-                    else -> OutlinedTextField(key, { key = it }, label = { Text("Encryption key") },
-                        enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    else -> {
+                        OutlinedTextField(key, { key = it }, label = { Text("Encryption key") },
+                            enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                        if (previousKey != null) TextButton(enabled = !busy, onClick = {
+                            run { key = checkNotNull(previousKey()) }
+                        }) { Text("Use previous backup recovery code") }
+                    }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

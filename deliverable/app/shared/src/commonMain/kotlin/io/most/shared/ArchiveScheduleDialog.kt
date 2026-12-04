@@ -47,6 +47,7 @@ internal fun ArchiveScheduleDialog(
     var retention by remember(state.exportRetention) { mutableStateOf(state.exportRetention.toString()) }
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
+    var exportIssue by remember { mutableStateOf<String?>(null) }
     var refreshRequest by remember { mutableStateOf(0) }
     var refreshing by remember { mutableStateOf(true) }
     val enabled = !busy && !refreshing && !current.running
@@ -66,16 +67,18 @@ internal fun ArchiveScheduleDialog(
             refreshing = false
         }
     }
-    fun run(action: suspend () -> Unit) {
+    fun run(exporting: Boolean = false, action: suspend () -> Unit) {
         if (busy) return
         busy = true
         issue = null
+        if (exporting) exportIssue = null
         scope.launch {
             try {
                 action()
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                issue = "Could not update this schedule."
+                if (exporting) exportIssue = (e as? ArchiveExportFailure)?.message ?: "Could not start or update the export."
+                else issue = "Could not update this schedule."
             } finally {
                 busy = false
             }
@@ -93,7 +96,7 @@ internal fun ArchiveScheduleDialog(
                     refreshing = true
                     refreshRequest++
                 }) { Text("Refresh") }
-                if (current.message.isNotBlank()) Text(current.message)
+                if (importing && current.message.isNotBlank()) ArchiveActionStatus(current.message)
                 current.lastSuccessAt?.let { Text("Last successful run · ${exactTime(it)}") }
                 current.nextDueAt?.let { Text("Next scheduled run · ${exactTime(it)}") }
                 if (importing) {
@@ -133,13 +136,20 @@ internal fun ArchiveScheduleDialog(
                         val size = file.bytes?.let { " · " + formatBytes(it) }.orEmpty()
                         Text("${file.name} · $label$size")
                     }
-                    TextButton(enabled = enabled && state.folderAccessible, onClick = {
-                        run {
-                            retention.toIntOrNull()?.takeIf { it in 1..10 && it != state.exportRetention }
-                                ?.let { controller.setExportRetention(it) }
+                    val validRetention = count != null && count in 1..10
+                    TextButton(enabled = enabled && state.folderAccessible && validRetention, onClick = {
+                        run(exporting = true) {
+                            if (count != state.exportRetention) controller.setExportRetention(checkNotNull(count))
                             controller.exportNow()
                         }
                     }) { Text("Export now") }
+                    exportIssue?.let { ArchiveActionStatus(it, error = true) }
+                    if (!validRetention) ArchiveActionStatus("Enter a retention count from 1 to 10.", error = true)
+                    if (current.message.isNotBlank()) ArchiveActionStatus(current.message,
+                        error = current.message.startsWith("Export failed"))
+                    if (!state.folderAccessible && state.folderMessage.isBlank() && !refreshing) {
+                        ArchiveActionStatus("Choose a writable shared folder to export.")
+                    }
                 }
                 TextButton(enabled = enabled && (current.enabled || state.folderAccessible &&
                     (!importing || state.hasImportKey && categories.isNotEmpty())), onClick = {

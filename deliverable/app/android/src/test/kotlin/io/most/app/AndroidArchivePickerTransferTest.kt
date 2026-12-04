@@ -1,75 +1,86 @@
 package io.most.app
 
+import io.most.shared.ArchiveExportFailure
 import io.most.shared.ArchiveTransferFiles
 import io.most.shared.CoreClient
-import io.most.shared.MostJson
+import io.most.shared.CoreError
+import io.most.shared.exportAfterChoosing
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.OutputStream
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class AndroidArchivePickerTransferTest {
     @get:Rule val temporary = TemporaryFolder()
+    private val fixture = "authenticated archive fixture".encodeToByteArray()
 
-    @Test
-    fun syntheticDocumentBytesAreStagedAndReopenedBeforeVerification() = runBlocking {
-        val fixture = "authenticated archive fixture".encodeToByteArray()
-        val stage = temporary.root.resolve("staged")
-        val picked = temporary.newFile("picked.mux")
-        val reopened = temporary.newFile("reopened")
+    private fun core(calls: MutableList<String>, fail: Boolean = false) = object : CoreClient {
+        override val events = MutableSharedFlow<JsonObject>()
+        override suspend fun call(method: String, params: JsonObject): JsonElement {
+            calls += method
+            val file = File(params.getValue("path").jsonPrimitive.content)
+            if (fail) throw CoreError("private diagnostic", "archive_integrity")
+            if (method == "archive.current.export") file.writeBytes(fixture)
+            else assertArrayEquals(fixture, file.readBytes())
+            val digest = ArchiveTransferFiles.copy(ByteArrayInputStream(fixture), OutputStream.nullOutputStream())
+            return buildJsonObject { put("sha256", digest.sha256); put("bytes", digest.bytes) }
+        }
+    }
+
+    @Test fun chooserCancellationDoesNotTouchCoreOrProvider() = runBlocking {
         val calls = mutableListOf<String>()
-        val client = object : CoreClient {
-            override val events = MutableSharedFlow<JsonObject>()
-            override suspend fun call(method: String, params: JsonObject): JsonElement {
-                calls += method
-                val file = File(params.getValue("path").jsonPrimitive.content)
-                if (method == "archive.current.export") file.writeBytes(fixture)
-                else assertTrue(file.readBytes().contentEquals(fixture))
-                val digest = ArchiveTransferFiles.copy(ByteArrayInputStream(fixture), java.io.OutputStream.nullOutputStream())
-                return MostJson.parseToJsonElement("""{"sha256":"${digest.sha256}","bytes":${digest.bytes}}""")
+        val saved = exportAfterChoosing<Boolean>(core(calls), choose = { null }, scratch = { error("scratch") }) { _, _, _, _ ->
+            error("publish")
+        }
+        assertFalse(saved)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun chooserPrecedesFailedPreflightAndProviderCreatesNothing() = runBlocking {
+        val calls = mutableListOf<String>()
+        val result = runCatching {
+            exportAfterChoosing(core(calls, fail = true), choose = { calls += "chooser"; true },
+                scratch = { temporary.newFolder() }) { _, _, _, _ -> error("publish") }
+        }
+        assertEquals(listOf("chooser", "archive.current.export"), calls)
+        val error = result.exceptionOrNull()
+        assertTrue(error is ArchiveExportFailure)
+        assertTrue(error!!.message!!.contains("archive preparation (archive_integrity)"))
+        assertFalse(error.message!!.contains("private diagnostic"))
+    }
+
+    @Test fun providerReadbackMustBeNonemptyAndAuthenticated() = runBlocking {
+        for (validReadback in listOf(false, true)) {
+            val calls = mutableListOf<String>()
+            val result = runCatching {
+                exportAfterChoosing(core(calls), choose = { calls += "chooser"; true },
+                    scratch = { temporary.newFolder() }) { _, draft, _, verify ->
+                    calls += "provider write"
+                    assertArrayEquals(fixture, draft.readBytes())
+                    verify(ByteArrayInputStream(if (validReadback) fixture else byteArrayOf()))
+                }
+            }
+            val beforeReadback = listOf("chooser", "archive.current.export", "archive.current.verify_export", "provider write")
+            if (validReadback) {
+                assertEquals(true, result.getOrThrow())
+                assertEquals(beforeReadback + "archive.current.verify_export", calls)
+            } else {
+                assertEquals(beforeReadback, calls)
+                assertTrue(result.exceptionOrNull()!!.message!!.contains("saved archive verification"))
             }
         }
-        val receipt = ArchiveTransferFiles.create(client, stage)
-        assertEquals(listOf("archive.current.export", "archive.current.verify_export"), calls)
-        publishPickedArchive(client, stage, reopened, receipt, picked::outputStream, picked::inputStream)
-        assertEquals("archive.current.verify_export", calls.last())
-        assertFalse(reopened.exists())
+    }
 
-        val imported = stagePickedArchive(temporary.newFile("import-input"), picked::inputStream)
-        assertTrue(File(imported.path).readBytes().contentEquals(fixture))
+    @Test fun pickedImportStillStagesExactBytes() {
+        val imported = stagePickedArchive(temporary.newFile("import-input")) { ByteArrayInputStream(fixture) }
+        assertArrayEquals(fixture, File(imported.path).readBytes())
         imported.remove()
         assertFalse(File(imported.path).exists())
     }
-    @Test
-    fun anEmptyProviderReadBackCannotBeReportedAsVerified() {
-        val fixture = "archive fixture".encodeToByteArray()
-        val stage = temporary.newFile("staged")
-        val picked = temporary.newFile("picked.mux")
-        val reopened = temporary.newFile("reopened")
-        val unreachable = object : CoreClient {
-            override val events = MutableSharedFlow<JsonObject>()
-            override suspend fun call(method: String, params: JsonObject): JsonElement =
-                error("Invalid read-back must fail before the Core call")
-        }
-        val receipt = stage.outputStream().use { ArchiveTransferFiles.copy(ByteArrayInputStream(fixture), it) }
-        assertThrows(IllegalStateException::class.java) {
-            runBlocking {
-                publishPickedArchive(unreachable, stage, reopened, receipt, picked::outputStream,
-                    reopen = { ByteArrayInputStream(byteArrayOf()) })
-            }
-        }
-        assertFalse(reopened.exists())
-        assertTrue(stage.readBytes().contentEquals(fixture))
-    }
-
 }

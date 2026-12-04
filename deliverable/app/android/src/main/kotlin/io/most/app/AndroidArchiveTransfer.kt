@@ -3,15 +3,14 @@ package io.most.app
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import io.most.shared.ArchiveExportReceipt
+import io.most.shared.ArchiveFingerprint
+import io.most.shared.exportAfterChoosing
 import io.most.shared.ArchiveInput
 import io.most.shared.ArchiveTransferFiles
 import io.most.shared.ArchiveTransferHook
 import io.most.shared.ArchiveTransferHost
-import io.most.shared.CoreClient
 import java.io.File
 import java.io.InputStream
-import java.io.OutputStream
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +23,7 @@ internal class AndroidArchiveTransfer(private val activity: ComponentActivity) :
     private val importer = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         importResult?.complete(uri)
     }
-    private val exporter = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    private val exporter = activity.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         exportResult?.complete(uri)
     }
 
@@ -37,6 +36,9 @@ internal class AndroidArchiveTransfer(private val activity: ComponentActivity) :
     }
 
     override fun protectKey(on: Boolean) = ScreenShareGuard.requireSecure(activity, on)
+
+    override suspend fun copyExportKey(key: String): Boolean =
+        CodeNotifications.copySensitive(activity, key, "Export key")
 
     override suspend fun chooseImport(): ArchiveInput? {
         val result = CompletableDeferred<Uri?>()
@@ -54,29 +56,25 @@ internal class AndroidArchiveTransfer(private val activity: ComponentActivity) :
         }
     }
 
-    override suspend fun export(): Boolean {
-        val directory = Files.createTempDirectory(activity.cacheDir.toPath(), "mux-export-").toFile()
-        val staged = directory.resolve("archive.mux")
-        try {
-            val receipt = withContext(Dispatchers.IO) { ArchiveTransferFiles.create(AndroidCore, staged) }
+    override suspend fun export(): Boolean = exportAfterChoosing(
+        AndroidCore,
+        choose = {
             val result = CompletableDeferred<Uri?>()
             exportResult = result
-            val uri = try {
-                exporter.launch("mux-data.mux")
+            try {
+                exporter.launch(null)
                 result.await()
             } finally {
                 exportResult = null
-            } ?: return false
-            withContext(Dispatchers.IO) {
-                val resolver = activity.contentResolver
-                publishPickedArchive(AndroidCore, staged, privateFile(), receipt,
-                    openOutput = { checkNotNull(resolver.openOutputStream(uri, "w")) },
-                    reopen = { checkNotNull(resolver.openInputStream(uri)) })
             }
-            return true
-        } finally {
-            staged.delete()
-            directory.delete()
+        },
+        scratch = { Files.createTempDirectory(activity.cacheDir.toPath(), "mux-export-").toFile() },
+    ) { tree, draft, receipt, verify ->
+        val folder = AndroidArchiveFolder(activity, tree, transientGrant = true)
+        val timestamp = java.time.Instant.now().toString().replace(':', '-')
+        val name = "mux-data-$timestamp-${java.util.UUID.randomUUID()}.mux"
+        folder.publish(name, draft, ArchiveFingerprint(receipt.sha256, receipt.bytes)) {
+            verify(folder.open(it))
         }
     }
 
@@ -92,24 +90,5 @@ internal fun stagePickedArchive(file: File, open: () -> InputStream): ArchiveInp
         return ArchiveTransferFiles.input(file)
     } finally {
         if (!complete) file.delete()
-    }
-}
-
-internal suspend fun publishPickedArchive(
-    client: CoreClient,
-    staged: File,
-    back: File,
-    receipt: ArchiveExportReceipt,
-    openOutput: () -> OutputStream,
-    reopen: () -> InputStream,
-) {
-    try {
-        openOutput().use { output ->
-            staged.inputStream().use { source -> check(ArchiveTransferFiles.copy(source, output) == receipt) }
-        }
-        reopen().use { input -> back.outputStream().use { check(ArchiveTransferFiles.copy(input, it) == receipt) } }
-        ArchiveTransferFiles.verify(client, back, receipt)
-    } finally {
-        back.delete()
     }
 }

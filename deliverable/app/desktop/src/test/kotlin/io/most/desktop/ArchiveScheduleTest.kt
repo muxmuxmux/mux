@@ -73,6 +73,7 @@ class ArchiveScheduleTest {
                         assertEquals(it.bytes, text("bytes").toLong())
                     }.json()
                 }
+                "archive.key.reveal" -> buildJsonObject { put("encryption_key", "fixture-key") }
                 "archive.import_key.status", "archive.key.status", "archive.key.rotate" -> buildJsonObject { put("configured", true) }
                 else -> error(method)
             }
@@ -105,6 +106,52 @@ class ArchiveScheduleTest {
         } finally {
             temp.toFile().deleteRecursively()
         }
+    }
+
+    @Test fun macOneOffChoosesBeforeStagingAndPreservesAnExistingDestination() = scenario { dir, scratch ->
+        val core = Core()
+        val folder = MacArchiveScheduleFolder(dir)
+        val original = dir.resolve("existing.mux").toFile().apply { writeText("keep me") }
+        val result = runCatching {
+            exportAfterChoosing(core, choose = {
+                assertTrue(core.methods.isEmpty())
+                original.name
+            }, scratch = { Files.createTempDirectory(scratch, "op-").toFile() }) { name, draft, receipt, verify ->
+                folder.publish(name, draft, ArchiveFingerprint(receipt.sha256, receipt.bytes)) { verify(folder.open(it)) }
+            }
+        }
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("destination_exists"))
+        assertEquals("keep me", original.readText())
+        assertEquals(listOf(original.name), dir.toFile().list()!!.toList())
+    }
+
+    @Test fun macOneOffRejectsFailedReadbackAndRemovesOnlyItsNewOutput() = scenario { dir, scratch ->
+        val core = Core().apply { failVerification = 2 }
+        val folder = MacArchiveScheduleFolder(dir)
+        val original = dir.resolve("existing.mux").toFile().apply { writeText("keep me") }
+        val result = runCatching {
+            exportAfterChoosing(core, choose = { "new.mux" },
+                scratch = { Files.createTempDirectory(scratch, "op-").toFile() }) { name, draft, receipt, verify ->
+                folder.publish(name, draft, ArchiveFingerprint(receipt.sha256, receipt.bytes)) { verify(folder.open(it)) }
+            }
+        }
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("saved archive verification (archive_corrupt)"))
+        assertEquals(listOf(original.name), dir.toFile().list()!!.toList())
+    }
+
+    @Test fun forcedExportWithoutFolderPersistsFailureAndNeverCallsCore() = scenario { dir, scratch ->
+        val core = Core()
+        val store = Store(ArchiveScheduleRecord())
+        val folder = MacArchiveScheduleFolder(dir)
+        val scheduler = Scheduler(core, store, scratch, folder, start)
+        scheduler.exportNow()
+        assertFalse(store.record.exporting.due != null)
+        assertNull(store.record.exporting.success)
+        assertTrue(core.methods.isEmpty())
+        val restarted = Scheduler(core, store, scratch, folder, start)
+        restarted.rearm()
+        assertTrue("destination selection (invalid_result)" in restarted.state.value.exportSchedule.message)
+        assertTrue(restarted.state.value.exportFiles.isEmpty())
     }
 
     @Test fun refreshUpdatesTheSharedFolderWithoutRunningEitherSchedule() = scenario { dir, scratch ->
@@ -223,7 +270,11 @@ class ArchiveScheduleTest {
         core.failVerification = core.verifications + 2
         scheduler.exportNow()
         assertEquals(listOf(old.entry.name), dir.toFile().list()!!.toList())
-        assertTrue("could not be verified" in scheduler.state.value.exportSchedule.message)
+        assertTrue("saved archive verification (archive_corrupt)" in scheduler.state.value.exportSchedule.message)
+        val restarted = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start)
+        restarted.rearm()
+        assertTrue("saved archive verification (archive_corrupt)" in restarted.state.value.exportSchedule.message)
+        assertEquals(start, restarted.state.value.exportSchedule.lastSuccessAt)
     }
 
     @Test fun restartAdoptsAnAuthenticatedPublishedExportWithoutWritingAnother() = scenario { dir, scratch ->

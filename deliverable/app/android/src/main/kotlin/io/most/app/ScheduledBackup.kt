@@ -436,6 +436,11 @@ internal object ScheduledBackup {
         check(DocumentsContract.isTreeUri(tree) && resolver.persistedUriPermissions.any {
             it.uri == tree && it.isReadPermission && it.isWritePermission
         })
+        return writableFolder(context, tree)
+    }
+
+    internal fun writableFolder(context: Context, tree: Uri): Uri {
+        check(DocumentsContract.isTreeUri(tree))
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         check(flags(context, folder) and Document.FLAG_DIR_SUPPORTS_CREATE != 0)
         return folder

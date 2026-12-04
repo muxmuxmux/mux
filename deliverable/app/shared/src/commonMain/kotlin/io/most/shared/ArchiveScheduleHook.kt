@@ -18,7 +18,7 @@ interface ArchiveScheduleController {
     suspend fun saveImportKey(key: String?)
     suspend fun revealExportKey(): String
     suspend fun revealPreviousExportKey(): String? = null
-    suspend fun rotateExportKey()
+    suspend fun rotateExportKey(): String
     suspend fun refresh()
     suspend fun exportNow()
 }

@@ -19,6 +19,7 @@ interface ArchiveTransferHost {
     suspend fun chooseImport(): ArchiveInput?
     suspend fun export(): Boolean
     fun protectKey(on: Boolean)
+    suspend fun copyExportKey(key: String): Boolean
 }
 
 object ArchiveTransferHook {
@@ -72,3 +73,6 @@ internal suspend fun CoreClient.applyArchive(review: ArchiveReview, profile: Str
 internal suspend fun CoreClient.discardArchive(review: ArchiveReview) {
     call("archive.current.discard", buildJsonObject { put("token", review.token) })
 }
+
+/** Contains only stage and error labels safe to display or log. */
+class ArchiveExportFailure(message: String) : Exception(message)

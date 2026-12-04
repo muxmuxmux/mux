@@ -213,13 +213,15 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
 
     override suspend fun revealExportKey(): String = locked {
         val key = call("archive.key.reveal").requiredText("encryption_key")
-        refreshKeys()
+        mutableState.value = mutableState.value.copy(hasExportKey = true)
         key
     }
 
-    override suspend fun rotateExportKey() = locked {
+    override suspend fun rotateExportKey(): String = locked {
         call("archive.key.rotate")
-        refreshKeys()
+        val key = call("archive.key.reveal").requiredText("encryption_key")
+        mutableState.value = mutableState.value.copy(hasExportKey = true)
+        key
     }
 
     suspend fun rearm() = locked { Unit }
@@ -408,16 +410,19 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
         val slot = record.exporting
         var draft: File? = null
         var committed = false
+        var phase = ArchiveExportStage.Destination
         mutableState.value = mutableState.value.copy(exportSchedule = mutableState.value.exportSchedule.copy(
             running = true, message = "Preparing and verifying export…"))
         try {
             val selected = requireFolder()
+            phase = ArchiveExportStage.Prepare
             val staged = stage().also { draft = it }
             val receipt = call("archive.current.export") { put("path", staged.absolutePath) }
             val fingerprint = ArchiveFingerprint(receipt.requiredText("sha256"), receipt.getValue("bytes").jsonPrimitive.long)
             verifyExport(staged, fingerprint)
             mutableState.value = mutableState.value.copy(exportSchedule = mutableState.value.exportSchedule.copy(
                 message = "Writing and reopening export…"))
+            phase = ArchiveExportStage.Publish
             val visible = selected.entries().associateBy { it.id }
             val stillPresent = record.owned.filter { it.entry.id in visible || !selected.confirmedMissing(it.entry) }
             if (stillPresent.size >= MaxOwnedArchives) {
@@ -429,20 +434,23 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
             val pending = PendingArchiveExport(name, fingerprint, scheduled)
             persist(record.copy(pendingExport = pending, owned = stillPresent,
                 previousDigests = remember((record.owned - stillPresent.toSet()).map { it.fingerprint.sha256 })))
-            val published = selected.publish(name, staged, fingerprint) { verifyProviderCopy(selected, it, fingerprint) }
+            val published = selected.publish(name, staged, fingerprint) {
+                phase = ArchiveExportStage.Readback
+                verifyProviderCopy(selected, it, fingerprint)
+                phase = ArchiveExportStage.Publish
+            }
             recordVerifiedExport(pending, published)
             committed = true
+            phase = ArchiveExportStage.Retention
             pruneExports(selected)
         } catch (cancelled: CancellationException) {
             if (record.pendingExport != null) persist(record.copy(
                 exporting = slot.failed(now(), "Export was interrupted. Older files were kept.")))
             throw cancelled
         } catch (error: Exception) {
-            val status = when {
-                committed -> "Export verified. Some older files could not be removed safely."
-                (error as? CoreError)?.code == "archive_key_required" -> "Set up an export key before exporting."
-                else -> "Export could not be verified. Older files were kept."
-            }
+            val failure = archiveExportFailure(true, phase, error)
+            val status = if (committed) "Export verified. Some older files could not be removed safely."
+                else "${failure.message} Older files were kept."
             val next = if (committed) record.exporting.copy(message = status) else slot.failed(now(), status)
             persist(record.copy(exporting = next))
         } finally {
