@@ -320,6 +320,7 @@ func slackWorkspaceName(remoteName string) string {
 const slackOverrides = `
 displayname_template: '{{or .Profile.RealName .Profile.DisplayName .Name}}{{if .IsBot}} (bot){{end}}'
 mute_channels_by_default: true
+workspace_avatar_in_rooms: true
 dm_only: false
 backfill:
     conversation_count: -1

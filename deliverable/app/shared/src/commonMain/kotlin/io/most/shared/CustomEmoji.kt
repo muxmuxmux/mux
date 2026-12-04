@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 // Custom emoji and stickers from the chat's network (chat-networks.md "Chat customizations"): an
 // image reaction or an <img data-mx-emoticon> shows its image, never its mxc:// URI.
@@ -149,7 +150,13 @@ fun emoticonContent(api: Api, placed: List<Emoticon>): Map<String, InlineTextCon
  * The sender name a message carries in its per-message profile (com.beeper.per_message_profile):
  * a Discord server nickname, a webhook's or bot's name. Null without one.
  */
-fun Item.perMessageName(): String? {
+fun Item.perMessageName(): String? = perMessageProfileField("displayname")
+
+/** The picture supplied for this message, kept separately from the sender's profile picture. */
+fun Item.perMessageAvatar(): String? = perMessageProfileField("avatar_url")?.takeIf { it.startsWith("mxc://") }
+
+private fun Item.perMessageProfileField(key: String): String? {
     val profile = (payload as? JsonObject)?.get("com.beeper.per_message_profile") as? JsonObject ?: return null
-    return (profile["displayname"] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
+    val field = profile[key] as? JsonPrimitive ?: return null
+    return field.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 }
