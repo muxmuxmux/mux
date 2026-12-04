@@ -198,8 +198,10 @@ internal fun MessageRow(
                 readReceipts = { SeenAvatarRow(api, readers) },
                 senderAvatar = {
                     if (!mine) Box(Modifier.width(40.dp)) {
-                        if (run.endsRun) SenderBadgeAvatar(api, name, senderAvatar?.avatar.orEmpty().ifBlank { directAvatar },
-                            source, account, openProfile, onSelectSource)
+                        if (run.endsRun) {
+                            val avatar = item.perMessageAvatar() ?: senderAvatar?.avatar.orEmpty().ifBlank { directAvatar }
+                            SenderBadgeAvatar(api, name, avatar, source, account, openProfile, onSelectSource)
+                        }
                     }
                 },
             ) {

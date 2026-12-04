@@ -49,9 +49,15 @@ class CustomEmojiTest {
     @Test
     fun perMessageProfileNamesTheSender() {
         val nick = Item(id = 3, payload = buildJsonObject {
-            put("com.beeper.per_message_profile", buildJsonObject { put("id", JsonPrimitive("g_1")); put("displayname", JsonPrimitive(" Captain ")) })
+            put("com.beeper.per_message_profile", buildJsonObject {
+                put("id", JsonPrimitive("g_1"))
+                put("displayname", JsonPrimitive(" Captain "))
+                put("avatar_url", JsonPrimitive("mxc://discord.example/avatar"))
+            })
         })
         assertEquals("Captain", nick.perMessageName())
+        assertEquals("mxc://discord.example/avatar", nick.perMessageAvatar())
+        assertEquals(null, Item(id = 4).perMessageAvatar())
         assertEquals(null, Item(id = 4).perMessageName())
         assertEquals(null, Item(id = 5, payload = buildJsonObject {
             put("com.beeper.per_message_profile", buildJsonObject { put("displayname", JsonPrimitive("")) })

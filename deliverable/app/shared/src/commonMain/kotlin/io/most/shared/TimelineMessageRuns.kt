@@ -56,6 +56,8 @@ private fun sameMessageRun(older: Item, olderNetwork: String, newer: Item, newer
         older.accountId != newer.accountId || older.conversationId != newer.conversationId ||
         older.senderIdentityId != newer.senderIdentityId || older.fromMe != newer.fromMe ||
         newer.ts - older.ts !in 0..MessageRunGapMs) return false
+    if (!newer.fromMe && (older.perMessageName() != newer.perMessageName() ||
+            older.perMessageAvatar() != newer.perMessageAvatar())) return false
     val delivery = messageDeliveryLabel(newer)
     return messageDeliveryLabel(older) == delivery &&
         (delivery != DeliveryLabel.Failed || older.sendError == newer.sendError)

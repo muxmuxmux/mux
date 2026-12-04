@@ -113,6 +113,7 @@ forbid_dming_strangers: true
 allow_dming_strangers_when_unimpeded: false
 log_when_dropping_messages: false
 report_scrubbed_account_standing: false
+guild_avatars_in_rooms: true
 `
 
 func newDiscord(s *Settings) (bridgev2.NetworkConnector, error) {
