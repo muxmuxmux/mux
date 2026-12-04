@@ -264,12 +264,13 @@ fun MuxAIReplyRow(view: MuxAIReplyView, item: Item?, actions: MessageActions?, o
             val jumbo = layout.jumbo
             if (jumbo != null) {
                 // Only emoji, once stored: large and without a bubble, like other chats' messages.
-                JumboEmojiRow(null, jumbo, Modifier.combinedClickable(onClick = {}, onLongClickLabel = "Message actions",
+                JumboEmojiRow(null, jumbo, Modifier.messageContextClick { menu = true }.combinedClickable(onClick = {}, onLongClickLabel = "Message actions",
                     onLongClick = { menu = true }))
             } else OverhangingChip(chip = chipContent) {
                 Column(
                     Modifier.sizeIn(minWidth = style.minWidth, maxWidth = style.maxWidth).clip(RoundedCornerShape(style.corner))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .messageContextClick { menu = true }
                         .combinedClickable(onClick = {}, onLongClickLabel = "Message actions", onLongClick = { menu = true })
                         .padding(horizontal = style.horizontalPadding, vertical = style.verticalPadding),
                 ) {
@@ -286,6 +287,7 @@ fun MuxAIReplyRow(view: MuxAIReplyView, item: Item?, actions: MessageActions?, o
                     MenuItem("Copy", MenuGlyphs.Copy, onClick = { menu = false; clipboard.setText(AnnotatedString(muxAICopyRaw(view))) })
                     MenuItem("Copy text", MenuGlyphs.Copy, onClick = { menu = false; clipboard.setText(AnnotatedString(muxAICopyText(view))) })
                 }
+                SpeakMessageMenuItem(remember(view.markdown) { muxMessageSpeech(view.markdown) }) { menu = false }
                 if (item != null) {
                     val deleteForMe = actions?.onDeleteForMe
                     if (deleteForMe != null) {

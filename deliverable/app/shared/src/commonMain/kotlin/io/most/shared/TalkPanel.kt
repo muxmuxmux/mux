@@ -119,10 +119,25 @@ internal fun TalkPanel(
         }
     }
 
+    val manualSpeech = LocalMessageSpeech.current
+    DisposableEffect(reader, output, manualSpeech) {
+        val stop: () -> Unit = { reader?.stop() ?: output.stop() }
+        manualSpeech?.stop()
+        manualSpeech?.talkOutput = output
+        manualSpeech?.stopTalk = stop
+        onDispose {
+            if (manualSpeech?.stopTalk === stop) {
+                manualSpeech.stop()
+                manualSpeech.stopTalk = null
+                manualSpeech.talkOutput = null
+            }
+        }
+    }
+
     // Replies read aloud while Talk mode is on; only what arrives from now on.
     LaunchedEffect(reader) {
         val r = reader ?: return@LaunchedEffect
-        api.client.events.collect { r.onEvent(it) }
+        api.client.events.collect { if (manualSpeech?.request == null) r.onEvent(it) }
     }
     DisposableEffect(reader) { onDispose { reader?.stop() ?: output.stop() } }
     // The synthesis model holds a few hundred megabytes; it is loaded again on the next use.

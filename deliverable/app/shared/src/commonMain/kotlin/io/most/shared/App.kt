@@ -252,7 +252,9 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             AppNavigation.consumed(r)
         }
     }
+    val messageSpeech = androidx.compose.runtime.remember(api) { MessageSpeechState() }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
+        LocalMessageSpeech provides messageSpeech,
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
         LocalDeveloperFlags provides developerFlags,
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
@@ -530,6 +532,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 // Back pops; the screens slide, and the hub stays alive under the others.
                 NavHost(stack) { render(it) }
+                MessageSpeechPlayback(api, messageSpeech, profiles.scopeId)
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })
                 correctionItemId?.let { OneTimeCodeCorrectionDialog(api, it, onDismiss = { correctionItemId = null }) }

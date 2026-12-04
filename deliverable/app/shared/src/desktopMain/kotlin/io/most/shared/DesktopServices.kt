@@ -72,7 +72,7 @@ private object DesktopDeviceServices : DeviceServices {
 
 @Composable actual fun rememberSpeechOutput(): SpeechOutput {
     val output = androidx.compose.runtime.remember { MacSayOutput() }
-    androidx.compose.runtime.DisposableEffect(output) { onDispose { output.stop() } }
+    androidx.compose.runtime.DisposableEffect(output) { onDispose { output.release() } }
     return output
 }
 
@@ -85,19 +85,26 @@ actual fun voiceLog(message: String) = println(message)
 /** macOS's own voices through `say` (talk-mode.md "Platforms"); nothing elsewhere. */
 private class MacSayOutput : SpeechOutput {
     private val say = File("/usr/bin/say")
-    private val queue = java.util.concurrent.LinkedBlockingQueue<Pair<List<String>, () -> Unit>>()
-    @Volatile private var current: Process? = null
+    private class Utterance(val command: List<String>, val generation: Long, val done: () -> Unit)
+
+    private val lock = Any()
+    private val queue = java.util.concurrent.LinkedBlockingQueue<Utterance>()
+    private var current: Process? = null
+    private var generation = 0L
+    @Volatile private var closed = false
     private val worker = java.lang.Thread({
-        while (true) {
-            val (cmd, done) = runCatching { queue.take() }.getOrNull() ?: break
-            runCatching {
-                val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                current = p
-                p.inputStream.readAllBytes()
-                p.waitFor()
+        while (!closed) {
+            val utterance = runCatching { queue.take() }.getOrNull() ?: break
+            val process = synchronized(lock) {
+                if (closed || utterance.generation != generation) null
+                else runCatching { ProcessBuilder(utterance.command).redirectErrorStream(true).start() }
+                    .getOrNull().also { current = it }
             }
-            current = null
-            done()
+            if (process != null) {
+                runCatching { process.inputStream.readAllBytes(); process.waitFor() }
+                synchronized(lock) { if (current === process) current = null }
+            }
+            utterance.done()
         }
     }, "mux-say").apply { isDaemon = true }
 
@@ -120,7 +127,6 @@ private class MacSayOutput : SpeechOutput {
 
     override fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit) {
         if (!available) { onDone(); return }
-        if (!worker.isAlive) runCatching { worker.start() }
         // `say` speaks about 175 words a minute by default; it has no pitch control.
         val cmd = buildList {
             add(say.path)
@@ -128,14 +134,29 @@ private class MacSayOutput : SpeechOutput {
             add("-r"); add((175 * rate).toInt().toString())
             add("--"); add(text)
         }
-        queue.put(cmd to onDone)
+        val queued = synchronized(lock) {
+            if (closed) false else {
+                if (!worker.isAlive) worker.start()
+                queue.add(Utterance(cmd, generation, onDone))
+            }
+        }
+        if (!queued) onDone()
     }
 
     override fun stop() {
-        val dropped = ArrayList<Pair<List<String>, () -> Unit>>()
-        queue.drainTo(dropped)
-        current?.destroy()
-        dropped.forEach { it.second() }
+        val dropped = ArrayList<Utterance>()
+        synchronized(lock) {
+            generation++
+            queue.drainTo(dropped)
+            current?.destroy()
+        }
+        dropped.forEach { it.done() }
+    }
+
+    fun release() {
+        synchronized(lock) { closed = true }
+        stop()
+        worker.interrupt()
     }
 }
 
