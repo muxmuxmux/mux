@@ -59,14 +59,14 @@ suspend fun Api.primarySelfPersonId(): Long? =
     client.request<MeProfile>("people.me", buildJsonObject {}).personId
 
 /** Both voice shortcuts resolve the owner's profile through Core. */
-internal suspend fun Api.myVoiceDestination(): Screen {
+internal suspend fun Api.myVoiceDestination(forMux: Boolean = false): Screen {
     val personId = try {
         primarySelfPersonId()
     } catch (e: Exception) {
         e.rethrowCancellation()
         null
     }
-    return personId?.let { Screen.VoiceClone(it) } ?: settingsRouteScreen("my-addresses")
+    return personId?.let { Screen.VoiceClone(it, forMux) } ?: settingsRouteScreen("my-addresses")
 }
 
 @Composable

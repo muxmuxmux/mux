@@ -236,7 +236,7 @@ fun talkParts(item: Item, group: Boolean, sayNames: Boolean): TalkParts? {
     if (text.isBlank()) return null
     val name = item.senderName.trim()
     return TalkParts(if (group && sayNames && name.isNotEmpty()) "$name says:" else null, text,
-        ownWords = body == null && item.muxAI() == null)
+        ownWords = body == null && item.muxAI() == null && item.systemLine() == null && !item.isCard() && item.poll == null)
 }
 
 /**
@@ -320,12 +320,15 @@ interface SpeechOutput {
     fun voices(): List<TalkVoice>
     /** Queues [text]; [onDone] runs when it has been spoken, stopped or failed. */
     fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit = {})
-    /** Resolves mux's voice when the utterance reaches playback. */
-    fun speakMux(text: String, resolve: () -> Pair<PersonVoice?, String>, rate: Float, pitch: Float,
+    /** Resolves the voice when the utterance reaches playback. */
+    fun speakResolved(text: String, resolve: () -> Pair<PersonVoice?, String>, rate: Float, pitch: Float,
         onStart: (PersonVoice?) -> Unit, onDone: () -> Unit) {
         val (clone, voice) = resolve()
         if (clone != null) speakAs(clone, text, voice, rate, pitch, onStart, onDone)
-        else speak(text, voice, rate, pitch, onDone)
+        else {
+            onStart(null)
+            speak(text, voice, rate, pitch, onDone)
+        }
     }
 
     /** Stops speaking and drops the queue. */
@@ -391,32 +394,15 @@ class TalkReader(
         }
     }
 
-    /** Reads the sender's own words in their synthetic voice when they have one; anything else as [say]. */
-    private fun sayAs(clone: PersonVoice, text: String) {
-        val s = settings()
-        queued++
-        onSpeaking(true)
-        output.speakAs(clone, text, s.voice, s.rate, s.pitch, onStart = { onSynthetic(it?.let { v -> if (v.self) "You" else v.name }) }) {
-            onSynthetic(null)
-            queued = (queued - 1).coerceAtLeast(0)
-            if (queued == 0) onSpeaking(false)
-        }
-    }
+    private fun sayMux(text: String) = sayResolved(text) { muxTalkVoice(settings(), voices, ownerId()) }
 
-    /**
-     * Reads a mux assistant reply in mux's voice (talk-mode.md "Your own voice for mux"): the user's
-     * own synthetic voice when chosen and built, falling back to the Talk voice; otherwise the chosen
-     * voice. A friend's voice can never be mux's voice.
-     */
-    private fun sayMux(text: String) {
+    private fun sayResolved(text: String, resolve: () -> Pair<PersonVoice?, String>) {
         val s = settings()
         queued++
         onSpeaking(true)
         var syntheticStarted = false
-        output.speakMux(text, resolve = {
-            muxTalkVoice(settings(), voices, ownerId())
-        }, s.rate, s.pitch, onStart = { clone ->
-            if (clone != null || syntheticStarted) onSynthetic(clone?.let { "You" })
+        output.speakResolved(text, resolve, s.rate, s.pitch, onStart = { clone ->
+            if (clone != null || syntheticStarted) onSynthetic(clone?.let { if (it.self) "You" else it.name })
             syntheticStarted = clone != null
         }) {
             if (syntheticStarted) onSynthetic(null)
@@ -465,10 +451,10 @@ class TalkReader(
                 }
                 val parts = talkParts(item, group, s.sayNames) ?: return
                 // Never the mux assistant, the user or a description: only the sender's own text.
-                val clone = if (s.clonedVoices && parts.ownWords) voiceFor(voices(), item.senderIdentityId) else null
-                if (clone == null) say(parts.text) else {
+                val sender = item.senderIdentityId.takeIf { parts.ownWords }
+                if (contactTalkVoice(s, voices, sender).first == null) say(parts.text) else {
                     parts.prefix?.let(::say)
-                    sayAs(clone, parts.body)
+                    sayResolved(parts.body) { contactTalkVoice(settings(), voices, sender) }
                 }
             }
         }

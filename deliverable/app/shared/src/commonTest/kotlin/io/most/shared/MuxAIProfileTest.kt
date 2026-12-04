@@ -96,9 +96,13 @@ class MuxAIProfileTest {
             }
         }
         val api = Api(client)
-        assertEquals(Screen.VoiceClone(42), api.myVoiceDestination())
+        assertEquals(Screen.VoiceClone(42), api.myVoiceDestination(forMux = false))
+        val fromMux = api.myVoiceDestination(forMux = true)
+        assertEquals(Screen.VoiceClone(42, forMux = true), fromMux)
+        assertEquals(fromMux, MostJson.decodeFromString(Screen.serializer(),
+            MostJson.encodeToString(Screen.serializer(), fromMux)))
         owner = null
-        assertEquals(settingsRouteScreen("my-addresses"), api.myVoiceDestination())
+        assertEquals(settingsRouteScreen("my-addresses"), api.myVoiceDestination(forMux = false))
     }
 
     @Test

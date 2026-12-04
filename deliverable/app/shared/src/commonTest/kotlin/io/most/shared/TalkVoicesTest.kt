@@ -142,6 +142,22 @@ class TalkVoicesTest {
     }
 
     @Test
+    fun queuedContactSpeechRespectsTurningTheVoiceOffBeforePlayback() {
+        val system = FakeSpeechOutput()
+        val engine = FakeVoiceEngine().apply { stored = listOf(alice) }
+        val output = router(system, engine)
+        val reader = TalkReader(output, conv, group = false, mux = false, startedAt = start,
+            settings = { TalkSettings() }, voices = engine::voices)
+        reader.onEvent(added(msg(1, "Meet me at the station.")))
+        reader.onEvent(added(msg(2, "I am by the stairs.")))
+        assertEquals(listOf("Alice: Meet me at the station."), engine.spoken)
+        engine.save(alice.copy(enabled = false))
+        engine.finishAll()
+        assertEquals(listOf("I am by the stairs."), system.spoken)
+        assertEquals(1, engine.spoken.size)
+    }
+
+    @Test
     fun theSettingTurnsVoicesOff() {
         val out = Recorder()
         val r = TalkReader(out, conv, group = false, mux = false, startedAt = start,

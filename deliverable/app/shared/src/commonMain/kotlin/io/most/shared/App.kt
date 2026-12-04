@@ -54,7 +54,8 @@ sealed interface Screen {
     data class ComparePeople(val personIds: List<Long>, val openPicker: Boolean = false) : Screen
     @Serializable
     data class Activity(val personId: Long) : Screen
-    data class VoiceClone(val personId: Long) : Screen
+    @Serializable
+    data class VoiceClone(val personId: Long, val forMux: Boolean = false) : Screen
     @Serializable
     data object NewConversation : Screen
     @Serializable
@@ -394,7 +395,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenProfile = { push(Screen.Profile(it)) },
                         onOpenGroup = { id, title -> push(Screen.Channel(id, title)) })
                 }
-                is Screen.VoiceClone -> VoiceClonePage(api, s.personId, onBack = { pop() })
+                is Screen.VoiceClone -> VoiceClonePage(api, s.personId, onBack = { pop() }, forMux = s.forMux)
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.NewConversation, Screen.NewBroadcast -> androidx.compose.runtime.key(profiles.active, s) {
@@ -425,7 +426,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenMuxSettings = { push(settingsRouteScreen("mux-ai")) })
                 Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
                     onConfiguration = { push(settingsRouteScreen("mux-ai")) },
-                    onVoiceClone = { navScope.launch { push(api.myVoiceDestination()) } })
+                    onVoiceClone = { navScope.launch { push(api.myVoiceDestination(forMux = true)) } })
                 Screen.MuxAccount -> MuxArchiveScreen(ExchangeFolder.Outbox, onBack = { pop() })
                 Screen.MuxImport -> MuxArchiveScreen(ExchangeFolder.Inbox, onBack = { pop() },
                     onImportedArchive = { push(Screen.ImportedArchive()) })

@@ -88,7 +88,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     val conversationPrefs = mutableStateMapOf<Long, Map<String, String>>()
     private val conversationPrefLoads = mutableMapOf<Long, Job>()
     private var globalPrefsLoad: Job? = null
-    private val muxVoicePrefLock = Mutex()
+    private val voicePrefLock = Mutex()
 
     // ---- translation state (Translation.kt) ----
     /** item ID → translation languages whose models are missing; the bubble asks before downloading. */
@@ -174,15 +174,37 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         scope.launch { try { api.setPref(0, key, value) } catch (_: Exception) {} }
     }
 
-    /** Publish the selection to open Talk panels only after storage confirms it. */
-    internal suspend fun saveMuxVoice(value: String) = muxVoicePrefLock.withLock {
+    /** Publish a voice setting to open panels only after storage confirms it. */
+    internal suspend fun saveMuxVoice(value: String) = voicePrefLock.withLock {
+        val prefs = loadedGlobalPrefs()
+        writeVoicePref(TalkSettings.MUX_VOICE, value, prefs)
+    }
+
+    internal suspend fun currentMuxVoice(): String = voicePrefLock.withLock {
+        loadedGlobalPrefs()[TalkSettings.MUX_VOICE].orEmpty()
+    }
+
+    internal suspend fun selectTrainedMuxVoice(previous: String, stillInScope: () -> Boolean) = voicePrefLock.withLock {
+        val prefs = loadedGlobalPrefs()
+        if (stillInScope() && prefs[TalkSettings.MUX_VOICE].orEmpty() == previous) {
+            writeVoicePref(TalkSettings.MUX_VOICE, TalkSettings.MUX_VOICE_SELF, prefs)
+        }
+    }
+
+    internal suspend fun saveFriendsVoices(enabled: Boolean) = voicePrefLock.withLock {
+        writeVoicePref(TalkSettings.CLONED, if (enabled) "on" else "off", loadedGlobalPrefs())
+    }
+
+    private suspend fun loadedGlobalPrefs(): Map<String, String> {
         loadGlobal()
         globalPrefsLoad?.join()
-        val loaded = globalPrefs ?: api.prefs()
-        api.setPref(0, TalkSettings.MUX_VOICE, value)
+        return globalPrefs ?: api.prefs()
+    }
+
+    private suspend fun writeVoicePref(key: String, value: String, loaded: Map<String, String>) {
+        api.setPref(0, key, value)
         val prefs = globalPrefs ?: loaded
-        globalPrefs = if (value.isEmpty()) prefs - TalkSettings.MUX_VOICE
-            else prefs + (TalkSettings.MUX_VOICE to value)
+        globalPrefs = if (value.isEmpty()) prefs - key else prefs + (key to value)
     }
 
     fun setConversation(conversationId: Long, key: String, value: String) {
