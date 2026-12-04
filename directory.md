@@ -163,7 +163,8 @@ while the account's **Sync contacts** is not **Off**.
   rooms do not prove a group was left, so their groups are never marked left by a roster read.
 - A failed member read of one group is skipped and the run continues; a rate-limit answer,
   challenge or sign-in error stops the run under the usual backoff, and it resumes at the same
-  group.
+  group. LINE token expiry and sign-out responses preserve the queued groups; a later read uses the
+  current connected account session.
 - Roster members become identities the way directory entries do, with an `identity_source` of origin
   `roster` and relation `member`; WhatsApp numbers found on WhatsApp get relation `address_book`, as
   the WhatsApp directory gives them. Messenger and Discord friends get relation `friend`, and

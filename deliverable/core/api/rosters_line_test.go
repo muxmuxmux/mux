@@ -3,11 +3,14 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/beeper/line/pkg/line"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/directory"
 )
 
 // A LINE group's members become a complete roster without the user; invitees are not members, and
@@ -39,5 +42,22 @@ func TestLineRosterGroup(t *testing.T) {
 	}
 	if none, _ := lineRosterGroup(line.Chat{ChatMid: "c300"}, "uself", ensure); none.NativeID != "" {
 		t.Fatalf("a chat without group data was recorded: %+v", none)
+	}
+}
+
+func TestLineRosterKeepsPendingGroupsOnAuthErrors(t *testing.T) {
+	for _, message := range []string{
+		`API error 400: {"code":10051,"message":"RESPONSE_ERROR","data":{"name":"TalkException","code":119,"reason":"Access token refresh required"}}`,
+		`API error 400: {"code":10051,"message":"RESPONSE_ERROR","data":{"name":"TalkException","code":8,"reason":"V3_TOKEN_CLIENT_LOGGED_OUT"}}`,
+		`API error 403`,
+	} {
+		err := lineRosterError(errors.New(message))
+		if !errors.Is(err, directory.ErrAuth) || !stopsRun(directory.Classify(err)) {
+			t.Errorf("LINE authentication failure would advance the roster cursor: %v", err)
+		}
+	}
+	missing := errors.New("getChats failed: not a member")
+	if err := lineRosterError(missing); err != missing || stopsRun(directory.Classify(err)) {
+		t.Fatalf("missing group would stop roster: %v", err)
 	}
 }
