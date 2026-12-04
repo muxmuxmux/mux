@@ -411,16 +411,13 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply, scheduledId = s.scheduledId,
+                    muxLink = s.muxLink, onOpenMuxLink = { link, dest -> push(dest.toScreen(link, profiles.scopeId)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) },
                     onVerifyLocalSend = { id, profile -> push(Screen.LocalSendVerification(id, profile)) },
-                    onOpenMuxProfile = { push(Screen.MuxAssistantProfile) },
-                    muxLink = s.muxLink,
-                    onOpenMuxLink = { link, dest ->
-                        push(dest.toScreen(link, profiles.scopeId))
-                    })
+                    onOpenMuxProfile = { push(Screen.MuxAssistantProfile) })
                 Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
                     onMcpServer = { push(Screen.McpServer) },
                     // Delete chat… removes the mux chat, so the inbox is where the user lands.

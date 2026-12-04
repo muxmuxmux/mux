@@ -66,11 +66,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     blastReply: BlastReply? = null,
     onOpenThreadProfile: (Long, String) -> Unit = { _, _ -> },
     scheduledId: Long? = null,
+    muxLink: String? = null,
+    onOpenMuxLink: (String, MuxAILinkDestination) -> Unit = { _, _ -> },
     onVerifyLocalSend: (Long, String) -> Unit = { _, _ -> },
     /** Opens the mux profile, from the mux chat's header and its account prompts (mux-ai.md "Profile"). */
     onOpenMuxProfile: () -> Unit = {},
-    muxLink: String? = null,
-    onOpenMuxLink: (String, MuxAILinkDestination) -> Unit = { _, _ -> },
 ) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
@@ -142,7 +142,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             val dest = try { api.resolveMuxAILink(link, profileId) }
                 catch (e: Exception) { e.rethrowCancellation(); null }
             if (!activeNow || profileNow != profileId) return@launch
-            if (dest == null) error = MuxAILinkUnavailable else openMuxLinkNow(link, dest)
+            error = if (dest == null) MuxAILinkUnavailable else null
+            if (dest != null) openMuxLinkNow(link, dest)
         }
     }
     val unread = opener.mark
