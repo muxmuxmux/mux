@@ -484,8 +484,10 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 				}
 			}
 			for i := range out.Nodes {
-				if ps := in[out.Nodes[i].Person.ID]; len(ps) > 0 {
-					out.Nodes[i].Profiles = ps
+				for _, profile := range in[out.Nodes[i].Person.ID] {
+					if !slices.Contains(out.Nodes[i].Profiles, profile) {
+						out.Nodes[i].Profiles = append(slices.Clone(out.Nodes[i].Profiles), profile)
+					}
 				}
 			}
 		}
@@ -715,7 +717,13 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		return ev, ok, err
 
 	case "graph.map":
-		m, err := c.graph.Map(ctx)
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		m, err := c.graph.MapInProfile(ctx, p.ProfileID)
 		return m, ok, err
 
 	case "graph.map.settings":
@@ -742,24 +750,26 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.map.person":
 		p, err := parse[struct {
-			PersonID   int64 `json:"person_id"`
-			PhotoLimit int   `json:"photo_limit"`
+			PersonID   int64  `json:"person_id"`
+			PhotoLimit int    `json:"photo_limit"`
+			ProfileID  string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		focus, err := c.personMapFocus(p.PersonID, p.PhotoLimit)
+		focus, err := c.personMapFocus(p.PersonID, p.PhotoLimit, p.ProfileID)
 		return focus, ok, err
 
 	case "graph.map.search_people":
 		p, err := parse[struct {
-			Query string `json:"query"`
-			Limit int    `json:"limit"`
+			Query     string `json:"query"`
+			Limit     int    `json:"limit"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		found, err := c.searchMapPeople(p.Query, p.Limit)
+		found, err := c.searchMapPeople(p.Query, p.Limit, p.ProfileID)
 		return map[string]any{"people": found}, ok, err
 
 	case "graph.map.photos":

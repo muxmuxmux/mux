@@ -625,6 +625,13 @@ It also offers the actions the hub, person view and merge screens need:
   `blast.preview` with `example_only` checks which template fields are defined across the current
   routes and can render one sample. It returns no send-review ID. Full Preview still resolves and
   freezes every exact message and destination before the user can confirm sending.
+- Ordinary `graph.network` and Map reads include retained archive evidence. Supply
+  `profile_id` on `graph.map`, `graph.map.markers` (all pages), `graph.map.person` and
+  `graph.map.search_people` to select archived data. An omitted archive scope means Global.
+  `everything` includes every owned profile. Archived-only people have opaque negative IDs
+  and `archived: true` and can be read in Map focus. Live mutations and routes need live IDs.
+  Network links supplied solely by an archive also carry `archived: true`.
+
 - World Map loading uses `graph.map.settings` for the current state, city, exact-address
   preferences and layer choices. `graph.map.markers` returns bounded batches of display people
   from the current local map projection. The first batch may prioritise a supplied viewport.
