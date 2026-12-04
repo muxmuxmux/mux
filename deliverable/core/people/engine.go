@@ -242,7 +242,7 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	db := e.s.DB
 	snap := &snapshot{byID: map[int64]int{}, selfRefs: map[Ref]bool{}}
-	rows, err := db.QueryContext(ctx, `SELECT id, network, native_id, display_name, avatar FROM most_identity ORDER BY network, native_id`)
+	rows, err := db.QueryContext(ctx, `SELECT id, network, native_id, display_name, avatar FROM most_identity WHERE network<>'mux_archive' ORDER BY network, native_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -1150,7 +1150,8 @@ func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, 
 		self               bool
 	}
 	existing := map[int64]personRow{}
-	rows, err := e.s.DB.QueryContext(ctx, `SELECT id, display_name, avatar, is_self, tier FROM most_person`)
+	rows, err := e.s.DB.QueryContext(ctx, `SELECT id, display_name, avatar, is_self, tier FROM most_person p
+		WHERE NOT EXISTS(SELECT 1 FROM most_archive_person a WHERE a.person_id=p.id AND a.synthetic=1)`)
 	if err != nil {
 		return false, err
 	}

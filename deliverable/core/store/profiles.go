@@ -725,6 +725,9 @@ func (m *Membership) Excluded(threadID, profileID string) bool {
 // Of returns the profiles a conversation is in, in profile order: its thread's assignment, else
 // the custom profiles that claim it, else Global.
 func (m *Membership) Of(c *Conversation) []string {
+	if c.ArchiveProfile != "" {
+		return []string{c.ArchiveProfile}
+	}
 	if a := m.assigned[ThreadIDOf(c)]; a != "" {
 		return []string{a}
 	}
@@ -764,9 +767,11 @@ func (m *Membership) Rank(id string) int {
 
 // convLite is the part of a conversation membership needs, without the hub's previews.
 func (s *Store) liteConversations(ctx context.Context, where string, args ...any) ([]*Conversation, error) {
-	q := `SELECT c.id, c.account_id, COALESCE(a.network, ''), c.native_id, c.kind, c.title, c.last_activity_ts,
-		c.unread_count, c.muted, c.thread_kind, c.thread_person_id, c.thread_group_id
-		FROM most_conversation c LEFT JOIN most_account a ON a.id = c.account_id`
+	q := `SELECT c.id, c.account_id, coalesce(a.network,ac.network,''), c.native_id, c.kind, c.title, c.last_activity_ts,
+		c.unread_count, c.muted, c.thread_kind, c.thread_person_id, c.thread_group_id, coalesce(ap.profile_id,'')
+		FROM most_conversation c LEFT JOIN most_account a ON a.id = c.account_id
+		LEFT JOIN most_archive_chat ap ON c.account_id='archive-chat:'||ap.archive_chat_id AND ap.conversation_id=c.id
+		LEFT JOIN most_current_archive_conversation ac ON ac.id=ap.archive_chat_id`
 	if where != "" {
 		q += ` WHERE ` + where
 	}
@@ -780,9 +785,10 @@ func (s *Store) liteConversations(ctx context.Context, where string, args ...any
 		var c Conversation
 		var person, group sql.NullInt64
 		if err = rows.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.LastActivityTS,
-			&c.UnreadCount, &c.Muted, &c.ThreadKind, &person, &group); err != nil {
+			&c.UnreadCount, &c.Muted, &c.ThreadKind, &person, &group, &c.ArchiveProfile); err != nil {
 			return nil, err
 		}
+		c.ArchiveReadOnly = c.ArchiveProfile != ""
 		if person.Valid {
 			v := person.Int64
 			c.ThreadPersonID = &v

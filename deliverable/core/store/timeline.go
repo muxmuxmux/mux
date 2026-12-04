@@ -10,8 +10,9 @@ import (
 // (views.md "Search in conversation"). Empty fields do not filter.
 type TimelineQuery struct {
 	// BeforeTS ends the page before this time (0 = now); the page is the newest items before it.
-	BeforeTS int64 `json:"before_ts,omitempty"`
-	BeforeID int64 `json:"before_id,omitempty"`
+	BeforeTS       int64  `json:"before_ts,omitempty"`
+	ArchiveProfile string `json:"-"`
+	BeforeID       int64  `json:"before_id,omitempty"`
 	// AfterTS, when set, starts the page at this time instead: the oldest items at or after it.
 	AfterTS    int64 `json:"after_ts,omitempty"`
 	AfterID    int64 `json:"after_id,omitempty"`
@@ -48,12 +49,19 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 	}
 	where := []string{`it.relation_type = ''`, `(` + scope + `)`}
 	args := append([]any(nil), scopeArgs...)
+	if q.ArchiveProfile != "" && q.ArchiveProfile != EverythingProfile {
+		where = append(where, `NOT EXISTS(SELECT 1 FROM most_archive_chat p
+			WHERE p.conversation_id=it.conversation_id AND p.profile_id<>?)`)
+		args = append(args, q.ArchiveProfile)
+	}
 	// Calendar events show only once they have surfaced (calendar-meetings.md "Surfacing").
 	where = append(where, EventSurfacedSQL, `NOT EXISTS (SELECT 1 FROM most_conversation c
 		WHERE c.id = it.conversation_id AND c.kind = 'story_feed')`)
 	args = append(args, now())
 	if len(q.Networks) > 0 {
-		where = append(where, `it.account_id IN (SELECT id FROM most_account WHERE network IN (`+placeholders(len(q.Networks))+`))`)
+		where = append(where, `coalesce((SELECT network FROM most_account WHERE id=it.account_id),
+			(SELECT network FROM most_current_archive_conversation c WHERE 'archive-chat:'||c.id=it.account_id),'')
+			IN (`+placeholders(len(q.Networks))+`)`)
 		for _, n := range q.Networks {
 			args = append(args, n)
 		}
@@ -129,7 +137,8 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 
 // ChannelTimeline queries a single conversation's stored timeline.
 func (s *Store) ChannelTimeline(ctx context.Context, id int64, q TimelineQuery) ([]*Item, error) {
-	items, err := s.timelineItems(ctx, "it.conversation_id = ?", []any{id}, q)
+	scope, args := archiveTimeline("SELECT ?", []any{id}, q.ArchiveProfile)
+	items, err := s.timelineItems(ctx, scope, args, q)
 	if err == nil && items == nil {
 		items = []*Item{}
 	}

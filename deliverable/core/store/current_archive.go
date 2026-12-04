@@ -79,6 +79,9 @@ var ErrCurrentArchiveProfile = errors.New("The active profile changed. Review th
 // local to that archive, and the same content ID may be applied in multiple selections.
 type CurrentArchiveImport struct {
 	ID                    string
+	Transfer              bool
+	Origin                string
+	Accounts              iter.Seq2[CurrentArchiveAccount, error]
 	ExpectedActiveProfile string
 	Contacts              iter.Seq2[CurrentArchiveContact, error]
 	Conversations         iter.Seq2[CurrentArchiveConversation, error]
@@ -93,6 +96,10 @@ type CurrentArchiveImport struct {
 // Origin is the original archive when the enclosing export carried it forward.
 type CurrentArchiveGraphRecord struct {
 	Origin, Table, Key, Data string
+}
+
+type CurrentArchiveAccount struct {
+	SourceID, Network, Kind, ProviderID, Label string
 }
 
 type CurrentArchiveContact struct {
@@ -126,6 +133,7 @@ type CurrentArchiveItem struct {
 type CurrentArchiveReceipt struct {
 	ArchiveID              string `json:"archive_id"`
 	ProfileID              string `json:"profile_id"`
+	AccountsAdded          int64  `json:"accounts_added"`
 	ContactsAdded          int64  `json:"contacts_added"`
 	IdentitiesAdded        int64  `json:"identities_added"`
 	ConversationsAdded     int64  `json:"conversations_added"`
@@ -207,6 +215,11 @@ func (s *Store) ApplyCurrentArchive(ctx context.Context, profileID string, archi
 	}
 	if err = applyCurrentArchiveGraph(ctx, tx, archive, &receipt); err != nil {
 		return CurrentArchiveReceipt{}, err
+	}
+	if archive.Transfer {
+		if err = applyTransferProjection(ctx, tx, archive, &receipt); err != nil {
+			return CurrentArchiveReceipt{}, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return CurrentArchiveReceipt{}, err

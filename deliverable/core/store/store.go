@@ -178,7 +178,10 @@ func (s *Store) upgradeTo(ctx context.Context, target int) error {
 				return fmt.Errorf("upgrade provider field evidence: %w", err)
 			}
 		}
-		if _, err = tx.ExecContext(ctx, fill.Replace(migration)); err != nil {
+		if _, err = tx.ExecContext(ctx, fill.Replace(migration)); err == nil && v+1 == archiveTransferVersion {
+			err = projectArchiveLibrary(ctx, tx, "")
+		}
+		if err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("upgrade mux schema to v%d: %w", v+1, err)
 		}
@@ -515,20 +518,22 @@ func (s *Store) execIdentityChange(ctx context.Context, identityID int64, q stri
 // ---- conversations ----
 
 type Conversation struct {
-	ID             int64  `json:"id"`
-	AccountID      string `json:"account_id"`
-	Network        string `json:"network"`
-	NativeID       string `json:"native_id"`
-	Kind           string `json:"kind"`
-	Title          string `json:"title"`
-	Avatar         string `json:"avatar,omitempty"`
-	LastActivityTS int64  `json:"last_activity_ts"`
-	UnreadCount    int    `json:"unread_count"`
-	Muted          bool   `json:"muted"`
-	Archived       bool   `json:"archived"`
-	Pinned         bool   `json:"pinned"`
-	ThreadKind     string `json:"thread_kind"`
-	ThreadPersonID *int64 `json:"thread_person_id,omitempty"`
+	ID              int64  `json:"id"`
+	AccountID       string `json:"account_id"`
+	Network         string `json:"network"`
+	ArchiveProfile  string `json:"-"`
+	ArchiveReadOnly bool   `json:"archive_read_only,omitempty"`
+	NativeID        string `json:"native_id"`
+	Kind            string `json:"kind"`
+	Title           string `json:"title"`
+	Avatar          string `json:"avatar,omitempty"`
+	LastActivityTS  int64  `json:"last_activity_ts"`
+	UnreadCount     int    `json:"unread_count"`
+	Muted           bool   `json:"muted"`
+	Archived        bool   `json:"archived"`
+	Pinned          bool   `json:"pinned"`
+	ThreadKind      string `json:"thread_kind"`
+	ThreadPersonID  *int64 `json:"thread_person_id,omitempty"`
 	// ThreadGroupID is the anchor conversation of the merged group this one belongs to (views.md).
 	ThreadGroupID *int64 `json:"thread_group_id,omitempty"`
 	Preview       string `json:"preview"`
@@ -704,7 +709,7 @@ func (s *Store) SetConversationUnread(ctx context.Context, id int64, unread bool
 // conversationSelect yields the legacy participant title and the saved source title. A DM without a
 // picture falls back to its contact's picture, and the preview is the latest timeline item.
 const conversationSelect = `
-	SELECT c.id, c.account_id, COALESCE(a.network, ''), c.native_id, c.kind,
+	SELECT c.id, c.account_id, coalesce(a.network, ac.network, ''), c.native_id, c.kind,
 		CASE WHEN c.title <> '' THEN c.title ELSE COALESCE((
 			SELECT group_concat(name, ', ') FROM (
 				SELECT i.display_name AS name FROM most_conversation_identity ci
@@ -735,13 +740,15 @@ const conversationSelect = `
 			'type', COALESCE(json_extract(p.payload, '$."com.beeper.action_message".call_type'), ''),
 			'duration', COALESCE(json_extract(p.payload, '$."most.call_duration"'), 0))
 			WHEN p.kind = 'call' THEN '{}' ELSE '' END,
-		c.title,
+		c.title,coalesce(ap.profile_id,''),
 		CASE WHEN p.kind = 'event' THEN p.id END,
 		CASE WHEN p.kind = 'event' THEN p.ts END,
 		CASE WHEN p.kind = 'event' AND json_valid(p.payload)
 			THEN COALESCE(json_extract(p.payload, '$.all_day'), 0) ELSE 0 END
 	FROM most_conversation c
 	LEFT JOIN most_account a ON a.id = c.account_id
+	LEFT JOIN most_archive_chat ap ON c.account_id='archive-chat:'||ap.archive_chat_id AND ap.conversation_id=c.id
+	LEFT JOIN most_current_archive_conversation ac ON ac.id=ap.archive_chat_id
 	LEFT JOIN most_item p ON p.id = CASE WHEN c.kind = 'event' THEN (
 		SELECT it.id FROM most_item it WHERE it.conversation_id = c.id AND it.kind = 'event'
 			AND it.relation_type = '' AND it.ts = c.last_activity_ts
@@ -762,10 +769,11 @@ func scanConversation(row interface{ Scan(...any) error }) (*Conversation, error
 	var eventAllDay bool
 	err := row.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Kind, &c.Title, &c.Avatar, &c.LastActivityTS,
 		&c.UnreadCount, &c.Muted, &c.Archived, &c.Pinned, &c.ThreadKind, &personID, &groupID, &c.Preview, &c.PreviewFromMe, &c.PreviewSender,
-		&space, &c.Request, &call, &sourceTitle, &eventID, &eventStart, &eventAllDay)
+		&space, &c.Request, &call, &sourceTitle, &c.ArchiveProfile, &eventID, &eventStart, &eventAllDay)
 	if eventID.Valid {
 		c.PreviewEvent = &EventPreview{ItemID: eventID.Int64, Start: eventStart.Int64, AllDay: eventAllDay}
 	}
+	c.ArchiveReadOnly = c.ArchiveProfile != ""
 	c.markMessengerTitle(sourceTitle)
 	c.Space, c.SpaceName, _ = strings.Cut(space, "\x1f")
 	if call != "" {
@@ -878,6 +886,7 @@ type Item struct {
 	RelationType      string          `json:"relation_type,omitempty"`
 	SendStatus        string          `json:"send_status,omitempty"`
 	SendError         string          `json:"send_error,omitempty"`
+	ArchiveReadOnly   bool            `json:"archive_read_only,omitempty"`
 	CanRetrySend      bool            `json:"can_retry_send,omitempty"`
 	ChatSendProfileID string          `json:"chat_send_profile_id,omitempty"`
 	NativeSendAttempt int64           `json:"native_send_attempt,omitempty"`
@@ -1126,6 +1135,15 @@ func scanItem(row interface{ Scan(...any) error }) (*Item, error) {
 		it.SenderIdentityID = &sender.Int64
 	}
 	it.Payload = json.RawMessage(payload)
+	if strings.HasPrefix(it.AccountID, "archive-chat:") {
+		it.ArchiveReadOnly = true
+		var archived struct {
+			Sender string `json:"archive_sender"`
+		}
+		if json.Unmarshal(it.Payload, &archived) == nil {
+			it.SenderName = archived.Sender
+		}
+	}
 	if it.RelationType == "" {
 		it.Live = LiveOf(it.Payload, it.TS)
 	}

@@ -92,7 +92,7 @@ func validateManifest(m manifest, space int64) error {
 		return errInvalid
 	}
 	if m.Scope == unifiedScope {
-		if m.Unified == nil || !m.Unified.valid() || m.Schema != m.Unified.Version {
+		if m.Unified == nil || !m.Unified.valid() || m.Schema != m.Unified.Version || !validOrigin(m) {
 			return errInvalid
 		}
 		if m.Bytes > maxUnifiedBytes {
@@ -298,6 +298,10 @@ func stageArchiveWithManifest(ctx context.Context, src io.Reader, parent, code s
 		if err != nil {
 			if ctx.Err() != nil {
 				return "", m, ctx.Err()
+			}
+			var noIdentity *age.NoIdentityMatchError
+			if scope == unifiedScope && errors.As(err, &noIdentity) {
+				return "", m, ErrUnifiedWrongKey
 			}
 			return "", m, errInvalid
 		}

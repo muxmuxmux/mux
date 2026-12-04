@@ -45,9 +45,10 @@ type AccountView struct {
 	*store.Account
 	Prefs AccountPrefs `json:"prefs"`
 	// CanRemove and CanReconnect say which actions this account offers.
-	CanRemove    bool `json:"can_remove"`
-	CanReconnect bool `json:"can_reconnect"`
-	OutgoingSMTP bool `json:"outgoing_smtp,omitempty"`
+	CanRemove           bool `json:"can_remove"`
+	CanReconnect        bool `json:"can_reconnect"`
+	OutgoingSMTP        bool `json:"outgoing_smtp,omitempty"`
+	ImportedPlaceholder bool `json:"imported_placeholder,omitempty"`
 	// Attention is set while the account needs the user (login-and-health.md "Needs attention").
 	Attention *Attention `json:"attention,omitempty"`
 }
@@ -114,6 +115,21 @@ func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
 		out = append(out, c.accountViewIn(ctx, c.reads, a))
 	}
 	c.attend(ctx, c.reads, out, true)
+	prefs, err := c.reads.Prefs(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	profileID := prefs["profile.active"]
+	if profileID == "" {
+		profileID = store.GlobalProfile
+	}
+	archives, err := c.reads.ListArchiveAccounts(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range archives {
+		out = append(out, &AccountView{Account: &a.Account, ImportedPlaceholder: true})
+	}
 	return out, nil
 }
 

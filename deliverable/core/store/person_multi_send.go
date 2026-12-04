@@ -525,8 +525,9 @@ func (s *Store) scopedPersonTimeline(ctx context.Context, personID int64, profil
 	if err != nil {
 		return nil, err
 	}
-	itemScope := `it.conversation_id IN (SELECT value FROM json_each(?))`
-	args := []any{string(raw)}
+	itemScope, args := archiveTimeline(`SELECT value FROM json_each(?)`, []any{string(raw)}, profileID)
+	itemScope = "(" + itemScope + ")"
+	q.ArchiveProfile = profileID
 	// Search indexes and jump-to-message keep native source messages. Normal browsing
 	// collapses only attempts linked to an intact parent in this profile.
 	project := !q.Search && strings.TrimSpace(q.Query) == "" && len(q.Types) == 0

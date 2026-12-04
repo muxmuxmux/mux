@@ -450,7 +450,13 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 	}
 	ctx := nearbyProfile(c.ctx, q.ProfileID)
 	where := []string{`p.is_self = 0`, `EXISTS (SELECT 1 FROM most_person_identity x WHERE x.person_id = p.id)`}
-	var args []any
+	profile := q.ProfileID
+	if profile == "" {
+		profile = c.archiveReadProfile(ctx, "")
+	}
+	where = append(where, `NOT EXISTS(SELECT 1 FROM most_archive_person ap WHERE ap.person_id=p.id AND ap.synthetic=1
+		AND NOT (? OR ap.profile_id=?))`)
+	args := []any{profile == store.EverythingProfile, profile}
 	if !q.Everyone {
 		where = append(where, `p.tier <> 'directory'`)
 	}

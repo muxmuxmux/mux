@@ -17,6 +17,10 @@ func (c *Core) CurrentArchiveProfile(ctx context.Context, expected string) (stri
 	if !c.cfg.MacHost {
 		return "", nil, store.ErrCurrentArchive
 	}
+	return c.archiveTransferProfile(ctx, expected)
+}
+
+func (c *Core) archiveTransferProfile(ctx context.Context, expected string) (string, *store.Profile, error) {
 	prefs, err := c.reads.Prefs(ctx, "")
 	if err != nil {
 		return "", nil, err
@@ -45,12 +49,22 @@ func (c *Core) ApplyCurrentArchive(ctx context.Context, profileID string, archiv
 	if !c.cfg.MacHost || !store.ValidCurrentArchiveHash(archive.ID) {
 		return store.CurrentArchiveReceipt{}, store.ErrCurrentArchive
 	}
+	return c.applyArchive(ctx, profileID, archive)
+}
+
+func (c *Core) applyArchive(ctx context.Context, profileID string, archive store.CurrentArchiveImport) (store.CurrentArchiveReceipt, error) {
 	if err := c.publishCurrentArchiveBlobs(ctx, archive); err != nil {
 		return store.CurrentArchiveReceipt{}, err
 	}
 	receipt, err := c.Store.ApplyCurrentArchive(ctx, profileID, archive)
-	if err == nil && receipt.ContactsAdded+receipt.IdentitiesAdded+receipt.ConversationsAdded+receipt.ItemsAdded+receipt.GraphRowsAdded > 0 {
+	if err == nil && receipt.ContactsAdded+receipt.IdentitiesAdded+receipt.ConversationsAdded+receipt.ItemsAdded+receipt.GraphRowsAdded+receipt.AccountsAdded > 0 {
 		c.publish(map[string]any{"type": "archive.current.changed", "profile_id": receipt.ProfileID})
+	}
+	if err == nil && receipt.GraphRowsAdded > 0 {
+		if c.graph != nil {
+			c.graph.MainChanged()
+		}
+		c.publish(map[string]any{"type": "graph.changed"})
 	}
 	return receipt, err
 }
@@ -173,4 +187,20 @@ func (c *Core) currentArchiveRead(method string, raw json.RawMessage) (any, erro
 	default:
 		return nil, store.ErrCurrentArchive
 	}
+}
+
+func (c *Core) archiveReadProfile(ctx context.Context, requested string) string {
+	if requested != "" {
+		return requested
+	}
+	active, _, err := c.archiveTransferProfile(ctx, "")
+	if err != nil {
+		return store.GlobalProfile
+	}
+	return active
+}
+
+func (c *Core) archiveProfileAllows(ctx context.Context, requested, owner string) bool {
+	profile := c.archiveReadProfile(ctx, requested)
+	return profile == store.EverythingProfile || profile == owner
 }
