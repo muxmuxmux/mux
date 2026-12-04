@@ -16,6 +16,8 @@ enum class SettingsSection(
     val parent: String? = null,
 ) {
     Accounts("accounts", "Accounts", "Networks, sign-ins, sync, history and calendars", Screen.Accounts),
+    MuxAI("mux-ai", "Mux AI", "Accounts, models, approvals, rules and schedules"),
+    McpServer("mcp-server", "MCP server", "Client access, authorization requests and activity", Screen.McpServer),
     Notifications("notifications", "Notifications", "Android permission, live updates, quiet hours, profiles, accounts, requests, codes and Graph"),
     Messaging("messaging", "Messaging", "Scheduled, broadcasts, drafts, suggested replies, voice and translation, labels"),
     /** People and contacts: merging, Search everyone, and the contact sources (its key is "people"). */
@@ -62,6 +64,8 @@ enum class SettingsSection(
 /** The groups on the Settings list, in order. */
 val SettingsGroups: List<SettingsSection> = listOf(
     SettingsSection.Accounts,
+    SettingsSection.MuxAI,
+    SettingsSection.McpServer,
     SettingsSection.Notifications,
     SettingsSection.Messaging,
     SettingsSection.Contacts,
@@ -115,6 +119,7 @@ fun SettingsTarget.title(): String? = when (this) {
     is SettingsTarget.Open -> when (val s = screen) {
         is Screen.SettingsPage -> s.section.title
         Screen.Accounts -> "Accounts"
+        Screen.McpServer -> "MCP server"
         Screen.Profiles -> "Profiles"
         Screen.GraphSettings -> "Graph"
         Screen.Logs -> "Logs"
@@ -284,6 +289,8 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
 private val groupKeywords: Map<SettingsSection, List<String>>
     get() = mapOf(
         SettingsSection.Accounts to listOf("networks", "sign in", "login", "add account", "reconnect", "calendar", "call history", "bitchat", "localsend", "kde connect"),
+        SettingsSection.MuxAI to listOf("mux assistant", "models", "approvals", "rules", "follow-ups"),
+        SettingsSection.McpServer to listOf("clients", "authorization", "oauth", "audit", "activity log"),
         SettingsSection.Notifications to listOf("alerts", "sound", "mute"),
         SettingsSection.Messaging to listOf("send", "compose"),
         SettingsSection.Contacts to listOf("contacts", "people"),

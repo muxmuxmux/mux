@@ -289,6 +289,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                     GitHubInboxSyncControls(api)
                     AccountHistoryControls(api)
                 }
+                SettingsSection.MuxAI -> MuxAIConfiguration(api)
                 SettingsSection.Notifications -> NotificationsPage(api, nav)
                 // One-time codes (views.md "One-time codes").
                 SettingsSection.Codes -> OneTimeCodesPage(api)
@@ -331,7 +332,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                     ) { title, summary, onClick -> SettingsRow(title, summary, onClick = onClick) }
                 }
                 // A page that is its own screen never opens here; say where it is instead of a blank page.
-                SettingsSection.Accounts, SettingsSection.Profiles, SettingsSection.Graph, SettingsSection.Logs ->
+                SettingsSection.Accounts, SettingsSection.McpServer, SettingsSection.Profiles, SettingsSection.Graph, SettingsSection.Logs ->
                     SettingsRow(section.title, section.summary, onClick = { nav.go(section.target) })
             }
         }

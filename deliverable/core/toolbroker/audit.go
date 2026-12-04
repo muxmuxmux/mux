@@ -2,6 +2,7 @@ package toolbroker
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 )
@@ -103,11 +104,11 @@ func (a *MemoryAudit) Load(entries []AuditEntry, now time.Time) {
 	a.pruneLocked(now)
 }
 
-// Clear removes every entry.
-func (a *MemoryAudit) Clear() {
+// ClearSource removes the entries belonging to one source.
+func (a *MemoryAudit) ClearSource(source Source) {
 	a.mu.Lock()
-	a.entries = nil
-	a.mu.Unlock()
+	defer a.mu.Unlock()
+	a.entries = slices.DeleteFunc(a.entries, func(e AuditEntry) bool { return e.Source == source })
 }
 
 // ActivityPhase is one step in a session's live activity log.

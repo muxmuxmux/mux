@@ -20,6 +20,9 @@ func TestMuxAIUsageReportsTheChatTotals(t *testing.T) {
 	if got != (muxai.Stats{}) {
 		t.Fatalf("a new chat %+v", got)
 	}
+	if id, _, err := c.Store.ConversationIDByNativeID(c.ctx, muxai.ConversationNativeID); err != nil || id != 0 {
+		t.Fatalf("reading usage created a conversation: %d, %v", id, err)
+	}
 	h, err := c.muxAIHistory()
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +34,9 @@ func TestMuxAIUsageReportsTheChatTotals(t *testing.T) {
 	raw := call(t, c, "muxai.usage", nil)
 	var fields map[string]any
 	_ = json.Unmarshal(raw, &fields)
+	if fields["conversation_id"] != float64(h.ConvID) {
+		t.Fatalf("the profile did not receive the existing chat: %s", raw)
+	}
 	for _, k := range []string{"replies", "model_calls", "input_tokens", "output_tokens", "total_tokens", "cached_tokens",
 		"reasoning_tokens", "summaries", "last_summary_ts", "messages_after_summary"} {
 		if _, ok := fields[k]; !ok {
@@ -43,7 +49,7 @@ func TestMuxAIUsageReportsTheChatTotals(t *testing.T) {
 	}
 }
 
-// Deleting the mux chat (the profile's Delete chat…) makes the next open a fresh chat that takes
+// Deleting the mux chat makes the next open a fresh chat that takes
 // messages, instead of Core writing to the deleted conversation.
 func TestMuxAIChatDeleteStartsAFreshChat(t *testing.T) {
 	c, _ := newBareCore(t)

@@ -223,8 +223,9 @@ response or event carries a credential.
 - `muxai.decide` takes `approval_id` and `decision` (`approve` or `decline`) from an approval card.
   An approved or declined card resumes its turn.
 - `muxai.cancel` stops the running turn.
-- `muxai.usage` returns the conversation's totals for the [mux profile](mux-ai.md#profile), read
-  from its stored history: `replies` (assistant entries), `model_calls` (entries with reported
+- `muxai.usage` reads the existing conversation and its totals for the [mux profile](mux-ai.md#profile).
+  It returns its `conversation_id`, or 0 with empty totals when there is no conversation. The
+  stored totals include `replies` (assistant entries), `model_calls` (entries with reported
   usage), and the sums of their `input_tokens`, `output_tokens`, `total_tokens` (input plus output
   where a provider left the total out), `cached_tokens` and `reasoning_tokens`. `summaries` counts
   the valid compaction entries; `last_summary_ts` is the time of the latest one in milliseconds, 0

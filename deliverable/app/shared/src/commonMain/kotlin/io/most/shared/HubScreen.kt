@@ -115,8 +115,6 @@ fun HubScreen(
     onEditGroup: (Long) -> Unit,
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
-    /** The MCP server panel (mcp-server.md "Clients and grants"). */
-    onMcpServer: () -> Unit = {},
     /** Diagnostics: logs, feedback and performance (login-and-health.md "Diagnostics"). */
     onDiagnostics: () -> Unit = {},
     /** Opens the merge suggestion cards (views.md "Top bar"). */
@@ -680,7 +678,6 @@ fun HubScreen(
                         HubMenuItem.Accounts -> DropdownMenuItem(leadingIcon = menuIcon(SettingsGlyphs.Accounts),
                             text = { Text("Accounts") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
                             onClick = { overflow = false; leaveSearchFor(onAccounts) })
-                        HubMenuItem.McpServer -> McpServerMenuItem(api, scope, onOpen = { leaveSearchFor(onMcpServer) }, onDone = { overflow = false })
                         HubMenuItem.Diagnostics -> DropdownMenuItem(leadingIcon = menuIcon(SettingsGlyphs.Logs), text = { Text("Diagnostics") },
                             onClick = { overflow = false; leaveSearchFor(onDiagnostics) })
                         HubMenuItem.Settings -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Settings") },
@@ -1336,13 +1333,12 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
 }
 
 /** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
-enum class HubMenuItem { Search, Incognito, Scheduled, LiveShares, MergeSuggestions, Accounts, McpServer, Diagnostics, Settings }
+enum class HubMenuItem { Search, Incognito, Scheduled, LiveShares, MergeSuggestions, Accounts, Diagnostics, Settings }
 
 /**
  * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
  * Sharing live location only while a share runs, Merge suggestions only while suggestion cards
- * are open, Accounts always, then MCP server and
- * Diagnostics above Settings (mcp-server.md, login-and-health.md "Diagnostics").
+ * are open, then Accounts, Diagnostics and Settings.
  */
 fun hubMenuItems(scheduledCount: Int, suggestionCount: Int, liveShareCount: Int = 0): List<HubMenuItem> = buildList {
     add(HubMenuItem.Search)
@@ -1351,7 +1347,6 @@ fun hubMenuItems(scheduledCount: Int, suggestionCount: Int, liveShareCount: Int 
     if (liveShareCount > 0) add(HubMenuItem.LiveShares)
     if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
     add(HubMenuItem.Accounts)
-    add(HubMenuItem.McpServer)
     add(HubMenuItem.Diagnostics)
     add(HubMenuItem.Settings)
 }

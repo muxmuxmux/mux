@@ -245,7 +245,7 @@ fun muxAIRunLogLine(e: MuxAIRunLogEntry): String = listOf(
 
 private enum class RulesTab(val title: String) { Rules("Rules"), Log("Run log") }
 
-/** The rule list and the run log, in the mux profile's Rules section; [titled] adds its own heading. */
+/** The rule list and run log in Settings → Mux AI. [titled] adds its own heading. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MuxAIRulesPanel(api: Api, profileId: String?, modifier: Modifier = Modifier, titled: Boolean = true) {

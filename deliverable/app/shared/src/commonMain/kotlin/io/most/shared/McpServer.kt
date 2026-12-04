@@ -21,7 +21,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -62,7 +61,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
-// The Mux MCP server (mcp-server.md): the ⋯ menu entry, the server panel, client access and each
+// The Mux MCP server (mcp-server.md): the settings panel, client access and each
 // client's activity chat with its approval cards. Everything goes through Core's mcp.* methods.
 
 @Serializable
@@ -257,7 +256,7 @@ suspend fun Api.mcpOAuthDecide(id: String, approve: Boolean, name: String, expir
         put("grant", MostJson.encodeToJsonElement(grant))
     })
 }
-suspend fun Api.mcpAudit(): List<McpAuditEntry> = client.request("mcp.audit")
+suspend fun Api.mcpAudit(): List<McpAuditEntry> = client.request<List<McpAuditEntry>?>("mcp.audit").orEmpty()
 suspend fun Api.mcpClearAudit() { client.call("mcp.audit.clear") }
 suspend fun Api.mcpCert(): McpCert = client.request("mcp.cert.export")
 
@@ -337,39 +336,6 @@ fun mcpEntryLine(e: McpEntry): String = when (e.kind) {
 fun mcpClientConfig(url: String): String =
     "{\n  \"type\": \"http\",\n  \"url\": \"$url\",\n  \"headers\": { \"Authorization\": \"Bearer \${MUX_MCP_TOKEN}\" }\n}"
 
-// ---- the ⋯ menu entry ----
-
-@Composable
-fun McpServerMenuItem(api: Api, scope: kotlinx.coroutines.CoroutineScope, onOpen: () -> Unit, onDone: () -> Unit) {
-    // [scope] outlives the menu, which closes before the toggle finishes.
-    var status by remember { mutableStateOf<McpStatus?>(null) }
-    LaunchedEffect(api) { status = runCatching { api.mcpStatus() }.getOrNull() }
-    val on = status?.enabled == true
-    DropdownMenuItem(
-        leadingIcon = menuIcon(McpGlyphs.Server),
-        text = { Text("MCP server") },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (on) Icon(Glyphs.Check, contentDescription = "On", modifier = Modifier.size(20.dp))
-                IconButton(onClick = { onDone(); onOpen() }) {
-                    Icon(McpGlyphs.Open, contentDescription = "Server settings", modifier = Modifier.size(20.dp))
-                }
-            }
-        },
-        onClick = {
-            val st = status
-            onDone()
-            if (st == null) onOpen()
-            else scope.launch {
-                val clients = runCatching { api.mcpClients() }.getOrDefault(emptyList())
-                // Turning it on for the first time opens the panel, so the user adds a client.
-                if (!st.enabled && clients.isEmpty()) onOpen()
-                runCatching { api.mcpConfigure(st.config.copy(enabled = !st.enabled)) }
-            }
-        },
-    )
-}
-
 object McpGlyphs {
     /** MCP server: a plug in a socket. */
     val Server = glyph("mcp_server") {
@@ -382,18 +348,13 @@ object McpGlyphs {
             moveTo(12f, 17.5f); lineTo(12f, 21f)
         }
     }
-
-    /** Open the server panel: a chevron pointing right. */
-    val Open = glyph("mcp_open") {
-        stroked(1.8f) { moveTo(9.5f, 6f); lineTo(15.5f, 12f); lineTo(9.5f, 18f) }
-    }
 }
 
 // ---- the server panel ----
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> Unit) {
+fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> Unit, onOpenActivityLog: () -> Unit) {
     var status by remember { mutableStateOf(McpStatus()) }
     var clients by remember { mutableStateOf<List<McpClient>>(emptyList()) }
     var oauth by remember { mutableStateOf<List<McpOAuthRequest>>(emptyList()) }
@@ -401,7 +362,6 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
     var adding by remember { mutableStateOf(false) }
     var deciding by remember { mutableStateOf<McpOAuthRequest?>(null) }
     var credential by remember { mutableStateOf<Pair<String, String>?>(null) } // name to credential
-    var showAudit by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -511,8 +471,7 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
             for (c in clients) McpClientRow(c) { onOpenClient(c) }
 
             HorizontalDivider()
-            TextButton(onClick = { showAudit = !showAudit }) { Text(if (showAudit) "Hide audit" else "Audit") }
-            if (showAudit) McpAuditList(api)
+            SettingsRow("Activity log", "Connections, tool calls and approval decisions", onClick = onOpenActivityLog)
         }
     }
 
@@ -552,18 +511,118 @@ private fun McpClientRow(c: McpClient, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun McpAuditList(api: Api) {
-    var entries by remember { mutableStateOf<List<McpAuditEntry>>(emptyList()) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(api) { entries = runCatching { api.mcpAudit() }.getOrDefault(emptyList()).asReversed() }
-    Column {
-        TextButton(onClick = { scope.launch { runCatching { api.mcpClearAudit() }; entries = emptyList() } }) { Text("Clear audit") }
-        for (e in entries.take(200)) Text(
-            "${e.time.take(19).replace('T', ' ')} ${e.event} ${e.tool} ${e.outcome}${if (e.itemCount > 0) " · ${e.itemCount}" else ""}",
-            style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-        )
+internal fun McpAuditEntry.activityTitle(): String {
+    val action = when (event) {
+        "opened" -> "Client connected"
+        "call" -> "Tool call"
+        "proposal" -> "Approval requested"
+        "approved" -> "Approved"
+        "auto_approved" -> "Allowed by setting"
+        "declined" -> "Declined"
+        "expired" -> "Approval expired"
+        "executed" -> "Action executed"
+        "grant_change" -> "Client access changed"
+        "revoked" -> "Client revoked"
+        "auth_failure" -> "Authentication failed"
+        else -> event.replace('_', ' ').replaceFirstChar { it.uppercase() }.ifBlank { "Server event" }
     }
+    return if (tool.isBlank()) action else "$action · $tool"
+}
+
+internal fun McpAuditEntry.activityDetails(clientName: String?, timestamp: String): String = listOfNotNull(
+    timestamp.takeIf { it.isNotBlank() },
+    clientName?.takeIf { it.isNotBlank() },
+    outcome.takeIf { it.isNotBlank() }?.let {
+        if (it == "ok") "Succeeded" else it.replace('_', ' ').replaceFirstChar(Char::uppercaseChar)
+    },
+    if (itemCount > 0) "$itemCount ${if (itemCount == 1) "item" else "items"}" else null,
+).joinToString(" · ")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun McpActivityLogScreen(api: Api, onBack: () -> Unit) {
+    var entries by remember(api) { mutableStateOf<List<McpAuditEntry>?>(null) }
+    var clients by remember(api) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var loading by remember(api) { mutableStateOf(true) }
+    var error by remember(api) { mutableStateOf<String?>(null) }
+    var confirmingClear by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun load() {
+        loading = true
+        error = null
+        try {
+            entries = api.mcpAudit().takeLast(200).asReversed()
+            clients = try { api.mcpClients().associate { it.id to it.name } } catch (e: Exception) {
+                e.rethrowCancellation()
+                emptyMap()
+            }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            error = "Couldn’t load the activity log."
+        } finally { loading = false }
+    }
+
+    LaunchedEffect(api) { load() }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Activity log") }, navigationIcon = { BackIconButton(onBack) })
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            val rows = entries
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("MCP server", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                if (!rows.isNullOrEmpty()) TextButton(enabled = !loading, onClick = { confirmingClear = true }) {
+                    Text("Clear activity log")
+                }
+            }
+            error?.let { message ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                    TextButton(enabled = !loading, onClick = { scope.launch { load() } }) { Text("Retry") }
+                }
+            }
+            when {
+                rows == null && loading -> Text("Loading…", modifier = Modifier.padding(16.dp))
+                rows != null && rows.isEmpty() && error == null -> Text("No MCP server activity yet.", modifier = Modifier.padding(16.dp))
+                rows != null -> LazyColumn(Modifier.weight(1f)) {
+                    items(rows) { entry ->
+                        val ts = goTimeMillis(entry.time)
+                        val detail = entry.activityDetails(clients[entry.sessionId],
+                            if (ts != null && ts > 0) friendlyTime(ts) else "")
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Text(entry.activityTitle(), style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+    if (confirmingClear) AlertDialog(
+        onDismissRequest = { confirmingClear = false },
+        title = { Text("Clear MCP server activity log?") },
+        text = { Text("This removes all MCP server audit entries on this device. Client chat history stays.") },
+        confirmButton = { TextButton(onClick = {
+            confirmingClear = false
+            loading = true
+            scope.launch {
+                try {
+                    api.mcpClearAudit()
+                    entries = null
+                    load()
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    error = "Couldn’t clear the activity log."
+                    loading = false
+                }
+            }
+        }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = { confirmingClear = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable
