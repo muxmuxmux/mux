@@ -350,6 +350,12 @@ object NoSpeechOutput : SpeechOutput {
     override fun stop() {}
 }
 
+internal fun muxTalkVoice(settings: TalkSettings, voices: () -> List<PersonVoice>, ownerId: Long?): Pair<PersonVoice?, String> {
+    val selected = settings.muxVoice
+    val own = if (selected == TalkSettings.MUX_VOICE_SELF) muxVoiceFor(voices(), selected, ownerId) else null
+    return own to selected.takeUnless { it.isBlank() || it == TalkSettings.MUX_VOICE_SELF }.orEmpty().ifEmpty { settings.voice }
+}
+
 /**
  * Turns one chat's events into speech while Talk mode is on: only messages that arrive after
  * [startedAt], only from others, and for the mux assistant as it streams or when complete.
@@ -408,10 +414,7 @@ class TalkReader(
         onSpeaking(true)
         var syntheticStarted = false
         output.speakMux(text, resolve = {
-            val latest = settings()
-            val selected = latest.muxVoice
-            val own = if (selected == TalkSettings.MUX_VOICE_SELF) muxVoiceFor(voices(), selected, ownerId()) else null
-            own to selected.takeIf { it.isNotEmpty() && it != TalkSettings.MUX_VOICE_SELF }.orEmpty().ifEmpty { latest.voice }
+            muxTalkVoice(settings(), voices, ownerId())
         }, s.rate, s.pitch, onStart = { clone ->
             if (clone != null || syntheticStarted) onSynthetic(clone?.let { "You" })
             syntheticStarted = clone != null

@@ -30,7 +30,9 @@ private class AndroidSpeechOutput(context: Context) : SpeechOutput {
     private val app = context.applicationContext
     private val audio = app.getSystemService(AudioManager::class.java)
     @Volatile private var ready = false
-    private val waiting = ArrayList<() -> Unit>()
+    private var failed = false
+    private var generation = 0
+    private val waiting = ArrayList<(Boolean) -> Unit>()
     private val done = ConcurrentHashMap<String, () -> Unit>()
     private val ids = AtomicInteger()
     private val attributes = AudioAttributes.Builder()
@@ -47,9 +49,10 @@ private class AndroidSpeechOutput(context: Context) : SpeechOutput {
     private val tts: TextToSpeech = TextToSpeech(app) { status ->
         val run = synchronized(waiting) {
             ready = status == TextToSpeech.SUCCESS
+            failed = !ready
             waiting.toList().also { waiting.clear() }
         }
-        if (ready) run.forEach { it() }
+        run.forEach { it(ready) }
     }
 
     init {
@@ -92,26 +95,41 @@ private class AndroidSpeechOutput(context: Context) : SpeechOutput {
     override fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit) {
         // Nothing is read during a phone call (talk-mode.md "Audio, screen and battery").
         if (inCall(audio)) { onDone(); return }
-        val go = {
-            // A blank voice is the system's own default, even after another voice was used.
-            val pick = if (voice.isNotBlank()) offline().firstOrNull { it.name == voice } else null
-            (pick ?: tts.defaultVoice)?.let { tts.voice = it }
-            tts.setSpeechRate(rate)
-            tts.setPitch(pitch)
-            val id = "talk-${ids.incrementAndGet()}"
-            done[id] = onDone
-            audio.requestAudioFocus(focus)
-            if (tts.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id) != TextToSpeech.SUCCESS) finished(id)
+        val queuedAt = synchronized(waiting) { generation }
+        val go: (Boolean) -> Unit = { initialized ->
+            synchronized(waiting) play@{
+                if (queuedAt != generation) return@play
+                val voices = if (initialized) offline() else emptyList()
+                val default = if (initialized) tts.defaultVoice else null
+                val pick = voices.firstOrNull { it.name == voice }
+                    ?: voices.firstOrNull { it.name == default?.name }
+                    ?: voices.firstOrNull { it.locale.language == default?.locale?.language }
+                    ?: voices.firstOrNull()
+                if (pick == null || tts.setVoice(pick) != TextToSpeech.SUCCESS) {
+                    onDone()
+                    return@play
+                }
+                tts.setSpeechRate(rate)
+                tts.setPitch(pitch)
+                val id = "talk-${ids.incrementAndGet()}"
+                done[id] = onDone
+                audio.requestAudioFocus(focus)
+                if (tts.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id) != TextToSpeech.SUCCESS) finished(id)
+            }
         }
-        val now = synchronized(waiting) { if (!ready) { waiting += go; false } else true }
-        if (now) go()
+        val initialized = synchronized(waiting) {
+            if (ready || failed) ready else { waiting += go; null }
+        }
+        initialized?.let(go)
     }
 
     override fun stop() {
-        synchronized(waiting) { waiting.clear() }
-        runCatching { tts.stop() }
-        val pending = done.values.toList()
-        done.clear()
+        val pending = synchronized(waiting) {
+            generation++
+            waiting.clear()
+            runCatching { tts.stop() }
+            done.values.toList().also { done.clear() }
+        }
         pending.forEach { it() }
         audio.abandonAudioFocusRequest(focus)
     }

@@ -301,7 +301,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val hasMedia = album != null || (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
     val photoHandlesPress = album != null || hasMedia && item.isPicture()
     val showMenu = { menu = true }
-    val messagePress = Modifier.combinedClickable(onClick = {}, onLongClickLabel = "Message actions", onLongClick = showMenu)
+    val contextPress = Modifier.messageContextClick(showMenu)
+    val messagePress = contextPress.combinedClickable(onClick = {}, onLongClickLabel = "Message actions", onLongClick = showMenu)
     val captionItem = album?.captionItem ?: item
     val cardUrl = actions.features.openUrl.takeIf { item.isCard() && !item.redacted && it.isNotBlank() }
     val showDeleted = canRevealDeleted && item.redacted && item.hasDeletedContent && IncognitoState.privacy.keepDeletedMessages
@@ -320,7 +321,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                     else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
                     .background(ownTheme?.first ?: if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                     .then(if (item.mentionsMe && !mine && !item.redacted) mentionBar(MaterialTheme.colorScheme.primary) else Modifier)
-                    .then(if (photoHandlesPress) Modifier else messagePress),
+                    .then(if (photoHandlesPress) contextPress else messagePress),
             ) {
                 if (jumbo != null) JumboEmojiRow(api, jumbo) else {
                 item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
@@ -335,7 +336,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                 val poll = item.poll?.takeIf { !item.redacted && album == null }
                 if (poll != null) PollCard(poll)
                 else if (messageBubbleHasBody(hasMedia, captionItem.caption(), cardUrl != null, showDeleted)) {
-                    val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().then(messagePress) else Modifier
+                    val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().combinedClickable(onClick = {},
+                        onLongClickLabel = "Message actions", onLongClick = showMenu) else Modifier
                     Column(footerPress.padding(horizontal = 10.dp, vertical = 6.dp)) {
                         BubbleText(captionItem, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
                         if (showDeleted) DeletedMessageAction(api, item)
@@ -351,7 +353,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                 }
             }
         }
-        MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
+        MessageMenu(item, menu, actions, speechItem = captionItem, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
             extra = { close ->
                 if (album != null) DropdownMenuItem(
                     text = { Text("Save all to gallery") },
@@ -484,7 +486,7 @@ private fun ReactionChips(api: Api, item: Item, actions: MessageActions) {
 /** The long-press menu: quick reactions, then the actions the network supports (views.md). */
 @Composable
 private fun MessageMenu(
-    item: Item, expanded: Boolean, actions: MessageActions, onDismiss: () -> Unit, onDelete: () -> Unit,
+    item: Item, expanded: Boolean, actions: MessageActions, speechItem: Item, onDismiss: () -> Unit, onDelete: () -> Unit,
     /** More entries, such as transcription and translation (views.md "Voice notes and translation"). */
     extra: @Composable (close: () -> Unit) -> Unit = {},
     onForward: () -> Unit = {},
@@ -529,6 +531,7 @@ private fun MessageMenu(
         if (!item.redacted && item.summary.isNotBlank()) {
             DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Copy), text = { Text("Copy") }, onClick = { onDismiss(); clipboard.setText(AnnotatedString(item.caption().ifBlank { item.summary })) })
         }
+        SpeakMessageMenuItem(remember(speechItem) { messageSpeech(speechItem) }, onDismiss)
         if (item.fromMe && f.delete && sent && !item.redacted && withinAge(item.ts, f.deleteMaxAgeMs, now)) {
             DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = onDelete)
         }

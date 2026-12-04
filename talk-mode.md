@@ -109,6 +109,15 @@ voice panel does. Voice note still works.
   sends no extra read receipts or presence, and Incognito applies as in any open chat (see
   [safety.md](safety.md)).
 
+## Speak one message
+
+Open a message's action menu and choose **Speak aloud** to read its original displayed text.
+The action is available for readable chat messages and mux assistant replies on Android and
+Mac. Formatting is removed for speech. Empty messages and attachments without readable text
+have no speech action. The selected speaker uses Talk's local voice routing. Starting speech
+replaces the current playback, and **Stop speaking** ends it. The action only plays the text
+locally.
+
 ## Friends' voices
 
 Talk mode can read a person's messages in a synthetic copy of their own voice, built on the
