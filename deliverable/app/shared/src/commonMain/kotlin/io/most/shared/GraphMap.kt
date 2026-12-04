@@ -123,7 +123,7 @@ data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: S
     /** The address was geocoded (graph.md "Exact addresses"): closer zooms show a pin at this point. */
     val exact: Boolean = false, val exactLat: Double = 0.0, val exactLon: Double = 0.0,
     /** How certain the place is: certain, likely or guess; and how fine: exact, city, region or country. */
-    val tier: String = "certain", val precision: String = "city", val certainty: Double = 1.0, val chosen: Boolean = false)
+    val tier: String = "certain", val precision: String = "city", val certainty: Double = 1.0, val chosen: Boolean = false, val archived: Boolean = false)
 
 @Serializable
 data class GraphMapData(
@@ -142,7 +142,8 @@ data class GraphMapData(
 @Serializable
 data class GraphMapPlace(val name: String = "", val country: String = "", val lat: Double = 0.0, val lon: Double = 0.0, val zoom: Int = 9)
 
-suspend fun Api.graphMap(): GraphMapData = client.request("graph.map")
+suspend fun Api.graphMap(profileId: String = GlobalProfileId): GraphMapData =
+    client.request("graph.map", buildJsonObject { put("profile_id", profileId) })
 suspend fun Api.graphSetMapPhotos(on: Boolean) { client.call("graph.map.photos", buildJsonObject { put("on", on) }) }
 suspend fun Api.graphSetMapGuesses(on: Boolean) { client.call("graph.map.guesses", buildJsonObject { put("on", on) }) }
 suspend fun Api.graphMapSearch(query: String): GraphMapPlace = client.request("graph.map.search", buildJsonObject { put("query", query) })
@@ -498,7 +499,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
 ) {
     // Coming back from a profile opened here restores what the map showed: the back stack keeps this
     // screen's saved state, and forgets it when Back closes the map (views.md "Opening screens").
-    var data by remember { mutableStateOf<GraphMapData?>(null) }
+    val mapProfile = LocalProfiles.current?.active ?: GlobalProfileId
+    var data by remember(mapProfile) { mutableStateOf<GraphMapData?>(null) }
     var opening by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var viewportStarted by remember { mutableStateOf(false) }
@@ -525,9 +527,9 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     // person filter. People and live locations are always shown (graph.md "Layers").
     var photosChoice by rememberSaveable { mutableStateOf<Boolean?>(if (photosOn) true else null) }
     var photoFilter by rememberSaveable { mutableStateOf(photoPerson) }
-    var selectedPerson by rememberSaveable { mutableStateOf(focusPerson) }
+    var selectedPerson by rememberSaveable(mapProfile) { mutableStateOf(focusPerson) }
     var pendingFit by rememberSaveable { mutableStateOf(focusPerson.takeIf { it > 0 }) }
-    var focusData by remember { mutableStateOf(preview) }
+    var focusData by remember(mapProfile) { mutableStateOf(preview) }
     var focusLoading by remember { mutableStateOf(focusPerson > 0 && preview == null) }
     var focusRevision by remember { mutableStateOf(0) }
     var photoRevision by remember { mutableStateOf(0) }
@@ -710,7 +712,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         cardHeight = 0
     }
     fun selectPerson(id: Long, initial: MapPersonCard? = null) {
-        if (pickFor != 0L || id <= 0) return
+        if (pickFor != 0L || id == 0L) return
         takeCameraControl()
         moving?.cancel()
         heading = null
@@ -724,14 +726,14 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         when {
             searchOpen -> closeSearch()
             selection != null -> dismissDetail()
-            selectedPerson > 0 -> clearPerson()
+            selectedPerson != 0L -> clearPerson()
             else -> onBack()
         }
     }
     val density = LocalDensity.current
     val tilePx = with(density) { 256.dp.toPx().toDouble() }
     val fitPadding = with(density) { 30.dp.toPx().toDouble() }
-    LaunchedEffect(api, selectedPerson, focusRevision, graphAvailable, viewportStarted) {
+    LaunchedEffect(api, mapProfile, selectedPerson, focusRevision, graphAvailable, viewportStarted) {
         if (selectedPerson == 0L || !graphAvailable) {
             focusLoading = false
             return@LaunchedEffect
@@ -740,7 +742,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         val id = selectedPerson
         focusLoading = focused == null
         try {
-            val value = retryMapRequest { api.personMapFocus(id) }
+            val value = retryMapRequest { api.personMapFocus(id, mapProfile) }
             if (selectedPerson == id && value != null) {
                 val selected = if (id == focusPerson && focusPlace.isNotEmpty()) value.onlyPlace(focusPlace) else value
                 focusData = selected
@@ -751,7 +753,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             focusLoading = false
         }
     }
-    LaunchedEffect(api, searchOpen, searchQuery, pickFor, matchAvatarRevision) {
+    LaunchedEffect(api, mapProfile, searchOpen, searchQuery, pickFor, matchAvatarRevision) {
         if (!searchOpen || searchQuery.isBlank()) {
             searchMatches = emptyList()
             searchPlace = null
@@ -763,7 +765,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         coroutineScope {
             val people = async {
                 if (pickFor != 0L) emptyList() else try {
-                    api.mapPersonMatches(searchQuery)
+                    api.mapPersonMatches(searchQuery, mapProfile)
                 } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
             }
             val place = async {
@@ -843,7 +845,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             data = data?.copy(geocode = status)
         }
     }
-    LaunchedEffect(api, viewportStarted, worldRevision) {
+    LaunchedEffect(api, mapProfile, viewportStarted, worldRevision) {
         if (!viewportStarted) return@LaunchedEffect
         refreshing = true
         peopleError = false
@@ -856,7 +858,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             } else null
             val before = data?.people.orEmpty()
             val loaded = readWorldMarkers(viewport, previous = before, fetch = { revision, offset, limit, bounds ->
-                retryMapRequest { api.worldMarkerPage(revision, offset, limit, bounds, guessesChoice ?: (data?.guessesOn != false)) }
+                retryMapRequest { api.worldMarkerPage(revision, offset, limit, bounds, guessesChoice ?: (data?.guessesOn != false), mapProfile) }
             }) { state, markers, _ ->
                 val current = data ?: GraphMapData(state = state)
                 if (state != "on") {
@@ -877,7 +879,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         api.client.events.collect { event ->
             val ids = event.changedAvatarPeople()
             when (event.type()) {
-                "graph.changed" -> {
+                "graph.changed", "archive.current.changed" -> {
                     focusRevision++
                     matchAvatarRevision++
                     photoRevision++
@@ -903,7 +905,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             }
         }
     }
-    PlatformBackHandler(enabled = active && MediaViewerState.start == null && (searchOpen || selection != null || selectedPerson > 0)) {
+    PlatformBackHandler(enabled = active && MediaViewerState.start == null && (searchOpen || selection != null || selectedPerson != 0L)) {
         close()
     }
     // Share (graph.md "Sharing a picture"): the map as it is now, with the most branding.
@@ -957,7 +959,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                         // Sharing strips focus, photos, exact addresses and live positions.
                         val shared = if (guessesOn) loaded ?: GraphMapData() else withoutGuesses(loaded ?: GraphMapData())
                         val prominence = if (shareState.framing) null
-                        else if (matches.isNotEmpty()) matchedIds else selectedPerson.takeIf { it > 0 }?.let { setOf(it) }
+                        else if (matches.isNotEmpty()) matchedIds else selectedPerson.takeIf { it != 0L }?.let { setOf(it) }
                         WorldPeopleMap(api, if (shareState.framing) shared else d, cam,
                             onCamera = { takeCameraControl(); moving?.cancel(); heading = null; setCamera(it.capped()) },
                             modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it },
@@ -1089,13 +1091,14 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                 if (cardVisible) {
                                     PersonMapCard(api, profile, focused, fallback, selection, evidenceRevision = focusRevision,
                                         bodyHeight = with(density) { (mapSize.height * .27f).toDp().coerceIn(72.dp, 168.dp) },
-                                        onProfile = { if (profile != null) onOpenProfile(profile.personId) },
+                                        onProfile = profile?.takeIf { it.personId > 0 && focused?.archived != true && known?.archived != true }
+                                            ?.let { person -> { onOpenProfile(person.personId) } },
                                         onPhotos = { if (profile != null) onOpenPhotos(profile.personId, profile.name) },
                                         onSelectPlace = { selectDetail(MapCardSelection.Place(it.id)) },
                                         onFit = if (focused?.points?.isNotEmpty() == true || fitFallback?.mapPoint() != null) {
                                             { pendingFit = selectedPerson }
                                         } else null,
-                                        onClose = if (selectedPerson > 0) ::clearPerson else ::dismissDetail,
+                                        onClose = if (selectedPerson != 0L) ::clearPerson else ::dismissDetail,
                                         onExternal = { mapsNote = maps.show(it) },
                                         modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 8.dp).onSizeChanged { cardHeight = it.height })

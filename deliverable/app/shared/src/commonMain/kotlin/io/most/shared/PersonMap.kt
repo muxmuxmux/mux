@@ -75,7 +75,7 @@ internal data class PersonMapBounds(val south: Double, val west: Double, val nor
 internal data class PersonMapFocus(
     val personId: Long, val name: String = "", val avatar: String = "",
     val places: List<PersonMapPlace> = emptyList(), val photos: List<GPhotosPersonPhoto> = emptyList(),
-    val photoTotal: Int = 0, val photoBounds: PersonMapBounds? = null,
+    val photoTotal: Int = 0, val photoBounds: PersonMapBounds? = null, val archived: Boolean = false,
 ) {
     @kotlinx.serialization.Transient
     val markerPlaces = places.filterNot { it.redundantMarker }
@@ -97,28 +97,29 @@ internal fun PersonMapFocus.exactAddress(value: String): PersonMapPlace? {
 @Serializable
 internal data class MapPersonMatch(
     val personId: Long, val name: String, val avatar: String = "", val place: String = "",
-    val lat: Double? = null, val lon: Double? = null, val photo: Boolean = false,
+    val lat: Double? = null, val lon: Double? = null, val photo: Boolean = false, val archived: Boolean = false,
 )
 
 internal fun MapPersonMatch.searchMarker(known: GraphMapPerson?): GraphMapPerson? =
-    known ?: if (lat != null && lon != null) GraphMapPerson(personId, name, avatar, lat, lon, city = place) else null
+    known ?: if (lat != null && lon != null) GraphMapPerson(personId, name, avatar, lat, lon, city = place, archived = archived) else null
 
 @Serializable
 private data class MapPersonMatches(val people: List<MapPersonMatch> = emptyList())
 
-internal suspend fun Api.personMapFocus(personId: Long): PersonMapFocus =
-    client.request("graph.map.person", buildJsonObject { put("person_id", personId) })
+internal suspend fun Api.personMapFocus(personId: Long, profileId: String = GlobalProfileId): PersonMapFocus =
+    client.request("graph.map.person", buildJsonObject { put("person_id", personId); put("profile_id", profileId) })
 
-internal suspend fun Api.mapPersonMatches(query: String): List<MapPersonMatch> =
-    client.request<MapPersonMatches>("graph.map.search_people", buildJsonObject { put("query", query); put("limit", 30) }).people
+internal suspend fun Api.mapPersonMatches(query: String, profileId: String = GlobalProfileId): List<MapPersonMatch> =
+    client.request<MapPersonMatches>("graph.map.search_people", buildJsonObject { put("query", query); put("limit", 30); put("profile_id", profileId) }).people
 
 @Composable
 internal fun rememberProfileMap(api: Api, personId: Long, enabled: Boolean): PersonMapFocus? {
-    val result by produceState<PersonMapFocus?>(null, api, personId, enabled) {
+    val profileId = LocalProfiles.current?.active ?: GlobalProfileId
+    val result by produceState<PersonMapFocus?>(null, api, personId, enabled, profileId) {
         value = null
         if (!enabled) return@produceState
         suspend fun load() {
-            try { value = api.personMapFocus(personId) } catch (e: Exception) { e.rethrowCancellation() }
+            try { value = api.personMapFocus(personId, profileId) } catch (e: Exception) { e.rethrowCancellation() }
         }
         load()
         api.client.events.collect {
@@ -379,14 +380,14 @@ internal sealed interface MapCardSelection {
 internal fun PersonMapCard(
     api: Api, person: MapPersonCard?, focus: PersonMapFocus?, fallback: MapPersonCard?, selection: MapCardSelection?,
     bodyHeight: Dp, evidenceRevision: Int,
-    onProfile: () -> Unit, onPhotos: () -> Unit, onSelectPlace: (PersonMapPlace) -> Unit,
+    onProfile: (() -> Unit)?, onPhotos: () -> Unit, onSelectPlace: (PersonMapPlace) -> Unit,
     onClose: () -> Unit, onExternal: (MapsTarget) -> Unit, onFit: (() -> Unit)? = null, modifier: Modifier = Modifier,
 ) {
     Surface(modifier, shape = RoundedCornerShape(16.dp), tonalElevation = 4.dp, shadowElevation = 2.dp) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (person != null) {
-                    Row(Modifier.weight(1f).clickable(onClickLabel = "Open profile", onClick = onProfile).padding(vertical = 4.dp),
+                    Row(Modifier.weight(1f).then(if (onProfile != null) Modifier.clickable(onClickLabel = "Open profile", onClick = onProfile) else Modifier).padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Avatar(person.name, "", person.avatar, api, size = 36)
                         Spacer(Modifier.width(8.dp))
@@ -412,7 +413,7 @@ internal fun PersonMapCard(
                         val detail = place.detail()
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             MapLocationRow(detail, expanded = true) { onExternal(detail.target) }
-                            if (place.hasPhotoEvidence) androidx.compose.runtime.key(focus.personId, place.id, evidenceRevision) {
+                            if (place.hasPhotoEvidence && !focus.archived) androidx.compose.runtime.key(focus.personId, place.id, evidenceRevision) {
                                 PlacePhotoEvidence(api, focus.personId, place.id)
                             }
                         }
@@ -449,7 +450,7 @@ internal fun PersonMapCard(
                                 }
                             }
                         }
-                        val previews = focus?.photos.orEmpty()
+                        val previews = focus?.takeUnless { it.archived }?.photos.orEmpty()
                         if (previews.isNotEmpty()) {
                             val thumbnails = previews.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.take(3)
                             Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Photos with ${person.name}", onClick = onPhotos)

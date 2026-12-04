@@ -77,6 +77,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
+    val archived = conv?.takeIf { it.archiveReadOnly }
+    if (archived != null) {
+        ArchivedChannelContent(api, archived, onBack)
+        return
+    }
     val draftState = rememberDraft(api, conversationId = conversationId)
     var draft by draftState
     var error by remember { mutableStateOf<String?>(null) }
@@ -237,6 +242,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     items = emptyList()
                     return@collect
                 }
+                if (conv?.archiveReadOnly == true) return@collect
                 reloadLatest()
                 if (linked != null && !linkOpened) {
                     val anchor = linked.item

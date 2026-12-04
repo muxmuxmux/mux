@@ -32,6 +32,7 @@ sealed interface NavRequest {
     data class EmailExportImport(val itemId: Long) : NavRequest
 
     data object ImportedArchive : NavRequest
+    data object MuxArchives : NavRequest
 
     /** Back to the hub on the Requests filter (a new request's notification, requests.md "Notifications"). */
     data object Requests : NavRequest
@@ -103,8 +104,8 @@ fun applyNavRequest(
             val screen = Screen.EmailExportImport(r.itemId)
             if (stack.top.screen != screen) stack.push(screen)
         }
-        NavRequest.ImportedArchive -> {
-            val screen = Screen.ImportedArchive()
+        NavRequest.ImportedArchive, NavRequest.MuxArchives -> {
+            val screen = Screen.MuxAccount
             if (stack.top.screen != screen) stack.push(screen)
         }
         NavRequest.Requests -> stack.popToRoot()

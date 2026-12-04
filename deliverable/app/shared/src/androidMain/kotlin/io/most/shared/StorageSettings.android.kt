@@ -65,15 +65,6 @@ internal actual fun StorageSettings(onModels: () -> Unit) {
     }
 
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StorageBackupHook.export?.let { export ->
-            SettingsRow("Export data", "Save a portable archive", onClick = export)
-        }
-        StorageBackupHook.importData?.let { importData ->
-            SettingsRow("Import data", "Review or restore a mux data archive", onClick = importData)
-        }
-        StorageBackupHook.schedule?.let { schedule ->
-            SettingsRow("Scheduled backup", "Choose a folder and how many verified copies to keep", onClick = schedule)
-        }
         val result = inventory
         Row(verticalAlignment = Alignment.CenterVertically) {
             val label = if (result == null) "App storage" else {

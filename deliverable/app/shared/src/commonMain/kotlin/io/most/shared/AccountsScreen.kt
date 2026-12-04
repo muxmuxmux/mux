@@ -63,7 +63,6 @@ fun AccountsScreen(
     onAccount: (String) -> Unit = {},
     onGlobalSettings: () -> Unit = {},
     onMuxAccount: () -> Unit = {},
-    onMuxImport: () -> Unit = onMuxAccount,
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var accountsLoaded by remember { mutableStateOf(false) }
@@ -119,6 +118,10 @@ fun AccountsScreen(
     val netById = nets.associateBy { it.id }
     // Google Photos opens its settings page; every other account its account settings.
     fun open(acc: Account) {
+        if (acc.importedPlaceholder) {
+            netById[acc.network]?.let(::add)
+            return
+        }
         if (acc.network == GPhotosNetwork) AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key))
         else onAccount(acc.id)
     }
@@ -171,7 +174,7 @@ fun AccountsScreen(
                     icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
             }
             item(key = "mux-account") {
-                SettingsRow("Mux", "Backup and settings outbox",
+                SettingsRow("Mux", "Import and export archives",
                     icon = if (NetworkLogos.colour) MuxLogo else networkGlyph(MuxAINetwork),
                     iconTint = if (NetworkLogos.colour) Color.Unspecified else MaterialTheme.colorScheme.onSurface,
                     onClick = onMuxAccount)
@@ -223,11 +226,7 @@ fun AccountsScreen(
                     FileImportRow(api, owner, entry.provider, entry.ownerLabel) { importAccountId = owner.id }
                 }
             }
-            item(key = "mux-import") {
-                AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
-                    icon = { NetworkIcon(MuxAINetwork, 20) },
-                    onOpen = onMuxImport)
-            }
+
         }
     }
     if (pickingNetwork) ModalBottomSheet(onDismissRequest = { pickingNetwork = false }) {
@@ -310,7 +309,7 @@ private fun AccountListRow(acc: Account, nativeState: String?, onClick: () -> Un
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
         add(accountNetworkLabel(acc.network))
-        add(nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
+        add(if (acc.importedPlaceholder) "Needs sign-in" else nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
         if (acc.prefs.muted) add("muted")
     }.joinToString(" · ")
     val name = when {
