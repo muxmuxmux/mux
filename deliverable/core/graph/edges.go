@@ -330,6 +330,7 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it
 		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE it.kind = 'email' AND it.relation_type = '' AND ii.role IN ('from', 'to', 'cc') AND it.ts >= ?
+			AND NOT `+store.BulkMailItem+`
 		ORDER BY 1`, []any{since}, func(_ int64, subject string, members []int64) {
 		if len(members) < 2 || len(members) > maxEmailPeople {
 			return

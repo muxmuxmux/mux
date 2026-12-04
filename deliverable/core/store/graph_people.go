@@ -9,6 +9,9 @@ import (
 
 const confirmedDirectoryRelation = `('friend','connection','contact','address_book','photo')`
 
+// BulkMailItem matches bulk classification saved with an email item (alias it).
+const BulkMailItem = `(CASE WHEN json_valid(it.payload) THEN COALESCE(json_extract(it.payload, '$.bulk'), 0) ELSE 0 END = 1)`
+
 // The Graph and the Map leave out stand-ins that are not people: the call log's one "Private
 // number" for every withheld caller, and SMS sender IDs and short codes (a bank, a delivery
 // service). Their threads stay in the inbox.
@@ -54,7 +57,12 @@ func (s *Store) GraphKnownPeople(ctx context.Context, profileID string, githubOn
 					AND i.id IN (SELECT identity_id FROM small))
 				OR (src.origin='roster' AND i.id IN (SELECT identity_id FROM rsmall))))
 			OR (? AND i.network<>'github' AND p.tier IN ('engaged','card') AND
-				NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id=i.id)))`, string(rawOwners), graphSmallGroup, graphSmallGroup, graphSmallGroup, all, all, all)
+				NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id=i.id)
+				AND (i.network NOT IN ('email','gmail','outlook','imap','pop3')
+					OR NOT EXISTS (SELECT 1 FROM most_item_identity ii JOIN most_item it ON it.id=ii.item_id
+						WHERE ii.identity_id=i.id AND it.kind='email' AND `+BulkMailItem+`)
+					OR EXISTS (SELECT 1 FROM most_item_identity ii JOIN most_item it ON it.id=ii.item_id
+						WHERE ii.identity_id=i.id AND NOT (it.kind='email' AND `+BulkMailItem+`)))))`, string(rawOwners), graphSmallGroup, graphSmallGroup, graphSmallGroup, all, all, all)
 	if err != nil {
 		return nil, err
 	}

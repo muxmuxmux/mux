@@ -192,3 +192,21 @@ func TestDKIMAlignedOutcome(t *testing.T) {
 		t.Fatalf("dkim domains = %v", a.DKIM)
 	}
 }
+
+func TestParseKeepsGraphBulkMailClassification(t *testing.T) {
+	for _, tc := range []struct {
+		header string
+		bulk   bool
+	}{
+		{"List-Id: <news.example.com>\r\n", true},
+		{"List-Unsubscribe: <https://example.com/unsubscribe>\r\n", true},
+		{"Precedence: junk\r\n", true},
+		{"Reply-To: Alice <alice@example.com>\r\n", false},
+	} {
+		raw := []byte("From: Alice <alice@example.com>\r\nSubject: Example mail\r\n" + tc.header + "\r\nMessage body.")
+		p, err := Parse(raw)
+		if err != nil || p.Bulk != tc.bulk {
+			t.Fatalf("classification for %q: %+v, %v", tc.header, p, err)
+		}
+	}
+}

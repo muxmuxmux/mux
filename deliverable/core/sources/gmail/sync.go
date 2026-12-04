@@ -56,6 +56,8 @@ type Payload struct {
 	// AutoReply marks a received automatic reply, which never notifies (email.md "Auto-replies
 	// and out of office").
 	AutoReply bool `json:"auto_reply,omitempty"`
+	// Bulk is the per-message header classification used by Graph and correspondence counts.
+	Bulk bool `json:"bulk,omitempty"`
 	// Unreadable marks the placeholder of a quarantined message, and RawSize is that message's
 	// size on the server (email.md, Messages that fail to store).
 	Unreadable bool  `json:"unreadable,omitempty"`
@@ -964,7 +966,7 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 		HasHTML: parsed.HTML != "", RemoteImgs: parsed.RemoteImages, Attachments: parsed.Attachments,
 		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Starred: hasFlag(m.flags, imap.FlaggedFlag), Labels: m.labels,
 		Truncated: truncated, CompactMIME: compact, AttachmentSource: source,
-		AutoReply: parsed.AutoReply && !fromMe,
+		AutoReply: parsed.AutoReply && !fromMe, Bulk: parsed.Bulk,
 	}
 	if parsed.Auth.DMARC != "" || parsed.Auth.Domain != "" || parsed.Auth.Server != "" || len(parsed.Auth.DKIM) > 0 {
 		a := parsed.Auth

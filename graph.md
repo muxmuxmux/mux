@@ -1312,6 +1312,9 @@ is sent anywhere.
   cannot establish the group size, a partial chat member list does not make that group small. A
   complete current roster supplies the members of its linked chat, including members missing
   from the chat’s initial sync.
+- Mail marked as bulk by its headers does not establish a relationship, create a Graph link, or
+  become a source of general facts from email text. The dedicated event and network email readers
+  still use their own templates.
 - Graph and Map admit known people, contact cards, named Google Photos people and confirmed
   roster relationships such as friends and connections. Incidental observations stay searchable.
   An issue or pull request contributes GitHub contacts only when its exact account has an authored

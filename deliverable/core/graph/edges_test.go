@@ -337,3 +337,31 @@ func TestGroupChatUsesCurrentCompleteRoster(t *testing.T) {
 		t.Fatal("the user should link only to current members of the group")
 	}
 }
+
+func TestBulkMailDoesNotCreateGraphRelationships(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person("Alice", "engaged", "email/alice@example.com")
+	bob := f.person("Bob", "engaged", "email/bob@example.com")
+	newsletter := f.person("Newsletter", "engaged", "email/news@example.com")
+	f.email("Community newsletter", "email/alice@example.com", "email/bob@example.com")
+	f.mail("news@example.com", "Monthly edition", "I moved to Vienna", f.now.Add(-24*time.Hour))
+	if _, err := f.st.DB.Exec(`UPDATE most_item SET payload = json_set(payload, '$.bulk', 1) WHERE kind = 'email'`); err != nil {
+		t.Fatal(err)
+	}
+	f.on()
+	n, err := f.g.networkOf(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.persons[newsletter] != nil || n.edges[pairOf(alice, bob)] != nil {
+		t.Fatal("bulk mail contributed a person or shared mail edge")
+	}
+	if learned, err := f.g.ScanPass(f.ctx); err != nil || learned {
+		t.Fatalf("bulk mail contributed facts from text: learned=%t, err=%v", learned, err)
+	}
+	f.email("Shared plan", "email/alice@example.com", "email/bob@example.com")
+	f.g.MainChanged()
+	if c := mustConn(t, f, alice, "Bob"); c.Line != "1 email together" {
+		t.Fatalf("regular mail no longer establishes an edge: %+v", c)
+	}
+}

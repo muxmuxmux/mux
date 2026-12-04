@@ -534,7 +534,7 @@ func (s *Store) RecordCorrespondents(ctx context.Context) (int, error) {
 		FROM most_item it
 		JOIN most_account a ON a.id = it.account_id AND a.kind = 'email'
 		JOIN most_item_identity ii ON ii.item_id = it.id AND ii.role IN ('to', 'cc')
-		WHERE it.from_me = 1
+		WHERE it.from_me = 1 AND NOT `+BulkMailItem+`
 		GROUP BY ii.identity_id, it.account_id
 		ON CONFLICT (identity_id, account_id, origin) DO UPDATE SET
 			last_seen = MAX(last_seen, excluded.last_seen), uses = excluded.uses, relation = 'correspondent'`, ts)
