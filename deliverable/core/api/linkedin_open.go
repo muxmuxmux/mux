@@ -154,6 +154,17 @@ func (c *Core) openLinkedInProfile(ctx context.Context, personID int64, profileI
 		if err != nil || id == 0 {
 			return unavailable
 		}
+		if matched.UserInfo != nil && usableSearchAvatar(matched.UserInfo.Avatar) {
+			// Bind the connector callback to the exact login that verified this member.
+			photo := *matched.UserInfo.Avatar
+			photo.Get = func(ctx context.Context) ([]byte, error) {
+				if !sameLogin() {
+					return nil, context.Canceled
+				}
+				return matched.UserInfo.Avatar.Get(ctx)
+			}
+			go c.applySearchAvatar(target, matched.UserID, &photo)
+		}
 		return linkedInOpenResult{State: "available", PersonID: id}
 	})
 }

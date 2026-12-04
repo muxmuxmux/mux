@@ -102,7 +102,8 @@ those accounts.
   it syncs, plus the connector's messaging typeahead search while the user types in a search field,
   within the limits of [directory.md](directory.md#rate-limits). Opening an imported LinkedIn
   profile explicitly also allows one bounded typeahead request on the importing account and, if
-  needed, one batch of slug reads to verify the result. It never pages through connections
+  needed, one batch of slug reads to verify the result. Only the verified result's supplied photo
+  may use the existing live-result avatar download and cooldown. It never pages through connections
   or profiles; the user's connections come from their own `Connections.csv` export. To recognize
   those connections it also reads public profile slugs: one request for a member the user opens,
   and in the background batched reads of at most 10 members that may be the user's connections, at

@@ -221,7 +221,8 @@ internal fun ProfileScreen(
         load()
         loadFacts()
         api.client.events.collect {
-            if (it.isNearbyProfileEvent() || it.type() == "account.changed" || it.type() == "steam.presence.changed") load()
+            if (it.isNearbyProfileEvent() || it.type() == "account.changed" ||
+                it.type() == "steam.presence.changed" || personId in it.changedAvatarPeople()) load()
             if (it.type() in setOf("graph.changed", "gphotos.changed", "profiles.changed", "directory.changed", "people.changed")) loadFacts()
         }
     }

@@ -223,7 +223,10 @@ slugs and, if necessary, makes one batched read for candidates missing slugs. It
 member. Unresolved, conflicting or ambiguous results leave the archive contact available. A profile
 shows whether LinkedIn details are available, being checked, or unavailable. The check shares the
 account's search and lookup budgets and backoff. Repeated opens share an in-flight check and cache
-unsuccessful outcomes for five minutes. Only the visible profile triggers this check.
+unsuccessful outcomes for five minutes. Only the visible profile triggers this check. If typeahead
+supplies a photo for the verified member, mux uses the existing live-result avatar cache and
+refresh cooldown to save it. The archive and other available photos remain usable if the result
+has no photo or its download fails.
 
 **Messenger Import** reads Facebook's JSON export ZIP or the extracted friends JSON. It accepts the
 friends list as `friends.json`, `your_friends.json` or numbered `your_friends_N.json` files, wrapped
