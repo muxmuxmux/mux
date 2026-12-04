@@ -37,7 +37,7 @@ func TestMailHistoryUpgradeFromV58(t *testing.T) {
 		t.Fatalf("integrity check = %q, %v", integrity, err)
 	}
 	var v int
-	if err = db.QueryRowContext(ctx, `SELECT version FROM most_version`).Scan(&v); err != nil || v != 59 {
+	if err = db.QueryRowContext(ctx, `SELECT version FROM most_version`).Scan(&v); err != nil || v != CurrentSchemaVersion() {
 		t.Fatalf("version %d, %v", v, err)
 	}
 	var native, network string

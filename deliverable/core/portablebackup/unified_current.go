@@ -135,31 +135,13 @@ func withCurrentArchive(ctx context.Context, parent, token string, expected Unif
 			Scan(&preview.Conversations, &preview.Items, &preview.Attachments, &preview.Unavailable); err != nil {
 			return err
 		}
-		archive.Conversations = archiveRows(ctx, db, `SELECT id,network,account_id,provider_id,native_id,kind,title
-			FROM conversations WHERE id>0 AND native_id<>'' ORDER BY id`, func(row *sql.Rows, value *store.CurrentArchiveConversation) error {
-			return row.Scan(&value.SourceID, &value.Network, &value.AccountID, &value.ProviderID, &value.NativeID, &value.Kind, &value.Title)
-		})
-		archive.Items = archiveRows(ctx, db, `SELECT m.id,m.conversation_id,m.timestamp,m.native_id,m.kind,coalesce(i.name,''),
-			m.summary,m.relation_type,m.relates_to,m.attachment,m.outgoing,m.retained,m.attachment_unavailable`+currentArchiveMessagesFrom+
-			` ORDER BY m.id`, func(row *sql.Rows, value *store.CurrentArchiveItem) error {
-			return row.Scan(&value.SourceID, &value.ConversationSourceID, &value.Timestamp, &value.NativeID, &value.Kind,
-				&value.SenderName, &value.Summary, &value.RelationType, &value.RelatesTo, &value.Attachment, &value.Outgoing,
-				&value.Retained, &value.AttachmentUnavailable)
-		})
+		setArchiveHistory(ctx, db, "", &archive)
 		if err = db.QueryRowContext(ctx, "SELECT count(*)"+currentArchiveMembersFrom).Scan(&preview.Members); err != nil {
 			return err
 		}
 		if err = db.QueryRowContext(ctx, "SELECT count(*)"+currentArchiveParticipantsFrom).Scan(&preview.Participants); err != nil {
 			return err
 		}
-		archive.Members = archiveRows(ctx, db, "SELECT r.conversation_id,r.identity_id"+currentArchiveMembersFrom,
-			func(row *sql.Rows, value *store.CurrentArchiveParticipant) error {
-				return row.Scan(&value.ParentSourceID, &value.IdentitySourceID)
-			})
-		archive.Participants = archiveRows(ctx, db, "SELECT r.message_id,r.identity_id,r.role"+currentArchiveParticipantsFrom,
-			func(row *sql.Rows, value *store.CurrentArchiveParticipant) error {
-				return row.Scan(&value.ParentSourceID, &value.IdentitySourceID, &value.Role)
-			})
 	}
 	if preview.GraphRows > 0 {
 		archive.Graph = currentArchiveGraph(ctx, db, original.Unified.Version)
@@ -172,6 +154,12 @@ func withCurrentArchive(ctx context.Context, parent, token string, expected Unif
 					preview.MapRows++
 				}
 			}
+		}
+	}
+	if transfer && original.Unified.Version >= 2 {
+		archive.Carried, err = currentCarriedArchives(ctx, db, archive, *original.Unified, selection, &preview)
+		if err != nil {
+			return err
 		}
 	}
 	return use(preview, archive)
@@ -274,6 +262,10 @@ const currentArchiveContactCounts = currentArchiveContactsCTE + `, contacts AS M
 	(SELECT count(*) FROM people WHERE id NOT IN (SELECT contact_id FROM contacts))`
 
 func currentArchiveContacts(ctx context.Context, db *sql.DB, version int) iter.Seq2[store.CurrentArchiveContact, error] {
+	return scopedArchiveContacts(ctx, db, version, "")
+}
+
+func currentArchiveContactFields(version int) string {
 	fields := `SELECT k.identity_id,k.kind,k.value FROM identity_keys k WHERE k.kind IN ('email','phone','username')`
 	if version >= 4 {
 		fields += ` UNION SELECT i.id,c.value->>'$.kind',c.value->>'$.value' FROM seats i JOIN contact_details c
@@ -281,7 +273,12 @@ func currentArchiveContacts(ctx context.Context, db *sql.DB, version int) iter.S
 			UNION SELECT d.identity_id,j.value->>'$.kind',j.value->>'$.value' FROM device_contact_details d,
 			json_each(CASE WHEN json_valid(d.details) THEN d.details ELSE '[]' END) j WHERE j.type='object'`
 	}
-	return archiveRows(ctx, db, currentArchiveContactsCTE+`, all_fields AS (`+fields+`), identity_fields AS (
+	return fields
+}
+
+func scopedArchiveContacts(ctx context.Context, db *sql.DB, version int, prefix string) iter.Seq2[store.CurrentArchiveContact, error] {
+	fields := currentArchiveContactFields(version)
+	return archiveRows(ctx, db, prependArchiveScope(prefix, currentArchiveContactsCTE)+`, all_fields AS (`+fields+`), identity_fields AS (
 		SELECT identity_id,json_group_array(json_object('kind',kind,'value',value) ORDER BY kind,value) AS fields
 		FROM all_fields WHERE length(kind) BETWEEN 1 AND 64 AND length(value) BETWEEN 1 AND 4096 GROUP BY identity_id
 	) SELECT i.contact_id,coalesce(p.name,min(i.name)),json_group_array(json_object('SourceID',i.id,'Network',i.network,
