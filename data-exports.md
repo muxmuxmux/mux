@@ -46,7 +46,7 @@ archive folder on that device. Choose or change that folder from schedule settin
 Mux stages the file privately and verifies the exact bytes. Supply the export's encryption key
 when requested. Review the destination profile, supported categories and counts, and records that
 will stay in the file. Everything uses Global as the destination. Choose **Contacts**, **Message
-history**, **Graph**, and **Map** where present. Account descriptors are always included when present.
+history**, and **Graph & Map** where present. Account descriptors are always included when present.
 Confirm only after review. Changing the file, selection, or destination requires a fresh verified
 review. Apply verifies the same file and target and commits the selected changes atomically.
 An unreadable, empty, incomplete, locked, or unsupported file leaves the library untouched.
