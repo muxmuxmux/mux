@@ -3046,10 +3046,9 @@ The groups, in order, and what each page holds:
   attempts Messenger reports left and the restore's progress (see
   [login-and-health.md](login-and-health.md#account-settings)).
   The assistant account's **mux assistant** row opens [Mux AI settings](mux-ai.md#settings).
-  The **Mux** row directly below Global settings opens archive export, scheduled backup and the Export folder
-  where supported. The **Import from Mux** row in **Imports** opens archive review. On Mac it also
-  opens the Import folder and recovery code controls. Both rows show the white Mux mark on its teal
-  tile in light and dark themes. LinkedIn, Facebook and Instagram import rows in **Imports** open the
+  The **Mux** row directly below Global settings opens [Mux archives](data-exports.md#mux-archives)
+  with **Import** and **Export** sections. It shows the white Mux mark on its teal tile in light
+  and dark themes. LinkedIn, Facebook and Instagram import rows in **Imports** open the
   exact owning account’s importer. On Android the first visit opens sign-in in the provider
   browser. The import view shows the last successful import and the provider's dated export
   activity. It offers one primary action for the current state, checking for ready exports
@@ -3187,65 +3186,11 @@ for confirmation and may leave SQLite file lengths unchanged.
 
 #### Portable backups
 
-**Export data** writes a portable archive to a location chosen in Android's document picker.
-The format includes a versioned manifest with row counts by category and network and tables
-with stable archive references. **Scheduled backup** writes the same format once a week when Android
-can run the job. Turning on a new schedule also queues a first backup as soon as Android
-allows. The first backup and weekly run share one write lease. Existing daily schedules switch
-to a weekly job with their saved folder and retention. The switch starts a new weekly interval.
-Changing retention keeps the existing cadence. Both offer encrypted or unencrypted archives and
-default to encrypted. New plaintext backups use the `.mux` extension and encrypted backups
-use `.age`. Android and macOS can read both `.mux` and legacy `.most` plaintext backups
-after the coordinated update. The plaintext header stays the same. Anyone with access to an unencrypted file can read its contents.
-An encrypted export displays its recovery code
-after verification. A scheduled code is saved separately by the user before enabling the job
-and is wrapped by Android Keystore on that phone. Recovery code screens block screenshots
-and provide an explicit sensitive copy action.
-
-**Include sign-ins** on the export screen is off by default. Turning it on shows what the
-[sign-in file](data-exports.md#sign-ins-between-devices) copies and what the Mac links again,
-with the warning that the file and passphrase together give access to those accounts. The user
-enters and confirms a passphrase of at least 12 characters. After the archive is written and
-verified, the export asks for a second document location and writes the `.muxlogins` file there,
-then shows its expiry time. Scheduled backups never include sign-ins.
-
-Scheduled backup keeps 1–10 recent verified backups and defaults to two for new schedules.
-Retention counts verified owned copies with either plaintext extension alongside encrypted copies.
-The extension change leaves existing files in place and regular retention still applies.
-Existing users retain their saved count, including when switching from a Photos-only schedule.
-The previous schedule's files stay in its folder when it is turned off or replaced. Storage
-estimates one copy from a bounded scan of local database and attachment file sizes, even
-before the first backup. The form multiplies that estimate by the chosen count. The projection
-can omit local data, and the scan may miss files. When the scan is incomplete, a verified
-archive of the chosen encryption mode can supply the estimate. The next write can require
-extra space before cleanup.
-
-On Mac, **Imported archive data** opens read-only conversations from the current-library import.
-Chat **Info** lists recorded members. Archived email shows To and Cc, and shows Bcc on sent
-email only. Members and recipients open their archived contact when one was imported. A missing
-contact is shown as a placeholder. These views use archive-scoped records and offer no sending
-or live membership actions.
-
-After a Mac archive import, **Choose sign-in file…** takes the matching `.muxlogins` file and its
-passphrase, and **Review sign-ins** opens it. Its preview groups accounts as **Copy to this Mac**, **Link this Mac**, **Sign in
-again** and **Stays on your phone**, by network and account name, with no secret values.
-**Restore sign-ins** restores the Copy group and reports each account as connected, already on
-this Mac, or not accepted with the server's reason. **Finish setting up this device** in **Accounts**
-then lists the remaining accounts until each is linked or dismissed. Each row opens the
-network's normal sign-in on the Mac; a row is marked done when that account appears.
-
-**Import data** copies the selected document to private staging and verifies that snapshot.
-It presents counts by category and network and prepares the selection against the verified
-snapshot fingerprint. The user selects which categories and networks to restore and confirms
-the selection on a fresh
-installation. Network filters apply to network-scoped data. Local data follows category
-selection. Before confirming, the user sees how many records will appear in the fresh store and
-how many will be preserved in a private recovery bundle. The latter do not appear in the inbox.
-Contacts, locally resolvable preferences, Google Photos metadata, supported Graph rows, and
-Blast groups and templates can appear in the fresh store. Provider history, directory provenance
-and account-specific sending choices stay in the recovery bundle until the app supports account
-matching and deduplication. An existing inbox can review a backup. Applying it requires a fresh
-store. Legacy Google Photos restore remains available through Import data on a fresh installation.
+The [Mux account](data-exports.md#mux-archives) is the archive entry on Android and Mac.
+Its one-off import verifies and previews the exact file and destination before adding selected
+data to the current library. Its one-off export writes an encrypted archive and allows explicit
+key reveal. The schedule controls share a folder. Scheduled export reports detected files,
+retention and export verification. Legacy fresh-setup restore remains available during setup.
 
 The decoded archive is a USTAR stream containing `manifest.json`, `storage.sqlite`, optional
 `settings.json`, and verified files under `blobs/`. Plaintext documents prefix the stream with
