@@ -37,7 +37,10 @@ account opens its existing import page. The email's links remain in the original
 
 **Settings → Accounts → Mux** is the same entry on Android and Mac. It contains two sections,
 **Import** and **Export**. Each offers one one-off action and a schedule control beneath it.
-**Import** opens a file picker and a single review flow. **Export** opens the destination picker.
+**Import** opens a file picker and a single review flow. **Export** asks for the destination
+before preparing the archive. On Android, choose a folder for a newly named archive. On Mac,
+choose a file name and folder. Mux verifies the private draft before creating the output, then
+reopens and verifies the saved file. Cancelling the picker creates no archive.
 **Scheduled import** and **Scheduled export** configure their jobs. Their settings use one shared
 archive folder on that device. Choose or change that folder from schedule settings.
 
@@ -86,7 +89,7 @@ Scheduled transfer uses one operation at a time. If both jobs are due, import ru
 
 **Scheduled export** lists detected files with their status, including empty or unreadable files,
 and shows how many verified owned exports to keep. **Export now** runs the scheduled export
-immediately. Mux first verifies a private staged artifact, then publishes it through the document
+immediately in the shared folder. Mux first verifies a private staged artifact, then publishes it through the document
 provider. It uses a temporary provider object and finalizes it when supported. Mux reopens the output
 and verifies the nonempty authenticated bytes against the staged receipt before reporting success
 or pruning older owned exports. A failed attempt cleans up only objects proven to belong to that
