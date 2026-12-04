@@ -23,6 +23,7 @@ data class Thread(
     val groupId: Long = 0,
     val conversationId: Long = 0,
     val conversationKind: String = "",
+    val archiveReadOnly: Boolean = false,
     val conversationIds: List<Long> = emptyList(),
     val title: String = "",
     val avatar: String = "",

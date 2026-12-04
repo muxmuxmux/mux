@@ -30,6 +30,7 @@ data class Conversation(
     val unreadCount: Int = 0,
     val muted: Boolean = false,
     val archived: Boolean = false,
+    val archiveReadOnly: Boolean = false,
     val pinned: Boolean = false,
     val threadKind: String = "",
     val threadPersonId: Long? = null,
@@ -50,6 +51,7 @@ data class Item(
     val accountId: String = "",
     val conversationId: Long = 0,
     val kind: String = "message",
+    val archiveReadOnly: Boolean = false,
     val nativeId: String = "",
     val eventType: String = "",
     val senderName: String = "",
@@ -118,6 +120,7 @@ data class Account(
     val outgoingSmtp: Boolean = false,
     /** Set while the account needs the user (login-and-health.md "Needs attention"). */
     val attention: AccountAttention? = null,
+    val importedPlaceholder: Boolean = false,
 )
 
 /** The user's settings for one account (login-and-health.md "Account settings"). */

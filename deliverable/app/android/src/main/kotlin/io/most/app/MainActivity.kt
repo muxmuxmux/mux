@@ -37,17 +37,9 @@ class MainActivity : ComponentActivity() {
     private var phoneToolsHost by mutableStateOf<io.most.shared.PhoneToolsHost?>(null)
     /** Why the core could not start, shown instead of the app; null while it opens or once open. */
     private var coreStartError by mutableStateOf<String?>(null)
-    private val backupFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val intent = result.data
-        BackupSchedulePanel.select(intent?.data, intent?.flags ?: 0)
-    }
+    private val archiveTransfer = AndroidArchiveTransfer(this)
+    private val archiveSchedules = AndroidArchiveSchedules(this)
     private var legacyPhotos by mutableStateOf(false)
-    private val dataExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
-        DataArchivePanel.write(applicationContext, it)
-    }
-    private val loginsExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
-        DataArchivePanel.writeLogins(applicationContext, it)
-    }
     private val dataImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         DataArchivePanel.read(applicationContext, it)
     }
@@ -191,7 +183,7 @@ class MainActivity : ComponentActivity() {
                     onDiscard = { PortableBackup.discard(applicationContext) },
                     onConfirm = { PortableBackup.activate(applicationContext) },
                 )
-                StorageArchives(fresh = true)
+                StorageArchives()
             }
             return
         }
@@ -208,9 +200,6 @@ class MainActivity : ComponentActivity() {
         settingsExchange.bind()
         McpAndroid.install(applicationContext)
         CalendarWorkspaceAndroid.connect(this)
-        io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
-        io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
-        io.most.shared.StorageBackupHook.importData = { DataArchivePanel.open(DataArchivePanel.Screen.Import) }
         io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
         io.most.shared.PhoneContactsHook.requestWrite = { contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS) }
         io.most.shared.PhoneContactsHook.requestSaveAccess = {
@@ -389,16 +378,6 @@ class MainActivity : ComponentActivity() {
                 App(AndroidCore, qaChecklist = qaChecklist)
                 phoneToolsHost?.let { io.most.shared.MostTheme { io.most.shared.PhoneToolsOverlay(it) } }
                 BackupRestoredDialog()
-                BackupScheduleDialog(applicationContext) {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
-                    )
-                    runCatching { backupFolder.launch(intent) }.onFailure {
-                        BackupSchedulePanel.notice = "Android could not open a folder picker."
-                    }
-                }
-                StorageArchives(fresh = false)
                 if (DataArchivePanel.restored) {
                     AlertDialog(
                         onDismissRequest = DataArchivePanel::acknowledge,
@@ -423,7 +402,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         phoneToolsHost = phoneTools.start()
-        BackupSchedulePanel.ensureRegistration(applicationContext)
+        archiveTransfer.bind()
+        archiveSchedules.bind()
         if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             Notifications.appResumed = true
             tellAppVisible(true)
@@ -444,21 +424,9 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun StorageArchives(fresh: Boolean) {
+    private fun StorageArchives() {
         DataArchiveDialog(
             applicationContext,
-            fresh,
-            onExport = {
-                val filename = if (DataArchivePanel.encrypted) "mux-data.age" else "mux-data.mux"
-                runCatching { dataExport.launch(filename) }.onFailure {
-                    DataArchivePanel.message = "Android could not open a document picker."
-                }
-            },
-            onExportLogins = {
-                runCatching { loginsExport.launch("mux-signins.muxlogins") }.onFailure {
-                    DataArchivePanel.message = "Android could not open a document picker."
-                }
-            },
             onImport = {
                 runCatching { dataImport.launch(arrayOf("*/*")) }.onFailure {
                     DataArchivePanel.message = "Android could not open a document picker."
@@ -515,6 +483,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        archiveTransfer.unbind()
         phoneTools.onDestroy()
         super.onDestroy()
     }

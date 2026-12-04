@@ -102,7 +102,7 @@ data class GraphNetworkNode(
 data class GraphNetworkAccount(val id: String = "", val network: String = "", val name: String = "")
 
 @Serializable
-data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double = 0.0, val manual: Boolean = false)
+data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double = 0.0, val manual: Boolean = false, val archived: Boolean = false)
 
 @Serializable
 data class GraphNetworkCircle(
@@ -261,6 +261,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
         compared = emptyList()
     }
     fun toggleCompare(id: Long) {
+        if (id <= 0) return
         compared = if (id in compared) compared - id else compared + id
     }
     var focusedOnOpen by remember(focusPerson) { mutableStateOf(false) }
@@ -297,7 +298,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
         api.client.events.collect { evt ->
             evt.exchangedPreference(ShowMePrefKey)?.let { showMe = showMeOf(it) }
             when (evt.type()) {
-                "people.changed", "graph.changed", "discovery.changed", "profiles.changed", "person.avatars_changed",
+                "people.changed", "graph.changed", "archive.current.changed", "discovery.changed", "profiles.changed", "person.avatars_changed",
                 "account.changed", "account.removed" -> {
                     GraphNetworkPrefetch.clear()
                     requestedRevision++
@@ -617,7 +618,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                             ConnectionSourceBadge("Added by you")
                                         }
                                     }
-                                    if (picked != null) TextButton(onClick = { onOpenProfile(picked.id) }) { Text("Open profile") }
+                                    if (picked != null && picked.id > 0) TextButton(onClick = { onOpenProfile(picked.id) }) { Text("Open profile") }
                                     IconButton(onClick = { pickedId = null; pickedCircleId = null }) {
                                         Icon(Glyphs.Close, contentDescription = "Close selection", modifier = Modifier.size(20.dp))
                                     }
@@ -656,10 +657,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                                 }
                                             }
                                         } else null
-                                        CircleNameReason(reason, openGroup, person?.let { { onOpenProfile(it.id) } })
+                                        CircleNameReason(reason, openGroup, person?.takeIf { !it.archived && it.id > 0 }?.let { { onOpenProfile(it.id) } })
                                     }
                                     CirclePeopleRow(api, circlePeople, onOpenProfile)
-                                    if (onCompare != null && circlePeople.size >= 2) TextButton(onClick = {
+                                    if (onCompare != null && comparisonPeople(circlePeople.map { it.id }).size >= 2) TextButton(onClick = {
                                         onCompare(comparisonPeople(circlePeople.map { it.id }))
                                     }) { Text("Compare circle") }
                                 }
@@ -695,9 +696,9 @@ private fun CircleNameReason(reason: String?, openGroup: (() -> Unit)?, openPers
 private fun CirclePeopleRow(api: Api, people: List<ForceNode>, onOpenProfile: (Long) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(people, key = { it.id }) { person ->
-            Column(Modifier.width(64.dp).clickable(role = Role.Button, onClickLabel = "Open profile") {
+            Column(Modifier.width(64.dp).then(if (person.id > 0) Modifier.clickable(role = Role.Button, onClickLabel = "Open profile") {
                 onOpenProfile(person.id)
-            }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            } else Modifier).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.clearAndSetSemantics {}) {
                     Avatar(person.name, "", person.avatar, api, size = 40)
                 }

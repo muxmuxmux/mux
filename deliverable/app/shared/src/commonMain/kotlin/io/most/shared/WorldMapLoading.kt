@@ -17,10 +17,11 @@ internal data class WorldMarkerPage(
 internal suspend fun Api.worldMapSettings(): GraphMapData = client.request("graph.map.settings")
 
 internal suspend fun Api.worldMarkerPage(
-    revision: Long, offset: Int, limit: Int, viewport: PhotoCellQuery?, includeGuesses: Boolean,
+    revision: Long, offset: Int, limit: Int, viewport: PhotoCellQuery?, includeGuesses: Boolean, profileId: String = GlobalProfileId,
 ): WorldMarkerPage =
     withContext(Dispatchers.Default) {
         client.request("graph.map.markers", buildJsonObject {
+            put("profile_id", profileId)
             put("revision", revision)
             put("offset", offset)
             put("limit", limit)

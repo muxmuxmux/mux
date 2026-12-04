@@ -71,7 +71,7 @@ import kotlinx.serialization.json.put
 // shows only while the core says Graph is on; with Graph off the app is exactly as without it.
 
 @Serializable
-data class GraphPerson(val id: Long = 0, val name: String = "", val avatar: String = "")
+data class GraphPerson(val id: Long = 0, val name: String = "", val avatar: String = "", val archived: Boolean = false)
 
 @Serializable
 data class GraphEvidence(val source: String = "", val label: String = "", val ts: Long = 0, val note: String = "", val method: String = "")

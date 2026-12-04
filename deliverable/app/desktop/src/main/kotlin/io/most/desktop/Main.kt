@@ -21,13 +21,12 @@ import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import io.most.shared.App
-import io.most.shared.AppNavigation
-import io.most.shared.NavRequest
 import io.most.shared.DesktopBackActions
 import io.most.shared.LocalMacEmailWindow
 import io.most.shared.MostTheme
 import io.most.shared.Screen
-import io.most.shared.StorageBackupHook
+import io.most.shared.ArchiveTransferHook
+import io.most.shared.rethrowCancellation
 import io.most.shared.type
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -130,29 +129,20 @@ private fun FrameWindowScope.CoreWindow(
     val systemSources = remember(client, prefs) {
         if (prefs != null) MacSystemSources(client, prefs, scope) else null
     }
-    var archive by remember { mutableStateOf<MacArchive?>(null) }
-    val archiveInbox = remember(executable, prefs, exchange) {
-        if (executable != null && prefs != null) {
-            MacArchiveInbox(executable, prefs, window, scope, disconnectImportPreferences = {
-                exchange?.disconnectImport()
-            }) { archive = it }
-        }
-        else null
+    val archiveTransfer = remember(client, window) { MacArchiveTransfer(client, window) }
+    val archiveSchedules = remember(client, prefs, window, scope) {
+        prefs?.let { MacArchiveSchedules(client, it, window, scope) }
     }
-    DisposableEffect(exchange, executable, systemSources, archiveInbox) {
+    DisposableEffect(exchange, systemSources, archiveTransfer, archiveSchedules) {
         systemSources?.bind()
         exchange?.bind()
-        archiveInbox?.bind()
-        if (executable != null) {
-            StorageBackupHook.importData = {
-                chooseMacPath(window, "Choose mux archive")?.let { archive = MacArchive(executable, it) }
-            }
-        }
+        archiveSchedules?.bind()
+        ArchiveTransferHook.host = archiveTransfer
         onDispose {
             exchange?.unbind()
-            archiveInbox?.unbind()
+            archiveSchedules?.unbind()
             systemSources?.unbind()
-            StorageBackupHook.importData = null
+            if (ArchiveTransferHook.host === archiveTransfer) ArchiveTransferHook.host = null
         }
     }
     var started by remember { mutableStateOf(false) }
@@ -173,9 +163,13 @@ private fun FrameWindowScope.CoreWindow(
         }
     }
 
-    LaunchedEffect(archiveInbox, connected) {
-        if (connected && archiveInbox != null) while (true) {
-            archiveInbox.refresh()
+    LaunchedEffect(archiveSchedules, connected) {
+        if (connected && archiveSchedules != null) while (true) {
+            try {
+                archiveSchedules.poll()
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+            }
             delay(60_000)
         }
     }
@@ -319,13 +313,6 @@ private fun FrameWindowScope.CoreWindow(
         }
     }
 
-    archive?.let { session ->
-        MostTheme {
-            MacArchiveDialog(session, client, onClose = { archive = null }, onViewImported = {
-                AppNavigation.request(NavRequest.ImportedArchive)
-            })
-        }
-    }
     if (keychainMissing) MostTheme {
         KeychainMissingScreen(
             message, keyRecoveryNotice, keyRecoveryBusy,
