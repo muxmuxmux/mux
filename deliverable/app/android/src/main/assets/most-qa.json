@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261204-stories-talk-reconnect",
+  "buildId": "android-20261204-voice-and-speak",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2215,6 +2215,26 @@
     {
       "id": "mux-local-result-links",
       "description": "Open linked chats, messages, email, profiles and events from mux AI replies",
+      "destination": "inbox"
+    },
+    {
+      "id": "voice-clone-accepted-talk-routing",
+      "description": "Mux Talk can use your accepted trained voice",
+      "destination": "settings"
+    },
+    {
+      "id": "voice-clone-video-thumbnails",
+      "description": "Voice clone clips show thumbnails for local videos",
+      "destination": "settings"
+    },
+    {
+      "id": "voice-clone-video-import-progress",
+      "description": "Voice clone shows progress while importing videos",
+      "destination": "settings"
+    },
+    {
+      "id": "message-speak-aloud",
+      "description": "Speak individual chat messages aloud with local Talk voices",
       "destination": "inbox"
     }
   ]
