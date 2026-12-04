@@ -10,6 +10,8 @@ import (
 
 const SourceInstagramStories = "ig.stories"
 
+const storyMediaSpacing = 3 * time.Second
+
 func init() {
 	Sources = append(Sources, Source{ID: SourceInstagramStories, Name: "Instagram stories and Notes",
 		Group: "Stories and statuses", Reads: "Active stories and inbox Notes through the linked Instagram account.",
@@ -236,10 +238,14 @@ func (g *Graph) InstagramReadAllowed(ctx context.Context, account string) bool {
 	return !g.now().Before(g.metaTime(ctx, "ig/stop/"+account))
 }
 
+func (g *Graph) InstagramStoryMediaDelay(ctx context.Context, account string) time.Duration {
+	return g.metaTime(ctx, "ig/media/"+account).Add(storyMediaSpacing).Sub(g.now())
+}
+
 func (g *Graph) InstagramMediaReadStart(ctx context.Context, account string) (bool, error) {
 	now := g.now()
 	key := "ig/media/" + account
-	if !g.InstagramReadAllowed(ctx, account) || now.Before(g.metaTime(ctx, key).Add(3*time.Second)) {
+	if !g.InstagramReadAllowed(ctx, account) || now.Before(g.metaTime(ctx, key).Add(storyMediaSpacing)) {
 		return false, nil
 	}
 	return true, g.setMetaTime(ctx, key, now)

@@ -49,6 +49,10 @@ func (g *Graph) MessengerStoryForLoad(ctx context.Context, personID int64, key s
 	return "", ProviderStory{}, sql.ErrNoRows
 }
 
+func (g *Graph) MessengerStoryMediaDelay(ctx context.Context, account string) time.Duration {
+	return g.metaTime(ctx, "fb/story/media/"+account).Add(storyMediaSpacing).Sub(g.now())
+}
+
 func (g *Graph) MessengerStoryReadStart(ctx context.Context, account string, media bool) (bool, error) {
 	return g.messengerStoryReadStart(ctx, account, media, false)
 }
@@ -69,7 +73,7 @@ func (g *Graph) messengerStoryReadStart(ctx context.Context, account string, med
 		spacing = 5 * time.Minute
 	}
 	if media {
-		key, spacing = "fb/story/media/"+account, 3*time.Second
+		key, spacing = "fb/story/media/"+account, storyMediaSpacing
 	} else {
 		firstKey := "fb/story/first/" + account
 		first := g.metaTime(ctx, firstKey)

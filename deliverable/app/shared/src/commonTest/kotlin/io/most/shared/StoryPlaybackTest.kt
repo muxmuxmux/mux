@@ -29,6 +29,37 @@ class StoryPlaybackTest {
         assertEquals(StoryStep.Item(0), storyBackward(index = 0, hasPreviousPerson = false))
     }
 
+    @Test
+    fun enteringBackwardChoosesTheLastAvailableItemEvenIfItWasViewed() {
+        val stories = listOf(GraphStory(key = "first", viewed = true), GraphStory(key = "second"), GraphStory(key = "last", viewed = true))
+        assertEquals(2, storyEntryIndex(stories, backwards = true))
+        assertEquals(1, storyEntryIndex(stories))
+        assertEquals(0, storyEntryIndex(stories, key = "first"))
+        assertNull(storyEntryIndex(stories, key = "expired"))
+        assertNull(storyEntryIndex(emptyList(), backwards = true))
+    }
+
+    @Test
+    fun thePreloadWindowFollowsTheAdjacentItemsAcrossAuthors() {
+        val first = GraphStory(key = "first")
+        val last = GraphStory(key = "last")
+        val next = GraphStory(key = "next")
+        val previous = GraphStory(key = "previous")
+        assertEquals(listOf(last, previous), adjacentStories(listOf(first, last), 0, next, previous))
+        assertEquals(listOf(next, first), adjacentStories(listOf(first, last), 1, next, previous))
+        assertEquals(listOf(next, previous), adjacentStories(listOf(first), 0, next, previous))
+    }
+
+    @Test
+    fun onlyMetaStubsWithAnExactPersonChooseAProviderRead() {
+        val stub = GraphStory(key = "stub", personId = 7, stub = true)
+        assertEquals(StoryProviderTarget("stub", 7), stub.copy(network = "messenger").providerPrefetchTarget())
+        assertEquals(StoryProviderTarget("stub", 7), stub.copy(network = "instagram").providerPrefetchTarget())
+        assertNull(stub.copy(network = "telegram").providerPrefetchTarget())
+        assertNull(stub.copy(network = "instagram", personId = 0).providerPrefetchTarget())
+        assertNull(stub.copy(network = "instagram", stub = false).providerPrefetchTarget())
+    }
+
     private val now = 1_000_000L
     private fun person(id: Long, network: String, ts: Long, kind: String = "image", status: Boolean = false, viewed: Boolean = false) =
         GraphStoryPerson(GraphPerson(id, "Person $id"), listOf(network), unseenTs = if (viewed) 0 else ts,
@@ -47,6 +78,8 @@ class StoryPlaybackTest {
         val order = storyViewOrder(pins, listOf(fbNew, fbOld, viewedTg, igNew, waStatus, discord, pinnedIg))
         // A pin opens the chat, so the pinned person is not in the strip viewer's order.
         assertEquals(listOf(1L, 3L, 2L, 4L, 7L), order.map { it.stripId })
+        assertEquals(2L, storyNeighbour(order, 1, 1, setOf(3L))?.stripId)
+        assertEquals(1L, storyNeighbour(order, 2, -1, setOf(3L))?.stripId)
         assertEquals(3L, storyNeighbour(order, 1, 1)?.stripId)
         assertEquals(7L, storyNeighbour(order, 4, 1)?.stripId)
         assertNull(storyNeighbour(order, 1, -1))

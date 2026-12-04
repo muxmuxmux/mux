@@ -354,16 +354,8 @@ fun HubScreen(
     }
     var storyViewer by remember(profileId) { mutableStateOf<StripStoryOpen?>(null) }
     storyViewer?.let { open ->
-        val entry = open.entry
-        // The viewer plays on through the strip's people in order (graph.md "Stories and statuses").
-        val next = storyNeighbour(open.order, entry.stripId, 1)
-        val previous = storyNeighbour(open.order, entry.stripId, -1)
-        key(entry.stripId) {
-            PersonStoryViewer(api, entry.person.id, entry.person.name, open.key, groupId = entry.groupId,
-                onOpenProfile = onOpenProfile, onDismiss = { storyViewer = null }, onOpenChat = onOpenPerson,
-                onNextPerson = next?.let { { storyViewer = open.copy(entry = it, key = null) } },
-                onPreviousPerson = previous?.let { { storyViewer = open.copy(entry = it, key = null) } })
-        }
+        StripStoryViewer(api, open, onOpenProfile = onOpenProfile, onOpenChat = onOpenPerson,
+            onMove = { storyViewer = it }, onDismiss = { storyViewer = null })
     }
     val focus = remember { FocusRequester() }
     // While the rail offers Graph, its page's data and first pictures are fetched in the

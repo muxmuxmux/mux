@@ -51,14 +51,36 @@ internal fun storyViewOrder(pins: List<Thread>, stories: List<GraphStoryPerson>)
     return tiles.filter { it.preview.key.isNotBlank() && !it.preview.isFriendStatus && seen.add(it.stripId) }
 }
 
-/** A story viewer opened from the strip: who is showing, the exact story if one was tapped, and the order. */
-internal data class StripStoryOpen(val entry: GraphStoryPerson, val key: String?, val order: List<GraphStoryPerson>)
-
-/** The person [step] places away from [current] in [order], or null at either end. */
-internal fun storyNeighbour(order: List<GraphStoryPerson>, current: Long, step: Int): GraphStoryPerson? {
-    val i = order.indexOfFirst { it.stripId == current }
-    return if (i < 0) null else order.getOrNull(i + step)
+/** A story viewer opened from the strip keeps its original order during playback. */
+internal data class StripStoryOpen(
+    val entry: GraphStoryPerson, val key: String?, val order: List<GraphStoryPerson>, val direction: Int = 0,
+) {
+    fun move(to: GraphStoryPerson, direction: Int) = copy(entry = to, key = null, direction = direction)
 }
+
+/** The next available person in the given direction, or null at the end of the strip. */
+internal fun storyNeighbour(
+    order: List<GraphStoryPerson>, current: Long, step: Int, unavailable: Set<Long> = emptySet(),
+): GraphStoryPerson? {
+    val i = order.indexOfFirst { it.stripId == current }
+    if (i < 0) return null
+    return if (step < 0) order.subList(0, i).lastOrNull { it.stripId !in unavailable }
+    else order.subList(i + 1, order.size).firstOrNull { it.stripId !in unavailable }
+}
+
+internal fun storyEntryIndex(stories: List<GraphStory>, key: String? = null, backwards: Boolean = false): Int? = when {
+    stories.isEmpty() -> null
+    key != null -> stories.indexOfFirst { it.key == key }.takeIf { it >= 0 }
+    backwards -> stories.lastIndex
+    else -> firstNewStory(stories)
+}
+
+internal fun adjacentStories(
+    stories: List<GraphStory>, current: Int, nextAuthor: GraphStory?, previousAuthor: GraphStory?,
+): List<GraphStory> = listOfNotNull(
+    stories.getOrNull(current + 1) ?: nextAuthor,
+    stories.getOrNull(current - 1) ?: previousAuthor,
+)
 
 /** What tapping the author's name in the story viewer's header does (views.md "Story viewer header"). */
 internal sealed interface StoryAuthorAction {

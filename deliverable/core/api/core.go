@@ -282,6 +282,7 @@ type Core struct {
 	// storyRefreshWait holds open/resume story refreshes until a bridge connects.
 	storyRefreshWait storyRefreshWait
 	graphMessenger   sync.Mutex
+	storyPrefetch    storyPrefetch
 	// graphTGLogin replaces bridgeLogin for Graph's Telegram polls in tests.
 	graphTGLogin func(*store.Account) (*bridgev2.UserLogin, error)
 
