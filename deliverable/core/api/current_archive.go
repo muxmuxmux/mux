@@ -56,6 +56,11 @@ func (c *Core) applyArchive(ctx context.Context, profileID string, archive store
 	if err := c.publishCurrentArchiveBlobs(ctx, archive); err != nil {
 		return store.CurrentArchiveReceipt{}, err
 	}
+	for _, carried := range archive.Carried {
+		if err := c.publishCurrentArchiveBlobs(ctx, carried); err != nil {
+			return store.CurrentArchiveReceipt{}, err
+		}
+	}
 	receipt, err := c.Store.ApplyCurrentArchive(ctx, profileID, archive)
 	if err == nil && receipt.ContactsAdded+receipt.IdentitiesAdded+receipt.ConversationsAdded+receipt.ItemsAdded+receipt.GraphRowsAdded+receipt.AccountsAdded > 0 {
 		c.publish(map[string]any{"type": "archive.current.changed", "profile_id": receipt.ProfileID})
