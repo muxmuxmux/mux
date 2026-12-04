@@ -855,8 +855,10 @@ pairing test (see [roadmap.md](roadmap.md)) decides where gmessages runs:
 
 **Accounts → Phone SMS → Add** opts in to reading the phone’s sent and received SMS. Android asks
 for `READ_SMS` from that tap. Phone SMS is available in the private debug APK when its installer
-allows that restricted permission. Google Messages stays the default SMS app. Phone SMS reads no
-MMS, RCS, drafts or pending sends.
+allows that restricted permission. Google Messages stays the default SMS app. Phone SMS reads
+message text only from sent and received SMS. It checks the row IDs and types of unfinished
+SMS to catch them when the provider marks them sent, even if newer messages arrived in the
+meantime. It checks existing rows once when upgrading an older import and skips copies it already has.
 
 While Google Messages is starting, connected or syncing history, Phone SMS pauses provider reads.
 When Google Messages is unavailable, Phone SMS imports in batches from `Telephony.Sms` and checks

@@ -295,3 +295,73 @@ func TestPartialGroupChatUsesLinkedRosterSize(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupChatUsesCurrentCompleteRoster(t *testing.T) {
+	f := newFixture(t)
+	me := f.person("Me", "engaged", "whatsapp/me")
+	if _, err := f.st.DB.Exec(`UPDATE most_person SET is_self = 1 WHERE id = ?`, me); err != nil {
+		t.Fatal(err)
+	}
+	alice := f.person("Alice", "engaged", "whatsapp/alice")
+	bob := f.person("Bob", "engaged", "whatsapp/bob")
+	carol := f.person("Carol", "engaged", "whatsapp/carol")
+	f.group("Workshop", "whatsapp/alice", "whatsapp/carol")
+	cid, _, err := f.st.ConversationIDByNativeID(f.ctx, "grp1")
+	if err != nil || cid == 0 {
+		t.Fatalf("conversation: id %d, err %v", cid, err)
+	}
+	members, err := f.st.IdentityIDsByNative(f.ctx, "whatsapp", []string{"alice", "bob", "carol"})
+	if err != nil || len(members) != 3 {
+		t.Fatalf("fixture members: count %d, err %v", len(members), err)
+	}
+	for i, peer := range []string{"carol", "bob"} {
+		read := store.RosterRead{AccountID: "whatsapp:1", Now: f.now.UnixMilli() + int64(i), Groups: []store.RosterGroup{{
+			NativeID: "grp1", Size: 3, Complete: true, ConversationID: cid, Members: []int64{members["alice"], members[peer]},
+		}}}
+		if err := f.st.ApplyRoster(f.ctx, read); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.on()
+	n, err := f.g.networkOf(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := n.edges[pairOf(alice, bob)]; e == nil || e.kinds[EdgeGroup] == nil {
+		t.Fatal("current roster member missing from the chat's group edges")
+	}
+	if c := mustConn(t, f, alice, "Carol"); !strings.Contains(c.Line, fmt.Sprintf("(%d)", f.now.Year())) {
+		t.Fatalf("the member who left should have only a historical group link: %+v", c)
+	}
+	if n.meEdges[bob] == nil || n.meEdges[carol] != nil {
+		t.Fatal("the user should link only to current members of the group")
+	}
+}
+
+func TestBulkMailDoesNotCreateGraphRelationships(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person("Alice", "engaged", "email/alice@example.com")
+	bob := f.person("Bob", "engaged", "email/bob@example.com")
+	newsletter := f.person("Newsletter", "engaged", "email/news@example.com")
+	f.email("Community newsletter", "email/alice@example.com", "email/bob@example.com")
+	f.mail("news@example.com", "Monthly edition", "I moved to Vienna", f.now.Add(-24*time.Hour))
+	if _, err := f.st.DB.Exec(`UPDATE most_item SET payload = json_set(payload, '$.bulk', 1) WHERE kind = 'email'`); err != nil {
+		t.Fatal(err)
+	}
+	f.on()
+	n, err := f.g.networkOf(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.persons[newsletter] != nil || n.edges[pairOf(alice, bob)] != nil {
+		t.Fatal("bulk mail contributed a person or shared mail edge")
+	}
+	if learned, err := f.g.ScanPass(f.ctx); err != nil || learned {
+		t.Fatalf("bulk mail contributed facts from text: learned=%t, err=%v", learned, err)
+	}
+	f.email("Shared plan", "email/alice@example.com", "email/bob@example.com")
+	f.g.MainChanged()
+	if c := mustConn(t, f, alice, "Bob"); c.Line != "1 email together" {
+		t.Fatalf("regular mail no longer establishes an edge: %+v", c)
+	}
+}

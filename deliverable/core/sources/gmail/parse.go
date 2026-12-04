@@ -54,6 +54,8 @@ type Parsed struct {
 	Auth AuthResult
 	// AutoReply marks an automatic reply (email.md "Auto-replies and out of office").
 	AutoReply bool
+	// Bulk marks mail excluded from people and Graph correspondence.
+	Bulk bool
 
 	PlainText    string
 	HTML         string
@@ -129,6 +131,7 @@ func parseMIME(raw []byte) (*Parsed, error) {
 	p.To = addressList(h, "To")
 	p.Cc = addressList(h, "Cc")
 	p.AutoReply = autoreply.IsAutoReply(&h, p.Subject, p.InReplyTo != "" || len(p.References) > 0)
+	p.Bulk = IsBulkHeader(h)
 
 	for {
 		part, perr := mr.NextPart()

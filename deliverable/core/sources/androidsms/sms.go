@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,7 @@ const (
 	AccountID          = Network + ":device"
 	Standby            = "SMS_STANDBY"
 	cursorKey          = "last_id"
+	scanKey            = "provider_scan"
 	conversationPrefix = Network + "/thread/"
 	Inbox              = 1
 	Sent               = 2
@@ -33,11 +35,26 @@ type Row struct {
 	Body    string `json:"body"`
 }
 
+// ScanState is the last provider row examined and the unfinished rows still being followed.
+type ScanState struct {
+	Through int64   `json:"through"`
+	Waiting []int64 `json:"waiting,omitempty"`
+}
+
+// ScanPage describes a bounded provider scan alongside the finalized messages it found.
+type ScanPage struct {
+	Base    int64   `json:"base"`
+	Through int64   `json:"through"`
+	Recheck []int64 `json:"recheck,omitempty"`
+	Waiting []int64 `json:"waiting,omitempty"`
+}
+
 type Status struct {
-	Enabled bool   `json:"enabled"`
-	Active  bool   `json:"active"`
-	AfterID int64  `json:"after_id"`
-	State   string `json:"state,omitempty"`
+	Enabled bool       `json:"enabled"`
+	Active  bool       `json:"active"`
+	AfterID int64      `json:"after_id"`
+	State   string     `json:"state,omitempty"`
+	Scan    *ScanState `json:"scan,omitempty"`
 }
 
 func bridgeReady(ctx context.Context, st *store.Store) (bool, error) {
@@ -61,7 +78,15 @@ func State(ctx context.Context, st *store.Store) (Status, error) {
 		return Status{}, err
 	}
 	id, _ := strconv.ParseInt(last, 10, 64)
-	return Status{Enabled: true, Active: !ready && acc.State == "CONNECTED", AfterID: id, State: acc.State}, nil
+	status := Status{Enabled: true, Active: !ready && acc.State == "CONNECTED", AfterID: id, State: acc.State}
+	var scan ScanState
+	if ok, err := st.SourceStateJSON(ctx, AccountID, scanKey, &scan); err != nil {
+		return Status{}, err
+	} else if ok {
+		status.Scan = &scan
+		status.AfterID = max(status.AfterID, scan.Through)
+	}
+	return status, nil
 }
 
 // RefreshAccess records the platform's actual access and the bridge's current availability.
@@ -120,8 +145,14 @@ func ComposeNumber(conv *store.Conversation) string {
 	return key
 }
 
-// Sync accepts one provider page after opt-in. Inactive requests cannot advance the cursor.
+// Sync accepts one page from a client using the original finalized-row cursor.
 func Sync(ctx context.Context, st *store.Store, region string, rows []Row) (Status, []*store.Item, error) {
+	return SyncProvider(ctx, st, region, rows, nil)
+}
+
+// SyncProvider accepts a page of finalized messages and optional provider scan progress.
+// Inactive or obsolete pages cannot advance their cursor.
+func SyncProvider(ctx context.Context, st *store.Store, region string, rows []Row, page *ScanPage) (Status, []*store.Item, error) {
 	status, err := State(ctx, st)
 	if err != nil || !status.Active {
 		return status, nil, err
@@ -129,9 +160,23 @@ func Sync(ctx context.Context, st *store.Store, region string, rows []Row) (Stat
 	if len(rows) > BatchSize {
 		return status, nil, errors.New("SMS page is too large")
 	}
+	var next *ScanState
+	if page != nil {
+		var current ScanState
+		if status.Scan != nil {
+			current = *status.Scan
+		}
+		if page.Base != current.Through {
+			return status, nil, nil
+		}
+		next, err = advanceScan(current, *page, rows)
+		if err != nil {
+			return status, nil, err
+		}
+	}
 	var items []*store.Item
 	for _, row := range rows {
-		if row.ID <= status.AfterID {
+		if page == nil && row.ID <= status.AfterID {
 			continue
 		}
 		item, err := insert(ctx, st, row, region)
@@ -141,13 +186,55 @@ func Sync(ctx context.Context, st *store.Store, region string, rows []Row) (Stat
 		if item != nil {
 			items = append(items, item)
 		}
-		status.AfterID = row.ID
+		status.AfterID = max(status.AfterID, row.ID)
 	}
-	if err = st.SetSourceState(ctx, AccountID, cursorKey, strconv.FormatInt(status.AfterID, 10)); err != nil {
+	if next == nil {
+		err = st.SetSourceState(ctx, AccountID, cursorKey, strconv.FormatInt(status.AfterID, 10))
+	} else {
+		err = st.SetSourceStateJSON(ctx, AccountID, scanKey, next)
+	}
+	if err != nil {
 		return status, items, err
 	}
 	status, err = State(ctx, st)
 	return status, items, err
+}
+
+func advanceScan(current ScanState, page ScanPage, rows []Row) (*ScanState, error) {
+	invalid := errors.New("invalid SMS scan page")
+	if page.Through < page.Base || len(page.Recheck) > BatchSize || len(page.Waiting) > BatchSize {
+		return nil, invalid
+	}
+	waiting := make(map[int64]bool, len(current.Waiting))
+	for _, id := range current.Waiting {
+		waiting[id] = true
+	}
+	rechecked := make(map[int64]bool, len(page.Recheck))
+	for _, id := range page.Recheck {
+		if !waiting[id] {
+			return nil, invalid
+		}
+		rechecked[id] = true
+		delete(waiting, id)
+	}
+	inPage := func(id int64) bool { return id > page.Base && id <= page.Through || rechecked[id] }
+	for _, id := range page.Waiting {
+		if !inPage(id) {
+			return nil, invalid
+		}
+		waiting[id] = true
+	}
+	for _, row := range rows {
+		if !inPage(row.ID) || (row.Type != Inbox && row.Type != Sent) || waiting[row.ID] {
+			return nil, invalid
+		}
+	}
+	next := &ScanState{Through: page.Through, Waiting: make([]int64, 0, len(waiting))}
+	for id := range waiting {
+		next.Waiting = append(next.Waiting, id)
+	}
+	slices.Sort(next.Waiting)
+	return next, nil
 }
 
 func insert(ctx context.Context, st *store.Store, row Row, region string) (*store.Item, error) {

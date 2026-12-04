@@ -3,6 +3,7 @@ package graph
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -361,11 +362,14 @@ func (g *Graph) storeFeed(ctx context.Context, feedURL, host string, events []ic
 			return n, err
 		}
 		for _, addr := range e.Attendees {
-			var exists int
-			if g.main.QueryRowContext(ctx, `SELECT 1 FROM most_identity WHERE network = 'email' AND native_id = ?`, addr).Scan(&exists) != nil {
+			anchor, err := g.calendarAttendeeAnchor(ctx, addr)
+			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
-			subj, err := ensureEntity(ctx, tx, EntityIdentity, "email/"+addr, "")
+			if err != nil {
+				return n, err
+			}
+			subj, err := ensureEntity(ctx, tx, EntityIdentity, anchor, "")
 			if err != nil {
 				return n, err
 			}
@@ -377,6 +381,24 @@ func (g *Graph) storeFeed(ctx context.Context, feedURL, host string, events []ic
 		n++
 	}
 	return n, tx.Commit()
+}
+
+// calendarAttendeeAnchor resolves an address already saved for a single person, preferring that
+// person's email identity when available. A shared address or an unknown attendee adds no claim.
+func (g *Graph) calendarAttendeeAnchor(ctx context.Context, address string) (string, error) {
+	var anchor string
+	err := g.main.QueryRowContext(ctx, `WITH matches AS (
+		SELECT id, network, native_id FROM most_identity WHERE network = 'email' AND native_id = ?
+		UNION
+		SELECT i.id, i.network, i.native_id FROM most_identity_key k
+		JOIN most_identity i ON i.id = k.identity_id
+		WHERE k.type = 'email' AND k.value = ? AND i.network IN ('androidcontacts','maccontacts','qrcontacts')
+	)
+	SELECT COALESCE(MIN(CASE WHEN m.network = 'email' THEN m.network || '/' || m.native_id END),
+		MIN(m.network || '/' || m.native_id))
+	FROM matches m JOIN most_person_identity pi ON pi.identity_id = m.id
+	HAVING COUNT(DISTINCT pi.person_id) = 1`, address, address).Scan(&anchor)
+	return anchor, err
 }
 
 // goingByTitle maps a folded event title to the identities (and the user, as SelfAnchor) with an

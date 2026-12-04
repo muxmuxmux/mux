@@ -100,4 +100,15 @@ func TestCalendarHistoryMeetings(t *testing.T) {
 	if k := me1(ana, EdgeChat); k != nil {
 		t.Fatalf("calendar history counted as chat: %+v", k)
 	}
+	if err := f.g.SetSourceOn(f.ctx, SourceCalendar, false); err != nil {
+		t.Fatal(err)
+	}
+	n, err = f.g.networkOf(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind(ana, ben, EdgeMeeting) != nil || kind(ben, cid, EdgeMeeting) != nil || me1(ana, EdgeMeeting) != nil {
+		t.Fatal("disabled Calendar source still contributed meeting links")
+	}
+
 }

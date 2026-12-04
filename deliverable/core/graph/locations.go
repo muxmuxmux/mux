@@ -120,9 +120,10 @@ type LocationSource struct {
 // LocationInput is what a location source gets: the people Graph places.
 type LocationInput struct {
 	// Persons are the people Graph places (graph.md "Who is placed"), by ID.
-	Persons map[int64]*Person
-	people  *people
-	scope   []int64
+	Persons      map[int64]*Person
+	people       *people
+	scope        []int64
+	sourceFailed bool
 }
 
 // scopedPeople adds a person/identity restriction for a single focused location read.
@@ -361,6 +362,7 @@ func (g *Graph) locationCandidates(ctx context.Context, in *LocationInput) map[i
 }
 
 func (g *Graph) locationCandidatesForFocus(ctx context.Context, in *LocationInput, focus *[]LocationCandidate) map[int64][]LocationCandidate {
+	in.sourceFailed = false
 	out := map[int64][]LocationCandidate{}
 	seen := map[string]int{}
 	for _, s := range locationSources {
@@ -369,7 +371,7 @@ func (g *Graph) locationCandidatesForFocus(ctx context.Context, in *LocationInpu
 		}
 		cs, err := s.Candidates(ctx, g, in)
 		if err != nil {
-			continue
+			in.sourceFailed = true
 		}
 		for _, c := range cs {
 			if in.Persons[c.PersonID] == nil || c.Precision == "" {

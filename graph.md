@@ -205,7 +205,8 @@ only while exact addresses are on, the phone's geocoder.
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
 - Each source has its own switch under the main one. A source that is switched off is not read and
-  its cards do not show; what it already gave is kept until the user forgets it.
+  its cards do not show; what it already gave is kept until the user forgets it. Switching off
+  **Phone calendar** also hides meeting links derived from synced events and Graph history.
 - **Forget what was learned from…** a source deletes its observations, the claims they supported,
   and the card states of its signals.
 - Reading message and email **text** for facts is on by default, with one switch per source (see
@@ -219,7 +220,9 @@ only while exact addresses are on, the phone's geocoder.
   `androidcontacts/device/<lookup key>`, the card's identity. A sync that finds the same fields
   adds nothing.
 - A card's **birthday** gives a `born_on` claim with the month, the day and, when the card has one,
-  the year. Android writes a yearless date as `--MM-DD`; both forms are read.
+  the year. Android writes a yearless date as `--MM-DD`. mux also reads day-month-year dates
+  with periods, dates with English month names, and slash dates when the day and month can be
+  distinguished without guessing.
 - A card's **anniversary** gives an `anniversary_on` claim; other dated events (custom labels) give
   an `anniversary_on` claim with their label as a qualifier.
 - A card's **postal address** gives a `lives_at` claim with the formatted address, city, region
@@ -245,7 +248,8 @@ and Slovak pattern tables in the core.
 - **What is read.** Messages a person sends the user in a 1:1 chat or a group of at most 10
   people, and emails a person sends the user. The user's own messages are read only for birthday
   wishes. Each item is read once, as it arrives, and history is read back once (the last 3 years,
-  a few thousand items at a time in the background).
+  a few thousand items at a time in the background). A failed source keeps its cursor for the next
+  pass. The other enabled sources continue and publish the facts they found.
 - **What is found.**
   - **Moved**: "I moved to Lisbon", "I live in Lisbon now", "I'm based in Lisbon", "presťahoval(a)
     som sa do …", "bývam v …". The place must match the gazetteer. Gives `lives_in`.
@@ -403,8 +407,9 @@ story view receipts enabled and Incognito off.
   event. Facebook's "<Name> is going to <event>" gives that person's `attends`.
 - **Calendar feeds**: the user pastes an ICS link (Settings → Graph → Calendar feeds → Add). The
   core fetches it hourly with `If-Modified-Since`, from that host only, and reads its events of the
-  coming 30 days: title, time, place, link and attendees (matched to people by email). A repeating
-  event counts by its first instance. Removing a feed deletes what it gave.
+  coming 30 days: title, time, place, link and attendees. An attendee email matches saved email
+  identities and contact-card addresses when they resolve to a single person. A repeating event
+  counts by its first instance. Removing a feed deletes what it gave.
 - **Crossing with people.** An event is one `event` entity, keyed by its link or by its title and
   day. Its people are everyone with an `attends` claim on it, everyone attending its calendar event
   and attendees of a feed's event. Each upcoming event (the coming 7 days) that a person attends is
@@ -799,7 +804,9 @@ the source. The candidates are then combined into one place per person with one 
   city beats a certain country. The highest score is the person's **place**; on a tie, the finer
   place, then the higher certainty. Its support is the place's certainty. If that place is a guess
   and an agreeing region or country has likely or certain support, the highest-scoring such
-  coarser place wins. The finer guess is still available in the picker.
+  coarser place wins. The finer guess is still available in the picker. If a location source fails,
+  the Map can show the locations it could read. A new read retries the failed source; pages
+  already in progress finish against the same set of locations.
 - **Tiers.** The certainty reads as one of three words: **certain** (0.85 or more), **likely**
   (0.5 or more) or **guess** (below 0.5). A card address is certain on its own; GitHub or a photo
   home is likely; a phone's area or country code alone is a guess. Agreeing sources lift a place: a
@@ -1306,7 +1313,12 @@ is sent anywhere.
 | `label` | Their contact cards carry the same label the user made ("Family", "Climbing club"), a label on at most 50 people | 1 per label, at most 1.5 |
 
 - The group-size limit includes the user once. If a linked roster reports more than 50 members or
-  cannot establish the group size, a partial chat member list does not make that group small.
+  cannot establish the group size, a partial chat member list does not make that group small. A
+  complete current roster supplies the members of its linked chat, including members missing
+  from the chat’s initial sync.
+- Mail marked as bulk by its headers does not establish a relationship, create a Graph link, or
+  become a source of general facts from email text. The dedicated event and network email readers
+  still use their own templates.
 - Graph and Map admit known people, contact cards, named Google Photos people and confirmed
   roster relationships such as friends and connections. Incidental observations stay searchable.
   An issue or pull request contributes GitHub contacts only when its exact account has an authored

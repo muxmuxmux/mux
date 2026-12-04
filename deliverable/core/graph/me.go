@@ -4,6 +4,8 @@ import (
 	"context"
 	"math"
 	"sort"
+
+	"most/core/store"
 )
 
 // The user on the Graph page (graph.md "Show me" and "Links to the user"): every self person as
@@ -87,6 +89,7 @@ func (g *Graph) linkMeThreads(ctx context.Context, n *network, since int64) erro
 		FROM most_conversation c JOIN most_item it ON it.conversation_id = c.id
 		WHERE c.thread_kind = 'person' AND c.thread_person_id IS NOT NULL
 			AND it.relation_type = '' AND it.kind IN ('message', 'email', 'call') AND it.ts >= ?
+			AND NOT (it.kind = 'email' AND `+store.BulkMailItem+`)
 		GROUP BY 1, 2 ORDER BY 1, 2`, since)
 	if err != nil {
 		return err

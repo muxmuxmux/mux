@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -89,6 +90,7 @@ func init() {
 
 // scanItem is one item a scanning source reads.
 type scanItem struct {
+	bulk      bool
 	id        int64
 	native    string
 	kind      string
@@ -150,28 +152,36 @@ func (g *Graph) ScanPass(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	learned := false
+	var scanErr error
 	for _, src := range []string{SourceTextMessages, SourceTextEmail, SourceNetworkMail, SourceStatus, SourceEventMail} {
 		if !g.SourceOn(ctx, src) {
 			continue
 		}
 		n, err := g.scanSource(ctx, src)
 		if err != nil {
-			return learned, err
+			scanErr = errors.Join(scanErr, fmt.Errorf("%s: %w", src, err))
+			if ctx.Err() != nil {
+				break
+			}
+			continue
 		}
 		learned = learned || n > 0
 	}
 	if learned {
 		g.dropMoments()
 	}
-	return learned, nil
+	return learned, scanErr
 }
 
 func (g *Graph) scanSource(ctx context.Context, src string) (int, error) {
 	db, err := g.conn(true)
 	if err != nil {
-		return 0, nil
+		return 0, err
 	}
-	cur, _ := metaGet(ctx, db, "scan/"+src)
+	cur, err := metaGet(ctx, db, "scan/"+src)
+	if err != nil {
+		return 0, err
+	}
 	var cursor int64
 	_, _ = fmt.Sscan(cur, &cursor)
 	kind := "email"
@@ -184,7 +194,7 @@ func (g *Graph) scanSource(ctx context.Context, src string) (int, error) {
 	}
 	rows, err := g.main.QueryContext(ctx, `SELECT it.id, it.native_id, it.kind, it.ts, it.from_me, it.payload, it.summary,
 			c.id, c.kind, c.native_id, (SELECT COUNT(*) FROM most_conversation_identity ci WHERE ci.conversation_id = c.id),
-			COALESCE(si.network, ''), COALESCE(si.native_id, '')
+			COALESCE(si.network, ''), COALESCE(si.native_id, ''), (it.kind = 'email' AND `+store.BulkMailItem+`)
 		FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id
 		LEFT JOIN most_identity si ON si.id = it.sender_identity_id
 		WHERE it.id > ? AND it.kind = ? AND it.relation_type = '' AND it.ts >= ?
@@ -196,13 +206,16 @@ func (g *Graph) scanSource(ctx context.Context, src string) (int, error) {
 	for rows.Next() {
 		var it scanItem
 		if err = rows.Scan(&it.id, &it.native, &it.kind, &it.ts, &it.fromMe, &it.payload, &it.summary, &it.convID, &it.convKind,
-			&it.convNat, &it.members, &it.network, &it.senderNat); err != nil {
+			&it.convNat, &it.members, &it.network, &it.senderNat, &it.bulk); err != nil {
 			rows.Close()
 			return 0, err
 		}
 		items = append(items, it)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	if len(items) == 0 {
 		return 0, nil
 	}
@@ -317,6 +330,9 @@ var (
 // textFindings reads one message or email. Statements count only from the other person; the
 // user's own messages are read only for birthday wishes.
 func textFindings(it *scanItem, wishes map[string][]int64) []finding {
+	if it.bulk {
+		return nil
+	}
 	if it.kind == "message" && (it.members > maxSmallGroup+1 || it.convKind == store.KindStoryFeed) {
 		return nil
 	}
