@@ -32,7 +32,9 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
     override suspend fun call(method: String, params: JsonObject): JsonElement =
         withTimeout(when (method) {
             "login.wait" -> 30 * 60_000L
-            "desktop.archive.preview", "desktop.archive.apply" -> 16 * 60_000L
+            "desktop.archive.preview", "desktop.archive.apply",
+            "archive.current.preview", "archive.current.apply", "archive.current.export",
+            "archive.current.verify_export" -> 16 * 60_000L
             // Speech blocks until it ends; the request's own deadline bounds it.
             "desktop.phone.run" -> 3 * 60_000L
             else -> 45_000L
@@ -107,7 +109,10 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
                 ?: "mux can't read its saved logins (Keychain item missing)")
         }
         if (frame["ok"]?.jsonPrimitive?.booleanOrNull != true) {
-            throw CoreError(frame["error"]?.jsonPrimitive?.contentOrNull ?: "Core rejected the request.")
+            throw CoreError(
+                frame["error"]?.jsonPrimitive?.contentOrNull ?: "Core rejected the request.",
+                frame["error_code"]?.jsonPrimitive?.contentOrNull,
+            )
         }
         return frame["result"] ?: JsonNull
     }
