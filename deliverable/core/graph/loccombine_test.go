@@ -61,6 +61,15 @@ func TestCombineLocation(t *testing.T) {
 	}
 }
 
+func TestCombineLocationShowsLikelyCountryOverCityGuess(t *testing.T) {
+	city := cand(LocShared, SourceSharedPlaces, "Košice, Slovakia", 0.25)
+	country := cand(LocPhoneCountry, SourcePhonePlaces, "Slovakia", 0.4)
+	got := combineLocation(1, []LocationCandidate{city, country})
+	if got.Key != country.Key || got.Tier != TierLikely || len(got.Candidates) != 2 || got.Candidates[1].Key != city.Key {
+		t.Fatalf("expected a likely country and a selectable city guess: %+v", got)
+	}
+}
+
 // The picker's choice wins with certainty 1, follows the person, and Automatic forgets it.
 func TestPersonLocationChoice(t *testing.T) {
 	f := newFixture(t)

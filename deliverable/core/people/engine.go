@@ -346,9 +346,11 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	crows, err := db.QueryContext(ctx, `
 		SELECT DISTINCT ci.identity_id FROM most_conversation_identity ci
 		WHERE ci.conversation_id IN (
-			SELECT conversation_id FROM most_conversation_identity GROUP BY conversation_id HAVING COUNT(*) <= ?)
+			SELECT conversation_id FROM most_conversation_identity
+			WHERE conversation_id NOT IN (`+store.RosterUnboundedConversations+`)
+			GROUP BY conversation_id HAVING COUNT(*) <= ?)
 		UNION SELECT identity_id FROM most_roster_member WHERE group_id IN (`+store.RosterSmallGroups+`)`,
-		smallGroupMembers, smallGroupMembers)
+		smallGroupMembers, smallGroupMembers, smallGroupMembers)
 	if err != nil {
 		return err
 	}

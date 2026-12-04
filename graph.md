@@ -793,7 +793,9 @@ the source. The candidates are then combined into one place per person with one 
   phone's country code never casts doubt on a card address). Each candidate is scored by its
   support times its precision's weight (exact 1, city 0.9, region 0.6, country 0.4), so a likely
   city beats a certain country. The highest score is the person's **place**; on a tie, the finer
-  place, then the higher certainty. Its support is the place's certainty.
+  place, then the higher certainty. Its support is the place's certainty. If that place is a guess
+  and an agreeing region or country has likely or certain support, the highest-scoring such
+  coarser place wins. The finer guess is still available in the picker.
 - **Tiers.** The certainty reads as one of three words: **certain** (0.85 or more), **likely**
   (0.5 or more) or **guess** (below 0.5). A card address is certain on its own; GitHub or a photo
   home is likely; a phone's area or country code alone is a guess. Agreeing sources lift a place: a
@@ -1299,6 +1301,8 @@ is sent anywhere.
 | `household` | Their contact cards carry the same street address (compared as normalised text, an address with a street and not only a city), shared by at most 8 people | 2 |
 | `label` | Their contact cards carry the same label the user made ("Family", "Climbing club"), a label on at most 50 people | 1 per label, at most 1.5 |
 
+- The group-size limit includes the user once. If a linked roster reports more than 50 members or
+  cannot establish the group size, a partial chat member list does not make that group small.
 - Graph and Map admit known people, contact cards, named Google Photos people and confirmed
   roster relationships such as friends and connections. Incidental observations stay searchable.
   An issue or pull request contributes GitHub contacts only when its exact account has an authored

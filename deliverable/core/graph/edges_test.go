@@ -238,3 +238,60 @@ func TestCircleNameSourceUsesTheWinningIdentity(t *testing.T) {
 		t.Fatalf("wrong fallback: %q %+v", name, source)
 	}
 }
+
+func TestGroupLinksCountSelfOnce(t *testing.T) {
+	f := newFixture(t)
+	me := f.person("Me", "engaged", "whatsapp/me")
+	if _, err := f.st.DB.Exec(`UPDATE most_person SET is_self = 1 WHERE id = ?`, me); err != nil {
+		t.Fatal(err)
+	}
+	members := []string{"whatsapp/me"}
+	var alice, bob int64
+	for i := 1; i < maxGroupSize; i++ {
+		member := fmt.Sprintf("Member %d", i)
+		ref := fmt.Sprintf("whatsapp/member%d", i)
+		id := f.person(member, "engaged", ref)
+		members = append(members, ref)
+		if i == 1 {
+			alice = id
+		} else if i == 2 {
+			bob = id
+		}
+	}
+	f.group("Workshop", members...)
+	f.on()
+	n, err := f.g.networkOf(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := n.edges[pairOf(alice, bob)]; e == nil || e.kinds[EdgeGroup] == nil {
+		t.Fatal("a group with 49 peers and the user did not link its members")
+	}
+}
+
+func TestPartialGroupChatUsesLinkedRosterSize(t *testing.T) {
+	for _, size := range []int{0, maxGroupSize + 1} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			f := newFixture(t)
+			alice := f.person("Alice", "engaged", "whatsapp/alice")
+			bob := f.person("Bob", "engaged", "whatsapp/bob")
+			f.group("Workshop", "whatsapp/alice", "whatsapp/bob")
+			cid, _, err := f.st.ConversationIDByNativeID(f.ctx, "grp1")
+			if err != nil || cid == 0 {
+				t.Fatalf("conversation: id %d, err %v", cid, err)
+			}
+			if err := f.st.ApplyRoster(f.ctx, store.RosterRead{AccountID: "whatsapp:1", Now: f.now.UnixMilli(),
+				Groups: []store.RosterGroup{{NativeID: "workshop", Size: size, ConversationID: cid}}}); err != nil {
+				t.Fatal(err)
+			}
+			f.on()
+			n, err := f.g.networkOf(f.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n.persons[alice] != nil || n.persons[bob] != nil || n.edges[pairOf(alice, bob)] != nil {
+				t.Fatal("a partial group chat admitted its members or linked them as a small group")
+			}
+		})
+	}
+}

@@ -127,6 +127,18 @@ func combineLocation(personID int64, cands []LocationCandidate) *PersonLocation 
 		return a.Key < b.Key
 	})
 	best := scored[0]
+	if best.Tier == TierGuess {
+		for i, c := range scored[1:] {
+			if c.Tier != TierGuess && (!hasCard || c.Kind == LocCard) &&
+				precisionRank(c.Precision) > precisionRank(best.Precision) &&
+				placesAgree(best.Place, best.Precision, c.Place, c.Precision) {
+				best = c
+				copy(scored[1:i+2], scored[:i+1])
+				scored[0] = best
+				break
+			}
+		}
+	}
 	return &PersonLocation{PersonID: personID, Place: best.Place, Precision: best.Precision, Certainty: best.Support,
 		Tier: best.Tier, Key: best.Key, Kind: best.Kind, Source: best.Source, Evidence: best.Evidence, Candidates: scored}
 }

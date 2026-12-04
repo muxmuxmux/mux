@@ -56,6 +56,11 @@ const OriginRoster = "roster"
 const RosterSmallGroups = `SELECT g.id FROM most_roster_group g WHERE MAX(g.size,
 	(SELECT COUNT(*) FROM most_roster_member m WHERE m.group_id = g.id)) <= ?`
 
+// RosterUnboundedConversations selects chats whose linked roster cannot attest a group of at most ? members.
+const RosterUnboundedConversations = `SELECT conversation_id FROM most_roster_group
+	WHERE conversation_id IS NOT NULL AND left_at IS NULL AND kind <> 'dm'
+	AND (size > ? OR (size = 0 AND NOT complete))`
+
 // RosterGroup is one group as a roster read returned it.
 type RosterGroup struct {
 	NativeID string

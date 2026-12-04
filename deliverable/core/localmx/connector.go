@@ -699,14 +699,13 @@ func (c *Connector) applyMember(ctx context.Context, convID int64, userID id.Use
 	if !ok {
 		return false, nil
 	}
+	if membership != "" && membership != string(event.MembershipJoin) {
+		// A non-join event can remove an existing participant without introducing a new identity.
+		return true, c.Store.RemoveConversationIdentityByNative(ctx, convID, c.Network, string(ghost))
+	}
 	identityID, err := c.ensureIdentity(ctx, ghost)
 	if err != nil {
 		return false, err
-	}
-	if membership != "" && membership != string(event.MembershipJoin) {
-		// Only a joined member is a participant: an invite not yet accepted or a request to join
-		// (knock) is not (chat-networks.md "Chat state").
-		return true, c.Store.RemoveConversationIdentity(ctx, convID, identityID)
 	}
 	if err = c.Store.AddConversationIdentity(ctx, convID, identityID); err != nil {
 		return false, err
