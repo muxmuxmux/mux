@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 /** Settings → Talk mode (talk-mode.md "Talk settings"). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TalkSettingsScreen(api: Api, onBack: () -> Unit) {
+fun TalkSettingsScreen(api: Api, onBack: () -> Unit, onMyVoice: () -> Unit) {
     val st = api.itemTextState
     LaunchedEffect(Unit) { st.loadGlobal() }
     val t = TalkSettings.from(st.globalPrefs)
@@ -97,7 +97,8 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit) {
             }
             // mux's voice (talk-mode.md "Your own voice for mux"): only the user's own synthetic voice can be offered.
             Text("mux's voice", style = MaterialTheme.typography.labelLarge)
-            val ownVoice = VoiceCloning.engine.voices().firstOrNull { it.active && it.self }
+            val savedVoice = VoiceCloning.engine.voices().firstOrNull { it.self }
+            val ownVoice = savedVoice?.takeIf { it.active }
             Choices(t.muxVoice, buildList {
                 add("" to "Same as Talk voice")
                 add(TalkSettings.SYSTEM_VOICE to "System voice")
@@ -107,6 +108,11 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit) {
                     add(TalkSettings.MUX_VOICE_SELF to if (ownVoice != null) "My voice (synthetic)" else "My voice (not built or turned off)")
                 }
             }) { set(TalkSettings.MUX_VOICE, it) }
+            if (VoiceCloning.engine.available) {
+                TextButton(onClick = onMyVoice) {
+                    Text(if (savedVoice == null) "Set up my voice" else "Manage my voice")
+                }
+            }
 
             Section("Screen and battery")
             Toggle("Keep the screen on", "While Talk mode is on in the foreground.", t.keepScreenOn) { set(TalkSettings.SCREEN, if (it) "on" else "off") }

@@ -208,7 +208,9 @@ the user's own voice can do this, never a friend's.
   question it asks the user to confirm that the clips are their own voice.
 - **Settings → Talk mode → mux's voice** chooses the voice of the mux assistant's replies:
   **Same as Talk voice** (the default), **System voice**, a system voice, the mux voices, or **My
-  voice** while the user's own voice is built and turned on.
+  voice** while the user's own voice is built and turned on. On supported Android builds,
+  **Set up my voice** in the same section opens the user's own Voice clone page. After the
+  voice is built, **Manage my voice** returns to that page.
 - **My voice** reads the mux assistant's replies in Talk mode, as they stream or when complete, in
   English only. Anything else, and every failure, falls back to the Talk voice. While it speaks the
   talk area shows "Synthetic voice · You".
