@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-talk-stories-graph",
+  "buildId": "android-20261203-contacts-calendar-graph",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2096,6 +2096,66 @@
       "id": "photo-map-city-disambiguation",
       "description": "Map uses photo regions and countries to distinguish cities with the same name",
       "destination": "map"
+    },
+    {
+      "id": "dial-pad-contact-profile",
+      "description": "Open a mux contact profile directly from the dial pad",
+      "destination": "inbox"
+    },
+    {
+      "id": "phone-contact-save-account",
+      "description": "Choose an account when saving a phone contact",
+      "destination": "accounts"
+    },
+    {
+      "id": "mac-contact-notes-permission",
+      "description": "Read and save Mac contact notes when permission is available",
+      "destination": "graph"
+    },
+    {
+      "id": "mac-calendar-history-coattendees",
+      "description": "Mac Calendar history adds shared attendees to Graph",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-scan-source-isolation",
+      "description": "Graph keeps scanning other sources when one fails",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-linked-roster-membership",
+      "description": "Graph uses complete rosters for current and former group members",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-calendar-source-switch",
+      "description": "Graph respects Calendar source settings and matches unique calendar addresses",
+      "destination": "graph"
+    },
+    {
+      "id": "map-retry-partial-sources",
+      "description": "Map retries unfinished sources while keeping marker pages consistent",
+      "destination": "map"
+    },
+    {
+      "id": "contact-birthday-regional-format",
+      "description": "Recognize unambiguous regional birthday formats",
+      "destination": "graph"
+    },
+    {
+      "id": "sms-finalized-row-replay",
+      "description": "Import sent SMS that finish after the sync cursor advances",
+      "destination": "inbox"
+    },
+    {
+      "id": "calendar-resource-participants",
+      "description": "Show rooms and resources in event details without adding them as people",
+      "destination": "calendar"
+    },
+    {
+      "id": "graph-bulk-email-filter",
+      "description": "Keep bulk mail out of Graph relationships and extracted facts",
+      "destination": "graph"
     }
   ]
 }
