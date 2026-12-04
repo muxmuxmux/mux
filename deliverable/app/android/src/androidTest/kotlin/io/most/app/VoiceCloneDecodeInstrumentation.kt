@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.os.Bundle
 import io.most.shared.AudioDecoder
 import io.most.shared.NoAudioTrackException
+import kotlinx.coroutines.runBlocking
 import java.io.File
 
 /**
@@ -21,7 +22,7 @@ class VoiceCloneDecodeInstrumentation : Instrumentation() {
         start()
     }
 
-    override fun onStart() {
+    override fun onStart() = runBlocking {
         val results = Bundle()
         val failures = mutableListOf<String>()
         val dir = File(targetContext.cacheDir, "voiceclone-decode-test").apply { mkdirs() }
@@ -39,6 +40,13 @@ class VoiceCloneDecodeInstrumentation : Instrumentation() {
                 results.putDouble(name, seconds)
                 if (seconds !in 1.8..2.2) failures += "$name: $seconds s"
                 if (samples.none { kotlin.math.abs(it) > 0.05f }) failures += "$name: silent"
+                if (name == "video.mp4") {
+                    val cap = 8_001 // Stops inside a codec buffer.
+                    val prefix = AudioDecoder.decodeMono16k(File(dir, name).path, maxSamples = cap)
+                    if (prefix.size != cap || !prefix.contentEquals(samples.copyOf(cap))) {
+                        failures += "video.mp4: bounded decode did not preserve the prefix"
+                    }
+                }
             }
             try {
                 AudioDecoder.decodeMono16k(fixture("video-silent.mp4"))

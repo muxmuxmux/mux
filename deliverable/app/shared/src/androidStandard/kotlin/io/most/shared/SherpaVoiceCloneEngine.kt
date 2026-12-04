@@ -270,7 +270,7 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
         qualityCache()[key]?.let { return@withContext it }
         prepLock.withLock {
             val samples = try {
-                AudioDecoder.decodeMono16k(path).let { if (it.size > ANALYZE_SAMPLES) it.copyOf(ANALYZE_SAMPLES) else it }
+                AudioDecoder.decodeMono16k(path, maxSamples = ANALYZE_SAMPLES)
             } catch (e: NoAudioTrackException) { FloatArray(0) }
             val speech = speechOf(samples)
             val speechMs = speech.sumOf { it.samples.size.toLong() } * 1000 / RATE
@@ -308,8 +308,11 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
                 for ((clip, path) in paths.withIndex()) {
                     coroutineContext.ensureActive()
                     var samples = try {
-                        AudioDecoder.decodeMono16k(path).let { if (it.size > BUILD_SAMPLES) it.copyOf(BUILD_SAMPLES) else it }
-                    } catch (e: Exception) { continue }
+                        AudioDecoder.decodeMono16k(path, maxSamples = BUILD_SAMPLES)
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        continue
+                    }
                     var speech = speechOf(samples)
                     var snr = snrDb(samples, speech)
                     if (snr < CLEAN_DB) {
