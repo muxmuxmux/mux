@@ -78,6 +78,8 @@ type muxAIState struct {
 	// egress names each live turn's model destination for Phone tool approval cards.
 	egress    map[string]phonetools.Egress
 	phoneOnce sync.Once
+	linkKeyMu sync.Mutex
+	linkKey   []byte
 	// chatgpt returns the inference handle of a signed-in ChatGPT provider, or nil when there is
 	// no sign-in or it needs Sign in again. The ChatGPT sign-in registry owns the refresh lock.
 	chatgpt func(id string) muxAIChatGPT
@@ -358,7 +360,7 @@ Finding things: search before you answer, and do not give up after one empty res
 - Search tools cover every account in the profile when you leave out account_ids.
 - When you need several independent reads, such as the calendar and an email search, ask for them in the same response; they run at the same time.
 - Dates and times: the instructions end with the current local date and time. Tool times carry the user's UTC offset; give times to the user in that local time.
-- When you answer, say which email or message you used: sender, subject and date.
+- When you answer, say which email or message you used: sender, subject and date. Link cited chats, messages, emails, people and events as descriptive Markdown links using the matching record’s local_link verbatim. Never construct, edit, or guess a local destination. When a record has no local_link, cite it in plain text.
 
 Taking actions: when the user asks you to send, reply, react, archive, delete, create an event or change something, call the matching action tool directly: mux.send_message, mux.send_email, mux.chat_action, mux.message_action, mux.calendar_create or mux.blast_send. Do not ask "shall I send it?" first and do not just write the text in this chat. If the user's settings ask for approval, mux shows them a card and the tool returns after they decide.
 - The tool result is what actually happened. Say a message was sent only when the result says it was sent. If the user declined, it expired, or it failed, say so plainly and give the reason from the result.

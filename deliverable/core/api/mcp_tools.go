@@ -549,7 +549,7 @@ func (c *Core) mcpSearchChats(ctx context.Context, call *tb.Call) (*tb.Result, e
 	chats := make([]mcpChat, 0, len(convs))
 	for _, cv := range convs {
 		chats = append(chats, projectChat(cv))
-		r.Records = append(r.Records, chatRecord(cv, call.Profile))
+		r.Records = append(r.Records, c.muxAILinkRecord(ctx, call, chatRecord(cv, call.Profile), cv))
 	}
 	if next != nil {
 		if r.NextCursor, err = call.SealCursor(next); err != nil {
@@ -591,7 +591,7 @@ func (c *Core) mcpGetChat(ctx context.Context, call *tb.Call) (*tb.Result, error
 	if err != nil {
 		return nil, err
 	}
-	r := &tb.Result{Records: []tb.Record{chatRecord(cv, call.Profile)}}
+	r := &tb.Result{Records: []tb.Record{c.muxAILinkRecord(ctx, call, chatRecord(cv, call.Profile), cv)}}
 	return r, r.SetData(map[string]any{"chat": projectChat(cv)})
 }
 
@@ -687,7 +687,7 @@ func (c *Core) mcpListMessages(ctx context.Context, call *tb.Call) (*tb.Result, 
 			}
 			q.BeforeTS, q.BeforeID, last = it.TS, it.ID, it
 			if rec, ok := c.itemRecord(ctx, cv, it, call.Profile); ok {
-				r.Records = append(r.Records, rec)
+				r.Records = append(r.Records, c.muxAIItemLink(ctx, call, rec, cv, it))
 			}
 		}
 		if len(items) < q.Limit {
@@ -735,7 +735,7 @@ func (c *Core) mcpGetMessage(ctx context.Context, call *tb.Call) (*tb.Result, er
 	if !ok {
 		return nil, tb.Errorf(tb.ErrNotFound, "no such message")
 	}
-	return &tb.Result{Records: []tb.Record{rec}}, nil
+	return &tb.Result{Records: []tb.Record{c.muxAIItemLink(ctx, call, rec, cv, it)}}, nil
 }
 
 const mcpSearchCap = 500
@@ -839,7 +839,7 @@ func (c *Core) mcpSearchEmail(ctx context.Context, call *tb.Call) (*tb.Result, e
 				continue
 			}
 			rec.Body, rec.BodyTruncated = clip(rec.Body, emailPreviewMax)
-			r.Records = append(r.Records, rec)
+			r.Records = append(r.Records, c.muxAIItemLink(ctx, call, rec, cv, it))
 			last = it
 		}
 		if more || len(hits.IDs) < q.Limit {
@@ -946,7 +946,7 @@ func (c *Core) mcpSearchItems(ctx context.Context, call *tb.Call, domain tb.Scop
 			next = i
 			break
 		}
-		r.Records = append(r.Records, rec)
+		r.Records = append(r.Records, c.muxAIItemLink(ctx, call, rec, cv, it))
 	}
 	if next >= 0 {
 		if r.NextCursor, err = call.SealCursor(next); err != nil {
@@ -1027,8 +1027,8 @@ func (c *Core) mcpSearchContacts(ctx context.Context, call *tb.Call) (*tb.Result
 			break
 		}
 		out = append(out, mcpPersonHit{PersonID: idStr(h.Ref)})
-		r.Records = append(r.Records, tb.Record{Trust: tb.TrustUntrusted, Kind: "person", ProfileID: call.Profile,
-			ItemID: idStr(h.Ref), Sender: &tb.Sender{Name: h.Text}})
+		r.Records = append(r.Records, c.muxAILinkRecord(ctx, call, tb.Record{Trust: tb.TrustUntrusted, Kind: "person", ProfileID: call.Profile,
+			ItemID: idStr(h.Ref), Sender: &tb.Sender{Name: h.Text}}, convs[0]))
 	}
 	if next >= 0 {
 		if r.NextCursor, err = call.SealCursor(next); err != nil {
@@ -1070,8 +1070,8 @@ func (c *Core) mcpGetPerson(ctx context.Context, call *tb.Call) (*tb.Result, err
 	if err != nil {
 		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "people are unavailable")
 	}
-	r := &tb.Result{Records: []tb.Record{{Trust: tb.TrustUntrusted, Kind: "person", ProfileID: call.Profile,
-		ItemID: idStr(id), Sender: &tb.Sender{Name: name}}}}
+	r := &tb.Result{Records: []tb.Record{c.muxAILinkRecord(ctx, call, tb.Record{Trust: tb.TrustUntrusted, Kind: "person", ProfileID: call.Profile,
+		ItemID: idStr(id), Sender: &tb.Sender{Name: name}}, convs[0])}}
 	for _, ident := range idents {
 		if !nets[ident.Network] {
 			continue // only networks the grant already shows for this person
@@ -1252,7 +1252,7 @@ func (c *Core) mcpGetEmail(ctx context.Context, call *tb.Call) (*tb.Result, erro
 	if !ok {
 		return nil, tb.Errorf(tb.ErrNotFound, "no such email")
 	}
-	return &tb.Result{Records: []tb.Record{rec}}, nil
+	return &tb.Result{Records: []tb.Record{c.muxAIItemLink(ctx, call, rec, cv, it)}}, nil
 }
 
 // inFolders reports whether an email carries one of the provider labels or folders.

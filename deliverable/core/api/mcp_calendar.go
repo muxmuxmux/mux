@@ -36,8 +36,8 @@ func (c *Core) registerMuxCalendarReadTools(b *tb.Broker) {
 		Name: "mux.list_calendars", Group: tb.GroupRead, Title: "List calendars", Scopes: []tb.Scope{tb.ScopeCalendar}, Annotations: readOnly,
 		Description: "Lists the granted calendars that have events from 30 days ago to a year ahead, with a calendar_ref for the event tools. " +
 			"To read events, mux.list_calendar_events without calendar_ref already covers every calendar.",
-		Input:       schema(pProfile+`,"account_id":{"type":"string"},`+pPage, "profile_id"),
-		Run:         c.mcpListCalendars,
+		Input: schema(pProfile+`,"account_id":{"type":"string"},`+pPage, "profile_id"),
+		Run:   c.mcpListCalendars,
 	})
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.list_calendar_events", Group: tb.GroupRead, Title: "List calendar events", Scopes: []tb.Scope{tb.ScopeCalendar}, Annotations: readOnly,
@@ -368,7 +368,8 @@ func (c *Core) mcpListCalendarEvents(ctx context.Context, call *tb.Call) (*tb.Re
 			}
 			break
 		}
-		r.Records = append(r.Records, c.eventRecord(h.e.Item, h.cv, h.p, call.Profile, accts.name(h.cv, h.p.CalendarID), false))
+		r.Records = append(r.Records, c.muxAIItemLink(ctx, call,
+			c.eventRecord(h.e.Item, h.cv, h.p, call.Profile, accts.name(h.cv, h.p.CalendarID), false), h.cv, h.e.Item))
 	}
 	r.Truncated = len(entries) >= mcpCalendarScan
 	return r, r.SetData(map[string]any{"count": len(r.Records), "range_start": start.In(loc).Format(time.RFC3339),
@@ -424,8 +425,8 @@ func (c *Core) mcpGetCalendarEvent(ctx context.Context, call *tb.Call) (*tb.Resu
 	if err != nil || !s.calendarEvent(cv) || calendarRef(cv.AccountID, p.CalendarID) != in.CalendarRef {
 		return nil, tb.Errorf(tb.ErrNotFound, "no such event")
 	}
-	return &tb.Result{Records: []tb.Record{c.eventRecord(it, cv, p, call.Profile, c.newCalendarAccounts(ctx).name(cv, p.CalendarID),
-		call.Grant.HasScope(tb.ScopePeople))}}, nil
+	record := c.eventRecord(it, cv, p, call.Profile, c.newCalendarAccounts(ctx).name(cv, p.CalendarID), call.Grant.HasScope(tb.ScopePeople))
+	return &tb.Result{Records: []tb.Record{c.muxAIItemLink(ctx, call, record, cv, it)}}, nil
 }
 
 // ---- reviewed event creation ----

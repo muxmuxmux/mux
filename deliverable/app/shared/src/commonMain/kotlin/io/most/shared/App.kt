@@ -25,6 +25,7 @@ sealed interface Screen {
         val title: String,
         val blastReply: BlastReply? = null,
         val scheduledId: Long? = null,
+        val muxLink: String? = null,
     ) : Screen
     @Serializable
     data object Accounts : Screen
@@ -412,6 +413,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply, scheduledId = s.scheduledId,
+                    muxLink = s.muxLink, onOpenMuxLink = { link, dest -> push(dest.toScreen(link, profiles.scopeId)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },

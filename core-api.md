@@ -200,6 +200,11 @@ response or event carries a credential.
 
 - `muxai.open` creates the mux assistant account and conversation when missing and returns
   `conversation_id`.
+- `muxai.resolve_link` takes the assistant's signed `local_link` and the active `profile_id`.
+  It validates the exact source account, conversation and target against current local data, then
+  returns a `person_id`, or a `conversation_id` and title with an item anchor when applicable.
+  The anchor carries the item's ID, kind and timestamp. A missing or out-of-scope target returns
+  the same unavailable error. The method performs no navigation, sends or read receipts.
 - `muxai.providers` returns `providers` and `selected`. Each provider has `id`, `kind` (`chatgpt` or
   `endpoint`), `label`, `base_url`, `model`, `ready` and `created_ts`. `selected` holds
   `provider_id` and `model`.

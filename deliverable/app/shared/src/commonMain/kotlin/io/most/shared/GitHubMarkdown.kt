@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -175,6 +176,13 @@ internal fun closeInline(text: String): String {
                 if (close < 0) { open += run to i; break@scan }
                 i = close + n
                 continue@scan
+            }
+        }
+        if (c == ']' && s.getOrNull(i + 1) == '(') {
+            val close = s.indexOf(')', i + 2)
+            if (close >= 0) {
+                i = close + 1
+                continue
             }
         }
         val two = if (i + 1 < s.length) s.substring(i, i + 2) else ""
@@ -374,7 +382,7 @@ fun parseInline(text: String, repo: String = "", base: MdSpan = MdSpan(""), flav
         when {
             g[1].isNotEmpty() -> out += base.copy(text = g[2].trim(), code = true)
             g[4].isNotEmpty() -> out += base.copy(text = g[3].ifBlank { "image" }, italic = true, link = safeUrl(g[4]))
-            g[6].isNotEmpty() -> out += parseInline(g[5], repo, base.copy(link = safeUrl(g[6]) ?: base.link), flavor)
+            g[6].isNotEmpty() -> out += parseInline(g[5], repo, base.copy(link = g[6].takeIf { flavor == MdFlavor.Assistant && isMuxLocalLink(it) } ?: safeUrl(g[6]) ?: base.link), flavor)
             g[7].isNotEmpty() || g[8].isNotEmpty() -> out += parseInline(g[7].ifEmpty { g[8] }, repo, base.copy(bold = true), flavor)
             g[9].isNotEmpty() -> out += parseInline(g[9], repo, base.copy(strike = true), flavor)
             g[10].isNotEmpty() || g[11].isNotEmpty() -> out += parseInline(g[10].ifEmpty { g[11] }, repo, base.copy(italic = true), flavor)
@@ -395,7 +403,9 @@ fun parseInline(text: String, repo: String = "", base: MdSpan = MdSpan(""), flav
 private val LinkBlue = Color(0xFF1A73E8)
 
 /** Styled spans as an AnnotatedString whose links are [LINK_TAG] annotations for [LinkText] (links.md). */
-fun spansToAnnotated(spans: List<MdSpan>, codeBg: Color): AnnotatedString = buildAnnotatedString {
+fun spansToAnnotated(
+    spans: List<MdSpan>, codeBg: Color, onMuxLocalLink: ((String) -> Unit)? = null,
+): AnnotatedString = buildAnnotatedString {
     for (s in spans) {
         val style = SpanStyle(
             fontWeight = if (s.bold) FontWeight.SemiBold else null,
@@ -405,7 +415,12 @@ fun spansToAnnotated(spans: List<MdSpan>, codeBg: Color): AnnotatedString = buil
             textDecoration = if (s.strike) TextDecoration.LineThrough else null,
         )
         val link = s.link
-        if (link != null) {
+        if (link != null && isMuxLocalScheme(link)) {
+            if (onMuxLocalLink == null) withStyle(style) { append(s.text) }
+            else withLink(LinkAnnotation.Clickable(link, TextLinkStyles(SpanStyle(color = LinkBlue))) {
+                onMuxLocalLink(link)
+            }) { withStyle(style) { append(s.text) } }
+        } else if (link != null) {
             pushStringAnnotation(LINK_TAG, link)
             withStyle(style.merge(SpanStyle(color = LinkBlue))) { append(s.text) }
             pop()
@@ -451,13 +466,18 @@ fun markdownPlainText(body: String, flavor: MdFlavor = MdFlavor.GitHub): String 
 fun MarkdownView(
     body: String, repo: String, modifier: Modifier = Modifier,
     flavor: MdFlavor = MdFlavor.GitHub, textStyle: TextStyle? = null,
+    onMuxLocalLink: ((String) -> Unit)? = null,
 ) {
     val blocks = remember(body, flavor) { parseMarkdown(body, flavor) }
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val openMuxLink by rememberUpdatedState(onMuxLocalLink)
     val bodyStyle = textStyle ?: MaterialTheme.typography.bodyMedium
     @Composable
     fun inline(text: String, style: TextStyle = bodyStyle) {
-        val annotated = remember(text, repo, codeBg, flavor) { spansToAnnotated(parseInline(text, repo, flavor = flavor), codeBg) }
+        val annotated = remember(text, repo, codeBg, flavor, onMuxLocalLink != null) {
+            val open: ((String) -> Unit)? = if (onMuxLocalLink == null) null else { url -> openMuxLink?.invoke(url) }
+            spansToAnnotated(parseInline(text, repo, flavor = flavor), codeBg, open)
+        }
         LinkText(annotated, style = style)
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -488,7 +508,7 @@ fun MarkdownView(
                 val bar = MaterialTheme.colorScheme.outlineVariant
                 // The bar runs the quote's full height.
                 Box(Modifier.drawBehind { drawRect(bar, size = Size(3.dp.toPx(), size.height)) }.padding(start = 11.dp)) {
-                    MarkdownView(b.text, repo, flavor = flavor, textStyle = textStyle)
+                    MarkdownView(b.text, repo, flavor = flavor, textStyle = textStyle, onMuxLocalLink = onMuxLocalLink)
                 }
             }
             is MdBlock.ListItem -> Row(Modifier.padding(start = (12 * b.depth).dp)) {
