@@ -76,6 +76,38 @@ func (f *fixture) recent() []Card {
 	return nil
 }
 
+func TestScanPassContinuesAfterOneSourceFails(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice Example", "engaged", "whatsapp/alice", "email/alice@example.com")
+	day := f.now.Add(-48 * time.Hour)
+	f.msg("dm-alice", []string{"whatsapp/alice"}, "whatsapp/alice", "I moved to Lisbon", day)
+	f.mail("alice@example.com", "News", "I moved to Vienna", day)
+	f.on()
+	for _, source := range []string{SourceTextMessages, SourceTextEmail} {
+		if err := f.g.SetSourceOn(f.ctx, source, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := f.g.conn(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`CREATE TRIGGER test_failed_message_scan BEFORE INSERT ON g_observation
+		WHEN NEW.source = 'text.messages' BEGIN SELECT RAISE(ABORT, 'synthetic scan failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	learned, err := f.g.ScanPass(f.ctx)
+	if !learned || err == nil || !strings.Contains(err.Error(), SourceTextMessages) {
+		t.Fatalf("expected a successful email scan and the message scan failure: learned=%t, err=%v", learned, err)
+	}
+	if cursor, err := metaGet(f.ctx, db, "scan/"+SourceTextMessages); err != nil || cursor != "" {
+		t.Fatalf("failed source advanced its cursor: %q, %v", cursor, err)
+	}
+	if cursor, err := metaGet(f.ctx, db, "scan/"+SourceTextEmail); err != nil || cursor == "" {
+		t.Fatalf("independent source did not advance: %q, %v", cursor, err)
+	}
+}
+
 // TestFactsFromText: off by default; on, a move, a new job and a wedding are found in the other
 // person's messages, not in a big group; Not right removes one and it is never found again.
 func TestFactsFromText(t *testing.T) {

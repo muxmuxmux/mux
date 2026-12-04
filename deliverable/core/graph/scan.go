@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -150,28 +151,36 @@ func (g *Graph) ScanPass(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	learned := false
+	var scanErr error
 	for _, src := range []string{SourceTextMessages, SourceTextEmail, SourceNetworkMail, SourceStatus, SourceEventMail} {
 		if !g.SourceOn(ctx, src) {
 			continue
 		}
 		n, err := g.scanSource(ctx, src)
 		if err != nil {
-			return learned, err
+			scanErr = errors.Join(scanErr, fmt.Errorf("%s: %w", src, err))
+			if ctx.Err() != nil {
+				break
+			}
+			continue
 		}
 		learned = learned || n > 0
 	}
 	if learned {
 		g.dropMoments()
 	}
-	return learned, nil
+	return learned, scanErr
 }
 
 func (g *Graph) scanSource(ctx context.Context, src string) (int, error) {
 	db, err := g.conn(true)
 	if err != nil {
-		return 0, nil
+		return 0, err
 	}
-	cur, _ := metaGet(ctx, db, "scan/"+src)
+	cur, err := metaGet(ctx, db, "scan/"+src)
+	if err != nil {
+		return 0, err
+	}
 	var cursor int64
 	_, _ = fmt.Sscan(cur, &cursor)
 	kind := "email"
@@ -203,6 +212,9 @@ func (g *Graph) scanSource(ctx context.Context, src string) (int, error) {
 		items = append(items, it)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	if len(items) == 0 {
 		return 0, nil
 	}

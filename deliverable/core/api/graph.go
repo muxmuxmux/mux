@@ -971,7 +971,8 @@ func (c *Core) fireGraph(pollsAllowed bool) {
 			learned, err := c.graph.ScanPass(c.ctx)
 			if err != nil {
 				c.log.Err(err).Msg("Graph failed to read stored items")
-			} else if learned {
+			}
+			if learned {
 				c.graphChanged()
 			}
 		}()

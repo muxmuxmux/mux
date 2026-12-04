@@ -245,7 +245,8 @@ and Slovak pattern tables in the core.
 - **What is read.** Messages a person sends the user in a 1:1 chat or a group of at most 10
   people, and emails a person sends the user. The user's own messages are read only for birthday
   wishes. Each item is read once, as it arrives, and history is read back once (the last 3 years,
-  a few thousand items at a time in the background).
+  a few thousand items at a time in the background). A failed source keeps its cursor for the next
+  pass. The other enabled sources continue and publish the facts they found.
 - **What is found.**
   - **Moved**: "I moved to Lisbon", "I live in Lisbon now", "I'm based in Lisbon", "presťahoval(a)
     som sa do …", "bývam v …". The place must match the gazetteer. Gives `lives_in`.
