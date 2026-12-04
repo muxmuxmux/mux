@@ -25,7 +25,8 @@ import java.io.InputStream
 private const val Access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
 internal class AndroidArchiveSchedules(private val activity: ComponentActivity) {
-    private val scheduler = AndroidArchiveScheduler.get(activity)
+    // Register the picker during construction, but resolve the scheduler after Android attaches the Activity.
+    private val scheduler by lazy(LazyThreadSafetyMode.NONE) { AndroidArchiveScheduler.get(activity) }
     private val picker = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val intent = result.data ?: return@registerForActivityResult
         val tree = intent.data ?: return@registerForActivityResult
