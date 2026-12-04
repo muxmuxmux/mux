@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -34,6 +36,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -423,8 +430,20 @@ private fun ClipRow(
     LaunchedEffect(playing, path) {
         while (playing && path != null) { delay(200); playing = player.isPlaying(path) }
     }
+    val videoPath = c.videoThumbnailPath(path)
+    val thumbnail = videoPath?.let { local ->
+        val px = with(LocalDensity.current) { 52.dp.roundToPx() }.coerceIn(1, 256)
+        key(c.key, local, px) {
+            val bitmap by produceState<ImageBitmap?>(null) { value = localVideoThumbnail(local, px) }
+            bitmap
+        }
+    }
     Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        thumbnail?.let {
+            Image(it, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(52.dp),
+                contentScale = ContentScale.Crop)
+        }
         Column(Modifier.weight(1f)) {
             Text(listOfNotNull(c.type.label, c.durationMs.takeIf { it > 0 }?.let(::clipLength), clipDate(c.ts)).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium)

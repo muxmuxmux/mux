@@ -23,18 +23,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Decoded avatars by mxc URI and size, so scrolling the hub does not decode the same picture again,
- * and a large avatar is never drawn from a small copy decoded for a list row.
+ * Decoded thumbnails by media source and size, so lazy lists reuse frames when rows scroll away.
  */
-private object AvatarCache {
+private object MediaThumbnailCache {
     private const val MAX = 300
     private val mutex = Mutex()
     private val images = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
 
-    suspend fun get(api: Api, uri: String, px: Int): ImageBitmap? {
-        val key = "$px:$uri"
+    suspend fun get(key: String, decode: suspend () -> ImageBitmap?): ImageBitmap? {
         mutex.withLock { images[key]?.let { return it } }
-        val image = api.mediaPath(uri)?.let { decodeImageFile(it, px) } ?: return null
+        val image = decode() ?: return null
         mutex.withLock {
             images[key] = image
             if (images.size > MAX) images.remove(images.keys.first())
@@ -44,7 +42,13 @@ private object AvatarCache {
 }
 
 /** A person's decoded picture, from the same cache the round avatars use; null with no picture. */
-suspend fun avatarBitmap(api: Api, uri: String, px: Int): ImageBitmap? = if (uri.isBlank()) null else AvatarCache.get(api, uri, px)
+suspend fun avatarBitmap(api: Api, uri: String, px: Int): ImageBitmap? =
+    if (uri.isBlank()) null else MediaThumbnailCache.get("image:$px:$uri") {
+        api.mediaPath(uri)?.let { decodeImageFile(it, px) }
+    }
+
+internal suspend fun localVideoThumbnail(path: String, px: Int): ImageBitmap? =
+    MediaThumbnailCache.get("video:$px:$path") { decodeVideoFrame(path, px) }
 
 /**
  * Whether [title] is a phone number: only digits, spaces, `+`, `-`, `(`, `)` and `.`, with at least

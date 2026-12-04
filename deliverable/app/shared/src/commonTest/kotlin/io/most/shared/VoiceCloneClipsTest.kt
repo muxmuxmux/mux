@@ -12,6 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import kotlin.test.Test
+import kotlin.test.assertNull
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -62,6 +63,20 @@ class VoiceCloneClipsTest {
         assertEquals(ClipType.Device, ClipType.of(VoiceSample("a", "/x", 1, 1, VoiceSample.DEVICE, "talk.m4a")))
         assertEquals(ClipType.Recorded, ClipType.of(VoiceSample("b", "/y", 1, 1)))
         assertEquals(listOf("Voice note", "Video", "Story", "From device", "Recorded"), ClipType.entries.map { it.label })
+    }
+
+    @Test
+    fun thumbnailsUseTheLocalVideoFileAndLeaveAudioAndMissingMediaAlone() {
+        val video = VoiceClipInfo(Item(id = 7, ts = 2), source = "video", hasMedia = true)
+        val audio = VoiceClipInfo(Item(id = 8, ts = 1), source = "voice", hasMedia = true)
+        val story = VoiceClipInfo(Item(id = 9, ts = 3, payload = buildJsonObject { put("msgtype", "m.video") }),
+            source = "story", hasMedia = true)
+        val paths = mapOf("item:7" to "/local/video", "item:8" to "/local/audio", "item:9" to "/local/story")
+        val (rows, _) = listChatClips(listOf(video, audio, story), paths.keys)
+        assertEquals(listOf("item:9", "item:7", "item:8"), rows.map { it.key })
+        assertEquals(listOf("/local/story", "/local/video", null), rows.map { it.videoThumbnailPath(paths[it.key]) })
+        assertNull(rows[1].videoThumbnailPath(null))
+        assertNull(rows[1].videoThumbnailPath(""))
     }
 
     @Test

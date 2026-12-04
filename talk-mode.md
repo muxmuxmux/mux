@@ -140,7 +140,8 @@ It opens the person's Voice clone page. On the user's own profile it builds the 
   the sample's kind), **Play**, a checkbox, and a quality hint once checked: the seconds of speech
   found, the noise level (Clean, Some noise, Noisy), **One speaker** or **More than one voice**, and
   **May be someone else** when its voice differs from the person's other clips. A clip with no sound
-  says **No sound**.
+  says **No sound**. A video from a chat shows a thumbnail decoded from its local file when
+  available. The clip's usual checkbox and **Play** remain available if the thumbnail cannot be read.
 - The first time the page opens with no selection, the best three to five clips are checked: clean,
   one speaker, their usual voice, at least five seconds of speech each. The user can change the selection freely.
 - **Build voice** needs the voice clone model (see below) and the consent confirmation. It

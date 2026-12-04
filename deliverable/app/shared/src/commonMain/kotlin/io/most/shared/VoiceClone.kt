@@ -195,6 +195,10 @@ data class CloneClip(
     val sample: VoiceSample? = null,
 )
 
+/** Video rows use the exact local file already resolved for playback and training. */
+internal fun CloneClip.videoThumbnailPath(localPath: String?): String? =
+    localPath?.takeIf { it.isNotBlank() && item != null && (type == ClipType.Video || item.isVideo()) }
+
 /** The clips of a person's chats as the page lists them, newest first, and how many have no media here. */
 fun listChatClips(infos: List<VoiceClipInfo>, onDevice: Set<String>): Pair<List<CloneClip>, Int> {
     val shown = infos.filter { it.hasMedia && clipKey(it.item) in onDevice }
