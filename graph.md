@@ -205,7 +205,8 @@ only while exact addresses are on, the phone's geocoder.
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
 - Each source has its own switch under the main one. A source that is switched off is not read and
-  its cards do not show; what it already gave is kept until the user forgets it.
+  its cards do not show; what it already gave is kept until the user forgets it. Switching off
+  **Phone calendar** also hides meeting links derived from synced events and Graph history.
 - **Forget what was learned from…** a source deletes its observations, the claims they supported,
   and the card states of its signals.
 - Reading message and email **text** for facts is on by default, with one switch per source (see
@@ -400,8 +401,9 @@ story view receipts enabled and Incognito off.
   event. Facebook's "<Name> is going to <event>" gives that person's `attends`.
 - **Calendar feeds**: the user pastes an ICS link (Settings → Graph → Calendar feeds → Add). The
   core fetches it hourly with `If-Modified-Since`, from that host only, and reads its events of the
-  coming 30 days: title, time, place, link and attendees (matched to people by email). A repeating
-  event counts by its first instance. Removing a feed deletes what it gave.
+  coming 30 days: title, time, place, link and attendees. An attendee email matches saved email
+  identities and contact-card addresses when they resolve to a single person. A repeating event
+  counts by its first instance. Removing a feed deletes what it gave.
 - **Crossing with people.** An event is one `event` entity, keyed by its link or by its title and
   day. Its people are everyone with an `attends` claim on it, everyone attending its calendar event
   and attendees of a feed's event. Each upcoming event (the coming 7 days) that a person attends is

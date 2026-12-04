@@ -369,36 +369,38 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 		}
 		e.raise(EdgeThread, count, 0.5, 3)
 	}
-	// Meetings: the same phone calendar event.
-	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it
-		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
-		WHERE it.kind = 'event' AND it.relation_type = '' AND ii.role IN ('host', 'attendee') AND it.ts >= ?
-			AND (NOT json_valid(it.payload) OR (COALESCE(json_extract(it.payload, '$.cancelled'), 0) = 0
-				AND COALESCE(json_extract(it.payload, '$.self_status'), '') <> 'declined'))
-		ORDER BY 1`, []any{since}, func(_ int64, title string, members []int64) {
-		if len(members) > maxEmailPeople {
-			return
-		}
-		// The user is at every event on their calendar.
-		_, others := n.splitSelf(members)
-		for _, o := range others {
-			n.linkMe(o, EdgeMeeting, 1, 4, title)
-		}
-		if len(members) < 2 {
-			return
-		}
-		for i := range members {
-			for j := i + 1; j < len(members); j++ {
-				link(members[i], members[j], EdgeMeeting, 1, 4, title)
+	if g.SourceOn(ctx, SourceCalendar) {
+		// Meetings: the same phone calendar event.
+		if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it
+			JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
+			WHERE it.kind = 'event' AND it.relation_type = '' AND ii.role IN ('host', 'attendee') AND it.ts >= ?
+				AND (NOT json_valid(it.payload) OR (COALESCE(json_extract(it.payload, '$.cancelled'), 0) = 0
+					AND COALESCE(json_extract(it.payload, '$.self_status'), '') <> 'declined'))
+			ORDER BY 1`, []any{since}, func(_ int64, title string, members []int64) {
+			if len(members) > maxEmailPeople {
+				return
 			}
+			// The user is at every event on their calendar.
+			_, others := n.splitSelf(members)
+			for _, o := range others {
+				n.linkMe(o, EdgeMeeting, 1, 4, title)
+			}
+			if len(members) < 2 {
+				return
+			}
+			for i := range members {
+				for j := i + 1; j < len(members); j++ {
+					link(members[i], members[j], EdgeMeeting, 1, 4, title)
+				}
+			}
+		}); err != nil {
+			return nil, err
 		}
-	}); err != nil {
-		return nil, err
-	}
-	// Events the history pass counted from the phone calendar: the larger of the two counts per
-	// pair and per person, so an event also stored counts once (graph.md "Edge kinds").
-	if err = g.raiseHistoryMeetings(ctx, n, since); err != nil {
-		return nil, err
+		// Events the history pass counted from the phone calendar: the larger of the two counts per
+		// pair and per person, so an event also stored counts once (graph.md "Edge kinds").
+		if err = g.raiseHistoryMeetings(ctx, n, since); err != nil {
+			return nil, err
+		}
 	}
 	// The user's own threads: messages, emails and calls.
 	if err = g.linkMeThreads(ctx, n, since); err != nil {

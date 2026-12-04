@@ -73,6 +73,38 @@ func TestCalendarFeeds(t *testing.T) {
 	}
 }
 
+func TestCalendarFeedMatchesOnlyUnambiguousCardEmails(t *testing.T) {
+	f := newFixture(t)
+	f.person("Sofia", "card", "androidcontacts/device/sofia")
+	f.person("Alice", "card", "maccontacts/device/alice")
+	for network, native := range map[string]string{"androidcontacts": "device/sofia", "maccontacts": "device/alice"} {
+		id, _, err := f.st.EnsureIdentity(f.ctx, network, native, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.st.AddIdentityKey(f.ctx, id, "email", "family@example.com"); err != nil {
+			t.Fatal(err)
+		}
+		if network == "androidcontacts" {
+			if err := f.st.AddIdentityKey(f.ctx, id, "email", "sofia@example.com"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.on()
+	start := f.now.Add(24 * time.Hour).UnixMilli()
+	events := []icsEvent{
+		{UID: "unique", Title: "Reading club", Start: start, Attendees: []string{"sofia@example.com"}},
+		{UID: "shared", Title: "Shared invite", Start: start, Attendees: []string{"family@example.com"}},
+	}
+	if _, err := f.g.storeFeed(f.ctx, "https://example.com/events.ics", "example.com", events); err != nil {
+		t.Fatal(err)
+	}
+	if cards := f.cards(KindEvent); len(cards) != 1 || cards[0].Title != "Reading club" || !strings.Contains(cards[0].Line, "Sofia is going") {
+		t.Fatalf("expected only the event with an unambiguous card address: %+v", cards)
+	}
+}
+
 // TestParseICSDates: folded lines and a TZID start.
 func TestParseICSDates(t *testing.T) {
 	evs, err := ParseICS(strings.NewReader("BEGIN:VEVENT\nUID:x\nSUMMARY:Long\n line\nDTSTART;TZID=Europe/Bratislava:20261125T190000\nEND:VEVENT\n"))

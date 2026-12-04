@@ -217,8 +217,8 @@ func (g *Graph) SetSourceOn(ctx context.Context, id string, on bool) error {
 			}
 		}
 	}
-	if id == SourceGeocode || id == SourceContacts {
-		defer g.gen.Add(1) // invalidate stored map points when their address source changes
+	if id == SourceGeocode || id == SourceContacts || id == SourceCalendar {
+		defer g.gen.Add(1) // invalidate cached map points and graph links for these sources
 	}
 	return metaSet(ctx, db, "source/"+id, v)
 }
