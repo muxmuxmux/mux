@@ -25,6 +25,7 @@ private fun metaExportPolicy(domain: String) = ExportBrowserPolicy(
     "accountscenter.$domain",
     Regex("/info_and_permissions(?:/.*)?"),
     "Account:",
+    inspectFacebookProfileChooser = domain == "facebook.com",
 )
 
 internal data class AccountExportOption(
@@ -73,6 +74,8 @@ internal sealed interface GuidedExportStep {
     ) : GuidedExportStep
 }
 
+internal const val FACEBOOK_PROFILE_SELECTION_GUIDANCE = "Select the matching Facebook profile on the provider page."
+
 private fun String.pageLine() = replace(Regex("[\\s\\u00a0]+"), " ").trim()
 
 internal fun isMetaPermissionsPage(guide: AccountExportGuide, url: String): Boolean =
@@ -97,6 +100,9 @@ internal fun metaExportEntry(guide: AccountExportGuide, page: PageSnapshot): Acc
  */
 internal fun metaVerifiedProfileSelection(guide: AccountExportGuide, accountName: String, page: PageSnapshot): GuidedExportStep.Click? {
     if (guide == AccountExportGuide.LinkedIn || accountName.isBlank()) return null
+    if (guide == AccountExportGuide.Facebook && page.facebookProfileChooser) {
+        return facebookChooserSelection(accountName.pageLine(), page)
+    }
     val lines = page.text.lineSequence().map { it.pageLine() }.toSet()
     if ("Choose a profile" !in lines || lines.any { it in setOf("Confirm your export", "Choose where to export", "Format", "Date range") }) return null
     return (metaGuidedExportStep(guide, accountName, page) as? GuidedExportStep.Click)
@@ -114,6 +120,10 @@ internal fun metaGuidedExportStep(
     val pageLines = page.text.lineSequence().map { it.pageLine() }.filter(String::isNotEmpty).toList()
     val lines = pageLines.toSet()
     val name = accountName.pageLine()
+    if (guide == AccountExportGuide.Facebook && page.facebookProfileChooser) {
+        return facebookChooserSelection(name, page)
+            ?: GuidedExportStep.Review(FACEBOOK_PROFILE_SELECTION_GUIDANCE)
+    }
     val receiptProfile = "$name (${guide.provider})"
     if (name.isNotEmpty() && lines.containsAll(setOf(
             "Export your information", "Requested", "Your information is being prepared for export.",
@@ -166,6 +176,15 @@ internal fun metaGuidedExportStep(
         "Your information and permissions" in lines -> "Open Export your information on the provider page."
         else -> "Review your export options and submit on the provider page."
     })
+}
+
+/** Modern Facebook labels are scoped to the same visible row in the active dialog. */
+private fun facebookChooserSelection(name: String, page: PageSnapshot): GuidedExportStep.Click? {
+    if (name.isBlank() || !page.dialogOpen || !exportPolicy(AccountExportGuide.Facebook).acceptsSetup(page.url)) return null
+    val wanted = listOf(name, AccountExportGuide.Facebook.provider)
+    val choice = page.controls.singleOrNull { it.profileChoice == wanted } ?: return null
+    if (choice.disabled || choice.checked != null || choice.role !in setOf("button", "link")) return null
+    return GuidedExportStep.Click("meta-profile", "Selecting the verified profile", AccountExportOption(choice, emptySet()))
 }
 
 private fun metaCustomDateStep(

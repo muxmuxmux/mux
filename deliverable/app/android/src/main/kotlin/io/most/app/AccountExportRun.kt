@@ -362,7 +362,10 @@ internal class AccountExportRun(
                 schedule()
                 return@snapshot
             }
-            if (!requestAuthorized && guide != AccountExportGuide.LinkedIn && accountVerified()) {
+            val maySelectProfile = if (page.facebookProfileChooser) {
+                phase != ExportRunPhase.Running && outcome != ImportOutcome.Stopped
+            } else !requestAuthorized
+            if (maySelectProfile && guide != AccountExportGuide.LinkedIn && accountVerified()) {
                 metaVerifiedProfileSelection(guide, accountName, page)?.let { selectProfile(page, it) }
             }
             if (!requestAuthorized) {
@@ -373,6 +376,7 @@ internal class AccountExportRun(
                     status = when {
                         step is GuidedExportStep.AwaitArchive && !step.ready -> "The provider is preparing an export."
                         step is GuidedExportStep.AwaitArchive -> "Choose Ingest for the exact export in the list."
+                        page.facebookProfileChooser -> FACEBOOK_PROFILE_SELECTION_GUIDANCE
                         else -> "Review the export list. Only Request new export creates an export."
                     }
                 }
@@ -380,7 +384,8 @@ internal class AccountExportRun(
                 return@snapshot
             }
             val ready = page?.let { metaReadyArchive(guide, accountName, it) } != null
-            if (!ready && phase != ExportRunPhase.Running && submittedMetaScope == null && canReconnect()) {
+            if (!ready && !page.facebookProfileChooser && phase != ExportRunPhase.Running &&
+                submittedMetaScope == null && canReconnect()) {
                 phase = ExportRunPhase.Reconnect
                 status = "Use this sign-in to reconnect monthly exports."
                 schedule()
@@ -430,7 +435,8 @@ internal class AccountExportRun(
                     } else {
                         if (phase != ExportRunPhase.Ready) phase = ExportRunPhase.Ready
                         if (!status.startsWith("Automation stopped")) status =
-                            if (requestAuthorized) "The provider offers a new export request."
+                            if (page.facebookProfileChooser) FACEBOOK_PROFILE_SELECTION_GUIDANCE
+                            else if (requestAuthorized) "The provider offers a new export request."
                             else "No ready archive is visible. Check the signed-in provider account."
                     }
                 }
@@ -441,6 +447,7 @@ internal class AccountExportRun(
 
     private fun providerStep(page: PageSnapshot): GuidedExportStep {
         if (guide == AccountExportGuide.LinkedIn) return linkedInStep(page)
+        if (page.facebookProfileChooser) return metaGuidedExportStep(guide, accountName, page, allowAllInformation)
         if (requestAuthorized && submitted.isEmpty()) (metaNewExportRequest(page) ?: providerFallbackRequest(guide, page))?.let { control ->
             return GuidedExportStep.Click("meta-open-new-request", "Opening the provider’s new export form",
                 AccountExportOption(control, setOf("Export your information")))
@@ -508,10 +515,12 @@ internal class AccountExportRun(
     /** Selects the verified profile once per page navigation. Never submits. */
     private fun selectProfile(page: PageSnapshot, step: GuidedExportStep.Click) {
         val navigation = pageNavigation()
+        val expectedRun = run
         if (profileSelectedAt == navigation) return
         profileSelectedAt = navigation
         val script = ExportBrowser.clickScript(policy, page, step.option.control, step.option.requiredLines, allowSubmit = false)
         scope.launch {
+            if (!valid(expectedRun, navigation) || !accountVerified()) return@launch
             val result = web.evaluateProviderPage(script)
             android.util.Log.i("MuxProviderExport", "${guide.network} verified profile " + if (result == "true") "selected" else "not_selected")
         }

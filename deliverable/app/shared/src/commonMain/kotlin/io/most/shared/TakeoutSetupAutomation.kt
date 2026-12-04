@@ -21,6 +21,8 @@ data class PageControl(
     /** Checked or selected, when the control has that state. */
     val checked: Boolean? = null,
     val disabled: Boolean = false,
+    /** The visible name and provider subtitle inside an identified Facebook export chooser. */
+    val profileChoice: List<String>? = null,
 )
 
 /** One visible editable account export date field and its current value. */
@@ -36,6 +38,7 @@ data class PageSnapshot(
     val account: String = "",
     val dialogOpen: Boolean = false,
     val dateInputs: List<PageDateInput> = emptyList(),
+    val facebookProfileChooser: Boolean = false,
 )
 
 /** Setup's tasks on the page, in order. */

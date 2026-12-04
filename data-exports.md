@@ -381,7 +381,10 @@ confirms the intended account. During automation, the toolbar shows the current 
 cancels further actions. In Accounts Center, mux can open the profile chooser, choose a matching
 profile and **Export to device**, then set and save **JSON** and **All time** on their form steps. Whenever Accounts Center asks
 the user to choose a profile, including after the user opened the form themselves, Mux selects the
-one profile that exactly matches the linked account. If none or several match, the user chooses.
+one profile that exactly matches the linked account. On Facebook's **Select a profile to export
+your information** dialog, mux matches the name and the **Facebook** subtitle within the same visible
+row, then rechecks the row before selecting. A same-name **AI, devices and more** or **WhatsApp**
+row is a different choice. If none or several Facebook rows match, the user chooses.
 Selecting a profile never submits an export.
 Mux can start the export once the Meta review shows the expected profile, device destination,
 settings and the supported category. The user can explicitly choose **Include all available

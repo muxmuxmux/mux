@@ -127,6 +127,7 @@ internal fun linkedInReplacementRequestKey(page: PageSnapshot): String? =
  * does not describe an HTML form's submission type.
  */
 internal fun metaNewExportRequest(page: PageSnapshot): PageControl? {
+    if (page.facebookProfileChooser) return null
     if (listOf(AccountExportGuide.Facebook, AccountExportGuide.Instagram).none { exportPolicy(it).acceptsSetup(page.url) }) return null
     val lines = page.text.exportLines()
     if (lines.count { it == "Export your information" } != 1 ||
@@ -197,7 +198,7 @@ internal fun providerFallbackRequest(guide: AccountExportGuide, page: PageSnapsh
         if (lines.none { it in linkedInExportHeadings }) null
         else clickable.singleOrNull { it.label.exportLine() in setOf("Request archive", "Request new archive") }
     } else {
-        if ("Export your information" !in lines || lines.any { it in metaFormLines }) null
+        if (page.facebookProfileChooser || "Export your information" !in lines || lines.any { it in metaFormLines }) null
         else clickable.singleOrNull { it.checked == null && it.label.exportLine() == "Create export" }
     }
 }
@@ -361,11 +362,13 @@ function controls(e){return els.map(function(c,i){return e.contains(c)&&visible(
 function section(e){for(var p=e;p&&p!==document.body.parentElement;p=p.parentElement){var h=headings(p).filter(function(s){return ['Available downloads','Requested','Past activity'].includes(s);});if(h.length===1)return {name:h[0],status:(p.innerText||'').split(/\r?\n/).map(line).includes('Your information is being prepared for export.')?'Your information is being prepared for export.':''};if(h.length>1)return {name:'',status:''};}return {name:'',status:''};}
 function semantic(card,network){if(network!=='linkedin')return card.text.split(/\r?\n/).map(line).filter(function(s){return s&&!['Download','Download archive','Cancel','Create export','Request archive','Request new archive'].includes(s);}).join('\n');var re=/Your request that was made at\s+([\s\S]+?)\s+is now available for download\.\s+By clicking the button below you will begin downloading the following items:/,m=re.exec(card.text);if(!m){var status=card.text.split(/\r?\n/).map(line).filter(function(s){return ['Request pending','Request in progress'].includes(s);});return status.length===1?'processing':status.join('\n');}return [line(m[1])].concat(card.text.slice(m.index+m[0].length).split('Download archive')[0].split(/,|\n/).map(function(s){return s.trim().replace(/^[•◦-]+/,'').trim().replace(/\.$/,'');}).filter(Boolean).sort()).join('\n');}
 function signature(doc,network){return JSON.stringify(doc.cards.map(function(card){var actions=card.control_indices.map(function(i){return doc.page.controls.find(function(c){return c.i===i;});}).filter(function(c){return c&&['Download','Download archive','Request pending','Request in progress'].includes(c.label);}).map(function(c){return c.role+':'+c.label+':'+c.disabled+':'+c.checked;}).sort();return JSON.stringify([card.section,card.status_text,semantic(card,network),actions]);}).sort());}
+${ExportBrowser.facebookProfileChooserScript}
 function capture(network,provider,expectedName,prefix){
 var page={url:location.href,account:account(prefix),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:Array.from(document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')).some(visible)},cards=[],seen=[];
 var doc={version:1,page:page,cards:cards,issue:''};
 var roots=headings(document).filter(function(h){return network==='linkedin'?['Download my data','Download your data','Export your data'].includes(h):h==='Export your information';});if(roots.length!==1){doc.issue=roots.length>1?'ambiguous':'unrecognized_page';return doc;}
 if(Array.from(document.querySelectorAll('input[type=password]')).some(visible)){doc.issue='confirmation';return doc;}
+if(provider==='Facebook'&&facebookProfileChooser().open){doc.issue='unrecognized_page';return doc;}
 function add(e,region){if(seen.includes(e))return;seen.push(e);cards.push({text:e.innerText||'',section:region.name,control_indices:controls(e),status_text:region.status});}
 if(network==='linkedin'){
  var actions=els.filter(function(e){return visible(e)&&['Download archive','Request pending','Request in progress'].includes(line(name(e)));});
