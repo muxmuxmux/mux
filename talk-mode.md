@@ -134,7 +134,9 @@ It opens the person's Voice clone page. On the user's own profile it builds the 
   the clips can't be loaded it says so with **Retry**.
 - **Your samples**: **Record a sample** records in mux, for example while the friend reads the
   shown prompt aloud. **Audio file** and **Video** pick a recording from the device with the system
-  pickers; the file is copied into mux's private storage. Samples are listed as **Recorded** or
+  pickers. On return with a file, mux shows **Importing sample…** while it copies the file into
+  private storage. When the copy finishes, the sample appears checked. mux reports a read failure
+  or that no file was selected. Samples are listed as **Recorded** or
   **From device**, with **Play**, a checkbox and **Delete**.
 - Newest first, each clip shows its type, length, date and where it is from (network and chat, or
   the sample's kind), **Play**, a checkbox, and a quality hint once checked: the seconds of speech

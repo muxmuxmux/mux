@@ -152,14 +152,31 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
     }
 
     // A file picked from the device becomes a sample, checked (talk-mode.md "Your samples").
-    val pickClip = rememberClipPicker(onPicked = { file ->
-        if (file != null) try {
-            val s = engine.addSample(personId, file, VoiceSample.DEVICE)
-            samples = engine.samples(personId)
-            val keys = selection.orEmpty() + clipKey(s)
-            selection = keys; engine.setSelection(personId, keys)
-        } catch (e: Exception) { error = voiceCloneProblem(e, "Couldn't keep the file.") }
-    }, onError = { error = it })
+    var importing by remember(personId) { mutableStateOf(false) }
+    var importNotice by remember(personId) { mutableStateOf<String?>(null) }
+    val pickClip = key(personId) {
+        rememberClipPicker(
+            onPicked = { file ->
+                if (file == null) importNotice = "No file selected."
+                else try {
+                    val sample = engine.addSample(personId, file, VoiceSample.DEVICE)
+                    samples = engine.samples(personId)
+                    val keys = selection.orEmpty() + clipKey(sample)
+                    selection = keys
+                    engine.setSelection(personId, keys)
+                } catch (e: Exception) {
+                    importNotice = voiceCloneProblem(e, "Couldn't keep the file. Try selecting it again.")
+                }
+            },
+            onError = { importNotice = it },
+            onImporting = { importing = it },
+        )
+    }
+
+    fun pickSample(kind: ClipPick) {
+        importNotice = null
+        pickClip(kind)
+    }
 
     fun toggle(key: String) {
         val now = selection.orEmpty().let { if (key in it) it - key else it + key }
@@ -314,15 +331,19 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             item { Text("Your samples", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             item {
                 if (!recording) {
-                    OutlinedButton(enabled = recorder.available && !building, onClick = {
+                    OutlinedButton(enabled = recorder.available && !building && !importing, onClick = {
                         engine.stop()
                         recorder.start(VoiceFormat.Mp4Aac, onStarted = { recording = true }, onError = { error = it })
                     }) { Text("Record a sample") }
                     Text(if (self) "Read the prompt aloud. Samples stay on this device." else "For example while $name reads the prompt aloud. Samples stay on this device.",
                         style = MaterialTheme.typography.bodySmall)
+                    if (importing) {
+                        Text("Importing sample…", style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+                    } else importNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        OutlinedButton(enabled = !building, onClick = { pickClip(ClipPick.Audio) }) { Text("Audio file") }
-                        OutlinedButton(enabled = !building, onClick = { pickClip(ClipPick.Video) }) { Text("Video") }
+                        OutlinedButton(enabled = !building && !importing, onClick = { pickSample(ClipPick.Audio) }) { Text("Audio file") }
+                        OutlinedButton(enabled = !building && !importing, onClick = { pickSample(ClipPick.Video) }) { Text("Video") }
                     }
                     Text(if (self) "Pick a recording of yourself from this device. A copy is kept in mux only." else "Pick a recording of $name from this device. A copy is kept in mux only.",
                         style = MaterialTheme.typography.bodySmall)

@@ -400,4 +400,28 @@ enum class ClipPick { Audio, Video }
  * the app's private temporary space and passed to [onPicked], or null after cancellation.
  */
 @Composable
-expect fun rememberClipPicker(onPicked: (PickedFile?) -> Unit, onError: (String) -> Unit): (ClipPick) -> Unit
+expect fun rememberClipPicker(
+    onPicked: (PickedFile?) -> Unit,
+    onError: (String) -> Unit,
+    onImporting: (Boolean) -> Unit,
+): (ClipPick) -> Unit
+
+/** Reports import activity around the actual copy and delivers only a readable result. */
+internal suspend fun importVoiceClip(
+    copy: suspend () -> PickedFile?,
+    onImporting: (Boolean) -> Unit,
+    onPicked: (PickedFile) -> Unit,
+    onError: (String) -> Unit,
+) {
+    onImporting(true)
+    try {
+        val file = copy()
+        if (file != null) onPicked(file)
+        else onError("Couldn't read this file. Try selecting another copy.")
+    } catch (e: Exception) {
+        e.rethrowCancellation()
+        onError("Couldn't read this file. Try selecting another copy.")
+    } finally {
+        onImporting(false)
+    }
+}
