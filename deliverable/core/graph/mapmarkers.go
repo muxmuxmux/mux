@@ -131,6 +131,7 @@ func (g *Graph) openingMapMarkers(ctx context.Context, in *LocationInput, exclud
 		scope.Persons[id] = in.Persons[id]
 	}
 	locations, err := g.resolveLocations(ctx, scope)
+	in.sourceFailed = scope.sourceFailed
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +169,7 @@ func (g *Graph) MapMarkers(ctx context.Context, q MapMarkerQuery) (MapMarkerPage
 	if q.Revision == 0 && q.Offset == 0 {
 		opening = q.Bounds
 	}
-	res, err := g.mapProjection(ctx, false, opening)
+	res, err := g.mapProjection(ctx, false, opening, q.Revision)
 	if errors.Is(err, errMapProjectionChanged) {
 		return MapMarkerPage{Restart: true}, nil
 	}

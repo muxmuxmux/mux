@@ -798,7 +798,9 @@ the source. The candidates are then combined into one place per person with one 
   city beats a certain country. The highest score is the person's **place**; on a tie, the finer
   place, then the higher certainty. Its support is the place's certainty. If that place is a guess
   and an agreeing region or country has likely or certain support, the highest-scoring such
-  coarser place wins. The finer guess is still available in the picker.
+  coarser place wins. The finer guess is still available in the picker. If a location source fails,
+  the Map can show the locations it could read. A new read retries the failed source; pages
+  already in progress finish against the same set of locations.
 - **Tiers.** The certainty reads as one of three words: **certain** (0.85 or more), **likely**
   (0.5 or more) or **guess** (below 0.5). A card address is certain on its own; GitHub or a photo
   home is likely; a phone's area or country code alone is a guess. Agreeing sources lift a place: a

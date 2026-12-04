@@ -172,7 +172,11 @@ func photoCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locati
 			continue
 		}
 		facts, places, err := g.photoFactsAndArea(ctx, p)
-		if err != nil || places == nil {
+		if err != nil {
+			in.sourceFailed = true
+			continue
+		}
+		if places == nil {
 			continue
 		}
 		for _, f := range facts {

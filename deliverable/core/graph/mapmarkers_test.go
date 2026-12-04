@@ -1,6 +1,8 @@
 package graph
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"testing"
@@ -39,6 +41,42 @@ func TestMapMarkerPagesPrioritizeViewportAndRestartOnGenerationChange(t *testing
 	fresh, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Limit: 2})
 	if err != nil || len(fresh.Markers) != 1 || fresh.Markers[0].ID != first {
 		t.Fatalf("fresh page must omit the hidden person: %+v, %v", fresh, err)
+	}
+}
+
+func TestMapMarkerReadRetriesFailedSourceWhileExistingPagesStayConsistent(t *testing.T) {
+	f := newFixture(t)
+	first := f.person("Alice Example", "card", "androidcontacts/device/a")
+	second := f.person("Bob Example", "card", "androidcontacts/device/b")
+	third := f.person("Carol Example", "engaged", "whatsapp/carol")
+	f.on()
+	f.ingest(
+		ContactCard{NativeID: "device/a", Addresses: []CardAddress{{City: "Lisbon", Country: "Portugal"}}},
+		ContactCard{NativeID: "device/b", Addresses: []CardAddress{{City: "Ottawa", Country: "Canada"}}},
+	)
+	priorSources := locationSources
+	t.Cleanup(func() { locationSources = priorSources })
+	failing := true
+	RegisterLocationSource(LocationSource{Kind: "test-location", Candidates: func(_ context.Context, _ *Graph, _ *LocationInput) ([]LocationCandidate, error) {
+		if failing {
+			return nil, errors.New("synthetic location read failure")
+		}
+		c := cand(LocProfile, SourceProfilePlaces, "Vienna, Austria", 0.7)
+		c.PersonID = third
+		return []LocationCandidate{c}, nil
+	}})
+	one, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Limit: 1})
+	if err != nil || len(one.Markers) != 1 || one.Markers[0].ID != first || one.Next == nil {
+		t.Fatalf("first partial page: %+v, %v", one, err)
+	}
+	failing = false
+	two, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Revision: one.Revision, Offset: *one.Next, Limit: 1})
+	if err != nil || two.Restart || len(two.Markers) != 1 || two.Markers[0].ID != second || two.Next != nil {
+		t.Fatalf("partial pages should finish against one result: %+v, %v", two, err)
+	}
+	next, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Limit: 10})
+	if err != nil || next.Revision == one.Revision || len(next.Markers) != 3 || next.Markers[2].ID != third {
+		t.Fatalf("a new read should retry the recovered source: %+v, %v", next, err)
 	}
 }
 

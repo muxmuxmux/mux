@@ -107,6 +107,7 @@ type mapCache struct {
 	gen      int64
 	excluded map[int64]bool
 	full     bool
+	partial  bool
 	res      *MapResult
 }
 
@@ -135,7 +136,7 @@ func (g *Graph) MapPeople(ctx context.Context) (map[string]MapPerson, error) {
 func (g *Graph) readMapProjection(ctx context.Context, full bool) (*MapResult, error) {
 	const maxAttempts = 3
 	for attempt := 1; ; attempt++ {
-		res, err := g.mapProjection(ctx, full, nil)
+		res, err := g.mapProjection(ctx, full, nil, 0)
 		if !errors.Is(err, errMapProjectionChanged) || attempt == maxAttempts {
 			return res, err
 		}
@@ -145,7 +146,7 @@ func (g *Graph) readMapProjection(ctx context.Context, full bool) (*MapResult, e
 	}
 }
 
-func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarkerBounds) (*MapResult, error) {
+func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarkerBounds, continuingRevision int64) (*MapResult, error) {
 	res := &MapResult{State: g.State(), Bands: map[string][]MapCluster{}, People: map[string]MapPerson{}, Unplaced: []MapPerson{}}
 	if res.State != StateOn {
 		return res, nil
@@ -155,7 +156,8 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 	gen := g.gen.Load()
 	excluded := g.DiscoveryHidden(ctx)
 	var openingRevision int64
-	if c := g.mapC; c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
+	if c := g.mapC; c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute &&
+		(!c.partial || continuingRevision == c.res.revision) {
 		if (!c.res.opening && (!full || c.full)) || (c.res.opening && opening != nil && opening.hasVisible(c.res.markers)) {
 			if g.gen.Load() != gen || g.State() != StateOn {
 				return nil, errMapProjectionChanged
@@ -190,7 +192,7 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 				return nil, errMapProjectionChanged
 			}
 			res.markers, res.opening = markers, true
-			g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, res: res}
+			g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, partial: in.sourceFailed, res: res}
 			return res, nil
 		}
 	}
@@ -315,7 +317,7 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 	if g.gen.Load() != gen || g.State() != StateOn {
 		return nil, errMapProjectionChanged
 	}
-	g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, full: full, res: res}
+	g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, full: full, partial: in.sourceFailed, res: res}
 	return res, nil
 }
 
