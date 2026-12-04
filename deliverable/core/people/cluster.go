@@ -21,13 +21,15 @@ type Cluster struct {
 	Score int `json:"score"`
 	// Pairs are the open suggestions inside the cluster.
 	Pairs []*Suggestion `json:"-"`
+	// firstRef breaks score ties without depending on person rows replaced by a merge and undo.
+	firstRef Ref
 	// degree counts each member's pairs, for choosing the anchor.
 	degree map[int64]int
 }
 
 // clusterSuggestions groups pair suggestions into connected components: two persons are in the same
 // cluster when a chain of suggestions links them. Clusters come out sorted by score, highest first,
-// then by their lowest person ID.
+// then by their first source identity.
 func clusterSuggestions(sugg []*Suggestion) []*Cluster {
 	parent := map[int64]int64{}
 	var find func(int64) int64
@@ -72,6 +74,11 @@ func clusterSuggestions(sugg []*Suggestion) []*Cluster {
 			c.PersonIDs = append(c.PersonIDs, p)
 			all = append(all, refs[p]...)
 		}
+		for _, ref := range all {
+			if c.firstRef == (Ref{}) || ref.less(c.firstRef) {
+				c.firstRef = ref
+			}
+		}
 		sort.Slice(c.PersonIDs, func(i, j int) bool { return c.PersonIDs[i] < c.PersonIDs[j] })
 		c.ID = suggestionID(all, nil)
 		// Reasons from the strongest pair down, each once.
@@ -95,7 +102,7 @@ func clusterSuggestions(sugg []*Suggestion) []*Cluster {
 		if out[i].Score != out[j].Score {
 			return out[i].Score > out[j].Score
 		}
-		return out[i].PersonIDs[0] < out[j].PersonIDs[0]
+		return out[i].firstRef.less(out[j].firstRef)
 	})
 	return out
 }

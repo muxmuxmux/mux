@@ -593,6 +593,8 @@ by default. Turning it off leaves verified joined-roster suggestions in the acti
   higher [tier](#tiers-and-directory-identities) (`engaged`, then `card`, then `directory`); within
   a tier, the member in the most pairs; on a tie, the more recently active one. It is listed first,
   and the rest follow in the same order.
+  Cards with equal match scores keep a stable order by their source identities across a merge
+  and its undo, even if regrouping assigns a different internal person ID.
 - **Candidates.** Every member of the cluster is listed with its network glyph, display name and
   the detail that identifies it on that network. Cards with three or more candidates start with
   every checkbox checked. The user can uncheck individual candidates. A two-candidate card shows
