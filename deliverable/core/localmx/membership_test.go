@@ -42,8 +42,15 @@ func TestPendingMembersAreNotParticipants(t *testing.T) {
 	}
 	bob := c.GhostIntent(networkid.UserID("bob")).GetMXID()
 	carol := c.GhostIntent(networkid.UserID("carol")).GetMXID()
+	dan := c.GhostIntent(networkid.UserID("dan")).GetMXID()
 	setMember(bob, event.MembershipKnock)
 	setMember(carol, event.MembershipInvite)
+	setMember(dan, event.MembershipBan)
+	for _, user := range []id.UserID{bob, carol, dan} {
+		if ident, err := c.Store.IdentityByMXID(ctx, user.String()); ident != nil || err != nil {
+			t.Fatalf("non-join introduced an identity: found=%t, err=%v", ident != nil, err)
+		}
+	}
 	if got := count(); got != base {
 		t.Fatalf("knock or invite added participants: %d, want %d", got, base)
 	}

@@ -75,7 +75,7 @@ func (r *lineRoster) list(ctx context.Context, _ string) (rosterListPage, error)
 	}
 	mids, err := cli.GetAllChatMids(true, false)
 	if err != nil {
-		return rosterListPage{}, err
+		return rosterListPage{}, lineRosterError(err)
 	}
 	page := rosterListPage{Done: true}
 	for _, mid := range mids.MemberChatMids {
@@ -98,7 +98,7 @@ func (r *lineRoster) read(ctx context.Context, groups []rosterPending) ([]store.
 	}
 	res, err := cli.GetChats(mids, true, false)
 	if err != nil {
-		return nil, err
+		return nil, lineRosterError(err)
 	}
 	var out []store.RosterGroup
 	for _, chat := range res.Chats {
@@ -115,6 +115,14 @@ func (r *lineRoster) read(ctx context.Context, groups []rosterPending) ([]store.
 		out = append(out, g)
 	}
 	return out, nil
+}
+
+// LINE can report an expired session in a TalkException rather than an HTTP 401.
+func lineRosterError(err error) error {
+	if line.IsAuthError(err) {
+		return directory.ErrAuth
+	}
+	return err
 }
 
 // lineRosterGroup is one LINE group's read: its members by MID, without the user; invitees are not

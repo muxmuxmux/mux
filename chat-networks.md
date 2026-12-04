@@ -298,7 +298,8 @@ sends `m.room.pinned_events`.
 
 Group membership follows `m.room.member`: only a joined member is a participant of the
 conversation. Someone invited who has not joined, or who asked to join (`knock`), is not; one who
-leaves, is removed or is banned stops being one.
+leaves, is removed or is banned stops being one. A non-join membership event removes an existing
+participant without creating a new identity.
 
 #### Block and report spam
 

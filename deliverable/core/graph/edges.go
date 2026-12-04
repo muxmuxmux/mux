@@ -280,24 +280,26 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 	if err = g.scanMembers(ctx, `SELECT COALESCE(c.thread_group_id, c.id), c.title, pi.person_id, c.id
 		FROM most_conversation c JOIN most_conversation_identity ci ON ci.conversation_id = c.id
 		JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
-		WHERE c.kind = 'group' AND NOT EXISTS (SELECT 1 FROM most_archive a WHERE a.thread_key = 'conv:' || c.native_id AND a.archived = 1)
-		ORDER BY 1, c.id, pi.person_id`, nil, func(conversationID int64, title string, members []int64) {
-		if len(members)+1 > maxGroupSize {
+		WHERE c.kind = 'group' AND c.id NOT IN (`+store.RosterUnboundedConversations+`)
+		AND NOT EXISTS (SELECT 1 FROM most_archive a WHERE a.thread_key = 'conv:' || c.native_id AND a.archived = 1)
+		ORDER BY 1, c.id, pi.person_id`, []any{maxGroupSize}, func(conversationID int64, title string, members []int64) {
+		// The user is in every group chat they hold, whether represented by a ghost or not.
+		_, others := n.splitSelf(members)
+		size := len(others) + 1
+		if size > maxGroupSize {
 			return
 		}
-		w := 2 / math.Log2(float64(len(members)+1)+1)
-		// The user is in every group chat they hold.
-		_, others := n.splitSelf(members)
+		w := 2 / math.Log2(float64(size)+1)
 		for _, o := range others {
 			n.linkMe(o, EdgeGroup, w, 99, title)
 		}
-		if len(members) < 2 {
+		if len(others) < 2 {
 			return
 		}
-		n.groups = append(n.groups, groupInfo{conversationID: conversationID, title: title, members: members})
-		for i := range members {
-			for j := i + 1; j < len(members); j++ {
-				link(members[i], members[j], EdgeGroup, w, 99, title)
+		n.groups = append(n.groups, groupInfo{conversationID: conversationID, title: title, members: others})
+		for i := range others {
+			for j := i + 1; j < len(others); j++ {
+				link(others[i], others[j], EdgeGroup, w, 99, title)
 			}
 		}
 	}); err != nil {

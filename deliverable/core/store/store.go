@@ -653,6 +653,12 @@ func (s *Store) RemoveConversationIdentity(ctx context.Context, convID, identity
 	return s.execMembersChange(ctx, convID, `DELETE FROM most_conversation_identity WHERE conversation_id = ? AND identity_id = ?`, convID, identityID)
 }
 
+// RemoveConversationIdentityByNative unlinks an existing participant without creating the identity.
+func (s *Store) RemoveConversationIdentityByNative(ctx context.Context, convID int64, network, nativeID string) error {
+	return s.execMembersChange(ctx, convID, `DELETE FROM most_conversation_identity WHERE conversation_id = ?
+		AND identity_id = (SELECT id FROM most_identity WHERE network = ? AND native_id = ?)`, convID, network, nativeID)
+}
+
 func (s *Store) execMembersChange(ctx context.Context, convID int64, q string, args ...any) error {
 	res, err := s.DB.ExecContext(ctx, q, args...)
 	if err != nil {

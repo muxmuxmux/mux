@@ -38,7 +38,9 @@ func (s *Store) GraphKnownPeople(ctx context.Context, profileID string, githubOn
 	}
 	rows, err := s.queryer().QueryContext(ctx, `WITH owners AS MATERIALIZED (SELECT key FROM json_each(?)),
 		small AS MATERIALIZED (SELECT DISTINCT identity_id FROM most_conversation_identity WHERE conversation_id IN (
-			SELECT conversation_id FROM most_conversation_identity GROUP BY conversation_id HAVING COUNT(*) <= ?)),
+			SELECT conversation_id FROM most_conversation_identity
+			WHERE conversation_id NOT IN (`+RosterUnboundedConversations+`)
+			GROUP BY conversation_id HAVING COUNT(*) <= ?)),
 		rsmall AS MATERIALIZED (SELECT DISTINCT identity_id FROM most_roster_member WHERE group_id IN (`+RosterSmallGroups+`))
 		SELECT DISTINCT p.id FROM most_person p
 		JOIN most_person_identity pi ON pi.person_id=p.id JOIN most_identity i ON i.id=pi.identity_id
@@ -52,7 +54,7 @@ func (s *Store) GraphKnownPeople(ctx context.Context, profileID string, githubOn
 					AND i.id IN (SELECT identity_id FROM small))
 				OR (src.origin='roster' AND i.id IN (SELECT identity_id FROM rsmall))))
 			OR (? AND i.network<>'github' AND p.tier IN ('engaged','card') AND
-				NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id=i.id)))`, string(rawOwners), graphSmallGroup, graphSmallGroup, all, all, all)
+				NOT EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id=i.id)))`, string(rawOwners), graphSmallGroup, graphSmallGroup, graphSmallGroup, all, all, all)
 	if err != nil {
 		return nil, err
 	}

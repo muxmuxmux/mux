@@ -47,7 +47,7 @@ func TestNetworkMe(t *testing.T) {
 	if res.Me == nil || res.Me.Person.ID != me || res.Me.Person.Avatar != "blob:alias" {
 		t.Fatalf("the user: %+v", res.Me)
 	}
-	group := 2 / math.Log2(5)
+	group := 1.0 // Two other people and the user make a group of three.
 	want := map[int64]float64{bob: round1(group + 0.5 + 1), carol: round1(group + 0.5)}
 	if len(res.Me.Links) != len(want) {
 		t.Fatalf("one link per person: %+v", res.Me.Links)
