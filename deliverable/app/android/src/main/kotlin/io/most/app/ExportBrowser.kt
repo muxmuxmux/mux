@@ -16,6 +16,7 @@ internal class ExportBrowserPolicy(
     private val setupHost: String,
     private val setupPath: Regex,
     val accountLabelPrefix: String,
+    val inspectFacebookProfileChooser: Boolean = false,
 ) {
     fun allows(url: String): Boolean = secureHost(url)?.let { it in destinations } == true
 
@@ -58,11 +59,44 @@ function describeDate(e,i){return {i:i,label:dateLabel(e),value:e.value,type:e.t
 function findDate(w){var list=dateInputs(),e=list[w.i];if(!e)return null;var a=describeDate(e,w.i);
 return a.type===w.type&&a.label===w.label&&a.value===w.value&&list.filter(function(x){return dateLabel(x)===w.label;}).length===1?e:null;}
 """
+    internal val facebookProfileChooserScript = """
+function profileChoiceLines(e){return (e.innerText||'').split(/\r?\n/).map(function(s){return s.replace(/[\s\u00a0]+/g,' ').trim();}).filter(Boolean);}
+function profileChoiceVisible(e){
+if(e.closest('[inert],[aria-hidden=true]'))return false;
+var box=e.getBoundingClientRect();
+if(!box.width||!box.height)return false;
+for(var p=e;p;p=p.parentElement){var style=getComputedStyle(p);
+if(style.visibility!=='visible'||Number(style.opacity)===0||style.contentVisibility==='hidden')return false;}
+return true;
+}
+function facebookProfileChooser(){
+var dialogs=Array.from(document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')).filter(profileChoiceVisible);
+var matching=dialogs.filter(function(e){var lines=profileChoiceLines(e);
+return lines.includes('Choose a profile')&&lines.includes('Select a profile to export your information');});
+var password=Array.from(document.querySelectorAll('input[type=password]')).some(profileChoiceVisible);
+return {open:matching.length>0,dialog:dialogs.length===1&&!password?matching[0]||null:null};
+}
+function profileChoice(e,dialog){
+if(!dialog||!dialog.contains(e)||!['button','link'].includes(role(e))||!profileChoiceVisible(e))return null;
+var lines=profileChoiceLines(e);
+return lines.length===2&&lines.every(function(s){return s.length<=160;})?lines:null;
+}
+function sameProfileChoice(e,dialog,want){
+var lines=profileChoice(e,dialog);
+return !!lines&&lines[0]===want[0]&&lines[1]===want[1];
+}
+"""
+
     fun accountScript(policy: ExportBrowserPolicy): String =
         "(function(){try{$controls return account(${JsonPrimitive(policy.accountLabelPrefix)});}catch(e){return '';}})()"
 
     fun snapshotScript(policy: ExportBrowserPolicy): String = """(function(){try{$controls
-return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.accountLabelPrefix)}),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:dialogOpen(),date_inputs:dateInputs().map(describeDate)});
+${if (policy.inspectFacebookProfileChooser) facebookProfileChooserScript else ""}
+var chooser=${if (policy.inspectFacebookProfileChooser) "facebookProfileChooser()" else "{open:false,dialog:null}"};
+var described=els.map(function(e,i){var c=describe(e,i);
+if(chooser.dialog){var choice=profileChoice(e,chooser.dialog);if(choice)c.profile_choice=choice;}
+return c;});
+return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.accountLabelPrefix)}),text:(document.body?document.body.innerText:'').slice(0,20000),controls:described,dialog_open:dialogOpen(),date_inputs:dateInputs().map(describeDate),facebook_profile_chooser:chooser.open});
 }catch(e){return '{}';}})()"""
 
     /** Observe the provider's actual click before navigation removes the ready card. */
@@ -98,6 +132,8 @@ return true;
         exactPage: Boolean = false,
         requiredDates: List<PageDateInput> = emptyList(),
     ): String {
+        if (expected.profileChoice != null &&
+            (!policy.inspectFacebookProfileChooser || !policy.acceptsSetup(page.url) || allowSubmit)) return "false"
         val check = buildJsonObject {
             put("url", page.url)
             put("account", page.account)
@@ -105,6 +141,7 @@ return true;
             put("i", expected.i)
             put("role", expected.role)
             put("label", expected.label)
+            expected.profileChoice?.let { put("profileChoice", JsonArray(it.map(::JsonPrimitive))) }
             expected.checked?.let { put("checked", it) }
             put("lines", JsonArray(requiredLines.map(::JsonPrimitive)))
             put("allowSubmit", allowSubmit)
@@ -121,6 +158,7 @@ return true;
             }
         }
         return """(function(){try{$controls
+${if (expected.profileChoice != null) facebookProfileChooserScript else ""}
 var want=$check,e=els[want.i];if(!e||location.href!==want.url||account(want.prefix)!==want.account)return false;
 if(want.body!==undefined&&(document.body?document.body.innerText:'').slice(0,20000)!==want.body)return false;
 if(!want.allowSubmit&&e.form&&(e.type==='submit'||e.type==='image'))return false;
@@ -134,7 +172,10 @@ if(want.required){
 var w=want.required,r=els[w.i];if(!r)return false;r=describe(r,w.i);
 if(r.disabled||r.role!==w.role||r.label!==w.label||r.checked!==(w.checked??null))return false;}
 if(!want.dates.every(function(date){return !!findDate(date);}))return false;
-if(els.filter(function(c,i){var d=describe(c,i);
+if(want.profileChoice){
+var dialog=facebookProfileChooser().dialog;
+if(!sameProfileChoice(e,dialog,want.profileChoice)||els.filter(function(c){return sameProfileChoice(c,dialog,want.profileChoice);}).length!==1)return false;
+}else if(els.filter(function(c,i){var d=describe(c,i);
 return !d.disabled&&(want.requireNoDialog?['button','link'].includes(d.role):d.role===actual.role)&&d.label===actual.label;}).length!==1)return false;
 e.scrollIntoView({block:'center'});e.click();return true;
 }catch(e){return false;}})()"""

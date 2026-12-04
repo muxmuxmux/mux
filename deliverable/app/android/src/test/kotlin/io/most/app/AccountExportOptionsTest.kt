@@ -198,6 +198,59 @@ class AccountExportOptionsTest {
     }
 
     @Test
+    fun modernFacebookChooserMatchesTheVisibleProviderEvenWithIdenticalAccessibleNames() {
+        val guide = AccountExportGuide.Facebook
+        val name = "Alice Example"
+        val facebook = PageControl(1, "button", name, profileChoice = listOf(name, "Facebook"))
+        val ai = PageControl(2, "button", name, profileChoice = listOf(name, "AI, devices and more"))
+        val whatsapp = PageControl(3, "button", name, profileChoice = listOf(name, "WhatsApp"))
+        val background = PageControl(0, "button", "Create export")
+        val chooser = PageSnapshot(
+            controls = listOf(background, ai, facebook, whatsapp),
+            // A long activity list can fill the generic body snapshot before the modal's text.
+            text = "Export your information\nCurrent activity\nCreate export",
+            url = guide.url,
+            dialogOpen = true,
+            facebookProfileChooser = true,
+        )
+        val step = metaGuidedExportStep(guide, name, chooser) as GuidedExportStep.Click
+        assertEquals("meta-profile", step.key)
+        assertEquals(facebook, step.option.control)
+        assertEquals(step, metaVerifiedProfileSelection(guide, name, chooser))
+        assertFalse(step.submit)
+        assertNull(metaNewExportRequest(chooser))
+        assertNull(providerFallbackRequest(guide, chooser))
+        assertEquals("false", ExportBrowser.clickScript(exportPolicy(guide), chooser, facebook, allowSubmit = true))
+    }
+
+    @Test
+    fun modernFacebookChooserRequiresOneExactVisibleProfile() {
+        val guide = AccountExportGuide.Facebook
+        val name = "Alice Example"
+        val facebook = PageControl(1, "button", name, profileChoice = listOf(name, "Facebook"))
+        val ai = PageControl(2, "button", name, profileChoice = listOf(name, "AI, devices and more"))
+        val chooser = PageSnapshot(
+            controls = listOf(facebook, ai),
+            text = "Choose a profile\nSelect a profile to export your information",
+            url = guide.url,
+            dialogOpen = true,
+            facebookProfileChooser = true,
+        )
+        for (manual in listOf(
+            chooser.copy(controls = listOf(ai)),
+            chooser.copy(controls = listOf(facebook, facebook.copy(i = 5))),
+            chooser.copy(controls = listOf(facebook.copy(disabled = true))),
+            chooser.copy(controls = listOf(facebook.copy(profileChoice = null))),
+            chooser.copy(dialogOpen = false),
+        )) {
+            assertNull(metaVerifiedProfileSelection(guide, name, manual))
+            assertEquals(GuidedExportStep.Review(FACEBOOK_PROFILE_SELECTION_GUIDANCE), metaGuidedExportStep(guide, name, manual))
+        }
+        assertNull(metaVerifiedProfileSelection(guide, "Bob Example", chooser))
+        assertNull(metaVerifiedProfileSelection(guide, name, chooser.copy(url = AccountExportGuide.Instagram.url)))
+    }
+
+    @Test
     fun theOneProfileMatchingTheLinkedAccountIsSelectedWithoutSubmitting() {
         for (guide in listOf(AccountExportGuide.Instagram, AccountExportGuide.Facebook)) {
             val alice = PageControl(1, "button", "Alice Example ${guide.provider}")
