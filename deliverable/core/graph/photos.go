@@ -176,8 +176,26 @@ type photoArea struct {
 	photos, total int
 }
 
-// photoFactsAndArea are photoFacts and the person's photo area.
-func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *photoArea, error) {
+type photoCityHint struct {
+	country, region string
+	ambiguous       bool
+}
+
+type photoPlaces struct {
+	area  *photoArea
+	hints map[string]photoCityHint
+}
+
+func (p *photoPlaces) city(city string) (geo.Place, bool) {
+	hint := p.hints[city]
+	if hint.ambiguous {
+		return geo.Place{}, false
+	}
+	return geo.CityInRegion(city, hint.country, hint.region)
+}
+
+// photoFactsAndArea are photoFacts and the person's photo location evidence.
+func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *photoPlaces, error) {
 	var keys []any
 	for _, a := range p.anchors {
 		if k, ok := strings.CutPrefix(a, SourceGPhotos+"/"); ok {
@@ -187,7 +205,7 @@ func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *phot
 	if len(keys) == 0 || !g.SourceOn(ctx, SourceGPhotos) {
 		return nil, nil, nil
 	}
-	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT p.id, p.taken_ts, p.city FROM most_gphotos_photo p
+	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT p.id, p.taken_ts, p.city, p.region, p.country FROM most_gphotos_photo p
 		JOIN most_gphotos_tag t ON t.photo_id = p.id WHERE t.name_key IN (`+strings.TrimSuffix(strings.Repeat("?,", len(keys)), ",")+`)
 		ORDER BY p.taken_ts`, keys...)
 	if err != nil {
@@ -206,10 +224,11 @@ func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *phot
 	var count int
 	var first, last int64
 	byCity := map[string]*cityStat{}
+	places := &photoPlaces{hints: make(map[string]photoCityHint)}
 	for rows.Next() {
 		var id, ts int64
-		var city string
-		if err = rows.Scan(&id, &ts, &city); err != nil {
+		var city, region, country string
+		if err = rows.Scan(&id, &ts, &city, &region, &country); err != nil {
 			return nil, nil, err
 		}
 		count++
@@ -220,6 +239,19 @@ func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *phot
 		if city == "" {
 			continue
 		}
+		hint := places.hints[city]
+		if country = geo.CountryCode(country); country != "" {
+			hint.ambiguous = hint.ambiguous || hint.country != "" && hint.country != country
+			hint.country = country
+		}
+		if region != "" {
+			if abbr := geo.RegionAbbrev(region, country); abbr != "" {
+				region = abbr
+			}
+			hint.ambiguous = hint.ambiguous || hint.region != "" && geo.Fold(hint.region) != geo.Fold(region)
+			hint.region = region
+		}
+		places.hints[city] = hint
 		c := byCity[city]
 		if c == nil {
 			c = &cityStat{name: city, first: ts}
@@ -242,7 +274,6 @@ func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *phot
 	if err = rows.Err(); err != nil || count == 0 {
 		return nil, nil, err
 	}
-	var area *photoArea
 	loc := g.loc()
 	ev := []Evidence{{Source: SourceGPhotos, Label: "Your Google Photos export"}}
 	photos := "1 photo"
@@ -308,8 +339,8 @@ func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *phot
 			}
 			if !qualified && decision == "" {
 				for _, c := range cities {
-					if area == nil || len(c.days) > area.days || (len(c.days) == area.days && len(c.months) > area.months) {
-						area = &photoArea{city: c.name, days: len(c.days), months: len(c.months), photos: c.count, total: len(allDays)}
+					if area := places.area; area == nil || len(c.days) > area.days || (len(c.days) == area.days && len(c.months) > area.months) {
+						places.area = &photoArea{city: c.name, days: len(c.days), months: len(c.months), photos: c.count, total: len(allDays)}
 					}
 				}
 			}
@@ -332,5 +363,5 @@ func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *phot
 		}
 		out = append(out, Fact{Predicate: "photo_place", Label: "Places together", Text: text, Sources: ev})
 	}
-	return out, area, nil
+	return out, places, nil
 }

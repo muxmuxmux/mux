@@ -957,7 +957,9 @@ the photo index may say where they probably live:
   from a contact card or anything else.
 - It is one of the candidates for where the person lives (see
   [graph.md](graph.md#where-people-live)), likely on its own; on the [Map](graph.md#map) a likely
-  place has a dashed ring around the face. Accepting it makes it certain.
+  place has a dashed ring around the face. Accepting it makes it certain. The Map uses the photos’
+  region and country when matching the city. Conflicting location metadata for the same city
+  name leaves that photo place off the Map.
 - When no city qualifies, the city with the most of their photo days is a weaker candidate, **Most
   seen in**, a guess unless other sources agree.
 
