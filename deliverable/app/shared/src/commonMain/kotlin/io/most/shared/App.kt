@@ -37,7 +37,7 @@ sealed interface Screen {
     @Serializable
     data class ImportedArchive(val conversationId: Long? = null, val title: String? = null) : Screen
     @Serializable
-    data class Login(val network: String, val flowId: String, val flowName: String) : Screen
+    data class Login(val network: String, val flowId: String, val flowName: String, val reconnectAccountId: String = "") : Screen
     @Serializable
     data object TelegramSetup : Screen
     @Serializable
@@ -440,7 +440,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onTelegramSetup = { push(Screen.TelegramSetup) },
                     onOpen = { push(it) })
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
-                    onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name)) })
+                    onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name, s.reconnectAccountId)) },
+                    reconnectAccountId = s.reconnectAccountId)
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 is Screen.TelegramAddSetup -> TelegramSetupScreen(api, onDone = { pop() }, hasAccount = s.hasAccount,
                     onSignIn = { flow -> replace(Screen.Login("telegram", flow.id, flow.name)) })

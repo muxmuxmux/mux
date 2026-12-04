@@ -203,7 +203,12 @@ data class CookiesParams(
     /** The network's ID and name, for the confirmation sheet and its warning. */
     val networkId: String = "",
     val networkLabel: String = "",
+    /** The existing account selected for a Messenger browser reconnect. */
+    val messengerReconnect: MessengerBrowserReconnect? = null,
 )
+
+@Serializable
+data class MessengerBrowserReconnect(val userLoginId: String = "", val name: String = "")
 
 @Serializable
 data class LoginStep(
@@ -233,6 +238,7 @@ data class LoginStepResponse(
     val accountPicker: AccountPicker? = null,
     /** The network's other way to sign in, offered when a cookie step fails, or null. */
     val fallback: LoginFallback? = null,
+    val messengerReconnect: MessengerBrowserReconnect? = null,
 )
 
 /** A login flow a failed cookie step offers instead (login-and-health.md "Login errors"). */

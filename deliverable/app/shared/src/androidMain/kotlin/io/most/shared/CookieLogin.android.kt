@@ -55,6 +55,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.ConcurrentHashMap
 
+internal actual fun preferredMessengerBrowserFlow(loginId: String, flows: List<LoginFlow>): String? =
+    preferredMessengerBrowserFlow(loginId, flows) { url ->
+        runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+    }
+
 /**
  * Runs a bridgev2 cookies step (login-and-health.md) in a web view. Field values come from cookies,
  * local storage, the page's request headers and bodies, and the step's extract_js promise. The step
@@ -116,8 +121,12 @@ private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams,
                             onRetry = { onRetry(); collector.retry() }, onFallback = onFallback)
                     }
                     Column(Modifier.padding(horizontal = 12.dp)) {
-                        Text("Log in below. mux reads only the login values the network's bridge needs, and asks you before it uses them.",
-                            style = MaterialTheme.typography.bodySmall)
+                        val instruction = when {
+                            collector.otherMessengerAccount() -> "This site shows a different account. Switch to the Messenger account you’re reconnecting."
+                            params.messengerReconnect != null -> "Continue on the provider page. If you’re already signed in here, confirm the linked account when it’s ready."
+                            else -> "Log in below. mux reads only the login values the network's bridge needs, and asks you before it uses them."
+                        }
+                        Text(instruction, style = MaterialTheme.typography.bodySmall)
                         loginStepWarning(params.networkId, "cookies")?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
@@ -144,7 +153,7 @@ private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams,
                             }
                         }
                         // By hand it can be confirmed again, for example after the network rejected a first try.
-                        Button(enabled = collector.complete() && !submitting && !collector.asking, onClick = { collector.ask(byHand = true) }) {
+                        Button(enabled = collector.canConfirm() && !submitting && !collector.asking, onClick = { collector.ask(byHand = true) }) {
                             Text("Continue")
                         }
                     }
@@ -203,10 +212,13 @@ private fun ConfirmAccountDialog(collector: CookieCollector, params: CookiesPara
     val network = params.networkLabel.ifBlank { "this network" }
     AlertDialog(
         onDismissRequest = { collector.decline() },
-        title = { Text("Use this $network account?") },
+        title = { Text(if (params.messengerReconnect != null) "Reconnect Messenger?" else "Use this $network account?") },
         text = {
             Column {
+                val reconnect = params.messengerReconnect
                 when {
+                    reconnect != null -> Text(reconnect.name.takeIf { it.isNotBlank() }?.let { "Reconnect $it using the sign-in on this site." }
+                        ?: "Reconnect the linked account using the sign-in on this site.")
                     collector.probing -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp).padding(end = 8.dp))
                         Text("Checking which account is signed in…")
@@ -232,7 +244,7 @@ private fun ConfirmAccountDialog(collector: CookieCollector, params: CookiesPara
             }
         },
         confirmButton = {
-            Button(enabled = !collector.probing, onClick = {
+            Button(enabled = !collector.probing && collector.canConfirm(), onClick = {
                 when (val choice = accountChoice(params.accountPicker, chosen)) {
                     AccountChoice.Submit -> collector.confirm(onCookies)
                     is AccountChoice.SwitchTo -> collector.switchAccount(choice.url)
@@ -266,6 +278,8 @@ private class CookieCollector(val params: CookiesParams) {
     /** The step's cookie store: its own web view profile when the network asks for one. */
     private var cookieStore: CookieManager = CookieManager.getInstance()
     private var isolated = false
+    private var messengerDocumentUrl by mutableStateOf<String?>(null)
+    private var messengerPageCheck = 0
     /** The page's address, shown above the web view. Set on the main thread. */
     var currentUrl by mutableStateOf("")
         private set
@@ -335,12 +349,25 @@ private class CookieCollector(val params: CookiesParams) {
 
     fun complete() = params.fields.filter { it.required }.all { !values[it.id].isNullOrEmpty() }
 
+    fun otherMessengerAccount(): Boolean {
+        val target = params.messengerReconnect ?: return false
+        val userId = values["c_user"] ?: return false
+        return userId != target.userLoginId
+    }
+
+    fun canConfirm(): Boolean {
+        if (!complete()) return false
+        val target = params.messengerReconnect ?: return true
+        val active = webView?.url
+        return active != null && messengerDocumentUrl == active && values["c_user"] == target.userLoginId
+    }
+
     /**
      * Opens the confirmation sheet and, where the network has one, runs its account probe. A cookie
      * step never submits without the user's Confirm (login-and-health.md "Confirming the account").
      */
     fun ask(byHand: Boolean = false) {
-        if (!complete() || asking) return
+        if (!canConfirm() || asking) return
         if (byHand) gate.reopen() else if (!gate.shouldAsk(values.toMap(), true, true)) return
         asking = true
         accounts = null
@@ -363,7 +390,14 @@ private class CookieCollector(val params: CookiesParams) {
 
     /** Confirm: the values go to the network, once. */
     fun confirm(onCookies: (Map<String, String>) -> Unit) {
-        if (!complete()) return
+        if (!canConfirm()) return
+        if (params.messengerReconnect != null && params.fields.any { field ->
+                field.required && field.sources.singleOrNull { it.type == "cookie" }?.let(::cookieFieldValue) != values[field.id]
+            }) {
+            decline()
+            webView?.let { refresh(it, onCookies) }
+            return
+        }
         gate.confirm()
         asking = false
         submitted = true
@@ -459,7 +493,7 @@ private class CookieCollector(val params: CookiesParams) {
         }
         val cookies = cookieStore
         cookies.setAcceptCookie(true)
-        for (c in params.initialCookies) {
+        for (c in params.initialCookies.takeIf { params.messengerReconnect == null }.orEmpty()) {
             val domain = c.domain.ifBlank { Uri.parse(params.url).host.orEmpty() }
             val path = c.path.ifBlank { "/" }
             val attrs = buildString {
@@ -523,6 +557,11 @@ private class CookieCollector(val params: CookiesParams) {
                 }
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    if (params.messengerReconnect != null) {
+                        messengerDocumentUrl = null
+                        messengerPageCheck++
+                        if (asking) decline()
+                    }
                     currentUrl = url
                     // An error belongs to the page that reported it.
                     error = null
@@ -530,7 +569,9 @@ private class CookieCollector(val params: CookiesParams) {
 
                 // Single-page navigations change the address without a new page.
                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                    val moved = currentUrl != url
                     currentUrl = url
+                    if (moved && params.messengerReconnect != null) checkMessengerDocument(view, url, onCookies)
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
@@ -539,7 +580,8 @@ private class CookieCollector(val params: CookiesParams) {
                     checkAppPage(view, url)
                     // Without document-start scripts, inject late; the page guard keeps it to one run.
                     if (script != null && !docStart) view.evaluateJavascript(script, null)
-                    refresh(view, onCookies)
+                    if (params.messengerReconnect != null) checkMessengerDocument(view, url, onCookies)
+                    else refresh(view, onCookies)
                 }
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -592,6 +634,51 @@ private class CookieCollector(val params: CookiesParams) {
         }
     }
 
+    /**
+     * The bound route waits for the connector's signed-in URL and a page without a visible sign-in
+     * or verification form. The provider's own page handles challenges.
+     */
+    private fun checkMessengerDocument(view: WebView, url: String, onCookies: (Map<String, String>) -> Unit) {
+        messengerDocumentUrl = null
+        if (asking) decline()
+        val attempt = ++messengerPageCheck
+        val page = Uri.parse(url)
+        val host = Uri.parse(params.url).host
+        val originOk = host in setOf("www.messenger.com", "www.facebook.com") &&
+            page.scheme == "https" && page.encodedAuthority == host
+        if (!originOk || params.waitForUrlPattern.isBlank() || !urlMatches(params.waitForUrlPattern, url)) {
+            refresh(view, onCookies)
+            return
+        }
+        view.evaluateJavascript("""
+            (function(){
+                if (!document.body || document.readyState === 'loading') return false;
+                var fields = document.querySelectorAll('input[type=password],form[action*="/login"],form[action*="/checkpoint"],form[action*="/challenge"],form[action*="/consent"]');
+                return !Array.from(fields).some(function(e) {
+                    var r = e.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === 'visible';
+                });
+            })()
+        """.trimIndent()) { ready ->
+            if (attempt == messengerPageCheck && view.url == url) {
+                if (ready == "true") messengerDocumentUrl = url
+                refresh(view, onCookies)
+            }
+        }
+    }
+
+    private fun cookieFieldValue(src: CookieSource): String? {
+        val domain = src.cookieDomain.ifBlank { Uri.parse(params.url).host.orEmpty() }.trimStart('.')
+        if (params.messengerReconnect != null) {
+            val site = Uri.parse(params.url).host?.removePrefix("www.")
+            if (domain != site || domain !in setOf("messenger.com", "facebook.com")) return null
+        }
+        val all = cookieStore.getCookie("https://$domain/") ?: return null
+        val raw = if (params.messengerReconnect != null) messengerCookieValue(all, src.name)
+        else all.split(';').map { it.trim() }.firstOrNull { it.startsWith(src.name + "=") }?.substringAfter('=')
+        return raw?.let(Uri::decode)
+    }
+
     /** Request headers seen by the web view itself (navigations, subresources). */
     private fun captureHeaders(url: String, headers: Map<String, String>): Unit? {
         var found = false
@@ -620,10 +707,7 @@ private class CookieCollector(val params: CookiesParams) {
             for (src in field.sources) {
                 when (src.type) {
                     "cookie" -> {
-                        val domain = src.cookieDomain.ifBlank { Uri.parse(params.url).host.orEmpty() }.trimStart('.')
-                        val all = cookieStore.getCookie("https://$domain/") ?: continue
-                        val v = all.split(';').map { it.trim() }.firstOrNull { it.startsWith(src.name + "=") }
-                            ?.let { Uri.decode(it.substringAfter('=')) }
+                        val v = cookieFieldValue(src)
                         if (accept(field, v)) found[field.id] = v!!
                     }
                     "local_storage" -> pendingStorage += field to src.name
@@ -642,6 +726,7 @@ private class CookieCollector(val params: CookiesParams) {
             }
         }
         fun finish() {
+            if (params.messengerReconnect != null) values.keys.retainAll(found.keys)
             for ((k, v) in found) values[k] = v
             val urlOk = params.waitForUrlPattern.isBlank() || urlMatches(params.waitForUrlPattern, currentUrl)
             if (!held && gate.shouldAsk(values.toMap(), complete(), urlOk)) ask()

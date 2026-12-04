@@ -136,6 +136,8 @@ private suspend fun webCookies(params: CookiesParams): Map<String, String>? = wi
     }
 }
 
+internal actual fun preferredMessengerBrowserFlow(loginId: String, flows: List<LoginFlow>): String? = null
+
 @Composable
 actual fun CookieLoginView(
     params: CookiesParams, submitting: Boolean, failure: CookieFailure?, onCookies: (Map<String, String>) -> Unit,

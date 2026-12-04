@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
+
+	"most/core/store"
 )
 
 // fakePasswordLogin is a connector login with a password step, then a can_cancel wait (like
@@ -301,6 +303,52 @@ func TestCookieStepFailure(t *testing.T) {
 	}
 	if bytes.Contains(log, []byte("value-1")) {
 		t.Error("a cookie value was logged")
+	}
+}
+
+func TestMessengerBrowserReconnectBindsTheExistingAccount(t *testing.T) {
+	c, _ := newBareCore(t)
+	account := &store.Account{
+		ID: "messenger:112", Network: "messenger", BridgeID: "messenger", LoginID: "112", Kind: "chat", RemoteName: "Alice Example",
+	}
+	if err := c.Store.UpsertAccount(c.ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.loginStartForAccount("messenger", "messenger-lite", account.ID); err == nil {
+		t.Fatal("an incompatible login method accepted a browser reconnect")
+	}
+	if _, err := c.loginStartForAccount("instagram", "instagram", account.ID); err == nil {
+		t.Fatal("a different network accepted a Messenger reconnect")
+	}
+	target, err := c.messengerReconnectTarget(account.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proc := &refusingCookieLogin{}
+	resp, err := c.startBoundLoginSession("messenger", proc, c.ctx, false, nil, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.MessengerReconnect == nil || resp.MessengerReconnect.UserLoginID != account.LoginID {
+		t.Fatal("cookie step did not identify the intended account")
+	}
+	if _, err = c.loginSubmit(resp.LoginID, "cookies", map[string]string{"c_user": "113", "c": "fixture"}); err == nil || proc.got != nil {
+		t.Fatal("an unrelated browser identity reached the connector")
+	}
+	if _, err = c.loginSubmit(resp.LoginID, "cookies", map[string]string{"c_user": "112", "c": "fixture"}); err == nil || proc.got["c_user"] != "112" {
+		t.Fatal("the verified account did not reach the connector for its normal validation")
+	}
+
+	proc = &refusingCookieLogin{}
+	resp, err = c.startBoundLoginSession("messenger", proc, c.ctx, false, nil, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.DeleteAccountData(c.ctx, account.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.loginSubmit(resp.LoginID, "cookies", map[string]string{"c_user": "112", "c": "fixture"}); err == nil || proc.got != nil {
+		t.Fatal("a deleted target account reached the connector")
 	}
 }
 
