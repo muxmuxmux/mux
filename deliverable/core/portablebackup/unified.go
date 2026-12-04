@@ -312,9 +312,11 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 	columns = append(columns[len(unifiedBlobColumns):], columns[:len(unifiedBlobColumns)]...)
 	for _, field := range columns {
 		carried := strings.HasPrefix(field.table, "carried_")
-		blobs := root
+		sources := []*os.Root{root}
 		if carried {
-			blobs = saved
+			// Offline recovery keeps its own blobs. Current-library imports
+			// retain theirs in the live content-addressed store.
+			sources = []*os.Root{saved, root}
 		}
 		refs, err := unifiedBlobRefs(ctx, db, field)
 		if err != nil {
@@ -324,8 +326,17 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 			hash := strings.TrimPrefix(ref, localBlobPrefix)
 			found, cached := seen[hash]
 			if !cached && isDigest(hash) {
-				if blobs != nil {
+				for _, blobs := range sources {
+					if blobs == nil {
+						continue
+					}
 					item, err := projectHistoryBlob(ctx, blobs, stage, hash, budget)
+					if errors.Is(err, errSpace) {
+						return nil, ErrUnifiedTooLarge
+					}
+					if !carried && errors.Is(err, ErrArchiveIntegrity) {
+						break
+					}
 					if err != nil {
 						return nil, err
 					}
@@ -333,13 +344,14 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 					if found {
 						files = append(files, item)
 						budget -= item.Bytes
+						break
 					}
 				}
 				seen[hash] = found
 			}
 			if !found {
 				if carried {
-					return nil, errInvalid
+					return nil, ErrArchiveIntegrity
 				}
 				hash = ""
 				// Keep explicit evidence of an unavailable history attachment without

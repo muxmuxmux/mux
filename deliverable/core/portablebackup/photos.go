@@ -227,6 +227,10 @@ func stageKnownBlob(ctx context.Context, source *os.Root, dest, digest string, s
 	}
 	defer out.Close()
 	if err = copyEntry(ctx, out, file, item, true); err != nil {
+		_ = out.Close()
+		if cleanupErr := os.Remove(p); cleanupErr != nil {
+			return entry{}, cleanupErr
+		}
 		return entry{}, err
 	}
 	return item, out.Close()

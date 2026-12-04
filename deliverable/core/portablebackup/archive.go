@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -34,6 +35,9 @@ const (
 var errInvalid = errors.New("invalid portable backup")
 var errCode = errors.New("invalid backup recovery code")
 var errSpace = errors.New("insufficient space for a portable backup")
+
+var ErrArchiveIntegrity = fmt.Errorf("archive content failed integrity verification: %w", errInvalid)
+var ErrUnifiedTooLarge = errors.New("archive exceeds the supported size")
 
 type entry struct {
 	Name   string `json:"name"`
@@ -96,7 +100,7 @@ func validateManifest(m manifest, space int64) error {
 			return errInvalid
 		}
 		if m.Bytes > maxUnifiedBytes {
-			return errSpace
+			return ErrUnifiedTooLarge
 		}
 	} else if m.Unified != nil {
 		return errInvalid
@@ -228,7 +232,7 @@ func copyEntry(ctx context.Context, dst io.Writer, src io.Reader, entry entry, r
 		}
 	}
 	if hex.EncodeToString(digest.Sum(nil)) != entry.SHA256 {
-		return errInvalid
+		return ErrArchiveIntegrity
 	}
 	return nil
 }
@@ -354,7 +358,7 @@ func stageArchiveWithManifest(ctx context.Context, src io.Reader, parent, code s
 		return "", m, err
 	}
 	if encodedLimit != nil && encodedLimit.N == 0 {
-		return "", m, errSpace
+		return "", m, ErrUnifiedTooLarge
 	}
 	return dir, m, nil
 }
