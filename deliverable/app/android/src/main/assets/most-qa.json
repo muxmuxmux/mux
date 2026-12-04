@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261204-story-pager",
+  "buildId": "android-20261204-stories-talk-reconnect",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2161,6 +2161,61 @@
       "id": "story-viewer-pager-stable",
       "description": "Contact stories stay open when the story list changes",
       "destination": "graph"
+    },
+    {
+      "id": "story-previous-and-preload",
+      "description": "Go back across story viewers and prepare upcoming stories ahead of time",
+      "destination": "graph"
+    },
+    {
+      "id": "merge-undo-card-stability",
+      "description": "Undo restores a merge suggestion and keeps it visible",
+      "destination": "graph"
+    },
+    {
+      "id": "talk-recording-complete-transcript",
+      "description": "Talk keeps long recordings and waits for the complete transcript",
+      "destination": "settings"
+    },
+    {
+      "id": "mux-profile-voice-configuration",
+      "description": "Open Voice clone and Configuration from the mux AI profile",
+      "destination": "settings"
+    },
+    {
+      "id": "mux-mcp-settings-activity",
+      "description": "Find MCP server settings and its activity log in Settings",
+      "destination": "settings"
+    },
+    {
+      "id": "facebook-export-profile-chooser",
+      "description": "Choose the correct Facebook profile when exporting data",
+      "destination": "accounts"
+    },
+    {
+      "id": "steam-request-timeout-recovery",
+      "description": "Steam recovers after a request times out",
+      "destination": "accounts"
+    },
+    {
+      "id": "dm-notification-contact-photo",
+      "description": "Direct-message notifications use the available contact photo",
+      "destination": "inbox"
+    },
+    {
+      "id": "messenger-confirm-web-reconnect",
+      "description": "Reconnect Messenger using a confirmed existing mux session",
+      "destination": "accounts"
+    },
+    {
+      "id": "linkedin-profile-open-photo",
+      "description": "LinkedIn profiles can load a photo when opened",
+      "destination": "graph"
+    },
+    {
+      "id": "mux-local-result-links",
+      "description": "Open linked chats, messages, email, profiles and events from mux AI replies",
+      "destination": "inbox"
     }
   ]
 }
