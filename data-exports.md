@@ -188,7 +188,7 @@ and compares no names.
 
 A live LinkedIn identity also joins an imported connection when its public profile slug, the
 `<slug>` of `linkedin.com/in/<slug>`, equals the slug of the connection's profile URL. LinkedIn's
-search results do not include the slug, and LinkedIn often returns several members with the same
+search results can omit the slug, and LinkedIn often returns several members with the same
 name, so a name never decides which one is the user's connection. When the user explicitly opens
 a LinkedIn result, or opens a person or chat holding a LinkedIn member whom LinkedIn reports as a
 first-degree connection or whom the user looked up, mux reads that member's slug with one request
@@ -214,6 +214,16 @@ the same LinkedIn account: the live identity to that account, the connection to 
 import. The link needs exactly one live identity and exactly one imported connection with the
 slug in that account; a slug shared by more stays unlinked. Like every key, it never re-links a
 pair the user split apart.
+
+When the user opens the profile of an imported connection with no matching live identity, mux
+can run one messaging typeahead request for the archived name on the importing account, if that
+account is available in the active profile. The name only finds candidates. Mux checks their public
+slugs and, if necessary, makes one batched read for candidates missing slugs. It considers at most
+10 distinct candidates and attaches a live result only when the imported slug verifies exactly one
+member. Unresolved, conflicting or ambiguous results leave the archive contact available. A profile
+shows whether LinkedIn details are available, being checked, or unavailable. The check shares the
+account's search and lookup budgets and backoff. Repeated opens share an in-flight check and cache
+unsuccessful outcomes for five minutes. Only the visible profile triggers this check.
 
 **Messenger Import** reads Facebook's JSON export ZIP or the extracted friends JSON. It accepts the
 friends list as `friends.json`, `your_friends.json` or numbered `your_friends_N.json` files, wrapped

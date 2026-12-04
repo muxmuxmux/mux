@@ -138,6 +138,7 @@ internal fun ProfileScreen(
     onOpenPhotos: (personId: Long, name: String) -> Unit = { _, _ -> },
     onCompare: ((Long) -> Unit)? = null,
     onDeviceOwnerChanged: (Long) -> Unit = {},
+    onPersonRegrouped: (Long) -> Unit = {},
     onVerifyLocalSend: (Long, String) -> Unit = { _, _ -> },
     /** Opens the person's Voice clone page (talk-mode.md "The Voice clone page"). */
     onVoiceClone: (Long) -> Unit = {},
@@ -222,6 +223,27 @@ internal fun ProfileScreen(
         api.client.events.collect {
             if (it.isNearbyProfileEvent() || it.type() == "account.changed" || it.type() == "steam.presence.changed") load()
             if (it.type() in setOf("graph.changed", "gphotos.changed", "profiles.changed", "directory.changed", "people.changed")) loadFacts()
+        }
+    }
+    val active = LocalScreenActive.current
+    val importedLinkedIn = person?.takeUnless { it.isSelf }?.identities.orEmpty()
+        .any { it.network == "linkedin" && it.nativeId.startsWith("owner/") }
+    var linkedInStatus by remember(personId, profileId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(api, personId, profileId, active, importedLinkedIn) {
+        if (!active || !importedLinkedIn) return@LaunchedEffect
+        linkedInStatus = "checking"
+        val result = try {
+            api.openLinkedInProfile(personId, profileId)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            LinkedInOpenResult("unavailable")
+        }
+        linkedInStatus = result.state
+        if (result.state == "available" && result.personId > 0) {
+            if (result.personId != personId) onPersonRegrouped(result.personId) else {
+                load()
+                loadFacts()
+            }
         }
     }
     fun act(block: suspend () -> Unit) {
@@ -448,10 +470,25 @@ internal fun ProfileScreen(
                         )
                         if (!p.isSelf) {
                             // The Connect row (people.md "Connect and add").
-                            ConnectRow(api, p.id, p.displayName, profileId,
-                                onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                                onDone = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                                onOpenConversation = { conv -> onOpenConversation(conv, p.displayName) })
+                            androidx.compose.runtime.key(linkedInStatus == "available") {
+                                ConnectRow(api, p.id, p.displayName, profileId,
+                                    onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                                    onDone = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                                    onOpenConversation = { conv -> onOpenConversation(conv, p.displayName) })
+                            }
+                        }
+                        if (importedLinkedIn) {
+                            val status = when (linkedInStatus) {
+                                "checking" -> "Checking LinkedIn…"
+                                "available" -> "Live LinkedIn details available"
+                                "unavailable" -> "Live LinkedIn details unavailable"
+                                else -> null
+                            }
+                            if (status != null) {
+                                Text(status, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         marks?.takeIf { (it.hidden || it.blocked) && !p.isSelf }?.let { m ->
                             // A hidden or blocked person says so under the header, with its undo (views.md "Profile menu").

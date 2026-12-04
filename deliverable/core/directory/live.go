@@ -180,7 +180,6 @@ func liveRoute(t Target, query string, minChars int) (lookup, allowed bool) {
 
 func (l *Live) run(ctx context.Context, searchID string, t Target, query string, lookup, forced bool, exclude map[int64]bool) Result {
 	res := Result{SearchID: searchID, Network: t.Network(), AccountID: t.AccountID(), Query: query, State: "done", Hits: []*Hit{}}
-	p := PolicyOf(t.Network())
 	now := l.now()
 
 	if !lookup {
@@ -189,47 +188,18 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 			return res
 		}
 	}
-	// Budgets and backoff, checked and spent before the request.
-	l.state.Lock()
-	st, err := LoadState(ctx, l.Store, t.AccountID(), t.Network())
-	if err != nil {
-		l.state.Unlock()
-		res.State, res.Error = "error", err.Error()
-		return res
-	}
-	if !p.Local || lookup {
-		if st.BackingOff(now) {
-			l.state.Unlock()
-			res.State = "backoff"
-			return res
+	if state, err := l.claimRequest(ctx, t, now, lookup, forced); err != nil {
+		res.State = state
+		if res.State != "backoff" {
+			res.Error = err.Error()
 		}
-		if reason := l.overBudget(st, p, now, lookup, forced); reason != "" {
-			l.state.Unlock()
-			res.State, res.Error = "limited", reason
-			return res
-		}
-	}
-	kind := "search"
-	if lookup {
-		kind = "lookup"
-		st.LastLookup = now.UnixMilli()
-	} else {
-		st.SearchTimes = append(recent(st.SearchTimes, now), now.UnixMilli())
-	}
-	if forced {
-		st.use(now, "forced")
-	}
-	st.use(now, kind)
-	err = st.Save(ctx, l.Store, t.AccountID())
-	l.state.Unlock()
-	if err != nil {
-		res.State, res.Error = "error", err.Error()
 		return res
 	}
 
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var entries []Entry
+	var err error
 	if lookup {
 		var e *Entry
 		if e, err = t.Resolve(callCtx, query); e != nil {
@@ -277,6 +247,44 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 	return res
 }
 
+// RunCandidateSearch shares ordinary typeahead limits while keeping unverified results private.
+func (l *Live) RunCandidateSearch(ctx context.Context, t Target, call func(context.Context) error) error {
+	if _, err := l.claimRequest(ctx, t, l.now(), false, false); err != nil {
+		return err
+	}
+	return l.runClaimedLookup(ctx, t, call)
+}
+
+func (l *Live) claimRequest(ctx context.Context, t Target, now time.Time, lookup, forced bool) (string, error) {
+	p := PolicyOf(t.Network())
+	l.state.Lock()
+	defer l.state.Unlock()
+	st, err := LoadState(ctx, l.Store, t.AccountID(), t.Network())
+	if err != nil {
+		return "error", err
+	}
+	if !p.Local || lookup {
+		if st.BackingOff(now) {
+			return "backoff", ErrLookupLimited
+		}
+		if reason := l.overBudget(st, p, now, lookup, forced); reason != "" {
+			return "limited", errors.New(reason)
+		}
+	}
+	kind := "search"
+	if lookup {
+		kind = "lookup"
+		st.LastLookup = now.UnixMilli()
+	} else {
+		st.SearchTimes = append(recent(st.SearchTimes, now), now.UnixMilli())
+	}
+	if forced {
+		st.use(now, "forced")
+	}
+	st.use(now, kind)
+	return "error", st.Save(ctx, l.Store, t.AccountID())
+}
+
 // ErrLookupLimited reports that a lookup request may not run now: the account is backing off or
 // its lookup budget or gap is spent.
 var ErrLookupLimited = errors.New("lookup limited")
@@ -285,25 +293,16 @@ var ErrLookupLimited = errors.New("lookup limited")
 // result's public handle, under the account's lookup budget, gap and backoff, and records its
 // outcome like a lookup.
 func (l *Live) RunLookup(ctx context.Context, t Target, call func(context.Context) error) error {
-	p := PolicyOf(t.Network())
-	l.state.Lock()
-	st, err := LoadState(ctx, l.Store, t.AccountID(), t.Network())
-	if err != nil {
-		l.state.Unlock()
+	if state, err := l.claimRequest(ctx, t, l.now(), true, false); err != nil {
+		if state == "limited" {
+			return ErrLookupLimited
+		}
 		return err
 	}
-	now := l.now()
-	if st.BackingOff(now) || l.overBudget(st, p, now, true, false) != "" {
-		l.state.Unlock()
-		return ErrLookupLimited
-	}
-	st.LastLookup = now.UnixMilli()
-	st.use(now, "lookup")
-	err = st.Save(ctx, l.Store, t.AccountID())
-	l.state.Unlock()
-	if err != nil {
-		return err
-	}
+	return l.runClaimedLookup(ctx, t, call)
+}
+
+func (l *Live) runClaimedLookup(ctx context.Context, t Target, call func(context.Context) error) error {
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	callErr := call(callCtx)

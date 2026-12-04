@@ -470,6 +470,9 @@ It also offers the actions the hub, person view and merge screens need:
   profile; get and set quiet hours; and the phone's time zone. Each incoming message's event says
   how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
   pushes each summary it announces
+- `person.linkedin_open` checks the visible imported LinkedIn profile for live details. It
+  takes the person and active profile IDs and returns an availability state and the resulting
+  person ID when available. See [LinkedIn imports](data-exports.md#file-imports).
 - `person.get` returns the exact default send route available to the current profile and
   its eligible choices. `person.set_default_channel` stores the chosen existing conversation,
   sending account and verified peer, or an exact email address and sending account.

@@ -30,6 +30,7 @@ type dirRuntime struct {
 	sync           *directory.Sync
 	running        atomic.Bool
 	searchAvatars  map[providerAvatarKey]pendingProviderAvatar
+	linkedInOpens  map[linkedInOpenKey]*linkedInOpenCheck
 }
 
 // livePref is the global "Search networks while typing" switch (views.md "Contact settings").

@@ -421,6 +421,15 @@ suspend fun Api.person(personId: Long, profileId: String = ""): PersonDetail =
         if (profileId.isNotBlank()) put("profile_id", profileId)
     })
 
+@Serializable
+internal data class LinkedInOpenResult(val state: String, val personId: Long = 0)
+
+internal suspend fun Api.openLinkedInProfile(personId: Long, profileId: String): LinkedInOpenResult =
+    client.request("person.linkedin_open", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+    })
+
 /** person.get's answer for a person that was merged into another one or no longer exists. */
 internal const val NoSuchPersonError = "no such person"
 
