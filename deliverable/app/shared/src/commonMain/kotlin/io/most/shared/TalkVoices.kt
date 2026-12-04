@@ -17,7 +17,7 @@ class TalkVoiceRouter(
     private val identify: suspend (String) -> String?,
 ) : SpeechOutput {
     private class Utterance(
-        val text: String, val clone: PersonVoice?, val voice: String, val rate: Float, val pitch: Float,
+        val text: String, val resolve: () -> Pair<PersonVoice?, String>, val rate: Float, val pitch: Float,
         val onStart: (PersonVoice?) -> Unit, val onDone: () -> Unit,
     )
 
@@ -29,11 +29,15 @@ class TalkVoiceRouter(
     override fun voices(): List<TalkVoice> = system.voices()
 
     override fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit) =
-        enqueue(Utterance(text, null, voice, rate, pitch, {}, onDone))
+        enqueue(Utterance(text, { null to voice }, rate, pitch, {}, onDone))
 
     override fun speakAs(clone: PersonVoice?, text: String, voice: String, rate: Float, pitch: Float,
         onStart: (PersonVoice?) -> Unit, onDone: () -> Unit) =
-        enqueue(Utterance(text, clone, voice, rate, pitch, onStart, onDone))
+        enqueue(Utterance(text, { clone to voice }, rate, pitch, onStart, onDone))
+
+    override fun speakMux(text: String, resolve: () -> Pair<PersonVoice?, String>, rate: Float, pitch: Float,
+        onStart: (PersonVoice?) -> Unit, onDone: () -> Unit) =
+        enqueue(Utterance(text, resolve, rate, pitch, onStart, onDone))
 
     private fun enqueue(u: Utterance) {
         queue.addLast(u)
@@ -45,19 +49,22 @@ class TalkVoiceRouter(
         current = u
         val gen = generation
         scope.launch {
-            val clone = u.clone?.takeIf { engine.modelInstalled() && speaksLanguageOf(u.text) }
+            val initial = u.resolve()
+            val canClone = initial.first != null && engine.modelInstalled() && speaksLanguageOf(u.text)
             if (gen != generation) return@launch
+            val (candidate, voice) = if (canClone) u.resolve() else initial
+            val clone = candidate.takeIf { canClone }
             val finish = { scope.launch { if (gen == generation) { current = null; u.onDone(); next() } }; Unit }
             if (clone == null) {
                 u.onStart(null)
-                system.speak(u.text, u.voice, u.rate, u.pitch) { finish() }
+                system.speak(u.text, voice, u.rate, u.pitch) { finish() }
             } else {
                 u.onStart(clone)
                 engine.speak(clone, u.text, u.rate) { ok ->
                     if (ok) finish() else scope.launch {
                         if (gen != generation) return@launch
                         u.onStart(null)
-                        system.speak(u.text, u.voice, u.rate, u.pitch) { finish() }
+                        system.speak(u.text, voice, u.rate, u.pitch) { finish() }
                     }
                 }
             }

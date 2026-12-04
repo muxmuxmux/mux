@@ -21,6 +21,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -31,6 +32,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -344,17 +346,40 @@ actual fun loadVideoFrame(path: String, maxSize: Int): ImageBitmap? = if (isCont
 
 /** The Voice clone page's device pickers (talk-mode.md "The Voice clone page"): any audio or video file, or a gallery video. */
 @Composable
-actual fun rememberClipPicker(onPicked: (PickedFile?) -> Unit, onError: (String) -> Unit): (ClipPick) -> Unit {
+actual fun rememberClipPicker(
+    onPicked: (PickedFile?) -> Unit,
+    onError: (String) -> Unit,
+    onImporting: (Boolean) -> Unit,
+): (ClipPick) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val picked by rememberUpdatedState(onPicked)
+    val error by rememberUpdatedState(onError)
+    val importing by rememberUpdatedState(onImporting)
+
     fun deliver(uri: Uri?) {
-        if (uri == null) { onPicked(null); return }
+        if (uri == null) { picked(null); return }
         scope.launch {
+            var staged: PickedFile? = null
             try {
-                onPicked(withContext(Dispatchers.IO) { context.copyPicked(uri) })
-            } catch (e: Exception) {
-                e.rethrowCancellation()
-                onError("The file cannot be read")
+                importVoiceClip(
+                    copy = {
+                        withContext(Dispatchers.IO) {
+                            context.copyPicked(uri)?.also { staged = it }
+                        }
+                    },
+                    onImporting = { importing(it) },
+                    onPicked = {
+                        picked(it)
+                        staged = null
+                    },
+                    onError = { error(it) },
+                )
+            } finally {
+                // Leaving the page cancels the result, even if the provider's stream finishes later.
+                staged?.let { file ->
+                    withContext(NonCancellable + Dispatchers.IO) { File(file.path).delete() }
+                }
             }
         }
     }
@@ -367,7 +392,7 @@ actual fun rememberClipPicker(onPicked: (PickedFile?) -> Unit, onError: (String)
                 ClipPick.Video -> video.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
             }
         } catch (e: ActivityNotFoundException) {
-            onError("No app on this phone can do that")
+            error("No app on this phone can do that")
         }
     }
 }

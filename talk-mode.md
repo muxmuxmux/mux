@@ -134,13 +134,16 @@ It opens the person's Voice clone page. On the user's own profile it builds the 
   the clips can't be loaded it says so with **Retry**.
 - **Your samples**: **Record a sample** records in mux, for example while the friend reads the
   shown prompt aloud. **Audio file** and **Video** pick a recording from the device with the system
-  pickers; the file is copied into mux's private storage. Samples are listed as **Recorded** or
+  pickers. On return with a file, mux shows **Importing sample…** while it copies the file into
+  private storage. When the copy finishes, the sample appears checked. mux reports a read failure
+  or that no file was selected. Samples are listed as **Recorded** or
   **From device**, with **Play**, a checkbox and **Delete**.
 - Newest first, each clip shows its type, length, date and where it is from (network and chat, or
   the sample's kind), **Play**, a checkbox, and a quality hint once checked: the seconds of speech
   found, the noise level (Clean, Some noise, Noisy), **One speaker** or **More than one voice**, and
   **May be someone else** when its voice differs from the person's other clips. A clip with no sound
-  says **No sound**.
+  says **No sound**. A video from a chat shows a thumbnail decoded from its local file when
+  available. The clip's usual checkbox and **Play** remain available if the thumbnail cannot be read.
 - The first time the page opens with no selection, the best three to five clips are checked: clean,
   one speaker, their usual voice, at least five seconds of speech each. The user can change the selection freely.
 - **Build voice** needs the voice clone model (see below) and the consent confirmation. It
@@ -214,11 +217,15 @@ the user's own voice can do this, never a friend's.
 - **Settings → Talk mode → mux's voice** chooses the voice of the mux assistant's replies:
   **Same as Talk voice** (the default), **System voice**, a system voice, the mux voices, or **My
   voice** while the user's own voice is built and turned on. On supported Android builds,
-  **Set up my voice** in the same section opens the user's own Voice clone page. After the
-  voice is built, **Manage my voice** returns to that page.
+  **Set up my voice** in the same section opens the owner's Voice clone page, as does **Voice clone**
+  in the mux assistant profile menu. **Build voice** prepares a voice for preview. On the owner's
+  page, **Use this voice** accepts it and selects **My voice** for the mux assistant.
+  If a voice was already accepted, **Use for mux** selects it without rebuilding. A later choice
+  in Talk settings takes precedence. This selection applies to mux assistant replies across profiles.
+  After the voice is built, **Manage my voice** returns to the page.
 - **My voice** reads the mux assistant's replies in Talk mode, as they stream or when complete, in
   English only. Anything else, and every failure, falls back to the Talk voice. While it speaks the
-  talk area shows "Synthetic voice · You".
+  talk area shows "Synthetic voice · You". Queued replies use the selection when playback starts.
 - The choice can never point at a friend's voice. The app only resolves **My voice** to a voice built
   on the user's own profile, and a friend's voice never reads the mux assistant.
 - The user's voice has the same protections as a friend's: it stays on the device, is never

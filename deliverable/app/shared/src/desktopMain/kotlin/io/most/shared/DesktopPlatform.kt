@@ -195,5 +195,8 @@ internal actual suspend fun logStoryVideoFailure(
 ) = Unit
 
 /** Friends' voices are Android only (talk-mode.md "Platforms"). */
-@Composable actual fun rememberClipPicker(onPicked: (PickedFile?) -> Unit, onError: (String) -> Unit): (ClipPick) -> Unit =
-    { onError(Unavailable) }
+@Composable actual fun rememberClipPicker(
+    onPicked: (PickedFile?) -> Unit,
+    onError: (String) -> Unit,
+    onImporting: (Boolean) -> Unit,
+): (ClipPick) -> Unit = { onError(Unavailable) }

@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -34,6 +36,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +68,9 @@ private fun clipLength(ms: Long): String = "${ms / 60000}:${((ms / 1000) % 60).t
 @Composable
 fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
     val engine = VoiceCloning.engine
+    val prefs = api.itemTextState
+    val ownerId = rememberMuxVoiceOwner(api)
+    LaunchedEffect(ownerId) { if (ownerId == personId) prefs.loadGlobal() }
     val scope = rememberCoroutineScope()
     val player = LocalAudioPlayer.current ?: rememberAudioPlayer()
     val recorder = rememberVoiceRecorder()
@@ -142,14 +152,31 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
     }
 
     // A file picked from the device becomes a sample, checked (talk-mode.md "Your samples").
-    val pickClip = rememberClipPicker(onPicked = { file ->
-        if (file != null) try {
-            val s = engine.addSample(personId, file, VoiceSample.DEVICE)
-            samples = engine.samples(personId)
-            val keys = selection.orEmpty() + clipKey(s)
-            selection = keys; engine.setSelection(personId, keys)
-        } catch (e: Exception) { error = voiceCloneProblem(e, "Couldn't keep the file.") }
-    }, onError = { error = it })
+    var importing by remember(personId) { mutableStateOf(false) }
+    var importNotice by remember(personId) { mutableStateOf<String?>(null) }
+    val pickClip = key(personId) {
+        rememberClipPicker(
+            onPicked = { file ->
+                if (file == null) importNotice = "No file selected."
+                else try {
+                    val sample = engine.addSample(personId, file, VoiceSample.DEVICE)
+                    samples = engine.samples(personId)
+                    val keys = selection.orEmpty() + clipKey(sample)
+                    selection = keys
+                    engine.setSelection(personId, keys)
+                } catch (e: Exception) {
+                    importNotice = voiceCloneProblem(e, "Couldn't keep the file. Try selecting it again.")
+                }
+            },
+            onError = { importNotice = it },
+            onImporting = { importing = it },
+        )
+    }
+
+    fun pickSample(kind: ClipPick) {
+        importNotice = null
+        pickClip(kind)
+    }
 
     fun toggle(key: String) {
         val now = selection.orEmpty().let { if (key in it) it - key else it + key }
@@ -170,6 +197,23 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             } catch (e: Exception) {
                 e.rethrowCancellation(); error = voiceCloneProblem(e, "Couldn't build the voice. Try again.")
             } finally { building = false }
+        }
+    }
+
+    fun useVoice(v: PersonVoice) {
+        building = true
+        error = null
+        scope.launch {
+            try {
+                val currentOwner = if (v.self) api.primarySelfPersonId() else null
+                useBuiltVoice(engine, v, currentOwner, prefs::saveMuxVoice)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = voiceCloneProblem(e, "Couldn't save the voice selection. Try again.")
+            } finally {
+                voice = engine.voices().firstOrNull { it.personId == personId }
+                building = false
+            }
         }
     }
 
@@ -220,7 +264,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Text(if (self) "Build a synthetic copy of your own voice from voice notes you sent or a sample you record. " +
-                    "mux can then read its replies to you in it (Talk settings → mux's voice). It stays on this device."
+                    "Preview it, then choose Use this voice to select it for mux replies in Talk mode. It stays on this device."
                     else "Build a synthetic copy of $name's voice from voice notes they sent or a sample you record. " +
                     "Talk mode can then read their messages to you in it. It stays on this device.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -254,8 +298,17 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                 }
             }
 
-            voice?.let { v -> item { VoiceCard(v, speaking, building, onPreview = { preview(v) },
-                onUse = { engine.save(v.copy(accepted = true, enabled = true)); voice = engine.voices().firstOrNull { it.personId == personId } },
+            voice?.let { v -> item {
+                val muxSelected = prefs.globalPrefs?.get(TalkSettings.MUX_VOICE) == TalkSettings.MUX_VOICE_SELF
+                VoiceCard(v, speaking, building, muxSelected && v.self && personId == ownerId, onPreview = { preview(v) },
+                onUse = {
+                    if (v.self) useVoice(v)
+                    else {
+                        engine.save(v.copy(accepted = true, enabled = true))
+                        voice = engine.voices().firstOrNull { it.personId == personId }
+                    }
+                },
+                onUseForMux = if (v.active && v.self && personId == ownerId && !muxSelected) ({ useVoice(v) }) else null,
                 onDiscard = { engine.stop(); engine.deleteVoice(personId, withSamples = false); voice = null },
                 onToggle = { engine.save(v.copy(enabled = !v.enabled)); voice = engine.voices().firstOrNull { it.personId == personId } },
                 onDelete = { confirmingDelete = true }) } }
@@ -278,15 +331,19 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             item { Text("Your samples", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             item {
                 if (!recording) {
-                    OutlinedButton(enabled = recorder.available && !building, onClick = {
+                    OutlinedButton(enabled = recorder.available && !building && !importing, onClick = {
                         engine.stop()
                         recorder.start(VoiceFormat.Mp4Aac, onStarted = { recording = true }, onError = { error = it })
                     }) { Text("Record a sample") }
                     Text(if (self) "Read the prompt aloud. Samples stay on this device." else "For example while $name reads the prompt aloud. Samples stay on this device.",
                         style = MaterialTheme.typography.bodySmall)
+                    if (importing) {
+                        Text("Importing sample…", style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+                    } else importNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        OutlinedButton(enabled = !building, onClick = { pickClip(ClipPick.Audio) }) { Text("Audio file") }
-                        OutlinedButton(enabled = !building, onClick = { pickClip(ClipPick.Video) }) { Text("Video") }
+                        OutlinedButton(enabled = !building && !importing, onClick = { pickSample(ClipPick.Audio) }) { Text("Audio file") }
+                        OutlinedButton(enabled = !building && !importing, onClick = { pickSample(ClipPick.Video) }) { Text("Video") }
                     }
                     Text(if (self) "Pick a recording of yourself from this device. A copy is kept in mux only." else "Pick a recording of $name from this device. A copy is kept in mux only.",
                         style = MaterialTheme.typography.bodySmall)
@@ -356,19 +413,21 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
 
 @Composable
 private fun VoiceCard(
-    v: PersonVoice, speaking: Boolean, building: Boolean,
-    onPreview: () -> Unit, onUse: () -> Unit, onDiscard: () -> Unit, onToggle: () -> Unit, onDelete: () -> Unit,
+    v: PersonVoice, speaking: Boolean, building: Boolean, muxSelected: Boolean,
+    onPreview: () -> Unit, onUse: () -> Unit, onUseForMux: (() -> Unit)?, onDiscard: () -> Unit, onToggle: () -> Unit, onDelete: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(when {
                 !v.accepted -> "New voice: listen before using it"
+                v.enabled && v.self -> if (muxSelected) "Selected for mux Talk" else "Voice ready"
                 v.enabled -> "Voice in use"
                 else -> "Voice turned off"
             }, style = MaterialTheme.typography.titleSmall)
             Text("Built ${clipDate(v.builtAt)} from ${v.clips} ${if (v.clips == 1) "clip" else "clips"}, " +
                 "${(v.speechMs + 500) / 1000} s of speech. Permission confirmed ${clipDate(v.consentAt)}.",
                 style = MaterialTheme.typography.bodySmall)
+            if (onUseForMux != null) TextButton(enabled = !building, onClick = onUseForMux) { Text("Use for mux") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !building, onClick = onPreview) { Text(if (speaking) "Stop" else "Preview") }
                 if (!v.accepted) {
@@ -392,8 +451,20 @@ private fun ClipRow(
     LaunchedEffect(playing, path) {
         while (playing && path != null) { delay(200); playing = player.isPlaying(path) }
     }
+    val videoPath = c.videoThumbnailPath(path)
+    val thumbnail = videoPath?.let { local ->
+        val px = with(LocalDensity.current) { 52.dp.roundToPx() }.coerceIn(1, 256)
+        key(c.key, local, px) {
+            val bitmap by produceState<ImageBitmap?>(null) { value = localVideoThumbnail(local, px) }
+            bitmap
+        }
+    }
     Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        thumbnail?.let {
+            Image(it, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(52.dp),
+                contentScale = ContentScale.Crop)
+        }
         Column(Modifier.weight(1f)) {
             Text(listOfNotNull(c.type.label, c.durationMs.takeIf { it > 0 }?.let(::clipLength), clipDate(c.ts)).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium)

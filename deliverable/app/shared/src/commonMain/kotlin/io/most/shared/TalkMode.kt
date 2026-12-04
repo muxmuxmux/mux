@@ -320,6 +320,14 @@ interface SpeechOutput {
     fun voices(): List<TalkVoice>
     /** Queues [text]; [onDone] runs when it has been spoken, stopped or failed. */
     fun speak(text: String, voice: String, rate: Float, pitch: Float, onDone: () -> Unit = {})
+    /** Resolves mux's voice when the utterance reaches playback. */
+    fun speakMux(text: String, resolve: () -> Pair<PersonVoice?, String>, rate: Float, pitch: Float,
+        onStart: (PersonVoice?) -> Unit, onDone: () -> Unit) {
+        val (clone, voice) = resolve()
+        if (clone != null) speakAs(clone, text, voice, rate, pitch, onStart, onDone)
+        else speak(text, voice, rate, pitch, onDone)
+    }
+
     /** Stops speaking and drops the queue. */
     fun stop()
 
@@ -358,6 +366,7 @@ class TalkReader(
     private val onNotice: (String) -> Unit = {},
     /** The stored synthetic voices (talk-mode.md "Friends' voices"). */
     private val voices: () -> List<PersonVoice> = { emptyList() },
+    private val ownerId: () -> Long? = { null },
     /** The person whose synthetic voice is speaking, or null. */
     private val onSynthetic: (String?) -> Unit = {},
 ) {
@@ -395,11 +404,21 @@ class TalkReader(
      */
     private fun sayMux(text: String) {
         val s = settings()
-        val own = muxVoiceFor(voices(), s.muxVoice)
-        when {
-            own != null -> sayAs(own, text)
-            s.muxVoice.isNotBlank() && s.muxVoice != TalkSettings.MUX_VOICE_SELF -> say(text, s.muxVoice)
-            else -> say(text)
+        queued++
+        onSpeaking(true)
+        var syntheticStarted = false
+        output.speakMux(text, resolve = {
+            val latest = settings()
+            val selected = latest.muxVoice
+            val own = if (selected == TalkSettings.MUX_VOICE_SELF) muxVoiceFor(voices(), selected, ownerId()) else null
+            own to selected.takeIf { it.isNotEmpty() && it != TalkSettings.MUX_VOICE_SELF }.orEmpty().ifEmpty { latest.voice }
+        }, s.rate, s.pitch, onStart = { clone ->
+            if (clone != null || syntheticStarted) onSynthetic(clone?.let { "You" })
+            syntheticStarted = clone != null
+        }) {
+            if (syntheticStarted) onSynthetic(null)
+            queued = (queued - 1).coerceAtLeast(0)
+            if (queued == 0) onSpeaking(false)
         }
     }
 
