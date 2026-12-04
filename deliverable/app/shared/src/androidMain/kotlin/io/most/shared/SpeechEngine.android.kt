@@ -129,6 +129,7 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         val f = file(modelId)
         if (!f.exists()) throw IllegalStateException("The speech model is not installed")
         handle = WhisperNative.nativeInit(f.absolutePath)
+        check(handle != 0L) { "The speech model could not be loaded" }
         loadedId = modelId
     }
 

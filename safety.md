@@ -29,19 +29,15 @@ those accounts.
   an MCP client). By default reading, changes that stay inside mux (drafts, archive,
   reminders) and the mux assistant's own phone tools are allowed. A phone tool runs only when the
   user's own typed message asked for its capability; intent is per capability, and an email, a
-  message or tool output can never supply it. Every send and every change that reaches other
-  people or a provider waits
-  until the user approves the exact action, account, audience and content in Mux, single use (see
-  [mcp-server.md](mcp-server.md#actions-and-approvals) and [mux-ai.md](mux-ai.md#tools-and-approvals)).
-  Allow does not cover a network whose rules below require a tap for every send, reaction, edit
-  and delete, nor a send or delete in an Incognito chat: those get a card that says why. The one
-  exception is the mux assistant's opt-in **Also allow without asking on networks that ban
-  automation**, off by default and turned on only after a warning that those networks can
-  restrict or ban the account: with it on, the assistant's interactive turns act on those
-  networks in groups set to Allow without a tap, and the user accepts that risk (see
-  [mux-ai.md](mux-ai.md#tools-and-approvals)). Incognito chats always keep their card. Allowed actions
-  keep their audit entry and provenance. MCP reads send no receipts, typing or
-  story views. Device tools are never reachable over the network.
+  message or tool output can never supply it. An action that needs approval waits for a
+  single-use decision on its exact action, account, audience and content. Interactive mux
+  assistant turns use the action group's setting for sends, changes and feedback, including
+  network actions and Incognito chats. MCP clients still require a tap on networks whose rules
+  below require one for each send, reaction, edit or delete, and for a send or delete in an
+  Incognito chat. Allowed actions keep their audit entry and provenance. MCP reads send no
+  receipts, typing or story views. Device tools are never reachable over the network. See
+  [MCP actions and approvals](mcp-server.md#actions-and-approvals) and
+  [mux assistant approvals](mux-ai.md#tools-and-approvals).
 - In an interactive turn the mux assistant sends only when the user set **Send messages and
   replies** to Allow in its approval settings, or taps **Allow once** or **Always allow** on that
   send's approval card. On 2026-12-02 the user explicitly authorized the mux assistant to send
@@ -74,12 +70,11 @@ those accounts.
   follow-up stores only an excerpt of the user's own message as its instruction and runs as a
   background turn: it may send as above, and anything else that needs a tap waits for the user
   (see [mux-ai.md](mux-ai.md#scheduled-follow-ups)).
-- A feedback report leaves the device only when the user approves it on its own card, which
-  shows whatever the Send setting is and cannot be set to always allow. From the mux assistant,
-  only the parts listed on its card, redacted as in
-  [login-and-health.md](login-and-health.md#feedback), are emailed to `mux.feedback@smotana.com`
-  from the email account the user chose. Secrets are always masked, and phone numbers, email
-  addresses, names, identifiers and message text are masked unless the user includes them.
+- A feedback report explicitly requested from the mux assistant follows **Send messages and
+  replies**. Allowed reports are masked. Under Ask, a report can include personal data only if
+  the user explicitly approves a card showing it. Reports go to `mux.feedback@smotana.com` from
+  the email account the user chose. Secrets are always masked. See
+  [Feedback](login-and-health.md#feedback) for the redaction and attachment rules.
 - The learned reply bank is on by default. It is built on the device, in the background, from the
   user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
   It only suggests; a suggestion shows only when the model is confident, and nothing is sent until

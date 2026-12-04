@@ -323,6 +323,7 @@ class VoiceSession(
             recorder.dropSpeechBefore(window.tailStart)
             transcribedUpTo = range.last + 1
             transcript = window.text
+            error = null
         } catch (e: Exception) {
             e.rethrowCancellation()
             passFailed = true
@@ -416,7 +417,7 @@ class VoiceSession(
     }
 
     /** Stops if needed and finishes the transcript; the panel is then sending or inserting it. */
-    suspend fun finish(): String {
+    suspend fun finish(keepTranscribing: Boolean = false): String {
         if (phase == VoicePhase.Recording || phase == VoicePhase.Paused) {
             elapsedMs = recorder.elapsedMs
             file = recorder.stop()
@@ -424,7 +425,7 @@ class VoiceSession(
         }
         if (phase != VoicePhase.Stopped) return transcript.trim()
         phase = VoicePhase.Sending
-        awaitTranscript(FINISH_WAIT_MS)
+        awaitTranscript(FINISH_WAIT_MS, keepTranscribing)
         return transcript.trim()
     }
 
@@ -445,23 +446,23 @@ class VoiceSession(
         private set
 
     /**
-     * Waits up to [timeoutMs] for the rest of the transcript. On timeout the running pass is
-     * abandoned and what was transcribed so far stands (talk-mode.md "What a press sends").
+     * Waits up to [timeoutMs] for the rest of the transcript after the model loads.
+     * [keepTranscribing] lets Talk reuse the in-flight pass if the user retries.
      */
-    suspend fun awaitTranscript(timeoutMs: Long): Boolean {
-        // The model's load (and an earlier pass still on the engine) is waited for first, under its
-        // own bound: [timeoutMs] counts transcription only (talk-mode.md "Loading speech").
-        if (!waitForModel()) {
-            transcriptIncomplete = transcriber.ready && recorder.speechSampleCount > transcribedUpTo
+    suspend fun awaitTranscript(timeoutMs: Long, keepTranscribing: Boolean = false): Boolean {
+        // The current pass already waits for its model. Avoid joining that same native pass
+        // outside the final-transcript timeout once the model is ready.
+        if ((pass?.isActive != true || transcriber.loading) && !waitForModel()) {
+            transcriptIncomplete = transcriber.ready && recorder.speechSampleCount > maxOf(0L, transcribedUpTo)
             voiceLog("voice finish model_loaded=false")
             return false
         }
         val started = nowMillis()
         val done = withTimeoutOrNull(timeoutMs) { finishTranscript(); true } == true
-        if (!done) pass?.cancel()
-        transcriptIncomplete = !done && transcriber.ready && recorder.speechSampleCount > transcribedUpTo
-        voiceLog("voice finish ms=${nowMillis() - started} complete=$done")
-        return done
+        if (!done && !keepTranscribing) pass?.cancel()
+        transcriptIncomplete = transcriber.ready && recorder.speechSampleCount > maxOf(0L, transcribedUpTo)
+        voiceLog("voice finish ms=${nowMillis() - started} complete=${!transcriptIncomplete}")
+        return !transcriptIncomplete
     }
 
     /** [finish], for a composer without a draft of its own: the text to send, or null when empty. */

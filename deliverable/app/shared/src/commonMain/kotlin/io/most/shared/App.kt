@@ -451,7 +451,13 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
-                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() })
+                Screen.TalkSettings -> TalkSettingsScreen(api, onBack = { pop() }, onMyVoice = {
+                    navScope.launch {
+                        val id = try { api.primarySelfPersonId() }
+                            catch (e: Exception) { e.rethrowCancellation(); null }
+                        push(id?.let { Screen.VoiceClone(it) } ?: settingsRouteScreen("my-addresses"))
+                    }
+                })
                 Screen.People -> PeoplePage(api, onBack = { pop() },
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })

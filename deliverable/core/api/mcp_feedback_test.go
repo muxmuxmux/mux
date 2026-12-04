@@ -234,25 +234,48 @@ func TestSendFeedbackIncludeFlagsSelectFiles(t *testing.T) {
 	}
 }
 
-func TestSendFeedbackAlwaysShowsACardAndNeedsIntent(t *testing.T) {
+func TestSendFeedbackFollowsPolicyAndNeedsIntent(t *testing.T) {
 	f, sent := newFeedbackFixture(t)
-	// Send set to Allow still shows the card.
-	p := f.assistant(t, "turn-fb4", tb.Policy{tb.GroupSend: tb.DecisionAllow}, true)
-	if r := f.call(t, p, "mux.send_feedback", feedbackArgsMap(nil)); r.Proposal == nil || len(*sent) != 0 {
+	ctx := context.Background()
+	allow := tb.Policy{tb.GroupSend: tb.DecisionAllow}
+	p := f.assistant(t, "turn-fb4", allow, true)
+	if r := f.call(t, p, "mux.send_feedback", feedbackArgsMap(nil)); r.Error != nil || r.Proposal != nil || len(*sent) != 1 {
 		t.Fatalf("under Allow = %+v", r)
 	}
-	// Without the user's own request, no card.
-	q := f.assistant(t, "turn-fb5", nil, false)
+	personal := feedbackArgsMap(map[string]any{"include_personal_data": true})
+	if r := f.call(t, p, "mux.send_feedback", personal); r.Error == nil || r.Error.Class != tb.ErrDenied || len(*sent) != 1 {
+		t.Fatalf("personal data under Allow = %+v", r)
+	}
+	q := f.assistant(t, "turn-fb5", allow, false)
 	if r := f.call(t, q, "mux.send_feedback", feedbackArgsMap(nil)); r.Error == nil || r.Error.Class != tb.ErrApprovalRequired || r.Proposal != nil {
 		t.Fatalf("without intent = %+v", r)
 	}
-	// Decline sends nothing.
-	r := f.call(t, p, "mux.send_feedback", feedbackArgsMap(map[string]any{"subject": "Declined"}))
+	if err := f.c.broker.SetPolicy(p, tb.Policy{tb.GroupSend: tb.DecisionNever}); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.call(t, p, "mux.send_feedback", feedbackArgsMap(nil)); r.Error == nil || r.Error.Class != tb.ErrNotFound || r.Proposal != nil {
+		t.Fatalf("under Never = %+v", r)
+	}
+	if err := f.c.broker.SetPolicy(p, tb.Policy{tb.GroupSend: tb.DecisionAsk}); err != nil {
+		t.Fatal(err)
+	}
+	r := f.call(t, p, "mux.send_feedback", personal)
+	if r.Proposal == nil || r.Proposal.Group != tb.GroupSend {
+		t.Fatalf("under Ask = %+v", r)
+	}
 	if err := f.c.broker.Decline(r.Proposal.ID); err != nil {
 		t.Fatal(err)
 	}
-	if len(*sent) != 0 {
+	if len(*sent) != 1 {
 		t.Fatal("sent after decline")
+	}
+	r = f.call(t, p, "mux.send_feedback", personal)
+	ref, err := f.c.broker.Approve(r.Proposal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := f.c.broker.ExecuteApproved(ctx, ref); r.Error != nil || len(*sent) != 2 {
+		t.Fatalf("explicitly approved personal data = %+v", r)
 	}
 }
 
@@ -284,15 +307,20 @@ func TestSendFeedbackIsHiddenFromMCPAndBackgroundTurns(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Fatal("sent")
 	}
-	// The foreground mux assistant does list it, as an action that needs approval.
-	ds, _ := f.c.broker.List(ctx, f.assistant(t, "turn-fb6", allow, true))
-	found := false
-	for _, d := range ds {
-		if d.Name == "mux.send_feedback" {
-			found = d.NeedsApproval && d.Group == tb.GroupSend
+	for _, d := range []tb.Decision{tb.DecisionAllow, tb.DecisionAsk} {
+		p := f.assistant(t, "turn-fb6-"+string(d), tb.Policy{tb.GroupSend: d}, true)
+		ds, err := f.c.broker.List(ctx, p)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if !found {
-		t.Fatal("the mux assistant does not see mux.send_feedback as a card action")
+		found := false
+		for _, desc := range ds {
+			if desc.Name == "mux.send_feedback" {
+				found = desc.NeedsApproval == (d == tb.DecisionAsk) && desc.Group == tb.GroupSend
+			}
+		}
+		if !found {
+			t.Fatalf("the mux assistant sees the wrong approval policy under %s", d)
+		}
 	}
 }

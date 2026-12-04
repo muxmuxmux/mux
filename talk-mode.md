@@ -54,9 +54,10 @@ A release never leaves the talk area at "Sending…":
 - The final transcript gets about 4 seconds once the speech model is loaded; after that what was
   transcribed so far is sent, and the talk area says "Sent what was transcribed; the rest wasn't
   ready in time". If nothing was transcribed yet, it says "Transcription didn't finish in time"
-  with **Retry** and **Discard**. Retry transcribes the same recording again: the recording is
-  kept until it is sent or discarded, and Retry first waits for any earlier transcription still
-  running on the device.
+  with **Retry** and **Discard**. The current transcription can finish in the background, and
+  Retry uses its result or processes the remaining samples from the same recording. The
+  recording is kept until it is sent or discarded. If transcription still cannot finish,
+  the error continues to offer Retry and Discard.
 - Sending the voice note may take up to 60 seconds and sending the text up to 30. A send that fails
   or times out shows its reason with **Retry** (send the same voice note and text again) and
   **Discard**. A new press also discards it.
@@ -67,7 +68,8 @@ The speech model takes a few seconds to load into memory the first time (longer 
 model), so mux loads it ahead of the first press:
 
 - Loading starts in the background when Talk mode opens, when the mux chat opens, and when the
-  user presses the microphone in any composer (recording starts at once while it loads). Having
+  user presses the microphone in any composer (recording starts at once while it loads). When
+  the active installed model changes while Talk mode is open, the selected model loads too. Having
   the microphone on screen loads nothing, because the model is large. With a mux voice chosen,
   opening Talk mode also loads that voice.
 - While it loads, the talk area says "Loading speech… hold to talk" (or "tap to talk"). Pressing
@@ -206,7 +208,9 @@ the user's own voice can do this, never a friend's.
   question it asks the user to confirm that the clips are their own voice.
 - **Settings → Talk mode → mux's voice** chooses the voice of the mux assistant's replies:
   **Same as Talk voice** (the default), **System voice**, a system voice, the mux voices, or **My
-  voice** while the user's own voice is built and turned on.
+  voice** while the user's own voice is built and turned on. On supported Android builds,
+  **Set up my voice** in the same section opens the user's own Voice clone page. After the
+  voice is built, **Manage my voice** returns to that page.
 - **My voice** reads the mux assistant's replies in Talk mode, as they stream or when complete, in
   English only. Anything else, and every failure, falls back to the Talk voice. While it speaks the
   talk area shows "Synthetic voice · You".

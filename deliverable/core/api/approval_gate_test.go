@@ -41,74 +41,49 @@ func allowAll(t *testing.T, c *Core) {
 	}
 }
 
-// A card the safety gate raises under Allow says why, and offers no Always allow.
-func TestGateCardUnderAllowSaysWhy(t *testing.T) {
+func TestInteractiveApprovalPolicyCoversNetworksAndIncognito(t *testing.T) {
 	f := newMCPFixture(t)
 	sent := f.fakeSend()
 	allowAll(t, f.c)
 	chats := f.bgChats(t, "whatsapp", "discord")
-	p := f.openAssistant(t)
-	for n, want := range map[string]string{"whatsapp": "WhatsApp can ban accounts for automated sends, so mux always asks here",
-		"discord": "Discord can ban accounts for automated sends, so mux always asks here"} {
-		r := f.proposeSend(p, chats[n])
-		if r.Proposal == nil || sent.calls != 0 {
-			t.Fatalf("%s under Allow = %+v", n, r)
-		}
-		op, _ := f.c.broker.Proposal(r.Proposal.ID)
-		if op.Reason != want || op.CardGroup() != "" || r.Proposal.Reason != want {
-			t.Fatalf("%s card reason %q group %q", n, op.Reason, op.CardGroup())
-		}
-	}
-	if r := f.proposeSend(p, f.signal); r.Proposal != nil || r.Error != nil || sent.calls != 1 {
-		t.Fatalf("Signal under Allow = %+v", r)
-	}
-}
-
-// The opt-in lifts the network rule for the mux assistant only; Incognito and MCP clients keep
-// their cards.
-func TestBanRiskOptInLiftsTheNetworkRuleForTheAssistant(t *testing.T) {
-	f := newMCPFixture(t)
-	sent := f.fakeSend()
-	allowAll(t, f.c)
-	chats := f.bgChats(t, "whatsapp")
-	call := func(method string, params any) map[string]any {
-		raw, _ := json.Marshal(params)
-		res, _, err := f.c.handleApprovalPolicy(method, raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _ := json.Marshal(res)
-		var m map[string]any
-		_ = json.Unmarshal(b, &m)
-		return m
-	}
-	got := call("approval.policy.get", nil)
-	if got["ban_risk_allowed"] != false || len(got["exceptions"].([]any)) != 3 {
-		t.Fatalf("get = %v", got)
-	}
-	call("approval.policy.ban_risk", map[string]bool{"allowed": true})
-	if !f.c.AssistantAllowsBanRiskNetworks() || call("approval.policy.get", nil)["ban_risk_allowed"] != true {
-		t.Fatal("opt-in not saved")
-	}
-	p := f.openAssistant(t)
-	if r := f.proposeSend(p, chats["whatsapp"]); r.Proposal != nil || r.Error != nil || sent.calls != 1 {
-		t.Fatalf("WhatsApp with the opt-in = %+v", r)
-	}
-	mcp := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true,
-		Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}, Policy: tb.Policy{tb.GroupSend: tb.DecisionAllow}})
-	if r := f.proposeSend(mcp, chats["whatsapp"]); r.Proposal == nil || sent.calls != 1 {
-		t.Fatalf("MCP client WhatsApp with the opt-in = %+v", r)
-	}
 	if err := f.c.setChatIncognito(chats["whatsapp"], store.GlobalProfile, true); err != nil {
 		t.Fatal(err)
 	}
-	r := f.proposeSend(p, chats["whatsapp"])
-	if r.Proposal == nil || sent.calls != 1 || !strings.Contains(r.Proposal.Reason, "Incognito") {
-		t.Fatalf("Incognito with the opt-in = %+v", r)
+
+	p := f.openAssistant(t)
+	for i, chat := range []int64{chats["whatsapp"], chats["discord"], f.signal} {
+		if r := f.proposeSend(p, chat); r.Proposal != nil || r.Error != nil || sent.calls != i+1 {
+			t.Fatalf("chat %d under Allow = %+v", chat, r)
+		}
 	}
-	call("approval.policy.ban_risk", map[string]bool{"allowed": false})
-	if f.c.AssistantAllowsBanRiskNetworks() {
-		t.Fatal("opt-in not turned off")
+	for _, d := range []tb.Decision{tb.DecisionAsk, tb.DecisionNever} {
+		if err := f.c.broker.SetPolicy(p, tb.Policy{tb.GroupSend: d}); err != nil {
+			t.Fatal(err)
+		}
+		r := f.proposeSend(p, chats["whatsapp"])
+		if sent.calls != 3 {
+			t.Fatalf("sent under %s: %+v", d, r)
+		}
+		if d == tb.DecisionAsk && (r.Proposal == nil || r.Proposal.Group != tb.GroupSend) {
+			t.Fatalf("under Ask = %+v", r)
+		}
+		if d == tb.DecisionNever && (r.Error == nil || r.Error.Class != tb.ErrNotFound || r.Proposal != nil) {
+			t.Fatalf("under Never = %+v", r)
+		}
+	}
+
+	mcp := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true,
+		Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}, Policy: tb.Policy{tb.GroupSend: tb.DecisionAllow}})
+	if r := f.proposeSend(mcp, chats["whatsapp"]); r.Proposal == nil || sent.calls != 3 ||
+		!strings.Contains(r.Proposal.Reason, "can ban accounts") {
+		t.Fatalf("MCP WhatsApp under Allow = %+v", r)
+	}
+	if err := f.c.setChatIncognito(f.signal, store.GlobalProfile, true); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.proposeSend(mcp, f.signal); r.Proposal == nil || sent.calls != 3 ||
+		!strings.Contains(r.Proposal.Reason, "Incognito") {
+		t.Fatalf("MCP Incognito under Allow = %+v", r)
 	}
 }
 

@@ -54,25 +54,7 @@ func (c *Core) handleApprovalPolicy(method string, params json.RawMessage) (any,
 	}
 	switch method {
 	case "approval.policy.get":
-		return map[string]any{"policy": c.AssistantApprovalPolicy().Full(), "groups": tb.Groups,
-			"ban_risk_allowed": c.AssistantAllowsBanRiskNetworks(), "exceptions": approvalExceptions}, true, nil
-	case "approval.policy.ban_risk":
-		p, err := parse[struct {
-			Allowed bool `json:"allowed"`
-		}](params)
-		if err != nil {
-			return nil, true, err
-		}
-		v := "off"
-		if p.Allowed {
-			v = "on"
-		}
-		if err := c.Store.SetMeta(c.ctx, assistantBanRiskKey, v); err != nil {
-			return nil, true, err
-		}
-		c.publish(map[string]any{"type": "approval.policy.changed", "policy": c.AssistantApprovalPolicy().Full(),
-			"ban_risk_allowed": p.Allowed})
-		return map[string]any{"ban_risk_allowed": p.Allowed}, true, nil
+		return map[string]any{"policy": c.AssistantApprovalPolicy().Full(), "groups": tb.Groups}, true, nil
 	case "approval.policy.set":
 		p, err := parse[struct {
 			Group    tb.Group    `json:"group"`
@@ -100,25 +82,6 @@ func (c *Core) handleApprovalPolicy(method string, params json.RawMessage) (any,
 		return map[string]any{"policy": pol.Full()}, true, nil
 	}
 	return nil, true, errors.New("unknown method " + method)
-}
-
-// assistantBanRiskKey holds the opt-in "Also allow without asking on networks that ban automation"
-// (mux-ai.md "Tools and approvals"). Off unless set to "on".
-const assistantBanRiskKey = "approval_ban_risk:assistant"
-
-// AssistantAllowsBanRiskNetworks reports the opt-in. Interactive mux assistant turns then skip the
-// network rule of autoBlock; Incognito, AlwaysCard tools, MCP clients and background turns keep theirs.
-func (c *Core) AssistantAllowsBanRiskNetworks() bool {
-	v, err := c.reads.Meta(c.ctx, assistantBanRiskKey)
-	return err == nil && v == "on"
-}
-
-// approvalExceptions is what still asks under Allow, for the Approvals settings to list.
-var approvalExceptions = []map[string]string{
-	{"id": "ban_risk_networks", "title": "Networks that ban automation",
-		"detail": "Discord, X, LINE, Google Chat, WhatsApp, Messenger, Instagram, LinkedIn, Slack and Reddit can restrict or ban accounts they find automated, so sends, reactions, edits and deletes there ask."},
-	{"id": "incognito", "title": "Incognito chats", "detail": "Sends and deletes in a chat in Incognito always ask."},
-	{"id": "feedback", "title": "Feedback reports", "detail": "A feedback report can hold private details, so it always asks."},
 }
 
 // noAutomationNetworks forbid automated activity outside broadcasts' own rules: Meta's human-like
@@ -169,12 +132,10 @@ func (c *Core) autoBlockLogged(src tb.Source, group tb.Group, rv *tb.Review) str
 	return why
 }
 
-// autoBlock keeps the user's tap for actions that safety.md never lets run by themselves, even in
-// a group the user set to Allow: sends, reactions, edits and deletes on networks that forbid
-// automation, and sends and deletes in a chat that is in Incognito. A background turn may send
-// only to backgroundSendNetworks; the broker turns any block there into approval_required.
+// autoBlock enforces the extra network and Incognito rules for MCP and background
+// calls. Interactive mux assistant calls follow the user's action-group setting.
 func (c *Core) autoBlock(src tb.Source, group tb.Group, rv *tb.Review) string {
-	if group != tb.GroupSend && group != tb.GroupOrganize && group != tb.GroupDelete {
+	if src == tb.SourceMuxAI || (group != tb.GroupSend && group != tb.GroupOrganize && group != tb.GroupDelete) {
 		return ""
 	}
 	if src == tb.SourceMuxAIBackground && group == tb.GroupSend {
@@ -186,7 +147,7 @@ func (c *Core) autoBlock(src tb.Source, group tb.Group, rv *tb.Review) string {
 				return networkTitle(n) + " needs your tap for every send from a background run"
 			}
 		}
-	} else if src != tb.SourceMuxAI || !c.AssistantAllowsBanRiskNetworks() {
+	} else {
 		for _, n := range rv.Networks {
 			if noAutomationNetworks[n] || networks.BroadcastRefusal(n) != "" {
 				what := "automated activity"

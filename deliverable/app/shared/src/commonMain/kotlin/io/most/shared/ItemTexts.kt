@@ -253,29 +253,36 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         override fun warmUp() {
             val model = activeModel ?: return
             if (!LanguageTools.speech.available || LanguageTools.speech.isLoaded(model)) return
-            if (warming?.isActive == true) return
+            if (warmingModel == model) return
             warmingModel = model
             warming = scope.async {
                 val started = nowMillis()
                 try {
-                    engineLock.withLock { LanguageTools.speech.prepare(model) }
+                    engineLock.withLock {
+                        if (activeModel != model) return@async
+                        LanguageTools.speech.prepare(model)
+                    }
                     voiceLog("voice engine load ms=${nowMillis() - started} model=$model")
                 } catch (e: Exception) {
                     e.rethrowCancellation()
                     voiceLog("voice engine load error=${e::class.simpleName}")
                 } finally {
-                    warmingModel = null
+                    if (warmingModel == model) warmingModel = null
                 }
             }
         }
 
         override suspend fun awaitLoaded(timeoutMs: Long): Boolean {
-            warmUp()
             return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-                warming?.await()
-                // An earlier pass that was given up on still holds the engine; wait for it too.
-                running?.join()
-                true
+                var model: String
+                do {
+                    model = activeModel ?: return@withTimeoutOrNull false
+                    warmUp()
+                    warming?.await()
+                    // An earlier pass that was given up on still holds the engine; wait for it too.
+                    running?.join()
+                } while (model != activeModel)
+                LanguageTools.speech.isLoaded(model)
             } == true
         }
 
