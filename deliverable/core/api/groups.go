@@ -66,6 +66,9 @@ func (c *Core) groupDetail(convID int64, profileID string, q store.TimelineQuery
 			anchor = cv
 		}
 	}
+	if anchor.ArchiveReadOnly && !c.archiveProfileAllows(ctx, profileID, anchor.ArchiveProfile) {
+		return nil, errors.New("no such group")
+	}
 	d.ThreadID = store.ThreadIDOf(anchor)
 	d.Title, d.Avatar = anchor.Title, anchor.Avatar
 	titleSource := anchor
@@ -119,7 +122,7 @@ func (c *Core) groupDetail(convID int64, profileID string, q store.TimelineQuery
 	}
 	d.Avatar = store.GroupAvatar(d.Photo, convs, d.Avatar)
 	var personIDs []int64
-	if len(convs) == 1 && anchor.Kind == "group" && anchor.Network == "whatsapp" {
+	if len(convs) == 1 && !anchor.ArchiveReadOnly && anchor.Kind == "group" && anchor.Network == "whatsapp" {
 		if d.Roster, err = c.whatsappGroupRoster(anchor); err != nil {
 			return nil, err
 		}
@@ -252,6 +255,7 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		c.publishPeopleSuggestions(c.discoveryHidden(c.ctx))
 		return nil, ok, nil
 	case "group.timeline":
+		p.ArchiveProfile = c.archiveReadProfile(c.ctx, p.ProfileID)
 		entries, err := c.Store.GroupTimeline(c.ctx, p.ConversationID, p.TimelineQuery)
 		return entries, ok, err
 	case "group.seen":

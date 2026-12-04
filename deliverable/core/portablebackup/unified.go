@@ -2,6 +2,7 @@ package portablebackup
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ type UnifiedManifest struct {
 	CreatedAt string            `json:"createdAt"`
 	Encrypted bool              `json:"encrypted"`
 	Coverage  []UnifiedCoverage `json:"coverage"`
+	Origin    *archiveOrigin    `json:"origin,omitempty"`
 }
 
 type UnifiedSelection struct {
@@ -36,6 +38,7 @@ type UnifiedSelection struct {
 }
 
 var (
+	ErrUnifiedWrongKey     = errors.New("Archive encryption key does not match")
 	ErrUnifiedCodeRequired = errors.New("Backup recovery code required")
 	ErrUnifiedEmpty        = errors.New("This archive is empty (0 bytes). If it is still syncing, make the complete copy available and try again.")
 	ErrUnifiedIncomplete   = errors.New("This archive appears incomplete. Wait for it to finish syncing or choose a complete copy.")
@@ -129,7 +132,7 @@ func attachUnified(ctx context.Context, db *sql.DB, name, path string, immutable
 	return err
 }
 
-func projectUnified(ctx context.Context, dir, live string) error {
+func projectUnified(ctx context.Context, dir, live string, transfer bool) error {
 	db, err := openUnified(filepath.Join(dir, unifiedDB), false)
 	if err != nil {
 		return err
@@ -167,6 +170,11 @@ func projectUnified(ctx context.Context, dir, live string) error {
 		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO "+t.name+" "+t.projection); err != nil {
 			return fmt.Errorf("project portable %s: %w", t.name, err)
+		}
+	}
+	if transfer {
+		if err = carryRunningLibrary(ctx, tx); err != nil {
+			return err
 		}
 	}
 	if err = tx.Commit(); err != nil {
@@ -451,6 +459,19 @@ func validateUnified(ctx context.Context, dir string, m manifest) error {
 }
 
 func WriteUnified(ctx context.Context, dst io.Writer, live, parent string, encrypted bool, code string) (UnifiedManifest, string, error) {
+	return writeUnified(ctx, dst, live, parent, encrypted, code, nil)
+}
+
+// WriteTransfer signs the allowlisted payload independently of the recovery key.
+func WriteTransfer(ctx context.Context, dst io.Writer, live, parent, key string, origin ed25519.PrivateKey) error {
+	if key == "" || len(origin) != ed25519.PrivateKeySize {
+		return errInvalid
+	}
+	_, _, err := writeUnified(ctx, dst, live, parent, true, key, origin)
+	return err
+}
+
+func writeUnified(ctx context.Context, dst io.Writer, live, parent string, encrypted bool, code string, origin ed25519.PrivateKey) (UnifiedManifest, string, error) {
 	var err error
 	if encrypted && code == "" {
 		code, err = recoveryCode()
@@ -471,7 +492,7 @@ func WriteUnified(ctx context.Context, dst io.Writer, live, parent string, encry
 		return UnifiedManifest{}, "", err
 	}
 	defer os.RemoveAll(dir)
-	if err = projectUnified(ctx, dir, live); err != nil {
+	if err = projectUnified(ctx, dir, live, origin != nil); err != nil {
 		return UnifiedManifest{}, "", err
 	}
 	db, err := openUnified(filepath.Join(dir, unifiedDB), false)
@@ -502,6 +523,11 @@ func WriteUnified(ctx context.Context, dst io.Writer, live, parent string, encry
 		return UnifiedManifest{}, "", err
 	}
 	defer root.Close()
+	if origin != nil {
+		if err = signOrigin(&m, origin); err != nil {
+			return UnifiedManifest{}, "", err
+		}
+	}
 	if err = writeArchive(ctx, dst, root, m, code); err != nil {
 		return UnifiedManifest{}, "", err
 	}

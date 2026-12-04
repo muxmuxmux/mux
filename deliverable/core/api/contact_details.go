@@ -211,6 +211,25 @@ func (c *Core) contactDetails(ctx context.Context, personID int64, profileID str
 			out.Rows[i].Sources = append(out.Rows[i].Sources, src)
 		}
 	}
+	archiveProfile := c.archiveReadProfile(ctx, profileID)
+	owner, err := c.reads.ArchivePersonScope(ctx, personID)
+	if err != nil {
+		return nil, err
+	}
+	if owner != "" {
+		if archiveProfile != store.EverythingProfile && archiveProfile != owner {
+			return &contactDetails{Rows: []contactDetailRow{}, PhoneCards: []contactPhoneCard{}}, nil
+		}
+		out.CanAddLocal = false
+	}
+	archived, err := c.reads.ArchivePersonDetails(ctx, personID, archiveProfile)
+	if err != nil {
+		return nil, err
+	}
+	for _, field := range archived {
+		add(store.ContactDetailValue{Kind: field.Kind, Value: field.Value},
+			contactDetailSource{Network: "mux_archive", OriginalNetwork: field.Network})
+	}
 	for _, ident := range identities {
 		src := contactDetailSource{Network: ident.Network, IdentityID: ident.ID}
 		addIdentity := func(v store.ContactDetailValue) {

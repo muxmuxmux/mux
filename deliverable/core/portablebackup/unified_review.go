@@ -20,6 +20,7 @@ type UnifiedReview struct {
 	Bytes      int64           `json:"bytes"`
 	Digest     string          `json:"digest"`
 	StageToken string          `json:"stageToken"`
+	SourceID   string          `json:"-"`
 }
 
 type unifiedReviewRecord struct {
@@ -74,7 +75,14 @@ func StageUnified(ctx context.Context, src io.Reader, parent, code string, progr
 		return UnifiedReview{}, err
 	}
 	retained = true
-	return UnifiedReview{*original.Unified, input.Bytes, input.Digest, token}, nil
+	review := UnifiedReview{Manifest: *original.Unified, Bytes: input.Bytes, Digest: input.Digest, StageToken: token}
+	for _, entry := range original.Files {
+		if entry.Name == unifiedDB {
+			review.SourceID = entry.SHA256
+			break
+		}
+	}
+	return review, nil
 }
 
 // RemoveUnifiedReview removes the private preview once its review session has

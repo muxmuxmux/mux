@@ -28,9 +28,10 @@ type Request struct {
 
 // Response is the answer to one Request.
 type Response struct {
-	OK     bool   `json:"ok"`
-	Result any    `json:"result,omitempty"`
-	Error  string `json:"error,omitempty"`
+	OK        bool   `json:"ok"`
+	Result    any    `json:"result,omitempty"`
+	Error     string `json:"error,omitempty"`
+	ErrorCode string `json:"error_code,omitempty"`
 }
 
 // logCallPanic records a recovered API panic with the method and the goroutine stack, so the log
@@ -60,8 +61,8 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 		out, _ = json.Marshal(Response{Error: "invalid request: " + err.Error()})
 		return out
 	}
-	if req.Method == "messenger_history.restore" {
-		// The request carries a PIN (chat-networks.md "Messenger encrypted history").
+	if req.Method == "messenger_history.restore" || req.Method == "archive.import_key.set" || req.Method == "archive.current.preview" {
+		defer clear(req.Params)
 		defer clear(reqJSON)
 	}
 	started := time.Now()
@@ -71,6 +72,7 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 	resp := Response{OK: err == nil, Result: result}
 	if err != nil {
 		resp.Error = err.Error()
+		resp.ErrorCode = archiveErrorCode(req.Method, err)
 		c.log.Debug().Err(err).Str("method", req.Method).Msg("API call failed")
 	}
 	out, err = json.Marshal(resp)
@@ -145,6 +147,10 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		return c.phoneHost(method, params)
 	}
 	switch method {
+	case "archive.key.status", "archive.key.reveal", "archive.key.rotate", "archive.import_key.status", "archive.import_key.set":
+		return c.handleArchiveKey(method, params)
+	case "archive.current.preview", "archive.current.apply", "archive.current.export", "archive.current.verify_export", "archive.current.discard":
+		return c.handleArchiveTransfer(method, params)
 	case "settings.exchange.export":
 		return c.Store.ExportSettingsExchange(ctx)
 	case "archive.current.contacts", "archive.current.conversations", "archive.current.items", "archive.current.members",
@@ -359,7 +365,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil || conv == nil {
 			return conv, err
 		}
-		if conv.Kind == store.KindStoryFeed {
+		if conv.Kind == store.KindStoryFeed || (conv.ArchiveReadOnly && !c.archiveProfileAllows(ctx, p.ProfileID, conv.ArchiveProfile)) {
 			return nil, nil
 		}
 		if conv.Kind == "email_thread" || (conv.Kind == "thread" && conv.Network == store.GitHubNetwork) {
@@ -390,22 +396,32 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 	case "channel.timeline":
 		p, err := parse[struct {
-			ConversationID int64 `json:"conversation_id"`
+			ConversationID int64  `json:"conversation_id"`
+			ProfileID      string `json:"profile_id"`
 			store.TimelineQuery
 		}](params)
 		if err != nil {
 			return nil, err
 		}
+		p.ArchiveProfile = c.archiveReadProfile(ctx, p.ProfileID)
 		return c.reads.ChannelTimeline(ctx, p.ConversationID, p.TimelineQuery)
 
 	case "channel.items":
 		p, err := parse[struct {
-			ConversationID int64 `json:"conversation_id"`
-			BeforeTS       int64 `json:"before_ts"`
-			Limit          int   `json:"limit"`
+			ConversationID int64  `json:"conversation_id"`
+			BeforeTS       int64  `json:"before_ts"`
+			Limit          int    `json:"limit"`
+			ProfileID      string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, err
+		}
+		conversation, err := c.reads.ConversationLite(ctx, p.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if conversation != nil && conversation.ArchiveReadOnly && !c.archiveProfileAllows(ctx, p.ProfileID, conversation.ArchiveProfile) {
+			return []*store.Item{}, nil
 		}
 		// A tracking chat or trip gathers its sources from their own threads (tracking.md).
 		if c.tracking != nil {
@@ -836,6 +852,9 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	} else if conv == nil || conv.Kind == store.KindStoryFeed {
 		return nil, errors.New("no such conversation")
 	}
+	if conv.ArchiveReadOnly {
+		return nil, errors.New("Imported conversation is read-only")
+	}
 	if conv.Network == "imessage" {
 		return nil, errors.New("Open Messages to send on iMessage")
 	}
@@ -871,6 +890,9 @@ func (c *Core) sendChatEvent(conv *store.Conversation, evt *event.Event) (*store
 }
 
 func (c *Core) sendChatEventContext(ctx context.Context, conv *store.Conversation, evt *event.Event) (*store.Item, error) {
+	if conv.ArchiveReadOnly {
+		return nil, errors.New("Imported conversation is read-only")
+	}
 	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
 		return nil, errors.New("this conversation cannot be sent to")
