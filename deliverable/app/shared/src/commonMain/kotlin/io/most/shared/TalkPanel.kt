@@ -70,13 +70,11 @@ internal fun TalkPanel(
     HoldAppBusy("Talk")
     val st = api.itemTextState
     LaunchedEffect(Unit) {
-        // Speech is ready before the first press (talk-mode.md "Loading speech").
-        st.liveTranscriber.warmUp()
-        if (st.globalPrefs == null) st.loadGlobal()
+        st.loadGlobal()
         MuxVoices.refresh()
-        if (resolveTalkVoice(TalkSettings.from(st.globalPrefs).voice, MuxVoices.installed).mux) {
-            MuxVoices.platform?.warmUp(TalkSettings.from(st.globalPrefs).voice.ifBlank { MuxVoiceList.first().id })
-        }
+    }
+    LaunchedEffect(st.activeModel) {
+        st.liveTranscriber.warmUp()
     }
     // The model stays loaded while Talk mode is open, and for a while after.
     DisposableEffect(Unit) {
@@ -84,6 +82,11 @@ internal fun TalkPanel(
         onDispose { SpeechResidency.release() }
     }
     val settings = TalkSettings.from(st.globalPrefs)
+    val spokenVoice = if (mux) settings.muxVoice.ifBlank { settings.voice } else settings.voice
+    LaunchedEffect(spokenVoice, MuxVoices.installed) {
+        val selection = resolveTalkVoice(spokenVoice, MuxVoices.installed)
+        if (selection.mux) MuxVoices.platform?.warmUp(selection.voice)
+    }
     val current by rememberUpdatedState(settings)
     val scope = rememberCoroutineScope()
     // The mux voices or the system voices, by the Talk voice setting (talk-mode.md "mux voices").
@@ -232,10 +235,10 @@ internal fun TalkPanel(
         if (current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500) return cancel("Hold to talk")
         settle(s) { sender ->
             // The final transcript gets a few seconds; after that what was heard so far is sent.
-            val text = s.finish()
+            val text = s.finish(keepTranscribing = true)
             val plan = talkSendPlan(current.sends, sendability, text, s.hasSpeechModel)
             if (!plan.text && !plan.voice && s.transcriptIncomplete) {
-                TalkSendResult("Transcription didn't finish in time", TalkRetry(null, null))
+                TalkSendResult(s.error ?: "Transcription didn't finish in time", TalkRetry(null, null))
             } else {
                 if (!plan.text) binding?.clear()
                 val r = sender.send(plan, s.recordedFile, text)
@@ -249,11 +252,13 @@ internal fun TalkPanel(
         val f = failed ?: return
         settle(f.session) { sender ->
             if (f.retry.voice == null && f.retry.text == null) {
-                f.session.awaitTranscript(15_000)
-                val text = f.session.transcript.trim()
-                val plan = talkSendPlan(current.sends, sendability, text, f.session.hasSpeechModel)
-                if (!plan.text && !plan.voice) TalkSendResult(plan.note ?: "Nothing heard")
-                else sender.send(plan, f.session.recordedFile, text)
+                val s = f.session
+                s.awaitTranscript(15_000, keepTranscribing = true)
+                val text = s.transcript.trim()
+                val plan = talkSendPlan(current.sends, sendability, text, s.hasSpeechModel)
+                if (!plan.text && !plan.voice && s.transcriptIncomplete) {
+                    TalkSendResult(s.error ?: "Transcription didn't finish in time", f.retry)
+                } else sender.send(plan, s.recordedFile, text)
             } else sender.retry(f.retry)
         }
     }

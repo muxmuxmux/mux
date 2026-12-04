@@ -54,9 +54,10 @@ A release never leaves the talk area at "Sending…":
 - The final transcript gets about 4 seconds once the speech model is loaded; after that what was
   transcribed so far is sent, and the talk area says "Sent what was transcribed; the rest wasn't
   ready in time". If nothing was transcribed yet, it says "Transcription didn't finish in time"
-  with **Retry** and **Discard**. Retry transcribes the same recording again: the recording is
-  kept until it is sent or discarded, and Retry first waits for any earlier transcription still
-  running on the device.
+  with **Retry** and **Discard**. The current transcription can finish in the background, and
+  Retry uses its result or processes the remaining samples from the same recording. The
+  recording is kept until it is sent or discarded. If transcription still cannot finish,
+  the error continues to offer Retry and Discard.
 - Sending the voice note may take up to 60 seconds and sending the text up to 30. A send that fails
   or times out shows its reason with **Retry** (send the same voice note and text again) and
   **Discard**. A new press also discards it.
@@ -67,7 +68,8 @@ The speech model takes a few seconds to load into memory the first time (longer 
 model), so mux loads it ahead of the first press:
 
 - Loading starts in the background when Talk mode opens, when the mux chat opens, and when the
-  user presses the microphone in any composer (recording starts at once while it loads). Having
+  user presses the microphone in any composer (recording starts at once while it loads). When
+  the active installed model changes while Talk mode is open, the selected model loads too. Having
   the microphone on screen loads nothing, because the model is large. With a mux voice chosen,
   opening Talk mode also loads that voice.
 - While it loads, the talk area says "Loading speech… hold to talk" (or "tap to talk"). Pressing

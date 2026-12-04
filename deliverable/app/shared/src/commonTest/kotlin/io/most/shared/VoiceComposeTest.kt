@@ -693,6 +693,28 @@ class VoiceComposeTest {
     }
 
     @Test
+    fun talkRetryUsesThePassThatOutlastedTheInitialWait() = runTest {
+        val (s, rec, tr) = session()
+        rec.feed(3.0)
+        tr.gate = CompletableDeferred()
+        var initial: String? = null
+        launch { initial = s.finish(keepTranscribing = true) }
+        advanceTimeBy(VoiceSession.FINISH_WAIT_MS + 1)
+        runCurrent()
+        assertEquals("", initial)
+        assertTrue(s.transcriptIncomplete)
+        assertTrue(s.transcribing)
+        var recovered: Boolean? = null
+        launch { recovered = s.awaitTranscript(15_000, keepTranscribing = true) }
+        runCurrent()
+        tr.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(true, recovered)
+        assertEquals("w1 w2 w3", s.transcript)
+        assertEquals(1, tr.passes.size)
+    }
+
+    @Test
     fun anEngineThatStaysBusyDoesNotLoopForever() = runTest {
         val busyForever = object : LiveTranscriber {
             override val ready = true
@@ -706,6 +728,7 @@ class VoiceComposeTest {
         launch { text = s.finish() }
         advanceUntilIdle()
         assertEquals("", text)
+        assertTrue(s.transcriptIncomplete)
     }
 
     @Test
