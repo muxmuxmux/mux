@@ -37,8 +37,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,12 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -328,35 +327,65 @@ private fun StoryThumb(api: Api, s: GraphStory) {
     if (s.kind == "video") Text("▶", color = Color.White, fontSize = 20.sp)
 }
 
-/** Open stories from a chat ring or a pin-strip tile, without opening a chat. */
+/** Open stories from the hub strip without opening a chat. Keep the adjacent feeds ready. */
 @Composable
-fun PersonStoryViewer(api: Api, personId: Long, name: String, initialKey: String? = null,
-    groupId: Long = 0, onOpenProfile: (Long) -> Unit, onDismiss: () -> Unit,
-    onNextPerson: (() -> Unit)? = null, onPreviousPerson: (() -> Unit)? = null,
-    onOpenChat: ((Long) -> Unit)? = null, chatPersonId: Long? = null,
+internal fun StripStoryViewer(
+    api: Api, open: StripStoryOpen, onOpenProfile: (Long) -> Unit, onOpenChat: (Long) -> Unit,
+    onMove: (StripStoryOpen) -> Unit, onDismiss: () -> Unit,
 ) {
-    val stories = rememberPersonStoryFeed(api, personId, groupId)
-    val available = stories.orEmpty()
+    val entry = open.entry
     val profileId = LocalProfiles.current?.scopeId
-    var startKey by remember(personId, groupId, initialKey, profileId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(available) {
-        if (startKey == null && available.isNotEmpty()) {
-            startKey = if (initialKey == null) available[firstNewStory(available)].key
-            else available.firstOrNull { it.key == initialKey }?.key
+    val cache = rememberStoryMediaCache(api)
+    var emptyFeeds by remember(api, profileId, open.order) { mutableStateOf(emptySet<Long>()) }
+    val graph = LocalGraph.current
+    val liveIds = graph?.takeIf { it.storiesLive }?.storyPeople?.mapTo(HashSet()) { it.stripId }
+    val unavailable = if (liveIds == null) emptyFeeds else emptyFeeds + open.order.map { it.stripId }.filterNot(liveIds::contains)
+    val previous = storyNeighbour(open.order, entry.stripId, -1, unavailable)
+    val next = storyNeighbour(open.order, entry.stripId, 1, unavailable)
+    val feeds = listOfNotNull(previous, entry, next).associate { target ->
+        target.stripId to key(target.stripId) { rememberPersonStoryFeed(api, target.person.id, target.groupId) }
+    }
+    val feedsReady = graph?.state == "on" && LocalProfiles.current?.loaded != false
+    LaunchedEffect(feeds, feedsReady) {
+        if (feedsReady) emptyFeeds = emptyFeeds + feeds.filterValues { it?.isEmpty() == true }.keys
+    }
+    val stories = feeds[entry.stripId]
+    val available = stories.orEmpty()
+    var startKey by remember(entry.stripId, open.key, profileId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(available, open) {
+        if (stories != null && available.isEmpty() && (open.direction != 0 || startKey != null)) {
+            val skipTo = when {
+                open.direction < 0 -> previous
+                open.direction > 0 -> next
+                else -> null
+            }
+            if (skipTo != null) onMove(open.move(skipTo, open.direction)) else onDismiss()
+        } else if (startKey == null) {
+            startKey = storyEntryIndex(available, open.key, backwards = open.direction < 0)?.let { available[it].key }
         }
     }
-    when {
-        stories == null || (startKey == null && (available.isEmpty() || initialKey != null && available.none { it.key == initialKey })) ->
-            AlertDialog(onDismissRequest = onDismiss, title = { Text(name.ifBlank { "Stories" }) },
-                text = { Text(when {
-                    stories == null -> "Opening stories…"
-                    initialKey != null -> "This story expired or is unavailable"
-                    else -> "No stories available"
-                }) },
-                confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
-        startKey != null -> StoryViewer(api, personId, name, available, available.indexOfFirst { it.key == startKey }.coerceAtLeast(0),
-            onOpenProfile = onOpenProfile, onDismiss = onDismiss, onNextPerson = onNextPerson, onPreviousPerson = onPreviousPerson,
-            onOpenChat = onOpenChat, chatPersonId = chatPersonId)
+    val start = startKey
+    if (start != null && available.isNotEmpty()) {
+        val nextStories = next?.let { feeds[it.stripId] }.orEmpty()
+        val nextStory = storyEntryIndex(nextStories)?.let(nextStories::get)
+        val previousStory = previous?.let { feeds[it.stripId]?.lastOrNull() }
+        key(entry.stripId) {
+            StoryViewer(api, entry.person.id, entry.person.name, available,
+                storyEntryIndex(available, start) ?: 0,
+                onOpenProfile = onOpenProfile, onDismiss = onDismiss, onOpenChat = onOpenChat,
+                onNextPerson = next?.let { { onMove(open.move(it, 1)) } },
+                onPreviousPerson = previous?.let { { onMove(open.move(it, -1)) } },
+                nextAuthorStory = nextStory, previousAuthorStory = previousStory, mediaCache = cache,
+            )
+        }
+    } else {
+        AlertDialog(onDismissRequest = onDismiss, title = { Text(entry.person.name.ifBlank { "Stories" }) },
+            text = { Text(when {
+                stories == null || open.direction != 0 && start == null -> "Opening stories…"
+                open.key != null -> "This story expired or is unavailable"
+                else -> "No stories available"
+            }) },
+            confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
     }
 }
 
@@ -410,13 +439,15 @@ internal fun StoryAuthorHeading(name: String, time: String, modifier: Modifier =
 }
 
 @Composable
-fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory>, start: Int,
+internal fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory>, start: Int,
     onOpenProfile: ((Long) -> Unit)? = null, onDismiss: () -> Unit,
     onNextPerson: (() -> Unit)? = null, onPreviousPerson: (() -> Unit)? = null,
     /** Opens the person's chat from the header's name (views.md "Story viewer header"). */
     onOpenChat: ((Long) -> Unit)? = null,
     /** The person whose chat the viewer was opened in, if any. */
     chatPersonId: Long? = null,
+    nextAuthorStory: GraphStory? = null, previousAuthorStory: GraphStory? = null,
+    mediaCache: StoryMediaCache? = null,
 ) {
     if (stories.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -433,6 +464,8 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
     val currentStories = rememberUpdatedState(stories)
     val pager = rememberPagerState(initialPage = start.coerceIn(0, stories.lastIndex)) { currentStories.value.size }
     val videoPlayback = remember { PhotoVideoPlayback() }
+    val cache = mediaCache ?: rememberStoryMediaCache(api)
+    val foreground by AppForeground.visible.collectAsState()
     val scope = rememberCoroutineScope()
     val settled = stories.getOrNull(pager.settledPage)
     val receipts = remember { mutableStateMapOf<String, WhatsAppStoryReceiptState>() }
@@ -484,21 +517,43 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
             }
         }
     }
+    val moveNext by rememberUpdatedState(onNextPerson)
+    val movePrevious by rememberUpdatedState(onPreviousPerson)
+    val close by rememberUpdatedState(onDismiss)
     fun step(to: StoryStep) {
         when (to) {
             is StoryStep.Item -> if (to.index == pager.currentPage) restart++
-                else scope.launch { pager.animateScrollToPage(to.index) }
-            StoryStep.NextPerson -> onNextPerson?.invoke() ?: onDismiss()
-            StoryStep.PreviousPerson -> onPreviousPerson?.invoke()
-            StoryStep.Close -> onDismiss()
+                else scope.launch {
+                    if (to.index < currentStories.value.size) pager.animateScrollToPage(to.index)
+                }
+            StoryStep.NextPerson -> moveNext?.invoke() ?: close()
+            StoryStep.PreviousPerson -> movePrevious?.invoke()
+            StoryStep.Close -> close()
         }
     }
-    fun go(next: Boolean) = step(
-        if (next) storyForward(pager.currentPage, stories.size, onNextPerson != null)
-        else storyBackward(pager.currentPage, onPreviousPerson != null),
-    )
+    fun go(next: Boolean) {
+        val feed = currentStories.value
+        if (pager.isScrollInProgress || feed.getOrNull(pager.settledPage) == null) return
+        step(if (next) storyForward(pager.settledPage, feed.size, moveNext != null)
+            else storyBackward(pager.settledPage, movePrevious != null))
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val window = LocalWindowInfo.current
+        val neighbours = adjacentStories(stories, pager.settledPage, nextAuthorStory, previousAuthorStory)
+            .mapNotNull { it.mediaSource() }.distinct()
+        val currentMedia = settled?.mediaSource()
+        val mayPrepare = foreground && (window.isWindowFocused || platformCapabilities.macSystemSources) && profiles?.loaded != false
+        val upcoming = stories.getOrNull(pager.settledPage + 1) ?: nextAuthorStory
+        SideEffect {
+            cache.interest = if (mayPrepare && settled != null) {
+                val next = upcoming?.takeUnless { settled.stub && settled.network == it.network }
+                StoryMediaInterest(settled.key, settled.stub, next?.providerPrefetchTarget())
+            } else null
+        }
+        LaunchedEffect(cache, neighbours, currentMedia, mayPrepare) {
+            cache.retain(neighbours + listOfNotNull(currentMedia))
+            if (mayPrepare) cache.prepare(api, neighbours)
+        }
         // Opening a Messenger or Instagram story loads its media from the provider (graph.md).
         val pendingMessengerStory = settled?.takeIf {
             (it.network == "messenger" || it.network == "instagram") && it.stub && !pager.isScrollInProgress &&
@@ -531,13 +586,13 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
         }
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(dismissDistance) {
             var dy = 0f
-            detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > dismissDistance) onDismiss() }) { _, delta -> dy += delta }
-        }.pointerInput(dismissDistance, onNextPerson, onPreviousPerson) {
+            detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > dismissDistance) close() }) { _, delta -> dy += delta }
+        }.pointerInput(dismissDistance) {
             // Swiping sideways moves between people; taps move between one person's stories.
             var dx = 0f
             detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
-                if (dx < -dismissDistance) step(StoryStep.NextPerson.takeIf { onNextPerson != null } ?: StoryStep.Close)
-                else if (dx > dismissDistance && onPreviousPerson != null) step(StoryStep.PreviousPerson)
+                if (dx < -dismissDistance) step(StoryStep.NextPerson.takeIf { moveNext != null } ?: StoryStep.Close)
+                else if (dx > dismissDistance && movePrevious != null) step(StoryStep.PreviousPerson)
             }) { _, delta -> dx += delta }
         }) {
             StoryPager(pager, currentStories) { page, story ->
@@ -558,6 +613,7 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                     val visible = settledPage && window.isWindowFocused
                     key(if (settledPage) restart else 0) {
                         StoryBody(api, story, visible && !held, videoPlayback, keepVideoMounted = settledPage,
+                            preparedMedia = story.mediaSource()?.let(cache::get),
                             onProgress = { position, duration -> if (settledPage) { videoPosition = position; videoDuration = duration } },
                             onEnded = { if (settledPage) go(next = true) },
                         ) {
@@ -610,11 +666,13 @@ fun StoryViewer(api: Api, personId: Long, name: String, stories: List<GraphStory
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 if (s.kind != "text" && s.text.isNotBlank()) Text(s.text, color = Color.White, textAlign = TextAlign.Center)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { go(false) }, enabled = pager.currentPage > 0) {
-                        Icon(MenuGlyphs.ArrowLeft, "Previous story", tint = Color.White.copy(alpha = if (pager.currentPage > 0) 1f else 0.35f))
+                    val canGoBack = !pager.isScrollInProgress && (pager.currentPage > 0 || onPreviousPerson != null)
+                    val canGoNext = !pager.isScrollInProgress && (pager.currentPage < stories.lastIndex || onNextPerson != null)
+                    IconButton(onClick = { go(false) }, enabled = canGoBack) {
+                        Icon(MenuGlyphs.ArrowLeft, "Previous story", tint = Color.White.copy(alpha = if (canGoBack) 1f else 0.35f))
                     }
-                    IconButton(onClick = { go(true) }, enabled = pager.currentPage < stories.lastIndex) {
-                        Icon(MenuGlyphs.ArrowRight, "Next story", tint = Color.White.copy(alpha = if (pager.currentPage < stories.lastIndex) 1f else 0.35f))
+                    IconButton(onClick = { go(true) }, enabled = canGoNext) {
+                        Icon(MenuGlyphs.ArrowRight, "Next story", tint = Color.White.copy(alpha = if (canGoNext) 1f else 0.35f))
                     }
                 }
                 if (s.stub) TextButton(enabled = !loadingStory, onClick = { loadStory(s) }) {
@@ -661,6 +719,7 @@ internal fun StoryPager(pager: PagerState, stories: State<List<GraphStory>>, con
 internal fun StoryBody(
     api: Api, story: GraphStory, active: Boolean, videoPlayback: PhotoVideoPlayback,
     keepVideoMounted: Boolean = active, onProgress: ((Long, Long) -> Unit)? = null, onEnded: (() -> Unit)? = null,
+    preparedMedia: StoryMedia? = null,
     onPresented: () -> Unit,
 ) {
     if (story.kind == "text") {
@@ -678,22 +737,15 @@ internal fun StoryBody(
         return
     }
     key(api, story.blobRef, story.kind) {
-        var lookupFailure by remember { mutableStateOf<StoryVideoFailure?>(null) }
-        val media by produceState<Pair<String?, ImageBitmap?>?>(null) {
-            val lookup = withTimeoutOrNull(8_000) {
-                try { api.mediaPath("mxc://most.local/${story.blobRef}").orEmpty() } catch (e: Exception) { e.rethrowCancellation(); "" }
+        val resolved = if (preparedMedia != null) preparedMedia else {
+            val media by produceState<StoryMedia?>(null) {
+                value = resolveStoryMedia(api, StoryMediaSource(story.blobRef, story.kind))
             }
-            val path = lookup?.takeIf { it.isNotBlank() }
-            if (path == null) lookupFailure = if (lookup == null) StoryVideoFailure.CacheLookupTimeout else StoryVideoFailure.CacheLookup
-            val image = if (path != null && story.kind == "image") withContext(Dispatchers.Default) {
-                loadImageUpright(path, 2048) ?: loadImageFile(path, 2048)
-            } else null
-            value = path to image
+            media
         }
-        val resolved = media
-        val path = resolved?.first
-        val image = resolved?.second
-        val failedLookup = lookupFailure
+        val path = resolved?.path
+        val image = resolved?.image
+        val failedLookup = resolved?.lookupFailure
         if (diagnoseVideo && active && failedLookup != null) LaunchedEffect(failedLookup) {
             logStoryVideoFailure(failedLookup, null, story.mime, null, null)
         }

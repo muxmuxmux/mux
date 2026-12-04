@@ -311,8 +311,8 @@ through a connection it holds, and the profile plays them.
 The default-on Messenger and Facebook Stories source uses the existing linked
 Messenger account. Graph settings preserve an explicit off choice. A background
 refresh starts after one minute of eligibility and then runs at most hourly.
-Each refresh reads the provider's tray once. Selecting a story loads media from
-its exact tray bucket and item. Mux retains the provider's expiry and seen
+Each refresh reads the provider's tray once. The viewer loads media from
+each story's exact tray bucket and item. Mux retains the provider's expiry and seen
 state. Opening a loaded story sends one provider seen receipt under the
 same privacy settings as WhatsApp and Telegram. Incognito keeps automatic
 viewing local. An explicit **Mark seen** uses the same receipt rules.
@@ -470,18 +470,24 @@ sections are hidden.
   and closes after the last one. Opened from a
   profile, a chat or a single person's ring, it closes after that person's last story.
 - Tapping the right side moves to the next story and tapping the left side to the previous
-  one. At either end it crosses to the next or previous person when there is one. Holding
-  pauses the story and its bar until release. Swiping left or right moves to the next or
-  previous person, and swiping down closes the viewer. The arrow buttons do the same as taps.
-  Each story shown still marks itself viewed and sends its receipt under the rules below. If the viewer opened from that profile, it returns to
-  the same profile. Back then follows the normal app navigation.
+  one. From an author's first story, Previous opens the last available story of the previous
+  author in the strip. From the last story, Next opens the next author as usual. The arrow buttons
+  do the same as taps. Swiping left or right moves between authors with the same entry points.
+  Authors whose stories are no longer available are skipped. Holding pauses the story and its
+  bar until release. Swiping down, the close button and system Back close the viewer.
+  Each story shown marks itself viewed and can send its receipt under the rules below.
 - The unfiltered hub appends current Steam game activity after pinned chats and recent stories.
   A tile names the friend and shows **Playing <game>** or **In game** while Steam supplies an app
   ID without a title. Tap the tile to open the contact profile. It disappears when the friend
   stops playing or the connected account can no longer see the activity.
-- The viewer plays cached photos and videos or shows text and captions. It distinguishes loading
-  from unavailable media and keeps the original caption visible when playback fails. Returning
-  to the foreground restores the current video's playback surface. On Android the story viewer
+- The viewer plays cached photos and videos or shows text and captions. While a story is open,
+  it prepares local media for the next story, including the next author's entry story, and for
+  the preceding story. It prepares photos for display and resolves the local files for videos.
+  The viewer can fetch the next Messenger or Instagram item's media through its existing read,
+  within that account's spacing and backoff. It cancels the work when the viewer closes, leaves
+  the foreground, or changes profiles. Telegram stubs still use **Load story**.
+  The viewer distinguishes loading from unavailable media and keeps the original caption visible
+  when playback fails. Returning to the foreground restores the current video's playback surface. On Android the story viewer
   draws video into its own view, so playback does not wait for a separate window surface. A
   video counts as shown after
   the active viewer renders a frame or its playback position advances. While a video is starting,

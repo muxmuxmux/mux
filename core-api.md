@@ -841,9 +841,12 @@ It also offers the actions the hub, person view and merge screens need:
   and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
   request answers "off" (or empty) while Graph is off. `graph.stories.changed` signals a
   story-only refresh. Story reads, views, loads and receipts accept an active `profile_id` and
-  scope provider content and actions to that profile's accounts. `graph.story.load` accepts a
-  person ID and an active Telegram story stub key.
-  It fetches one known story on the viewer's explicit action and sends no view receipt.
+  scope provider content and actions to that profile's accounts. `graph.story.load` fetches one
+  known story when it is opened or explicitly loaded. `graph.story.prefetch` accepts one known
+  Messenger or Instagram story stub in the current viewer's profile. It uses the same exact
+  media read and account pacing and lets a foreground load share the result. When the viewer
+  closes, `graph.story.prefetch.cancel` cancels the work for that viewer. Both media routes
+  leave local views and provider receipts to the presentation path.
   `graph.story.viewed` records local viewing. The viewer uses `graph.story.seen` with
   `automatic` for normal viewing, and without it for a deliberate Mark seen action. Core
   checks current Incognito settings immediately before an automatic provider receipt.

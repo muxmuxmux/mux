@@ -642,6 +642,24 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		c.requestStoryRefresh()
 		return nil, ok, nil
 
+	case "graph.story.prefetch":
+		p, err := parse[storyPrefetchRequest](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.setStoryPrefetch(p)
+		return nil, ok, nil
+
+	case "graph.story.prefetch.cancel":
+		p, err := parse[struct {
+			Viewer string `json:"viewer"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.storyPrefetch.cancel(p.Viewer)
+		return nil, ok, nil
+
 	case "graph.story.load":
 		p, err := parse[struct {
 			PersonID  int64  `json:"person_id"`
@@ -656,11 +674,17 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			return nil, ok, err
 		}
 		if strings.HasPrefix(p.Key, "fb:") {
+			if c.storyPrefetch.wait(ctx, p.ProfileID, p.PersonID, p.Key) {
+				return nil, ok, nil
+			}
 			err = c.loadMessengerStory(ctx, p.PersonID, p.Key, accounts)
 			c.logStoryLoad("messenger", err)
 			return nil, ok, err
 		}
 		if strings.HasPrefix(p.Key, "ig:") {
+			if c.storyPrefetch.wait(ctx, p.ProfileID, p.PersonID, p.Key) {
+				return nil, ok, nil
+			}
 			err = c.loadInstagramStory(ctx, p.PersonID, p.Key, accounts)
 			c.logStoryLoad("instagram", err)
 			return nil, ok, err
