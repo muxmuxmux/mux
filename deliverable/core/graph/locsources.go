@@ -171,15 +171,15 @@ func photoCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locati
 		if !p.fromPhotos() {
 			continue
 		}
-		facts, area, err := g.photoFactsAndArea(ctx, p)
-		if err != nil {
+		facts, places, err := g.photoFactsAndArea(ctx, p)
+		if err != nil || places == nil {
 			continue
 		}
 		for _, f := range facts {
 			if f.Predicate != "photo_home" && f.Predicate != PredLivesIn {
 				continue
 			}
-			pl, ok := geo.City(f.Text, "")
+			pl, ok := places.city(f.Text)
 			if !ok {
 				continue
 			}
@@ -200,10 +200,11 @@ func photoCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locati
 				Precision: PrecisionCity, Certainty: cert, Evidence: ev})
 			break
 		}
+		area := places.area
 		if area == nil || area.days == 0 {
 			continue
 		}
-		pl, ok := geo.City(area.city, "")
+		pl, ok := places.city(area.city)
 		if !ok {
 			continue
 		}

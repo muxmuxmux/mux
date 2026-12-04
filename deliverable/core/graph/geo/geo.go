@@ -209,6 +209,11 @@ func CountryName(code string) string {
 
 // City matches a city name, optionally in a country (a name or code); the most populous match wins.
 func City(city, country string) (Place, bool) {
+	return CityInRegion(city, country, "")
+}
+
+// CityInRegion matches a city within its known country and region.
+func CityInRegion(city, country, region string) (Place, bool) {
 	ensure()
 	cands := byName.lookup(Fold(city))
 	if len(cands) == 0 {
@@ -218,10 +223,14 @@ func City(city, country string) (Place, bool) {
 	if country != "" {
 		cc = CountryCode(country)
 	}
+	if abbr := RegionAbbrev(region, cc); abbr != "" {
+		region = abbr
+	}
+	region = Fold(region)
 	best := -1
 	for _, j := range cands {
 		i := int(j)
-		if cc != "" && places[i].Country != cc {
+		if cc != "" && places[i].Country != cc || region != "" && Fold(places[i].Region) != region {
 			continue
 		}
 		if best < 0 || places[i].Population > places[best].Population {

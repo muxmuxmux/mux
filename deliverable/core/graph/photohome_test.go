@@ -80,3 +80,34 @@ func TestPhotoHome(t *testing.T) {
 		t.Errorf("accepted on the map: %+v", m.People[fmt.Sprint(dan)])
 	}
 }
+
+func TestPhotoHomeUsesRegionAndCountry(t *testing.T) {
+	f := newFixture(t)
+	person := f.person("Alice Example", "engaged", "gphotos/alice example")
+	for _, month := range []time.Month{2, 5, 8} {
+		date := time.Date(2025, month, 10, 12, 0, 0, 0, time.UTC)
+		f.photo(fmt.Sprint(month), date, "London", "alice example")
+	}
+	if _, err := f.st.DB.Exec(`UPDATE most_gphotos_photo SET region = 'Ontario', country = 'CA'`); err != nil {
+		t.Fatal(err)
+	}
+	f.on()
+	loc, err := f.g.PersonLocation(f.ctx, person)
+	if err != nil || loc == nil || loc.Place.Country != "CA" || loc.Place.Region != "Ontario" {
+		t.Fatalf("expected London, Ontario: %+v, %v", loc, err)
+	}
+	if err := f.g.SetPhotoHome(f.ctx, person, "London", true); err != nil {
+		t.Fatal(err)
+	}
+	loc, err = f.g.PersonLocation(f.ctx, person)
+	if err != nil || loc == nil || loc.Place.Country != "CA" || loc.Kind != LocPhotoAccepted {
+		t.Fatalf("accepted London lost its country: %+v, %v", loc, err)
+	}
+	if _, err := f.st.DB.Exec(`UPDATE most_gphotos_photo SET region = 'England', country = 'GB' WHERE photo_key = 'February'`); err != nil {
+		t.Fatal(err)
+	}
+	loc, err = f.g.PersonLocation(f.ctx, person)
+	if err != nil || loc != nil {
+		t.Fatalf("conflicting location metadata should not pick a city: %+v, %v", loc, err)
+	}
+}
