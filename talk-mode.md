@@ -159,9 +159,13 @@ It opens the person's Voice clone page. On the user's own profile it builds the 
 - **Build voice** needs the voice clone model (see below) and the consent confirmation. It
   processes the selected clips on the device: finds the speech, drops silence, reduces noise,
   keeps only the segments whose speaker matches the person's dominant voice, and keeps up to
-  20 seconds of the best speech. With less than five seconds left it says so and builds nothing.
-- **Preview** reads a test sentence in the new voice. **Use this voice** turns it on for Talk mode;
-  **Discard** deletes it.
+  20 seconds of usable speech, in source order. Very quiet fragments are dropped. The reference is
+  levelled without clipping peaks. With less than five seconds left, the page asks for clearer or
+  longer clips.
+- **Preview** reads a test sentence in the new voice. **Use this voice** accepts it for Talk and
+  **Speak aloud**. **Discard** deletes it. The contact page shows whether the voice is enabled, the
+  model is installed, and **Read people in their own voices** is on. The page can enable that
+  setting after the contact voice is accepted.
 - Once a voice exists the page shows when it was built and from how many clips, with **Preview**,
   **Rebuild** (with the current selection), **Turn off** or **Turn on**, and **Delete voice**.
   Deleting removes the voice, the processed audio and the samples; the chats' messages and the
@@ -203,7 +207,8 @@ voice.
 
 ### Reading in a cloned voice
 
-- Only a message the person sent in the chat Talk mode is on is read in their voice. Their exact
+- Talk and **Speak aloud** use the accepted voice only for messages tied to that person's sender
+  identity. If several voices claim that identity, playback uses the normal voice. Their exact
   text is read; descriptions ("a photo"), translations and anything generated are read in the
   normal voice.
 - In a group, "Alice says:" is read in the normal voice, then her message in hers.
@@ -228,8 +233,9 @@ the user's own voice can do this, never a friend's.
   **Same as Talk voice** (the default), **System voice**, a system voice, the mux voices, or **My
   voice** while the user's own voice is built and turned on. On supported Android builds,
   **Set up my voice** in the same section opens the owner's Voice clone page, as does **Voice clone**
-  in the mux assistant profile menu. **Build voice** prepares a voice for preview. On the owner's
-  page, **Use this voice** accepts it and selects **My voice** for the mux assistant.
+  in the mux assistant profile menu. From that profile menu, **Build and use for mux** builds and
+  selects the owner's voice automatically after success. A Talk voice choice changed during the build
+  takes precedence. The other entry points build a draft for preview and **Use this voice**.
   If a voice was already accepted, **Use for mux** selects it without rebuilding. A later choice
   in Talk settings takes precedence. This selection applies to mux assistant replies across profiles.
   After the voice is built, **Manage my voice** returns to the page.

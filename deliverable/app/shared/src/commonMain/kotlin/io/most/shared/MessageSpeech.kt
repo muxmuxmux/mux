@@ -35,7 +35,7 @@ internal fun messageSpeech(item: Item): MessageSpeech? {
     }
     val media = item.isPicture() || item.isVideo() || item.geoPoint() != null ||
         item.msgType() in setOf("m.audio", "m.file", "m.location") || item.isEventFile() || isVoiceNote(item)
-    return plainMessageSpeech(if (media) item.caption() else item.summary, item.senderIdentityId.takeUnless { item.fromMe })
+    return plainMessageSpeech(if (media) item.caption() else item.summary, item.senderIdentityId.takeUnless { item.fromMe || item.isCard() })
 }
 
 private fun plainMessageSpeech(text: String, sender: Long?): MessageSpeech? =
@@ -101,6 +101,7 @@ internal fun Modifier.messageContextClick(open: () -> Unit): Modifier = pointerI
 @Composable
 internal fun BoxScope.MessageSpeechPlayback(api: Api, state: MessageSpeechState, profileId: String?) {
     val request = state.request ?: return
+    var synthetic by remember(request) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val engine = VoiceCloning.engine
     val output = state.talkOutput ?: run {
@@ -132,11 +133,13 @@ internal fun BoxScope.MessageSpeechPlayback(api: Api, state: MessageSpeechState,
         val msg = request.message
         val owner = if (msg.mux && engine.available) try { api.primarySelfPersonId() }
             catch (e: Exception) { e.rethrowCancellation(); null } else null
-        queueMessageSpeech(msg, output, ::settings, engine::voices, owner) {
+        queueMessageSpeech(msg, output, ::settings, engine::voices, owner, onStart = { clone ->
+            synthetic = clone?.let { if (it.self) "You" else it.name }
+        }) {
             scope.launch { state.completed(request) }
         }
     }
-    Button(onClick = state::stop, modifier = Modifier.align(Alignment.TopCenter)) { Text("Stop speaking") }
+    Button(onClick = state::stop, modifier = Modifier.align(Alignment.TopCenter)) { Text(synthetic?.let { "Stop speaking · Synthetic voice · $it" } ?: "Stop speaking") }
 }
 
 internal fun queueMessageSpeech(
@@ -145,20 +148,17 @@ internal fun queueMessageSpeech(
     settings: () -> TalkSettings,
     voices: () -> List<PersonVoice>,
     owner: Long?,
+    onStart: (PersonVoice?) -> Unit = {},
     onDone: () -> Unit,
 ) {
     val initial = settings()
-    val clone = if (!message.mux && initial.clonedVoices && message.senderIdentity != null) {
-        voiceFor(voices(), message.senderIdentity)
-    } else null
     val chunks = messageSpeechChunks(message.text)
     for ((index, text) in chunks.withIndex()) {
         val done: () -> Unit = if (index == chunks.lastIndex) onDone else ({})
-        if (message.mux) {
-            output.speakMux(text, { muxTalkVoice(settings(), voices, owner) }, initial.rate, initial.pitch, onStart = {}, onDone = done)
-        } else {
-            output.speakAs(clone, text, initial.voice, initial.rate, initial.pitch, onDone = done)
-        }
+        output.speakResolved(text, {
+            if (message.mux) muxTalkVoice(settings(), voices, owner)
+            else contactTalkVoice(settings(), voices, message.senderIdentity)
+        }, initial.rate, initial.pitch, onStart = onStart, onDone = done)
     }
 }
 

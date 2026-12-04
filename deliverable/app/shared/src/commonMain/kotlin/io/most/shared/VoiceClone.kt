@@ -258,13 +258,35 @@ data class PersonVoice(
     /** Built on the user's own profile: the user's own voice, which alone can be mux's voice. */
     val self: Boolean = false,
 ) {
-    val active: Boolean get() = accepted && enabled
+    val active: Boolean get() = consentAt > 0 && accepted && enabled
 }
 
-/** The voice that reads a message, by the sender identity or person it came from. */
-fun voiceFor(voices: List<PersonVoice>, senderIdentityId: Long?, personId: Long? = null): PersonVoice? =
-    voices.firstOrNull { it.active && !it.self && (senderIdentityId != null && senderIdentityId in it.identityIds) }
-        ?: personId?.let { id -> voices.firstOrNull { it.active && !it.self && it.personId == id } }
+/** Uses a contact clone only when exactly one accepted, consented voice owns this sender identity. */
+fun voiceFor(voices: List<PersonVoice>, senderIdentityId: Long?, personId: Long? = null): PersonVoice? {
+    if (senderIdentityId != null) {
+        return voices.singleOrNull { it.active && !it.self && senderIdentityId in it.identityIds }
+    }
+    return personId?.let { id -> voices.singleOrNull { it.active && !it.self && it.personId == id } }
+}
+
+internal fun contactTalkVoice(settings: TalkSettings, voices: () -> List<PersonVoice>, sender: Long?): Pair<PersonVoice?, String> =
+    (if (settings.clonedVoices && sender != null) voiceFor(voices(), sender) else null) to settings.voice
+
+/** Accepts a trained owner voice only while its original mux training scope is still valid. */
+internal suspend fun activateTrainedMuxVoice(
+    engine: VoiceCloneEngine,
+    built: PersonVoice,
+    ownerId: Long?,
+    stillInScope: () -> Boolean,
+    select: suspend () -> Unit,
+): Boolean {
+    if (!built.self || built.consentAt <= 0 || built.personId != ownerId || !stillInScope()) return false
+    val accepted = built.copy(accepted = true, enabled = true)
+    engine.save(accepted)
+    check(accepted in engine.voices()) { "Could not save the voice" }
+    select()
+    return true
+}
 
 /**
  * mux's voice when [choice] is [TalkSettings.MUX_VOICE_SELF]: the user's own active voice, never a
@@ -281,6 +303,7 @@ internal suspend fun useBuiltVoice(
     ownerId: Long?,
     selectMuxVoice: suspend (String) -> Unit,
 ) {
+    check(voice.consentAt > 0) { "Consent is required before using the voice" }
     val accepted = voice.copy(accepted = true, enabled = true)
     engine.save(accepted)
     check(accepted in engine.voices()) { "Could not save the voice" }

@@ -67,13 +67,16 @@ class MessageSpeechTest {
             override fun speakAs(clone: PersonVoice?, text: String, voice: String, rate: Float, pitch: Float,
                 onStart: (PersonVoice?) -> Unit, onDone: () -> Unit) {
                 results += clone to voice
+                onStart(clone)
                 onDone()
             }
         }
         var settings = TalkSettings(voice = "Local", muxVoice = TalkSettings.MUX_VOICE_SELF)
         var completed = 0
+        val labels = mutableListOf<String?>()
         fun speak(sender: Long?, mux: Boolean = false, ownerId: Long? = 3) {
-            queueMessageSpeech(MessageSpeech("Hello", mux, sender), output, { settings }, voices, ownerId) { completed++ }
+            queueMessageSpeech(MessageSpeech("Hello", mux, sender), output, { settings }, voices, ownerId,
+                onStart = { labels += it?.name }) { completed++ }
         }
         speak(8)
         speak(9)
@@ -86,6 +89,18 @@ class MessageSpeechTest {
         assertEquals(listOf(contact to "Local", null to "Local", null to "Local", owner to "Local",
             null to "Local", null to "Local", null to "Alternate"), results)
         assertEquals(7, completed)
+        assertEquals(listOf("Alice", null, null, "Alice", null, null, null), labels)
+    }
+
+    @Test
+    fun contactPlaybackNeverUsesAnUnconsentedOrAmbiguousVoice() {
+        val contact = PersonVoice(1, listOf(8), "Alice", 1, 1, 1, 1000, accepted = true)
+        assertNull(voiceFor(listOf(contact.copy(consentAt = 0)), 8))
+        assertNull(voiceFor(listOf(contact, contact.copy(personId = 2)), 8))
+        assertNull(voiceFor(listOf(contact), 9, personId = 1))
+        assertEquals(contact, contactTalkVoice(TalkSettings(), { listOf(contact) }, 8).first)
+        assertNull(contactTalkVoice(TalkSettings(clonedVoices = false), { listOf(contact) }, 8).first)
+        assertNull(contactTalkVoice(TalkSettings(), { listOf(contact.copy(enabled = false)) }, 8).first)
     }
 
     @Test

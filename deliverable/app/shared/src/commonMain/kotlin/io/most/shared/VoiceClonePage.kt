@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -66,11 +67,13 @@ private fun clipLength(ms: Long): String = "${ms / 60000}:${((ms / 1000) % 60).t
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
+fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit, forMux: Boolean = false) {
     val engine = VoiceCloning.engine
     val prefs = api.itemTextState
     val ownerId = rememberMuxVoiceOwner(api)
-    LaunchedEffect(ownerId) { if (ownerId == personId) prefs.loadGlobal() }
+    val profileId = LocalProfiles.current?.scopeId
+    val currentProfile by rememberUpdatedState(profileId)
+    LaunchedEffect(prefs) { prefs.loadGlobal() }
     val scope = rememberCoroutineScope()
     val player = LocalAudioPlayer.current ?: rememberAudioPlayer()
     val recorder = rememberVoiceRecorder()
@@ -190,10 +193,31 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         building = true; error = null
         scope.launch {
             try {
+                val muxChoice = if (forMux && p.isSelf) try {
+                    prefs.currentMuxVoice().takeIf { api.primarySelfPersonId() == personId }
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    null
+                } else null
                 engine.stop()
                 val built = engine.build(personId, p.identities.map { it.id }, p.displayName, consentAt, chosen)
-                // Only a voice built on the user's own profile can be mux's voice (talk-mode.md "Your own voice for mux").
-                voice = if (p.isSelf) built.copy(self = true).also(engine::save) else built
+                val trained = if (p.isSelf) built.copy(self = true).also(engine::save) else built
+                voice = trained
+                if (muxChoice != null) {
+                    try {
+                        activateTrainedMuxVoice(engine, trained, api.primarySelfPersonId(),
+                            stillInScope = { currentProfile == profileId }) {
+                            prefs.selectTrainedMuxVoice(muxChoice) { currentProfile == profileId }
+                        }
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        error = voiceCloneProblem(e, "Voice built. Couldn't select it for mux. Try Use for mux.")
+                    } finally {
+                        voice = engine.voices().firstOrNull { it.personId == personId }
+                    }
+                } else if (forMux && p.isSelf) {
+                    error = "Voice built. Use this voice to retry selecting it for mux."
+                }
             } catch (e: Exception) {
                 e.rethrowCancellation(); error = voiceCloneProblem(e, "Couldn't build the voice. Try again.")
             } finally { building = false }
@@ -217,6 +241,23 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         }
     }
 
+    fun toggleVoice(v: PersonVoice) {
+        if (!v.enabled && v.consentAt <= 0) {
+            error = "Build the voice again after confirming permission."
+            return
+        }
+        try {
+            val updated = v.copy(enabled = !v.enabled)
+            engine.save(updated)
+            val saved = engine.voices().firstOrNull { it.personId == personId }
+            check(saved == updated)
+            voice = saved
+            error = null
+        } catch (e: Exception) {
+            error = voiceCloneProblem(e, "Couldn't change the voice setting. Try again.")
+        }
+    }
+
     fun preview(v: PersonVoice) {
         if (speaking) { engine.stop(); speaking = false; return }
         speaking = true
@@ -227,7 +268,8 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
         AlertDialog(onDismissRequest = { asking = false },
             title = { Text("Your own voice") },
             text = { Text("These clips are my own voice.\n\n" +
-                "The voice stays on this device. mux can use it to read its replies to you in Talk mode, and it is never used for anything sent.") },
+                if (forMux) "After training, mux will select this voice for its replies. It stays on this device."
+                else "The voice stays on this device. mux can use it to read its replies to you in Talk mode.") },
             confirmButton = { TextButton(onClick = { asking = false; build(nowMillis()) }) { Text("They're my voice") } },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } })
     } else if (asking) {
@@ -301,17 +343,31 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
             voice?.let { v -> item {
                 val muxSelected = prefs.globalPrefs?.get(TalkSettings.MUX_VOICE) == TalkSettings.MUX_VOICE_SELF
                 VoiceCard(v, speaking, building, muxSelected && v.self && personId == ownerId, onPreview = { preview(v) },
-                onUse = {
-                    if (v.self) useVoice(v)
-                    else {
-                        engine.save(v.copy(accepted = true, enabled = true))
-                        voice = engine.voices().firstOrNull { it.personId == personId }
-                    }
-                },
+                onUse = { useVoice(v) },
                 onUseForMux = if (v.active && v.self && personId == ownerId && !muxSelected) ({ useVoice(v) }) else null,
                 onDiscard = { engine.stop(); engine.deleteVoice(personId, withSamples = false); voice = null },
-                onToggle = { engine.save(v.copy(enabled = !v.enabled)); voice = engine.voices().firstOrNull { it.personId == personId } },
-                onDelete = { confirmingDelete = true }) } }
+                onToggle = { toggleVoice(v) },
+                onDelete = { confirmingDelete = true })
+                if (!v.self && v.active) {
+                    val friendsEnabled = TalkSettings.from(prefs.globalPrefs).clonedVoices
+                    Text(when {
+                        !installed -> "Install the voice clone model to hear this voice."
+                        !friendsEnabled -> "Friends’ voices are off. Talk and Speak aloud use the regular voice."
+                        else -> "Enabled for their English messages in Talk and Speak aloud."
+                    }, style = MaterialTheme.typography.bodySmall)
+                    if (!friendsEnabled) TextButton(onClick = {
+                        scope.launch {
+                            try {
+                                prefs.saveFriendsVoices(true)
+                                error = null
+                            } catch (e: Exception) {
+                                e.rethrowCancellation()
+                                error = voiceCloneProblem(e, "Couldn't enable friends’ voices. Try again.")
+                            }
+                        }
+                    }) { Text("Enable friends’ voices") }
+                }
+            } }
 
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -320,7 +376,11 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit) {
                     Button(enabled = installed && !building && !recording && n > 0, onClick = {
                         val consent = voice?.consentAt?.takeIf { it > 0 }
                         if (consent != null) build(consent) else asking = true
-                    }) { Text(if (voice == null) "Build voice" else "Rebuild") }
+                    }) { Text(when {
+                        forMux && self -> "Build and use for mux"
+                        voice == null -> "Build voice"
+                        else -> "Rebuild"
+                    }) }
                 }
                 val n = selection.orEmpty().count { k -> clips.any { it.key == k } }
                 Text(if (building) "Building the voice…" else "$n ${if (n == 1) "clip" else "clips"} selected. Clean clips of one person " +
@@ -421,7 +481,7 @@ private fun VoiceCard(
             Text(when {
                 !v.accepted -> "New voice: listen before using it"
                 v.enabled && v.self -> if (muxSelected) "Selected for mux Talk" else "Voice ready"
-                v.enabled -> "Voice in use"
+                v.enabled -> "Voice enabled"
                 else -> "Voice turned off"
             }, style = MaterialTheme.typography.titleSmall)
             Text("Built ${clipDate(v.builtAt)} from ${v.clips} ${if (v.clips == 1) "clip" else "clips"}, " +

@@ -146,6 +146,41 @@ class MuxOwnVoiceTest {
         assertEquals("self", core.saved)
     }
 
+    @Test
+    fun muxTrainingActivatesOnlyTheCurrentConsentedOwner() = runTest {
+        val core = VoicePrefs()
+        val state = ItemTextState(Api(core), this)
+        val built = mine.copy(accepted = false)
+        val engine = FakeVoiceEngine().apply { stored = listOf(built, alice) }
+        suspend fun activate(owner: Long?, scope: Boolean, voice: PersonVoice = built): Boolean {
+            val before = state.currentMuxVoice()
+            return activateTrainedMuxVoice(engine, voice, owner, { scope }) {
+                state.selectTrainedMuxVoice(before) { scope }
+            }
+        }
+
+        assertEquals(false, activate(2, true))
+        assertEquals(false, activate(1, false))
+        assertEquals(false, activate(1, true, built.copy(consentAt = 0)))
+        assertEquals(false, activate(2, true, alice))
+        assertEquals("mux:john", core.saved)
+        assertEquals(false, engine.voices().single { it.self }.active)
+
+        assertTrue(activate(1, true))
+        assertTrue(engine.voices().single { it.self }.active)
+        assertEquals("self", core.saved)
+    }
+
+    @Test
+    fun trainingDoesNotReplaceAChoiceChangedDuringTheBuild() = runTest {
+        val core = VoicePrefs()
+        val state = ItemTextState(Api(core), this)
+        val previous = state.currentMuxVoice()
+        state.saveMuxVoice("system")
+        state.selectTrainedMuxVoice(previous) { true }
+        assertEquals("system", core.saved)
+    }
+
     private class VoicePrefs : CoreClient {
         override val events = MutableSharedFlow<JsonObject>()
         var saved = "mux:john"

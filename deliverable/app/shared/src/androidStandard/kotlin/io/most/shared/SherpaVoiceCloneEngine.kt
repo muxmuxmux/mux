@@ -185,17 +185,29 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
     private class Speech(val start: Int, val samples: FloatArray)
 
     private fun speechOf(samples: FloatArray): List<Speech> {
+        if (samples.isEmpty()) return emptyList()
         val vad = vad()
         val out = ArrayList<Speech>()
+        fun collect() {
+            while (!vad.empty()) {
+                val segment = vad.front()
+                val start = segment.start.toInt().coerceIn(0, samples.size)
+                val count = minOf(samples.size - start, segment.samples.size)
+                if (count > 0) out += Speech(start, segment.samples.let { if (it.size == count) it else it.copyOf(count) })
+                vad.pop()
+            }
+        }
         try {
             var i = 0
-            while (i + WINDOW <= samples.size) {
-                vad.acceptWaveform(samples.copyOfRange(i, i + WINDOW))
-                while (!vad.empty()) { vad.front().let { out += Speech(it.start.toInt(), it.samples) }; vad.pop() }
-                i += WINDOW
+            while (i < samples.size) {
+                val end = minOf(i + WINDOW, samples.size)
+                val frame = samples.copyOfRange(i, end)
+                vad.acceptWaveform(if (frame.size == WINDOW) frame else frame.copyOf(WINDOW))
+                collect()
+                i = end
             }
             vad.flush()
-            while (!vad.empty()) { vad.front().let { out += Speech(it.start.toInt(), it.samples) }; vad.pop() }
+            collect()
         } finally {
             vad.release()
         }
@@ -249,14 +261,18 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
     }
 
     /** Speech cut into pieces of one to four seconds, each with its speaker embedding. */
-    private fun pieces(speech: List<Speech>): List<Pair<FloatArray, FloatArray>> {
-        val out = ArrayList<Pair<FloatArray, FloatArray>>()
+    private class EmbeddedSpeech(val start: Int, val samples: FloatArray, val embedding: FloatArray)
+
+    private fun pieces(speech: List<Speech>): List<EmbeddedSpeech> {
+        val out = ArrayList<EmbeddedSpeech>()
         for (s in speech) {
             var i = 0
             while (s.samples.size - i >= RATE) {
-                val end = if (s.samples.size - i > PIECE + RATE) i + PIECE else s.samples.size
+                val remaining = s.samples.size - i
+                val length = if (remaining > PIECE) minOf(PIECE, remaining - RATE) else remaining
+                val end = i + length
                 val piece = s.samples.copyOfRange(i, end)
-                out += piece to embedding(piece)
+                if (audibleVoice(piece)) out += EmbeddedSpeech(s.start + i, piece, embedding(piece))
                 i = end
             }
         }
@@ -272,9 +288,9 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
             val samples = try {
                 AudioDecoder.decodeMono16k(path, maxSamples = ANALYZE_SAMPLES)
             } catch (e: NoAudioTrackException) { FloatArray(0) }
-            val speech = speechOf(samples)
+            val speech = speechOf(samples).filter { audibleVoice(it.samples) }
             val speechMs = speech.sumOf { it.samples.size.toLong() } * 1000 / RATE
-            val parts = pieces(speech).map { it.second }
+            val parts = pieces(speech).map { it.embedding }
             val oneSpeaker = if (parts.size < 2) null else {
                 val c = centroid(parts)
                 parts.all { cosine(it, c) >= SAME_SPEAKER }
@@ -303,7 +319,7 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
             if (consentAt <= 0) throw VoiceCloneError("Confirm you have their permission first")
             if (paths.isEmpty()) throw VoiceCloneError("Select at least one clip")
             prepLock.withLock {
-                class Piece(val samples: FloatArray, val emb: FloatArray, val clip: Int, val snr: Double)
+                class Piece(val reference: VoiceReferencePiece, val emb: FloatArray, val snr: Double)
                 val all = ArrayList<Piece>()
                 for ((clip, path) in paths.withIndex()) {
                     coroutineContext.ensureActive()
@@ -321,9 +337,11 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
                         speech = speechOf(samples)
                         snr = snrDb(samples, speech)
                     }
-                    for ((s, e) in pieces(speech)) all += Piece(s, e, clip, snr)
+                    for (piece in pieces(speech)) {
+                        all += Piece(VoiceReferencePiece(clip, piece.start, piece.samples), piece.embedding, snr)
+                    }
                 }
-                if (all.isEmpty()) throw VoiceCloneError("No speech was found in the selected clips")
+                if (all.isEmpty()) throw VoiceCloneError("No clear, audible speech was found. Choose a clip with a louder voice and less background noise.")
                 // The person's dominant voice: refine the centroid on the pieces that match it.
                 var kept: List<Piece> = all
                 var c = centroid(all.map { it.emb })
@@ -333,26 +351,17 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
                     c = centroid(kept.map { it.emb })
                 }
                 val ranked = kept.sortedByDescending { cosine(it.emb, c) * (1 + it.snr.coerceIn(0.0, 40.0) / 40) }
-                val chosen = ArrayList<Piece>()
-                var total = 0L
-                for (p in ranked) {
-                    if (total >= CLONE_MAX_SPEECH_MS * RATE / 1000) break
-                    chosen += p
-                    total += p.samples.size
-                }
-                val speechMs = total * 1000 / RATE
+                val reference = packVoiceReference(ranked.map { it.reference },
+                    (CLONE_MAX_SPEECH_MS * RATE / 1000).toInt(), gapSamples = RATE / 5)
+                val speechMs = reference.speechSamples * 1000L / RATE
                 if (speechMs < CLONE_MIN_SPEECH_MS) {
                     throw VoiceCloneError("Only ${speechMs / 1000} seconds of clear speech were found. Select more clips or record a sample.")
                 }
-                val gap = FloatArray(RATE / 5)
-                var reference = FloatArray(0)
-                for (p in chosen) reference = reference + p.samples + gap
-                reference = levelled(reference)
                 val dir = personDir(personId).apply { mkdirs() }
-                writeWav(File(dir, "reference.wav"), reference)
+                writeWav(File(dir, "reference.wav"), reference.samples)
                 synchronized(references) { references.remove(personId) }
                 val voice = PersonVoice(personId, identityIds.distinct(), name, nowMillis(), consentAt,
-                    clips = chosen.map { it.clip }.distinct().size, speechMs = speechMs, accepted = false, enabled = true)
+                    clips = reference.clips, speechMs = speechMs, accepted = false, enabled = true)
                 save(voice)
                 voice
             }
@@ -462,13 +471,18 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
                 numSteps = 3)
             engine.generateWithConfigAndCallback(text, config, jniFloatCallback { chunk ->
                 if (generation.get() != gen) return@jniFloatCallback 0
-                out.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
-                written += chunk.size
-                1
+                var offset = 0
+                while (offset < chunk.size && generation.get() == gen) {
+                    val count = out.write(chunk, offset, chunk.size - offset, AudioTrack.WRITE_BLOCKING)
+                    if (count <= 0) return@jniFloatCallback 0
+                    offset += count
+                    written += count
+                }
+                if (generation.get() == gen) 1 else 0
             })
             // Let the queued audio play out before the next utterance.
             while (generation.get() == gen && out.playbackHeadPosition < written) java.lang.Thread.sleep(20)
-            return generation.get() == gen || written > 0
+            return written > 0
         } finally {
             runCatching { out.stop() }
             out.release()
@@ -515,8 +529,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
 
     companion object {
         private const val RATE = 16_000
-        /** The clip-quality cache; v2 adds each clip's speaker embedding, so older entries are measured again. */
-        private const val QUALITY_FILE = "quality-v2.json"
+        /** Recheck clips when the audio-quality rules change. */
+        private const val QUALITY_FILE = "quality-v3.json"
         private const val WINDOW = 512
         private const val FRAME = 320
         private const val PIECE = 4 * RATE
@@ -544,15 +558,6 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
             var s = 0f
             for (i in a.indices) s += a[i] * b[i]
             return s
-        }
-
-        /** Brings speech to an even level: RMS 0.1, peaks below full scale. */
-        fun levelled(x: FloatArray): FloatArray {
-            var e = 0.0
-            for (v in x) e += v * v
-            val rms = sqrt(e / x.size.coerceAtLeast(1))
-            val gain = if (rms > 1e-5) (0.1 / rms).toFloat() else 1f
-            return FloatArray(x.size) { (x[it] * gain).coerceIn(-0.99f, 0.99f) }
         }
 
         fun writeWav(f: File, samples: FloatArray) {

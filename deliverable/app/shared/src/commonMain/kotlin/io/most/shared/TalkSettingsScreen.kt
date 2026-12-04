@@ -137,7 +137,12 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit, onMyVoice: () -> Unit) {
             }
             if (VoiceCloning.engine.available) {
                 Section("Friends' voices")
-                FriendsVoicesSettings(t.clonedVoices) { set(TalkSettings.CLONED, if (it) "on" else "off") }
+                FriendsVoicesSettings(t.clonedVoices) { enabled ->
+                    scope.launch {
+                        try { st.saveFriendsVoices(enabled) }
+                        catch (e: Exception) { e.rethrowCancellation(); muxVoiceError = "Couldn't save the voice setting. Try again." }
+                    }
+                }
             }
             if (platformCapabilities.deviceSources) {
                 Toggle("Headset button as talk button", "Play/pause on a wired or Bluetooth headset starts and sends, like Tap to talk.", t.headset) {
