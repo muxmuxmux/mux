@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261203-first-update-instruction",
+  "buildId": "android-20261203-talk-stories-graph",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2051,6 +2051,51 @@
       "id": "first-update-instruction",
       "description": "Clearer instructions for the first automatic update",
       "destination": "settings"
+    },
+    {
+      "id": "mux-interactive-approval-groups",
+      "description": "Mux assistant follows your approval choice for every action group",
+      "destination": "settings"
+    },
+    {
+      "id": "talk-speech-warmup-retry",
+      "description": "Talk loads the selected speech model early and keeps recordings for Retry",
+      "destination": "inbox"
+    },
+    {
+      "id": "talk-personal-voice-shortcut",
+      "description": "Set up or manage your own voice from Talk settings",
+      "destination": "settings"
+    },
+    {
+      "id": "instagram-story-rendition-fallback",
+      "description": "Instagram stories try another media version when the first one fails",
+      "destination": "graph"
+    },
+    {
+      "id": "line-roster-resume",
+      "description": "LINE resumes loading group members after you sign back in",
+      "destination": "accounts"
+    },
+    {
+      "id": "graph-roster-group-size",
+      "description": "Graph shared groups use roster size and count you once",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-location-evidence",
+      "description": "Map favors well-supported regions over uncertain city guesses",
+      "destination": "map"
+    },
+    {
+      "id": "discord-slack-chat-and-sender-icons",
+      "description": "Discord and Slack show chat icons and sender pictures from each message",
+      "destination": "inbox"
+    },
+    {
+      "id": "photo-map-city-disambiguation",
+      "description": "Map uses photo regions and countries to distinguish cities with the same name",
+      "destination": "map"
     }
   ]
 }
