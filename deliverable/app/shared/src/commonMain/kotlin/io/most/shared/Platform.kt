@@ -32,6 +32,9 @@ expect fun PlatformPredictiveBackHandler(enabled: Boolean, onProgress: (Float) -
 expect fun CookieLoginView(params: CookiesParams, submitting: Boolean, failure: CookieFailure?,
     onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onFallback: () -> Unit)
 
+/** The existing, matching sign-in in mux's own browser, if this platform can reuse it. */
+internal expect fun preferredMessengerBrowserFlow(loginId: String, flows: List<LoginFlow>): String?
+
 /** The hub's card for the most important background fix (the battery exemption), when it is missing. */
 @Composable
 expect fun BackgroundHealthCard()

@@ -120,6 +120,33 @@ fun cookieNamesSummary(byDomain: List<Pair<String, String?>>): String =
         "$domain: " + names.ifEmpty { listOf("none") }.joinToString(", ")
     }
 
+internal val messengerBrowserFlowIds = setOf("messenger", "facebook")
+
+internal fun messengerBrowserSessionUrl(flow: String): String? = when (flow) {
+    "messenger" -> "https://www.messenger.com/"
+    "facebook" -> "https://www.facebook.com/"
+    else -> null
+}
+
+internal fun preferredMessengerBrowserFlow(
+    loginId: String,
+    flows: List<LoginFlow>,
+    cookiesForSite: (String) -> String?,
+): String? {
+    if (loginId.toLongOrNull()?.takeIf { it > 0 }?.toString() != loginId) return null
+    return flows.asSequence().filter { it.id in messengerBrowserFlowIds }.sortedByDescending { it.recommended }
+        .firstOrNull { flow ->
+            val header = messengerBrowserSessionUrl(flow.id)?.let(cookiesForSite)
+            messengerCookieValue(header, "c_user") == loginId &&
+                messengerCookieValue(header, "xs") != null && messengerCookieValue(header, "datr") != null
+        }?.id
+}
+
+/** A duplicate cookie name is ambiguous. Resolve nothing from that browser header in that case. */
+internal fun messengerCookieValue(header: String?, name: String): String? =
+    header?.split(';')?.map(String::trim)?.filter { it.substringBefore('=') == name }
+        ?.singleOrNull()?.substringAfter('=', "")?.takeIf(String::isNotBlank)
+
 private fun urlEncode(s: String): String = buildString {
     for (b in s.encodeToByteArray()) {
         val c = b.toInt() and 0xff

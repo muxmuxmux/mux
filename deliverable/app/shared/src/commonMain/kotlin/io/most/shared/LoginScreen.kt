@@ -59,16 +59,16 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onDone: () -> Unit,
-    onSwitchFlow: (LoginFallback) -> Unit = {}) {
+    onSwitchFlow: (LoginFallback) -> Unit = {}, reconnectAccountId: String = "") {
     var current by remember { mutableStateOf<LoginStepResponse?>(null) }
     var problem by remember { mutableStateOf<LoginProblem?>(null) }
     var busy by remember { mutableStateOf(true) }
     var ended by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(network, flowId) {
+    LaunchedEffect(network, flowId, reconnectAccountId) {
         try {
-            current = api.loginStart(network, flowId)
+            current = api.loginStart(network, flowId, reconnectAccountId)
         } catch (e: Exception) {
             e.rethrowCancellation()
             problem = LoginProblem.of(e); ended = true
@@ -159,7 +159,7 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
             try {
                 if (cookieLoginEnded) {
                     runCatching { api.loginCancel(loginId) }
-                    val fresh = api.loginStart(network, flowId)
+                    val fresh = api.loginStart(network, flowId, reconnectAccountId)
                     current = fresh
                     cookieLoginEnded = false
                     id = fresh.loginId
@@ -256,7 +256,7 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                                 OutlinedButton(enabled = !goingBack, onClick = { goBack(resp.loginId, step.stepId) }) { Text("Back") }
                             }
                         }
-                        "cookies" -> CookieLoginView((step.cookies ?: CookiesParams()).copy(desktop = resp.desktop, accountPicker = resp.accountPicker, networkId = network, networkLabel = networkLabel(network)), submitting = busy,
+                        "cookies" -> CookieLoginView((step.cookies ?: CookiesParams()).copy(desktop = resp.desktop, accountPicker = resp.accountPicker, networkId = network, networkLabel = networkLabel(network), messengerReconnect = resp.messengerReconnect), submitting = busy,
                             failure = cookieFailure,
                             onCookies = { cookies -> submitCookies(resp.loginId, step.stepId, cookies) }, onCancel = { cancelAndLeave() },
                             onRetry = { cookieFailure = null; problem = null },

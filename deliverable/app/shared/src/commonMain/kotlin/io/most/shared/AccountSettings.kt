@@ -378,7 +378,16 @@ fun AccountSettingsScreen(
 
     val n = net
     if (relogin && n != null && acc != null) {
-        SignInSheet(n, hasAccount = true, onDismiss = { relogin = false }, onPick = { flow -> relogin = false; onLogin(n.id, flow) })
+        val messenger = n.id == "messenger" && acc.bridgeId == "messenger" && acc.loginId.isNotBlank() &&
+            n.flows.any { it.id in messengerBrowserFlowIds }
+        val preferred = remember(acc.id, n.flows) {
+            if (messenger) preferredMessengerBrowserFlow(acc.loginId, n.flows) else null
+        }
+        SignInSheet(n, hasAccount = true, onDismiss = { relogin = false }, onPick = { flow ->
+            relogin = false
+            if (messenger) onOpen(Screen.Login(n.id, flow.id, flow.name, acc.id))
+            else onLogin(n.id, flow)
+        }, messengerReconnect = messenger, signedInFlow = preferred)
     }
     if (acc != null && removeStep > 0) {
         val name = accountDisplayName(acc)

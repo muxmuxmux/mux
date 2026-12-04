@@ -152,6 +152,11 @@ account the page is signed in to, with **Confirm** and **Cancel**.
   values are not asked about again, and changed ones are. Cancel above the page leaves the login.
 - **Confirm** submits the values once. If the network refuses them, the error shows in the login
   browser (see [Login errors](#login-errors)), and Try again or Continue can confirm again.
+- A Messenger browser reconnect is bound to the account selected in Accounts. On Android,
+  confirmation is available after the official site has reached a signed-in page for the linked
+  account. Core checks that the submitted sign-in belongs to that same account before refreshing
+  the connector. If the browser is signed in to a different account, choose the linked account on
+  the provider site.
 - A network can run its step in its own webview profile (Google Chat does), so it starts signed out
   and holds none of the sign-ins of the user's other steps or in-app browsers, and its cookies are
   cleared from that profile when the step closes. Without the webview's profile support, it shares
@@ -356,6 +361,11 @@ Each account has a settings screen with:
     chats. A second tap while it runs does nothing more.
   - **Log in again:** opens the sign-in methods. Signing in to the same account reuses this
     account's chats and data.
+    On Android, reconnecting Messenger puts the Messenger or Facebook browser method that already
+    has the linked account first and marks it **Already signed in**. Open that site and confirm the
+    linked account. The browser uses the sign-in already available inside mux. If the site asks for
+    a password, account selection or a security check, finish it on that site. Both browser methods
+    remain available.
   - **Remove account:** removes the account from this device only. It never logs out or unlinks the
     session on the network (see [safety.md](safety.md)): the network still lists this device (for
     example under WhatsApp's Linked devices) until the user removes it there. The account's

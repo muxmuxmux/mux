@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The cookie step's confirmation (login-and-health.md "Confirming the account"), with fake accounts. */
@@ -24,6 +25,33 @@ class CookieConfirmTest {
         ),
         current = "2",
     )
+
+    @Test
+    fun messengerReconnectPrefersOnlyTheKnownBrowserForTheLinkedAccount() {
+        val messenger = LoginFlow("messenger", recommended = true)
+        val facebook = LoginFlow("facebook")
+        val password = LoginFlow("messenger-lite", recommended = true)
+        val tabs = mapOf(
+            "https://www.messenger.com/" to "c_user=112; xs=fixture-x; datr=fixture-d",
+            "https://www.facebook.com/" to "c_user=115; xs=fixture-x; datr=fixture-d",
+        )
+        val methods = listOf(messenger, facebook, password)
+        assertEquals("facebook", preferredMessengerBrowserFlow("115", methods, tabs::get))
+        assertEquals("messenger", preferredMessengerBrowserFlow("112", methods, tabs::get))
+        assertNull(preferredMessengerBrowserFlow("116", methods, tabs::get))
+        assertNull(preferredMessengerBrowserFlow("115", listOf(password)) { error("not a browser method") })
+    }
+
+    @Test
+    fun messengerReconnectIgnoresIncompleteOrAmbiguousBrowserSessions() {
+        val browser = listOf(LoginFlow("messenger"))
+        for (header in listOf(
+            "c_user=112; xs=fixture-x",
+            "c_user=112; c_user=113; xs=fixture-x; datr=fixture-d",
+            "c_user=112; xs=; datr=fixture-d",
+        )) assertNull(preferredMessengerBrowserFlow("112", browser) { header })
+        assertNull(preferredMessengerBrowserFlow("", browser) { error("no linked account") })
+    }
 
     @Test
     fun neverSubmitsWithoutConfirmation() {

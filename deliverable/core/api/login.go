@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,8 @@ type loginSession struct {
 	native bool
 	// adjust adds the network's own hints to each step (login-and-health.md); nil for none.
 	adjust func(*bridgev2.LoginStep)
+	// reconnect binds a Messenger browser sign-in to an existing local account.
+	reconnect *messengerBrowserReconnect
 
 	mu   sync.Mutex // one step at a time
 	step *bridgev2.LoginStep
@@ -72,6 +75,14 @@ type LoginStepResponse struct {
 	// Fallback is the network's other way to sign in that a failed cookie step offers
 	// (login-and-health.md "Login errors"); nil for none.
 	Fallback *LoginFallback `json:"fallback,omitempty"`
+	// MessengerReconnect identifies the existing account the browser must reconnect.
+	MessengerReconnect *messengerBrowserReconnect `json:"messenger_reconnect,omitempty"`
+}
+
+type messengerBrowserReconnect struct {
+	AccountID   string `json:"-"`
+	UserLoginID string `json:"user_login_id"`
+	Name        string `json:"name,omitempty"`
 }
 
 // LoginFallback names a login flow by its ID and the name the sign-in sheet shows.
@@ -117,6 +128,21 @@ func (s *loginSession) settled() (*LoginStepResponse, error, bool) {
 }
 
 func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) {
+	return c.loginStartForAccount(networkID, flowID, "")
+}
+
+func (c *Core) loginStartForAccount(networkID, flowID, accountID string) (*LoginStepResponse, error) {
+	var reconnect *messengerBrowserReconnect
+	if accountID != "" {
+		if networkID != "messenger" || (flowID != "facebook" && flowID != "messenger") {
+			return nil, errors.New("choose a Messenger browser sign-in to reconnect this account")
+		}
+		var err error
+		reconnect, err = c.messengerReconnectTarget(accountID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if c.cfg.MacHost {
 		var err error
 		flowID, err = macLoginFlow(networkID, flowID)
@@ -151,13 +177,33 @@ func (c *Core) loginStart(networkID, flowID string) (*LoginStepResponse, error) 
 	if err != nil {
 		return nil, err
 	}
-	return c.startLoginSession(networkID, proc, h.br.BackgroundCtx, false, h.net.AdjustLoginStep)
+	return c.startBoundLoginSession(networkID, proc, h.br.BackgroundCtx, false, h.net.AdjustLoginStep, reconnect)
+}
+
+func (c *Core) messengerReconnectTarget(accountID string) (*messengerBrowserReconnect, error) {
+	acc, err := c.Store.GetAccount(c.ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil || acc.Network != "messenger" || acc.BridgeID != "messenger" {
+		return nil, errors.New("the linked Messenger account is no longer available")
+	}
+	id, err := strconv.ParseInt(acc.LoginID, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != acc.LoginID {
+		return nil, errors.New("the linked Messenger account could not be verified")
+	}
+	return &messengerBrowserReconnect{AccountID: acc.ID, UserLoginID: acc.LoginID, Name: acc.RemoteName}, nil
 }
 
 func (c *Core) startLoginSession(networkID string, proc bridgev2.LoginProcess, parent context.Context, native bool, adjust func(*bridgev2.LoginStep)) (*LoginStepResponse, error) {
+	return c.startBoundLoginSession(networkID, proc, parent, native, adjust, nil)
+}
+
+func (c *Core) startBoundLoginSession(networkID string, proc bridgev2.LoginProcess, parent context.Context, native bool, adjust func(*bridgev2.LoginStep), reconnect *messengerBrowserReconnect) (*LoginStepResponse, error) {
 	var err error
 	sctx, cancel := context.WithTimeout(parent, loginTimeout)
-	s := &loginSession{id: random.String(16), network: networkID, proc: proc, cancel: cancel, native: native, adjust: adjust}
+	s := &loginSession{id: random.String(16), network: networkID, proc: proc, cancel: cancel,
+		native: native, adjust: adjust, reconnect: reconnect}
 	s.ctx = c.log.With().Str("login_session", s.id).Str("network", networkID).Logger().WithContext(sctx)
 	c.mu.Lock()
 	c.logins[s.id] = s
@@ -232,6 +278,17 @@ func (c *Core) submitStep(s *loginSession, input map[string]string) (*LoginStepR
 		submitter, ok := s.proc.(bridgev2.LoginProcessCookies)
 		if !ok {
 			return nil, errors.New("this network does not take cookies here")
+		}
+		if s.reconnect != nil {
+			current, err := c.messengerReconnectTarget(s.reconnect.AccountID)
+			if err != nil {
+				return nil, err
+			}
+			// The pinned Meta connector checks that its authenticated identity matches c_user.
+			// Compare it to the intended login before the connector can save an account.
+			if current.UserLoginID != s.reconnect.UserLoginID || input["c_user"] != s.reconnect.UserLoginID {
+				return nil, errors.New("use the linked Messenger account on the provider page")
+			}
 		}
 		if names, ok := input[CookieNamesField]; ok {
 			input = maps.Clone(input)
@@ -357,6 +414,7 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 	logEvt.Msg("Login step")
 	resp := &LoginStepResponse{LoginID: s.id, Network: s.network, Step: step}
 	if step.Type == bridgev2.LoginStepTypeCookies && !s.native {
+		resp.MessengerReconnect = s.reconnect
 		if n, err := networks.Get(s.network); err == nil {
 			resp.Desktop = n.CookieDesktop
 			resp.AccountPicker = n.CookieAccounts

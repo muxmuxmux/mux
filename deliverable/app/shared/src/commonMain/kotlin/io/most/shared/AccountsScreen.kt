@@ -363,26 +363,39 @@ fun accountDisplayName(acc: Account): String =
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, onPick: (LoginFlow) -> Unit) {
+fun SignInSheet(
+    net: NetworkInfo,
+    hasAccount: Boolean,
+    onDismiss: () -> Unit,
+    onPick: (LoginFlow) -> Unit,
+    messengerReconnect: Boolean = false,
+    signedInFlow: String? = null,
+) {
     // Telegram's bot-token and manual-session flows are not personal-account logins.
     val flows = net.flows.filterNot {
         net.id == "telegram" && it.id in setOf("bot", "manual")
     }
-        .sortedByDescending { it.recommended }
+        .filter { !messengerReconnect || it.id in messengerBrowserFlowIds }
+        .sortedWith(compareByDescending<LoginFlow> { it.id == signedInFlow }.thenByDescending { it.recommended })
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NetworkIcon(net.id, 20)
                 Spacer(Modifier.width(10.dp))
-                Text("Add ${net.displayName} account", style = MaterialTheme.typography.titleMedium)
+                Text(if (messengerReconnect) "Reconnect Messenger" else "Add ${net.displayName} account",
+                    style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(8.dp))
-            if (hasAccount) Text(
+            if (messengerReconnect) Text(
+                "Continue with the linked account on the provider page. If it’s already signed in here, you can confirm that sign-in.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (hasAccount && !messengerReconnect) Text(
                 "Use this for a different ${net.displayName} account. Logging in the same account again replaces this " +
                     "device's link to it and keeps its chats.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (net.id == "whatsapp" || net.id == "messenger" || net.id == "instagram") Text(
+            if (!messengerReconnect && net.id in setOf("whatsapp", "messenger", "instagram")) Text(
                 "Each login is a new linked session. Add Meta accounts one at a time, days apart.",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -406,10 +419,12 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(flow.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            if (flow.recommended) Text("Recommended", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary)
+                            if (flow.id == signedInFlow || flow.recommended) Text(
+                                if (flow.id == signedInFlow) "Already signed in" else "Recommended",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                            )
                         }
-                        if (flow.recommended && flow.reason.isNotBlank()) Text(flow.reason, style = MaterialTheme.typography.bodySmall,
+                        if (flow.id != signedInFlow && flow.recommended && flow.reason.isNotBlank()) Text(flow.reason, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary)
                         if (flow.description.isNotBlank()) Text(flow.description, style = MaterialTheme.typography.bodySmall)
                     }

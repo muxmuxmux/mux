@@ -247,13 +247,14 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 	case "login.start":
 		p, err := parse[struct {
-			Network string `json:"network"`
-			FlowID  string `json:"flow_id"`
+			Network   string `json:"network"`
+			FlowID    string `json:"flow_id"`
+			AccountID string `json:"account_id"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.loginStart(p.Network, p.FlowID)
+		return c.loginStartForAccount(p.Network, p.FlowID, p.AccountID)
 
 	case "login.submit":
 		p, err := parse[struct {
