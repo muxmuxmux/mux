@@ -3,6 +3,7 @@ package io.most.shared
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
@@ -11,6 +12,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 class ArchiveTransferTest {
+    @Test
+    fun importCompletionRefreshesInboxAndContacts() {
+        val event = JsonObject(mapOf("type" to JsonPrimitive("archive.current.changed")))
+        assertTrue(event.type() in HubEvents)
+        assertTrue(event.isPeopleEvent())
+    }
+
     @Test
     fun reviewAndApplyPreserveExactSelectionDigestAndTarget() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
