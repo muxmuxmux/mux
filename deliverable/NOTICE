@@ -111,6 +111,10 @@ https://commons.wikimedia.org/wiki/File:Instagram_logo_2016.svg and Telegram's f
 https://telegram.org/img/t_logo.svg. Wikimedia Commons is only where the files were downloaded
 from; the marks are not licensed to mux by their owners. The colour artwork is reproduced as vector paths.
 
+iMessage on macOS uses the Apple Messages app icon (AppIcon.icns from macOS 27.0.1),
+converted to PNG for colour network tiles. Apple owns the mark; mux uses it to identify the
+Messages source.
+
 Bonjour chat's colour icon is Apple's Bonjour mark, the bitmap
 app/shared/src/androidMain/resources/io/most/shared/marks/bonjour.png, bundled unaltered:
   supplied by the project owner, from

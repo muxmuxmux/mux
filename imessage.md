@@ -1,8 +1,12 @@
 # iMessage (macOS)
 
-On the Mac, choose **Accounts → Add account → iMessage** and grant mux **Full Disk Access** in
-**System Settings → Privacy & Security**. Return to Accounts and retry. Mux reads the local
-Messages database in read-only mode after opt-in. It imports iMessage chats, both direct and group,
+On the Mac, choose **Accounts → Add account → iMessage**. The setup screen explains that
+Messages history must already be available in Apple Messages on this Mac and that mux needs
+**Full Disk Access** in **System Settings → Privacy & Security**. After granting access, reopen
+mux if macOS asks and choose **Start syncing** or **Retry** in the iMessage account. Mux reads the
+local Messages database in read-only mode only after Start syncing. A missing local history
+store tells the user to open Messages and set it up on this Mac. An access denial shows the
+Full Disk Access instructions and keeps Retry available. It imports iMessage chats, both direct and group,
 and checks for new rows in bounded pages while mux is open. Phone numbers and email addresses join
 existing people through the normal identity rules. SMS and RCS remain separate.
 
@@ -15,4 +19,4 @@ NSString payload of common macOS typedstream archives. Unsupported encodings are
 unsupported schema shows a retryable source error.
 
 The native reader keeps the Swift host independent of Beeper's private framework shims and
-pre-release build dependencies. Both approaches require the OS's Messages data access grant on macOS 27.
+pre-release build dependencies. Access is governed by the macOS privacy settings for the installed mux app.

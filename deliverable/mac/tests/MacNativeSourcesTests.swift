@@ -57,7 +57,8 @@ enum MacNativeSourcesTests {
         do {
             _ = try MacMessagesSource(database: database).page(after: 0)
             preconditionFailure("Reader created a missing store")
-        } catch MacSourceError.denied {}
+        } catch MacMessagesError.historyMissing {}
+        precondition(!FileManager.default.fileExists(atPath: database.path))
         var conn: OpaquePointer?
         precondition(sqlite3_open(database.path, &conn) == SQLITE_OK)
         let attributed = try NSKeyedArchiver.archivedData(

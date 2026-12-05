@@ -2,6 +2,10 @@ import Darwin
 import Foundation
 import SQLite3
 
+enum MacMessagesError: Error {
+    case historyMissing
+}
+
 struct MacMessagesSource {
     let database: URL
 
@@ -10,7 +14,9 @@ struct MacMessagesSource {
         let rc = sqlite3_open_v2(database.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil)
         defer { if let db { sqlite3_close(db) } }
         guard rc == SQLITE_OK, let db else {
-            if rc == SQLITE_CANTOPEN || rc == SQLITE_PERM { throw MacSourceError.denied }
+            let reason = db.map { sqlite3_system_errno($0) }
+            if rc == SQLITE_CANTOPEN && reason == ENOENT { throw MacMessagesError.historyMissing }
+            if rc == SQLITE_PERM || reason == EACCES || reason == EPERM { throw MacSourceError.denied }
             throw MacSourceError.provider
         }
         sqlite3_busy_timeout(db, 1000)
