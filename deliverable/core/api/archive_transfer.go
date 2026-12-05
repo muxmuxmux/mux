@@ -412,7 +412,7 @@ func (c *Core) exportArchiveTransfer(ctx context.Context, path string) (archiveT
 		return archiveTransferDigest{}, err
 	}
 	// Publish the verified artifact without truncating any existing file.
-	if err = os.Link(f.Name(), path); err != nil {
+	if err = publishVerifiedArchive(f.Name(), path); err != nil {
 		return archiveTransferDigest{}, errArchiveUnavailable
 	}
 	return actual, nil
