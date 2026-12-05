@@ -53,6 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -72,6 +74,7 @@ data class McpConfig(
     val lanAddress: String = "",
     val availability: String = "foreground",
     val port: Int = 0,
+    val scheme: String = "https",
 )
 
 @Serializable
@@ -82,6 +85,7 @@ data class McpStatus(
     val lanAddress: String = "",
     val availability: String = "foreground",
     val port: Int = 0,
+    val scheme: String = "https",
     val active: Boolean = false,
     val listening: List<String> = emptyList(),
     val url: String = "",
@@ -89,7 +93,7 @@ data class McpStatus(
     val fingerprint: String = "",
     val bindError: String = "",
 ) {
-    val config get() = McpConfig(enabled, lan, `interface`, lanAddress, availability, port)
+    val config get() = McpConfig(enabled, lan, `interface`, lanAddress, availability, port, scheme)
 }
 
 @Serializable
@@ -237,15 +241,23 @@ suspend fun Api.mcpActivity(id: String, before: Long = 0, limit: Int = 100): Lis
     client.request("mcp.activity", buildJsonObject { put("id", id); put("before", before); put("limit", limit) })
 suspend fun Api.mcpClearActivity(id: String) { client.call("mcp.activity.clear", buildJsonObject { put("id", id) }) }
 suspend fun Api.mcpProposals(id: String): List<McpProposal> = client.request("mcp.proposals", buildJsonObject { put("id", id) })
-suspend fun Api.mcpApprove(operationId: String, always: Boolean = false) {
-    client.call("mcp.proposal.approve", buildJsonObject { put("operation_id", operationId); if (always) put("always", true) })
+suspend fun Api.mcpApprove(operationId: String) {
+    client.call("mcp.proposal.approve", buildJsonObject { put("operation_id", operationId) })
 }
-suspend fun Api.mcpSetClientPolicy(id: String, group: String, decision: String) {
-    client.call("mcp.client.policy", buildJsonObject { put("id", id); put("group", group); put("decision", decision) })
+
+suspend fun Api.mcpSetClientPolicies(id: String, groups: List<String>, decision: String) {
+    client.call("mcp.client.policy", buildJsonObject {
+        put("id", id)
+        put("groups", JsonArray(groups.map { JsonPrimitive(it) }))
+        put("decision", decision)
+    })
 }
 
 /** The groups an MCP client's settings offer: never the phone tools (mcp-server.md "Approval settings"). */
 val mcpApprovalGroups = approvalGroups.filter { it.id != "phone" }
+
+fun mcpGroupAllowed(policy: Map<String, String>, group: String): Boolean =
+    group != "phone" && approvalDecision(policy, group) == "allow"
 suspend fun Api.mcpDecline(operationId: String) {
     client.call("mcp.proposal.decline", buildJsonObject { put("operation_id", operationId) })
 }
@@ -409,7 +421,7 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
                 }
                 Switch(status.enabled, onCheckedChange = { apply(status.config.copy(enabled = it)) })
             }
-            Text("Clients read only what you grant them, and can only propose writes. You review each one here. " +
+            Text("Each client can use the tools and accounts you grant it. " +
                 "A client can keep or forward anything it reads.", style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (status.bindError.isNotEmpty()) Text(status.bindError, color = MaterialTheme.colorScheme.error)
@@ -432,13 +444,22 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
                 RadioButton(status.availability == "background", onClick = { apply(status.config.copy(availability = "background")) })
                 Text("Background access, with an ongoing notification and Stop")
             }
+            Text("Connection protocol", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(status.scheme == "https", onClick = { apply(status.config.copy(scheme = "https")) },
+                    label = { Text("HTTPS") })
+                FilterChip(status.scheme == "http", onClick = { apply(status.config.copy(scheme = "http")) },
+                    enabled = !status.lan, label = { Text("HTTP") })
+            }
+            Text("HTTP is available only on this device and sends data without encryption.",
+                style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("LAN access")
                     Text(if (status.lan && status.lanAddress.isNotEmpty()) "${status.`interface`} · ${status.lanAddress}"
                         else "Only this device can connect", style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(status.lan, onCheckedChange = { on ->
+                Switch(status.lan, enabled = status.scheme == "https", onCheckedChange = { on ->
                     if (!on) apply(status.config.copy(lan = false))
                     else scope.launch {
                         val wifi = hooks?.wifiAddress() ?: runCatching { api.mcpInterfaces() }.getOrDefault(emptyList())
@@ -494,7 +515,7 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
         }
     }
     credential?.let { (name, cred) ->
-        McpCredentialDialog(name, cred, status.lanUrl.ifEmpty { status.url.ifEmpty { "https://127.0.0.1:${status.port.takeIf { it > 0 } ?: 47630}/mcp" } }) { credential = null }
+        McpCredentialDialog(name, cred, status.lanUrl.ifEmpty { status.url.ifEmpty { "${status.scheme}://127.0.0.1:${status.port.takeIf { it > 0 } ?: 47630}/mcp" } }) { credential = null }
     }
 }
 
@@ -630,8 +651,8 @@ private fun McpCredentialDialog(name: String, credential: String, url: String, o
     val clipboard = LocalClipboardManager.current
     AlertDialog(onDismissRequest = {}, title = { Text("Credential for $name") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("This is shown once. Store it in the client's secret store or the MUX_MCP_TOKEN environment variable. " +
-                "Check the certificate fingerprint on first connection.")
+            Text("This is shown once. Store it in the client's secret store or the MUX_MCP_TOKEN environment variable.")
+            if (url.startsWith("https://")) Text("Verify the certificate fingerprint and add the certificate to the client’s trust store.")
             SelectionContainer { Text(credential, fontFamily = FontFamily.Monospace) }
             SelectionContainer { Text(mcpClientConfig(url), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
         }
@@ -681,7 +702,7 @@ fun McpGrantDialog(
             }
             Text("Can read", style = MaterialTheme.typography.titleSmall)
             for ((s, label) in mcpReadScopes) CheckRow(label, s in grant.scopes) { grant = grant.copy(scopes = toggle(grant.scopes, s, it)) }
-            Text("Can propose (you approve each one)", style = MaterialTheme.typography.titleSmall)
+            Text("Action access", style = MaterialTheme.typography.titleSmall)
             for ((s, label) in mcpActionScopes) CheckRow(label, s in grant.scopes) { grant = grant.copy(scopes = toggle(grant.scopes, s, it)) }
         }
     }, confirmButton = {
@@ -747,7 +768,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (c != null && !c.revoked) {
                             MenuItem("Edit access", MenuGlyphs.Edit, onClick = { menu = false; editing = true })
-                            MenuItem("Approvals", MenuGlyphs.Settings, onClick = { menu = false; approvals = true })
+                            MenuItem("Tool permissions", MenuGlyphs.Settings, onClick = { menu = false; approvals = true })
                             MenuItem("Rotate credential", MenuGlyphs.Settings, onClick = {
                                 menu = false
                                 scope.launch { runCatching { api.mcpRotate(clientId) }.onSuccess { rotated = it.credential; reload++ }.onFailure { error = it.message } }
@@ -772,8 +793,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
             for (p in proposals) McpApprovalCard(p,
                 onApprove = { scope.launch { runCatching { api.mcpApprove(p.operationId) }.onFailure { error = it.message }; reload++ } },
-                onDecline = { scope.launch { runCatching { api.mcpDecline(p.operationId) }; reload++ } },
-                onAlwaysAllow = { scope.launch { runCatching { api.mcpApprove(p.operationId, always = true) }.onFailure { error = it.message }; reload++ } })
+                onDecline = { scope.launch { runCatching { api.mcpDecline(p.operationId) }; reload++ } })
             LazyColumn(Modifier.fillMaxSize(), reverseLayout = true) {
                 items(entries, key = { it.id }) { e ->
                     McpEntryRow(e, e.id in expanded) { expanded = if (e.id in expanded) expanded - e.id else expanded + e.id }
@@ -788,18 +808,48 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
             editing = false; reload++
         }
     }
-    if (approvals && c != null) AlertDialog(onDismissRequest = { approvals = false },
-        title = { Text("What ${c.name} may do without asking") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Allow runs the action at once, Ask shows a card here, Never blocks it. The client's access still limits what it can touch.",
-                    style = MaterialTheme.typography.bodySmall)
-                ApprovalPolicyEditor(c.grant.policy, mcpApprovalGroups) { group, decision ->
-                    scope.launch { runCatching { api.mcpSetClientPolicy(clientId, group, decision) }.onFailure { error = it.message }; reload++ }
+    if (approvals && c != null) {
+        var saving by remember { mutableStateOf(false) }
+        var permissionError by remember { mutableStateOf<String?>(null) }
+        fun change(groups: List<String>, decision: String) {
+            saving = true
+            scope.launch {
+                try {
+                    api.mcpSetClientPolicies(clientId, groups, decision)
+                    client = api.mcpClients().firstOrNull { it.id == clientId }
+                    permissionError = null
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    permissionError = e.message
+                } finally {
+                    saving = false
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { approvals = false }) { Text("Done") } })
+        }
+        AlertDialog(onDismissRequest = { approvals = false },
+            title = { Text("Tool permissions for ${c.name}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedButton(enabled = !saving, onClick = {
+                        change(mcpApprovalGroups.map { it.id }, "allow")
+                    }) { Text("Allow all") }
+                    Text("The client’s access still limits what it can use. Some actions require a safety review.",
+                        style = MaterialTheme.typography.bodySmall)
+                    permissionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    for (group in mcpApprovalGroups) {
+                        Text(group.label, style = MaterialTheme.typography.titleSmall)
+                        val allowed = mcpGroupAllowed(c.grant.policy, group.id)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(allowed, onClick = { change(listOf(group.id), "allow") },
+                                enabled = !saving, label = { Text("Allow") })
+                            FilterChip(!allowed, onClick = { change(listOf(group.id), "never") },
+                                enabled = !saving, label = { Text("Don’t allow") })
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { approvals = false }) { Text("Done") } })
+    }
     if (confirmRevoke) AlertDialog(onDismissRequest = { confirmRevoke = false }, title = { Text("Revoke ${c?.name}?") },
         text = { Text("The client is disconnected and its open proposals are cancelled. Its history stays until you delete it.") },
         confirmButton = { TextButton(onClick = { confirmRevoke = false; scope.launch { runCatching { api.mcpRevoke(clientId) }; reload++ } }) { Text("Revoke") } },
@@ -809,7 +859,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
 
 /** The exact action a client proposed, with Send and Decline (mcp-server.md "Reviewed writes"). */
 @Composable
-fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit, onAlwaysAllow: (() -> Unit)? = null) {
+fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Review: ${p.summary}", fontWeight = FontWeight.SemiBold)
@@ -822,8 +872,6 @@ fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit
             Text("Expires ${p.expires.take(19).replace('T', ' ')}", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onApprove) { Text("Allow once") }
-                val always = if (p.reason.isNotBlank()) null else alwaysAllowLabel(p.group)
-                if (onAlwaysAllow != null && always != null) OutlinedButton(onClick = onAlwaysAllow) { Text(always) }
                 OutlinedButton(onClick = onDecline) { Text("Decline") }
             }
         }

@@ -38,14 +38,13 @@ func (m *memSecrets) Dump() string {
 }
 
 type env struct {
-	t      *testing.T
-	s      *Server
-	b      *tb.Broker
-	sec    *memSecrets
-	cfg    Config
-	h      http.Handler
-	events []string
-	sent   []string
+	t    *testing.T
+	s    *Server
+	b    *tb.Broker
+	sec  *memSecrets
+	cfg  Config
+	h    http.Handler
+	sent []string
 }
 
 var readGrant = tb.Grant{Profiles: []string{"global"}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}}
@@ -55,7 +54,12 @@ func newEnv(t *testing.T) *env {
 	ctx := context.Background()
 	e := &env{t: t, sec: &memSecrets{m: map[string]string{}}}
 	audit := tb.NewMemoryAudit()
-	e.b = tb.New(tb.Options{Audit: audit, Observer: func(a tb.Activity) {
+	e.b = tb.New(tb.Options{Audit: audit, AutoBlock: func(_ tb.Source, _ tb.Group, review *tb.Review) string {
+		if review.Summary == "Safety review" {
+			return "Synthetic network restriction"
+		}
+		return ""
+	}, Observer: func(a tb.Activity) {
 		if e.s != nil {
 			e.s.Observe(a)
 		}
@@ -69,7 +73,11 @@ func newEnv(t *testing.T) *env {
 	e.b.MustRegister(tb.RegistryMux, tb.Tool{Name: "mux.send_message", Group: tb.GroupSend, Description: "send", Approval: tb.ApprovalAlways,
 		Scopes: []tb.Scope{tb.ScopeChatSend},
 		Prepare: func(ctx context.Context, c *tb.Call) (*tb.Review, error) {
-			return &tb.Review{Summary: "Send to Alice", Detail: json.RawMessage(`{"to":"Alice","api_key":"zzz"}`)}, nil
+			summary := "Send to Alice"
+			if strings.Contains(string(c.Args), `"body":"restricted"`) {
+				summary = "Safety review"
+			}
+			return &tb.Review{Summary: summary, Detail: json.RawMessage(`{"to":"Alice","api_key":"zzz"}`)}, nil
 		},
 		Execute: func(ctx context.Context, c *tb.Call, r *tb.Review) (*tb.Result, error) {
 			e.sent = append(e.sent, string(c.Args))
@@ -82,8 +90,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	e.s, err = New(ctx, Options{Broker: e.b, DB: db, Secrets: e.sec, Audit: audit,
-		Emit: func(kind string, _ any) { e.events = append(e.events, kind) }})
+	e.s, err = New(ctx, Options{Broker: e.b, DB: db, Secrets: e.sec, Audit: audit})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,13 +566,15 @@ func result(e *env, ch <-chan map[string]any) map[string]any {
 	}
 }
 
-func TestAskWaitsForTheCardThenReturnsTheOutcome(t *testing.T) {
+func TestSafetyReviewWaitsForTheCardThenReturnsTheOutcome(t *testing.T) {
 	e := newEnv(t)
-	c, cred := e.addClient(readGrant)
+	grant := readGrant
+	grant.Policy = tb.Policy{tb.GroupSend: tb.DecisionAllow}
+	c, cred := e.addClient(grant)
 	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
-	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "hi", "request_id": "r1"})
+	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "restricted", "request_id": "r1"})
 	card := e.waitForCard(c.ID)
-	if card.Group != tb.GroupSend || strings.Contains(string(card.Detail), "zzz") || len(e.sent) != 0 {
+	if card.Group != "" || card.Reason == "" || strings.Contains(string(card.Detail), "zzz") || len(e.sent) != 0 {
 		t.Fatalf("card = %+v sent=%d", card, len(e.sent))
 	}
 	select {
@@ -587,9 +596,11 @@ func TestAskWaitsForTheCardThenReturnsTheOutcome(t *testing.T) {
 
 func TestDeclineReturnsDeclined(t *testing.T) {
 	e := newEnv(t)
-	c, cred := e.addClient(readGrant)
+	grant := readGrant
+	grant.Policy = tb.Policy{tb.GroupSend: tb.DecisionAllow}
+	c, cred := e.addClient(grant)
 	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
-	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "hi"})
+	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "restricted"})
 	card := e.waitForCard(c.ID)
 	if err := e.s.DeclineProposal(card.ID); err != nil {
 		t.Fatal(err)
@@ -598,6 +609,25 @@ func TestDeclineReturnsDeclined(t *testing.T) {
 	errv, _ := r["error"].(map[string]any)
 	if errv["class"] != "denied" || len(e.sent) != 0 {
 		t.Fatalf("declined = %v sent=%d", r, len(e.sent))
+	}
+}
+
+func TestDenyPreventsApprovalOfAnOpenSafetyReview(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	grant := readGrant
+	grant.Policy = tb.Policy{tb.GroupSend: tb.DecisionAllow}
+	c, cred := e.addClient(grant)
+	ch := e.callAsync(cred, "", "mux_send_message", map[string]any{"profile_id": "global", "body": "restricted"})
+	card := e.waitForCard(c.ID)
+	if _, err := e.s.SetClientPolicy(ctx, c.ID, tb.GroupSend, tb.DecisionNever); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.ApproveProposal(ctx, card.ID); err == nil {
+		t.Fatal("a newly denied action could still be approved")
+	}
+	if r := result(e, ch); r["error"] == nil || len(e.sent) != 0 {
+		t.Fatalf("denied safety review executed: %v", r)
 	}
 }
 
@@ -630,29 +660,40 @@ func TestUnansweredCardTimesOut(t *testing.T) {
 	}
 }
 
-func TestClientApprovalPolicy(t *testing.T) {
+func TestClientToolPermissions(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	c, cred := e.addClient(readGrant)
+	grant := readGrant
+	grant.Policy = tb.Policy{tb.GroupSend: tb.DecisionAsk}
+	c, cred := e.addClient(grant)
+	other, otherCred := e.addClient(readGrant)
 	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
-	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "hi", "request_id": "r1"})
-	card := e.waitForCard(c.ID)
-	if card.Group != tb.GroupSend {
-		t.Fatalf("card group = %q", card.Group)
+	call := func(token, session, profile string) map[string]any {
+		return result(e, e.callAsync(token, session, "mux_send_message", map[string]any{
+			"profile_id": profile, "body": "hi", "request_id": "r1",
+		}))
 	}
-	// "Always allow" approves this card and allows the group from the next call, same session.
-	if _, err := e.s.ApproveAndAllowGroup(ctx, card.ID); err != nil {
-		t.Fatal(err)
+	if r := call(cred, sid, "global"); r["error"] == nil || len(e.s.Proposals(c.ID)) != 0 || len(e.sent) != 0 {
+		t.Fatalf("legacy Ask executed or proposed: %v", r)
 	}
-	if r := result(e, ch); r["error"] != nil || len(e.sent) != 1 {
-		t.Fatalf("always allow = %v sent=%d", r, len(e.sent))
+	if _, err := e.s.SetClientPolicy(ctx, c.ID, tb.GroupSend, tb.DecisionAsk); err == nil {
+		t.Fatal("new Ask policy was accepted")
 	}
-	if second := result(e, e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "b", "request_id": "r2"})); second["error"] != nil || len(e.sent) != 2 {
-		t.Fatalf("after always allow = %v", second)
+	if _, err := e.s.SetClientPolicies(ctx, c.ID, []tb.Group{tb.GroupSend, tb.GroupPhone}, tb.DecisionAllow); err == nil {
+		t.Fatal("Allow all accepted an unavailable group")
 	}
-	cs, _ := e.s.Clients(ctx)
-	if cs[0].Grant.Policy.Decide(tb.GroupSend) != tb.DecisionAllow || cs[0].Epoch != c.Epoch {
-		t.Fatalf("policy %+v epoch %d->%d", cs[0].Grant.Policy, c.Epoch, cs[0].Epoch)
+	updated, err := e.s.SetClientPolicies(ctx, c.ID, []tb.Group{tb.GroupRead, tb.GroupSend}, tb.DecisionAllow)
+	if err != nil || updated.Epoch != c.Epoch || !sameGrantIgnoringPolicy(c.Grant, updated.Grant) {
+		t.Fatalf("unexpected grant or epoch change: %v, %v", updated, err)
+	}
+	if r := call(otherCred, "", "global"); r["error"] == nil || len(e.s.Proposals(other.ID)) != 0 {
+		t.Fatalf("Allow all changed a second client or inherited Ask proposed: %v", r)
+	}
+	if r := call(cred, sid, "other"); r["error"] == nil {
+		t.Fatalf("Allow all widened profile access: %v", r)
+	}
+	if r := call(cred, sid, "global"); r["error"] != nil || len(e.sent) != 1 {
+		t.Fatalf("explicit allowance did not work: %v, sent=%d", r, len(e.sent))
 	}
 	if _, err := e.s.SetClientPolicy(ctx, c.ID, tb.GroupSend, tb.DecisionNever); err != nil {
 		t.Fatal(err)
@@ -661,8 +702,8 @@ func TestClientApprovalPolicy(t *testing.T) {
 	if raw, _ := json.Marshal(list); strings.Contains(string(raw), "mux_send_message") {
 		t.Fatal("blocked group still listed")
 	}
-	if _, err := e.s.SetClientPolicy(ctx, c.ID, tb.GroupPhone, tb.DecisionAllow); err == nil {
-		t.Fatal("phone policy accepted for an MCP client")
+	if r := call(cred, sid, "global"); r["error"] == nil || len(e.sent) != 1 {
+		t.Fatalf("blocked call executed: %v", r)
 	}
 	for _, a := range e.s.Audit() {
 		if a.Event == tb.AuditAutoApproved && a.SessionID == c.ID {
@@ -670,6 +711,25 @@ func TestClientApprovalPolicy(t *testing.T) {
 		}
 	}
 	t.Fatal("the allowed send has no audit entry")
+}
+
+func TestAllowAllCannotGrantBlankClientDataOrActions(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c, cred := e.addClient(tb.Grant{})
+	groups := []tb.Group{tb.GroupRead, tb.GroupLocal, tb.GroupSend, tb.GroupOrganize,
+		tb.GroupContacts, tb.GroupDelete, tb.GroupCalendar, tb.GroupSettings}
+	if _, err := e.s.SetClientPolicies(ctx, c.ID, groups, tb.DecisionAllow); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := e.rpcOK(cred, "", "tools/list", nil)
+	raw, _ := json.Marshal(list)
+	if strings.Contains(string(raw), "mux_search_chats") || strings.Contains(string(raw), "mux_send_message") {
+		t.Fatalf("blank client gained access: %s", raw)
+	}
+	if e.s.Config().Enabled {
+		t.Fatal("Allow all enabled the server")
+	}
 }
 
 // Assistant-only scopes such as sending feedback can never be granted to an MCP client.

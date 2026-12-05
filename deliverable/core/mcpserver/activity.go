@@ -44,8 +44,7 @@ type ProposalView struct {
 	Profile string          `json:"profile_id,omitempty"`
 	Expires time.Time       `json:"expires"`
 	Error   *tb.Error       `json:"error,omitempty"`
-	// Reason says why the card shows although its group is allowed; such a card offers no
-	// Always allow, so Group is empty.
+	// Reason describes the safety rule that requires review for an allowed action.
 	Reason string `json:"reason,omitempty"`
 }
 

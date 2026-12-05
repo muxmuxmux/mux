@@ -69,7 +69,12 @@ func allowedHosts(cfg Config) []string {
 	return h
 }
 
-func baseURL(r *http.Request) string { return "https://" + r.Host }
+func baseURL(r *http.Request) string {
+	if r.TLS != nil {
+		return schemeHTTPS + "://" + r.Host
+	}
+	return schemeHTTP + "://" + r.Host
+}
 
 // ---- JSON-RPC ----
 
@@ -267,7 +272,7 @@ type wireTool struct {
 }
 
 func (s *Server) toolsList(ctx context.Context, c *Client) (any, *rpcError) {
-	p, err := s.principal(c)
+	p, err := s.principal(ctx, c)
 	if err != nil {
 		return nil, &rpcError{Code: -32603, Message: "session unavailable"}
 	}
@@ -308,7 +313,7 @@ func (s *Server) toolsCall(ctx context.Context, c *Client, params json.RawMessag
 	default:
 		return toolError(tb.Errorf(tb.ErrTemporarilyUnavailable, "server is busy")), nil
 	}
-	pr, err := s.principal(c)
+	pr, err := s.principal(ctx, c)
 	if err != nil {
 		return nil, &rpcError{Code: -32603, Message: "session unavailable"}
 	}

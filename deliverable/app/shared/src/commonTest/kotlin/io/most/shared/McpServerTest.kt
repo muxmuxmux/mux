@@ -41,6 +41,24 @@ class McpServerTest {
     }
 
     @Test
+    fun connectionProtocolDefaultsToHttpsAndHttpSurvivesStatusCopy() {
+        val legacy = MostJson.decodeFromJsonElement<McpStatus>(MostJson.parseToJsonElement("{}"))
+        assertEquals("https", legacy.config.scheme)
+        val status = MostJson.decodeFromJsonElement<McpStatus>(MostJson.parseToJsonElement("""{"scheme":"http"}"""))
+        val updated = MostJson.encodeToJsonElement(status.config.copy(enabled = true)).jsonObject
+        assertEquals(MostJson.parseToJsonElement("\"http\""), updated["scheme"])
+    }
+
+    @Test
+    fun legacyMcpProposalChoicesDisplayAsDenied() {
+        assertFalse(mcpGroupAllowed(mapOf("read" to "ask"), "read"))
+        assertFalse(mcpGroupAllowed(emptyMap(), "send"))
+        assertTrue(mcpGroupAllowed(emptyMap(), "read"))
+        assertTrue(mcpGroupAllowed(mapOf("send" to "allow"), "send"))
+        assertFalse(mcpGroupAllowed(mapOf("phone" to "allow"), "phone"))
+    }
+
+    @Test
     fun entriesAndProposalsDecodeFromCore() {
         val raw = MostJson.parseToJsonElement("""{"id":7,"client_id":"abc","time":"2026-12-01T10:00:00Z","kind":"proposal",
             "proposal":{"operation_id":"op_1","tool":"mux_send_message","state":"pending","summary":"Send to Alice",

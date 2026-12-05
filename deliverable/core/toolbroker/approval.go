@@ -398,8 +398,10 @@ func (b *Broker) Approve(proposalID string) (string, error) {
 		b.mu.Unlock()
 		return "", Errorf(ErrStaleReview, "proposal is %s", p.State)
 	}
-	if ss := b.sessions[p.key]; ss == nil || ss.epoch != p.epoch {
+	if ss := b.sessions[p.key]; ss == nil || ss.epoch != p.epoch ||
+		(ss.src == SourceMCPClient && ss.policy.Decide(p.Group) == DecisionNever) {
 		p.State, p.Updated = OpCancelled, now
+		b.signalLocked(p.ID, decision{state: OpCancelled})
 		snap := p.snapshot()
 		b.mu.Unlock()
 		b.notifyProposals([]*Proposal{snap})
