@@ -317,8 +317,15 @@ func (c *Core) previewArchiveTransfer(ctx context.Context, p archiveTransferPara
 		},
 	}
 	err = portablebackup.WithTransferArchive(ctx, parent, staged.StageToken, review.receipt, selection,
-		func(preview portablebackup.CurrentArchivePreview, _ store.CurrentArchiveImport) error {
+		func(preview portablebackup.CurrentArchivePreview, archive store.CurrentArchiveImport) error {
 			review.preview.Counts = transferCounts(preview)
+			if preview.ContactDecisions > 0 {
+				conflicts, err := c.reads.ArchiveContactConflictCount(ctx, archive)
+				if err != nil {
+					return err
+				}
+				review.preview.Counts["contact_decision_conflicts"] = conflicts
+			}
 			review.preview.Unsupported = preview.Unsupported
 			return nil
 		})
@@ -336,7 +343,7 @@ func (c *Core) previewArchiveTransfer(ctx context.Context, p archiveTransferPara
 func transferCounts(preview portablebackup.CurrentArchivePreview) map[string]int64 {
 	return map[string]int64{
 		"contacts": preview.Contacts, "history": preview.Items, "graph": preview.GraphRows,
-		"map": preview.MapRows, "accounts": preview.Accounts,
+		"map": preview.MapRows, "accounts": preview.Accounts, "contact_decisions": preview.ContactDecisions,
 	}
 }
 
@@ -363,13 +370,13 @@ func (c *Core) applyArchiveTransfer(ctx context.Context, p archiveTransferParams
 		return nil, err
 	}
 	c.discardArchiveTransfer(p.Token)
-	added := map[string]int64{"contacts": result.ContactsAdded, "history": result.ItemsAdded, "graph": result.GraphRowsAdded, "accounts": result.AccountsAdded}
+	added := map[string]int64{"contacts": result.ContactsAdded, "history": result.ItemsAdded, "graph": result.GraphRowsAdded, "accounts": result.AccountsAdded, "contact_decisions": result.ContactDecisionsAdded}
 	skipped := map[string]int64{}
 	for category, count := range added {
 		skipped[category] = max(0, r.preview.Counts[category]-count)
 	}
 	return map[string]any{"sha256": p.SHA256, "source_id": r.preview.SourceID, "profile_id": p.ProfileID,
-		"added": added, "skipped": skipped}, nil
+		"added": added, "skipped": skipped, "contact_decision_conflicts": result.ContactDecisionConflicts}, nil
 }
 
 func (c *Core) exportArchiveTransfer(ctx context.Context, path string) (archiveTransferDigest, error) {

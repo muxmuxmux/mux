@@ -33,6 +33,24 @@ func carryRunningLibrary(ctx context.Context, tx *sql.Tx) error {
 }
 
 var runningLibraryCarry = []string{
+	`INSERT OR IGNORE INTO carried_contact_superseded
+		SELECT 'local',c.archive_id,c.source_id FROM live.most_archive_contact_superseded s
+		JOIN live.most_current_archive_contact c ON c.id=s.archive_contact_id
+		UNION ALL
+		SELECT 'local',c.archive_id,c.source_id FROM live.most_current_archive_contact c
+		JOIN live.most_archive_person current ON current.archive_contact_id=c.id
+		WHERE EXISTS (
+			SELECT 1 FROM live.most_archive_person prior
+			WHERE prior.person_id=current.person_id AND prior.profile_id=current.profile_id
+				AND prior.archive_contact_id<c.id
+				AND NOT EXISTS (SELECT 1 FROM live.most_archive_contact_superseded s WHERE s.archive_contact_id=prior.archive_contact_id)
+				AND NOT EXISTS (SELECT network,native_id FROM live.most_current_archive_identity WHERE contact_id=c.id
+					EXCEPT SELECT network,native_id FROM live.most_current_archive_identity WHERE contact_id=prior.archive_contact_id)
+				AND NOT EXISTS (SELECT network,native_id FROM live.most_current_archive_identity WHERE contact_id=prior.archive_contact_id
+					EXCEPT SELECT network,native_id FROM live.most_current_archive_identity WHERE contact_id=c.id)
+		)`,
+	`INSERT OR IGNORE INTO carried_contact_decisions
+		SELECT 'local',archive_id,op_id,ts,kind,args FROM live.most_archive_contact_decision`,
 	`INSERT OR IGNORE INTO carried_accounts
 		SELECT network,archive_id,source_account,kind,provider_id FROM live.most_archive_account`,
 	`INSERT OR IGNORE INTO carried_account_labels

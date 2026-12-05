@@ -270,6 +270,10 @@ private fun ArchiveImportDialog(
                                 chosen = if (selected) chosen + id else chosen - id
                             }
                         }
+                        proof.counts["contact_decisions"]?.takeIf { it > 0 }?.let { Text("Contact merge and split decisions · $it") }
+                        proof.counts["contact_decision_conflicts"]?.takeIf { it > 0 }?.let {
+                            Text("Decisions that differ from existing contacts · $it. Your existing contacts keep their grouping.")
+                        }
                         proof.counts["accounts"]?.let { Text("Account descriptors · $it") }
                         if (proof.unsupported.values.any { it > 0 }) {
                             Text("Stays in the archive")
@@ -311,7 +315,11 @@ private fun ArchiveImportDialog(
 }
 
 private fun archiveCategoryName(category: String): String =
-    archiveCategories[category] ?: if (category == "accounts") "Account descriptors" else archiveLabel(category)
+    archiveCategories[category] ?: when (category) {
+        "accounts" -> "Account descriptors"
+        "contact_decisions" -> "Contact merge and split decisions"
+        else -> archiveLabel(category)
+    }
 
 private fun archiveImportIssue(error: Exception): String = when ((error as? CoreError)?.code) {
     "archive_disk_full", "archive_workspace_full" -> "There is insufficient private storage to verify the archive."

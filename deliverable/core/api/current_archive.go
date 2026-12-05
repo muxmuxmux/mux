@@ -63,7 +63,7 @@ func (c *Core) applyArchive(ctx context.Context, profileID string, archive store
 		}
 	}
 	receipt, err := c.Store.ApplyCurrentArchive(ctx, profileID, archive)
-	if err == nil && receipt.ContactsAdded+receipt.IdentitiesAdded+receipt.ConversationsAdded+receipt.ItemsAdded+receipt.GraphRowsAdded+receipt.AccountsAdded+receipt.MembersAdded+receipt.ParticipantsAdded > 0 {
+	if err == nil && receipt.ContactDecisionsAdded+receipt.ContactsAdded+receipt.IdentitiesAdded+receipt.ConversationsAdded+receipt.ItemsAdded+receipt.GraphRowsAdded+receipt.AccountsAdded+receipt.MembersAdded+receipt.ParticipantsAdded > 0 {
 		c.publish(map[string]any{"type": "archive.current.changed", "profile_id": receipt.ProfileID})
 	}
 	if err == nil && receipt.GraphRowsAdded > 0 {

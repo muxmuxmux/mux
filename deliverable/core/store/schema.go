@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 60
+const schemaVersion = 61
 
 const providerFactRevisionVersion = 47
 
@@ -1129,6 +1129,8 @@ CREATE INDEX IF NOT EXISTS most_item_ts_idx ON most_item(ts, id) WHERE relation_
 	mailHistorySchema,
 	// v60: canonical read projections and inert account descriptors from portable imports.
 	archiveTransferSchema,
+	// v61 preserves portable contact decisions and source-local supersession.
+	archiveContactDecisionsSchema,
 }
 
 // personMarksSchema is the user-curated person marks, forgotten identities and the person action

@@ -5,7 +5,7 @@ import "strings"
 const (
 	unifiedScope      = "unified-storage"
 	unifiedDB         = "storage.sqlite"
-	unifiedVersion    = 5
+	unifiedVersion    = 6
 	unifiedPlainMagic = "MOST-PORTABLE-PLAIN/1\n"
 	// The USTAR size field contains 11 octal digits. The entry count limit
 	// bounds metadata and also gives the maximum aggregate representable here.
@@ -46,12 +46,12 @@ func (t unifiedTable) carried() unifiedTable {
 }
 
 func unifiedBaseTables(version int) []unifiedTable {
-	if version >= 5 {
+	if version >= 6 {
 		return unifiedTables
 	}
 	tables := make([]unifiedTable, 0, len(unifiedTables))
 	for _, table := range unifiedTables {
-		if table.name == "account_labels" || (version < 4 &&
+		if table.name == "contact_decisions" || table.name == "contact_superseded" || (version < 5 && table.name == "account_labels") || (version < 4 &&
 			(table.name == "contact_details" || table.name == "device_contact_details")) {
 			continue
 		}
@@ -94,6 +94,19 @@ var unifiedTables = []unifiedTable{
 		`SELECT i.network, k.identity_id, k.type, k.value FROM live.most_identity_key k JOIN live.most_identity i ON i.id=k.identity_id`},
 	{"person_identities", "contacts", "person_id INTEGER NOT NULL, identity_id INTEGER NOT NULL, source TEXT NOT NULL, confidence REAL NOT NULL", "person_id, identity_id",
 		`SELECT i.network, p.person_id, p.identity_id, p.source, p.confidence FROM live.most_person_identity p JOIN live.most_identity i ON i.id=p.identity_id`},
+	{"contact_decisions", "contacts", "op_id TEXT NOT NULL, timestamp INTEGER NOT NULL, kind TEXT NOT NULL, args TEXT NOT NULL", "op_id",
+		`SELECT 'local',op_id,ts,kind,json_object(
+			'identities',json(coalesce(args->'$.identities','[]')),
+			'off',json(coalesce(args->'$.off','[]')),
+			'from',json(coalesce(args->'$.from','[]')))
+		FROM live.most_merge_op WHERE kind IN ('merge','split') AND json_valid(args)
+			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.identities','[]')) WHERE value->>'$.network'='mux_archive')
+			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.off','[]')) WHERE value->>'$.network'='mux_archive')
+			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.from','[]')) WHERE value->>'$.network'='mux_archive')`},
+
+	{"contact_superseded", "contacts", "contact_id INTEGER NOT NULL", "contact_id",
+		`SELECT 'local',0 WHERE 0`},
+
 	{"directory_links", "contacts", "identity_id INTEGER NOT NULL, account_id TEXT NOT NULL, origin TEXT NOT NULL, relation TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL", "identity_id, account_id, origin",
 		`SELECT coalesce(a.network,i.network), d.identity_id,d.account_id,d.origin,d.relation,d.first_seen,d.last_seen FROM live.most_identity_source d
    JOIN live.most_identity i ON i.id=d.identity_id LEFT JOIN live.most_account a ON a.id=d.account_id WHERE d.origin <> 'search'`},

@@ -456,6 +456,7 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 	}
 	where = append(where, `NOT EXISTS(SELECT 1 FROM most_archive_person ap WHERE ap.person_id=p.id AND ap.synthetic=1
 		AND NOT (? OR ap.profile_id=?))`)
+	where = append(where, "NOT ("+store.ArchivePersonSupersededSQL+")")
 	args := []any{profile == store.EverythingProfile, profile}
 	if !q.Everyone {
 		where = append(where, `p.tier <> 'directory'`)

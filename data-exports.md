@@ -64,6 +64,14 @@ and relationships take precedence where the source can be matched exactly. Unmat
 their archive provenance. Existing live accounts, preferences, and messages are preserved.
 Reapplying the same source adds only records that were missing or omitted from earlier selections.
 
+With **Contacts** selected, new archives carry the source's explicit contact merges and splits
+alongside its resolved contact groups. Preview counts those decisions separately. Decisions use
+the exact network identities and are retained with their source in the destination profile. A
+newer authenticated export from the same source can update an earlier archive-only grouping when
+it contains the original identities and a later decision. Existing live contacts and another
+profile's records keep their own grouping. An archive from an older Mux version can restore its
+saved contact groups, but cannot recover the manual decisions that produced them.
+
 ### Export and keys
 
 New one-off and scheduled exports write encrypted **.mux** archives with the same generated
