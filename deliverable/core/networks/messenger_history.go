@@ -31,7 +31,7 @@ func (e *HistoryPINError) Error() string {
 }
 
 var (
-	ErrHistoryNoBackup  = errors.New("this Messenger account has no secure storage backup")
+	ErrHistoryNoBackup  = errors.New("this Messenger account has no Secure Storage PIN backup")
 	ErrHistoryRunning   = errors.New("a PIN attempt is already running")
 	ErrHistoryPending   = errors.New("Messenger hasn't confirmed history setup for this device")
 	ErrHistoryPINFormat = errors.New("enter your six-digit PIN")

@@ -257,3 +257,31 @@ func TestEncHistoryPauseStopsPaging(t *testing.T) {
 		t.Fatal("a resumed job did not page")
 	}
 }
+
+func TestEncHistoryProgressForOfflineMacAccount(t *testing.T) {
+	if _, err := networks.Get("messenger"); err != nil {
+		t.Skip("Messenger connector is disabled in this build")
+	}
+	now := time.Now()
+	c := newEncHistoryCore(t, &now)
+	c.cfg.MacHost = true
+	const id = "messenger:fixture"
+	if err := c.Store.UpsertAccount(t.Context(), &store.Account{
+		ID: id, Network: "messenger", Kind: "chat", BridgeID: "messenger", LoginID: "fixture",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	params := json.RawMessage(`{"account_id":"messenger:fixture"}`)
+	raw, err := c.handleMessengerHistory("messenger_history.progress", params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := raw.(map[string]any)
+	if out["supported"] != true || out["connected"] != false {
+		t.Fatalf("offline Mac history progress: %v", out)
+	}
+	_, err = c.handleMessengerHistory("messenger_history.status", params)
+	if messengerHistoryErrorCode(err) != "messenger_history_offline" {
+		t.Fatalf("offline status had unexpected error class: %v", err)
+	}
+}
