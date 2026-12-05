@@ -116,6 +116,7 @@ fun AccountsScreen(
     // Email in Graph's Add more sources opens this screen with Add account showing.
     var pickingNetwork by remember { mutableStateOf(AccountsPicker.consume()) }
     val netById = nets.associateBy { it.id }
+    val unavailableSetup = unavailableMacAccountSetup(platformCapabilities.macSystemSources, netById["gmessages"])
     // Google Photos opens its settings page; every other account its account settings.
     fun open(acc: Account) {
         if (acc.importedPlaceholder) {
@@ -157,7 +158,9 @@ fun AccountsScreen(
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
     val layout = remember(accounts, nativeStates) { accountsLayout(accountsWithNativeSetup(accounts, nativeStates)) }
-    val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup + (nativeNetworks - nativeStates.keys))
+    val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys,
+        phoneSetup + (nativeNetworks - nativeStates.keys),
+        unavailable = unavailableSetup)
         .filterNot { it.network == GPhotosNetwork || it.network in nativeStates }
     Scaffold(
         topBar = { TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) }) },
@@ -210,7 +213,9 @@ fun AccountsScreen(
                 val members = layout.groups[group] ?: continue
                 item(key = "group:${group.name}") { AccountsGroupHeading(group.title) }
                 items(members, key = { "acct:${it.id}" }) { acc ->
-                    AccountListRow(acc, nativeState = nativeStates[acc.network], onClick = { open(acc) })
+                    AccountListRow(acc, nativeState = nativeStates[acc.network],
+                        unavailable = unavailableSetup[acc.network].takeIf { acc.importedPlaceholder },
+                        onClick = { open(acc) })
                 }
             }
             if (layout.groups.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
@@ -235,21 +240,10 @@ fun AccountsScreen(
             items(choices, key = { it.network }) { choice ->
                 val net = netById[choice.network]
                 val setup = sourceSetup[choice.network]
-                val enabled = setup != null || net?.let { it.running || it.needsConfig.isNotBlank() } == true
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled) {
+                AccountSetupPickerRow(choice, enabled = setup != null || net?.let { it.running || it.needsConfig.isNotBlank() } == true,
+                    restoreAccess = choice.network in phoneSetup && choice.accountCount > 0) {
                     pickingNetwork = false
                     if (setup != null) setup() else if (net != null) add(net)
-                }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NetworkIcon(choice.network, 24)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(accountNetworkLabel(choice.network),
-                            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (choice.network in phoneSetup && choice.accountCount > 0) {
-                            Text("Restore access", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    Text(choice.accountCount.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (choices.isEmpty()) item { Text("No networks available", modifier = Modifier.padding(16.dp)) }
@@ -293,6 +287,23 @@ fun AccountsScreen(
 }
 
 @Composable
+internal fun AccountSetupPickerRow(choice: AccountSetupChoice, enabled: Boolean, restoreAccess: Boolean, onClick: () -> Unit) {
+    val canOpen = enabled && choice.unavailable == null
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = canOpen, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        NetworkIcon(choice.network, 24)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (choice.network == "gmessages" && choice.unavailable != null) "Google Messages" else accountNetworkLabel(choice.network),
+                color = if (canOpen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            choice.unavailable?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (restoreAccess) Text("Restore access", style = MaterialTheme.typography.bodySmall)
+        }
+        Text(choice.accountCount.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 private fun AccountsGroupHeading(title: String) {
     Text(title, style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
@@ -303,22 +314,23 @@ private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
 
 /** An account row opens its details and shows its current status. */
 @Composable
-private fun AccountListRow(acc: Account, nativeState: String?, onClick: () -> Unit) {
+internal fun AccountListRow(acc: Account, nativeState: String?, unavailable: String?, onClick: () -> Unit) {
     val health = accountHealth(acc)
     // An address book shows what it last synced (contacts.md), not "Connected".
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
         add(accountNetworkLabel(acc.network))
-        add(if (acc.importedPlaceholder) "Needs sign-in" else nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
+        if (unavailable == null) add(if (acc.importedPlaceholder) "Needs sign-in" else
+            nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
         if (acc.prefs.muted) add("muted")
     }.joinToString(" · ")
     val name = when {
         acc.network == "gmessages" && acc.prefs.label.isBlank() -> "Google Messages (SMS/RCS)"
         acc.network == GPhotosNetwork -> "Google Photos"
-        acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> "On this phone"
+        acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> if (unavailable == null) "On this phone" else "Phone SMS"
         else -> accountDisplayName(acc)
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClickLabel = "Open account settings", onClick = onClick)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = unavailable == null, onClickLabel = "Open account settings", onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(acc.network, 20)
@@ -339,8 +351,10 @@ private fun AccountListRow(acc: Account, nativeState: String?, onClick: () -> Un
                 Text(status, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            unavailable?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
-        Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (unavailable == null) Icon(SettingsGlyphs.Chevron, contentDescription = null,
+            modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
