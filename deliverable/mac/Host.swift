@@ -552,7 +552,7 @@ private final class Host {
             let localForm = method == "login.start" &&
                 ["gmail", "imap", "pop3", "outlook", "github", "matrix", "xmpp", "irc", "linkedin", "discord", "whatsapp", "googlechat",
                  "messenger", "instagram", "x", "reddit", "slack"].contains(network ?? "") &&
-                (network != "slack" || params["flow_id"] as? String == "token") &&
+                (network != "slack" || ["token", "email"].contains(params["flow_id"] as? String ?? "")) &&
                 (network != "discord" || params["flow_id"] as? String == "DEBUG_USERINPUT_token") &&
                 (network != "whatsapp" || params["flow_id"] as? String == "phone")
             let fixtureLogout = method == "account.remove" &&
