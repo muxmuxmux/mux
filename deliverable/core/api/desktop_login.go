@@ -28,7 +28,7 @@ var macLoginFlows = map[string][]string{
 	"messenger":  {"messenger", "facebook"},
 	"instagram":  {"instagram"},
 	"x":          {"cookies"},
-	"linkedin":   {"password"},
+	"linkedin":   {"cookies", "password"},
 	"reddit":     {"browser"},
 	"slack":      {"token"},
 	"muxai":      {"chatgpt", "endpoint"},

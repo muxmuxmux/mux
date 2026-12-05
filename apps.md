@@ -67,17 +67,29 @@ and the Core's login gate use the same per-flow policy. Telegram, WhatsApp, Sign
 Discord, LINE, Matrix, XMPP and IRC use their supported QR, phone or interactive fields.
 Gmail uses an app password, generic IMAP and POP3 support optional verified SMTP, and
 Outlook and Matrix SSO accept the exact return URL from the system browser. GitHub uses
-its token or device flow. Google Chat offers the existing explicit paste flow.
+its token or device flow. Google Chat offers the existing explicit paste flow on Mac.
+To add a system-browser Google Chat sign-in, a project owner must enable Google Chat API in
+a Google Cloud project, configure the consent screen and eligible test users, and register a
+Desktop app OAuth client. Mux would need to open Google's authorization page in the system
+browser, receive the exact loopback callback with state and PKCE, and store tokens in the
+secret store. A Google Chat API connector must use those tokens and request only the scopes
+for its supported operations. The current connector uses Google web session cookies.
 Messenger, Instagram, X and Reddit can use an isolated web sign-in window for their cookie
 flows. Slack can link the workspace selected in its isolated browser window when sign-in
-stays on Slack's domains. LinkedIn offers its password and verification-code flow.
+stays on Slack's domains. LinkedIn offers its own sign-in page in an isolated Mac window,
+followed by Continue on the signed-in feed. Mux uses the session from that window and
+the required headers from the feed's own requests. If LinkedIn refuses the embedded
+window, the existing email and password flow may work when LinkedIn serves its supported
+sign-in form. Mux leaves provider verification and challenges to the user.
 A Mac sign-in creates its own session. Add Meta sessions individually.
 
 Steam needs a Mac transport. Google Messages pairing is unavailable on Mac. Accounts shows
 that limitation in the add-account picker and on imported Google Messages accounts that need
 sign-in. The Android phone remains the supported place to use Google Messages. Phone SMS
-reads texts from Android. The picker and imported Phone SMS rows explain that Mac has no Phone SMS source. Slack external
-SSO, Slack email CAPTCHA and LinkedIn browser login need their provider-specific authentication adapters. Mac Contacts, Calendar and iMessage are separate opt-in sources under Accounts.
+reads texts from Android. The picker and imported Phone SMS rows explain that Mac has no
+Phone SMS source. Slack external SSO and Slack email CAPTCHA need their provider-specific
+authentication adapters. Mac Contacts, Calendar and iMessage are separate opt-in sources
+under Accounts.
 Mux refreshes active Mac sources while the app is open. Android device source permissions are separate. A listed flow is not proof that a provider has accepted a live
 sign-in on this Mac.
 
