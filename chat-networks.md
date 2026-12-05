@@ -55,13 +55,17 @@ restore an official client runs on a new device. On 2026-12-02 the user approved
 `mux`, including enrolling `mux` as a device of the backup and, after that, the connector's upload
 of the user's own encrypted DMs sent from `mux` to the backup.
 
-- **Entry point.** Messenger account settings has **Restore encrypted chat history** (see
-  [login-and-health.md](login-and-health.md#account-settings)). `mux` never asks for the PIN during
+- **Entry point.** On Android and Mac, open **Accounts**, select your linked **Messenger** account,
+  then choose **Restore encrypted chat history**. The row shows when the account needs to reconnect,
+  when restoration is unavailable, and when a progress check can be retried locally. See
+  [account settings](login-and-health.md#account-settings). Mux accepts the six-digit Secure
+  Storage PIN. Meta's 40-character recovery code and other recovery methods are available through
+  Messenger where supported. See [Meta’s Secure Storage documentation](https://engineering.fb.com/wp-content/uploads/2026/05/Minos-Updates-2026-Encrypted-Backups-White-Paper.pdf#page=32). `mux` never asks for the PIN during
   sign-in: the connector's sign-in PIN step stays off, so the restore has one path with one set of
   safeguards.
 - **Status.** Opening the restore asks Messenger whether the account has a PIN backup and how many
   PIN attempts it has left (the backup lookup and the Vesta login init query; neither uses an
-  attempt). An account without a backup says so and offers nothing more.
+  attempt). An account without a PIN backup says so and sends no attempt.
 - **One attempt per tap.** Each tap on **Restore** sends exactly one PIN attempt, the OPAQUE login
   against Meta's HSM-backed Vesta service. `mux` never retries, queues or repeats an attempt, and
   never sends one while another is running. A wrong PIN shows the attempts left that Messenger

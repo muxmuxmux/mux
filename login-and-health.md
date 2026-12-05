@@ -339,8 +339,8 @@ Each account has a settings screen with:
 - **Encryption** (Matrix accounts only): the device ID and fingerprint, whether the device is
   verified, the restored key backup, and the recovery key field with **Verify** (see
   [matrix.md](matrix.md#verification-and-key-backup)).
-- **Encrypted chat history** (Messenger accounts only): **Restore encrypted chat history**, which
-  shows whether the account has a secure storage backup and the PIN attempts Messenger reports left,
+- **Encrypted chat history** (linked Messenger accounts on Android and Mac): **Restore encrypted chat history**, which
+  shows whether the account has a Secure Storage PIN backup and the PIN attempts Messenger reports left,
   then a six-digit PIN field with one **Restore** per attempt (see
   [chat-networks.md](chat-networks.md#messenger-encrypted-history)). The dialog warns that Messenger
   limits PIN attempts. With 2 or fewer attempts left, **Restore** stays disabled until the user
