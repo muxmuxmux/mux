@@ -83,6 +83,7 @@ internal fun unavailableMacAccountSetup(mac: Boolean, messages: NetworkInfo?): M
     if (!mac) return@buildMap
     googleMessagesSetupNote(mac, messages)?.let { put("gmessages", it) }
     put(PhoneSmsNetwork, "Phone SMS reads texts from Android. Mac has no Phone SMS source.")
+    put("steam", "To connect Steam Friends, use mux on Android. Steam sign-in is unavailable on Mac.")
 }
 
 internal fun accountSetupChoices(

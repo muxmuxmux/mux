@@ -55,6 +55,27 @@ class GoogleMessagesAccountSetupOffscreenTest {
         assertEquals(1, tap(androidChoice, enabled = true))
     }
 
+    @Test
+    fun importedSteamAccountAndPickerExplainAndroidSignInWithoutDispatching() {
+        val imported = Account(id = "fixture-steam", kind = "chat", network = "steam",
+            state = "needs_sign_in", importedPlaceholder = true)
+        val mac = unavailableMacAccountSetup(mac = true, messages = null)
+        val guidance = assertNotNull(mac[imported.network])
+        assertTrue(guidance.contains("use mux on Android"))
+        val picker = accountSetupChoices(listOf(imported), emptySet(), emptySet(), emptySet(), mac)
+            .single { it.network == imported.network }
+        assertEquals(guidance, picker.unavailable)
+        assertEquals(0, tap(picker, enabled = true))
+        assertEquals(0, tap { onClick ->
+            AccountListRow(imported, nativeState = null, unavailable = guidance, onClick = onClick)
+        })
+
+        val android = unavailableMacAccountSetup(mac = false, messages = null)
+        val androidChoice = accountSetupChoices(emptyList(), setOf("steam"), emptySet(), emptySet(), android).single()
+        assertNull(androidChoice.unavailable)
+        assertEquals(1, tap(androidChoice, enabled = true))
+    }
+
     private fun tap(choice: AccountSetupChoice, enabled: Boolean): Int =
         tap { onClick -> AccountSetupPickerRow(choice, enabled, restoreAccess = false, onClick = onClick) }
 
