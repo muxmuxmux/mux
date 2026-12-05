@@ -490,6 +490,10 @@ Locations use OpenStreetMap, with no account, key or cost:
   days, and nothing is downloaded ahead of what is on screen. This suits one person's use. For
   heavier use, a tile provider's free tier (MapTiler or Stadia Maps) would need a key that the user
   creates; none is used now.
+- The Mac Map and location views use the same HTTPS tiles. On Mac, successfully decoded tiles
+  are kept in the user's mux cache and reused for seven days before a refresh. Previously viewed
+  tiles can still draw if a refresh fails. The small contact profile previews use the local cache
+  only. An uncached area needs an internet connection, and there is no offline area download.
 - Address search and the address of a picked point use Android's built-in `Geocoder` (on the
   device, through Google Play services, free). Where it has no result, Nominatim
   (`nominatim.openstreetmap.org`) answers instead, at most one request per second, with the same

@@ -8,13 +8,17 @@ import java.io.File
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.file.Files
+import java.nio.file.Path
 
 private const val Unavailable = "Unavailable on this Mac preview."
 
 @Composable actual fun rememberDeviceServices(): DeviceServices = DesktopDeviceServices
 
 private object DesktopDeviceServices : DeviceServices {
-    override suspend fun mapTile(z: Int, x: Int, y: Int): ImageBitmap? = null
+    private val mapTiles = DesktopMapTiles(Path.of(System.getProperty("user.home"), "Library", "Caches", "mux", "tiles"))
+
+    override suspend fun mapTile(z: Int, x: Int, y: Int): ImageBitmap? = mapTiles.tile(z, x, y, cachedOnly = false)
+    override suspend fun cachedMapTile(z: Int, x: Int, y: Int): ImageBitmap? = mapTiles.tile(z, x, y, cachedOnly = true)
     override suspend fun searchPlaces(query: String): List<Place> = emptyList()
     override suspend fun addressOf(lat: Double, lng: Double): String? = null
     override suspend fun upcomingEvents(days: Int): List<CalEvent> = emptyList()
