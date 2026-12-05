@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261204-desktop-account-setup",
+  "buildId": "android-20261204-connect-map-mcp-archive",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2285,6 +2285,16 @@
     {
       "id": "messenger-pin-history-restore",
       "description": "Recover Messenger history with a PIN from Accounts",
+      "destination": "accounts"
+    },
+    {
+      "id": "mcp-external-client-tool-permissions",
+      "description": "Choose tool permissions for an external MCP client",
+      "destination": "accounts"
+    },
+    {
+      "id": "mux-archive-contact-decisions",
+      "description": "Preserve contact merge and split decisions in a Mux archive",
       "destination": "accounts"
     }
   ]
