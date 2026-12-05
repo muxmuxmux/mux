@@ -84,6 +84,11 @@ internal fun unavailableMacAccountSetup(mac: Boolean, messages: NetworkInfo?): M
     googleMessagesSetupNote(mac, messages)?.let { put("gmessages", it) }
     put(PhoneSmsNetwork, "Phone SMS reads texts from Android. Mac has no Phone SMS source.")
     put("steam", "To connect Steam Friends, use mux on Android. Steam sign-in is unavailable on Mac.")
+    put("bonjour", "Bonjour chat discovery is unavailable in mux on Mac. Set it up in mux on Android.")
+    put("bitchat", "Bitchat Bluetooth discovery is unavailable in mux on Mac. Set it up in mux on Android.")
+    put("localsend", "LocalSend discovery is unavailable in mux on Mac. Set it up in mux on Android.")
+    put("kdeconnect", "KDE Connect pairing is unavailable in mux on Mac. Set it up in mux on Android.")
+    put(ArrivalsNetwork, "Quick Share history reads the arrivals folder on Android. Use mux on Android.")
 }
 
 internal fun accountSetupChoices(

@@ -76,6 +76,33 @@ class GoogleMessagesAccountSetupOffscreenTest {
         assertEquals(1, tap(androidChoice, enabled = true))
     }
 
+    @Test
+    fun nearbyArchiveRowsAndPickerExplainAndroidSetupWithoutDispatching() {
+        val networks = setOf("bonjour", "bitchat", "localsend", "kdeconnect", ArrivalsNetwork)
+        val imported = networks.map { network ->
+            Account(id = "fixture-$network", network = network, state = "needs_sign_in", importedPlaceholder = true)
+        }
+        val mac = unavailableMacAccountSetup(mac = true, messages = null)
+        val choices = accountSetupChoices(imported, emptySet(), emptySet(), emptySet(), mac)
+            .filter { it.network in networks }.associateBy { it.network }
+        assertEquals(networks, choices.keys)
+        for (account in imported) {
+            val choice = choices.getValue(account.network)
+            val guidance = assertNotNull(choice.unavailable)
+            assertTrue(guidance.contains("mux on Android"))
+            assertEquals(1, choice.accountCount)
+            assertEquals(0, tap(choice, enabled = true))
+            assertEquals(0, tap { onClick ->
+                AccountListRow(account, nativeState = null, unavailable = guidance, onClick = onClick)
+            })
+        }
+
+        val android = unavailableMacAccountSetup(mac = false, messages = null)
+        val androidChoices = accountSetupChoices(emptyList(), networks, emptySet(), emptySet(), android)
+        assertEquals(networks, androidChoices.map { it.network }.toSet())
+        assertTrue(androidChoices.all { it.unavailable == null })
+    }
+
     private fun tap(choice: AccountSetupChoice, enabled: Boolean): Int =
         tap { onClick -> AccountSetupPickerRow(choice, enabled, restoreAccess = false, onClick = onClick) }
 
