@@ -85,6 +85,11 @@ followed by Continue on the signed-in feed. Mux uses the session from that windo
 the required headers from the feed's own requests. If LinkedIn refuses the embedded
 window, the existing email and password flow may work when LinkedIn serves its supported
 sign-in form. Mux leaves provider verification and challenges to the user.
+In Accounts on Mac, imported Nearby rows retain their archived history and explain that
+Bonjour, Bitchat, LocalSend, KDE Connect and Quick Share setup requires mux on Android.
+Add account shows the same availability. These rows do not start discovery, pairing or
+sign-in. The Android setup for each source stays separate and requires the user's opt-in.
+
 The temporary provider browser opens as a sheet attached to the mux window that starts
 sign-in. Native editing shortcuts and WebKit sign-in controls are available in the sheet.
 The sheet shows when sign-in is ready and enables Continue only when the connector’s
