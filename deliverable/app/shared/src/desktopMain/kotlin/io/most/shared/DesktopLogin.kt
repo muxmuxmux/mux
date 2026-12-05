@@ -80,12 +80,16 @@ internal fun desktopRedirectFields(network: String, signIn: String, returned: St
     }
 }
 
+private val linkedInRequestHeaders = setOf("cookie", "x-li-track", "x-li-page-instance", "user-agent")
+
 private suspend fun webCookies(params: CookiesParams): Map<String, String>? = withContext(Dispatchers.IO) {
     val launcher = System.getProperty("jpackage.app-path") ?: error("Open mux from the Mac app bundle.")
     val helper = Path.of(launcher).resolveSibling("mux-auth")
     val fields = params.fields.map { field ->
         field.copy(sources = field.sources.filter { source ->
             source.type == "cookie" ||
+                (params.networkId == "linkedin" && source.type == "request_header" &&
+                    source.name.lowercase() in linkedInRequestHeaders) ||
                 (params.networkId == "slack" && field.id == "auth_token" &&
                     source.type == "special" && source.name == "fi.mau.slack.auth_token")
         })
@@ -151,6 +155,8 @@ actual fun CookieLoginView(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (browserReturn) {
             "Sign in in your browser. When it returns you to the final page, paste the full address below."
+        } else if (params.networkId == "linkedin") {
+            "Sign in on LinkedIn in the temporary mux window. When your feed loads, click Continue."
         } else {
             "Sign in in the separate mux window. Only this sign-in uses its temporary browser session."
         })
