@@ -119,7 +119,9 @@ fun AccountsScreen(
     // Google Photos opens its settings page; every other account its account settings.
     fun open(acc: Account) {
         if (acc.importedPlaceholder) {
-            netById[acc.network]?.let(::add)
+            if (acc.network == MacMessagesNetwork && platformCapabilities.macSystemSources && SystemSourcesHook.sync != null) {
+                onAccount(setupAccountId(acc.network))
+            } else netById[acc.network]?.let(::add)
             return
         }
         if (acc.network == GPhotosNetwork) AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key))
@@ -153,7 +155,9 @@ fun AccountsScreen(
                 catch (e: Exception) { e.rethrowCancellation(); error = e.message }
             }
         }
-        if (systemSetup != null) for (source in nativeNetworks) put(source) { systemSetup(source) }
+        if (systemSetup != null) for (source in nativeNetworks) put(source) {
+            if (source == MacMessagesNetwork) onAccount(setupAccountId(source)) else systemSetup(source)
+        }
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
     val layout = remember(accounts, nativeStates) { accountsLayout(accountsWithNativeSetup(accounts, nativeStates)) }
@@ -309,7 +313,7 @@ private fun AccountListRow(acc: Account, nativeState: String?, onClick: () -> Un
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
         add(accountNetworkLabel(acc.network))
-        add(if (acc.importedPlaceholder) "Needs sign-in" else nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
+        add(if (acc.importedPlaceholder) "Needs sign-in" else nativeState?.let { systemSourceSummary(acc.network, it) } ?: if (synced) acc.stateMessage else health.label)
         if (acc.prefs.muted) add("muted")
     }.joinToString(" · ")
     val name = when {

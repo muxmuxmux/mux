@@ -71,6 +71,8 @@ final class MacSystemSources {
                         after = next
                     }
                     return "catching_up"
+                } catch MacMessagesError.historyMissing {
+                    return "messages_missing"
                 } catch MacSourceError.denied {
                     return "denied"
                 } catch {

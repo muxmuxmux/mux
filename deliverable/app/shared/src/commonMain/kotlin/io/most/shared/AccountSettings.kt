@@ -161,11 +161,26 @@ fun AccountSettingsScreen(
             info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             if (nativeNetwork != null && nativeState != null) {
                 Section("System access")
-                Text(if (nativeState == "stopped") "Sync is off" else systemSourceSummary(nativeState))
+                Text(systemSourceSummary(nativeNetwork, nativeState))
+                if (nativeNetwork == MacMessagesNetwork) {
+                    if (nativeState == "stopped") {
+                        Text("Import iMessage history from Apple Messages on this Mac. To send, use Messages.")
+                    }
+                    if (nativeState == "stopped" || nativeState == "denied") Text(MacMessagesAccessInstructions)
+                    if (nativeState == "stopped" || nativeState == "messages_missing") {
+                        if (setupNetwork != null) SystemSourcesHook.openMessages?.let { open ->
+                            TextButton(onClick = open) { Text("Open Messages") }
+                        }
+                    }
+                }
                 val busy = systemSourceBusy(nativeState)
                 SystemSourcesHook.sync?.let { sync ->
                     OutlinedButton(onClick = { sync(nativeNetwork) }, enabled = !busy) {
-                        Text(when (nativeState) { "ready" -> "Sync now"; "stopped" -> "Resume sync"; else -> "Retry" })
+                        Text(when (nativeState) {
+                            "ready" -> "Sync now"
+                            "stopped" -> if (setupNetwork == MacMessagesNetwork) "Start syncing" else "Resume sync"
+                            else -> "Retry"
+                        })
                     }
                 }
                 SystemSourcesHook.stop?.takeUnless { nativeState == "stopped" }?.let { stop ->

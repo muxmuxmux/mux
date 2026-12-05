@@ -10,11 +10,16 @@ object SystemSourcesHook {
     var openMessages: (() -> Unit)? = null
 }
 
-internal fun systemSourceSummary(state: String): String = when (state) {
+internal const val MacMessagesNetwork = "imessage"
+
+internal fun systemSourceSummary(network: String, state: String): String = when (state) {
     "ready" -> "Synced from this Mac"
     "limited", "limited_catching_up" -> "Allow full Photos access in System Settings to browse the library"
     "catching_up" -> "Importing history"
-    "denied" -> "Allow access in System Settings → Privacy & Security, then retry"
+    "denied" -> if (network == MacMessagesNetwork) "Full Disk Access needed"
+        else "Allow access in System Settings → Privacy & Security, then retry"
+    "messages_missing" -> "Set up Apple Messages on this Mac"
+    "stopped" -> "Sync is off"
     "restricted" -> "macOS restricts access to this source"
     "permission_error" -> "macOS could not complete the permission request. Select this source to retry"
     "core_unavailable" -> "Waiting for the local Core. Select this source to retry"
@@ -24,9 +29,14 @@ internal fun systemSourceSummary(state: String): String = when (state) {
     else -> "Could not read this source. Retry"
 }
 
-internal val nativeMacNetworks = setOf("maccontacts", "maccalendar", "imessage", "macphotos")
+internal val nativeMacNetworks = setOf("maccontacts", "maccalendar", MacMessagesNetwork, "macphotos")
 
 private const val SetupAccountPrefix = "mac-source:"
+
+internal const val MacMessagesAccessInstructions =
+    "Allow mux in System Settings → Privacy & Security → Full Disk Access. Reopen mux if macOS asks."
+
+internal fun setupAccountId(network: String): String = SetupAccountPrefix + network
 
 internal fun setupSourceFromAccountId(id: String): String? =
     id.takeIf { it.startsWith(SetupAccountPrefix) }?.removePrefix(SetupAccountPrefix)
@@ -34,7 +44,7 @@ internal fun setupSourceFromAccountId(id: String): String? =
 internal fun accountsWithNativeSetup(accounts: List<Account>, states: Map<String, String>): List<Account> =
     accounts + states.keys.filter { network -> accounts.none { it.network == network && it.state != "UNCONFIGURED" } }
         .map { network ->
-            Account(id = SetupAccountPrefix + network, network = network, remoteName = accountNetworkLabel(network))
+            Account(id = setupAccountId(network), network = network, remoteName = accountNetworkLabel(network))
         }
 
 internal fun systemSourceBusy(state: String): Boolean = state == "waiting" || state == "syncing"
