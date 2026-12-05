@@ -143,8 +143,9 @@ internal class MacArchiveScheduleFolder(private val root: Path) : ArchiveSchedul
     ): ArchiveFolderEntry {
         verifyRoot()
         val target = root.resolve(name)
+        requireDestinationSpace(fingerprint.bytes)
         val pending = Files.createTempFile(root, "pending-", "-$name.part")
-        val pendingKey = attrs(pending).fileKey()
+        var pendingKey = attrs(pending).fileKey()
         var targetKey: Any? = null
         try {
             draft.inputStream().use { input ->
@@ -158,9 +159,13 @@ internal class MacArchiveScheduleFolder(private val root: Path) : ArchiveSchedul
                 throw collision
             } catch (error: Exception) {
                 if (error !is UnsupportedOperationException && error !is java.nio.file.FileSystemException) throw error
+                // Keep at most one destination-sized copy even on volumes without hard links.
+                check(deleteCreated(pending, pendingKey))
+                pendingKey = null
+                requireDestinationSpace(fingerprint.bytes)
                 Files.newOutputStream(target, WRITE, CREATE_NEW, NOFOLLOW_LINKS).use { output ->
                     targetKey = attrs(target).fileKey()
-                    check(Files.newInputStream(pending, READ, NOFOLLOW_LINKS).use { it.copyArchiveTo(output) } == fingerprint)
+                    check(draft.inputStream().use { it.copyArchiveTo(output) } == fingerprint)
                 }
             }
             val published = entry(target)
@@ -174,12 +179,22 @@ internal class MacArchiveScheduleFolder(private val root: Path) : ArchiveSchedul
         }
     }
 
-    private fun deleteCreated(path: Path, key: Any?) {
-        if (key != null) runCatching {
-            verifyRoot()
-            if (attrs(path).fileKey() == key) Files.delete(path)
+    private fun requireDestinationSpace(bytes: Long) {
+        val available = try {
+            Files.getFileStore(root).usableSpace
+        } catch (_: java.io.IOException) {
+            return
         }
+        if (available < bytes) throw ArchiveDestinationSpace(bytes, available)
     }
+
+    private fun deleteCreated(path: Path, key: Any?): Boolean = key != null && runCatching {
+        verifyRoot()
+        if (attrs(path).fileKey() != key) false else {
+            Files.delete(path)
+            true
+        }
+    }.getOrDefault(false)
 
     override suspend fun confirmedMissing(entry: ArchiveFolderEntry): Boolean = runCatching {
         verifyRoot()

@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.PersistableBundle
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.system.ErrnoException
+import android.system.OsConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -197,7 +199,7 @@ internal class AndroidArchiveFolder(
                 if (rows.getString(2) == Document.MIME_TYPE_DIR) continue
                 val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
                 val entry = ArchiveFolderEntry(uri.toString(), checkNotNull(rows.getString(1)),
-                    rows.getLong(3).takeUnless { rows.isNull(3) }, rows.getLong(4),
+                    rows.getLong(3).takeIf { !rows.isNull(3) && it >= 0 }, rows.getLong(4),
                     readable = rows.getInt(5) and Document.FLAG_VIRTUAL_DOCUMENT == 0)
                 entries += entry
             }
@@ -268,6 +270,11 @@ internal class AndroidArchiveFolder(
                     if (!writeStarted || !deleteOwned(OwnedArchive(it, fingerprint))) removeEmpty(it)
                 }
             }
+            val errno = ((error as? ErrnoException) ?: (error.cause as? ErrnoException))?.errno
+            if (errno == OsConstants.ENOSPC || errno == OsConstants.EDQUOT) {
+                throw CoreError("", "archive_disk_full")
+            }
+            if (errno == OsConstants.EFBIG) throw CoreError("", "destination_file_too_large")
             throw error
         }
     }

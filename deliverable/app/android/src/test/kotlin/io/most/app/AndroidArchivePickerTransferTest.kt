@@ -69,7 +69,7 @@ class AndroidArchivePickerTransferTest {
             val beforeReadback = listOf("chooser", "archive.current.export", "archive.current.verify_export", "provider write")
             if (validReadback) {
                 assertEquals(true, result.getOrThrow())
-                assertEquals(beforeReadback + "archive.current.verify_export", calls)
+                assertEquals(beforeReadback, calls)
             } else {
                 assertEquals(beforeReadback, calls)
                 assertTrue(result.exceptionOrNull()!!.message!!.contains("saved archive verification"))
@@ -77,7 +77,7 @@ class AndroidArchivePickerTransferTest {
         }
     }
 
-    @Test fun pickedImportStillStagesExactBytes() {
+    @Test fun pickedImportStillStagesExactBytes() = runBlocking {
         val imported = stagePickedArchive(temporary.newFile("import-input")) { ByteArrayInputStream(fixture) }
         assertArrayEquals(fixture, File(imported.path).readBytes())
         imported.remove()

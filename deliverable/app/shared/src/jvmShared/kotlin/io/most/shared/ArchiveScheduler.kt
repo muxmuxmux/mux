@@ -15,11 +15,9 @@ import kotlinx.serialization.json.*
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.MessageDigest
 import java.util.UUID
 
 const val ArchiveWeekMillis = 7 * 24 * 60 * 60 * 1000L
-const val ArchiveMaxBytes = (1L shl 30) + (192L shl 20)
 private const val MaxOwnedArchives = 20
 private const val MaxRememberedDigests = 2048
 private const val RetryMillis = 15 * 60 * 1000L
@@ -67,7 +65,7 @@ data class ArchiveScheduleRecord(
 
 @Serializable
 data class ArchiveFingerprint(val sha256: String, val bytes: Long) {
-    init { require(bytes in 1..ArchiveMaxBytes && sha256.matches(Regex("[a-f0-9]{64}"))) }
+    init { require(bytes > 0 && sha256.matches(Regex("[a-f0-9]{64}"))) }
 }
 
 @Serializable
@@ -102,21 +100,9 @@ suspend fun InputStream.copyArchive(to: File? = null): ArchiveFingerprint =
     to?.outputStream().use { output -> copyArchiveTo(output) }
 
 suspend fun InputStream.copyArchiveTo(output: OutputStream?): ArchiveFingerprint {
-    val task = currentCoroutineContext()
-    val hash = MessageDigest.getInstance("SHA-256")
-    var count = 0L
-    val buffer = ByteArray(64 * 1024)
-    while (true) {
-        task.ensureActive()
-        val n = read(buffer)
-        if (n < 0) break
-        count += n
-        if (count > ArchiveMaxBytes) throw CoreError("", "archive_too_large")
-        hash.update(buffer, 0, n)
-        output?.write(buffer, 0, n)
-    }
-    if (count == 0L) throw CoreError("", "archive_empty")
-    return ArchiveFingerprint(hash.digest().joinToString("") { "%02x".format(it) }, count)
+    val receipt = ArchiveTransferFiles.copy(this, output)
+    if (receipt.bytes == 0L) throw CoreError("", "archive_empty")
+    return ArchiveFingerprint(receipt.sha256, receipt.bytes)
 }
 
 abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleController {
@@ -330,7 +316,6 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
                 var token: String? = null
                 try {
                     if (!entry.readable) throw CoreError("", "archive_unavailable")
-                    if ((entry.bytes ?: 0) > ArchiveMaxBytes) throw CoreError("", "archive_too_large")
                     val staged = stage().also { draft = it }
                     val fingerprint = selected.open(entry).use { it.copyArchive(staged) }
                     if (fingerprint.sha256 in record.previousDigests || record.pendingExport?.fingerprint == fingerprint ||
@@ -417,9 +402,8 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
             val selected = requireFolder()
             phase = ArchiveExportStage.Prepare
             val staged = stage().also { draft = it }
-            val receipt = call("archive.current.export") { put("path", staged.absolutePath) }
-            val fingerprint = ArchiveFingerprint(receipt.requiredText("sha256"), receipt.getValue("bytes").jsonPrimitive.long)
-            verifyExport(staged, fingerprint)
+            val receipt = ArchiveTransferFiles.create(core, staged)
+            val fingerprint = ArchiveFingerprint(receipt.sha256, receipt.bytes)
             mutableState.value = mutableState.value.copy(exportSchedule = mutableState.value.exportSchedule.copy(
                 message = "Writing and reopening export…"))
             phase = ArchiveExportStage.Publish
@@ -526,27 +510,11 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
     private fun retentionWarning() = persist(record.copy(exporting = record.exporting.copy(
         message = "Export verified. Some older files could not be removed safely.")))
 
-    private suspend fun verifyProviderCopy(selected: ArchiveScheduleFolder, entry: ArchiveFolderEntry, fingerprint: ArchiveFingerprint) {
-        val readback = stage()
-        try {
-            check(selected.open(entry).use { it.copyArchive(readback) } == fingerprint)
-            verifyExport(readback, fingerprint)
-        } finally {
-            cleanStage(readback)
-        }
-    }
+    private suspend fun verifyProviderCopy(selected: ArchiveScheduleFolder, entry: ArchiveFolderEntry, fingerprint: ArchiveFingerprint) =
+        verifySavedArchive(selected.open(entry), ArchiveExportReceipt(fingerprint.sha256, fingerprint.bytes))
 
     private fun remember(digests: List<String>): Set<String> =
         (record.previousDigests + digests).toList().takeLast(MaxRememberedDigests).toSet()
-
-    private suspend fun verifyExport(file: File, fingerprint: ArchiveFingerprint) {
-        val reply = call("archive.current.verify_export") {
-            put("path", file.absolutePath)
-            put("sha256", fingerprint.sha256)
-            put("bytes", fingerprint.bytes)
-        }
-        check(reply.requiredText("sha256") == fingerprint.sha256 && reply.getValue("bytes").jsonPrimitive.long == fingerprint.bytes)
-    }
 
     private suspend fun call(method: String, params: JsonObjectBuilder.() -> Unit = {}): JsonObject =
         core.call(method, buildJsonObject(params)).jsonObject
@@ -558,7 +526,8 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
         "archive_empty" -> "empty"
         "archive_unavailable" -> "unreadable"
         "archive_wrong_key", "archive_key_required" -> "locked"
-        "archive_corrupt" -> "corrupt"
+        "archive_corrupt", "archive_integrity" -> "corrupt"
+        "archive_disk_full", "archive_workspace_full" -> "could not fit in private storage"
         "archive_too_large" -> "too large"
         "archive_unsupported" -> "unsupported"
         else -> "unverified"
