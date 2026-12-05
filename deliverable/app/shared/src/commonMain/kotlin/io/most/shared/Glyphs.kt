@@ -541,6 +541,21 @@ object Glyphs {
         }
     }
 
+    /** Filled speech bubble used for Apple Messages in the one-colour icon style. */
+    val AppleMessages: ImageVector = glyph("apple-messages") {
+        filled {
+            moveTo(12f, 3f)
+            curveTo(17.5f, 3f, 22f, 6.7f, 22f, 11.3f)
+            curveTo(22f, 15.8f, 17.5f, 19.5f, 12f, 19.5f)
+            quadTo(10.4f, 19.5f, 9f, 19.1f)
+            quadTo(6.8f, 21f, 3.5f, 21f)
+            quadTo(5.3f, 19.4f, 5.8f, 17.8f)
+            curveTo(3.4f, 16.3f, 2f, 14f, 2f, 11.3f)
+            curveTo(2f, 6.7f, 6.5f, 3f, 12f, 3f)
+            close()
+        }
+    }
+
     /** The rail's Nearby group: a dot sending out two pairs of waves. */
     val Nearby: ImageVector = glyph("nearby") {
         filled {
@@ -823,7 +838,8 @@ fun networkGlyph(network: String): ImageVector = when (networkIconSource(network
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
     MuxAINetwork -> MuxNetworkMark
-    "androidsms", "imessage" -> Glyphs.Chat
+    "androidsms" -> Glyphs.Chat
+    "imessage" -> Glyphs.AppleMessages
     "macphotos" -> Glyphs.Gallery
     TrackingNetwork -> Glyphs.Parcel
     "androidcalendar", "maccalendar" -> Glyphs.Event

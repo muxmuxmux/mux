@@ -174,6 +174,9 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #   quickshare      W/Quickshare.svg                      sha256 4523c81ff5d8e2145feea00eced17cf588e2833b25c98fdefeb738f46a5a30bb
 #   instagram gradient (hand-copied into NetworkColours.kt)  W/Instagram_logo_2016.svg
 # Bitmap mark (NOTICE), bundled unaltered for the colour network icons only
+#   imessage  Apple Messages AppIcon.icns from macOS 27.0.1, converted to 96x96 PNG in
+#             app/shared/src/desktopMain/resources/io/most/shared/marks/imessage.png
+#             sha256:d6cd229972f2142124eb73da3d970d27efef28a57853ff769681e7f58aa391a7
 # (app/shared/src/androidMain/resources/io/most/shared/marks/bonjour.png, 250x238 RGBA PNG):
 #   bonjour  supplied by the project owner, from https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
 #            sha256 6e9f4d45aa72a4d3fc77bcfb3cd6b9a29a120428958a1c989493959f03796e09

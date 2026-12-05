@@ -854,6 +854,8 @@ and assistant provider rows in Accounts follow the same appearance setting.
   chat's is a speech bubble with two radio arcs, not Apple's logo).
   With colour icons on, Bonjour chat shows Apple's Bonjour mark, a bitmap the project owner supplied,
   unaltered on white (its source and checksum are in `deliverable/deps.lock` and NOTICE).
+  iMessage uses the macOS Messages app icon in colour and a filled Messages speech bubble in
+  one-colour mode. Account setup and sign-in headers use the same shared mark as account rows.
   Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
   envelope with an "O" tile) in both styles.
   Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace, generic

@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -199,7 +200,12 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("${networkLabel(network)}: $flowName") },
+        TopAppBar(title = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                NetworkIcon(network, 20)
+                Text("${networkLabel(network)}: $flowName")
+            }
+        },
             navigationIcon = { TextButton(onClick = { cancelAndLeave() }) { Text("Cancel") } })
     }) { padding ->
         // A cookie step hosts a full-height web page, which cannot live inside a scrolling column.

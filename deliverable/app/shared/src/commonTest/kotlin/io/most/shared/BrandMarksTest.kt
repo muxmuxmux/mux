@@ -36,7 +36,7 @@ class BrandMarksTest {
     @Test
     fun networksWithFunctionalGlyphsKeepThem() {
         assertSame(Glyphs.Irc, networkGlyph("irc"))
-        assertSame(Glyphs.Chat, networkGlyph("imessage"))
+        assertSame(Glyphs.AppleMessages, networkGlyph("imessage"))
         assertSame(Glyphs.Gallery, networkGlyph("macphotos"))
         assertSame(Glyphs.Bonjour, networkGlyph("bonjour"))
         assertSame(Glyphs.Mail, networkGlyph("imap"))
