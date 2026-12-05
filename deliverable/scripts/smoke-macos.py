@@ -112,6 +112,7 @@ def verify(root):
         ("discord", "DEBUG_USERINPUT_token", "user_input"),
         ("matrix", "sso", "user_input"),
         ("xmpp", "password", "user_input"),
+        ("linkedin", "cookies", "cookies"),
         ("linkedin", "password", "user_input"),
         ("googlechat", "paste", "user_input"),
         ("messenger", "messenger", "cookies"),
