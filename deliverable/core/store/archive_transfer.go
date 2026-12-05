@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 )
 
 const archiveTransferSchema = `
@@ -124,7 +125,13 @@ const archiveTransferVersion = 60
 func projectArchiveLibrary(ctx context.Context, tx *sql.Tx, archiveID string) error {
 	// Existing archive scopes and projections already encode which categories were selected.
 	// Every statement is safe to rerun and appends only archive-owned rows.
+	decisionMatch := ""
+	if archiveID != "" {
+		decisionMatch = `AND (NOT EXISTS (SELECT 1 FROM most_archive_contact_decision d WHERE d.archive_id=c.archive_id)
+			OR count(DISTINCT ai.source_id)=(SELECT count(*) FROM most_current_archive_identity i WHERE i.contact_id=c.id))`
+	}
 	for _, query := range archiveProjectionSQL {
+		query = strings.ReplaceAll(query, "{{contact_decisions}}", decisionMatch)
 		if _, err := tx.ExecContext(ctx, query, sql.Named("archive", archiveID)); err != nil {
 			return err
 		}
@@ -142,7 +149,7 @@ var archiveProjectionSQL = []string{
 	JOIN most_identity i ON i.network=ai.network AND i.native_id=ai.native_id
 	JOIN most_person_identity link ON link.identity_id=i.id
 	WHERE (@archive='' OR a.id=@archive)
-	GROUP BY c.id HAVING count(DISTINCT link.person_id)=1
+	GROUP BY c.id HAVING count(DISTINCT link.person_id)=1 {{contact_decisions}}
 	ON CONFLICT DO NOTHING`,
 	// Consecutive signed snapshots of the same installation can contain the same person.
 	// Match a unique prior person using the complete nonempty exact identity set.

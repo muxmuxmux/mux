@@ -51,9 +51,15 @@ func currentCarriedArchives(ctx context.Context, db *sql.DB, outer store.Current
 	if manifest.Version >= 5 {
 		tables = append(tables, "account_labels")
 	}
+	if manifest.Version >= 6 {
+		tables = append(tables, "contact_decisions", "contact_superseded")
+	}
 	var unions []string
 	for _, table := range []string{"accounts", "identities", "conversations", "messages"} {
 		unions = append(unions, "SELECT archive_id FROM carried_"+table)
+	}
+	if manifest.Version >= 6 && includes(selection.Categories, "contacts") {
+		unions = append(unions, "SELECT archive_id FROM carried_contact_decisions")
 	}
 	rows, err := db.QueryContext(ctx, strings.Join(unions, " UNION ")+" ORDER BY archive_id LIMIT 4097")
 	if err != nil {
@@ -116,14 +122,27 @@ func currentCarriedArchives(ctx context.Context, db *sql.DB, outer store.Current
 				})
 		}
 		if includes(selection.Categories, "contacts") {
+			if manifest.Version >= 6 {
+				before := preview.ContactDecisions
+				if err := setArchiveContactDecisions(ctx, db, prefix, preview, &archive); err != nil {
+					return nil, err
+				}
+				preview.Unsupported["carried_contacts"] -= preview.ContactDecisions - before
+			}
 			var contacts, withoutIdentity int64
-			query := prependArchiveScope(prefix, currentArchiveContactCounts)
+			seats := archiveContactSeats(manifest.Version)
+			countQuery := currentArchiveContactCounts
+			if manifest.Version >= 6 {
+				countQuery = seats + ` SELECT (SELECT count(DISTINCT contact_id) FROM eligible_seats),
+					(SELECT count(*) FROM people WHERE id NOT IN (SELECT contact_id FROM eligible_seats))`
+			}
+			query := prependArchiveScope(prefix, countQuery)
 			if err := db.QueryRowContext(ctx, query).Scan(&contacts, &withoutIdentity); err != nil {
 				return nil, err
 			}
 			if contacts > 0 {
 				preview.Contacts += contacts
-				archive.Contacts = scopedArchiveContacts(ctx, db, manifest.Version, prefix)
+				archive.Contacts = scopedArchiveContacts(ctx, db, manifest.Version, prefix, seats)
 			}
 			// Categories count primary contacts. Other successfully used records are
 			// counted separately from genuinely orphaned retained source rows.
@@ -181,7 +200,7 @@ func currentCarriedArchives(ctx context.Context, db *sql.DB, outer store.Current
 				setArchiveHistory(ctx, db, prefix, &archive)
 			}
 		}
-		if archive.Accounts != nil || archive.Contacts != nil || archive.Conversations != nil {
+		if archive.Accounts != nil || archive.Contacts != nil || archive.Conversations != nil || archive.ContactDecisions != nil {
 			archives = append(archives, archive)
 		}
 	}

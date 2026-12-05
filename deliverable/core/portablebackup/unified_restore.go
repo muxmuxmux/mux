@@ -183,6 +183,17 @@ var mainMaterialization = []materialization{
 	{"person_identities", `INSERT INTO most_person_identity(person_id,identity_id,source,confidence)
   SELECT p.person_id,p.identity_id,p.source,p.confidence FROM recovery.person_identities p
    JOIN most_person a ON a.id=p.person_id JOIN most_identity b ON b.id=p.identity_id`},
+	{"contact_decisions", `INSERT INTO most_merge_op(op_id,ts,kind,args)
+		SELECT d.op_id,d.timestamp,d.kind,d.args FROM recovery.contact_decisions d
+		WHERE NOT EXISTS (
+			SELECT 1 FROM json_each(d.args->'$.identities') r
+			WHERE NOT EXISTS (SELECT 1 FROM most_identity i WHERE i.network=r.value->>'$.network' AND i.native_id=r.value->>'$.native_id')
+			UNION ALL SELECT 1 FROM json_each(d.args->'$.off') r
+			WHERE NOT EXISTS (SELECT 1 FROM most_identity i WHERE i.network=r.value->>'$.network' AND i.native_id=r.value->>'$.native_id')
+			UNION ALL SELECT 1 FROM json_each(d.args->'$.from') r
+			WHERE NOT EXISTS (SELECT 1 FROM most_identity i WHERE i.network=r.value->>'$.network' AND i.native_id=r.value->>'$.native_id')
+		)`},
+
 	{"contact_details", `INSERT INTO most_pref(scope,key,value,updated_ts)
    SELECT scope,key,value,updated_ts FROM recovery.contact_details c
    WHERE key GLOB 'contact_detail:*' AND json_valid(value) AND json_type(value)='object'

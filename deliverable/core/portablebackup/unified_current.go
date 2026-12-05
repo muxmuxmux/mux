@@ -15,19 +15,20 @@ import (
 
 // CurrentArchivePreview counts the exact projection that can enter a running library.
 type CurrentArchivePreview struct {
-	ProfileID     string           `json:"profile_id,omitempty"`
-	ProfileName   string           `json:"profile_name,omitempty"`
-	Accounts      int64            `json:"accounts"`
-	MapRows       int64            `json:"map_rows"`
-	Contacts      int64            `json:"contacts"`
-	Conversations int64            `json:"conversations"`
-	Items         int64            `json:"items"`
-	Attachments   int64            `json:"attachments"`
-	Unavailable   int64            `json:"unavailable_attachments"`
-	Members       int64            `json:"conversation_memberships"`
-	Participants  int64            `json:"message_participants"`
-	GraphRows     int64            `json:"graph_rows"`
-	Unsupported   map[string]int64 `json:"unsupported"`
+	ProfileID        string           `json:"profile_id,omitempty"`
+	ProfileName      string           `json:"profile_name,omitempty"`
+	Accounts         int64            `json:"accounts"`
+	MapRows          int64            `json:"map_rows"`
+	ContactDecisions int64            `json:"contact_decisions"`
+	Contacts         int64            `json:"contacts"`
+	Conversations    int64            `json:"conversations"`
+	Items            int64            `json:"items"`
+	Attachments      int64            `json:"attachments"`
+	Unavailable      int64            `json:"unavailable_attachments"`
+	Members          int64            `json:"conversation_memberships"`
+	Participants     int64            `json:"message_participants"`
+	GraphRows        int64            `json:"graph_rows"`
+	Unsupported      map[string]int64 `json:"unsupported"`
 }
 
 // WithCurrentArchive reads a retained review and binds all iterators to its checked database.
@@ -128,6 +129,11 @@ func withCurrentArchive(ctx context.Context, parent, token string, expected Unif
 			preview.Unsupported["people_without_identity"] = withoutIdentity
 		}
 		archive.Contacts = currentArchiveContacts(ctx, db, original.Unified.Version)
+		if transfer && original.Unified.Version >= 6 {
+			if err = setArchiveContactDecisions(ctx, db, "", &preview, &archive); err != nil {
+				return err
+			}
+		}
 	}
 	if includes(selection.Categories, "history") {
 		if err = db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM conversations WHERE id>0 AND native_id<>''),
@@ -262,7 +268,16 @@ const currentArchiveContactCounts = currentArchiveContactsCTE + `, contacts AS M
 	(SELECT count(*) FROM people WHERE id NOT IN (SELECT contact_id FROM contacts))`
 
 func currentArchiveContacts(ctx context.Context, db *sql.DB, version int) iter.Seq2[store.CurrentArchiveContact, error] {
-	return scopedArchiveContacts(ctx, db, version, "")
+	return scopedArchiveContacts(ctx, db, version, "", currentArchiveContactsCTE)
+}
+
+func archiveContactSeats(version int) string {
+	if version < 6 {
+		return currentArchiveContactsCTE
+	}
+	return currentArchiveContactsCTE + `, eligible_seats AS (
+		SELECT * FROM seats WHERE NOT EXISTS (SELECT 1 FROM contact_superseded s WHERE s.contact_id=seats.contact_id)
+	)`
 }
 
 func currentArchiveContactFields(version int) string {
@@ -276,14 +291,18 @@ func currentArchiveContactFields(version int) string {
 	return fields
 }
 
-func scopedArchiveContacts(ctx context.Context, db *sql.DB, version int, prefix string) iter.Seq2[store.CurrentArchiveContact, error] {
+func scopedArchiveContacts(ctx context.Context, db *sql.DB, version int, prefix, seats string) iter.Seq2[store.CurrentArchiveContact, error] {
 	fields := currentArchiveContactFields(version)
-	return archiveRows(ctx, db, prependArchiveScope(prefix, currentArchiveContactsCTE)+`, all_fields AS (`+fields+`), identity_fields AS (
+	table := "seats"
+	if seats != currentArchiveContactsCTE {
+		table = "eligible_seats"
+	}
+	return archiveRows(ctx, db, prependArchiveScope(prefix, seats)+`, all_fields AS (`+fields+`), identity_fields AS (
 		SELECT identity_id,json_group_array(json_object('kind',kind,'value',value) ORDER BY kind,value) AS fields
 		FROM all_fields WHERE length(kind) BETWEEN 1 AND 64 AND length(value) BETWEEN 1 AND 4096 GROUP BY identity_id
 	) SELECT i.contact_id,coalesce(p.name,min(i.name)),json_group_array(json_object('SourceID',i.id,'Network',i.network,
 		'NativeID',i.native_id,'Name',i.name,'Fields',json(coalesce(f.fields,'[]'))) ORDER BY i.id)
-	FROM seats i LEFT JOIN people p ON p.id=i.contact_id LEFT JOIN identity_fields f ON f.identity_id=i.id
+	FROM `+table+` i LEFT JOIN people p ON p.id=i.contact_id LEFT JOIN identity_fields f ON f.identity_id=i.id
 	GROUP BY i.contact_id ORDER BY i.contact_id`, func(row *sql.Rows, value *store.CurrentArchiveContact) error {
 		var identities string
 		if err := row.Scan(&value.SourceID, &value.Name, &identities); err != nil {

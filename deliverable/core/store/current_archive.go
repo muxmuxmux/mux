@@ -82,6 +82,7 @@ type CurrentArchiveImport struct {
 	Transfer              bool
 	Origin                string
 	Carried               []CurrentArchiveImport
+	ContactDecisions      iter.Seq2[ArchiveContactDecision, error]
 	Accounts              iter.Seq2[CurrentArchiveAccount, error]
 	ExpectedActiveProfile string
 	Contacts              iter.Seq2[CurrentArchiveContact, error]
@@ -132,17 +133,19 @@ type CurrentArchiveItem struct {
 }
 
 type CurrentArchiveReceipt struct {
-	ArchiveID              string `json:"archive_id"`
-	ProfileID              string `json:"profile_id"`
-	AccountsAdded          int64  `json:"accounts_added"`
-	ContactsAdded          int64  `json:"contacts_added"`
-	IdentitiesAdded        int64  `json:"identities_added"`
-	ConversationsAdded     int64  `json:"conversations_added"`
-	ItemsAdded             int64  `json:"items_added"`
-	UnavailableAttachments int64  `json:"unavailable_attachments"`
-	MembersAdded           int64  `json:"members_added"`
-	ParticipantsAdded      int64  `json:"participants_added"`
-	GraphRowsAdded         int64  `json:"graph_rows_added"`
+	ArchiveID                string `json:"archive_id"`
+	ProfileID                string `json:"profile_id"`
+	AccountsAdded            int64  `json:"accounts_added"`
+	ContactDecisionConflicts int64  `json:"contact_decision_conflicts"`
+	ContactDecisionsAdded    int64  `json:"contact_decisions_added"`
+	ContactsAdded            int64  `json:"contacts_added"`
+	IdentitiesAdded          int64  `json:"identities_added"`
+	ConversationsAdded       int64  `json:"conversations_added"`
+	ItemsAdded               int64  `json:"items_added"`
+	UnavailableAttachments   int64  `json:"unavailable_attachments"`
+	MembersAdded             int64  `json:"members_added"`
+	ParticipantsAdded        int64  `json:"participants_added"`
+	GraphRowsAdded           int64  `json:"graph_rows_added"`
 }
 
 func ValidCurrentArchiveHash(s string) bool {
@@ -230,7 +233,13 @@ func applyCurrentArchiveScope(ctx context.Context, tx *sql.Tx, archive CurrentAr
 		}
 	}
 	if archive.Transfer {
-		return applyTransferProjection(ctx, tx, archive, receipt)
+		if err := applyArchiveContactDecisions(ctx, tx, archive, receipt); err != nil {
+			return err
+		}
+		if err := applyTransferProjection(ctx, tx, archive, receipt); err != nil {
+			return err
+		}
+		return supersedeArchiveContactGroups(ctx, tx, archive)
 	}
 	return nil
 }

@@ -48,9 +48,9 @@ type PersonSummary struct {
 // loadSummaries returns every person (or only the given ones) with identities and keys.
 func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*PersonSummary, error) {
 	db := e.s.DB
-	filter, args := "", []any{}
+	filter, args := " WHERE NOT ("+store.ArchivePersonSupersededSQL+")", []any{}
 	if len(only) > 0 {
-		filter = ` WHERE p.id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(only)), ",") + `)`
+		filter += ` AND p.id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(only)), ",") + `)`
 		for _, id := range only {
 			args = append(args, id)
 		}
