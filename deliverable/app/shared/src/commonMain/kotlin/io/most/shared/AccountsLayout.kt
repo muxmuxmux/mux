@@ -73,19 +73,24 @@ internal fun accountsLayout(accounts: List<Account>): AccountsLayout {
     return AccountsLayout(groups, imports)
 }
 
-internal data class AccountSetupChoice(val network: String, val accountCount: Int)
+internal data class AccountSetupChoice(val network: String, val accountCount: Int, val unavailable: String? = null)
+
+internal fun googleMessagesSetupNote(mac: Boolean, network: NetworkInfo?): String? =
+    if (mac && network?.flows.isNullOrEmpty()) "Pairing is unavailable on Mac. Use Google Messages on your Android phone."
+    else null
 
 internal fun accountSetupChoices(
     accounts: List<Account>,
     available: Set<String>,
     singleAccountSources: Set<String>,
     restoreAccess: Set<String>,
+    unavailable: Map<String, String> = emptyMap(),
 ): List<AccountSetupChoice> {
     val counts = configuredAccounts(accounts).groupingBy { it.network }.eachCount()
-    return available.mapNotNull { network ->
+    return (available + unavailable.keys).mapNotNull { network ->
         val count = counts[network] ?: 0
         if (network in singleAccountSources && count > 0 && network !in restoreAccess) null
-        else AccountSetupChoice(network, count)
+        else AccountSetupChoice(network, count, unavailable[network])
     }.sortedWith(compareBy(
         { it.accountCount > 0 },
         { accountNetworkLabel(it.network).lowercase() },
