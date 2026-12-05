@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261204-voice-consent-archive",
+  "buildId": "android-20261204-large-archives",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2276,6 +2276,11 @@
       "id": "mux-archive-imported-data-normal-views",
       "description": "Find imported contacts, read-only chats, Graph and Map in their usual views",
       "destination": "inbox"
+    },
+    {
+      "id": "mux-large-archive-transfer",
+      "description": "Export and import larger encrypted Mux archives",
+      "destination": "accounts"
     }
   ]
 }
