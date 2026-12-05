@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261204-large-archives",
+  "buildId": "android-20261204-desktop-account-setup",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2280,6 +2280,11 @@
     {
       "id": "mux-large-archive-transfer",
       "description": "Export and import larger encrypted Mux archives",
+      "destination": "accounts"
+    },
+    {
+      "id": "messenger-pin-history-restore",
+      "description": "Recover Messenger history with a PIN from Accounts",
       "destination": "accounts"
     }
   ]
