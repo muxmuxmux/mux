@@ -71,6 +71,12 @@ its token or device flow. Google Chat offers the existing explicit paste flow.
 Messenger, Instagram, X and Reddit can use an isolated web sign-in window for their cookie
 flows. Slack can link the workspace selected in its isolated browser window when sign-in
 stays on Slack's domains. LinkedIn offers its password and verification-code flow.
+The temporary provider browser opens as a sheet attached to the mux window that starts
+sign-in. Native editing shortcuts and WebKit sign-in controls are available in the sheet.
+The sheet shows when sign-in is ready and enables Continue only when the connector’s
+existing inputs are available for the current provider page. It checks them again on
+Continue. Back returns to the previous browser page when available. Cancel or closing
+the sheet returns to mux without linking an account.
 A Mac sign-in creates its own session. Add Meta sessions individually.
 
 Steam needs a Mac transport, Google Messages still needs the separate pairing decision,
