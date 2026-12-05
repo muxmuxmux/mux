@@ -397,6 +397,9 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 			err = fmt.Errorf("login step type %s is not supported by this app", step.Type)
 		}
 	}
+	if err == nil && c.cfg.MacHost {
+		err = macLoginStepError(s.network, step)
+	}
 	if err != nil {
 		zerolog.Ctx(s.ctx).Warn().Err(err).Msg("Login failed")
 		c.endLogin(s, true)

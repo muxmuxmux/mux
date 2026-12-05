@@ -120,6 +120,7 @@ def verify(root):
         ("x", "cookies", "cookies"),
         ("reddit", "browser", "cookies"),
         ("slack", "token", "cookies"),
+        ("slack", "email", "user_input"),
     ]:
         response = call(path, "login.start", network=network, flow_id=flow)
         assert response["step"]["type"] == step_type, (network, response["step"]["type"], step_type)

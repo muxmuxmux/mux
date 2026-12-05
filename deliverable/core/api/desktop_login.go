@@ -1,11 +1,14 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
 	"most/core/networks"
 	"most/core/sources/gmail"
+
+	"maunium.net/go/mautrix/bridgev2"
 )
 
 // macLoginFlows describes the sign-in steps the Mac host supports. It controls Core startup,
@@ -30,7 +33,7 @@ var macLoginFlows = map[string][]string{
 	"x":          {"cookies"},
 	"linkedin":   {"cookies", "password"},
 	"reddit":     {"browser"},
-	"slack":      {"token"},
+	"slack":      {"token", "email"},
 	"muxai":      {"chatgpt", "endpoint"},
 }
 
@@ -47,6 +50,13 @@ func macLoginFlow(network, flow string) (string, error) {
 		return "", fmt.Errorf("this sign-in method is unavailable on Mac")
 	}
 	return flow, nil
+}
+
+func macLoginStepError(network string, step *bridgev2.LoginStep) error {
+	if network == "slack" && step.StepID == "fi.mau.slack.login.email_captcha" {
+		return errors.New("Slack requires a CAPTCHA for this email sign-in. Mux cannot complete that step on Mac. Try Browser in Mux if Slack accepts it, or use Slack directly.")
+	}
+	return nil
 }
 
 func (c *Core) networkList() []*NetworkInfo {
@@ -71,6 +81,13 @@ func (c *Core) networkList() []*NetworkInfo {
 		info.Flows = slices.DeleteFunc(info.Flows, func(flow LoginFlow) bool {
 			return !slices.Contains(allowed, flow.ID)
 		})
+		if info.ID == "slack" {
+			for i := range info.Flows {
+				if info.Flows[i].ID == "token" {
+					info.Flows[i].Reason = "Sign in here if Slack accepts the Mac sign-in window"
+				}
+			}
+		}
 		return info.Running && len(info.Flows) == 0
 	})
 	return append(out, &NetworkInfo{
