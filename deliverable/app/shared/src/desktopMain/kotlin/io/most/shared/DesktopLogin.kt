@@ -19,14 +19,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.awt.Desktop
+import java.awt.Window
 import java.net.URI
 import java.net.URLDecoder
-import java.nio.file.Path
 
 private val outlookReturn = URI("https://login.microsoftonline.com/common/oauth2/nativeclient")
 
@@ -82,9 +82,15 @@ internal fun desktopRedirectFields(network: String, signIn: String, returned: St
 
 private val linkedInRequestHeaders = setOf("cookie", "x-li-track", "x-li-page-instance", "user-agent")
 
-private suspend fun webCookies(params: CookiesParams): Map<String, String>? = withContext(Dispatchers.IO) {
-    val launcher = System.getProperty("jpackage.app-path") ?: error("Open mux from the Mac app bundle.")
-    val helper = Path.of(launcher).resolveSibling("mux-auth")
+private object MacProviderBrowser {
+    external fun open(owner: Window, jawt: String, request: ByteArray): Long
+    external fun result(handle: Long): ByteArray?
+    external fun close(handle: Long)
+}
+
+private suspend fun webCookies(params: CookiesParams, owner: Window?): Map<String, String>? = withContext(Dispatchers.IO) {
+    requireNotNull(owner)
+    check(MacEmailNative.available)
     val fields = params.fields.map { field ->
         field.copy(sources = field.sources.filter { source ->
             source.type == "cookie" ||
@@ -100,6 +106,7 @@ private suspend fun webCookies(params: CookiesParams): Map<String, String>? = wi
     val request = buildJsonObject {
         put("network", params.networkId)
         put("url", params.url)
+        put("waitForUrlPattern", params.waitForUrlPattern)
         putJsonArray("fields") {
             fields.filter { it.sources.isNotEmpty() }.forEach { field ->
                 addJsonObject {
@@ -119,24 +126,19 @@ private suspend fun webCookies(params: CookiesParams): Map<String, String>? = wi
             }
         }
     }
-    val process = ProcessBuilder(helper.toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+    val handle = MacProviderBrowser.open(owner, MacEmailNative.jawt, request.toString().encodeToByteArray())
+    check(handle != 0L)
     try {
-        process.outputWriter().use { it.write(request.toString()) }
-        suspendCancellableCoroutine { result ->
-            result.invokeOnCancellation { process.destroyForcibly() }
-            process.onExit().thenAccept {
-                result.resumeWith(runCatching {
-                    when (it.exitValue()) {
-                        0 -> Json.parseToJsonElement(it.inputReader().use { reader -> reader.readText() })
-                            .jsonObject.mapValues { entry -> entry.value.jsonPrimitive.content }
-                        1 -> null
-                        else -> error("The secure sign-in window could not start.")
-                    }
-                })
-            }
+        var completed = MacProviderBrowser.result(handle)
+        while (completed == null) {
+            delay(150)
+            completed = MacProviderBrowser.result(handle)
+        }
+        completed.takeIf { it.isNotEmpty() }?.let {
+            Json.parseToJsonElement(it.decodeToString()).jsonObject.mapValues { entry -> entry.value.jsonPrimitive.content }
         }
     } finally {
-        if (process.isAlive) process.destroyForcibly()
+        MacProviderBrowser.close(handle)
     }
 }
 
@@ -152,13 +154,14 @@ actual fun CookieLoginView(
     var opening by remember(params.url) { mutableStateOf(false) }
     val browserReturn = params.networkId in setOf("outlook", "matrix")
     val scope = rememberCoroutineScope()
+    val owner = LocalMacEmailWindow.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (browserReturn) {
             "Sign in in your browser. When it returns you to the final page, paste the full address below."
         } else if (params.networkId == "linkedin") {
-            "Sign in on LinkedIn in the temporary mux window. When your feed loads, click Continue."
+            "Sign in on LinkedIn in the temporary mux browser. When your feed loads, click Continue."
         } else {
-            "Sign in in the separate mux window. Only this sign-in uses its temporary browser session."
+            "Sign in in the attached mux browser. Only this sign-in uses its temporary browser session."
         })
         Button(enabled = !opening && !submitting, onClick = {
             error = null
@@ -179,7 +182,7 @@ actual fun CookieLoginView(
                 onRetry()
                 scope.launch {
                     try {
-                        webCookies(params)?.let(onCookies)
+                        webCookies(params, owner)?.let(onCookies)
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         error = "Could not open the secure sign-in window."
