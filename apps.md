@@ -74,16 +74,24 @@ Desktop app OAuth client. Mux would need to open Google's authorization page in 
 browser, receive the exact loopback callback with state and PKCE, and store tokens in the
 secret store. A Google Chat API connector must use those tokens and request only the scopes
 for its supported operations. The current connector uses Google web session cookies.
-Messenger, Instagram, X and Reddit can use an isolated web sign-in window for their cookie
-flows. Slack can link the workspace selected in its isolated browser window when sign-in
-stays on Slack's domains and Slack accepts the Mac web view. Slack also offers Email code
+Messenger, Instagram, X and Reddit can use an isolated web sign-in sheet for their cookie
+flows. Slack can link the workspace selected in its isolated browser when sign-in
+stays on Slack's domains and Slack accepts its attached browser. Slack also offers Email code
 on Mac for workspaces that allow it. If Slack requires a CAPTCHA, external SSO or a
 supported standalone browser, Mux explains the limitation. Signing in to Slack in an
-external browser does not link it to Mux. LinkedIn offers its own sign-in page in an isolated Mac window,
+external browser does not link it to Mux. LinkedIn offers its own sign-in page in the
+attached browser,
 followed by Continue on the signed-in feed. Mux uses the session from that window and
 the required headers from the feed's own requests. If LinkedIn refuses the embedded
 window, the existing email and password flow may work when LinkedIn serves its supported
 sign-in form. Mux leaves provider verification and challenges to the user.
+The temporary provider browser opens as a sheet attached to the mux window that starts
+sign-in. Native editing shortcuts and WebKit sign-in controls are available in the sheet.
+The sheet shows when sign-in is ready and enables Continue only when the connector’s
+existing inputs are available for the current provider page. It checks them again on
+Continue. Back returns to the previous browser page when available. Cancel or closing
+the sheet returns to mux without linking an account. Slack displays a failure if the provider reports that the browser
+is unsupported.
 A Mac sign-in creates its own session. Add Meta sessions individually.
 
 Steam needs a Mac transport. Google Messages pairing is unavailable on Mac. Accounts shows

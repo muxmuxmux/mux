@@ -26,13 +26,18 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     "$root/mac/MacMessagesSource.swift" "$root/mac/MacSystemSources.swift" \
     "$root/mac/MacPhotosSource.swift" "$root/mac/MacPhoneTools.swift" "$root/mac/MacRequestNotifications.swift" "$root/mac/SecretStoreKey.swift"
 
-xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
+xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -D MUX_AUTH_SELF_TEST \
     -o "$output/mux-auth" "$root/mac/CookieAuth.swift"
 
-xcrun clang -target arm64-apple-macos13.0 -fobjc-arc -dynamiclib \
-    -Wl,-install_name,@rpath/libmux-email-webkit.dylib \
-    -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/darwin" -framework AppKit -framework WebKit \
-    -o "$output/libmux-email-webkit.dylib" "$root/mac/MacEmailWebView.m" "$root/mac/MacWindowSharing.m"
+for source in MacEmailWebView MacProviderBrowser MacWindowSharing; do
+    xcrun clang -target arm64-apple-macos13.0 -fobjc-arc -c \
+        -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/darwin" \
+        -o "$output/$source.o" "$root/mac/$source.m"
+done
+xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -emit-library \
+    -Xlinker -install_name -Xlinker @rpath/libmux-email-webkit.dylib \
+    -o "$output/libmux-email-webkit.dylib" "$root/mac/CookieAuth.swift" \
+    "$output/MacEmailWebView.o" "$output/MacProviderBrowser.o" "$output/MacWindowSharing.o"
 
 (cd "$root/app" && ./gradlew --no-daemon --max-workers=2 -PmuxDesktopOnly :desktop:createDistributable)
 /usr/libexec/PlistBuddy -c "Merge '$root/mac/SystemSourcesInfo.plist'" "$app/Contents/Info.plist"

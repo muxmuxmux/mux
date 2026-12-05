@@ -176,19 +176,18 @@ JNIEXPORT void JNICALL Java_io_most_shared_MacEmailNative_close(
     });
 }
 
-JNIEXPORT jboolean JNICALL Java_io_most_shared_MacEmailNative_attach(
-    JNIEnv *env, jobject receiver, jlong handle, jobject canvas, jstring library) {
+CALayer *MuxAWTWindowLayer(JNIEnv *env, jobject window, jstring library) {
     const char *path = (*env)->GetStringUTFChars(env, library, NULL);
-    if (!path) return JNI_FALSE;
+    if (!path) return nil;
     void *jawtLibrary = dlopen(path, RTLD_LAZY | RTLD_LOCAL);
     (*env)->ReleaseStringUTFChars(env, library, path);
-    if (!jawtLibrary) return JNI_FALSE;
+    if (!jawtLibrary) return nil;
 
     jboolean (*getAWT)(JNIEnv *, JAWT *) = dlsym(jawtLibrary, "JAWT_GetAWT");
     JAWT awt = {.version = JAWT_VERSION_1_7};
     CALayer *windowLayer = nil;
     if (getAWT && getAWT(env, &awt)) {
-        JAWT_DrawingSurface *surface = awt.GetDrawingSurface(env, canvas);
+        JAWT_DrawingSurface *surface = awt.GetDrawingSurface(env, window);
         if (surface) {
             if ((surface->Lock(surface) & JAWT_LOCK_ERROR) == 0) {
                 JAWT_DrawingSurfaceInfo *info = surface->GetDrawingSurfaceInfo(surface);
@@ -203,21 +202,30 @@ JNIEXPORT jboolean JNICALL Java_io_most_shared_MacEmailNative_attach(
         }
     }
     dlclose(jawtLibrary);
-    if (!windowLayer) return JNI_FALSE;
+    return windowLayer;
+}
 
+NSWindow *MuxWindowForLayer(CALayer *windowLayer) {
+    for (CALayer *layer = windowLayer; layer; layer = layer.superlayer) {
+        id delegate = layer.delegate;
+        if ([delegate isKindOfClass:NSView.class]) {
+            NSWindow *window = [(NSView *)delegate window];
+            if (window) return window;
+        }
+    }
+    return nil;
+}
+
+JNIEXPORT jboolean JNICALL Java_io_most_shared_MacEmailNative_attach(
+    JNIEnv *env, jobject receiver, jlong handle, jobject canvas, jstring library) {
+    CALayer *layer = MuxAWTWindowLayer(env, canvas, library);
     __block BOOL attached = NO;
     onMain(^{
         MacEmailPreview *preview = previewFor(handle);
-        for (CALayer *layer = windowLayer; layer; layer = layer.superlayer) {
-            id delegate = layer.delegate;
-            if ([delegate isKindOfClass:NSView.class]) {
-                NSView *host = [(NSView *)delegate window].contentView;
-                if (host) {
-                    preview.host = host;
-                    attached = YES;
-                    break;
-                }
-            }
+        NSView *host = MuxWindowForLayer(layer).contentView;
+        if (host) {
+            preview.host = host;
+            attached = YES;
         }
     });
     return attached;
