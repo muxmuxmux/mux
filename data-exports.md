@@ -73,6 +73,14 @@ key after rotation, and existing archives still need the key that encrypted them
 the protected import flow can use the previous backup recovery code if it is still on this device.
 Keys are stored in protected device storage and omitted from diagnostics and archives.
 
+Portable archives stream as TAR inside the authenticated age envelope. There is no fixed aggregate
+gigabyte cutoff. An individual entry must fit USTAR's 8 GiB minus one byte size field. The declared
+entry list, manifest, and allowed paths remain bounded, and Mux rejects undeclared bytes,
+malformed entries, and failed authentication or hashes. Existing archives remain readable.
+Large exports require space for the private draft and temporary projection or verification data.
+Mux checks space where available and reports a workspace or destination write failure separately
+from a format limit. A destination can impose its own file size limit.
+
 Every new archive includes descriptors for all configured accounts in addition to supported
 portable data. A descriptor supplies account setup context and may offer the provider's normal
 manual sign-in. It carries no passwords, tokens, cookies, auth material, provider browser sessions,
@@ -91,7 +99,8 @@ Scheduled transfer uses one operation at a time. If both jobs are due, import ru
 and shows how many verified owned exports to keep. **Export now** runs the scheduled export
 immediately in the shared folder. Mux first verifies a private staged artifact, then publishes it through the document
 provider. It uses a temporary provider object and finalizes it when supported. Mux reopens the output
-and verifies the nonempty authenticated bytes against the staged receipt before reporting success
+and streams a SHA-256 and byte count of the saved file. Both must match the authenticated private
+draft receipt before Mux reports success
 or pruning older owned exports. A failed attempt cleans up only objects proven to belong to that
 attempt. Unrelated files and prior valid backups survive an unverified write. Legacy suffixes are
 recognized by verified content and ownership, and suffix alone never authorizes deletion.
