@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -17,6 +18,12 @@ import java.net.UnixDomainSocketAddress
 import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
 import java.nio.file.Path
+
+internal fun messengerHistoryTimeoutMillis(method: String): Long? = when (method) {
+    "messenger_history.status" -> 75_000L
+    "messenger_history.restore" -> 135_000L
+    else -> null
+}
 
 /**
  * The Mac helper is waiting because the Keychain item of the secret store key is missing while the
@@ -34,6 +41,10 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
             connect(method, params) { input -> result(readFrame(input)) }.also {
                 if (synthetic) println("Shared Core call: $method")
             }
+        }
+        messengerHistoryTimeoutMillis(method)?.let { timeout ->
+            return withTimeoutOrNull(timeout) { request() }
+                ?: throw IOException("Messenger did not confirm the outcome. Check backup status before trying another PIN.")
         }
         return when (method) {
             "archive.current.preview", "archive.current.apply", "archive.current.export",

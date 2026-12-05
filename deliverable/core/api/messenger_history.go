@@ -36,6 +36,8 @@ var (
 	errEncHistoryConfirm    = errors.New("Messenger has few PIN attempts left. Confirm that you understand history may be lost")
 	errEncHistoryNoAttempts = errors.New("Messenger reports no PIN attempts left. Reset your PIN in Messenger on a device where your chats are available")
 	errEncHistoryOffline    = errors.New("the Messenger account is not connected")
+	errEncHistoryStatus     = errors.New("could not check the Messenger PIN backup")
+	errEncHistoryOutcome    = errors.New("Messenger did not confirm the outcome. Check backup status before trying another PIN")
 	errEncHistoryUnenrolled = errors.New("this device is not enrolled in the Messenger backup")
 )
 
@@ -415,7 +417,10 @@ func (c *Core) handleMessengerHistory(method string, params json.RawMessage) (an
 		account, err := c.Store.GetAccount(c.ctx, p.Account)
 		if err != nil {
 			return nil, err
-		} else if account == nil || account.Network != "messenger" {
+		} else if account == nil || account.Network != "messenger" || account.LoginID == "" {
+			return map[string]any{"supported": false}, nil
+		}
+		if _, err := networks.Get("messenger"); err != nil {
 			return map[string]any{"supported": false}, nil
 		}
 		c.encHist.mu.Lock()
@@ -426,7 +431,9 @@ func (c *Core) handleMessengerHistory(method string, params json.RawMessage) (an
 		}
 		out := encHistoryProgress(state)
 		out["supported"] = true
+		out["connected"] = false
 		if _, _, history, err := c.encHistoryLogin(p.Account); err == nil {
+			out["connected"] = true
 			out["enrolled"] = history.Enrolled()
 		}
 		return out, nil
@@ -439,7 +446,7 @@ func (c *Core) handleMessengerHistory(method string, params json.RawMessage) (an
 		defer cancel()
 		status, err := history.Status(ctx)
 		if err != nil {
-			return nil, err
+			return nil, errEncHistoryStatus
 		}
 		return map[string]any{"enrolled": status.Enrolled, "pending": status.Pending,
 			"has_backup": status.HasBackup, "attempts_remaining": status.AttemptsRemaining}, nil
@@ -501,7 +508,7 @@ func (c *Core) restoreMessengerHistory(params json.RawMessage) (any, error) {
 	defer cancel()
 	status, err := history.Status(ctx)
 	if err != nil {
-		return nil, err
+		return nil, errEncHistoryStatus
 	}
 	if !status.Enrolled {
 		if status.Pending {
@@ -509,14 +516,25 @@ func (c *Core) restoreMessengerHistory(params json.RawMessage) (any, error) {
 		} else if !status.HasBackup {
 			return nil, networks.ErrHistoryNoBackup
 		} else if err := encHistoryNeedsConfirm(status.AttemptsRemaining, p.Confirm); err != nil {
-			return map[string]any{"accepted": false, "attempts_remaining": status.AttemptsRemaining, "needs_confirm": errors.Is(err, errEncHistoryConfirm)}, err
+			return map[string]any{"accepted": false, "attempts_remaining": status.AttemptsRemaining, "needs_confirm": errors.Is(err, errEncHistoryConfirm)}, nil
 		}
 		err = history.RestoreWithPIN(ctx, pin)
 		var refused *networks.HistoryPINError
 		if errors.As(err, &refused) {
 			return map[string]any{"accepted": false, "attempts_remaining": refused.AttemptsRemaining}, nil
 		} else if err != nil {
-			return nil, err
+			switch {
+			case errors.Is(err, networks.ErrHistoryNoBackup):
+				return nil, networks.ErrHistoryNoBackup
+			case errors.Is(err, networks.ErrHistoryPending):
+				return nil, networks.ErrHistoryPending
+			case errors.Is(err, networks.ErrHistoryRunning):
+				return nil, networks.ErrHistoryRunning
+			case errors.Is(err, networks.ErrHistoryPINFormat):
+				return nil, networks.ErrHistoryPINFormat
+			default:
+				return nil, errEncHistoryOutcome
+			}
 		}
 	}
 	return c.startEncHistory(account, history)
@@ -539,4 +557,21 @@ func (c *Core) startEncHistory(account *store.Account, history networks.Encrypte
 	}
 	c.encHistoryChanged()
 	return map[string]any{"accepted": true, "total": state.Total}, nil
+}
+
+func messengerHistoryErrorCode(err error) string {
+	switch {
+	case errors.Is(err, errEncHistoryOffline):
+		return "messenger_history_offline"
+	case errors.Is(err, errEncHistoryStatus):
+		return "messenger_history_status_failed"
+	case errors.Is(err, networks.ErrHistoryNoBackup):
+		return "messenger_history_no_pin_backup"
+	case errors.Is(err, networks.ErrHistoryPending):
+		return "messenger_history_pending"
+	case errors.Is(err, networks.ErrHistoryRunning):
+		return "messenger_history_running"
+	default:
+		return ""
+	}
 }

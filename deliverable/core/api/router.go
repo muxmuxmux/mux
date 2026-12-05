@@ -53,6 +53,9 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 	var req Request
 	defer func() {
 		if r := recover(); r != nil {
+			if req.Method == "messenger_history.restore" {
+				r = "Messenger history restore failed"
+			}
 			logCallPanic(c.log, req.Method, r, debug.Stack())
 			out, _ = json.Marshal(Response{Error: fmt.Sprintf("internal error: %v", r)})
 		}
@@ -73,6 +76,9 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 	if err != nil {
 		resp.Error = err.Error()
 		resp.ErrorCode = archiveErrorCode(req.Method, err)
+		if strings.HasPrefix(req.Method, "messenger_history.") {
+			resp.ErrorCode = messengerHistoryErrorCode(err)
+		}
 		c.log.Debug().Err(err).Str("method", req.Method).Msg("API call failed")
 	}
 	out, err = json.Marshal(resp)

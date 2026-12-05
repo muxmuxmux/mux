@@ -7,6 +7,25 @@ import kotlin.test.assertTrue
 
 class MessengerHistorySettingsTest {
     @Test
+    fun linkedMessengerAccountShowsRestoreButPlaceholderDoesNot() {
+        val linked = Account("messenger:fixture", network = "messenger", loginId = "fixture")
+        assertTrue(messengerHistoryEligible(linked))
+        assertFalse(messengerHistoryEligible(linked.copy(importedPlaceholder = true)))
+        assertFalse(messengerHistoryEligible(linked.copy(loginId = "")))
+        assertFalse(messengerHistoryEligible(linked.copy(network = "instagram")))
+        assertEquals("Reconnect your Messenger account to check its Secure Storage PIN backup",
+            encryptedHistorySummary(EncryptedHistoryProgress(supported = true, connected = false)))
+    }
+
+    @Test
+    fun pasteCannotTruncateARecoveryCodeIntoAPIN() {
+        assertEquals("", editMessengerPIN("123456", "1234567890".repeat(4)))
+        assertEquals("", editMessengerPIN("", "123 456"))
+        assertEquals("123456", editMessengerPIN("", "123456"))
+        assertEquals("123", editMessengerPIN("123", "123a"))
+    }
+
+    @Test
     fun restoreNeedsSixDigitsAndAttemptsLeft() {
         assertTrue(encryptedHistoryCanAttempt("123456", null, false))
         assertTrue(encryptedHistoryCanAttempt("123456", 5, false))
