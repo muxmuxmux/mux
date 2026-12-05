@@ -182,6 +182,8 @@ type UpdateClientRequest struct {
 // UpdateClient edits a client. A grant or expiry change bumps its epoch, which invalidates its
 // sessions, cursors, tokens and pending proposals.
 func (s *Server) UpdateClient(ctx context.Context, req UpdateClientRequest) (*Client, error) {
+	s.clientMu.Lock()
+	defer s.clientMu.Unlock()
 	c, err := s.db.client(ctx, req.ID)
 	if err != nil || c == nil {
 		return nil, errors.New("no such client")
@@ -228,23 +230,40 @@ func sameGrantIgnoringPolicy(a, b tb.Grant) bool {
 	return string(ja) == string(jb)
 }
 
-// SetClientPolicy sets one group's decision for a client (mcp-server.md "Approval settings"). It
-// applies from the client's next call and keeps its session and pending cards.
+// EffectivePolicy keeps legacy allowed groups and treats proposal settings as denied.
+func EffectivePolicy(policy tb.Policy) tb.Policy {
+	out := policy.Full()
+	for group, decision := range out {
+		if decision == tb.DecisionAsk {
+			out[group] = tb.DecisionNever
+		}
+	}
+	delete(out, tb.GroupPhone)
+	return out
+}
+
+// SetClientPolicy changes one action group for a named client.
 func (s *Server) SetClientPolicy(ctx context.Context, id string, group tb.Group, decision tb.Decision) (*Client, error) {
+	return s.SetClientPolicies(ctx, id, []tb.Group{group}, decision)
+}
+
+// SetClientPolicies applies one explicit decision to the groups selected in the host UI.
+func (s *Server) SetClientPolicies(ctx context.Context, id string, groups []tb.Group, decision tb.Decision) (*Client, error) {
+	s.clientMu.Lock()
+	defer s.clientMu.Unlock()
+	if len(groups) == 0 || (decision != tb.DecisionAllow && decision != tb.DecisionNever) {
+		return nil, errors.New("choose action groups and Allow or Don't allow")
+	}
 	c, err := s.db.client(ctx, id)
 	if err != nil || c == nil || c.Revoked {
 		return nil, errors.New("no such client")
 	}
-	if group == tb.GroupPhone {
-		return nil, errors.New("device tools are never available to MCP clients")
-	}
-	pol := c.Grant.Policy.Clone()
-	if pol == nil {
-		pol = tb.Policy{}
-	}
-	pol[group] = decision
-	if err := pol.Check(); err != nil {
-		return nil, err
+	pol := EffectivePolicy(c.Grant.Policy)
+	for _, group := range groups {
+		if !group.Valid() || group == tb.GroupPhone {
+			return nil, errors.New("action group is unavailable to MCP clients")
+		}
+		pol[group] = decision
 	}
 	c.Grant.Policy = pol
 	if err := s.db.putClient(ctx, c); err != nil {
@@ -262,13 +281,15 @@ func (s *Server) applyPolicy(clientID string, pol tb.Policy) {
 	ss := s.sessions[clientID]
 	s.mu.Unlock()
 	if ss != nil {
-		_ = s.broker.SetPolicy(ss.p, pol)
+		_ = s.broker.SetPolicy(ss.p, EffectivePolicy(pol))
 	}
 }
 
 // RotateClient issues a new credential; the old one, sessions and tokens stop working. The
 // client keeps its identity and chat.
 func (s *Server) RotateClient(ctx context.Context, id string) (string, error) {
+	s.clientMu.Lock()
+	defer s.clientMu.Unlock()
 	c, err := s.db.client(ctx, id)
 	if err != nil || c == nil || c.Revoked {
 		return "", errors.New("no such client")
@@ -292,6 +313,8 @@ func (s *Server) RotateClient(ctx context.Context, id string) (string, error) {
 
 // RevokeClient stops a client for good. Its history stays readable until deleted.
 func (s *Server) RevokeClient(ctx context.Context, id string) error {
+	s.clientMu.Lock()
+	defer s.clientMu.Unlock()
 	c, err := s.db.client(ctx, id)
 	if err != nil || c == nil {
 		return errors.New("no such client")
@@ -395,10 +418,18 @@ func (s *Server) authenticate(ctx context.Context, header string) (*Client, erro
 
 // principal returns the broker principal for a client at its current epoch, opening or updating
 // the broker session as needed.
-func (s *Server) principal(c *Client) (tb.Principal, error) {
+func (s *Server) principal(ctx context.Context, c *Client) (tb.Principal, error) {
+	s.clientMu.Lock()
+	defer s.clientMu.Unlock()
+	current, err := s.db.client(ctx, c.ID)
+	if err != nil || current == nil || current.Revoked || current.Epoch != c.Epoch {
+		return tb.Principal{}, errAuth
+	}
+	c = current
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g := c.Grant
+	g.Policy = EffectivePolicy(g.Policy)
 	g.Expires = c.Expires
 	if ss, ok := s.sessions[c.ID]; ok {
 		if ss.epoch == c.Epoch {
@@ -465,6 +496,8 @@ func (s *Server) ForgetAccount(ctx context.Context, accountID string) error {
 }
 
 func (s *Server) forget(ctx context.Context, edit func(*tb.Grant) bool, after func() error) error {
+	s.clientMu.Lock()
+	defer s.clientMu.Unlock()
 	cs, err := s.db.clients(ctx, ``)
 	if err != nil {
 		return err

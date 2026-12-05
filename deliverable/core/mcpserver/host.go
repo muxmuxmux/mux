@@ -26,21 +26,10 @@ func (s *Server) Proposals(clientID string) []*ProposalView {
 // ApproveProposal is the user's fresh approval in a client's chat. It mints the single-use
 // approval and runs the action through the tool's trusted Execute path.
 func (s *Server) ApproveProposal(ctx context.Context, operationID string) (*tb.Result, error) {
-	return s.approve(ctx, operationID, false)
-}
-
-// ApproveAndAllowGroup approves a proposal and sets its group to Allow for that client, the
-// card's "Always allow" (mcp-server.md "Approval settings").
-func (s *Server) ApproveAndAllowGroup(ctx context.Context, operationID string) (*tb.Result, error) {
-	return s.approve(ctx, operationID, true)
-}
-
-func (s *Server) approve(ctx context.Context, operationID string, always bool) (*tb.Result, error) {
 	p, ok := s.broker.Proposal(operationID)
 	if !ok || p.Source != tb.SourceMCPClient {
 		return nil, errors.New("no such proposal")
 	}
-	// The approval first: changing the policy afterwards keeps this card's binding intact.
 	ref, err := s.broker.Approve(operationID)
 	if err != nil {
 		return nil, err
@@ -49,13 +38,6 @@ func (s *Server) approve(ctx context.Context, operationID string, always bool) (
 	if ref != "" {
 		// No call is waiting (the client went away): carry the approved action out here.
 		res = s.broker.ExecuteApproved(ctx, ref)
-	}
-	// Otherwise the client's waiting call carries it out and returns the outcome to the client.
-	// A card that offers no Always allow (an AlwaysCard tool, a safety-gate card) never sets a group.
-	if g := p.CardGroup(); always && g != "" {
-		if _, err := s.SetClientPolicy(ctx, p.SessionID, g, tb.DecisionAllow); err != nil {
-			return res, err
-		}
 	}
 	return res, nil
 }

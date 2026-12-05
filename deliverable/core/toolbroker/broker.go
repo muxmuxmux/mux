@@ -278,6 +278,11 @@ func visible(reg Registry, t *Tool, ss *session) bool {
 	if t.GroupOf == nil && d == DecisionNever {
 		return false
 	}
+	if ss.src == SourceMCPClient && t.GroupOf != nil && len(t.OtherGroups) > 0 && d == DecisionNever {
+		if !slices.ContainsFunc(t.OtherGroups, func(group Group) bool { return ss.policy.Decide(group) != DecisionNever }) {
+			return false
+		}
+	}
 	// Background turns cannot show cards: they see a change only in a group set to Allow.
 	if ss.src == SourceMuxAIBackground && (t.changes() || !t.Annotations.ReadOnly) &&
 		(t.GroupOf != nil || d != DecisionAllow || t.Group == GroupDelete || t.AlwaysCard) {

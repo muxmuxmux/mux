@@ -18,6 +18,11 @@ import (
 // DefaultPort is the server's TCP port on every bound address.
 const DefaultPort = 47630
 
+const (
+	schemeHTTPS = "https"
+	schemeHTTP  = "http"
+)
+
 // Config is the user's server configuration (mcp-server.md "Transport", "Availability").
 type Config struct {
 	Enabled bool `json:"enabled"`
@@ -28,6 +33,8 @@ type Config struct {
 	// Availability is "foreground" (default) or "background".
 	Availability string `json:"availability"`
 	Port         int    `json:"port,omitempty"`
+	// Scheme is HTTPS by default. HTTP is available only on loopback.
+	Scheme string `json:"scheme"`
 }
 
 func (c Config) port() int {
@@ -91,6 +98,8 @@ type Server struct {
 	opts   Options
 	now    func() time.Time
 
+	rebindMu    sync.Mutex
+	clientMu    sync.Mutex // serializes client grant edits and broker session creation
 	mu          sync.Mutex
 	cfg         Config
 	active      bool
@@ -131,6 +140,9 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	}
 	if raw != "" {
 		_ = json.Unmarshal([]byte(raw), &s.cfg)
+	}
+	if s.cfg.Scheme != schemeHTTP || s.cfg.LAN {
+		s.cfg.Scheme = schemeHTTPS
 	}
 	if s.cfg.Availability == "" {
 		s.cfg.Availability = "foreground"
@@ -192,6 +204,17 @@ func (s *Server) Config() Config {
 // Apply stores a new configuration and rebinds. Turning the server off disconnects every client
 // and cancels outstanding proposals.
 func (s *Server) Apply(ctx context.Context, cfg Config) (Status, error) {
+	switch cfg.Scheme {
+	case "":
+		cfg.Scheme = schemeHTTPS
+	case schemeHTTPS:
+	case schemeHTTP:
+		if cfg.LAN {
+			return s.Status(), errors.New("turn off LAN access to use HTTP")
+		}
+	default:
+		return s.Status(), errors.New("choose HTTP or HTTPS")
+	}
 	if cfg.Availability != "background" {
 		cfg.Availability = "foreground"
 	}
@@ -260,13 +283,13 @@ func (s *Server) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := Status{Config: s.cfg, Active: s.active, Listening: append([]string{}, s.listening...), BindError: s.bindErr}
-	if s.cert != nil {
+	if s.cfg.Scheme == schemeHTTPS && s.cert != nil {
 		st.Fingerprint = s.cert.Fingerprint
 	}
 	if len(s.listening) > 0 {
-		st.URL = "https://127.0.0.1:" + strconv.Itoa(s.cfg.port()) + "/mcp"
+		st.URL = s.cfg.Scheme + "://127.0.0.1:" + strconv.Itoa(s.cfg.port()) + "/mcp"
 		if s.cfg.LAN && s.cfg.LANAddress != "" {
-			st.LANURL = "https://" + net.JoinHostPort(s.cfg.LANAddress, strconv.Itoa(s.cfg.port())) + "/mcp"
+			st.LANURL = s.cfg.Scheme + "://" + net.JoinHostPort(s.cfg.LANAddress, strconv.Itoa(s.cfg.port())) + "/mcp"
 		}
 	}
 	return st
@@ -277,6 +300,9 @@ func (s *Server) CertificatePEM() (string, string, error) {
 	s.mu.Lock()
 	cfg := s.cfg
 	s.mu.Unlock()
+	if cfg.Scheme == schemeHTTP {
+		return "", "", errors.New("the HTTP listener does not use a certificate")
+	}
 	c, err := loadOrCreateCert(s.sec, lanIPs(cfg), s.now())
 	if err != nil {
 		return "", "", err
@@ -299,6 +325,11 @@ func lanIPs(cfg Config) []net.IP {
 
 // rebind closes the current listeners and opens the configured ones when enabled and active.
 func (s *Server) rebind() {
+	s.rebindMu.Lock()
+	defer func() {
+		s.rebindMu.Unlock()
+		s.opts.Emit("mcp.status", s.Status())
+	}()
 	s.mu.Lock()
 	old := s.listeners
 	s.listeners, s.listening, s.bindErr = nil, nil, ""
@@ -310,16 +341,18 @@ func (s *Server) rebind() {
 		cancel()
 	}
 	if !cfg.Enabled || !active {
-		s.opts.Emit("mcp.status", s.Status())
 		return
 	}
-	cert, err := loadOrCreateCert(s.sec, lanIPs(cfg), s.now())
-	if err != nil {
-		s.mu.Lock()
-		s.bindErr = "certificate: " + err.Error()
-		s.mu.Unlock()
-		s.opts.Emit("mcp.status", s.Status())
-		return
+	var cert *Certificate
+	if cfg.Scheme == schemeHTTPS {
+		var err error
+		cert, err = loadOrCreateCert(s.sec, lanIPs(cfg), s.now())
+		if err != nil {
+			s.mu.Lock()
+			s.bindErr = "certificate: " + err.Error()
+			s.mu.Unlock()
+			return
+		}
 	}
 	addrs := []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.port()))}
 	if cfg.LAN && cfg.LANAddress != "" {
@@ -336,7 +369,6 @@ func (s *Server) rebind() {
 		}
 		srv := &http.Server{
 			Handler:           s.handler(cfg),
-			TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert.TLS}},
 			ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout:       30 * time.Second,
 			WriteTimeout:      approvalDeadline + 30*time.Second,
@@ -344,8 +376,12 @@ func (s *Server) rebind() {
 			MaxHeaderBytes:    32 << 10,
 			ErrorLog:          nil,
 		}
-		tlsLn := tls.NewListener(limitListener(ln, 32), srv.TLSConfig)
-		go func() { _ = srv.Serve(tlsLn) }()
+		ln = limitListener(ln, 32)
+		if cert != nil {
+			srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert.TLS}}
+			ln = tls.NewListener(ln, srv.TLSConfig)
+		}
+		go func() { _ = srv.Serve(ln) }()
 		servers = append(servers, srv)
 		bound = append(bound, addr)
 	}
@@ -355,7 +391,6 @@ func (s *Server) rebind() {
 		s.bindErr = fmt.Sprint(bindErrs)
 	}
 	s.mu.Unlock()
-	s.opts.Emit("mcp.status", s.Status())
 }
 
 // eligibleLAN accepts private IPv4 and unique-local IPv6 addresses only.
