@@ -119,7 +119,7 @@ Mux sends these instructions when a client initializes:
 > For a recipient, look up the exact person and eligible route. Ask the user to disambiguate when
 > the destination or account is unclear. Use IDs from tool results and pass continuation cursors
 > unchanged. When the user asks for an action, call its tool: it carries the action out, waiting
-> for the user's approval in Mux when their settings ask for it, and returns what happened. Report
+> for the user's approval in Mux when a safety rule requires it, and returns what happened. Report
 > that outcome as returned. Never retry an unknown outcome. Reads do not mark anything seen or send typing or
 > receipts. Ask before moving private results to another destination.
 
@@ -135,7 +135,7 @@ grants. A client gets no implicit access to future profiles or accounts unless *
 chosen. Calls for a locked or inactive profile are rejected where Mux policy blocks access.
 
 Mux shows the server URL, trust instructions and a random 256-bit bearer credential once, in the
-local UI. The user transfers it out of band after checking the URL and certificate fingerprint.
+local UI. The user transfers it out of band after checking the URL and, for HTTPS, the certificate fingerprint.
 OAuth enrollment uses the same named client and grant. Each client row shows **Connected** or
 **Last used**. Its chat offers **Edit access**, **Rotate credential** and **Revoke**.
 
@@ -147,36 +147,26 @@ user follows its normal cancellation and status path.
 
 ## Approval settings
 
-Each client has its own approval settings with the same action groups as the mux assistant (see
-[mux-ai.md](mux-ai.md#tools-and-approvals)): Read, Mux-only changes, Send messages and replies,
-Reactions and edits, Contacts, Delete, Calendar changes and Settings and accounts. Phone tools never
-apply: device tools are not reachable over the network. Each group is **Allow**, **Ask** or
-**Never**; a new client allows Read and Mux-only changes (local drafts, archive, reminders, saved
-Blast audiences) and asks for everything else. The grant still decides what a client may touch at all:
-a group set to Allow only removes the card for actions the grant already permits.
+Each named client has its own **Tool permissions**. The panel shows the Mux action groups:
+Read, Mux-only changes, Send messages and replies, Reactions and edits, Contacts, Delete,
+Calendar changes and Settings and accounts. Phone tools are outside the external MCP registry.
 
-- **Allow** carries the action out at once, through the same checks and paths as an approved one,
-  and records it in the client's chat and the audit as allowed by setting. Sends, reactions,
-  edits and deletes on networks that forbid automation, and sends and deletes in an Incognito
-  chat, still get a card (see [safety.md](safety.md#rules)).
-- **Ask** shows the approval card described below.
-- **Never** removes the group's tools from the client's list, and a call is refused.
+- **Allow** permits calls in that group within the client's existing access. Mandatory safety
+  reviews, including applicable network and Incognito restrictions, still require a card.
+- **Don’t allow** refuses calls in that group. Tools with no allowed action are hidden.
+- **Allow all**, at the top, explicitly allows the displayed action groups for this client on
+  this Mux server. It changes no scope, profile, network or account grant, and does not enable
+  the server. Opening the panel or adding a blank client grants no additional access.
 
-The client's **Approvals** menu item edits the settings. Each card also offers **Always allow**
-the card's group. A change applies from the client's next call and keeps its session; a pending
-card stays until the user decides it.
+Existing Allow and Don’t allow decisions stay in force. Explicit Ask and inherited Ask are
+treated as Don’t allow. Inherited Read and Mux-only changes keep their existing behavior,
+within the selected grants. Mux AI has independent approval settings.
 
 ## Actions and approvals
 
-An action tool carries the action out under the client's approval settings:
-
-- **Allow**: it runs at once and the call returns the outcome, such as the sent message's ID and
-  network.
-- **Ask**: an approval card appears in the client's chat and the call waits, up to 5 minutes, for
-  the user's **Allow once**, **Always allow** or **Decline**. It then returns the outcome:
-  done, `denied` when the user declined, `timeout` when nobody answered, or `cancelled` when the
-  client disconnected or its access changed. Nothing happens in the last three cases.
-- **Never**: the tool is not offered.
+Allowed actions return their outcome, such as the sent message's ID and network. When an
+allowed call still requires a safety review, its card offers **Allow once** and **Decline**.
+The request waits up to five minutes. A declined, timed-out or cancelled request does not act.
 
 Remote claims, tool hints and model output cannot create an approval. A client has at most 2
 actions waiting for approval. The card appears in the client's chat, with no unsolicited dialog and
@@ -234,11 +224,15 @@ switch that binds the address of the selected Wi-Fi interface. Cellular, VPN and
 are not offered. There is no wildcard listener, mDNS, UPnP, relay or automatic firewall change.
 Mux rebinds after an address change.
 
-Every connection uses HTTPS. On first use Mux creates a self-signed certificate whose subject
-alternative names cover `localhost`, `127.0.0.1` and the bound LAN address. The panel shows its
-SHA-256 fingerprint and can export the certificate for OS or client trust configuration. The
-private key stays in the encrypted secret store. An operator-supplied certificate and hostname can
-replace it. Pinning is not required.
+**Connection protocol** selects the listener and the URL shown in Settings. Existing
+configurations and new installations default to **HTTPS**. **HTTP** is an explicit loopback-only
+option and requires LAN access to be off. HTTP sends credentials and data in cleartext on the
+local connection. A protocol change requires clients to use the new URL.
+
+HTTPS uses a Mux-generated self-signed certificate with subject alternative names for
+`localhost`, `127.0.0.1` and the bound LAN address. Verify the fingerprint and import the
+exported certificate into the client or OS trust configuration. The private key stays in the
+encrypted secret store. Certificate and hostname verification are required.
 
 Mux checks the `Host` and `Origin` headers on each request. Browser origins are rejected.
 
@@ -331,6 +325,8 @@ The trusted app manages the server through Core RPC methods. MCP clients cannot 
   returns the client with its one-time `credential`. `mcp.client.update` changes a client's name,
   grant or expiry. `mcp.client.rotate` returns a new credential. `mcp.client.revoke` revokes the
   client. `mcp.client.delete` revokes it and removes its chat.
+- `mcp.client.policy` takes a client ID, the displayed group IDs and an explicit Allow or
+  Don’t allow decision. It updates those decisions together.
 - `mcp.activity` pages a client's activity entries. `mcp.activity.clear` clears them.
 - `mcp.proposals` lists a client's open proposals. `mcp.proposal.approve` approves and carries one
   out. `mcp.proposal.decline` declines one.
