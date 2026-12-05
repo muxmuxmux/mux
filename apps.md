@@ -76,7 +76,10 @@ secret store. A Google Chat API connector must use those tokens and request only
 for its supported operations. The current connector uses Google web session cookies.
 Messenger, Instagram, X and Reddit can use an isolated web sign-in window for their cookie
 flows. Slack can link the workspace selected in its isolated browser window when sign-in
-stays on Slack's domains. LinkedIn offers its own sign-in page in an isolated Mac window,
+stays on Slack's domains and Slack accepts the Mac web view. Slack also offers Email code
+on Mac for workspaces that allow it. If Slack requires a CAPTCHA, external SSO or a
+supported standalone browser, Mux explains the limitation. Signing in to Slack in an
+external browser does not link it to Mux. LinkedIn offers its own sign-in page in an isolated Mac window,
 followed by Continue on the signed-in feed. Mux uses the session from that window and
 the required headers from the feed's own requests. If LinkedIn refuses the embedded
 window, the existing email and password flow may work when LinkedIn serves its supported
@@ -84,7 +87,7 @@ sign-in form. Mux leaves provider verification and challenges to the user.
 A Mac sign-in creates its own session. Add Meta sessions individually.
 
 Steam needs a Mac transport, Google Messages still needs the separate pairing decision,
-and Slack external SSO and Slack email CAPTCHA need their provider-specific authentication adapters. Mac Contacts, Calendar and iMessage are separate opt-in sources under Accounts.
+and Slack external SSO and email CAPTCHA need their provider-specific authentication adapters. Mac Contacts, Calendar and iMessage are separate opt-in sources under Accounts.
 Mux refreshes active Mac sources while the app is open. Android device source permissions are separate. A listed flow is not proof that a provider has accepted a live
 sign-in on this Mac.
 

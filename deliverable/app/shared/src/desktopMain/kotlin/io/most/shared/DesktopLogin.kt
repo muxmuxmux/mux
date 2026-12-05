@@ -155,6 +155,8 @@ actual fun CookieLoginView(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (browserReturn) {
             "Sign in in your browser. When it returns you to the final page, paste the full address below."
+        } else if (params.networkId == "slack") {
+            "Sign in in the temporary Slack window. If Slack says this browser is unsupported, go back and choose Email code if your workspace allows it. Signing in to Slack in your usual browser does not link it here."
         } else if (params.networkId == "linkedin") {
             "Sign in on LinkedIn in the temporary mux window. When your feed loads, click Continue."
         } else {
