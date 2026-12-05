@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	"most/core/portablebackup"
@@ -88,6 +89,8 @@ func archiveErrorCode(method string, err error) string {
 		return "archive_too_large"
 	case errors.Is(err, portablebackup.ErrArchiveSettingsTooLarge):
 		return "archive_settings_too_large"
+	case errors.Is(err, portablebackup.ErrArchiveWorkspaceFull), errors.Is(err, syscall.ENOSPC):
+		return "archive_workspace_full"
 	case errors.Is(err, portablebackup.ErrArchiveIntegrity):
 		return "archive_integrity"
 	case errors.Is(err, errArchiveReviewExpired):
@@ -125,8 +128,7 @@ func (c *Core) handleArchiveTransfer(method string, raw json.RawMessage) (any, e
 	}
 	c.archiveMu.Lock()
 	defer c.archiveMu.Unlock()
-	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Minute)
-	defer cancel()
+	ctx := c.ctx
 	for token, review := range c.archiveReviews {
 		if time.Now().After(review.expires) {
 			c.discardArchiveTransfer(token)
@@ -163,16 +165,16 @@ func (c *Core) archiveScratch() (string, error) {
 	dir := filepath.Join(c.cfg.CacheDir, "archive-transfer")
 	if !c.archiveScratchReady {
 		if err := os.RemoveAll(dir); err != nil {
-			return "", errArchiveUnavailable
+			return "", archiveWorkspaceError(err)
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", errArchiveUnavailable
+			return "", archiveWorkspaceError(err)
 		}
 		c.archiveScratchReady = true
 	}
 	path, err := os.MkdirTemp(dir, "transfer-")
 	if err != nil {
-		return "", errArchiveUnavailable
+		return "", archiveWorkspaceError(err)
 	}
 	return path, nil
 }
@@ -394,7 +396,7 @@ func (c *Core) exportArchiveTransfer(ctx context.Context, path string) (archiveT
 	defer os.RemoveAll(scratch)
 	f, err := os.CreateTemp(filepath.Dir(path), ".mux-export-")
 	if err != nil {
-		return archiveTransferDigest{}, errArchiveUnavailable
+		return archiveTransferDigest{}, archiveWorkspaceError(err)
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
@@ -402,10 +404,10 @@ func (c *Core) exportArchiveTransfer(ctx context.Context, path string) (archiveT
 		return archiveTransferDigest{}, err
 	}
 	if err = f.Sync(); err != nil {
-		return archiveTransferDigest{}, errArchiveUnavailable
+		return archiveTransferDigest{}, archiveWorkspaceError(err)
 	}
 	if err = f.Close(); err != nil {
-		return archiveTransferDigest{}, errArchiveUnavailable
+		return archiveTransferDigest{}, archiveWorkspaceError(err)
 	}
 	actual, err := c.verifyArchiveTransfer(ctx, f.Name(), archiveTransferDigest{})
 	if err != nil {
@@ -459,4 +461,11 @@ func (c *Core) verifyArchiveTransfer(ctx context.Context, path string, expected 
 		return archiveTransferDigest{}, errArchiveMismatch
 	}
 	return actual, nil
+}
+
+func archiveWorkspaceError(err error) error {
+	if errors.Is(err, syscall.ENOSPC) {
+		return portablebackup.ErrArchiveWorkspaceFull
+	}
+	return errArchiveUnavailable
 }

@@ -187,6 +187,7 @@ func TestArchiveExportPreflightErrorCodes(t *testing.T) {
 	for err, want := range map[error]string{
 		portablebackup.ErrUnifiedTooLarge:         "archive_too_large",
 		portablebackup.ErrArchiveSettingsTooLarge: "archive_settings_too_large",
+		portablebackup.ErrArchiveWorkspaceFull:    "archive_workspace_full",
 		portablebackup.ErrArchiveIntegrity:        "archive_integrity",
 	} {
 		if got := archiveErrorCode("archive.current.export", err); got != want {

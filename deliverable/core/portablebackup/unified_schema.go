@@ -7,8 +7,18 @@ const (
 	unifiedDB         = "storage.sqlite"
 	unifiedVersion    = 5
 	unifiedPlainMagic = "MOST-PORTABLE-PLAIN/1\n"
-	maxUnifiedBytes   = 1 << 30
-	maxUnifiedStream  = maxUnifiedBytes + (192 << 20)
+	// The USTAR size field contains 11 octal digits. The entry count limit
+	// bounds metadata and also gives the maximum aggregate representable here.
+	unifiedPageSize             = 4096
+	MaxPortableEntryBytes int64 = 1<<33 - 1
+	maxUnifiedBytes             = MaxPortableEntryBytes * maxEntries
+	tarBlockSize                = 512
+	ageChunkBytes               = 1 << 16
+	ageChunkOverhead            = 16
+	ageMaxHeaderBytes           = 2 << 20 // age v1.3.2 internal/format limit
+	ageStreamNonceBytes         = 16
+	maxUnifiedTar               = maxUnifiedBytes + (maxEntries+1)*(2*tarBlockSize-1) + maxManifestBytes + 2*tarBlockSize
+	maxUnifiedStream            = maxUnifiedTar + ((maxUnifiedTar+ageChunkBytes-1)/ageChunkBytes)*ageChunkOverhead + ageMaxHeaderBytes + ageStreamNonceBytes
 )
 
 type unifiedTable struct {

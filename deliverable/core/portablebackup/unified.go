@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -86,7 +87,7 @@ func openUnified(name string, readOnly bool) (*sql.DB, error) {
 		options.Set("_query_only", "1")
 	} else {
 		// Also bound SQLite while the snapshot is being built.
-		options.Set("_page_size", "4096")
+		options.Set("_page_size", strconv.Itoa(unifiedPageSize))
 	}
 	db, err := sql.Open("sqlite3", sqliteURI(name, options))
 	if err != nil {
@@ -98,7 +99,7 @@ func openUnified(name string, readOnly bool) (*sql.DB, error) {
 		return nil, err
 	}
 	if !readOnly {
-		if _, err = db.Exec("PRAGMA secure_delete=ON; PRAGMA max_page_count=262144"); err != nil {
+		if _, err = db.Exec(fmt.Sprintf("PRAGMA secure_delete=ON; PRAGMA max_page_count=%d", MaxPortableEntryBytes/unifiedPageSize)); err != nil {
 			db.Close()
 			return nil, err
 		}
@@ -305,7 +306,9 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 	if err != nil {
 		return nil, err
 	}
-	budget := int64(maxUnifiedBytes) - dbInfo.Size() - maxSettingsBytes
+	if dbInfo.Size() > MaxPortableEntryBytes {
+		return nil, ErrUnifiedTooLarge
+	}
 	columns := unifiedSchemaBlobColumns(unifiedVersion)
 	// Carried files are required. Resolve them before checking optional live
 	// files so both sections can share a single verified payload.
@@ -330,7 +333,7 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 					if blobs == nil {
 						continue
 					}
-					item, err := projectHistoryBlob(ctx, blobs, stage, hash, budget)
+					item, err := projectHistoryBlob(ctx, blobs, stage, hash, MaxPortableEntryBytes)
 					if errors.Is(err, errSpace) {
 						return nil, ErrUnifiedTooLarge
 					}
@@ -343,7 +346,6 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 					found = item.Name != ""
 					if found {
 						files = append(files, item)
-						budget -= item.Bytes
 						break
 					}
 				}
@@ -399,6 +401,9 @@ func assembleUnified(ctx context.Context, dir string, files []entry, summary Uni
 	}
 	m := manifest{Version: formatVersion, Schema: summary.Version, Scope: unifiedScope, Files: files, Unified: &summary}
 	for _, file := range files {
+		if file.Bytes < 0 || file.Bytes > MaxPortableEntryBytes || file.Bytes > maxUnifiedBytes-m.Bytes {
+			return manifest{}, ErrUnifiedTooLarge
+		}
 		m.Bytes += file.Bytes
 	}
 	return m, validateManifest(m, maxUnifiedBytes)

@@ -163,7 +163,7 @@ func TestUnifiedExportOptionalAttachmentAndLimits(t *testing.T) {
 		t.Fatalf("live cache changed: %v", err)
 	}
 
-	if err = os.Truncate(blob, maxUnifiedBytes+1); err != nil {
+	if err = os.Truncate(blob, MaxPortableEntryBytes+1); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()

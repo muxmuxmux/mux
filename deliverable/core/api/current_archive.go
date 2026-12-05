@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 
+	"most/core/portablebackup"
 	"most/core/store"
 )
 
@@ -116,16 +117,19 @@ func (c *Core) publishCurrentArchiveBlob(ctx context.Context, archive store.Curr
 	defer os.Remove(output.Name())
 	defer output.Close()
 	digest := sha256.New()
-	const maxBlob = 1 << 30
-	written, err := io.Copy(io.MultiWriter(output, digest), io.LimitReader(input, maxBlob+1))
+	const maxBlob = portablebackup.MaxPortableEntryBytes
+	written, err := io.Copy(io.MultiWriter(output, digest), io.LimitReader(archiveBlobReader{ctx: ctx, input: input}, maxBlob+1))
 	if err != nil {
 		return err
 	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if written > maxBlob || hex.EncodeToString(digest.Sum(nil)) != want {
-		return errors.New("archive attachment failed its integrity check")
+	if written > maxBlob {
+		return portablebackup.ErrUnifiedTooLarge
+	}
+	if hex.EncodeToString(digest.Sum(nil)) != want {
+		return portablebackup.ErrArchiveIntegrity
 	}
 	if err = output.Sync(); err != nil {
 		return err
@@ -208,4 +212,16 @@ func (c *Core) archiveReadProfile(ctx context.Context, requested string) string 
 func (c *Core) archiveProfileAllows(ctx context.Context, requested, owner string) bool {
 	profile := c.archiveReadProfile(ctx, requested)
 	return profile == store.EverythingProfile || profile == owner
+}
+
+type archiveBlobReader struct {
+	ctx   context.Context
+	input io.Reader
+}
+
+func (r archiveBlobReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.input.Read(p)
 }

@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
@@ -112,6 +113,9 @@ func validateManifest(m manifest, space int64) error {
 	var index bool
 	previous := ""
 	for _, file := range m.Files {
+		if m.Scope == unifiedScope && file.Bytes > MaxPortableEntryBytes {
+			return ErrUnifiedTooLarge
+		}
 		if !allowed(m.Scope, file.Name) || file.Name <= previous || !isDigest(file.SHA256) ||
 			file.Bytes < 0 || file.Bytes > m.Bytes-sum || (file.Name == historyIndexName && file.Bytes > maxHistoryIndex) {
 			return errInvalid
@@ -154,6 +158,12 @@ func writeArchive(ctx context.Context, dst io.Writer, root *os.Root, m manifest,
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if output, ok := dst.(*os.File); ok && m.Scope == unifiedScope {
+		plainBytes := int64(tarBlockSize+len(metadata)) + unifiedTarRemainder(int64(len(metadata)), m.Files)
+		if err := requireArchiveSpace(filepath.Dir(output.Name()), plainBytes); err != nil {
+			return err
+		}
 	}
 	var closeEnvelope func() error
 	if m.Unified != nil && !m.Unified.Encrypted {
@@ -310,7 +320,15 @@ func stageArchiveWithManifest(ctx context.Context, src io.Reader, parent, code s
 			return "", m, errInvalid
 		}
 	}
-	reader := tar.NewReader(plain)
+	var framing *io.LimitedReader
+	if scope == unifiedScope {
+		framing = &io.LimitedReader{R: plain, N: maxManifestBytes + tarBlockSize}
+	}
+	var tarInput io.Reader = plain
+	if framing != nil {
+		tarInput = framing
+	}
+	reader := tar.NewReader(tarInput)
 	m, err = readManifest(reader, space, scope)
 	if err != nil {
 		return "", m, err
@@ -318,6 +336,14 @@ func stageArchiveWithManifest(ctx context.Context, src io.Reader, parent, code s
 	if m.Unified != nil && m.Unified.Encrypted != encrypted {
 		return "", m, errInvalid
 	}
+	if framing != nil {
+		manifestBytes := maxManifestBytes - framing.N
+		framing.N = unifiedTarRemainder(manifestBytes, m.Files)
+		if err = requireArchiveSpace(parent, m.Bytes); err != nil {
+			return "", m, err
+		}
+	}
+
 	if report != nil {
 		if err = report(m); err != nil {
 			return "", m, err
@@ -350,6 +376,9 @@ func stageArchiveWithManifest(ctx context.Context, src io.Reader, parent, code s
 		}
 	}
 	if _, err = reader.Next(); !errors.Is(err, io.EOF) {
+		return "", m, errInvalid
+	}
+	if framing != nil && framing.N != 0 {
 		return "", m, errInvalid
 	}
 	// Reading to the encrypted stream's EOF authenticates its final chunk,
@@ -418,4 +447,15 @@ func stageEntry(ctx context.Context, root *os.Root, reader io.Reader, entry entr
 		return err
 	}
 	return file.Close()
+}
+
+// unifiedTarRemainder is safe after manifest validation: individual sizes and
+// the entry count are bounded by USTAR and maxEntries, well below int64 overflow.
+func unifiedTarRemainder(manifestBytes int64, files []entry) int64 {
+	padding := func(size int64) int64 { return (tarBlockSize - size%tarBlockSize) % tarBlockSize }
+	remaining := int64(2*tarBlockSize) + padding(manifestBytes)
+	for _, file := range files {
+		remaining += tarBlockSize + file.Bytes + padding(file.Bytes)
+	}
+	return remaining
 }
