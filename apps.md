@@ -75,7 +75,8 @@ A Mac sign-in creates its own session. Add Meta sessions individually.
 
 Steam needs a Mac transport. Google Messages pairing is unavailable on Mac. Accounts shows
 that limitation in the add-account picker and on imported Google Messages accounts that need
-sign-in. The Android phone remains the supported place to use Google Messages. Slack external
+sign-in. The Android phone remains the supported place to use Google Messages. Phone SMS
+reads texts from Android. The picker and imported Phone SMS rows explain that Mac has no Phone SMS source. Slack external
 SSO, Slack email CAPTCHA and LinkedIn browser login need their provider-specific authentication adapters. Mac Contacts, Calendar and iMessage are separate opt-in sources under Accounts.
 Mux refreshes active Mac sources while the app is open. Android device source permissions are separate. A listed flow is not proof that a provider has accepted a live
 sign-in on this Mac.

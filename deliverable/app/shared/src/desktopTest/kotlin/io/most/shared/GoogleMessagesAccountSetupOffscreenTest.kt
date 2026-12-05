@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
@@ -35,10 +36,32 @@ class GoogleMessagesAccountSetupOffscreenTest {
         assertEquals(1, tap(choice, marked.running))
     }
 
-    private fun tap(choice: AccountSetupChoice, enabled: Boolean): Int {
+    @Test
+    fun phoneSmsExplainsAndroidRequirementAndLeavesAndroidSetupAvailable() {
+        val mac = unavailableMacAccountSetup(mac = true, messages = null)
+        val macChoice = accountSetupChoices(emptyList(), emptySet(), emptySet(), emptySet(), mac)
+            .single { it.network == PhoneSmsNetwork }
+        assertTrue(assertNotNull(macChoice.unavailable).contains("reads texts from Android"))
+        assertEquals(0, tap(macChoice, enabled = true))
+        val imported = Account(id = "fixture-sms", kind = "sms", network = PhoneSmsNetwork,
+            importedPlaceholder = true)
+        assertEquals(0, tap { onClick ->
+            AccountListRow(imported, nativeState = null, unavailable = mac[imported.network], onClick = onClick)
+        })
+
+        val android = unavailableMacAccountSetup(mac = false, messages = null)
+        val androidChoice = accountSetupChoices(emptyList(), setOf(PhoneSmsNetwork), emptySet(), emptySet(), android).single()
+        assertNull(androidChoice.unavailable)
+        assertEquals(1, tap(androidChoice, enabled = true))
+    }
+
+    private fun tap(choice: AccountSetupChoice, enabled: Boolean): Int =
+        tap { onClick -> AccountSetupPickerRow(choice, enabled, restoreAccess = false, onClick = onClick) }
+
+    private fun tap(content: @Composable (() -> Unit) -> Unit): Int {
         var calls = 0
         val scene = ImageComposeScene(360, 120, Density(1f)) {
-            MaterialTheme { AccountSetupPickerRow(choice, enabled, restoreAccess = false) { calls++ } }
+            MaterialTheme { content { calls++ } }
         }
         try {
             scene.render(0).close()

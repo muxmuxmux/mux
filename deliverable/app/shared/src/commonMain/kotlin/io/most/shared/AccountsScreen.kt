@@ -116,7 +116,7 @@ fun AccountsScreen(
     // Email in Graph's Add more sources opens this screen with Add account showing.
     var pickingNetwork by remember { mutableStateOf(AccountsPicker.consume()) }
     val netById = nets.associateBy { it.id }
-    val messagesSetupNote = googleMessagesSetupNote(platformCapabilities.macSystemSources, netById["gmessages"])
+    val unavailableSetup = unavailableMacAccountSetup(platformCapabilities.macSystemSources, netById["gmessages"])
     // Google Photos opens its settings page; every other account its account settings.
     fun open(acc: Account) {
         if (acc.importedPlaceholder) {
@@ -160,7 +160,7 @@ fun AccountsScreen(
     val layout = remember(accounts, nativeStates) { accountsLayout(accountsWithNativeSetup(accounts, nativeStates)) }
     val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys,
         phoneSetup + (nativeNetworks - nativeStates.keys),
-        unavailable = messagesSetupNote?.let { mapOf("gmessages" to it) }.orEmpty())
+        unavailable = unavailableSetup)
         .filterNot { it.network == GPhotosNetwork || it.network in nativeStates }
     Scaffold(
         topBar = { TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) }) },
@@ -214,7 +214,7 @@ fun AccountsScreen(
                 item(key = "group:${group.name}") { AccountsGroupHeading(group.title) }
                 items(members, key = { "acct:${it.id}" }) { acc ->
                     AccountListRow(acc, nativeState = nativeStates[acc.network],
-                        unavailable = messagesSetupNote.takeIf { acc.network == "gmessages" && acc.importedPlaceholder },
+                        unavailable = unavailableSetup[acc.network].takeIf { acc.importedPlaceholder },
                         onClick = { open(acc) })
                 }
             }
@@ -314,19 +314,20 @@ private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
 
 /** An account row opens its details and shows its current status. */
 @Composable
-private fun AccountListRow(acc: Account, nativeState: String?, unavailable: String?, onClick: () -> Unit) {
+internal fun AccountListRow(acc: Account, nativeState: String?, unavailable: String?, onClick: () -> Unit) {
     val health = accountHealth(acc)
     // An address book shows what it last synced (contacts.md), not "Connected".
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
         add(accountNetworkLabel(acc.network))
-        add(if (acc.importedPlaceholder) "Needs sign-in" else nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
+        if (unavailable == null) add(if (acc.importedPlaceholder) "Needs sign-in" else
+            nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
         if (acc.prefs.muted) add("muted")
     }.joinToString(" · ")
     val name = when {
         acc.network == "gmessages" && acc.prefs.label.isBlank() -> "Google Messages (SMS/RCS)"
         acc.network == GPhotosNetwork -> "Google Photos"
-        acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> "On this phone"
+        acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> if (unavailable == null) "On this phone" else "Phone SMS"
         else -> accountDisplayName(acc)
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = unavailable == null, onClickLabel = "Open account settings", onClick = onClick)

@@ -79,6 +79,12 @@ internal fun googleMessagesSetupNote(mac: Boolean, network: NetworkInfo?): Strin
     if (mac && network?.flows.isNullOrEmpty()) "Pairing is unavailable on Mac. Use Google Messages on your Android phone."
     else null
 
+internal fun unavailableMacAccountSetup(mac: Boolean, messages: NetworkInfo?): Map<String, String> = buildMap {
+    if (!mac) return@buildMap
+    googleMessagesSetupNote(mac, messages)?.let { put("gmessages", it) }
+    put(PhoneSmsNetwork, "Phone SMS reads texts from Android. Mac has no Phone SMS source.")
+}
+
 internal fun accountSetupChoices(
     accounts: List<Account>,
     available: Set<String>,
