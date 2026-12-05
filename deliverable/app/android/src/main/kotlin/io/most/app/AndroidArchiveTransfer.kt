@@ -82,7 +82,7 @@ internal class AndroidArchiveTransfer(private val activity: ComponentActivity) :
 
 }
 
-internal fun stagePickedArchive(file: File, open: () -> InputStream): ArchiveInput {
+internal suspend fun stagePickedArchive(file: File, open: () -> InputStream): ArchiveInput {
     var complete = false
     try {
         open().use { input -> file.outputStream().use { ArchiveTransferFiles.copy(input, it) } }

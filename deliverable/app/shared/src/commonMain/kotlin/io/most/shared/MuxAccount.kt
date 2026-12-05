@@ -314,6 +314,7 @@ private fun archiveCategoryName(category: String): String =
     archiveCategories[category] ?: if (category == "accounts") "Account descriptors" else archiveLabel(category)
 
 private fun archiveImportIssue(error: Exception): String = when ((error as? CoreError)?.code) {
+    "archive_disk_full", "archive_workspace_full" -> "There is insufficient private storage to verify the archive."
     "archive_empty" -> "The archive is empty."
     "archive_incomplete" -> "The archive is incomplete. Wait for the full file and try again."
     "archive_unsupported" -> "This archive format is unsupported."

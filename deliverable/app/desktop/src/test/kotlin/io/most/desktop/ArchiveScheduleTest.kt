@@ -24,7 +24,6 @@ class ArchiveScheduleTest {
         var profile = "everything"
         var emptyExport = false
         var nextExport = 1
-        var failVerification = 0
         var verifications = 0
         var onVerify: suspend () -> Unit = {}
         val previewed = mutableListOf<String>()
@@ -67,7 +66,7 @@ class ArchiveScheduleTest {
                 }
                 "archive.current.verify_export" -> {
                     onVerify()
-                    if (++verifications == failVerification) throw CoreError("", "archive_corrupt")
+                    verifications++
                     File(text("path")).inputStream().use { it.copyArchive() }.also {
                         assertEquals(it.sha256, text("sha256"))
                         assertEquals(it.bytes, text("bytes").toLong())
@@ -126,16 +125,19 @@ class ArchiveScheduleTest {
     }
 
     @Test fun macOneOffRejectsFailedReadbackAndRemovesOnlyItsNewOutput() = scenario { dir, scratch ->
-        val core = Core().apply { failVerification = 2 }
+        val core = Core()
         val folder = MacArchiveScheduleFolder(dir)
         val original = dir.resolve("existing.mux").toFile().apply { writeText("keep me") }
         val result = runCatching {
             exportAfterChoosing(core, choose = { "new.mux" },
                 scratch = { Files.createTempDirectory(scratch, "op-").toFile() }) { name, draft, receipt, verify ->
-                folder.publish(name, draft, ArchiveFingerprint(receipt.sha256, receipt.bytes)) { verify(folder.open(it)) }
+                folder.publish(name, draft, ArchiveFingerprint(receipt.sha256, receipt.bytes)) {
+                    verify("corrupt provider bytes".byteInputStream())
+                }
             }
         }
-        assertTrue(result.exceptionOrNull()!!.message!!.contains("saved archive verification (archive_corrupt)"))
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("saved archive verification (archive_integrity)"))
+        assertEquals(1, core.verifications)
         assertEquals(listOf(original.name), dir.toFile().list()!!.toList())
     }
 
@@ -258,7 +260,13 @@ class ArchiveScheduleTest {
     @Test fun emptyStageAndFailedProviderReadbackPreservePreviousVerifiedExport() = scenario { dir, scratch ->
         val core = Core()
         val store = Store(ArchiveScheduleRecord(folder = dir.toString()))
-        val scheduler = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start)
+        val provider = MacArchiveScheduleFolder(dir)
+        var corruptReadback = false
+        val broken = object : ArchiveScheduleFolder by provider {
+            override fun open(entry: ArchiveFolderEntry) =
+                if (corruptReadback) "bad provider data".byteInputStream() else provider.open(entry)
+        }
+        val scheduler = Scheduler(core, store, scratch, broken, start)
         scheduler.setExportRetention(1)
         scheduler.exportNow()
         val old = store.record.owned.single()
@@ -267,13 +275,13 @@ class ArchiveScheduleTest {
         assertEquals(listOf(old.entry.name), dir.toFile().list()!!.toList())
         assertEquals(1, store.record.owned.size)
         core.emptyExport = false
-        core.failVerification = core.verifications + 2
+        corruptReadback = true
         scheduler.exportNow()
         assertEquals(listOf(old.entry.name), dir.toFile().list()!!.toList())
-        assertTrue("saved archive verification (archive_corrupt)" in scheduler.state.value.exportSchedule.message)
+        assertTrue("saved archive verification (archive_integrity)" in scheduler.state.value.exportSchedule.message)
         val restarted = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start)
         restarted.rearm()
-        assertTrue("saved archive verification (archive_corrupt)" in restarted.state.value.exportSchedule.message)
+        assertTrue("saved archive verification (archive_integrity)" in restarted.state.value.exportSchedule.message)
         assertEquals(start, restarted.state.value.exportSchedule.lastSuccessAt)
     }
 
@@ -288,6 +296,7 @@ class ArchiveScheduleTest {
         val restarted = Scheduler(core, store, scratch, MacArchiveScheduleFolder(dir), start + 1)
         restarted.tick()
         assertFalse("archive.current.export" in core.methods)
+        assertFalse("archive.current.verify_export" in core.methods)
         assertEquals(fingerprint, store.record.owned.single().fingerprint)
         assertEquals(start + ArchiveWeekMillis, restarted.registeredWake)
         assertNull(store.record.pendingExport)

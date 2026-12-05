@@ -29,22 +29,24 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
     private val coreEvents = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     override val events = coreEvents.asSharedFlow()
 
-    override suspend fun call(method: String, params: JsonObject): JsonElement =
-        withTimeout(when (method) {
-            "login.wait" -> 30 * 60_000L
-            "desktop.archive.preview", "desktop.archive.apply",
-            "archive.current.preview", "archive.current.apply", "archive.current.export",
-            "archive.current.verify_export" -> 16 * 60_000L
-            // Speech blocks until it ends; the request's own deadline bounds it.
-            "desktop.phone.run" -> 3 * 60_000L
-            else -> 45_000L
-        }) {
-            runInterruptible(Dispatchers.IO) {
-                connect(method, params) { input -> result(readFrame(input)) }.also {
-                    if (synthetic) println("Shared Core call: $method")
-                }
+    override suspend fun call(method: String, params: JsonObject): JsonElement {
+        suspend fun request() = runInterruptible(Dispatchers.IO) {
+            connect(method, params) { input -> result(readFrame(input)) }.also {
+                if (synthetic) println("Shared Core call: $method")
             }
         }
+        return when (method) {
+            "archive.current.preview", "archive.current.apply", "archive.current.export",
+            "archive.current.verify_export" -> request()
+            else -> withTimeout(when (method) {
+                "login.wait" -> 30 * 60_000L
+                "desktop.archive.preview", "desktop.archive.apply" -> 16 * 60_000L
+                // Speech blocks until it ends; the request's own deadline bounds it.
+                "desktop.phone.run" -> 3 * 60_000L
+                else -> 45_000L
+            }) { request() }
+        }
+    }
 
     suspend fun collectEvents(onConnected: () -> Unit) {
         kotlinx.coroutines.coroutineScope {
