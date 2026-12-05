@@ -48,8 +48,8 @@ Every domain call takes an explicit `profile_id`. Brackets mark optional argumen
 optional `limit` (default 20, maximum 50) and `cursor`. IDs are opaque. Every reference and returned
 field is checked against the client's profile, network and account grants. An out-of-scope ID is
 `not_found`. A limited account grant never reveals another account through a merged person,
-timeline, graph edge, attendee or count. Action tools carry the action out. In a group the user set
-to Ask, the call waits for the user's decision on the approval card and then returns the outcome
+timeline, graph edge, attendee or count. Allowed action tools return the outcome of the action.
+When a safety rule requires review, the call waits for the user’s decision
 (see [Actions and approvals](#actions-and-approvals)).
 
 | Tool | Parameters beyond profile | Grant | Result or effect |
@@ -296,8 +296,8 @@ tool, args, approvalRef)`.
   call.
 - Two registries exist: `mux.*` and `phone.*`. MCP clients and background rule turns can never
   hold a device scope, nor list or invoke a device tool. Background turns see only read tools.
-- An action in a group set to Ask waits for the trusted UI's decision. Only that UI approves it. It mints a single-use
-  approval ref bound to the session, epoch, tool and exact arguments. Execution re-prepares the
+- A mandatory MCP safety review or a Mux AI approval waits for the trusted UI’s decision.
+  The UI mints a single-use approval ref bound to the session, epoch, tool and exact arguments. Execution re-prepares the
   review and refuses a changed one as `stale_review`.
 - For the mux assistant, the host records the write intent of a verified composer submit. The broker refuses
   a proposal outside that intent, with no approval card; the mux assistant posts a note that it did not act.
