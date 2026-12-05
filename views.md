@@ -3628,15 +3628,14 @@ in the hub's top bar, beside the "…" menu (one tap).
   see [people.md](people.md#person-name-and-picture)) and name, one large QR code, and the network
   and the handle it encodes under it. The user's own codes show the self person's picture and name.
   Under the card the network chips, in the [network icon](#network-branding) style, pick which
-  network's code the other person should scan. Every option is visible without scrolling: the chips
-  flow in a zig-zag wave, a few to a row, the rows aligned left, centre, right, centre, left and so
-  on down the screen. A row holds at most three chips, fewer when they don't fit, so a narrow
-  phone gets more, shorter rows and a wide window still zig-zags. Each chip keeps the full chip
-  height as its tap target and sits on its own translucent dark backdrop so it stays readable over
-  the camera; the picked chip is solid white with dark text. When the screen opens the chips drift
-  in one after another along the wave; with the system's animations turned off they simply appear.
+  network's code the other person should scan. The chips fit as many as the available width
+  allows, wrap naturally, and center each row. Each chip keeps its full tap target and translucent
+  backdrop. The picked chip is solid white with dark text. Chips animate in unless system
+  animations are off.
   The first chip is picked by default; the last picked one is remembered.
-- **Camera.** The camera permission is asked when the screen opens. Until it is granted the
+- **Camera.** Android asks for camera permission when the screen opens. Mac uses the system
+  camera and asks when the user chooses **Allow camera to scan**. If access is denied, that
+  button opens macOS Camera settings. Until it is granted the
   background is dark, the code card and chips show as usual, and under them a line says scanning
   needs the camera, with an **Allow camera to scan** button that asks again, or opens the app's
   settings when the system no longer asks. When the device has no camera, the line says so and

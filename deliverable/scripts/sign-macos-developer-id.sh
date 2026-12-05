@@ -67,3 +67,6 @@ for member in "$app" "$host"; do
         [[ "$value" == true ]]
     done
 done
+
+/usr/bin/codesign --display --xml --entitlements - "$app" >"$entitlement_readback"
+[[ $(/usr/libexec/PlistBuddy -c "Print :com.apple.security.device.camera" "$entitlement_readback") == true ]]

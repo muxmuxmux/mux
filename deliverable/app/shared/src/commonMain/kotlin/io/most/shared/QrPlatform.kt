@@ -12,8 +12,8 @@ class QrMatrix(val size: Int, private val dark: BooleanArray) {
 expect fun encodeQr(text: String): QrMatrix?
 
 /**
- * The live back-camera preview that decodes QR codes on the device (views.md "Connect"). It asks
- * for the camera permission when first shown; [onUnavailable] says why it can't scan (denied, no
+ * The live camera preview that decodes QR codes on the device (views.md "Connect").
+ * [onUnavailable] explains why it can't scan (denied, no
  * camera) and whether asking again could help, or gets null once it can scan. Each change of
  * [askAgain] asks for the permission again, or opens the app's settings when the system no longer
  * asks. Each decoded code goes to [onCode] while not [paused]. Frames are never stored or sent.

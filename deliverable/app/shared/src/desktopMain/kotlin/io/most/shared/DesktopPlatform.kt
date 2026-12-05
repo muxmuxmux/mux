@@ -185,11 +185,6 @@ actual fun encodeQr(text: String): QrMatrix? = runCatching {
     QrMatrix(qr.width, BooleanArray(qr.width * qr.height) { qr[it % qr.width, it / qr.width] })
 }.getOrNull()
 
-@Composable actual fun QrScanner(
-    modifier: Modifier, paused: Boolean, askAgain: Int, onCode: (String) -> Unit,
-    onUnavailable: (reason: String?, canAsk: Boolean) -> Unit,
-) { LaunchedEffect(askAgain) { onUnavailable(Unavailable, false) } }
-
 internal actual suspend fun logStoryVideoFailure(
     stage: StoryVideoFailure, path: String?, mime: String, what: Int?, extra: Int?,
 ) = Unit

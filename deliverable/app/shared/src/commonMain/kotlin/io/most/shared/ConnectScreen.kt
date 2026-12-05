@@ -294,7 +294,7 @@ fun ConnectScreen(
                                         text = shareText(code, ownerName, own = !share)))
                                 },
                                 onCopy = { clipboard.setText(AnnotatedString(copyValue(code))) })
-                            Box(Modifier.connectProbe("chips")) { NetworkChipWave(list, code.key, onPick = { pick(it) }) }
+                            Box(Modifier.connectProbe("chips")) { ConnectNetworkChips(list, code.key, onPick = { pick(it) }) }
                             if (nfc != null && code.content.isNotEmpty()) NfcIndicator(nfc)
                         }
                     }
@@ -365,15 +365,14 @@ fun ConnectScreen(
     }
 }
 
-/**
- * The network chips in a zig-zag wave (views.md "Connect"): rows of up to three aligned left,
- * centre, right, centre, left down the screen. Each chip rises and fades in just after the one
- * before it, so they arrive along the wave, unless the system's animations are off.
- */
+/** Network chips wrap to the available width and are centered independently on each row. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NetworkChipWave(list: List<QrCode>, picked: String, onPick: (String) -> Unit) {
+internal fun ConnectNetworkChips(list: List<QrCode>, picked: String, onPick: (String) -> Unit) {
     val reduced = rememberReducedMotion()
-    ZigZagRows(Modifier.fillMaxWidth().padding(vertical = 4.dp), maxPerRow = 3, gap = 8.dp, rowGap = 6.dp) {
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         list.forEachIndexed { i, c ->
             key(c.key) {
                 val shown = remember { Animatable(if (reduced) 1f else 0f) }
@@ -389,7 +388,7 @@ private fun NetworkChipWave(list: List<QrCode>, picked: String, onPick: (String)
                     onClick = { onPick(c.key) },
                     leadingIcon = { ChipIcon(c.network, 18) },
                     label = { Text(if (c.network == "phone" || c.network == "email") c.handle else c.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.heightIn(min = 40.dp).graphicsLayer {
+                    modifier = Modifier.heightIn(min = 40.dp).connectProbe("chip:${c.key}").graphicsLayer {
                         val t = shown.value
                         alpha = t
                         translationY = (1f - t) * 14.dp.toPx()
