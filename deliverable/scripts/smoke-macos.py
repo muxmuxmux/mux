@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 
 APP = pathlib.Path(sys.argv[1]).resolve()
 HOST = APP / "Contents/MacOS/mux-host"
@@ -158,6 +159,42 @@ def verify(root):
             assert not json.loads(incoming.readline())["ok"]
 
 
+
+@contextmanager
+def disposable_window(root, log, *args):
+    # LaunchServices registers GUI bundles even when launched by executable path.
+    # Only the private copy belongs to this fixture. APP can be installed or a rollback.
+    lsregister = (
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+        "LaunchServices.framework/Support/lsregister"
+    )
+    with tempfile.TemporaryDirectory(prefix="window.", dir=root) as directory:
+        stage = pathlib.Path(directory)
+        (stage / ".metadata_never_index").touch()
+        app = stage / "mux.app"
+        subprocess.run(["/usr/bin/ditto", APP, app], check=True)
+        process = subprocess.Popen(
+            [app / "Contents/MacOS/mux", root / "core.sock", *args], stdout=log, stderr=log
+        )
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+            records = subprocess.check_output([lsregister, "-dump"], text=True, errors="replace")
+            registered = any(
+                line.startswith("path:") and line[5:].split(" (0x", 1)[0].strip() == str(app)
+                for line in records.splitlines()
+            )
+            if registered:
+                subprocess.run([lsregister, "-u", app], check=True, capture_output=True)
+
+
 def verify_window(root):
     # Capture only the window belonging to this disposable app instance.
     script = """
@@ -174,35 +211,27 @@ def verify_window(root):
     SCREENSHOTS.mkdir(exist_ok=True)
     for name, width, height in [("desktop", 1160, 760), ("phone-landscape", 780, 370), ("phone-portrait", 390, 740)]:
         log_path = root / f"{name}.log"
-        with log_path.open("w") as log:
-            app = subprocess.Popen(
-                [APP / "Contents/MacOS/mux", root / "core.sock", str(width), str(height)], stdout=log, stderr=log
+        with log_path.open("w") as log, disposable_window(root, log, str(width), str(height)) as app:
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and app.poll() is None:
+                output = log_path.read_text()
+                expected = ("accounts.list", "hub.threads", "conversation.get", "channel.items")
+                if all(f"Shared Core call: {method}" in output for method in expected):
+                    break
+                time.sleep(0.25)
+            else:
+                raise RuntimeError(f"Shared App did not load the synthetic Hub and channel: {log_path.read_text()}")
+            time.sleep(1.0)
+            check = subprocess.run(
+                ["xcrun", "swift", "-e", script, str(app.pid)], capture_output=True, text=True, timeout=12, check=True
             )
-            try:
-                deadline = time.monotonic() + 30
-                while time.monotonic() < deadline and app.poll() is None:
-                    output = log_path.read_text()
-                    expected = ("accounts.list", "hub.threads", "conversation.get", "channel.items")
-                    if all(f"Shared Core call: {method}" in output for method in expected):
-                        break
-                    time.sleep(0.25)
-                else:
-                    raise RuntimeError(f"Shared App did not load the synthetic Hub and channel: {log_path.read_text()}")
-                time.sleep(1.0)
-                check = subprocess.run(
-                    ["xcrun", "swift", "-e", script, str(app.pid)], capture_output=True, text=True, timeout=12, check=True
-                )
-                window_id = check.stdout.strip()
-                if not window_id.isdecimal():
-                    raise RuntimeError("Shared App window is unavailable for capture")
-                target = SCREENSHOTS / f"{name}.png"
-                subprocess.run(["/usr/sbin/screencapture", "-x", "-l", window_id, target], timeout=12, check=True)
-                assert target.stat().st_size > 1000
-                print(f"Shared App rendered from packaged Core at {width} × {height}: {target}")
-            finally:
-                if app.poll() is None:
-                    app.terminate()
-                    app.wait(timeout=10)
+            window_id = check.stdout.strip()
+            if not window_id.isdecimal():
+                raise RuntimeError("Shared App window is unavailable for capture")
+            target = SCREENSHOTS / f"{name}.png"
+            subprocess.run(["/usr/sbin/screencapture", "-x", "-l", window_id, target], timeout=12, check=True)
+            assert target.stat().st_size > 1000
+            print(f"Shared App rendered from packaged Core at {width} × {height}: {target}")
 
 
 def verify_notification_startup():
