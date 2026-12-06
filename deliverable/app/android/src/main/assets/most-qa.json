@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261206-media-groups-avatars-dial",
+  "buildId": "android-20261206-dial-contact-name-save",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2320,6 +2320,16 @@
     {
       "id": "shared-profile-progressive-avatars",
       "description": "Show a profile picture as it becomes available",
+      "destination": "inbox"
+    },
+    {
+      "id": "dial-profile-save-named-contact",
+      "description": "Save a new named contact from the dial pad",
+      "destination": "inbox"
+    },
+    {
+      "id": "dial-round-keypad-controls",
+      "description": "Use the circular number keys and Call button",
       "destination": "inbox"
     }
   ]
