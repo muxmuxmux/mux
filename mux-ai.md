@@ -578,7 +578,13 @@ history, connector secrets and local-only signals are never returned.
 Tool names reach providers with `.` written as `__` (`mux.search_email` is `mux__search_email`).
 
 **Approval settings.** Every Mux and device tool belongs to one action group. For each group the
-user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **Approvals**:
+user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **Approvals**.
+**All permission groups** applies one choice to every editable group in that same assistant policy
+in a single save. It shows the shared choice when all groups agree and **Mixed** otherwise.
+Individual groups can still be edited after a bulk change. Required host confirmations, action
+availability and the separate external MCP client permissions follow their existing rules.
+
+The editable groups are:
 
 | Group | Tools | Default |
 |---|---|---|
