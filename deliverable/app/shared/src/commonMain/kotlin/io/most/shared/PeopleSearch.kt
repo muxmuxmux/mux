@@ -286,6 +286,7 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
     val q = query.trim()
     var scopedResponse by remember(api) { mutableStateOf<Pair<PeopleSearchScope, SearchResponse>?>(null) }
     var rosterRevision by remember(api) { mutableIntStateOf(0) }
+    var avatarRevision by remember(api) { mutableIntStateOf(0) }
     val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts, q)
     val watchingRoster by rememberUpdatedState(browseContacts)
     val live = remember(api) { LiveSearchState() }
@@ -295,6 +296,7 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
             api.client.events.collect { evt ->
                 val type = evt.type()
                 if (watchingRoster && type in setOf("people.changed", "directory.changed")) rosterRevision++
+                if (evt.changedAvatarPeople().isNotEmpty() || type == "conversation.changed") avatarRevision++
                 if (type != "search.results") return@collect
                 val r = (evt["result"] as? JsonObject)?.let { MostJson.decodeFromJsonElement<LiveResult>(it) } ?: return@collect
                 live.accept(r)
@@ -322,6 +324,18 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
             catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
         live.reset(res.searchId.takeIf { q.isNotEmpty() }.orEmpty(), q, res.live)
         scopedResponse = criteria to res
+    }
+    LaunchedEffect(api, criteria, avatarRevision) {
+        val current = scopedResponse?.takeIf { it.first == criteria }?.second ?: return@LaunchedEffect
+        if (avatarRevision == 0) return@LaunchedEffect
+        delay(200)
+        val refreshed = try {
+            api.searchQuery(q, scope, live = false, limit = if (browseContacts) SearchContactPageSize else 30,
+                profileId = profileId, types = types, rail = rail)
+        } catch (e: Exception) { e.rethrowCancellation(); return@LaunchedEffect }
+        if (scopedResponse?.second === current) {
+            scopedResponse = criteria to refreshed.copy(searchId = current.searchId, live = current.live)
+        }
     }
     val current = scopedResponse?.takeIf { it.first == criteria }?.second
     return current to (if (current == null) idle else live)
@@ -378,7 +392,10 @@ fun PeopleResultRow(
                     Modifier.toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() })
                 Box(avatarAction) {
                     if (selected) SelectedMark(40)
-                    else Avatar(p.displayName, p.reach.firstOrNull().orEmpty(), p.avatar, api, size = 40, networks = p.reach)
+                    else {
+                        if (p.avatar.isBlank()) PrioritizeAvatar(api, p.id)
+                        Avatar(p.displayName, p.reach.firstOrNull().orEmpty(), p.avatar, api, size = 40, networks = p.reach)
+                    }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {

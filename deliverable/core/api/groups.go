@@ -218,6 +218,13 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 	switch method {
 	case "group.get":
 		d, err := c.groupDetail(p.ConversationID, p.ProfileID, p.TimelineQuery)
+		if err == nil && d != nil && d.Avatar == "" && (d.Photo == nil || !d.Photo.Members) {
+			for _, room := range d.Conversations {
+				if room.Avatar == "" {
+					c.queueVisibleAvatar(avatarDemand{ConversationID: room.ID, ProfileID: p.ProfileID})
+				}
+			}
+		}
 		return d, ok, err
 	case "group.set_name":
 		if p.Name == nil {

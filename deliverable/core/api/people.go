@@ -57,7 +57,8 @@ func (c *Core) startPeople() {
 		IdentityChanged:     func(int64) { c.markPeopleDirty() },
 		ConversationChanged: func(int64) { c.markPeopleDirty() },
 	}
-	c.peopleWG.Add(2)
+	c.peopleWG.Add(3)
+	go c.avatarLoop()
 	go c.peopleLoop()
 	go c.discoveryLoop()
 	if c.people.AvatarIndex != nil {

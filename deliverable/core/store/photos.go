@@ -245,9 +245,10 @@ func (s *Store) ChatPicture(ctx context.Context, c *Conversation) string {
 // covers every such thread, else that one. Threads whose sender has no picture are absent.
 func (s *Store) emailSenderPictures(ctx context.Context, conversationID int64) (map[int64]string, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT c.id, COALESCE(NULLIF(p.avatar, ''), i.avatar, '') FROM most_conversation c
+		SELECT c.id, COALESCE(NULLIF(`+emailSenderAvatarSQL+`, ''), i.avatar, '') FROM most_conversation c
 		JOIN most_item it ON it.id = (SELECT x.id FROM most_item x WHERE x.conversation_id = c.id
-			AND x.from_me = 0 AND x.sender_identity_id IS NOT NULL ORDER BY x.ts DESC, x.id DESC LIMIT 1)
+			AND x.account_id = c.account_id AND x.kind = 'email' AND x.from_me = 0
+			AND x.sender_identity_id IS NOT NULL ORDER BY x.ts DESC, x.id DESC LIMIT 1)
 		JOIN most_identity i ON i.id = it.sender_identity_id
 		LEFT JOIN most_person_identity pi ON pi.identity_id = i.id
 		LEFT JOIN most_person p ON p.id = pi.person_id

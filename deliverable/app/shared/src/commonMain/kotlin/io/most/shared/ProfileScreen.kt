@@ -673,6 +673,7 @@ private fun ProfileHeader(
             val photoAction = if (p.avatar.isBlank()) "Choose photo" else "View profile photo"
             Box(Modifier.clip(CircleShape).clickable(onClickLabel = photoAction, onClick = onPhoto),
                 contentAlignment = Alignment.BottomEnd) {
+                if (p.avatar.isBlank()) PrioritizeAvatar(api, p.id)
                 Avatar(p.displayName, "", p.avatar, api, size = 88)
                 if (p.logoVerified) VerifiedBadge(24)
             }

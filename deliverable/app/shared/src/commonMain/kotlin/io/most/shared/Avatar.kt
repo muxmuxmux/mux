@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -20,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.sync.withLock
 
 /**
@@ -108,5 +111,24 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
             }
         }
         AvatarBadges(if (networks.filter { it.isNotBlank() }.distinct().size > 1) networks else listOf(network), size)
+    }
+}
+
+/** Request a priority hint only for a typed, saved Core row in the current profile. */
+@Composable
+internal fun PrioritizeAvatar(api: Api, personId: Long?, conversationId: Long = 0) {
+    val profiles = LocalProfiles.current
+    val profileId = profiles?.scopeId ?: EverythingProfileId
+    if (profiles?.loaded == false || ((personId ?: 0) <= 0 && conversationId <= 0)) return
+    LaunchedEffect(api, personId, conversationId, profileId) {
+        try {
+            api.client.call("directory.prioritize_avatar", buildJsonObject {
+                put("profile_id", profileId)
+                personId?.let { put("person_id", it) }
+                if (conversationId > 0) put("conversation_id", conversationId)
+            })
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        }
     }
 }

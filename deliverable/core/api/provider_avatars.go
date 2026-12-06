@@ -66,12 +66,6 @@ func (c *Core) takeSearchAvatar(target *bridgeTarget, user networkid.UserID) *br
 	return &avatar.photo
 }
 
-// Refresh a photo returned by the same login's recent search only after its result is chosen.
-// The provider profile cooldown also covers this connector avatar download.
-func (c *Core) useSearchAvatar(target *bridgeTarget, user networkid.UserID) {
-	c.applySearchAvatar(target, user, c.takeSearchAvatar(target, user))
-}
-
 // applySearchAvatar also accepts a photo supplied directly for a verified result.
 func (c *Core) applySearchAvatar(target *bridgeTarget, user networkid.UserID, photo *bridgev2.Avatar) {
 	if !usableSearchAvatar(photo) {

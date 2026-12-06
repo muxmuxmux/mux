@@ -395,6 +395,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		// The same picture as the chat's hub row: a chosen photo wins (data-model.md "Chosen photo").
 		conv.Avatar = c.Store.ChatPicture(ctx, conv)
+		if conv.Kind == "group" && conv.Avatar == "" && !conv.ArchiveReadOnly {
+			c.queueVisibleAvatar(avatarDemand{ConversationID: conv.ID, ProfileID: p.ProfileID})
+		}
 		return conv, nil
 
 	case "story.feed_ids":

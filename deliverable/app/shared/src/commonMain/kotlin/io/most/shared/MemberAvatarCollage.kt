@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -82,6 +83,11 @@ internal fun MemberAvatarCollage(title: String, members: List<AvatarMember>, api
         return
     }
     val faceDp = circles.first().radius * 2 * size
+    if (faceDp >= 10f) {
+        for (person in people) {
+            if (person.avatar.isBlank()) key(person.personId) { PrioritizeAvatar(api, person.personId) }
+        }
+    }
     val uris = remember(people, faceDp >= 10f) {
         if (faceDp >= 10f) people.map { it.avatar }.filter { it.isNotBlank() }.toSet() else emptySet()
     }
@@ -158,6 +164,9 @@ internal fun GroupPicture(
 
 @Composable
 internal fun ThreadPicture(thread: Thread, title: String, api: Api, size: Int = 44, networks: List<String> = badgeNetworks(thread)) {
+    if (thread.avatar.isBlank()) {
+        PrioritizeAvatar(api, thread.personId, thread.conversationId)
+    }
     when {
         thread.kind != "person" && thread.conversationKind == "email_thread" ->
             EmailThreadPicture(title, thread.avatarMembers, api, size, networks)
