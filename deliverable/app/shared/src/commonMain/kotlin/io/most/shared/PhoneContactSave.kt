@@ -60,30 +60,6 @@ internal suspend fun Api.savedContactPerson(lookupKey: String, attempts: Int = 4
     throw last ?: IllegalStateException("The contact was saved but isn't in mux yet.")
 }
 
-/** The dial pad's live match: the person holding the typed number in mux, by one indexed lookup. */
-internal suspend fun Api.dialContact(number: String): DialContact {
-    val o = client.call("contacts.person_by_phone", buildJsonObject { put("number", number) }) as? kotlinx.serialization.json.JsonObject
-    val id = (o?.get("person_id") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
-    val name = (o?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-    return if (id > 0) DialContact.Known(name, id) else DialContact.Unsaved
-}
-
-/**
- * The dial pad's contact button for [number]: the profile of a known person, or Create contact and
- * Add to existing contact where contacts can be saved.
- */
-@Composable
-fun rememberDialContactActions(api: Api, number: String, onOpenProfile: (Long) -> Unit): DialContactActions {
-    val saveContact = LocalSaveContact.current
-    val lookup: suspend (String) -> DialContact? = remember(api) { { n -> api.dialContact(n) } }
-    val found = rememberDialContact(number, lookup)
-    val contact = if (found == DialContact.Unsaved && saveContact == null) null else found
-    return DialContactActions(contact,
-        onCreate = { saveContact?.invoke(SaveContactRequest(phone = number)) },
-        onAddExisting = { saveContact?.invoke(SaveContactRequest(phone = number, existing = true)) },
-        onOpenProfile = { if (it.personId > 0) onOpenProfile(it.personId) })
-}
-
 /** The new phone contact form: names, numbers, addresses, a note, and the account to save it in. */
 @Composable
 fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () -> Unit, onSaved: (Long) -> Unit) {

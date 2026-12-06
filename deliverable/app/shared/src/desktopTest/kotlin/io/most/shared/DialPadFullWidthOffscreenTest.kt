@@ -6,6 +6,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
 import kotlin.math.abs
 import kotlin.test.Test
@@ -94,4 +97,45 @@ class DialPadFullWidthOffscreenTest {
             check(width, 640, seen, message = false)
         }
     }
+    @Test
+    fun typedNumberOpensContactFromBothPadsAndStyles() {
+        val priorStyle = DialPadStyleHook.style.value
+        val number = "6135550101"
+        try {
+            for (style in DialPadStyle.entries) for (hub in listOf(false, true)) {
+                DialPadStyleHook.style.value = style
+                val opened = mutableListOf<String>()
+                var contact: Rect? = null
+                val scene = ImageComposeScene(360, 640, Density(1f)) {
+                    CompositionLocalProvider(LocalDialPadProbe provides { tag, rect ->
+                        if (tag == "contact") contact = rect
+                    }) {
+                        MostTheme {
+                            if (hub) DialSearch(number, onQuery = {}, onMessage = {},
+                                modifier = Modifier.fillMaxSize(), onOpenContact = { opened += it })
+                            else DialPadPanel(number, onNumber = {}, onCall = { _, _ -> }, onOpenContact = { opened += it })
+                        }
+                    }
+                }
+                try {
+                    scene.render(0).close()
+                    scene.render(16_000_000).close()
+                    val button = assertNotNull(contact, "$style, hub=$hub")
+                    assertTrue(button.left >= 0 && button.top >= 0 && button.right <= 360 && button.bottom <= 640)
+                    assertTrue(opened.isEmpty())
+                    scene.sendPointerEvent(PointerEventType.Press, button.center, timeMillis = 24,
+                        type = PointerType.Mouse, buttons = PointerButtons(isPrimaryPressed = true))
+                    scene.sendPointerEvent(PointerEventType.Release, button.center, timeMillis = 32,
+                        type = PointerType.Mouse, buttons = PointerButtons())
+                    scene.render(48_000_000).close()
+                    assertEquals(listOf(number), opened, "$style, hub=$hub")
+                } finally {
+                    scene.close()
+                }
+            }
+        } finally {
+            DialPadStyleHook.style.value = priorStyle
+        }
+    }
+
 }

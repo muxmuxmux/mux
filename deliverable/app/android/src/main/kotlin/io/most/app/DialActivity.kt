@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import android.telephony.PhoneNumberUtils
-import androidx.compose.runtime.remember
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,7 +29,6 @@ import io.most.shared.MostTheme
 import io.most.shared.SimInfo
 import io.most.shared.dialable
 import io.most.shared.simLine
-import kotlinx.coroutines.CancellationException
 
 /**
  * mux's dial pad (phone.md "Placing a call"): opened by ACTION_DIAL, a tel: link, Call back or Add
@@ -58,26 +56,7 @@ class DialActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(bottom = 24.dp), verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        // The same profile opens whether Android, mux, or neither holds the number.
-                        val lookup: suspend (String) -> io.most.shared.DialContact = remember {
-                            { typed ->
-                                val match = try {
-                                    PhoneContacts.contactByDialNumber(this@DialActivity, typed)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    // The profile retries the lookup and shows any error.
-                                    null
-                                }
-                                match?.let { io.most.shared.DialContact.Known(it.second) }
-                                    ?: io.most.shared.DialContact.Unsaved
-                            }
-                        }
-                        val known = io.most.shared.rememberDialContact(number, lookup)
-                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call,
-                            contactActions = io.most.shared.DialContactActions(known,
-                                onCreate = ::openContact, onAddExisting = ::openContact,
-                                onOpenProfile = { openContact() }, onOpenUnsavedProfile = ::openContact))
+                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call, onOpenContact = ::openContact)
                     }
                     askSims?.let { sims -> SimSheet(sims) }
                 }
@@ -86,7 +65,7 @@ class DialActivity : ComponentActivity() {
     }
 
     /** Opens the existing profile or a temporary profile in mux. */
-    private fun openContact() {
+    private fun openContact(number: String) {
         startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_SAVE_CONTACT)
             .putExtra(MainActivity.EXTRA_SAVE_NUMBER, number).putExtra(MainActivity.EXTRA_OPEN_PROFILE, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))

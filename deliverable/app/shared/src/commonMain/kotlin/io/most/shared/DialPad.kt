@@ -46,9 +46,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.toSize
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -230,37 +227,6 @@ fun DialBackspace(onDelete: () -> Unit, onClear: () -> Unit, enabled: Boolean, m
 const val DialPadSidePadding = 16
 
 /** The typed number's match on the dial pad (phone.md "Placing a call"). */
-sealed interface DialContact {
-    /** No saved contact or known person holds the number. */
-    data object Unsaved : DialContact
-    /** A saved contact or known person holds it; [personId] is 0 when only the platform knows it. */
-    data class Known(val name: String, val personId: Long = 0) : DialContact
-}
-
-/** What the dial pad's contact button does for the typed number. */
-class DialContactActions(
-    val contact: DialContact?,
-    val onCreate: () -> Unit,
-    val onAddExisting: () -> Unit,
-    val onOpenProfile: (DialContact.Known) -> Unit,
-    val onOpenUnsavedProfile: (() -> Unit)? = null,
-)
-
-/**
- * The typed number's match, updated live as digits are typed: one normalized-number lookup, after
- * a short pause so typing never waits for it. Null while the field is empty or the lookup runs.
- */
-@Composable
-fun rememberDialContact(number: String, lookup: (suspend (String) -> DialContact?)?): DialContact? {
-    val result by produceState<DialContact?>(null, number, lookup) {
-        value = null
-        if (lookup == null || number.none(Char::isDigit)) return@produceState
-        delay(120)
-        value = try { lookup(number) } catch (e: Exception) { e.rethrowCancellation(); null }
-    }
-    return result
-}
-
 /**
  * The full-width dial pad: the typed number at the top ([onMessage]'s Message beside it),
  * [matches] under it (given the remaining height when the panel has a bounded height), the keys or
@@ -278,7 +244,7 @@ fun DialPadPanel(
     style: DialPadStyle = rememberDialPadStyle(),
     touchExploration: Boolean = rememberTouchExplorationOn(),
     /** The contact button left of Call: Add contact for an unsaved number, the profile for a known one. */
-    contactActions: DialContactActions? = null,
+    onOpenContact: ((String) -> Unit)? = null,
     matches: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     // The panel is removed when the Hub closes its pad or DialActivity finishes.
@@ -313,7 +279,11 @@ fun DialPadPanel(
         Spacer(Modifier.height(16.dp))
         Row(sides, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(DialSideButton.dp), contentAlignment = Alignment.Center) {
-                if (number.isNotEmpty() && contactActions != null) DialContactButton(contactActions, Modifier.dialProbe("contact"))
+                if (number.any(Char::isDigit) && onOpenContact != null) {
+                    IconButton(onClick = { onOpenContact(number) }, modifier = Modifier.size(DialSideButton.dp).dialProbe("contact")) {
+                        Icon(Glyphs.Contact, contentDescription = "Open contact profile", modifier = Modifier.size(26.dp))
+                    }
+                }
             }
             if (showCall) DialCallButton(
                 enabled = number.isNotEmpty(), onCall = { onCall(number, false) }, onLongCall = { onCall(number, true) },
@@ -334,27 +304,6 @@ fun DialPadPanel(
 /** The side buttons' size on the dial pad's bottom row. */
 const val DialSideButton = 56
 
-/** Add contact (Create contact or Add to existing contact) for an unsaved number; the profile for a known one. */
-@Composable
-fun DialContactButton(actions: DialContactActions, modifier: Modifier = Modifier) {
-    var menu by remember { mutableStateOf(false) }
-    when (val contact = actions.contact) {
-        null -> {}
-        is DialContact.Known -> IconButton(onClick = { actions.onOpenProfile(contact) }, modifier = modifier.size(DialSideButton.dp)) {
-            Icon(Glyphs.Contact, contentDescription = "View ${contact.name.ifBlank { "contact" }}", modifier = Modifier.size(26.dp))
-        }
-        DialContact.Unsaved -> Box(modifier) {
-            IconButton(onClick = { actions.onOpenUnsavedProfile?.invoke() ?: run { menu = true } }, modifier = Modifier.size(DialSideButton.dp)) {
-                Icon(Glyphs.PersonAdd, contentDescription = "Add contact", modifier = Modifier.size(26.dp))
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Create contact") }, onClick = { menu = false; actions.onCreate() })
-                DropdownMenuItem(text = { Text("Add to existing contact") }, onClick = { menu = false; actions.onAddExisting() })
-            }
-        }
-    }
-}
-
 /**
  * The dial pad as the empty All search while mux is the phone app (views.md "Hub search"): digits
  * go into the search field, the phone's contacts that match sit above the keys.
@@ -366,7 +315,7 @@ fun DialSearch(
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     /** The contact button for the typed number (phone.md "Placing a call"). */
-    contactActions: DialContactActions? = null,
+    onOpenContact: ((String) -> Unit)? = null,
 ) {
     val contacts by produceState<List<Pair<String, List<String>>>>(emptyList()) {
         value = runCatching { PhoneAppHook.dialContacts?.invoke() }.getOrNull().orEmpty()
@@ -378,7 +327,7 @@ fun DialSearch(
     }
     Column(modifier.fillMaxWidth()) {
         DialPadPanel(query, onNumber = onQuery, onCall = ::call, modifier = Modifier.weight(1f), onMessage = onMessage,
-            contactActions = contactActions) {
+            onOpenContact = onOpenContact) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().dialProbe("matches")) {
                 items(matches, key = { it.name + "|" + it.number }) { m ->
                     Row(Modifier.fillMaxWidth().clickable { onQuery(dialable(m.number)) }.padding(horizontal = 16.dp, vertical = 6.dp),

@@ -1,6 +1,10 @@
 package io.most.shared
 
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -25,20 +29,24 @@ class PhoneContactSaveTest {
     }
 
     @Test
-    fun dialPadUsesTheExactCardOrAnExistingMuxPersonAndLeavesUnknownNumbersUnsaved() = runTest {
+    fun dialPadLookupSendsOnlyTheNumberAndProfile() = runTest {
         val number = "+16135550103"
-        assertEquals(42L, resolveDialContactProfile(number,
-            lookupKey = { "bob" },
-            cardPerson = { assertEquals("bob", it); 42L },
-            knownPerson = { error("an exact device contact wins") }))
-        assertEquals(43L, resolveDialContactProfile(number,
-            lookupKey = { null },
-            cardPerson = { error("no device contact to sync") },
-            knownPerson = { assertEquals(number, it); DialContact.Known("Bob Example", 43L) }))
-        assertNull(resolveDialContactProfile(number,
-            lookupKey = { null },
-            cardPerson = { error("opening an unsaved number must not create a card") },
-            knownPerson = { DialContact.Unsaved }))
+        val responses = listOf(
+            """{"person_id":42,"name":"A fixture"}""" to DialContactMatch(personId = 42),
+            """{"person_id":0,"ambiguous":true}""" to DialContactMatch(ambiguous = true),
+            """{"person_id":0}""" to DialContactMatch(),
+        )
+        for ((response, expected) in responses) {
+            val api = Api(object : CoreClient {
+                override val events = MutableSharedFlow<JsonObject>()
+                override suspend fun call(method: String, params: JsonObject): JsonElement {
+                    assertEquals("contacts.person_by_phone", method)
+                    assertEquals(JsonObject(mapOf("number" to JsonPrimitive(number), "profile_id" to JsonPrimitive("fixture"))), params)
+                    return MostJson.parseToJsonElement(response)
+                }
+            })
+            assertEquals(expected, api.dialContactMatch(number, "fixture"))
+        }
     }
 
     @Test
