@@ -82,7 +82,9 @@ func TestMCPStorageFullPreservesConfigAndAuthenticatedReads(t *testing.T) {
 		t.Fatalf("failed activity write was not visible: %+v", got)
 	}
 	hc := &http.Client{Timeout: 3 * time.Second}
-	req, err := http.NewRequest(http.MethodPost, st.URL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	t.Cleanup(hc.CloseIdleConnections)
+	req, err := http.NewRequest(http.MethodPost, st.URL, strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mux_search_chats","arguments":{"profile_id":"global"}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,11 +95,20 @@ func TestMCPStorageFullPreservesConfigAndAuthenticatedReads(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	var rpc struct {
-		Result *struct{ Tools []json.RawMessage } `json:"result"`
+		Result *struct {
+			IsError           bool            `json:"isError"`
+			StructuredContent json.RawMessage `json:"structuredContent"`
+		} `json:"result"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&rpc); err != nil ||
-		resp.StatusCode != http.StatusOK || rpc.Result == nil || len(rpc.Result.Tools) == 0 {
-		t.Fatalf("authenticated catalog read: status=%v, decoded=%+v, error=%v", resp.Status, rpc, err)
+		resp.StatusCode != http.StatusOK || rpc.Result == nil || rpc.Result.IsError ||
+		!strings.Contains(string(rpc.Result.StructuredContent), `"chats"`) {
+		t.Fatalf("authenticated tool read: status=%v, result=%+v, error=%v", resp.Status, rpc.Result, err)
+	}
+	raw, err := e.s.db.meta(ctx, "config")
+	var persisted Config
+	if err != nil || json.Unmarshal([]byte(raw), &persisted) != nil || persisted != cfg {
+		t.Fatalf("failed save changed persisted config: %+v, error=%v", persisted, err)
 	}
 	if _, err := e.s.db.sql.Exec(fmt.Sprintf("PRAGMA max_page_count = %d", pages+64)); err != nil {
 		t.Fatal(err)
