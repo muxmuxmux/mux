@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -280,6 +281,9 @@ fun DialPadPanel(
     contactActions: DialContactActions? = null,
     matches: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    // The panel is removed when the Hub closes its pad or DialActivity finishes.
+    var useKeypad by rememberSaveable { mutableStateOf(false) }
+    val visibleStyle = if (useKeypad) DialPadStyle.Keypad else style
     val sides = Modifier.fillMaxWidth().padding(horizontal = DialPadSidePadding.dp)
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(sides.dialProbe("number"), verticalAlignment = Alignment.CenterVertically) {
@@ -296,7 +300,7 @@ fun DialPadPanel(
         }
         matches?.invoke(this)
         Spacer(Modifier.height(8.dp))
-        if (style == DialPadStyle.Rotary) {
+        if (visibleStyle == DialPadStyle.Rotary) {
             // The rotary phone (phone.md "Rotary dial"): the wheel enters digits, the handset calls.
             RotaryPhone(
                 canCall = number.isNotEmpty(), onDigit = { onNumber(dialable(number + it)) },
@@ -305,7 +309,7 @@ fun DialPadPanel(
         } else {
             DialPadKeys(onKey = { onNumber(dialable(number + it)) }, modifier = sides.dialProbe("keypad"))
         }
-        val showCall = dialCallButtonVisible(style, touchExploration)
+        val showCall = dialCallButtonVisible(visibleStyle, touchExploration)
         Spacer(Modifier.height(16.dp))
         Row(sides, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(DialSideButton.dp), contentAlignment = Alignment.Center) {
@@ -318,9 +322,9 @@ fun DialPadPanel(
             DialBackspace(onDelete = { onNumber(number.dropLast(1)) }, onClear = { onNumber("") }, enabled = number.isNotEmpty(),
                 modifier = Modifier.dialProbe("backspace"))
         }
-        if (style == DialPadStyle.Rotary) {
+        if (visibleStyle == DialPadStyle.Rotary) {
             TextButton(
-                onClick = { DialPadStyleHook.choose(DialPadStyle.Keypad) },
+                onClick = { useKeypad = true },
                 modifier = Modifier.align(Alignment.CenterHorizontally).dialProbe("regular-style"),
             ) { Text("Regular dial pad") }
         }

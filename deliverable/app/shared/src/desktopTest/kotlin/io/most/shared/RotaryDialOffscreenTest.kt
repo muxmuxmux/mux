@@ -108,7 +108,7 @@ class RotaryDialOffscreenTest {
     }
 
     @Test
-    fun regularShortcutPreservesTheNumberAndDisappearsInBothDialSurfaces() {
+    fun regularShortcutOnlyLastsUntilEitherDialSurfaceCloses() {
         val previousStore = DialPadStyleHook.store
         val saved = mutableListOf<DialPadStyle>()
         DialPadStyleHook.store = object : DialPadStyleStore {
@@ -118,15 +118,18 @@ class RotaryDialOffscreenTest {
         try {
             for (hub in listOf(false, true)) {
                 DialPadStyleHook.style.value = DialPadStyle.Rotary
+                val open = mutableStateOf(true)
                 val number = mutableStateOf("+16135550101")
                 val seen = mutableMapOf<String, Rect>()
                 val scene = ImageComposeScene(360, 760, Density(1f)) {
                     CompositionLocalProvider(LocalDialPadProbe provides { tag, r -> seen[tag] = r }) {
                         MostTheme {
-                            if (hub) DialSearch(number.value, onQuery = { number.value = it },
-                                onMessage = { error("Unexpected message action") }, modifier = Modifier.fillMaxSize())
-                            else DialPadPanel(number.value, onNumber = { number.value = it },
-                                onCall = { _, _ -> error("Unexpected call") })
+                            if (open.value) {
+                                if (hub) DialSearch(number.value, onQuery = { number.value = it },
+                                    onMessage = { error("Unexpected message action") }, modifier = Modifier.fillMaxSize())
+                                else DialPadPanel(number.value, onNumber = { number.value = it },
+                                    onCall = { _, _ -> error("Unexpected call") })
+                            }
                         }
                     }
                 }
@@ -142,7 +145,7 @@ class RotaryDialOffscreenTest {
                     val shortcut = assertNotNull(seen["regular-style"])
                     assertTrue(shortcut.top >= seen.getValue("backspace").bottom)
                     tap(shortcut, 24)
-                    assertEquals(DialPadStyle.Keypad, DialPadStyleHook.style.value)
+                    assertEquals(DialPadStyle.Rotary, DialPadStyleHook.style.value)
                     assertEquals("+16135550101", number.value)
                     seen.clear()
                     for (frame in listOf(48L, 64L, 80L)) scene.render(frame * 1_000_000).close()
@@ -150,11 +153,25 @@ class RotaryDialOffscreenTest {
                     assertNull(seen["rotary"])
                     tap(assertNotNull(seen["key:2"]), 88)
                     assertEquals("+161355501012", number.value)
+
+                    open.value = false
+                    for (frame in listOf(112L, 128L)) scene.render(frame * 1_000_000).close()
+                    seen.clear()
+                    open.value = true
+                    for (frame in listOf(144L, 160L, 176L)) scene.render(frame * 1_000_000).close()
+                    assertNotNull(seen["rotary"])
+                    assertNotNull(seen["regular-style"])
+                    assertNull(seen["keypad"])
                 } finally {
                     scene.close()
                 }
             }
-            assertEquals(listOf(DialPadStyle.Keypad, DialPadStyle.Keypad), saved)
+            assertTrue(saved.isEmpty(), "Temporary shortcuts must not write Settings")
+            DialPadStyleHook.choose(DialPadStyle.Keypad)
+            assertEquals(listOf(DialPadStyle.Keypad), saved)
+            val regular = layout(360, 760) { DialPadPanel("", onNumber = {}, onCall = { _, _ -> }) }
+            assertNotNull(regular["keypad"])
+            assertNull(regular["regular-style"])
         } finally {
             DialPadStyleHook.store = previousStore
         }
