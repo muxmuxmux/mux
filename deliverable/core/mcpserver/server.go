@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tb "most/core/toolbroker"
@@ -47,12 +48,13 @@ func (c Config) port() int {
 // Status is what the server panel shows.
 type Status struct {
 	Config
-	Active      bool     `json:"active"`    // the host allows serving now (visible app or background service)
-	Listening   []string `json:"listening"` // bound addresses
-	URL         string   `json:"url,omitempty"`
-	LANURL      string   `json:"lan_url,omitempty"`
-	Fingerprint string   `json:"fingerprint,omitempty"`
-	BindError   string   `json:"bind_error,omitempty"`
+	Active       bool     `json:"active"`    // the host allows serving now (visible app or background service)
+	Listening    []string `json:"listening"` // bound addresses
+	URL          string   `json:"url,omitempty"`
+	LANURL       string   `json:"lan_url,omitempty"`
+	Fingerprint  string   `json:"fingerprint,omitempty"`
+	BindError    string   `json:"bind_error,omitempty"`
+	StorageError string   `json:"storage_error,omitempty"`
 }
 
 // Options configure a server.
@@ -89,6 +91,11 @@ type mcpSession struct {
 	lastSeen time.Time
 }
 
+type boundListener struct {
+	server *http.Server
+	socket net.Listener
+}
+
 // Server is the MCP server.
 type Server struct {
 	broker *tb.Broker
@@ -104,9 +111,10 @@ type Server struct {
 	cfg         Config
 	active      bool
 	cert        *Certificate
-	listeners   []*http.Server
+	listeners   []boundListener
 	listening   []string
 	bindErr     string
+	storageFull atomic.Bool
 	sessions    map[string]*brokerSession // client ID -> broker session
 	access      map[string]accessToken    // token verifier -> access token
 	mcpSessions map[string]*mcpSession    // Mcp-Session-Id -> session
@@ -154,7 +162,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		}
 		s.auditR.OnAppend = func(e tb.AuditEntry) {
 			if e.Source == tb.SourceMCPClient || e.Source == "" {
-				_ = s.db.appendAudit(context.Background(), e)
+				s.recordStorageFailure(s.db.appendAudit(context.Background(), e))
 			}
 		}
 	}
@@ -171,7 +179,10 @@ func (s *Server) Observe(a tb.Activity) {
 		return
 	}
 	if err := s.db.addEntry(context.Background(), e, s.now()); err != nil {
-		s.opts.Logf("mcp: store activity: %v", err)
+		s.recordStorageFailure(err)
+		if !IsStorageFull(err) {
+			s.opts.Logf("mcp: store activity: %v", err)
+		}
 		return
 	}
 	s.opts.Emit("mcp.activity", e)
@@ -226,6 +237,9 @@ func (s *Server) Apply(ctx context.Context, cfg Config) (Status, error) {
 	}
 	b, _ := json.Marshal(cfg)
 	if err := s.db.setMeta(ctx, "config", string(b)); err != nil {
+		if IsStorageFull(err) {
+			return s.Status(), fmt.Errorf("MCP settings could not be saved. Free disk space and try again: %w", err)
+		}
 		return s.Status(), err
 	}
 	s.mu.Lock()
@@ -283,6 +297,9 @@ func (s *Server) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := Status{Config: s.cfg, Active: s.active, Listening: append([]string{}, s.listening...), BindError: s.bindErr}
+	if s.storageFull.Load() {
+		st.StorageError = storageWriteNotice
+	}
 	if s.cfg.Scheme == schemeHTTPS && s.cert != nil {
 		st.Fingerprint = s.cert.Fingerprint
 	}
@@ -335,9 +352,11 @@ func (s *Server) rebind() {
 	s.listeners, s.listening, s.bindErr = nil, nil, ""
 	cfg, active := s.cfg, s.active
 	s.mu.Unlock()
-	for _, srv := range old {
+	for _, listener := range old {
+		// Serve may not have registered the socket with http.Server yet.
+		_ = listener.socket.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = srv.Shutdown(ctx)
+		_ = listener.server.Shutdown(ctx)
 		cancel()
 	}
 	if !cfg.Enabled || !active {
@@ -350,6 +369,9 @@ func (s *Server) rebind() {
 		if err != nil {
 			s.mu.Lock()
 			s.bindErr = "certificate: " + err.Error()
+			if IsStorageFull(err) {
+				s.bindErr = "MCP could not save its HTTPS certificate. Free disk space and reopen Mux."
+			}
 			s.mu.Unlock()
 			return
 		}
@@ -358,7 +380,7 @@ func (s *Server) rebind() {
 	if cfg.LAN && cfg.LANAddress != "" {
 		addrs = append(addrs, net.JoinHostPort(cfg.LANAddress, strconv.Itoa(cfg.port())))
 	}
-	var servers []*http.Server
+	var servers []boundListener
 	var bound []string
 	var bindErrs []string
 	for _, addr := range addrs {
@@ -382,7 +404,7 @@ func (s *Server) rebind() {
 			ln = tls.NewListener(ln, srv.TLSConfig)
 		}
 		go func() { _ = srv.Serve(ln) }()
-		servers = append(servers, srv)
+		servers = append(servers, boundListener{server: srv, socket: ln})
 		bound = append(bound, addr)
 	}
 	s.mu.Lock()

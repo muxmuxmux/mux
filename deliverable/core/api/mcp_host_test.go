@@ -5,9 +5,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -160,5 +162,76 @@ func TestMCPClientsAppearAsInboxRows(t *testing.T) {
 		if got := c.withMCPClientThreads(ctx, filtered, base); len(got) != 2 {
 			t.Fatalf("filter %+v kept the client row", filtered)
 		}
+	}
+}
+
+func TestMCPBackgroundAvailabilityWithHiddenWindow(t *testing.T) {
+	c := newMCPFixture(t).c
+	c.cfg.DataDir = t.TempDir()
+	c.secrets = secrets.NewMemory()
+	c.log = zerolog.Nop()
+	t.Cleanup(c.closeMCP)
+
+	call := func(method string, params any) any {
+		t.Helper()
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, handled, err := c.handleMCP("mcp."+method, raw)
+		if !handled || err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+		return result
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := mcpserver.Config{Port: ln.Addr().(*net.TCPAddr).Port, Scheme: "http", Availability: "background"}
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	background := func(running bool) {
+		call("background", map[string]bool{"running": running})
+	}
+	listening := func() bool {
+		return len(call("status", nil).(mcpserver.Status).Listening) != 0
+	}
+	background(true)
+	call("configure", cfg)
+	if listening() {
+		t.Fatal("background host signal enabled a disabled server")
+	}
+	cfg.Enabled = true
+	call("configure", cfg)
+	if !listening() {
+		t.Fatal("authorized background listener needs a visible window")
+	}
+	background(false)
+	if listening() {
+		t.Fatal("listener continued after background host stopped")
+	}
+	background(true)
+	if !listening() {
+		t.Fatalf("authorized listener did not resume when the host returned: %+v", call("status", nil))
+	}
+	cfg.Availability = "foreground"
+	call("configure", cfg)
+	if listening() {
+		t.Fatal("foreground-only setting was widened to background")
+	}
+}
+
+func TestMCPStartupCapacityFailureIsRetryable(t *testing.T) {
+	c := &Core{}
+	err := c.mcpOpenError(fmt.Errorf("open database: %w", syscall.ENOSPC))
+	if !strings.Contains(err.Error(), "Free disk space") || c.mcp.openErr != nil {
+		t.Fatalf("capacity error was cached or unhelpful: %v", err)
+	}
+	c.mcpOpenError(syscall.EACCES)
+	if c.mcp.openErr != syscall.EACCES {
+		t.Fatal("unrelated startup error was changed")
 	}
 }

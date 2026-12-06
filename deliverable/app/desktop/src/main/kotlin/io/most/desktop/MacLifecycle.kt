@@ -1,22 +1,5 @@
 package io.most.desktop
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.window.ApplicationScope
-import androidx.compose.ui.window.Tray
-import io.most.shared.Api
-import io.most.shared.McpGlyphs
-import io.most.shared.McpStatus
-import io.most.shared.mcpConfigure
-import io.most.shared.mcpStatus
-import io.most.shared.type
-import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.awt.desktop.QuitStrategy
 
@@ -88,34 +71,4 @@ internal object MacLifecycle {
         if (stopsHostOnQuit(launchAtLogin, synthetic)) stopHost(client)
         exit()
     }
-}
-
-/**
- * The MCP server's menu bar item while it runs with Background access (mcp-server.md
- * "Availability"): its state, and Stop MCP server, which turns the server off.
- */
-@Composable
-internal fun ApplicationScope.McpMenuBarItem(client: HostClient) {
-    val api = remember(client) { Api(client) }
-    var status by remember { mutableStateOf<McpStatus?>(null) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(api) {
-        status = runCatching { api.mcpStatus() }.getOrNull()
-        client.events.collect { e ->
-            if (e.type() == "mcp.status" || e.type() == "desktop.connected") status = runCatching { api.mcpStatus() }.getOrNull() ?: status
-        }
-    }
-    val st = status ?: return
-    if (!st.enabled || st.availability != "background") return
-    val listening = st.listening.isNotEmpty()
-    Tray(
-        icon = rememberVectorPainter(McpGlyphs.Server),
-        tooltip = if (listening) "Mux MCP server is available" else "Mux MCP server is waiting",
-        menu = {
-            Item(if (listening) "MCP server is available" else "MCP server is waiting", enabled = false) {}
-            Item("Stop MCP server") {
-                scope.launch { runCatching { api.mcpConfigure(st.config.copy(enabled = false)) }.onSuccess { status = it } }
-            }
-        },
-    )
 }
