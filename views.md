@@ -2481,8 +2481,9 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   media viewer at it, swiping through the album only; videos play there.
 - Long-press the stack to open the message menu. Reactions and replies apply to the album's first
   item. The bubble shows the reactions of all its items together. A caption forms part of the album
-  bubble. Message status sits below the bubble.
-- Long-press the album stack and choose **Save all to gallery** to export its available photos and
+  bubble. Standalone images, standalone videos, and media-only stacks have no bubble fill.
+  Captions and text keep their bubble treatment. Message status sits below the bubble.
+- Long-press the album stack and choose **Save all** to export its available photos and
   videos. The result reports how many were saved, already saved, unavailable, or failed. You can
   retry without creating another copy of an unchanged export.
 
@@ -2495,16 +2496,19 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   as its EXIF orientation says. Zoomed in past that size, the visible part is decoded again at full
   detail once the gesture settles. A decoded copy never holds more than about 12 MP, so a 50 MP
   photo cannot run the phone out of memory. The pictures beside the shown one are decoded ahead,
-  at screen size only, and a picture's copies are let go once it is swiped away. Videos play
-  inline. This holds for chat pictures, email attachments, search results and phone photos alike.
+  at screen size only, and a picture's copies are let go once it is swiped away. On Android only the selected, settled
+  video page plays. Swiping away or closing the viewer stops and releases its player. On macOS,
+  the selected video's **Open video** action opens the system player. This holds for chat pictures, email attachments, search results and phone photos alike.
 - GIFs and stickers move, as they do in the network's app, including Lottie stickers. With the
   system's animations off or Battery Saver on they show their first frame (see
   [chat customizations](chat-networks.md#animated-emoji-and-stickers)).
 - Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
   an album, through the album's photos and videos.
 - Swiping down (when not zoomed) or Back closes it.
-- The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery**,
+- The top bar shows the sender and the friendly time, and has **Share**, **Save**,
   **Open with** and **Forward…** (the message's forward picker; an email attachment has no Forward).
+  Share opens the system share picker for the local file. mux leaves target selection to the user.
+  Save preserves the original bytes and uses the media format to name the saved file.
 - Android publishes images to MediaStore in **Pictures/Mux** and videos in **Movies/Mux**, with no
   storage permission. Android indexes the original capture metadata where available. Without it,
   mux supplies the message date or save date, and Android may display the file's date instead.
@@ -2523,7 +2527,7 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   together, and another tap restores them. The Android viewer window also hides its system bars
   while the controls are hidden. The picture's size, position and zoom stay the same. The chosen
   visibility stays as the user swipes through the gallery. A new viewer opens with details shown.
-- Readable local photos and videos open by content URI. **Share**, **Save to gallery**, **Open
+- Readable local photos and videos open by content URI. **Share**, **Save**, **Open
   in…**, and **Set as <name>'s photo** require readable media. **Show on map** opens the in-app
   Map when the photo has a location and a place the Map can open, including a photo with details only.
 - A location shows a small map with a pin and the place's name or address. Tapping it opens the
