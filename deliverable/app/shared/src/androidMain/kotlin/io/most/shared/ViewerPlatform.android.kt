@@ -68,12 +68,17 @@ actual fun ViewerDialog(
 @Composable
 actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
     if (isVideo) {
-        AndroidView(modifier = modifier, factory = { ctx ->
-            VideoView(ctx).apply {
-                setVideoURI(Uri.fromFile(File(path)))
-                setOnPreparedListener { mp -> mp.isLooping = true; mp.setVolume(0f, 0f); start() }
-            }
-        })
+        androidx.compose.runtime.key(path) {
+            AndroidView(modifier = modifier, factory = { ctx ->
+                VideoView(ctx).apply {
+                    setVideoURI(Uri.fromFile(File(path)))
+                    setOnPreparedListener { mp -> mp.isLooping = true; mp.setVolume(0f, 0f); start() }
+                }
+            }, onReset = null, onRelease = { view ->
+                view.setOnPreparedListener(null)
+                view.stopPlayback()
+            })
+        }
         return
     }
     AndroidView(modifier = modifier, factory = { ctx ->
@@ -89,6 +94,12 @@ actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
 }
 
 @Composable
+internal actual fun ViewerVideoPlayer(
+    path: String, mime: String, modifier: Modifier, ownership: PhotoVideoPlayback, loopSilently: Boolean,
+    onPlayback: (Boolean) -> Unit,
+) = VideoPlayer(path, modifier, onPlayback = onPlayback, photoPlayback = ownership, loopSilently = loopSilently)
+
+@Composable
 internal actual fun VideoPlayer(
     path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?, photoPlayback: PhotoVideoPlayback?,
     waitForFirstFrame: Boolean,
@@ -97,6 +108,7 @@ internal actual fun VideoPlayer(
     onPlayerError: ((Int, Int) -> Unit)?,
     onProgress: ((Long, Long) -> Unit)?,
     onEnded: (() -> Unit)?,
+    loopSilently: Boolean,
 ) {
     TrackVideoPlayback(playing) // a shake while a video plays does not open feedback
     if (waitForFirstFrame) {
@@ -124,7 +136,7 @@ internal actual fun VideoPlayer(
                         stopPlayback()
                     }
                     lease[0] = ownership
-                    setMediaController(controller)
+                    if (!loopSilently) setMediaController(controller)
                     // Some devices never report the first rendered frame for a playing video, so an
                     // advancing position also counts as shown (graph.md "Stories and statuses").
                     var shown = false
@@ -140,8 +152,12 @@ internal actual fun VideoPlayer(
                             if (isPlaying && currentPosition > 0) markShown() else postDelayed(this, 250)
                         }
                     }
-                    setOnPreparedListener {
+                    setOnPreparedListener { player ->
                         if (ownership?.active != false) {
+                            if (loopSilently) {
+                                player.isLooping = true
+                                player.setVolume(0f, 0f)
+                            }
                             if (!waitForFirstFrame) playback?.invoke(true)
                             if (playWhenReady) start()
                             if (waitForFirstFrame) postDelayed(progress, 250)
@@ -171,7 +187,9 @@ internal actual fun VideoPlayer(
                 }
             },
             onReset = null,
-            onRelease = { lease[0]?.close() },
+            onRelease = { view ->
+                lease[0]?.close() ?: view.stopPlayback()
+            },
         )
     }
 }

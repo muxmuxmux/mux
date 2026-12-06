@@ -17,7 +17,7 @@ class GalleryStoreTest {
             val destination = root.resolve("Pictures/Mux")
             val image = BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)
             assertTrue(ImageIO.write(image, "png", source))
-            val export = GalleryExport(source.path, "image/png", "../../photo.png", 0)
+            val export = GalleryExport(source.path, "image/*", "../../photo", 0)
             assertEquals(GallerySave.Saved, saveToPictures(destination, export))
             assertEquals(GallerySave.AlreadySaved, saveToPictures(destination, export))
             val saved = destination.listFiles()!!.single()

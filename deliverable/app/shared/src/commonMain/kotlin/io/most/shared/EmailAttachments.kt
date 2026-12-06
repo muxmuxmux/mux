@@ -94,7 +94,7 @@ internal expect fun rememberEmailAttachmentFiles(api: Api): EmailAttachmentFiles
 interface AttachmentActions {
     fun open(path: String, mime: String)
     fun openWith(path: String, mime: String)
-    fun share(path: String, mime: String, name: String)
+    suspend fun share(path: String, mime: String, name: String)
     suspend fun prepareForExternal(path: String, name: String): String? = path
     suspend fun saveToDownloads(path: String, mime: String, name: String)
 }
@@ -258,7 +258,7 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
                     DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Share), text = { Text("Share") }, onClick = {
                         menu = false
                         withFile { file ->
-                            actions.prepareForExternal(file.path, file.name)?.let { actions.share(it, file.info.type, file.name) }
+                            actions.share(file.path, file.info.type, file.name)
                             false
                         }
                     })

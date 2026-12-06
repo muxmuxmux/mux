@@ -235,7 +235,7 @@ private fun PdfViewer(path: String, name: String, onClose: () -> Unit) {
                     CloseIconButton(onClose, tint = Color.White)
                     Text(name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     TextButton(onClick = { scope.launch {
-                        actions.prepareForExternal(path, fileName)?.let { actions.share(it, "application/pdf", fileName) }
+                        actions.share(path, "application/pdf", fileName)
                     } }) { Text("Share", color = Color.White) }
                     TextButton(onClick = { scope.launch { actions.saveToDownloads(path, "application/pdf", fileName) } }) { Text("Save", color = Color.White) }
                     TextButton(onClick = { scope.launch {

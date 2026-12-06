@@ -1,15 +1,18 @@
 package io.most.shared
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -20,8 +23,22 @@ import java.io.File
 import java.nio.file.Files
 
 // A photo on the phone is passed on by its own content URI, never copied (google-photos.md).
-private fun Context.attachmentUri(path: String): android.net.Uri =
-    if (path.startsWith("content://")) android.net.Uri.parse(path) else FileProvider.getUriForFile(this, "$packageName.files", File(path))
+private fun Context.attachmentUri(path: String, name: String? = null): Uri =
+    if (path.startsWith("content://")) Uri.parse(path)
+    else if (name == null) FileProvider.getUriForFile(this, "$packageName.files", File(path))
+    else FileProvider.getUriForFile(this, "$packageName.files", File(path), name)
+
+internal fun attachmentSendIntent(uri: Uri, mime: String, name: String): Intent =
+    Intent(Intent.ACTION_SEND).setType(mimeOf(mime))
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .putExtra(Intent.EXTRA_TITLE, name)
+        .setClipWithReadGrant(uri, name)
+
+private fun Intent.setClipWithReadGrant(uri: Uri, name: String): Intent = apply {
+    clipData = ClipData.newRawUri(name, uri)
+    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+
 
 private fun mimeOf(mime: String) = mime.substringBefore(';').ifBlank { "application/octet-stream" }
 
@@ -92,15 +109,19 @@ private fun AndroidStorage.cachedAttachment(info: EmailAttachmentInfo, lease: Ca
 @Composable
 actual fun rememberAttachmentActions(onError: (String) -> Unit, onDone: (String) -> Unit): AttachmentActions {
     val context = LocalContext.current
+    val reportError = rememberUpdatedState(onError)
+    val reportDone = rememberUpdatedState(onDone)
     return remember(context) {
         object : AttachmentActions {
-            private fun start(intent: Intent) {
+            private fun start(intent: Intent, cannotOpen: String = "This file cannot be opened") {
                 try {
                     context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (e: ActivityNotFoundException) {
-                    onError("No app on this phone opens this file")
+                    reportError.value("No app on this phone opens this file")
                 } catch (e: IllegalArgumentException) {
-                    onError("This file cannot be opened")
+                    reportError.value(cannotOpen)
+                } catch (_: SecurityException) {
+                    reportError.value(cannotOpen)
                 }
             }
 
@@ -108,7 +129,7 @@ actual fun rememberAttachmentActions(onError: (String) -> Unit, onDone: (String)
                 Intent(Intent.ACTION_VIEW).setDataAndType(context.attachmentUri(path), mimeOf(mime))
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (e: IllegalArgumentException) {
-                onError("This file cannot be opened")
+                reportError.value("This file cannot be opened")
                 null
             }
 
@@ -120,15 +141,41 @@ actual fun rememberAttachmentActions(onError: (String) -> Unit, onDone: (String)
                 view(path, mime)?.let { start(Intent.createChooser(it, "Open with")) }
             }
 
-            override fun share(path: String, mime: String, name: String) {
+            override suspend fun share(path: String, mime: String, name: String) {
                 try {
-                    val send = Intent(Intent.ACTION_SEND).setType(mimeOf(mime))
-                        .putExtra(Intent.EXTRA_STREAM, context.attachmentUri(path))
-                        .putExtra(Intent.EXTRA_TITLE, name)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    start(Intent.createChooser(send, "Share $name"))
-                } catch (e: IllegalArgumentException) {
-                    onError("This file cannot be shared")
+                    val content = path.takeIf { it.startsWith("content://") }?.let(Uri::parse)
+                    val format = withContext(Dispatchers.IO) {
+                        if (mime.startsWith("image/") || mime.startsWith("video/")) {
+                            localMediaFormat(name, mime) {
+                                if (content == null) File(path).inputStream()
+                                else context.contentResolver.openInputStream(content) ?: throw java.io.FileNotFoundException()
+                            }
+                        } else null
+                    }
+                    val displayName = format?.filename(name) ?: name
+                    val prepared = prepareForExternal(path, displayName) ?: return
+                    val uri = withContext(Dispatchers.IO) {
+                        if (content != null) return@withContext content
+                        val direct = runCatching { context.attachmentUri(prepared, displayName) }.getOrNull()
+                        if (direct != null && (format == null || galleryExtension(prepared) == format.extension)) {
+                            return@withContext direct
+                        }
+                        val source = File(prepared)
+                        try {
+                            val store = AndroidStorage.get(context).emailAttachmentShares
+                            val key = localFileDigest(source::inputStream)
+                            val staged = store.stage(key, displayName, source.toPath())
+                            context.attachmentUri(staged.toString(), displayName)
+                        } catch (e: java.io.IOException) {
+                            // Large cached blobs can still be shared directly with a typed read grant.
+                            direct ?: throw e
+                        }
+                    }
+                    val chooser = Intent.createChooser(attachmentSendIntent(uri, format?.mime ?: mime, displayName), "Share $displayName")
+                    start(chooser, "This file cannot be shared")
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    reportError.value("This file cannot be shared")
                 }
             }
 
@@ -157,7 +204,7 @@ actual fun rememberAttachmentActions(onError: (String) -> Unit, onDone: (String)
                     }
                 } catch (e: Exception) {
                     e.rethrowCancellation()
-                    onError(e.message ?: "This attachment cannot be opened.")
+                    reportError.value(e.message ?: "This attachment cannot be opened.")
                     null
                 }
             }
@@ -179,10 +226,10 @@ actual fun rememberAttachmentActions(onError: (String) -> Unit, onDone: (String)
                         values.put(MediaStore.Downloads.IS_PENDING, 0)
                         resolver.update(uri, values, null, null)
                     }
-                    onDone("Saved to Downloads")
+                    reportDone.value("Saved to Downloads")
                 } catch (e: Exception) {
                     e.rethrowCancellation()
-                    onError("Could not save: ${e.message}")
+                    reportError.value("Could not save: ${e.message}")
                 }
             }
         }

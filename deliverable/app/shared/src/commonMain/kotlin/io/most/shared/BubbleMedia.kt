@@ -70,14 +70,13 @@ fun BubbleMedia(api: Api, item: Item, onLongClick: (() -> Unit)? = null, onError
     // unread divider stays put). Very tall pictures are cropped at 260 by 360.
     val ratio = item.aspectRatio()?.coerceAtLeast(260f / 360f)
     val sized = if (ratio != null) Modifier.fillMaxWidth().aspectRatio(ratio) else null
-    // Pictures, stickers and GIFs open the media viewer; videos the system player (views.md).
+    // Chat media opens the media viewer (views.md).
     val openMedia: () -> Unit = {
         val local = path
         if (local != null) {
             if (item.opensInViewer()) MediaViewerState.open(item)
-            else if (item.isVideo()) open(local, item.mime().ifBlank { "video/mp4" })
             // A Quick Share arrival opens in the app for its type (nearby-share.md).
-            else if (item.isArrival()) open(local, item.mime().ifBlank { "image/*" })
+            else if (item.isArrival()) open(local, item.mime().ifBlank { if (item.isVideo()) "video/*" else "image/*" })
         }
     }
     val touch = if (onLongClick == null) Modifier.clickable(enabled = path != null, onClick = openMedia)
