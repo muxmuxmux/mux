@@ -267,9 +267,16 @@ alarms or at boot. Approvals still need the unlocked client chat. If the OS stop
 panel says so when the user returns.
 
 On the Mac, **Background access** keeps serving while the mux app is running, including with its
-window closed, and the Mac is awake. **While Mux is open** serves only while the window is shown. The app shows an **MCP** menu bar item with the state and **Stop MCP server**, which
-turns the server off. Quitting mux ends Background access. The server suspends on sleep or Core exit and rebinds on wake. Launch at
-login is a separate setting. Bind, firewall and local network permission errors appear in the panel.
+window closed, and the Mac is awake. **While Mux is open** serves only while the window is shown.
+Use **Settings → MCP server** for listener status and to turn the server off. Background access
+runs without a dedicated menu bar item. Quitting mux ends Background access. The server suspends
+on sleep or Core exit and rebinds on wake. Launch at login is a separate setting. Bind, firewall
+and local network permission errors appear in the panel.
+
+If MCP storage is full, Settings tells the user to free disk space. Failed settings saves leave
+the previous configuration in effect. A failure to record connection or activity history is visible
+in Settings. Authenticated reads can continue when the saved grants and underlying data remain
+readable. Mux keeps the existing data and access rules.
 
 ## Audit
 
