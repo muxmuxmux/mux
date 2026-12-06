@@ -53,4 +53,3 @@ internal fun walkStorage(root: Path, checkpoint: () -> Unit = {}, visit: (Storag
     }
     return complete
 }
-
