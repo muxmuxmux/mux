@@ -18,13 +18,20 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.most.shared.Api
 import io.most.shared.DialPadPanel
+import io.most.shared.ProfileState
+import io.most.shared.rememberKnownDialContact
+import io.most.shared.rethrowCancellation
 import io.most.shared.MostTheme
 import io.most.shared.SimInfo
 import io.most.shared.dialable
@@ -36,6 +43,7 @@ import io.most.shared.simLine
  */
 class DialActivity : ComponentActivity() {
     private var number by mutableStateOf("")
+    private var profileRevision by mutableStateOf(0)
     private var askSims by mutableStateOf<List<SimInfo>?>(null)
     private var pending: Pair<String, Boolean>? = null
 
@@ -56,12 +64,24 @@ class DialActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(bottom = 24.dp), verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call, onOpenContact = ::openContact)
+                        val api = remember { Api(AndroidCore) }
+                        val scope = rememberCoroutineScope()
+                        val profiles = remember(profileRevision) { ProfileState(api, scope) }
+                        LaunchedEffect(profiles) {
+                            try { profiles.load() } catch (e: Exception) { e.rethrowCancellation() }
+                        }
+                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call, onOpenContact = ::openContact,
+                            knownContact = rememberKnownDialContact(api, number, profiles))
                     }
                     askSims?.let { sims -> SimSheet(sims) }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        profileRevision++
     }
 
     /** Opens the existing profile or a temporary profile in mux. */

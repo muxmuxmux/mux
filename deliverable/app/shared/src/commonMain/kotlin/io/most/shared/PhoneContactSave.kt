@@ -60,6 +60,20 @@ internal suspend fun Api.savedContactPerson(lookupKey: String, attempts: Int = 4
     throw last ?: IllegalStateException("The contact was saved but isn't in mux yet.")
 }
 
+/** Saves an explicit draft, then resolves it through the existing phone contacts import. */
+internal suspend fun Api.saveNewPhoneContact(
+    draft: PhoneContactDraft,
+    target: suspend () -> PhoneContactAccount?,
+): Long {
+    check(PhoneContactsHook.requestSaveAccess?.invoke() == true) {
+        "Allow access to your phone contacts to save this contact."
+    }
+    val account = checkNotNull(target()) { "The contacts account is unavailable." }
+    val key = requireNotNull(PhoneContactsHook.createContact)(account, draft)
+    PhoneContactsHook.rememberAccount?.invoke(account.key)
+    return savedContactPerson(key)
+}
+
 /** The new phone contact form: names, numbers, addresses, a note, and the account to save it in. */
 @Composable
 fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () -> Unit, onSaved: (Long) -> Unit) {
@@ -148,18 +162,11 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
                 busy = true
                 scope.launch {
                     try {
-                        // Access is asked here, at the first save, never earlier.
-                        if (PhoneContactsHook.requestSaveAccess?.invoke() != true) {
-                            error = "Allow access to your phone contacts to save this contact."
-                            return@launch
-                        }
                         val chosen = account
-                        loadAccounts()
-                        val target = if (chosen == null) account else accounts.firstOrNull { it.key == chosen.key }
-                        checkNotNull(target) { "The selected contacts account is unavailable. Choose a destination again." }
-                        val key = requireNotNull(PhoneContactsHook.createContact)(target, draft)
-                        PhoneContactsHook.rememberAccount?.invoke(target.key)
-                        onSaved(api.savedContactPerson(key))
+                        onSaved(api.saveNewPhoneContact(draft) {
+                            loadAccounts()
+                            if (chosen == null) account else accounts.firstOrNull { it.key == chosen.key }
+                        })
                     } catch (e: Exception) {
                         e.rethrowCancellation()
                         error = e.message ?: "Couldn’t save the contact."

@@ -160,20 +160,18 @@ Without the role, everything above works as described and the phone's own dialer
 - `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the hub's **Dial pad** button; see
   [views.md](views.md#hub-search)) places the call with `TelecomManager.placeCall` when the user taps
   **Call**.
-- The dial pad spans the full width of the screen: the typed number at the top, the 12 keys in a
-  3 × 4 grid of equal keys at least 64 dp tall with the letters under the digits, and below them a
-  row with the contact button on the left, a large green **Call** in the centre and ⌫ on the
-  right, which deletes a digit (holding it clears them). Both the phone app's dial pad and the one
-  in mux's search use this layout (see [views.md](views.md#hub-search)).
-- **The contact button** appears once a digit is typed. On both the phone app's dial pad
-  and the Hub dial pad, tap the left person icon to open the dialed number in mux.
-  A unique exact normalized number in the active profile opens its existing contact.
-  Synced phone contacts participate in that lookup. No match opens a temporary profile,
-  and multiple matches show that the number is shared without selecting a person.
-  The temporary profile offers **Create contact** and **Add to existing contact**.
-  Opening it creates no person, contact or conversation and requests no permission.
-  Phone contact access and an explicit save use the existing Android controls
-  (see [contacts.md](contacts.md#saving-and-editing-phone-contacts)).
+- The dial pad uses three equal columns of circular keys with numbers and letters.
+  A slightly larger circular **Call** sits in the centre of the bottom row, with the contact
+  button on the left and backspace on the right. This layout is shared by the phone app and
+  the Hub. The rotary wheel keeps its own shape and uses the same circular standalone Call
+  control when touch exploration is on.
+- The contact button appears as a person with a plus as soon as a digit is typed. It changes
+  to a plain person only for a unique exact normalized match in the active profile. Tapping
+  opens the existing mux contact or a temporary profile for the typed number. The temporary
+  profile shows the number, a **Name** field and **Save to Contacts**. A shared number stays
+  on the temporary profile. Permission and contact creation happen only when the user taps
+  **Save to Contacts**. The saved entry uses the existing default contacts account and opens
+  its permanent mux profile (see [contacts.md](contacts.md#saving-and-editing-phone-contacts)).
 - [Rotary dial](#rotary-dial) is the optional alternative to the keys and Call. The in-call
   **Keypad** always stays keys, because touch tones need speed.
 - **SIM choice:** with one SIM, or when Android has a default SIM for calls, the call uses it. With

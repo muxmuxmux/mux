@@ -53,10 +53,10 @@ class DialPadFullWidthOffscreenTest {
             // Three columns, in order, sharing one row.
             assertTrue(row[0].right <= row[1].left && row[1].right <= row[2].left, "keys overlap at $width dp")
             assertTrue(row.all { abs(it.top - row[0].top) <= tolerance }, "row not aligned at $width dp")
-            // The row spans the width inside the side padding.
-            assertTrue(abs(row[0].left - pad) <= tolerance, "left key starts at ${row[0].left}, not $pad, at $width dp")
-            assertTrue(abs(row[2].right - (width - pad)) <= tolerance,
-                "right key ends at ${row[2].right}, not ${width - pad}, at $width dp")
+            val mid = row[1].center.x
+            assertTrue(abs(mid - width / 2f) <= tolerance, "middle key is not centred at $width dp")
+            assertTrue(abs((mid - row[0].center.x) - (row[2].center.x - mid)) <= tolerance)
+            assertTrue(row.all { abs(it.width - it.height) <= tolerance }, "keys are circular")
         }
         val gaps = keys.chunked(3).map { it[0].top }.zipWithNext { a, b -> b - a }
         assertTrue(gaps.all { abs(it - gaps[0]) <= tolerance }, "rows unevenly spaced at $width dp: $gaps")
@@ -68,7 +68,8 @@ class DialPadFullWidthOffscreenTest {
         val backspace = assertNotNull(seen["backspace"], "⌫ at $width dp")
         assertTrue(call.top >= bottomKey, "Call at ${call.top} is not below the keys (${bottomKey}) at $width dp")
         assertTrue(call.bottom <= height + tolerance, "Call off screen at $width dp")
-        assertTrue(call.height >= DialKeyMinHeight - tolerance, "Call is ${call.height} dp tall at $width dp")
+        assertTrue(call.height > keyWidth && abs(call.height - call.width) <= tolerance,
+            "Call should be a slightly larger circle at $width dp")
         assertTrue(abs((call.left + call.right) / 2 - width / 2f) <= tolerance, "Call is not centred at $width dp")
         assertTrue(backspace.top >= bottomKey && backspace.left >= call.right, "⌫ not right of Call at $width dp")
         assertTrue(abs(backspace.right - (width - pad)) <= tolerance, "⌫ does not end at the side padding at $width dp")
@@ -80,7 +81,7 @@ class DialPadFullWidthOffscreenTest {
 
     @Test
     fun dialSearchSpansTheWidthAt360And412() {
-        for (width in listOf(360, 412)) {
+        for (width in listOf(280, 360, 412)) {
             val seen = layout(width, 720) {
                 DialSearch("6135550101", onQuery = {}, onMessage = {}, modifier = Modifier.fillMaxSize())
             }
@@ -92,7 +93,7 @@ class DialPadFullWidthOffscreenTest {
 
     @Test
     fun dialScreenSpansTheWidthAt360And412() {
-        for (width in listOf(360, 412)) {
+        for (width in listOf(280, 360, 412)) {
             val seen = layout(width, 640) { DialPadPanel("", onNumber = {}, onCall = { _, _ -> }) }
             check(width, 640, seen, message = false)
         }
