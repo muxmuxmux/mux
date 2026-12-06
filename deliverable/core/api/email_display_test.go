@@ -231,10 +231,20 @@ func TestScopedEmailPicturesCarryOnlyExactSelectedSenderLogo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	checkChatPicture := func(want string) {
+		t.Helper()
+		room, err := c.Store.GetConversation(ctx, conv)
+		if err != nil || c.Store.ChatPicture(ctx, room) != want {
+			t.Fatalf("chat header used a different sender-logo policy: %v", err)
+		}
+	}
+
 	set(true)
 	check("enabled exact authenticated logo", logo)
+	checkChatPicture(logo)
 	set(false)
 	check("disabled automatic logo", "")
+	checkChatPicture("")
 	if err = c.Store.SetPersonPhoto(ctx, person, &store.PhotoChoice{Logo: store.LogoFavicon}); err != nil {
 		t.Fatal(err)
 	}
@@ -250,4 +260,5 @@ func TestScopedEmailPicturesCarryOnlyExactSelectedSenderLogo(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("domain no longer safe", "")
+	checkChatPicture("")
 }

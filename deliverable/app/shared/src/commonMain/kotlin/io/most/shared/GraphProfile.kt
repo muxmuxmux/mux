@@ -422,6 +422,7 @@ fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network
         .clickable(onClickLabel = "View profile") {
             if (chatHeaderTap(hasStory = story != null) == ChatHeaderTap.Profile) onOpenProfile(personId)
         }) {
+        if (uri.isBlank()) PrioritizeAvatar(api, personId)
         Avatar(name, network.ifBlank { networks.firstOrNull().orEmpty() }, uri, api, size = 34, networks = networks)
     }
 }

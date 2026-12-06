@@ -750,14 +750,14 @@ fun Exception.rethrowCancellation() {
 }
 
 /** The event types after which hub rows, persons or suggestions may have changed. */
-val HubEvents = setOf("item.added", "item.changed", "conversation.changed", "core.ready", "account.changed", "hub.changed", "people.changed", "archive.current.changed")
+val HubEvents = setOf("item.added", "item.changed", "conversation.changed", "core.ready", "account.changed", "hub.changed", "people.changed", "person.avatars_changed", "archive.current.changed")
 
 internal fun JsonObject.changedAvatarPeople(): Set<Long> {
     if (type() != "person.avatars_changed") return emptySet()
     return (this["person_ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toLongOrNull() }.toSet()
 }
 
-fun JsonObject.isPeopleEvent(): Boolean = type() in setOf("hub.changed", "people.changed", "archive.current.changed")
+fun JsonObject.isPeopleEvent(): Boolean = type() in setOf("hub.changed", "people.changed", "person.avatars_changed", "archive.current.changed")
 
 internal suspend fun Api.channelTimeline(conversationId: Long, q: TimelineQuery): List<Item> =
     client.request("channel.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })

@@ -602,7 +602,8 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 	if ts == 0 {
 		ts = time.Now().UnixMilli()
 	}
-	if err = c.Store.PutState(ctx, &store.StateEvent{RoomID: string(roomID), Type: evtType.Type, StateKey: stateKey, Sender: string(sender), Content: raw, TS: ts}); err != nil {
+	state := &store.StateEvent{RoomID: string(roomID), Type: evtType.Type, StateKey: stateKey, Sender: string(sender), Content: raw, TS: ts}
+	if err = c.Store.PutState(ctx, state); err != nil {
 		return err
 	}
 	if c.isStoryRoom(roomID) {
@@ -624,8 +625,9 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 		var v struct {
 			URL string `json:"url"`
 		}
-		_ = json.Unmarshal(raw, &v)
-		err, changed = c.Store.SetConversationAvatar(ctx, convID, v.URL), true
+		if stateKey == "" && json.Unmarshal(raw, &v) == nil {
+			changed, err = c.Store.ProjectConversationAvatar(ctx, convID, state, v.URL, false)
+		}
 	case event.StateMember.Type:
 		var v struct {
 			Membership  string `json:"membership"`

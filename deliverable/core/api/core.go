@@ -111,6 +111,8 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
+	avatarSelected   chan selectedAvatar
+	avatarVisible    chan avatarDemand
 	rootLock         *os.File
 	callMu           sync.Mutex
 	callWG           sync.WaitGroup
@@ -344,9 +346,11 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c := &Core{rootLock: rootLock, cfg: cfg, startedAt: time.Now(), bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		reminderWake:  make(chan struct{}, 1),
-		encHist:       encHistoryRuntime{wake: make(chan struct{}, 1)},
-		broadcastWake: make(chan struct{}, 1)}
+		avatarSelected: make(chan selectedAvatar, searchAvatarLimit),
+		avatarVisible:  make(chan avatarDemand, 64),
+		reminderWake:   make(chan struct{}, 1),
+		encHist:        encHistoryRuntime{wake: make(chan struct{}, 1)},
+		broadcastWake:  make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
 	// The mux assistant reaches ChatGPT sign-ins through the registry that owns their refresh lock.
 	c.muxai.chatgpt = c.chatgptForInference

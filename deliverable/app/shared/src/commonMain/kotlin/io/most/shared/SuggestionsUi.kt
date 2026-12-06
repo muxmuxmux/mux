@@ -453,6 +453,7 @@ internal fun GroupCandidate(api: Api, conversation: Conversation, onOpen: (() ->
     ).distinct().joinToString(" · ")
     val title = conversation.title.ifBlank { "Unnamed group" }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+        if (conversation.avatar.isBlank()) PrioritizeAvatar(api, null, conversation.id)
         Avatar(title, conversation.network, conversation.avatar, api, size = 36)
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -578,6 +579,7 @@ fun <M> ClusterCard(
 @Composable
 fun PersonCandidate(api: Api, p: PersonSummary, detail: MemberDetail?, accountNames: Map<String, String>, onOpen: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+        if (p.avatar.isBlank()) PrioritizeAvatar(api, p.id)
         Avatar(p.displayName, p.networks.firstOrNull { !it.endsWith("contacts") } ?: p.networks.firstOrNull() ?: "", p.avatar, api, size = 36)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

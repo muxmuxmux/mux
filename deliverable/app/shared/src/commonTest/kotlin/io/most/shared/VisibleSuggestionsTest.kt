@@ -1,10 +1,20 @@
 package io.most.shared
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Merge suggestions show at most 4 cards at a time (views.md "Merge suggestions page"). */
 class VisibleSuggestionsTest {
+    @Test
+    fun avatarOnlyUpdatesRefreshPersonCardsAndHubRows() {
+        val avatarChanged = buildJsonObject { put("type", "person.avatars_changed") }
+        assertTrue(avatarChanged.isPeopleEvent())
+        assertTrue(avatarChanged.type() in HubEvents)
+    }
+
     @Test
     fun atMostFourCardsShowGroupsFirstAndTheRestAreCounted() {
         val v = visibleSuggestionCards(listOf("g1"), listOf("p1", "p2", "p3", "p4", "p5"))

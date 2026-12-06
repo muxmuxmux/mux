@@ -159,7 +159,7 @@ func (c *Core) addLiveIdentity(accountID, userID string) (map[string]int64, erro
 	}
 	c.markPeopleDirty()
 	if bridge, ok := t.(*bridgeTarget); ok {
-		go c.useSearchAvatar(bridge, networkid.UserID(userID))
+		c.queueSelectedAvatar(bridge, networkid.UserID(userID), c.takeSearchAvatar(bridge, networkid.UserID(userID)))
 		go c.readPublicHandle(bridge, identityID, userID)
 	}
 	return map[string]int64{"identity_id": identityID, "person_id": personID}, nil
@@ -269,6 +269,14 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			return nil, ok, err
 		}
 		c.triggerDirectory(p.Kind, p.AccountID)
+		return map[string]bool{"ok": true}, ok, nil
+
+	case "directory.prioritize_avatar":
+		p, err := parse[avatarDemand](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.queueVisibleAvatar(p)
 		return map[string]bool{"ok": true}, ok, nil
 
 	case "directory.refresh_person":
@@ -671,13 +679,16 @@ func (c *Core) refreshPerson(personID int64, profileID, accountID string) {
 func (c *Core) claimProfileRefresh(refresh profileRefresh, now time.Time) bool {
 	c.dir.mu.Lock()
 	defer c.dir.mu.Unlock()
-	key := "refresh/" + string(refresh.userID)
-	var last int64
-	if found, err := c.Store.SourceStateJSON(c.ctx, refresh.target.accountID, key, &last); err != nil ||
-		(found && now.Sub(time.UnixMilli(last)) < 7*24*time.Hour) {
+	if !c.profileRefreshDue(c.ctx, refresh, now) {
 		return false
 	}
-	return c.Store.SetSourceStateJSON(c.ctx, refresh.target.accountID, key, now.UnixMilli()) == nil
+	return c.Store.SetSourceStateJSON(c.ctx, refresh.target.accountID, "refresh/"+string(refresh.userID), now.UnixMilli()) == nil
+}
+
+func (c *Core) profileRefreshDue(ctx context.Context, refresh profileRefresh, now time.Time) bool {
+	var last int64
+	found, err := c.Store.SourceStateJSON(ctx, refresh.target.accountID, "refresh/"+string(refresh.userID), &last)
+	return err == nil && (!found || now.Sub(time.UnixMilli(last)) >= profileRefreshCooldown)
 }
 
 // publicHandleKey is the per-account source state that records a member whose public handle was

@@ -163,7 +163,7 @@ func (c *Core) openLinkedInProfile(ctx context.Context, personID int64, profileI
 				}
 				return matched.UserInfo.Avatar.Get(ctx)
 			}
-			go c.applySearchAvatar(target, matched.UserID, &photo)
+			c.queueSelectedAvatar(target, matched.UserID, &photo)
 		}
 		return linkedInOpenResult{State: "available", PersonID: id}
 	})

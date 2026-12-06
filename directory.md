@@ -58,19 +58,25 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
   result's ghost and `localmx` writes the identity, its name and its keys. Telegram contacts and
   WhatsApp address-book entries carry phone keys, so they auto-merge with phone contacts and other
   networks by phone (see [people.md](people.md#merge-rules)).
-- Avatars of directory identities are fetched only when the identity is first shown, never during a
-  pass.
-- Google Chat profile refresh uses the photo supplied by the connector inside the same bounded
-  refresh. LinkedIn has no connector profile refresh; its existing messaging updates supply live
-  photos. Opening a LinkedIn result reads only that member's public profile slug, once, under the
-  lookup budget. Small background batches read the slugs of live records that may be the user's
-  imported connections, at most 4 requests of 10 members per account a day (see
-  [data-exports.md](data-exports.md#file-imports)). On every network, opening a current live-search result saves the avatar the same
-  account's search already returned for it, so the person's chat, hub row and automatic picture
-  show it even when they are not a contact yet. Saving the avatar shares the contact refresh
-  cooldown. Viewing an archive-only
-  contact or browsing Graph does not request an avatar. A saved bridge photo can be shown again
-  from its existing local file. Search can show a temporary thumbnail under the limits below.
+- A shared background worker fills missing pictures for known identities and conversations.
+  Visible rows can move their existing person or conversation to the front of the queue, including
+  rows in merge suggestions. The worker continues with saved account-scoped progress when those
+  rows close. It reuses local connector pictures first, and only uses existing profile reads under
+  the account's lookup budget, backoff and per-identity cooldown. Background reads respect directory
+  sync mode and the chat-first rule. An identity shared by multiple accounts keeps the connector's
+  normal sync picture; background profile reads do not write account-private photos to that shared
+  identity. The worker does not search for new people or import contacts.
+- Google Chat can supply a portrait in its authenticated profile result. Gmail messages do not
+  supply a sender's Google profile photo. Mux shows a saved portrait when available and applies
+  the existing exact-sender authentication and logo settings to domain artwork. Remote message
+  image consent is separate.
+- LinkedIn photos come from the connector's messaging and live-search results. Opening a current
+  result can save the photo returned by the same account, subject to the existing refresh cooldown.
+  There is no generic LinkedIn profile picture read for archive-only contacts. The existing
+  public-slug lookup and matching rules are unchanged (see [data-exports.md](data-exports.md#file-imports)).
+- Conversation pictures use the connector's room avatar from initial sync and later state
+  updates. The worker can restore a missing conversation projection from its saved room state.
+  Where a connector supplies no picture, mux keeps the existing placeholder.
 - Large Slack workspaces: above 2,000 members, a pass keeps only members the user shares a
   conversation with; everyone else is found through live search.
 - Google Messages is skipped on the device that also reads the phone's contacts directly, because it
