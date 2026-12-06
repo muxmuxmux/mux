@@ -1,6 +1,6 @@
 package io.most.shared
 
-/** Owns the single platform player for one Photos viewer session. Used on the UI thread. */
+/** Owns the single platform player for one viewer session. Used on the UI thread. */
 internal class PhotoVideoPlayback {
     private var current: Lease? = null
 
@@ -23,3 +23,6 @@ internal class PhotoVideoPlayback {
         }
     }
 }
+
+internal fun viewerPageCanPlay(page: Int, current: Int, settled: Int, scrolling: Boolean): Boolean =
+    !scrolling && page == current && page == settled

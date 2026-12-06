@@ -39,30 +39,31 @@ internal fun saveToMediaStore(resolver: ContentResolver, export: GalleryExport):
         else resolver.openInputStream(source) ?: throw FileNotFoundException()
 
     return try {
-        val types = MimeTypeMap.getSingleton()
-        val mime = sequenceOf(
-            source?.let(resolver::getType),
-            export.mime,
-            types.getMimeTypeFromExtension(export.name.substringAfterLast('.', "").lowercase()),
-        ).filterNotNull().map { it.substringBefore(';').trim().lowercase() }
-            .firstOrNull { (it.startsWith("image/") || it.startsWith("video/")) && '*' !in it }
-            ?: return GallerySave.Failed
+        val providerMime = source?.let { runCatching { resolver.getType(it) }.getOrNull() }
+            ?.takeIf { '*' !in it && (it.startsWith("image/") || it.startsWith("video/")) }
+        val declared = export.mime.substringBefore(';').trim().lowercase()
+        val named = galleryExtension(export.name)?.let(MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+        val hint = providerMime ?: declared.takeIf { '*' !in it && (it.startsWith("image/") || it.startsWith("video/")) }
+            ?: named ?: declared
+        val format = localMediaFormat(export.name, hint, ::open) ?: return GallerySave.Failed
+        val mime = format.mime
         val video = mime.startsWith("video/")
-        val extension = types.getExtensionFromMimeType(mime)
-            ?: galleryExtension(export.name)
-            ?: return GallerySave.Failed
-        val name = galleryFileName(export.name, extension, ::open)
+        val name = galleryFileName(export.name, format.extension, ::open)
         val directory = if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
         val relativePath = "$directory/Mux/"
         val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
         val collection = if (video) MediaStore.Video.Media.getContentUri(volume)
             else MediaStore.Images.Media.getContentUri(volume)
 
-        val duplicate = resolver.query(
-            collection, arrayOf(BaseColumns._ID),
-            "${MediaColumns.RELATIVE_PATH} = ? AND ${MediaColumns.DISPLAY_NAME} = ? AND ${MediaColumns.IS_PENDING} = 0",
-            arrayOf(relativePath, name), null,
-        )?.use { it.moveToFirst() } ?: return GallerySave.Failed
+        val duplicate = try {
+            resolver.query(
+                collection, arrayOf(BaseColumns._ID),
+                "${MediaColumns.RELATIVE_PATH} = ? AND ${MediaColumns.DISPLAY_NAME} = ? AND ${MediaColumns.IS_PENDING} = 0",
+                arrayOf(relativePath, name), null,
+            )?.use { it.moveToFirst() } == true
+        } catch (_: SecurityException) {
+            false
+        }
         if (duplicate) return GallerySave.AlreadySaved
 
         val values = ContentValues().apply {
@@ -85,6 +86,8 @@ internal fun saveToMediaStore(resolver: ContentResolver, export: GalleryExport):
         } finally {
             if (!published) runCatching { resolver.delete(destination, null, null) }
         }
+    } catch (_: FileNotFoundException) {
+        GallerySave.Unavailable
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

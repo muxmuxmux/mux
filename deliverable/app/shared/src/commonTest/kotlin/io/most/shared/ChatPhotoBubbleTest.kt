@@ -19,6 +19,24 @@ class ChatPhotoBubbleTest {
     )
 
     @Test
+    fun onlyMediaWithoutTextOrQuoteUsesTransparentFill() {
+        val bare = photo(1)
+        val video = bare.copy(payload = buildJsonObject {
+            put("msgtype", "m.video")
+            put("body", "clip.mp4")
+            put("filename", "clip.mp4")
+        })
+        val stack = Album(listOf(bare, photo(2)))
+        for (caption in listOf(bare.caption(), video.caption(), stack.caption)) {
+            assertFalse(messageBubbleUsesBackground(messageBubbleHasBody(true, caption, false, false), false))
+        }
+        assertTrue(video.opensInViewer())
+        assertTrue(messageBubbleUsesBackground(messageBubbleHasBody(true, "Caption", false, false), false))
+        assertTrue(messageBubbleUsesBackground(messageBubbleHasBody(false, "Text", false, false), false))
+        assertTrue(messageBubbleUsesBackground(messageBubbleHasBody(true, "", false, false), true))
+    }
+
+    @Test
     fun bareIncomingPhotoNeedsNoFooter() {
         val incoming = photo(1)
         assertFalse(messageBubbleHasBody(true, incoming.caption(), false, false))

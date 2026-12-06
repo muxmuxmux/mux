@@ -151,6 +151,7 @@ actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
     onPlayerError: ((Int, Int) -> Unit)?,
     onProgress: ((Long, Long) -> Unit)?,
     onEnded: (() -> Unit)?,
+    loopSilently: Boolean,
 ) {
     if (waitForFirstFrame) androidx.compose.runtime.LaunchedEffect(path) { onPlayback?.invoke(true) }
     androidx.compose.material3.TextButton(onClick = {
@@ -165,11 +166,44 @@ actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
     }
 }
 
-@Composable actual fun rememberAttachmentActions(onError: (String) -> Unit, onDone: (String) -> Unit): AttachmentActions =
-    object : AttachmentActions {
+private val macAttachmentShares by lazy {
+    AttachmentShareStore(File(System.getProperty("user.home"), "Library/Caches/io.most/attachment-shares").toPath())
+}
+
+internal object MacMediaActions {
+    external fun share(owner: java.awt.Window, jawt: String, path: String): Boolean
+    external fun openVideo(owner: java.awt.Window, jawt: String, path: String, loop: Boolean): Long
+    external fun placeVideo(handle: Long, x: Int, y: Int, width: Int, height: Int)
+    external fun videoState(handle: Long): Int
+    external fun playVideo(handle: Long, playing: Boolean)
+    external fun closeVideo(handle: Long)
+}
+
+@Composable actual fun rememberAttachmentActions(onError: (String) -> Unit, onDone: (String) -> Unit): AttachmentActions {
+    val owner = LocalMacEmailWindow.current
+    return object : AttachmentActions {
         override fun open(path: String, mime: String) { openFile(path)?.let(onError) }
         override fun openWith(path: String, mime: String) = open(path, mime)
-        override fun share(path: String, mime: String, name: String) { onError(Unavailable) }
+        override suspend fun share(path: String, mime: String, name: String) {
+            try {
+                if (owner == null || !MacEmailNative.available) throw IllegalStateException()
+                val file = withContext(Dispatchers.IO) {
+                    val source = File(path)
+                    val format = if (mime.startsWith("image/") || mime.startsWith("video/")) {
+                        localMediaFormat(name, mime, source::inputStream)
+                    } else null
+                    val displayName = format?.filename(name) ?: name
+                    val digest = localFileDigest(source::inputStream)
+                    macAttachmentShares.stage(digest, displayName, source.toPath()).toString()
+                }
+                if (!MacMediaActions.share(owner, MacEmailNative.jawt, file)) onError("This file cannot be shared")
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                onError("This file cannot be shared")
+            } catch (_: UnsatisfiedLinkError) {
+                onError("Sharing is unavailable in this build")
+            }
+        }
         override suspend fun saveToDownloads(path: String, mime: String, name: String) {
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -179,6 +213,7 @@ actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
             }.fold({ onDone("Saved to Downloads") }, { onError(it.localizedMessage ?: "Could not save the file.") })
         }
     }
+}
 
 actual fun encodeQr(text: String): QrMatrix? = runCatching {
     val qr = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 1, 1)

@@ -271,6 +271,8 @@ internal fun DiscardFailedSendDialog(network: String, busy: Boolean, onDismiss: 
 internal fun messageBubbleHasBody(hasMedia: Boolean, caption: String, hasCardLink: Boolean, showDeleted: Boolean): Boolean =
     !hasMedia || caption.isNotBlank() || hasCardLink || showDeleted
 
+internal fun messageBubbleUsesBackground(hasBody: Boolean, hasReply: Boolean): Boolean = hasBody || hasReply
+
 internal fun regularTextBubbleMinWidth(item: Item): Dp {
     if (item.kind != "message" || item.redacted || item.isPicture() || item.isCard() || item.systemLine() != null) return 0.dp
     return when (item.msgType()) {
@@ -312,14 +314,19 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val jumbo = remember(item.id, item.summary, item.payload, item.reply, hasMedia, cardUrl) {
         if (album == null && !hasMedia && cardUrl == null) item.jumboParts() else null
     }
+    val hasBody = messageBubbleHasBody(hasMedia, captionItem.caption(), cardUrl != null, showDeleted)
+    val filled = messageBubbleUsesBackground(hasBody, item.reply != null && !item.redacted)
+    val bubbleColor = if (filled) {
+        ownTheme?.first ?: if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    } else Color.Transparent
     Box {
         // Own bubbles take the chat's network theme, with readable text (chat-networks.md "Chat customizations").
-        CompositionLocalProvider(LocalContentColor provides (ownTheme?.second ?: LocalContentColor.current)) {
+        CompositionLocalProvider(LocalContentColor provides (ownTheme?.second?.takeIf { filled } ?: LocalContentColor.current)) {
             Column(
                 if (jumbo != null) Modifier.sizeIn(maxWidth = 300.dp).then(messagePress)
                 else (if (hasMedia) Modifier.width(260.dp)
                     else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
-                    .background(ownTheme?.first ?: if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                    .background(bubbleColor)
                     .then(if (item.mentionsMe && !mine && !item.redacted) mentionBar(MaterialTheme.colorScheme.primary) else Modifier)
                     .then(if (photoHandlesPress) contextPress else messagePress),
             ) {
@@ -335,7 +342,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                 if (item.isArrival() && !item.redacted) ArrivalActions(item)
                 val poll = item.poll?.takeIf { !item.redacted && album == null }
                 if (poll != null) PollCard(poll)
-                else if (messageBubbleHasBody(hasMedia, captionItem.caption(), cardUrl != null, showDeleted)) {
+                else if (hasBody) {
                     val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().combinedClickable(onClick = {},
                         onLongClickLabel = "Message actions", onLongClick = showMenu) else Modifier
                     Column(footerPress.padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -356,7 +363,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
         MessageMenu(item, menu, actions, speechItem = captionItem, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
             extra = { close ->
                 if (album != null) DropdownMenuItem(
-                    text = { Text("Save all to gallery") },
+                    text = { Text("Save all") },
                     leadingIcon = menuIcon(MenuGlyphs.Download),
                     enabled = !savingAlbum,
                     onClick = {

@@ -23,10 +23,8 @@ internal fun saveToPictures(directory: File, export: GalleryExport): GallerySave
     val source = File(export.path)
     if (!source.isFile) return GallerySave.Unavailable
     return try {
-        val extension = galleryExtension(export.name)
-            ?: galleryExtension(".${export.mime.substringBefore(';').substringAfter('/', "")}")
-            ?: return GallerySave.Failed
-        val name = galleryFileName(export.name, if (extension == "jpeg") "jpg" else extension, source::inputStream)
+        val format = localMediaFormat(export.name, export.mime, source::inputStream) ?: return GallerySave.Failed
+        val name = galleryFileName(export.name, format.extension, source::inputStream)
         Files.createDirectories(directory.toPath())
         val destination = directory.resolve(name)
         if (destination.isFile) return GallerySave.AlreadySaved

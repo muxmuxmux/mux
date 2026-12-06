@@ -35,6 +35,13 @@ internal expect fun VideoPlayer(
     onPlayerError: ((Int, Int) -> Unit)? = null,
     onProgress: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
     onEnded: (() -> Unit)? = null,
+    loopSilently: Boolean = false,
+)
+
+@Composable
+internal expect fun ViewerVideoPlayer(
+    path: String, mime: String, modifier: Modifier, ownership: PhotoVideoPlayback, loopSilently: Boolean,
+    onPlayback: (Boolean) -> Unit,
 )
 
 /** The number of pages of a PDF, or 0 when it cannot be read. */
