@@ -2496,9 +2496,8 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   as its EXIF orientation says. Zoomed in past that size, the visible part is decoded again at full
   detail once the gesture settles. A decoded copy never holds more than about 12 MP, so a 50 MP
   photo cannot run the phone out of memory. The pictures beside the shown one are decoded ahead,
-  at screen size only, and a picture's copies are let go once it is swiped away. On Android only the selected, settled
-  video page plays. Swiping away or closing the viewer stops and releases its player. On macOS,
-  the selected video's **Open video** action opens the system player. This holds for chat pictures, email attachments, search results and phone photos alike.
+  at screen size only, and a picture's copies are let go once it is swiped away. Only the selected, settled video page plays on Android and macOS. Swiping away or closing the
+  viewer stops and releases its player. **Open with** can open a separate system player. This holds for chat pictures, email attachments, search results and phone photos alike.
 - GIFs and stickers move, as they do in the network's app, including Lottie stickers. With the
   system's animations off or Battery Saver on they show their first frame (see
   [chat customizations](chat-networks.md#animated-emoji-and-stickers)).
