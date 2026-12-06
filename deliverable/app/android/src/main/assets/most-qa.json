@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261206-regular-dial-pad",
+  "buildId": "android-20261206-media-groups-avatars-dial",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2299,7 +2299,27 @@
     },
     {
       "id": "rotary-switch-to-regular-dial-pad",
-      "description": "Switch from the rotary dial to the regular dial pad in place",
+      "description": "Switch to the regular dial pad for the current session",
+      "destination": "inbox"
+    },
+    {
+      "id": "dial-number-open-mux-profile",
+      "description": "Open a Mux profile from a typed phone number",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-media-viewer-save-share",
+      "description": "Save or share photos and videos from the chat viewer",
+      "destination": "inbox"
+    },
+    {
+      "id": "chat-group-common-profile",
+      "description": "Open group details and account actions from the chat profile",
+      "destination": "inbox"
+    },
+    {
+      "id": "shared-profile-progressive-avatars",
+      "description": "Show a profile picture as it becomes available",
       "destination": "inbox"
     }
   ]
