@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,14 +19,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -433,8 +430,7 @@ private fun GroupBubble(
     }
 }
 
-/** The group profile: member conversations per network with Split, members, Merge… and pin. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The same profile for an original group and a linked group. */
 @Composable
 fun GroupProfileScreen(
     api: Api,
@@ -444,14 +440,14 @@ fun GroupProfileScreen(
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
 ) {
-    var group by remember { mutableStateOf<GroupDetail?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var choosingPhoto by remember { mutableStateOf(false) }
-    var nameDraft by remember(conversationId) { mutableStateOf<String?>(null) }
-    var nameError by remember(conversationId) { mutableStateOf<String?>(null) }
-    var savingName by remember(conversationId) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val profileId = LocalProfiles.current?.scopeId
+    var group by remember(conversationId, profileId) { mutableStateOf<GroupDetail?>(null) }
+    var error by remember(conversationId, profileId) { mutableStateOf<String?>(null) }
+    var choosingPhoto by remember(conversationId, profileId) { mutableStateOf(false) }
+    var nameDraft by remember(conversationId, profileId) { mutableStateOf<String?>(null) }
+    var nameError by remember(conversationId, profileId) { mutableStateOf<String?>(null) }
+    var savingName by remember(conversationId, profileId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     suspend fun load() { group = try { api.group(conversationId, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     LaunchedEffect(conversationId, profileId) {
         load()
@@ -480,105 +476,89 @@ fun GroupProfileScreen(
             }
         }
     }
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text("Group") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-        )
-    }) { padding ->
-        val g = group
-        if (g == null) {
-            Text(error ?: "Loading…", modifier = Modifier.padding(padding).padding(16.dp))
-            return@Scaffold
+    val g = group
+    val avatarMembers = remember(g?.members) { g?.members.orEmpty().map { it.avatarMember() } }
+    val actions = groupProfileActions(g,
+        onEditName = { nameError = null; nameDraft = g?.title },
+        onChoosePhoto = { choosingPhoto = true },
+        onMerge = { if (g != null) onMerge(g.id) },
+        onPin = { if (g != null) act { if (g.pinned) api.unpin(g.threadId) else api.pin(g.threadId) } },
+    )
+    ConversationProfilePage(
+        onBack = onBack,
+        status = if (g == null) error ?: "Loading…" else null,
+        actions = actions,
+    ) {
+        if (g == null) return@ConversationProfilePage
+        item {
+            ConversationProfileHeading(g.title.ifBlank { "Unnamed group" }, g.conversations.map { it.network }.distinct()) {
+                val choosePhoto = Modifier.clip(androidx.compose.foundation.shape.CircleShape)
+                Box(if (actions.isEmpty()) choosePhoto else choosePhoto.clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
+                    GroupPicture(g.title, g.avatar, avatarMembers, api, size = 84)
+                }
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+            if (actions.isNotEmpty()) TranslationSettingsSection(api, g.conversations.map { it.id })
+            HorizontalDivider()
+            SectionLabel("Conversations")
         }
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val avatarMembers = remember(g.members) { g.members.map { it.avatarMember() } }
-                    // Tapping the picture opens Choose photo for the group (views.md "Choose photo").
-                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
-                        GroupPicture(g.title, g.avatar, avatarMembers, api, size = 84)
-                    }
-                    if (choosingPhoto) {
-                        ChoosePhotoDialog(api, g.title, groupPhotoCandidates(g.conversations),
-                            current = photoKey(g.photo, group = true), ownPhoto = g.photo?.blob.orEmpty(),
-                            onPick = { key ->
-                                if (key == PhotoOption.Members.key) api.setGroupPhoto(conversationId, members = true)
-                                else api.setGroupPhoto(conversationId, conversation = key)
-                                load()
-                            },
-                            onOwn = { path -> api.setGroupPhoto(conversationId, path = path); load() },
-                            onDismiss = { choosingPhoto = false },
-                            automatic = g.conversations.firstOrNull { it.id == g.id }?.avatar.orEmpty()
-                                .ifBlank { g.conversations.firstOrNull { it.kind == "group" && it.avatar.isNotBlank() }?.avatar.orEmpty() },
-                            groupMembers = avatarMembers)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (g.conversations.any { it.id == g.id && it.kind == "group" }) {
-                            Button(onClick = { nameError = null; nameDraft = g.title }) {
-                                Text("Edit")
-                            }
-                        }
-                        OutlinedButton(onClick = { onMerge(g.id) }) { Text("Merge") }
-                        OutlinedButton(onClick = { act { if (g.pinned) api.unpin(g.threadId) else api.pin(g.threadId) } }) {
-                            Text(if (g.pinned) "Unpin" else "Pin")
-                        }
-                    }
+        items(g.conversations, key = { "c${it.id}" }) { c ->
+            Row(Modifier.fillMaxWidth().clickable { onOpenConversation(c.id, c.title) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                NetworkIcon(c.network, 20)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(networkLabel(c.network), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(c.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (g.merged) Text("Linked by you", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
-                TranslationSettingsSection(api, g.conversations.map { it.id })
-                HorizontalDivider()
-                SectionLabel("Conversations")
             }
-            items(g.conversations, key = { "c${it.id}" }) { c ->
-                Row(Modifier.fillMaxWidth().clickable { onOpenConversation(c.id, c.title) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    NetworkIcon(c.network, 20)
+        }
+        val roster = g.roster
+        val count = roster?.members?.size ?: g.members.size
+        val limited = roster?.incomplete == true ||
+            roster == null && g.conversations.singleOrNull()?.network == "whatsapp"
+        item {
+            HorizontalDivider()
+            val member = if (count == 1) "member" else "members"
+            SectionLabel(if (limited) "$count known $member" else "$count $member")
+        }
+        if (roster == null) {
+            items(g.members, key = { "p${it.id}" }) { p ->
+                PersonRow(p, api, onClick = { onOpenPerson(p.id) })
+            }
+        } else {
+            items(roster.members, key = { "member:${it.id}" }) { member ->
+                val name = member.name.ifBlank { "Unknown member" }
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = member.personId > 0 && !member.isSelf) {
+                        onOpenPerson(member.personId)
+                    }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(name, "whatsapp", member.avatar, api, size = 40)
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(networkLabel(c.network), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(c.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (g.merged) Text("Linked by you", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            val roster = g.roster
-            val count = roster?.members?.size ?: g.members.size
-            val limited = roster?.incomplete == true ||
-                roster == null && g.conversations.singleOrNull()?.network == "whatsapp"
-            item {
-                HorizontalDivider()
-                val member = if (count == 1) "member" else "members"
-                SectionLabel(if (limited) "$count known $member" else "$count $member")
-            }
-            if (roster == null) {
-                items(g.members, key = { "p${it.id}" }) { p ->
-                    PersonRow(p, api, onClick = { onOpenPerson(p.id) })
-                }
-            } else {
-                items(roster.members, key = { "member:${it.id}" }) { member ->
-                    val name = member.name.ifBlank { "Unknown member" }
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = member.personId > 0 && !member.isSelf) {
-                            onOpenPerson(member.personId)
-                        }.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(name, "whatsapp", member.avatar, api, size = 40)
-                        Spacer(Modifier.width(12.dp))
-                        Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
     }
-    val g = group
+    if (g != null && choosingPhoto && actions.isNotEmpty()) {
+        ChoosePhotoDialog(api, g.title, groupPhotoCandidates(g.conversations),
+            current = photoKey(g.photo, group = true), ownPhoto = g.photo?.blob.orEmpty(),
+            onPick = { key ->
+                if (key == PhotoOption.Members.key) api.setGroupPhoto(conversationId, members = true)
+                else api.setGroupPhoto(conversationId, conversation = key)
+                load()
+            },
+            onOwn = { path -> api.setGroupPhoto(conversationId, path = path); load() },
+            onDismiss = { choosingPhoto = false },
+            automatic = g.conversations.firstOrNull { it.id == g.id }?.avatar.orEmpty()
+                .ifBlank { g.conversations.firstOrNull { it.kind == "group" && it.avatar.isNotBlank() }?.avatar.orEmpty() },
+            groupMembers = avatarMembers)
+    }
     val name = nameDraft
-    if (g != null && name != null) {
+    if (g != null && name != null && actions.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { if (!savingName) nameDraft = null },
             title = { Text("Edit group name") },
