@@ -902,6 +902,43 @@ func TestAssistantApprovalPolicyRPC(t *testing.T) {
 		f.c.AssistantApprovalPolicy().Decide(tb.GroupSend) != tb.DecisionAsk {
 		t.Fatal("ask every time not saved")
 	}
+	for _, decision := range []tb.Decision{tb.DecisionAllow, tb.DecisionAsk, tb.DecisionNever} {
+		bulk := tb.Policy{}
+		for _, group := range tb.Groups {
+			bulk[group] = decision
+		}
+		if _, err := call("approval.policy.set", map[string]any{"policy": bulk}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := call("approval.policy.get", nil)
+		pol, _ := got["policy"].(map[string]any)
+		if err != nil || len(pol) != len(tb.Groups) {
+			t.Fatalf("bulk %s readback = %v, %v", decision, got, err)
+		}
+		for _, group := range tb.Groups {
+			if pol[string(group)] != string(decision) {
+				t.Fatalf("bulk %s left group %s at %v", decision, group, pol[string(group)])
+			}
+		}
+	}
+	if _, err := call("approval.policy.set", map[string]any{
+		"policy": tb.Policy{tb.GroupRead: tb.DecisionAllow, tb.GroupSend: "maybe"},
+	}); err == nil {
+		t.Fatal("bulk with an invalid decision was accepted")
+	}
+	if _, err := call("approval.policy.set", map[string]any{"group": "send", "decision": "ask"}); err != nil {
+		t.Fatal(err)
+	}
+	persisted := f.c.AssistantApprovalPolicy()
+	for _, group := range tb.Groups {
+		want := tb.DecisionNever
+		if group == tb.GroupSend {
+			want = tb.DecisionAsk
+		}
+		if got := persisted.Decide(group); got != want {
+			t.Fatalf("after rejected bulk and single-group edit, group %s = %s, want %s", group, got, want)
+		}
+	}
 }
 
 func TestAllowedSendsKeepTheTapWhereSafetyNeedsIt(t *testing.T) {
