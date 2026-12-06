@@ -48,41 +48,33 @@ def live_accounts(database):
 
 def verify_window(root, archive_id):
     log = root / "archive-window.log"
-    with log.open("w") as output:
-        app = subprocess.Popen(
-            [fixture.APP / "Contents/MacOS/mux", root / "core.sock", f"archive:{archive_id}"], stdout=output, stderr=output,
-        )
-        try:
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline and app.poll() is None:
-                if "Shared Core call: archive.current.items" in log.read_text():
-                    break
-                time.sleep(0.2)
-            else:
-                raise RuntimeError("The packaged window did not open imported history: " + log.read_text())
-            time.sleep(1)
-            script = """
-                import CoreGraphics
-                import Foundation
-                let pid = Int(CommandLine.arguments[1])!
-                let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0)
-                    as? [[String: Any]] ?? []
-                if let window = windows.first(where: {
-                    $0[kCGWindowOwnerPID as String] as? Int == pid &&
-                    $0[kCGWindowLayer as String] as? Int == 0
-                }), let id = window[kCGWindowNumber as String] as? Int { print(id) }
-            """
-            window = subprocess.run(["xcrun", "swift", "-e", script, str(app.pid)],
-                capture_output=True, text=True, timeout=12, check=True).stdout.strip()
-            assert window.isdecimal()
-            screenshot = fixture.APP.parent / "imported-archive-smoke.png"
-            subprocess.run(["/usr/sbin/screencapture", "-x", "-l", window, screenshot], timeout=12, check=True)
-            assert screenshot.stat().st_size > 1000
-            print(f"Packaged imported conversation: {screenshot}")
-        finally:
-            if app.poll() is None:
-                app.terminate()
-                app.wait(timeout=10)
+    with log.open("w") as output, fixture.disposable_window(root, output, f"archive:{archive_id}") as app:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and app.poll() is None:
+            if "Shared Core call: archive.current.items" in log.read_text():
+                break
+            time.sleep(0.2)
+        else:
+            raise RuntimeError("The packaged window did not open imported history: " + log.read_text())
+        time.sleep(1)
+        script = """
+            import CoreGraphics
+            import Foundation
+            let pid = Int(CommandLine.arguments[1])!
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0)
+                as? [[String: Any]] ?? []
+            if let window = windows.first(where: {
+                $0[kCGWindowOwnerPID as String] as? Int == pid &&
+                $0[kCGWindowLayer as String] as? Int == 0
+            }), let id = window[kCGWindowNumber as String] as? Int { print(id) }
+        """
+        window = subprocess.run(["xcrun", "swift", "-e", script, str(app.pid)],
+            capture_output=True, text=True, timeout=12, check=True).stdout.strip()
+        assert window.isdecimal()
+        screenshot = fixture.APP.parent / "imported-archive-smoke.png"
+        subprocess.run(["/usr/sbin/screencapture", "-x", "-l", window, screenshot], timeout=12, check=True)
+        assert screenshot.stat().st_size > 1000
+        print(f"Packaged imported conversation: {screenshot}")
 
 
 with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
