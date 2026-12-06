@@ -158,6 +158,7 @@ data class PersonChannel(
     /** The conversation's own picture and native ID (a group's photo candidates). */
     val avatar: String = "",
     val nativeId: String = "",
+    val archiveReadOnly: Boolean = false,
 )
 
 @Serializable

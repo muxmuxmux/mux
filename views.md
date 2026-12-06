@@ -45,11 +45,16 @@ own.
 - Its composer is the same Send button with a channel dropdown as the person view's (see
   [Reply channel](#reply-channel)). It lists the member conversations by network, and defaults to
   the one the user last sent in, otherwise the most recently active one.
-- Its **group profile**, opened by tapping the header, lists the member conversations per network,
-  each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
-  It offers **Edit** for the name, **Merge** for linking or unlinking conversations, and **Pin** or
-  **Unpin**.
-- On the profile of a single group or a linked group, **Edit** opens **Edit group name**. The Inbox,
+- Tap a chat group's header to open its **conversation profile** on Android or Mac.
+  Single-network and linked groups share the same layout. The page shows its picture, title,
+  network badges, original conversations and members. Linked rows say "Linked by you".
+  Tap a conversation to open it or a linked member to open their contact profile.
+- The profile's **…** menu offers the existing local group actions: **Edit group name**,
+  **Choose photo**, **Merge…**, and **Pin** or **Unpin**. The picture also opens **Choose photo**.
+  Imported read-only history does not offer group edits. Email and GitHub participant profiles
+  use the same conversation-profile layout. Their conversation actions remain in the thread
+  header. Individual contacts have their own profile.
+- On the profile of a single group or a linked group, **Edit group name** opens the name editor. The Inbox,
   group timeline and profile use the chosen name. **Use network name** restores the current
   automatic title. Other members see the original network names, which also stay visible on the
   linked group's original conversation rows.
@@ -63,7 +68,7 @@ own.
   participant whose contact is unavailable still has a row. A departed participant's old
   messages do not put them back in the roster. If the roster has not synced, the profile labels
   its fallback as known members.
-- **Merge** in the group profile and **Merge…** on a group row's long-press menu open
+- **Merge…** in the group profile and on a group row's long-press menu open
   [Merge groups](#edit-screen). Select other groups to combine or uncheck conversations to unlink
   them. A group suggestion also offers **Merge**.
 - Every merge and split is recorded in the merge-op log (see [people.md](people.md#group-merging)).

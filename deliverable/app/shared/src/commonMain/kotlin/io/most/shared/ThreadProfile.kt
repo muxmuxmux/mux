@@ -4,17 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -38,7 +33,6 @@ private data class ThreadProfileData(
     val emailRoster: List<EmailRosterEntry>? = null,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenPerson: (Long) -> Unit) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
@@ -75,56 +69,48 @@ internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, 
     }
     var addressShown by remember { mutableStateOf<EmailRosterEntry?>(null) }
     addressShown?.let { EmailRosterAddressDialog(it, onDismiss = { addressShown = null }) }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Conversation profile") }, navigationIcon = { BackIconButton(onBack) })
-    }) { padding ->
-        val data = result?.getOrNull()
-        if (data == null) {
-            Text(if (result == null) "Loading…" else "Conversation unavailable",
-                modifier = Modifier.padding(padding).padding(16.dp))
-            return@Scaffold
-        }
+    val data = result?.getOrNull()
+    ConversationProfilePage(
+        onBack = onBack,
+        status = if (data != null) null else if (result == null) "Loading…" else "Conversation unavailable",
+    ) {
+        if (data == null) return@ConversationProfilePage
         val conversation = data.conversation
         val heading = conversation.title.ifBlank { title }
         val networks = listOf(conversation.network)
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        conversation.isGitHubThread() ->
-                            GitHubThreadPicture(heading, conversation.avatar, conversation.avatarMembers, api, size = 84, networks = networks)
-                        else -> EmailThreadPicture(heading, conversation.avatarMembers, api, size = 84, networks = networks)
-                    }
-                    Text(heading, style = MaterialTheme.typography.headlineSmall)
-                    Text(networkLabel(conversation.network), style = MaterialTheme.typography.bodySmall)
+        item {
+            ConversationProfileHeading(heading, networks) {
+                if (conversation.isGitHubThread()) {
+                    GitHubThreadPicture(heading, conversation.avatar, conversation.avatarMembers, api, size = 84, networks = networks)
+                } else {
+                    EmailThreadPicture(heading, conversation.avatarMembers, api, size = 84, networks = networks)
                 }
-                HorizontalDivider()
-                SectionLabel("Participants")
-                if (data.emailRoster != null) {
-                    if (data.emailRoster.isEmpty()) {
-                        Text("No participants found", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    }
-                } else if (data.people.isEmpty()) {
+            }
+            HorizontalDivider()
+            SectionLabel("Participants")
+            if (data.emailRoster != null) {
+                if (data.emailRoster.isEmpty()) {
                     Text("No participants found", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
+            } else if (data.people.isEmpty()) {
+                Text("No participants found", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
-            data.emailRoster?.let { roster ->
-                items(roster, key = { "email/${it.addr.lowercase()}" }) { entry ->
-                    EmailRosterRow(api, entry, onOpenPerson, onShowAddress = { addressShown = it })
-                }
+        }
+        data.emailRoster?.let { roster ->
+            items(roster, key = { "email/${it.addr.lowercase()}" }) { entry ->
+                EmailRosterRow(api, entry, onOpenPerson, onShowAddress = { addressShown = it })
             }
-            if (data.emailRoster == null) items(data.people, key = { it.personId }) { person ->
-                Row(
-                    Modifier.fillMaxWidth().clickable(enabled = person.personId > 0, onClickLabel = "Open contact profile") {
-                        onOpenPerson(person.personId)
-                    }.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Avatar(person.name, "", person.avatar, api, size = 40)
-                    Text(person.name.ifBlank { "Unknown participant" }, style = MaterialTheme.typography.bodyLarge)
-                }
+        }
+        if (data.emailRoster == null) items(data.people, key = { it.personId }) { person ->
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = person.personId > 0, onClickLabel = "Open contact profile") {
+                    onOpenPerson(person.personId)
+                }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(person.name, "", person.avatar, api, size = 40)
+                Text(person.name.ifBlank { "Unknown participant" }, style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
