@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261204-connect-map-mcp-archive",
+  "buildId": "android-20261206-regular-dial-pad",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2296,6 +2296,11 @@
       "id": "mux-archive-contact-decisions",
       "description": "Preserve contact merge and split decisions in a Mux archive",
       "destination": "accounts"
+    },
+    {
+      "id": "rotary-switch-to-regular-dial-pad",
+      "description": "Switch from the rotary dial to the regular dial pad in place",
+      "destination": "inbox"
     }
   ]
 }
