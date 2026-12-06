@@ -279,8 +279,7 @@ private final class Host {
                 DispatchQueue.global(qos: .utility).async {
                     _ = callABI(Data(#"{"method":"device.state","params":{"wake":true,"screen_on":true,"reason":"mac_wake"}}"#.utf8),
                                 most_call)
-                    // MCP Background access resumes on wake only while the desktop app runs, so its
-                    // menu bar Stop is always there (mcp-server.md "Availability").
+                    // MCP Background access resumes on wake while the desktop app is connected.
                     if let self, self.events.sync(execute: { !self.subscribers.isEmpty }) { reportMCPBackground(true) }
                 }
             }
@@ -977,7 +976,7 @@ private func run() throws {
     stop.resume()
     // A plain run loop, never NSApplication: an NSApplication checks in with Launch Services under
     // the enclosing app's bundle ID, so quit events sent to mux would reach the host instead of the
-    // window. The MCP menu bar item lives in the desktop app (mcp-server.md "Availability").
+    // window.
     RunLoop.main.run()
     withExtendedLifetime(stop) {}
 }
