@@ -79,7 +79,7 @@ class DialPadFullWidthOffscreenTest {
     fun dialSearchSpansTheWidthAt360And412() {
         for (width in listOf(360, 412)) {
             val seen = layout(width, 720) {
-                DialSearch("6135550101", onQuery = {}, onMessage = {}, onHide = {}, modifier = Modifier.fillMaxSize())
+                DialSearch("6135550101", onQuery = {}, onMessage = {}, modifier = Modifier.fillMaxSize())
             }
             check(width, 720, seen, message = true)
             val matches = assertNotNull(seen["matches"], "matches at $width dp")

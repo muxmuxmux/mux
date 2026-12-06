@@ -762,7 +762,6 @@ fun HubScreen(
                 session.searching && dialPad -> DialSearch(
                     session.query, onQuery = session::edit,
                     onMessage = { number -> dialPadHidden = true; session.edit(number) },
-                    onHide = { dialPadHidden = true },
                     modifier = Modifier.fillMaxSize().moveWithSearchSwipe(searchDismissSwipe),
                     contactActions = rememberDialContactActions(api, session.query, onOpenProfile = { exitSearch(); onOpenProfile(it) }),
                 )

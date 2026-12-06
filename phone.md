@@ -194,6 +194,9 @@ button and ⌫ stay as on the keypad. The phone is original vector art drawn by 
 product's design. Its parts are a desk-phone body, a handset resting in its cradle on top and a
 finger wheel on the front.
 
+**Regular dial pad** below the rotary phone switches to Keypad and saves that style for both the
+dial screen and hub dial pad. The typed number stays in place. Keypad has no style button.
+
 - **The wheel** has ten finger holes, with a digit under each hole. 1 is nearest the metal finger
   stop at the lower right, and the digits run counter-clockwise from it to 0, which is farthest away.
 - **Dialling:** the user puts a finger in a hole and turns the wheel clockwise to the finger stop.

@@ -2,10 +2,14 @@ package io.most.shared
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -88,7 +92,7 @@ class RotaryDialOffscreenTest {
         DialPadStyleHook.style.value = DialPadStyle.Rotary
         for (width in listOf(360, 412)) {
             val seen = layout(width, 760) {
-                DialSearch("6135550101", onQuery = {}, onMessage = {}, onHide = {}, modifier = Modifier.fillMaxSize())
+                DialSearch("6135550101", onQuery = {}, onMessage = {}, modifier = Modifier.fillMaxSize())
             }
             checkPhone(width, 760, seen)
             val matches = assertNotNull(seen["matches"], "matches at $width dp")
@@ -100,6 +104,59 @@ class RotaryDialOffscreenTest {
             assertTrue(backspace.top >= seen.getValue("dial").bottom, "⌫ not below the dial at $width dp")
             assertTrue(backspace.bottom <= 760 + 1f, "⌫ off screen at $width dp")
             assertNull(seen["call"], "Call shows without a screen reader at $width dp")
+        }
+    }
+
+    @Test
+    fun regularShortcutPreservesTheNumberAndDisappearsInBothDialSurfaces() {
+        val previousStore = DialPadStyleHook.store
+        val saved = mutableListOf<DialPadStyle>()
+        DialPadStyleHook.store = object : DialPadStyleStore {
+            override fun saveStyle(style: DialPadStyle) { saved += style }
+            override fun saveLiftHintSeen() = error("Switching style must not lift the handset")
+        }
+        try {
+            for (hub in listOf(false, true)) {
+                DialPadStyleHook.style.value = DialPadStyle.Rotary
+                val number = mutableStateOf("+16135550101")
+                val seen = mutableMapOf<String, Rect>()
+                val scene = ImageComposeScene(360, 760, Density(1f)) {
+                    CompositionLocalProvider(LocalDialPadProbe provides { tag, r -> seen[tag] = r }) {
+                        MostTheme {
+                            if (hub) DialSearch(number.value, onQuery = { number.value = it },
+                                onMessage = { error("Unexpected message action") }, modifier = Modifier.fillMaxSize())
+                            else DialPadPanel(number.value, onNumber = { number.value = it },
+                                onCall = { _, _ -> error("Unexpected call") })
+                        }
+                    }
+                }
+                try {
+                    fun tap(bounds: Rect, at: Long) {
+                        scene.sendPointerEvent(PointerEventType.Press, bounds.center, timeMillis = at,
+                            type = PointerType.Mouse, buttons = PointerButtons(isPrimaryPressed = true))
+                        scene.sendPointerEvent(PointerEventType.Release, bounds.center, timeMillis = at + 12,
+                            type = PointerType.Mouse, buttons = PointerButtons())
+                    }
+                    scene.render(0).close()
+                    scene.render(16_000_000).close()
+                    val shortcut = assertNotNull(seen["regular-style"])
+                    assertTrue(shortcut.top >= seen.getValue("backspace").bottom)
+                    tap(shortcut, 24)
+                    assertEquals(DialPadStyle.Keypad, DialPadStyleHook.style.value)
+                    assertEquals("+16135550101", number.value)
+                    seen.clear()
+                    for (frame in listOf(48L, 64L, 80L)) scene.render(frame * 1_000_000).close()
+                    assertNull(seen["regular-style"])
+                    assertNull(seen["rotary"])
+                    tap(assertNotNull(seen["key:2"]), 88)
+                    assertEquals("+161355501012", number.value)
+                } finally {
+                    scene.close()
+                }
+            }
+            assertEquals(listOf(DialPadStyle.Keypad, DialPadStyle.Keypad), saved)
+        } finally {
+            DialPadStyleHook.store = previousStore
         }
     }
 

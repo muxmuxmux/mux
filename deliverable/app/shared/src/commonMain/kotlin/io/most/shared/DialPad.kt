@@ -318,6 +318,12 @@ fun DialPadPanel(
             DialBackspace(onDelete = { onNumber(number.dropLast(1)) }, onClear = { onNumber("") }, enabled = number.isNotEmpty(),
                 modifier = Modifier.dialProbe("backspace"))
         }
+        if (style == DialPadStyle.Rotary) {
+            TextButton(
+                onClick = { DialPadStyleHook.choose(DialPadStyle.Keypad) },
+                modifier = Modifier.align(Alignment.CenterHorizontally).dialProbe("regular-style"),
+            ) { Text("Regular dial pad") }
+        }
     }
 }
 
@@ -354,7 +360,6 @@ fun DialSearch(
     query: String,
     onQuery: (String) -> Unit,
     onMessage: (String) -> Unit,
-    onHide: () -> Unit,
     modifier: Modifier = Modifier,
     /** The contact button for the typed number (phone.md "Placing a call"). */
     contactActions: DialContactActions? = null,
@@ -384,6 +389,5 @@ fun DialSearch(
                 }
             }
         }
-        TextButton(onClick = onHide, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Hide dial pad") }
     }
 }
