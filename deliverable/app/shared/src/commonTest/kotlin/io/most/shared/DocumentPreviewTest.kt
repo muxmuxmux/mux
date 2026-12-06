@@ -49,7 +49,10 @@ class DocumentPreviewTest {
         val video = Item(id = 3, blobRef = "v", payload = buildJsonObject { put("msgtype", "m.video") })
         val sticker = Item(id = 4, blobRef = "s", eventType = "m.sticker")
         assertTrue(photo.opensInViewer() && gif.opensInViewer() && sticker.opensInViewer())
-        assertFalse(video.opensInViewer())
+        assertTrue(video.opensInViewer())
+        assertTrue(video.toViewerMedia().isVideo)
+        assertFalse(video.toViewerMedia().animated)
+        assertFalse(video.copy(blobRef = "").opensInViewer())
         assertFalse(photo.copy(redacted = true).opensInViewer())
         assertTrue(gif.toViewerMedia().isVideo && gif.toViewerMedia().animated)
     }
