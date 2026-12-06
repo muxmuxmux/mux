@@ -2442,8 +2442,8 @@ The composer has an attachment button and an emoji button in channel, group and 
 - The message menu's reaction row has a **+** that opens the picker's Emoji tab to react with any
   emoji the network allows. Search and Recently used offer only reactions the selected chat accepts.
 - Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
-  video opens it in the system's player. A received GIF shows its first frame until tapped.
-- Tapping a picture, GIF or sticker opens the **media viewer** (below), in the channel view, the
+  video opens the media viewer. A received GIF shows its first frame until tapped.
+- Tapping a picture, video, GIF or sticker opens the **media viewer** (below), in the channel view, the
   person view and merged groups, and from an email's image attachment. Long-pressing a chat photo
   directly opens that message's actions. A photo without a caption fills the bubble down to its
   bottom edge. Edits, delivery status and reader avatars sit below the bubble. A swipe reveals
