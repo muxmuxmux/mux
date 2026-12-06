@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"most/core/graph"
 	"most/core/people"
@@ -40,13 +41,14 @@ func (c *Core) handleDeviceContacts(method string, params json.RawMessage) (resu
 	if method == "contacts.person_by_phone" {
 		// The dial pad's live match (phone.md "Placing a call"): one indexed key lookup.
 		p, err := parse[struct {
-			Number string `json:"number"`
+			Number    string `json:"number"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, true, err
 		}
-		id, name, err := c.personByPhone(p.Number)
-		return map[string]any{"person_id": id, "name": name}, true, err
+		match, err := c.personByPhone(p.Number, p.ProfileID)
+		return match, true, err
 	}
 	if method == "contacts.card_person" {
 		// The person a phone contact just saved from mux belongs to (contacts.md "Saving and editing
@@ -139,22 +141,78 @@ func (c *Core) cardPerson(network, lookupKey string) (int64, error) {
 	return people.Resolve(c.ctx, c.Store, id)
 }
 
-// personByPhone returns the person holding a phone key for the number, read in the default region,
-// or 0. A short code or an incomplete number matches nobody.
-func (c *Core) personByPhone(number string) (int64, string, error) {
+type dialContactMatch struct {
+	PersonID  int64  `json:"person_id"`
+	Name      string `json:"name"`
+	Ambiguous bool   `json:"ambiguous"`
+}
+
+// personByPhone checks the identity that holds the number, even if the person
+// has another identity in the profile. Different people sharing it are ambiguous.
+func (c *Core) personByPhone(number, profileID string) (dialContactMatch, error) {
 	phone := people.NormalizePhone(number, "")
-	if phone == "" {
-		return 0, "", nil
+	if phone == "" || strings.ContainsAny(number, "*#") {
+		return dialContactMatch{}, nil
 	}
-	var id int64
-	var name string
-	err := c.Store.DB.QueryRowContext(c.ctx, `SELECT p.id, p.display_name FROM most_identity_key k
+	allowed, all, err := c.Store.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return dialContactMatch{}, err
+	}
+	rows, err := c.Store.DB.QueryContext(c.ctx, `SELECT p.id, p.display_name, k.identity_id
+		FROM most_identity_key k
 		JOIN most_person_identity pi ON pi.identity_id = k.identity_id
 		JOIN most_person p ON p.id = pi.person_id
-		WHERE k.type = 'phone' AND k.value = ? AND p.is_self = 0
-		ORDER BY p.tier = 'engaged' DESC, p.id LIMIT 1`, phone).Scan(&id, &name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", nil
+		WHERE k.type = 'phone' AND k.value = ? AND p.is_self = 0`, phone)
+	if err != nil {
+		return dialContactMatch{}, err
 	}
-	return id, name, err
+	defer rows.Close()
+	type candidate struct {
+		name       string
+		identities map[int64]bool
+	}
+	matches := map[int64]candidate{}
+	for rows.Next() {
+		var person, identity int64
+		var name string
+		if err := rows.Scan(&person, &name, &identity); err != nil {
+			return dialContactMatch{}, err
+		}
+		match, ok := matches[person]
+		if !ok {
+			match = candidate{name: name, identities: map[int64]bool{}}
+			matches[person] = match
+		}
+		match.identities[identity] = true
+	}
+	if err := rows.Err(); err != nil {
+		return dialContactMatch{}, err
+	}
+	var result dialContactMatch
+	for id, match := range matches {
+		if !all {
+			person, err := c.people.Person(c.ctx, id)
+			if err != nil {
+				return dialContactMatch{}, err
+			}
+			if person == nil {
+				continue
+			}
+			visible := false
+			for _, identity := range contactIdentitiesInAccounts(person.Identities, allowed, false) {
+				if match.identities[identity.ID] {
+					visible = true
+					break
+				}
+			}
+			if !visible {
+				continue
+			}
+		}
+		if result.PersonID != 0 {
+			return dialContactMatch{Ambiguous: true}, nil
+		}
+		result = dialContactMatch{PersonID: id, Name: match.name}
+	}
+	return result, nil
 }

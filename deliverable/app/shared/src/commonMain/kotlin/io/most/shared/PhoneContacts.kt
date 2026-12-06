@@ -45,7 +45,6 @@ object PhoneContactsHook {
     var requestSaveAccess: (suspend () -> Boolean)? = null
     /** The writable accounts, the system default's key or null, in the platform's order. */
     var chooseWritableAccount: (suspend () -> PhoneContactAccount?)? = null
-    var dialContactLookupKey: (suspend (String) -> String?)? = null
     val nativeNoteSupported = MutableStateFlow(true)
     var writableAccounts: (suspend () -> Pair<List<PhoneContactAccount>, String?>)? = null
     /** The account key the user last saved to, and remembering a new one. */

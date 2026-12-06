@@ -763,7 +763,7 @@ fun HubScreen(
                     session.query, onQuery = session::edit,
                     onMessage = { number -> dialPadHidden = true; session.edit(number) },
                     modifier = Modifier.fillMaxSize().moveWithSearchSwipe(searchDismissSwipe),
-                    contactActions = rememberDialContactActions(api, session.query, onOpenProfile = { exitSearch(); onOpenProfile(it) }),
+                    onOpenContact = { AppNavigation.request(NavRequest.DialContact(it)) },
                 )
                 session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.dismissSearchOnSwipe(searchDismissSwipe) { exitSearch(afterSwipe = true) }
