@@ -57,6 +57,8 @@ object CalendarHook {
     var details: (suspend (String) -> CalendarOccurrenceDetails)? = null
     var guestAccess: (suspend (WorkspaceCalendar) -> CalendarGuestAccess)? = null
     var editOptions: (suspend (CalendarOccurrence, WorkspaceCalendar, String) -> List<CalendarEditOption>)? = null
+    var deleteOptions: (suspend (CalendarOccurrence, WorkspaceCalendar) -> List<CalendarDeleteOption>)? = null
+    var delete: (suspend (CalendarDeleteOption) -> Unit)? = null
     var write: (suspend (CalendarDraft) -> CalendarSaveResult)? = null
     var verifyNoticeProof: (suspend (CalendarSavedNoticeProof) -> Boolean)? = null
 

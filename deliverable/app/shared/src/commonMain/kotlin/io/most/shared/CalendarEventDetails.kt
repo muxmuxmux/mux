@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,6 +78,7 @@ internal data class CalendarEventDetail(
     val sources: List<ActivitySource> = emptyList(),
     val editOptions: List<CalendarEditOption> = emptyList(),
     val native: Boolean = false,
+    val deleteOptions: List<CalendarDeleteOption> = emptyList(),
 )
 
 internal fun EventPayload.inboxOccurrence(timestamp: Long, zone: String): CalendarOccurrence {
@@ -129,6 +131,12 @@ private suspend fun Api.resolveCalendarEvent(
             e.rethrowCancellation()
             emptyList()
         } else emptyList()
+        val deletable = if (native && calendar.writable && !event.cancelled) try {
+            CalendarHook.deleteOptions?.invoke(event, calendar).orEmpty()
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            emptyList()
+        } else emptyList()
         val sources = fallback?.sources ?: try {
             calendarOccurrenceSources(event, calendar, profile)
         } catch (e: Exception) {
@@ -143,6 +151,7 @@ private suspend fun Api.resolveCalendarEvent(
             sources = sources,
             editOptions = editable,
             native = native,
+            deleteOptions = deletable,
         )
     }
 
@@ -225,6 +234,42 @@ internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetai
     val detail = result?.getOrNull().takeIf { profileReady }
     var scopeMenu by remember(route) { mutableStateOf(false) }
     val editOptions = detail?.editOptions.orEmpty()
+    val deleteOptions = detail?.deleteOptions.orEmpty()
+    val scope = rememberCoroutineScope()
+    var deleteMenu by remember(route, profileReady) { mutableStateOf(false) }
+    val deleteSelection = remember(route, profileReady) { CalendarDeleteSelection() }
+    var deleting by remember(route) { mutableStateOf(false) }
+    var deleteError by remember(route) { mutableStateOf("") }
+    var deleteOutcomeUnknown by remember(route) { mutableStateOf(false) }
+
+    fun confirmDelete(option: CalendarDeleteOption) {
+        val write = CalendarHook.delete ?: return
+        if (deleting || deleteOutcomeUnknown || deleteSelection.confirm(option) == null) return
+        deleting = true
+        deleteError = ""
+        scope.launch {
+            fun profileMatches() = profiles?.loaded != false && profiles?.scopeId == route.profileId
+            try {
+                confirmCalendarDelete(option, allowWriting = {
+                    if (!profileMatches()) throw CalendarWriteProblem("Return to the profile that opened this event.")
+                    CalendarHook.allowWriting()
+                }, currentCalendar = {
+                    val workspace = api.calendarWorkspace(route.profileId)
+                    if (!profileMatches()) null else workspace.writable.singleOrNull {
+                        it.id == option.calendar.id && it.accountId == option.calendar.accountId
+                    }
+                }, delete = write)
+                onBack()
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                val problem = e as? CalendarWriteProblem
+                deleteOutcomeUnknown = problem?.outcomeUnknown == true
+                deleteError = problem?.message ?: "The event could not be deleted. Check the phone calendar."
+            } finally {
+                deleting = false
+            }
+        }
+    }
     fun edit(option: CalendarEditOption) {
         val shown = detail ?: return
         val settings = shown.settings ?: return
@@ -237,8 +282,20 @@ internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetai
         topBar = {
             TopAppBar(title = { Text("Event details") }, navigationIcon = { BackIconButton(onBack) },
                 actions = {
+                    if (CalendarHook.delete != null && deleteOptions.isNotEmpty()) Box {
+                        TextButton(enabled = !deleting && !deleteOutcomeUnknown, onClick = {
+                            val option = deleteOptions.singleOrNull()
+                            if (option == null) deleteMenu = true else deleteSelection.choose(option)
+                        }) { Text("Delete event") }
+                        DropdownMenu(expanded = deleteMenu, onDismissRequest = { deleteMenu = false }) {
+                            for (option in deleteOptions) DropdownMenuItem(text = { Text(option.scope.label) }, onClick = {
+                                deleteMenu = false
+                                deleteSelection.choose(option)
+                            })
+                        }
+                    }
                     if (editor != null && editOptions.isNotEmpty()) Box {
-                        IconButton(onClick = {
+                        IconButton(enabled = !deleting, onClick = {
                             editOptions.singleOrNull()?.let(::edit) ?: run { scopeMenu = true }
                         }) { Icon(Glyphs.Compose, contentDescription = "Edit event") }
                         DropdownMenu(expanded = scopeMenu, onDismissRequest = { scopeMenu = false }) {
@@ -252,7 +309,12 @@ internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetai
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             when {
-                detail != null -> CalendarEventDetailContent(api, detail)
+                detail != null -> Column {
+                    if (deleteError.isNotEmpty()) Text(deleteError, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    if (deleting) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    CalendarEventDetailContent(api, detail)
+                }
                 profiles?.loaded != false && !profileReady -> CalendarMessage("This event belongs to another profile")
                 result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 result?.isFailure == true -> CalendarMessage("Event details could not be loaded", onRetry = { retry++ })
@@ -260,6 +322,24 @@ internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetai
             }
         }
     }
+    deleteSelection.pending?.takeIf { profileReady }?.let { option ->
+        CalendarDeleteConfirmation(option, onDismiss = deleteSelection::dismiss, onConfirm = { confirmDelete(option) })
+    }
+}
+
+@Composable
+internal fun CalendarDeleteConfirmation(option: CalendarDeleteOption, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete event?") },
+        text = {
+            val scope = if (option.scope == CalendarDeleteScope.EntireSeries)
+                "Delete the entire series?" else "Delete only this event?"
+            Text(if (option.mayNotifyGuests) "$scope The calendar service may notify guests." else scope)
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 internal fun calendarParticipants(organizerAddress: String, details: CalendarOccurrenceDetails?): List<EventPerson> {

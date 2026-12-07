@@ -24,6 +24,23 @@ class CalendarEventPageTest {
         assertFalse(restored.target!!.matches(occurrence.copy(uid = "unrelated")))
     }
     @Test
+    fun futureScopeSurvivesTheDetailsToEditorRouteWithExactOccurrenceAndRevision() {
+        val calendar = WorkspaceCalendar("5", "fixture-account", shown = true, writable = true)
+        val occurrence = CalendarOccurrence("25", "5", 1_800_000_000_000, 1_800_003_600_000, false, "Workshop")
+        val option = CalendarEditOption(occurrence, CalendarEditScope.Future, "future-revision", calendar,
+            occurrence.providerStart, occurrence.providerEnd, false, "UTC", "UTC", occurrence.title, "", "",
+            emptyList(), CalendarGuestAccess(false), false, emptyList())
+        val route = calendarEventForm(null, CalendarWorkspace(listOf(calendar)), 20_000, "UTC", option)
+        val restored = BackStack.restore(BackStack(Screen.Hub, route).save())!!.top.screen as Screen.CalendarEventForm
+        assertEquals(option, route.initialEdit)
+        assertEquals(option.revision, restored.target?.revision)
+        assertEquals(CalendarEditScope.Future, restored.target?.scope)
+        assertTrue(restored.target!!.matches(occurrence))
+        assertFalse(restored.target!!.matches(occurrence.copy(providerStart = occurrence.providerStart + 1000)))
+        assertNull(restored.profileId)
+    }
+
+    @Test
     fun calendarAndChatNavigateToTheSharedDetailsPage() {
         val occurrence = CalendarOccurrence("25", "5", 1_800_000_000_000, 1_800_003_600_000,
             title = "Workshop", uid = "example-event")

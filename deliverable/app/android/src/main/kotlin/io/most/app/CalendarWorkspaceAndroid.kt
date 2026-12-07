@@ -37,6 +37,14 @@ object CalendarWorkspaceAndroid {
         CalendarHook.editOptions = { event, calendar, zone ->
             withContext(Dispatchers.IO) { CalendarProviderWrites.editOptions(app, event, calendar, zone) }
         }
+        CalendarHook.deleteOptions = { event, calendar ->
+            withContext(Dispatchers.IO) { CalendarProviderWrites.deleteOptions(app, event, calendar) }
+        }
+        CalendarHook.delete = { option ->
+            withContext(Dispatchers.IO) { CalendarProviderWrites.delete(app, option) }
+            CalendarHook.changed.value++
+            CalendarHook.resync?.invoke()
+        }
         CalendarHook.verifyNoticeProof = { proof ->
             withContext(Dispatchers.IO) { CalendarProviderWrites.verifyNoticeProof(app, proof) }
         }

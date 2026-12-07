@@ -354,7 +354,8 @@ internal fun CalendarEditor(
                     return@launch
                 }
                 val checked = if (review == null || profileId == null) null else api.validateCalendarAudience(profileId, review.snapshotId)
-                if (profiles != null && profiles.activeProfile.id != profileId) {
+                val activeProfile = if (edit == null) profiles?.activeProfile?.id else profiles?.scopeId
+                if (profiles != null && activeProfile != profileId) {
                     message = "Return to the profile that opened this event."
                     return@launch
                 }
@@ -372,6 +373,16 @@ internal fun CalendarEditor(
                     notice = if (direct && profileId != null) CalendarNoticeSaveRequest(profileId, checked.snapshotId, checked.attendeeEmails) else null,
                     requireInvitationSupport = checked.attendeeEmails.isNotEmpty(),
                 )
+                if (edit != null) {
+                    val current = api.calendarWorkspace(profileId).writable.singleOrNull {
+                        it.id == calendar.id && it.accountId == calendar.accountId &&
+                            it.accountName == calendar.accountName && it.accountType == calendar.accountType
+                    }
+                    if (current == null || (profiles != null && profiles.scopeId != profileId)) {
+                        message = "This calendar is no longer editable in the active profile."
+                        return@launch
+                    }
+                }
                 val result = write(native)
                 if (!direct) {
                     onDismiss()
@@ -432,7 +443,7 @@ internal fun CalendarEditor(
                     if (edit.scope != CalendarEditScope.Single) Text(edit.scope.label, style = MaterialTheme.typography.labelLarge)
                     if (calendar == null) CalendarFormError("This calendar is no longer available in this profile.")
                 }
-                if (edit?.scope == CalendarEditScope.Series) {
+                if (edit != null && edit.scope.keepsSchedule) {
                     Text("The recurring schedule stays the same.", style = MaterialTheme.typography.bodySmall)
                     CalendarHook.editEvent?.let { launch ->
                         TextButton(onClick = { launch(edit.source.eventId, edit.source.providerStart, edit.source.providerEnd) }) {

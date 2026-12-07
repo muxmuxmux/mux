@@ -65,7 +65,11 @@ private data class CalendarEditorLoad(val workspace: CalendarWorkspace?, val edi
 internal fun CalendarEventPage(api: Api, route: Screen.CalendarEventForm, onBack: () -> Unit) {
     val profiles = LocalProfiles.current
     val profileReady = profiles == null || profiles.loaded
-    val profileActive = profiles == null || profiles.activeProfile.id == route.profileId
+    val profileActive = profiles == null || if (route.target == null) {
+        profiles.activeProfile.id == route.profileId
+    } else {
+        profiles.scopeId == route.profileId
+    }
     val title = if (route.target == null) "New event" else "Edit event"
     var retry by remember(route) { mutableIntStateOf(0) }
     val load by produceState(CalendarEditorLoad(route.initialSettings, route.initialEdit), api, route, profileReady, profileActive, retry) {
@@ -81,7 +85,7 @@ internal fun CalendarEventPage(api: Api, route: Screen.CalendarEventForm, onBack
                             zoneMillis(route.date - 1, 0, 0, route.zone), zoneMillis(route.date + 2, 0, 0, route.zone), route.zone)
                             ?.singleOrNull(target::matches)
                     }
-                    if (event == null || calendar == null) null else {
+                    if (event == null) null else {
                         CalendarHook.editOptions?.invoke(event, calendar, route.zone)
                             ?.singleOrNull { it.scope == target.scope && it.revision == target.revision }
                     }

@@ -1,5 +1,8 @@
 package io.most.shared
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -108,6 +111,52 @@ enum class CalendarEditScope(val label: String) {
     Exception("This event"),
     Occurrence("This event"),
     Series("Entire series"),
+    Future("This and future events");
+
+    val keepsSchedule get() = this == Series || this == Future
+}
+
+enum class CalendarDeleteScope(val label: String) {
+    ThisEvent("This event"),
+    EntireSeries("Entire series"),
+}
+
+data class CalendarDeleteOption(
+    val source: CalendarOccurrence,
+    val calendar: WorkspaceCalendar,
+    val scope: CalendarDeleteScope,
+    val revision: String,
+    val mayNotifyGuests: Boolean,
+)
+
+internal class CalendarDeleteSelection {
+    var pending by mutableStateOf<CalendarDeleteOption?>(null)
+        private set
+
+    fun choose(option: CalendarDeleteOption) { pending = option }
+    fun dismiss() { pending = null }
+
+    fun confirm(option: CalendarDeleteOption): CalendarDeleteOption? {
+        if (pending != option) return null
+        dismiss()
+        return option
+    }
+}
+
+internal suspend fun confirmCalendarDelete(
+    option: CalendarDeleteOption,
+    allowWriting: suspend () -> Boolean,
+    currentCalendar: suspend () -> WorkspaceCalendar?,
+    delete: suspend (CalendarDeleteOption) -> Unit,
+) {
+    if (!allowWriting()) throw CalendarWriteProblem("Allow calendar editing in Android to delete this event.")
+    val calendar = currentCalendar()
+    if (calendar == null || !calendar.shown || !calendar.writable ||
+        calendar.id != option.calendar.id || calendar.accountId != option.calendar.accountId ||
+        calendar.accountName != option.calendar.accountName || calendar.accountType != option.calendar.accountType) {
+        throw CalendarWriteProblem("This calendar is no longer editable in the active profile.")
+    }
+    delete(option.copy(calendar = calendar))
 }
 
 data class CalendarEditOption(
