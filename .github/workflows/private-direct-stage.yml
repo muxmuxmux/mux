@@ -60,7 +60,7 @@ jobs:
             printf '%s\n' "$RUNNER_TEMP/protobuf/usr/bin" >> "$GITHUB_PATH"
             printf 'LD_LIBRARY_PATH=%s\n' "$RUNNER_TEMP/protobuf/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
             test -f "$RUNNER_TEMP/protobuf/usr/include/google/protobuf/duration.proto"
-            printf 'PROTOC_INCLUDE=%s\n' "$RUNNER_TEMP/protobuf/usr/include" >> "$GITHUB_ENV"
+            printf 'MUX_PROTOBUF_HEADERS=%s\n' "$RUNNER_TEMP/protobuf/usr/include" >> "$GITHUB_ENV"
           fi
           manager="$(command -v sdkmanager || true)"
           if [[ -z "$manager" ]]; then
@@ -74,12 +74,16 @@ jobs:
           set -euo pipefail
           scratch="$(mktemp -d "$RUNNER_TEMP/proto-check.XXXXXX")"
           trap 'rm -rf "$scratch"' EXIT
-          include="${PROTOC_INCLUDE:-/usr/include}"
+          include="${MUX_PROTOBUF_HEADERS:-/usr/include}"
           test -r "$include/google/protobuf/duration.proto"
           printf '%s\n' 'syntax = "proto3";' 'import "google/protobuf/duration.proto";' \
             'message ImportCheck { google.protobuf.Duration duration = 1; }' > "$scratch/check.proto"
-          protoc -I "$scratch" -I "$include" --descriptor_set_out="$scratch/check.pb" "$scratch/check.proto"
-          test -s "$scratch/check.pb"
+          (
+            cd "$scratch"
+            protoc --descriptor_set_out=default.pb check.proto
+            protoc -I . --descriptor_set_out=explicit.pb check.proto
+            test -s default.pb && test -s explicit.pb
+          )
       - name: Run full Android gates and produce unsigned direct APK
         run: |
           set -euo pipefail
