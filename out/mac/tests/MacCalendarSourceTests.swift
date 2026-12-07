@@ -1,5 +1,5 @@
 // Run with xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0
-// deliverable/mac/MacCalendarSource.swift deliverable/mac/tests/MacCalendarSourceTests.swift -o /tmp/mux-calendar-tests
+// out/mac/MacCalendarSource.swift out/mac/tests/MacCalendarSourceTests.swift -o /tmp/mux-calendar-tests
 import EventKit
 import Foundation
 

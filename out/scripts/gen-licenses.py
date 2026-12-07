@@ -10,7 +10,7 @@ Sources, none maintained by hand except the last:
   - Rust: the crates of libsignal-ffi, from libsignal's own acknowledgments (cargo-about output) in
     the libsignal source build-libsignal.sh unpacks.
   - Android: the AboutLibraries Gradle plugin's export of the release runtime classpath.
-  - deliverable/licenses/extra.json: native code, C code embedded in Go modules, data and models.
+  - out/licenses/extra.json: native code, C code embedded in Go modules, data and models.
 
 Output: gzipped JSON {app, groups, components, texts}; components point into the deduplicated texts.
 Called by the :android generateLicenses Gradle task before every build.

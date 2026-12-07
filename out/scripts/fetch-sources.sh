@@ -1,5 +1,5 @@
 #!/bin/sh
-# Clone the pinned bridge sources into deliverable/third_party for reading only.
+# Clone the pinned bridge sources into out/third_party for reading only.
 # The build itself uses the Go module proxy (hashes in core/go.sum); these clones are never modified
 # or built from. Usage: fetch-sources.sh [tag]   (default: the release set in deps.lock)
 set -eu

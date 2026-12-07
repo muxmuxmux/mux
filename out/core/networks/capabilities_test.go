@@ -88,7 +88,7 @@ func TestTypingWithoutRoomFeatureIsDeclared(t *testing.T) {
 	}
 }
 
-// The app's NetworkSpecs (deliverable/app/.../NetworkSpecs.kt) lists every bridge network and
+// The app's NetworkSpecs (out/app/.../NetworkSpecs.kt) lists every bridge network and
 // source the core runs, so the UI's per-network tables can't miss one.
 func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 	raw, err := os.ReadFile("../../app/shared/src/commonMain/kotlin/io/most/shared/NetworkSpecs.kt")

@@ -79,9 +79,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse origin/main)" = "$REVISION"
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deliverable/scripts/tests -p "test_release_*.py"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s out/scripts/tests -p "test_release_*.py"
           release_dir="$RUNNER_TEMP/release-inputs"
-          digest=$(python3 deliverable/scripts/release-coordinator.py prepare \
+          digest=$(python3 out/scripts/release-coordinator.py prepare \
             --revision "$REVISION" --version "$VERSION" --version-code "$VERSION_CODE" \
             --directory "$release_dir" --reviewed-source-sha256 "$REVIEWED_DIGEST")
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
@@ -123,16 +123,16 @@ jobs:
           path: ${{ runner.temp }}/release-inputs
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version-file: deliverable/core/go.mod
-          cache-dependency-path: deliverable/core/go.sum
+          go-version-file: out/core/go.mod
+          cache-dependency-path: out/core/go.sum
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
           cache-dependency-path: |
-            deliverable/app/**/*.gradle.kts
-            deliverable/app/gradle/wrapper/gradle-wrapper.properties
+            out/app/**/*.gradle.kts
+            out/app/gradle/wrapper/gradle-wrapper.properties
       - name: Prepare Android build tooling
         shell: bash
         run: |
@@ -154,27 +154,24 @@ jobs:
           out="$RUNNER_TEMP/android-artifacts"
           mkdir -p "$out"
           sdk="$ANDROID_HOME/build-tools/36.0.0"
-          python3 deliverable/scripts/mux-apk.py build --source "$inputs/mux-source.zip" \
+          python3 out/scripts/mux-apk.py build --source "$inputs/mux-source.zip" \
             --source-sha256 "$SOURCE_DIGEST" --version-code "$VERSION_CODE" --version-name "$VERSION" \
             --build-tools "$sdk" --stage "$stage"
-          deliverable/scripts/build-core-android.sh
-          pushd deliverable/app >/dev/null
+          out/scripts/build-core-android.sh
+          pushd out/app >/dev/null
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
           ./gradlew --no-daemon --max-workers=2 -PmuxPlay=true \
             -PmuxReleaseVersionName="$VERSION" -PmuxReleaseVersionCode="$VERSION_CODE" :android:bundleRelease
           popd >/dev/null
-          cp deliverable/app/android/build/play/outputs/bundle/release/android-release.aab "$out/mux-play-unsigned.aab"
-          deliverable/scripts/build-fdroid.sh --max-workers=2 \
+          cp out/app/android/build/play/outputs/bundle/release/android-release.aab "$out/mux-play-unsigned.aab"
+          out/scripts/build-fdroid.sh --max-workers=2 \
             -PmuxReleaseVersionName="$VERSION" -PmuxReleaseVersionCode="$VERSION_CODE"
-          cp deliverable/app/android/build/fdroid/outputs/apk/release/android-release-unsigned.apk "$out/mux-fdroid-unsigned.apk"
-          deliverable/scripts/check-release-android.py fdroid "$out/mux-fdroid-unsigned.apk" "$VERSION" "$VERSION_CODE" "$sdk"
-          deliverable/scripts/check-release-android.py play "$out/mux-play-unsigned.aab" "$VERSION" "$VERSION_CODE" "$sdk" "$RUNNER_TEMP/bundletool.jar"
+          cp out/app/android/build/fdroid/outputs/apk/release/android-release-unsigned.apk "$out/mux-fdroid-unsigned.apk"
+          out/scripts/check-release-android.py fdroid "$out/mux-fdroid-unsigned.apk" "$VERSION" "$VERSION_CODE" "$sdk"
+          out/scripts/check-release-android.py play "$out/mux-play-unsigned.aab" "$VERSION" "$VERSION_CODE" "$sdk" "$RUNNER_TEMP/bundletool.jar"
           cp "$stage/mux-unsigned.apk" "$out/mux-direct-unsigned.apk"
-          sed -e "s/versionName: .*/versionName: $VERSION/" \
-            -e "s/versionCode: [0-9]*$/versionCode: $VERSION_CODE/" \
-            -e "s/commit: source-v.*/commit: source-v$VERSION/" \
-            -e "s/-PmuxFdroid=true :android/-PmuxFdroid=true -PmuxReleaseVersionName=$VERSION -PmuxReleaseVersionCode=$VERSION_CODE :android/" \
-            deliverable/fdroid/io.most.app.yml > "$out/fdroid-candidate.yml"
+          sed -e "s/@VERSION@/$VERSION/g" -e "s/@VERSION_CODE@/$VERSION_CODE/g" \
+            out/fdroid/io.most.app.next.yml.in > "$out/fdroid-candidate.yml"
       - name: Sign and reverify release artifacts
         if: inputs.publish
         env:
@@ -189,7 +186,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          deliverable/scripts/sign-release-android.sh "$RUNNER_TEMP/android-stage" \
+          out/scripts/sign-release-android.sh "$RUNNER_TEMP/android-stage" \
             "$RUNNER_TEMP/android-artifacts" "$RUNNER_TEMP/release-inputs/mux-source.zip" \
             "$SOURCE_DIGEST" "$VERSION" "$VERSION_CODE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -237,7 +234,7 @@ jobs:
           cp "$stage/mux-android-stage/mux-android-arm64.apk" "$stage/mux-android-stage/mux-play.aab" "$dest"
           cp "$stage/mux-release-inputs/mux-source.zip" "$stage/mux-release-inputs/release-notes.md" "$dest"
           printf '%s  %s\n' "$SOURCE_DIGEST" "$dest/mux-source.zip" | sha256sum -c -
-          python3 deliverable/scripts/release-coordinator.py assemble --directory "$dest" --version "$VERSION" --version-code "$VERSION_CODE"
+          python3 out/scripts/release-coordinator.py assemble --directory "$dest" --version "$VERSION" --version-code "$VERSION_CODE"
       - name: Verify the GitHub draft, publish to Play and publish GitHub
         env:
           GH_TOKEN: ${{ secrets.MUX_PUBLIC_RELEASE_TOKEN }}
@@ -251,5 +248,5 @@ jobs:
           "$RUNNER_TEMP/mux-release-python/bin/python" -m pip install google-auth==2.43.0 requests==2.32.5
           python_cmd="$RUNNER_TEMP/mux-release-python/bin/python"
           args=(--directory "$RUNNER_TEMP/publish" --version "$VERSION" --version-code "$VERSION_CODE")
-          "$python_cmd" deliverable/scripts/release-coordinator.py publish "${args[@]}"
+          "$python_cmd" out/scripts/release-coordinator.py publish "${args[@]}"
           printf '### Published\n\n- GitHub stable release v%s\n- Google Play Internal version code %s\n' "$VERSION" "$VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"

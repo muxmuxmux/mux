@@ -4,7 +4,7 @@
 # rustup (build-libsignal.sh).
 # The APK's build also regenerates the open-source licences list and NOTICE's component list
 # (the :android generateLicenses task, scripts/gen-licenses.py).
-# Output: deliverable/app/android/build/outputs/apk/debug/android-debug.apk
+# Output: out/app/android/build/outputs/apk/debug/android-debug.apk
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}

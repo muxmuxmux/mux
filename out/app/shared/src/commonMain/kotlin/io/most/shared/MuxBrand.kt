@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 
 internal const val MuxName = "mux"
 
-// Path geometry from deliverable/brand/mux-mark.svg and mux-wordmark.svg.
+// Path geometry from out/brand/mux-mark.svg and mux-wordmark.svg.
 internal val muxMarkPath = addPathNodes(
     "M56 239h59c13 0 23-10 24-24C147 94 246 0 370 0c73 0 136 30 178 84C592 30 654 0 727 " +
     "0c125 0 227 102 227 228v237c0 35-29 64-64 64s-65-29-65-64V235c0-61-45-111-103-111s-105 " +

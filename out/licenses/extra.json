@@ -3,7 +3,7 @@
     "The open-source licences screen's entries that no package manager reports (views.md 'About'):",
     "native libraries, C code embedded in Go modules, data, models and artwork. gen-licenses.py merges",
     "them with the Go modules and Android libraries it finds itself. Keep them in step with ../NOTICE",
-    "and ../deps.lock. A text is a path under deliverable/, 'go:<module>/<file>' (a file of a Go",
+    "and ../deps.lock. A text is a path under out/, 'go:<module>/<file>' (a file of a Go",
     "module linked into libmost.so), 'tp:<path>' (under build/third_party) or 'tar:<tarball>!<member>'",
     "(a member of a tarball under build/third_party); 'a | b' tries a, then b. Several texts are joined.",
     "A version is literal, 'go:<module>' (that module's version) or 'go-re:<module>/<file>!<regex>'."
@@ -192,7 +192,7 @@
       "version": "cities15000, dump of 2026-11-23",
       "license": "CC-BY-4.0",
       "url": "https://www.geonames.org",
-      "note": "Graph's on-device gazetteer (cities15000, countryInfo, admin1CodesASCII), compacted by deliverable/scripts/build-gazetteer.py: Latin-script alternate names, rounded coordinates. Data © GeoNames contributors.",
+      "note": "Graph's on-device gazetteer (cities15000, countryInfo, admin1CodesASCII), compacted by out/scripts/build-gazetteer.py: Latin-script alternate names, rounded coordinates. Data © GeoNames contributors.",
       "texts": ["licenses/texts/CC-BY-4.0.txt"]
     },
     {

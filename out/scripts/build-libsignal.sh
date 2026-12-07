@@ -5,13 +5,13 @@
 # Usage: build-libsignal.sh [android|host]...   (default: android host)
 #   android  aarch64-linux-android with the Android NDK (libmost.so)
 #   host     this machine's target (go test on the host, and later the macOS build)
-# Output: deliverable/build/third_party/libsignal-ffi/<rust target>/libsignal_ffi.a and VERSION, where
+# Output: out/build/third_party/libsignal-ffi/<rust target>/libsignal_ffi.a and VERSION, where
 # core/networks/signal_link.go finds it (-L), so a plain `go build` or `go test` in core links it.
 #
 # The pin must match the libsignal submodule of the pinned mautrix-signal release (deps.lock):
 # mautrix-signal v0.2611.0 -> libsignal v0.106.1 (commit 904c8dc8216073b078a5f2f5090e3da8382e6a92),
 # which pins its Rust toolchain (rust-toolchain: 1.98.1). The release tarball is downloaded once into
-# deliverable/build/third_party and checked against its SHA-256; cargo builds with --locked, so
+# out/build/third_party and checked against its SHA-256; cargo builds with --locked, so
 # every crate comes from libsignal's own Cargo.lock. A finished archive is reused until the pin
 # changes.
 #

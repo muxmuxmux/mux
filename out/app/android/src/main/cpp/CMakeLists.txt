@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(most_jni C CXX)
 
-# MOST_CORE_DIR is passed by Gradle: deliverable/build/core-android (see scripts/build-core-android.sh).
+# MOST_CORE_DIR is passed by Gradle: out/build/core-android (see scripts/build-core-android.sh).
 add_library(most SHARED IMPORTED)
 set_target_properties(most PROPERTIES IMPORTED_LOCATION ${MOST_CORE_DIR}/jniLibs/${ANDROID_ABI}/libmost.so)
 
@@ -12,7 +12,7 @@ target_link_options(most_jni PRIVATE "-Wl,-z,max-page-size=16384")
 
 # whisper.cpp for on-device voice-note transcription (apps.md "On-device language tools"). The
 # pinned release (deps.lock) is downloaded once, checked against its SHA-256, into
-# MOST_THIRD_PARTY_DIR (deliverable/build/third_party), so a Gradle clean does not fetch it again.
+# MOST_THIRD_PARTY_DIR (out/build/third_party), so a Gradle clean does not fetch it again.
 set(WHISPER_TAG 1.9.5)
 set(WHISPER_SHA256 ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720)
 set(WHISPER_DIR ${MOST_THIRD_PARTY_DIR}/whisper.cpp-${WHISPER_TAG})

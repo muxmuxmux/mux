@@ -38,10 +38,10 @@ from datetime import datetime
 REF = "refs/mux/desktop-release"
 LABEL = "io.most.desktop.updater"
 IDENTIFIER = "io.most.desktop"
-BUNDLE = pathlib.Path("deliverable/app/desktop/build/compose/binaries/main/app/mux.app")
+BUNDLE = pathlib.Path("app/desktop/build/compose/binaries/main/app/mux.app")
 MIGRATIONS = (
-    "deliverable/core/store/schema.go",
-    "deliverable/core/graph/schema.go",
+    "core/store/schema.go",
+    "core/graph/schema.go",
 )
 SQLITE_MODULES = {"github.com/mattn/go-sqlite3", "modernc.org/sqlite", "github.com/ncruces/go-sqlite3"}
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -451,8 +451,15 @@ class Updater:
         ancestry = command("/usr/bin/git", "-C", repo, "merge-base", "--is-ancestor", prior, ref, check=False)
         if ancestry.returncode != 0:
             raise RuntimeError("The local release must descend from the installed release")
-        diff = command("/usr/bin/git", "-C", repo, "diff", "--quiet", prior, ref, "--", *MIGRATIONS, check=False)
-        if diff.returncode != 0:
+        def schema_objects(revision):
+            for root in ("out", "deliverable"):
+                probe = command("/usr/bin/git", "-C", repo, "cat-file", "-e",
+                                f"{revision}:{root}/scripts/build-macos.sh", check=False)
+                if probe.returncode == 0:
+                    return [git(repo, "rev-parse", "--verify", f"{revision}:{root}/{path}") for path in MIGRATIONS]
+            raise RuntimeError("Cannot identify source layout for migration checks")
+
+        if schema_objects(prior) != schema_objects(ref):
             raise RuntimeError("Migration definition change requires protected manual release and rebaseline")
 
     def build(self, repo, ref, target, signing):
@@ -461,15 +468,19 @@ class Updater:
             checkout = pathlib.Path(directory) / "source"
             git(repo, "worktree", "add", "--detach", str(checkout), ref)
             try:
-                command(checkout / "deliverable/scripts/build-macos.sh", cwd=checkout, capture=False, log=log)
-                app = checkout / BUNDLE
+                source = next((checkout / root for root in ("out", "deliverable")
+                               if (checkout / root / "scripts/build-macos.sh").is_file()), None)
+                if source is None:
+                    raise RuntimeError("Cannot identify source layout for the local build")
+                command(source / "scripts/build-macos.sh", cwd=checkout, capture=False, log=log)
+                app = source / BUNDLE
                 if signing:
-                    signer = checkout / "deliverable/scripts/sign-macos-developer-id.sh"
+                    signer = source / "scripts/sign-macos-developer-id.sh"
                     if not signer.is_file():
                         raise RuntimeError("This release lacks the Developer ID signing script")
                     command(signer, app, cwd=checkout, capture=False, log=log, env=local_signing_environment(signing))
                 require_signing(app, signing)
-                command("/usr/bin/python3", checkout / "deliverable/scripts/smoke-macos.py", app, capture=False, log=log)
+                command("/usr/bin/python3", source / "scripts/smoke-macos.py", app, capture=False, log=log)
                 digest = verified_release(app, ref)
                 command("/usr/bin/ditto", app, target)
                 if bundle_hash(target) != digest:

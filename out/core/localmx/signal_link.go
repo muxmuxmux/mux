@@ -3,7 +3,7 @@
 package localmx
 
 // mautrix-signal's libsignalgo links -lsignal_ffi (the Rust libsignal-ffi). scripts/build-libsignal.sh
-// builds the static archive at the version deps.lock pins into deliverable/build/third_party; these
+// builds the static archive at the version deps.lock pins into out/build/third_party; these
 // search paths let every build of the core find it without environment variables. On Android, the
 // C++ runtime libsignal's BoringSSL needs is linked statically (build-libsignal.sh puts a libc++.a
 // linker script beside the archive), so the APK needs no libc++_shared.so. Build with

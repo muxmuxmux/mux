@@ -1,8 +1,12 @@
 .DS_Store
 # Read-only clones of the pinned bridge sources (scripts/fetch-sources.sh)
+/out/third_party/
 /deliverable/third_party/
 # Core library build output
+/out/build/
 /deliverable/build/
+# Cargo output below the source tree, never the repository’s out/ itself.
+/out/**/target/
 *.apk
 # Claude Code worktrees and local state
 /.claude/

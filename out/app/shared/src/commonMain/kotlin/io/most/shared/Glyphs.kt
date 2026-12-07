@@ -44,7 +44,7 @@ object Glyphs {
 
 
 
-    /** BIT lettering traced from the Bitchat app icon (see deliverable/NOTICE). */
+    /** BIT lettering traced from the Bitchat app icon (see out/NOTICE). */
     val Bitchat: ImageVector = glyph("bitchat") {
         filled(evenOdd = true) {
             moveTo(1f, 7.4f); lineTo(3.8f, 7.4f)

@@ -5,7 +5,7 @@ code is at https://github.com/muxmuxmux/mux/releases (mux-source.zip in each rel
 app offers it in Settings → About.
 
 The app shows every component below, with its full licence text, in Settings → About → Open-source
-licences. Both lists come from the same generator, deliverable/scripts/gen-licenses.py, run by the
+licences. Both lists come from the same generator, out/scripts/gen-licenses.py, run by the
 :android generateLicenses Gradle task on every build:
 
 - the Go modules linked into libmost.so (`go list -deps ./libmost` for android/arm64), each with the
@@ -14,7 +14,7 @@ licences. Both lists come from the same generator, deliverable/scripts/gen-licen
   plugin, from their Maven metadata);
 - the Rust crates of libsignal-ffi, from libsignal's own acknowledgments;
 - the native code, the C code embedded in Go modules, data, models and artwork listed in
-  deliverable/licenses/extra.json, whose texts are in deliverable/licenses/texts.
+  out/licenses/extra.json, whose texts are in out/licenses/texts.
 
 Licences of note
 ----------------
@@ -90,7 +90,7 @@ notification icons generated from them (app/android/src/main/res/drawable/ic_net
 "BrandMarks.kt") come from Simple Icons 16.38.1 (https://simpleicons.org,
 https://github.com/simple-icons/simple-icons), released under CC0 1.0 Universal
 (https://creativecommons.org/publicdomain/zero/1.0/). They are regenerated with
-deliverable/scripts/gen-brand-marks.py and gen-network-icons.py.
+out/scripts/gen-brand-marks.py and gen-network-icons.py.
 
 The official multi-colour marks in app/shared/src/commonMain/kotlin/io/most/shared/OfficialMarks.kt,
 which the network icons draw, are taken from the brands' own logo files, also regenerated
@@ -159,7 +159,7 @@ Graph's on-device gazetteer (core/graph/geo/cities.tsv.gz and countries.tsv) is 
 GeoNames (https://www.geonames.org), cities1000, countryInfo and admin1CodesASCII, licensed under
 the Creative Commons Attribution 4.0 License (https://creativecommons.org/licenses/by/4.0/). It
 was compacted (Latin-script alternate names, rounded coordinates) by
-deliverable/scripts/build-gazetteer.py. Data © GeoNames contributors.
+out/scripts/build-gazetteer.py. Data © GeoNames contributors.
 
 Phone number places
 -------------------
@@ -176,7 +176,7 @@ cartography is under CC BY-SA 2.0.
 
 Components
 ----------
-The full list, written by deliverable/scripts/gen-licenses.py; do not edit by hand. One line each:
+The full list, written by out/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
 Go modules in the core (125)

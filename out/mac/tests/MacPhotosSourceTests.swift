@@ -1,5 +1,5 @@
 // Run with xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -warnings-as-errors
-// deliverable/mac/MacPhotosSource.swift deliverable/mac/tests/MacPhotosSourceTests.swift -o /tmp/mux-mac-photos-tests
+// out/mac/MacPhotosSource.swift out/mac/tests/MacPhotosSourceTests.swift -o /tmp/mux-mac-photos-tests
 import Foundation
 import Photos
 

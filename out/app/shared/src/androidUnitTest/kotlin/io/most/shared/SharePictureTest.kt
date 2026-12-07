@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
  */
 class SharePictureTest {
     private fun appFile(path: String): String {
-        val f = listOf(File("../android/$path"), File("android/$path"), File("deliverable/app/android/$path")).first { it.exists() }
+        val f = listOf(File("../android/$path"), File("android/$path"), File("out/app/android/$path")).first { it.exists() }
         return f.readText()
     }
 

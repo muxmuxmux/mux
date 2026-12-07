@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'site/**'
+      - 'out/site/**'
       - '.github/workflows/deploy-site.yml'
   workflow_dispatch:
 
@@ -43,7 +43,7 @@ jobs:
               exit 1
             fi
           done
-          for file in site/index.html site/download/index.html; do
+          for file in out/site/index.html out/site/download/index.html; do
             test -s "$file"
           done
 
@@ -60,9 +60,9 @@ jobs:
         run: |
           set -euo pipefail
           bucket_url="s3://$MUX_SITE_BUCKET/"
-          aws s3 sync site/ "$bucket_url" --exclude '*.html' --no-follow-symlinks \
+          aws s3 sync out/site/ "$bucket_url" --exclude '*.html' --no-follow-symlinks \
             --cache-control 'public,max-age=300' --only-show-errors
-          aws s3 cp site/ "$bucket_url" --recursive --exclude '*' --include '*.html' \
+          aws s3 cp out/site/ "$bucket_url" --recursive --exclude '*' --include '*.html' \
             --no-follow-symlinks --cache-control 'public,max-age=0,must-revalidate' \
             --content-type 'text/html; charset=utf-8' --only-show-errors
 
@@ -78,9 +78,9 @@ jobs:
           downloaded=$(mktemp)
           trap 'rm -f "$downloaded"' EXIT
           for page in / /download /download/; do
-            source=site/index.html
+            source=out/site/index.html
             if [[ "$page" != / ]]; then
-              source=site/download/index.html
+              source=out/site/download/index.html
             fi
             curl --fail --silent --show-error --compressed --retry 3 --retry-all-errors \
               --max-time 15 --output "$downloaded" "https://getmux.app$page"

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Cross-compile the Go core into libmost.so for android/arm64-v8a.
-# Output: deliverable/build/core-android/jniLibs/arm64-v8a/libmost.so and include/libmost.h
+# Output: out/build/core-android/jniLibs/arm64-v8a/libmost.so and include/libmost.h
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,7 +19,7 @@ case "${1:-}" in
     TAGS=$TAGS,no_line
     export GOTOOLCHAIN=local
     if [ "$(go env GOVERSION)" != "go1.27.3" ]; then
-      echo "F-Droid requires Go 1.27.3 (see deliverable/core/go.mod)" >&2
+      echo "F-Droid requires Go 1.27.3 (see out/core/go.mod)" >&2
       exit 1
     fi
     set -- -mod=readonly

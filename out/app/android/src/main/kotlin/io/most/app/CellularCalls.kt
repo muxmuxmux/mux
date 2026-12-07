@@ -1,7 +1,7 @@
 package io.most.app
 
 // Adapted from Fossify Phone's CallManager and CallService (https://github.com/FossifyOrg/Phone,
-// GPL-3.0-only; its CallManager credits Chooloo/call_manage). See deliverable/NOTICE.
+// GPL-3.0-only; its CallManager credits Chooloo/call_manage). See out/NOTICE.
 
 import android.annotation.SuppressLint
 import android.content.Context

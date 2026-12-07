@@ -205,10 +205,12 @@ Configure the following prerequisites before enabling publication.
   existing Internal testing track. Keep the existing tester list.
 
 The F-Droid job builds and checks the unsigned `io.most.app` edition and
-produces private packaging evidence. The fdroiddata recipe is
-[io.most.app.yml](out/fdroid/io.most.app.yml). F-Droid builds Go, libsignal and
-whisper.cpp from its own source libraries, and the store listing comes from the
-[Fastlane metadata](out/fastlane/metadata/android/en-US), with one changelog per version code. New F-Droid recipes use `subdir: out`
+produces private packaging evidence. It renders the
+[candidate recipe template](out/fdroid/io.most.app.next.yml.in). The
+[historical recipe](out/fdroid/io.most.app.yml) records the pinned legacy layout.
+F-Droid builds Go, libsignal and whisper.cpp from its own source libraries. The store listing
+comes from [Fastlane metadata](out/fastlane/metadata/android/en-US), with one changelog per
+version code. New F-Droid recipes use `subdir: out`
 so the metadata is discoverable and invoke the Gradle project in `app/`. Recipes pinned to
 older source tags keep their original build directories. Corresponding Source archives
 include the application and store metadata and exclude website and infrastructure files.

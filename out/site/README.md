@@ -8,4 +8,4 @@ The download page lists Android and macOS requirements and provides install link
 
 Serve the site with directory indexes for `/download/`. Deploy the HTML pages, `assets/`, `robots.txt`, and `sitemap.xml`. Serve the 404 page for unknown routes.
 
-For local review, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory site`. Check the hero on narrow and wide screens.
+For local review, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory out/site`. Check the hero on narrow and wide screens.

@@ -31,7 +31,7 @@ var (
 )
 
 // Roots is the bundled set of mark-certificate roots the Mark Verifying Authorities publish
-// (MVARCS, deliverable/deps.lock).
+// (MVARCS, out/deps.lock).
 func Roots() *x509.CertPool {
 	rootsOnce.Do(func() {
 		roots = x509.NewCertPool()

@@ -24,7 +24,7 @@ val steamLibrary by tasks.registering(Jar::class) {
     }
 }
 
-// libmost.so is built by ../../scripts/build-core-android.sh into deliverable/build/core-android.
+// libmost.so is built by ../../scripts/build-core-android.sh into out/build/core-android.
 val fdroid = providers.gradleProperty("muxFdroid").map(String::toBooleanStrict).getOrElse(false)
 val play = providers.gradleProperty("muxPlay").map(String::toBooleanStrict).getOrElse(false)
 require(!play || !fdroid) { "muxPlay and muxFdroid are mutually exclusive" }
@@ -199,7 +199,7 @@ tasks.register("checkCoreLibrary") {
     doFirst {
         val lib = coreDir.resolve("jniLibs/arm64-v8a/libmost.so")
         if (!lib.exists()) {
-            throw GradleException("Missing $lib. Run deliverable/scripts/build-core-android.sh${if (fdroid) " fdroid" else ""} first.")
+            throw GradleException("Missing $lib. Run out/scripts/build-core-android.sh${if (fdroid) " fdroid" else ""} first.")
         }
     }
 }
@@ -207,7 +207,7 @@ tasks.matching { it.name == "preBuild" }.configureEach { dependsOn("checkCoreLib
 
 // The open-source licences screen (views.md "About"). AboutLibraries reads the Maven metadata of the
 // release runtime classpath (offline: no GitHub or SPDX lookups); gen-licenses.py merges it with the
-// Go modules linked into libmost.so and the native, data and model entries of deliverable/licenses,
+// Go modules linked into libmost.so and the native, data and model entries of out/licenses,
 // into one gzipped JSON that ships as a Java resource of the APK.
 aboutLibraries {
     offlineMode = true

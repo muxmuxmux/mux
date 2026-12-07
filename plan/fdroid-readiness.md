@@ -15,13 +15,13 @@ the toolchain below. The wrapper builds an unsigned arm64-v8a release APK. The G
 `no_line` tag and the license generator uses the same tag. Builds without the flag keep the
 standard source set and dependencies.
 
-The [fdroiddata recipe](../deliverable/fdroid/io.most.app.yml) passes `fdroid lint` and
+The [fdroiddata recipe](../out/fdroid/io.most.app.yml) passes `fdroid lint` and
 `fdroid rewritemeta` (fdroidserver 2.4.6). It takes Go 1.27.3, libsignal v0.106.1 and
 whisper.cpp v1.9.5 from the existing fdroiddata source libraries `go`, `libsignal` and
 `whisper.cpp`. The prebuild copies them where the build scripts expect their verified archives and
 deletes the test data and unrelated bindings that F-Droid's scanner flags. The source scanner
 reports no problems for the edition's tree with those copies in place. The listing comes from
-the [Fastlane metadata](../fastlane/metadata/android/en-US): title, descriptions, a 512 px icon,
+the [Fastlane metadata](../out/fastlane/metadata/android/en-US): title, descriptions, a 512 px icon,
 six screenshots of the fictional screenshot fixture, and a changelog for each version code.
 
 Two decisions remain open before the recipe can be submitted:
@@ -37,7 +37,7 @@ Two decisions remain open before the recipe can be submitted:
 
 - Provide a reviewed public source revision with the complete corresponding sources, build
   instructions, and notices. The source tree and deliverable both carry GNU AGPL v3, and
-  [NOTICE](../deliverable/NOTICE) records the linked AGPL mautrix bridges and libsignal, the
+  [NOTICE](../out/NOTICE) records the linked AGPL mautrix bridges and libsignal, the
   GPL libsignal Go library, and other licenses. The private origin cannot serve as the public
   `Repo` or `SourceCode` URL.
 - The F-Droid source set excludes the five direct ML Kit dependencies:
@@ -69,11 +69,11 @@ Two decisions remain open before the recipe can be submitted:
    Gradle 8.14.5, Go 1.27.3, Rust 1.98.1 and its `aarch64-linux-android` target. Confirm tool
    availability and all host build dependencies in the F-Droid environment. Use its managed
    Gradle tooling and verify the Gradle distribution if using the upstream wrapper.
-2. Build the native core before assembling the release. [build-core-android.sh](../deliverable/scripts/build-core-android.sh)
+2. Build the native core before assembling the release. [build-core-android.sh](../out/scripts/build-core-android.sh)
    compiles `libmost.so` with Go CGO and the NDK, using `goolm,sqlite_fts5,no_line` for F-Droid. It builds
    `libsignal-ffi` from the SHA-256-pinned v0.106.1 archive with Cargo `--locked`. Go modules
    resolve through `go.mod` and `go.sum`; connector revisions are listed in
-   [deps.lock](../deliverable/deps.lock). Gradle then builds JNI and CMake builds Whisper from
+   [deps.lock](../out/deps.lock). Gradle then builds JNI and CMake builds Whisper from
    the verified v1.9.5 source archive. The existing debug build script also builds host artifacts
    and is separate from an unsigned F-Droid release recipe. Fetch pinned inputs in the permitted
    dependency phase and prove the build on a clean worker without host binaries or credentials.

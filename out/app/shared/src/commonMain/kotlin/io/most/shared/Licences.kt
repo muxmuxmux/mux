@@ -147,7 +147,7 @@ fun OpenSourceLicencesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
         Column(Modifier.padding(padding).fillMaxSize()) {
             when {
                 !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                list == null -> Text("This build has no licence list. Rebuild with deliverable/scripts/build-all.sh.",
+                list == null -> Text("This build has no licence list. Rebuild with out/scripts/build-all.sh.",
                     modifier = Modifier.padding(16.dp))
                 else -> {
                     SharedSearchField(query, { query = it }, "Filter by name or licence",

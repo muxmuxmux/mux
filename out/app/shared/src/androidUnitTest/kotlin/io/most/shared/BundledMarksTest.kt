@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** The bundled bitmap marks are the files recorded in deliverable/deps.lock, unaltered. */
+/** The bundled bitmap marks are the files recorded in out/deps.lock, unaltered. */
 class BundledMarksTest {
     @Test
     fun bonjourMarkMatchesEdition() {

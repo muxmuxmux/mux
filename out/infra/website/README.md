@@ -1,7 +1,7 @@
 # Deploy getmux.app
 
 The hosting stack creates a private S3 origin, one CloudFront distribution,
-an ACM certificate and apex DNS records. The static files live in `site/`.
+an ACM certificate and apex DNS records. The static files live in `out/site/`.
 GitHub Actions uses the stack's OIDC role. The production job accepts only
 `main` from the existing source repository's immutable OIDC subject.
 
@@ -18,7 +18,7 @@ have the existing GitHub OIDC provider for `sts.amazonaws.com`.
 AWS_PROFILE=smotana aws cloudformation deploy \
   --region us-east-1 \
   --stack-name getmux-app-site \
-  --template-file infra/website/hosting.yml \
+  --template-file out/infra/website/hosting.yml \
   --capabilities CAPABILITY_IAM \
   --parameter-overrides "HostedZoneId=$MUX_SITE_HOSTED_ZONE"
 ```

@@ -1,5 +1,5 @@
 // Package geo is Graph's on-device gazetteer (graph.md "The gazetteer"): GeoNames cities1000
-// (CC-BY 4.0, see deliverable/NOTICE), compacted by deliverable/scripts/build-gazetteer.py into
+// (CC-BY 4.0, see out/NOTICE), compacted by out/scripts/build-gazetteer.py into
 // cities.tsv.gz. Matching never leaves the device.
 package geo
 

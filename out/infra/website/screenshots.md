@@ -27,8 +27,8 @@ ADB_SERVER_SOCKET=tcp:127.0.0.1:15047 ANDROID_ADB_SERVER_PORT=15047 \
 After the emulator has booted, run the capture script with `cwebp` in PATH.
 
 ```sh
-deliverable/scripts/capture-website-screenshots.sh \
-  15047 emulator-5558 deliverable/app/android/build/outputs/apk/debug/android-debug.apk ./site/assets
+out/scripts/capture-website-screenshots.sh \
+  15047 emulator-5558 out/app/android/build/outputs/apk/debug/android-debug.apk ./out/site/assets
 ```
 
 The script checks the emulator's name and identity before installing the APK.

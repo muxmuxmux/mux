@@ -62,6 +62,23 @@ def validate(args):
         require(1 <= code <= 2_100_000_000, "invalid Android version code")
 
 
+# Corresponding Source includes the existing app distribution and its store metadata.
+# The website and infrastructure are repository neighbors, outside the release archive.
+SOURCE_PATHS = {
+    "out": ("LICENSE", *(f"out/{part}" for part in (
+        ".gitignore", "LICENSE", "NOTICE", "app", "brand", "core", "deps.lock",
+        "fastlane", "fdroid", "licenses", "mac", "scripts",
+    ))),
+    "deliverable": ("LICENSE", "deliverable", "fastlane"),
+}
+
+
+def source_layout(revision):
+    files = set(output("git", "ls-tree", "--name-only", revision, "--", *SOURCE_PATHS).splitlines())
+    require(len(files) == 1, "revision must contain exactly one application source layout")
+    return files.pop()
+
+
 def prepare(args):
     require(re.fullmatch(r"[a-f0-9]{40}", args.revision), "use a full immutable SHA")
     require(output("git", "rev-parse", "HEAD") == args.revision, "checkout does not match selected revision")
@@ -69,7 +86,8 @@ def prepare(args):
     (args.directory / "release-notes.md").write_text(os.environ.get("MUX_RELEASE_NOTES", ""))
     notes_path(args.directory)
     source = args.directory / "mux-source.zip"
-    command = ["git", "archive", "--format=tar", args.revision + "^{tree}", "--", "LICENSE", "deliverable", "fastlane"]
+    layout = source_layout(args.revision)
+    command = ["git", "archive", "--format=tar", args.revision + "^{tree}", "--", *SOURCE_PATHS[layout]]
     with subprocess.Popen(command, stdout=subprocess.PIPE) as git, \
             tarfile.open(fileobj=git.stdout, mode="r|") as tracked, \
             zipfile.ZipFile(source, "x") as archive:
@@ -86,8 +104,10 @@ def prepare(args):
     require(git.returncode == 0, "could not archive the selected source tree")
     with zipfile.ZipFile(source) as archive:
         names = set(archive.namelist())
-        require(not archive.comment and {"LICENSE", "deliverable/LICENSE", "deliverable/deps.lock"} <= names,
+        require(not archive.comment and {"LICENSE", f"{layout}/LICENSE", f"{layout}/deps.lock"} <= names,
                 "invalid Corresponding Source archive")
+        require(not any(n.startswith(("out/site/", "out/infra/")) for n in names),
+                "Corresponding Source contains site or infrastructure paths")
         require(not any({"build", ".git", ".jazyk", ".env", "local.properties"} & set(Path(n).parts)
                         for n in names), "Corresponding Source contains private or generated paths")
     digest = sha256(source)

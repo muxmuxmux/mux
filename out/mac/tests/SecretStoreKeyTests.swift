@@ -1,5 +1,5 @@
 // Run with xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -warnings-as-errors
-// deliverable/mac/SecretStoreKey.swift deliverable/mac/tests/SecretStoreKeyTests.swift -o /tmp/mux-secret-key-tests
+// out/mac/SecretStoreKey.swift out/mac/tests/SecretStoreKeyTests.swift -o /tmp/mux-secret-key-tests
 // The tests use an in-memory Keychain and a temporary directory; they never touch the real Keychain.
 import Foundation
 import Security

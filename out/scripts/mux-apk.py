@@ -72,9 +72,14 @@ def extract_source(source, root):
                     shutil.copyfileobj(stream, output)
                 if mode & 0o111:
                     target.chmod(0o700)
-    for required in ("LICENSE", "deliverable/LICENSE", "deliverable/deps.lock"):
-        if not (root / required).is_file():
-            raise ValueError(f"source ZIP is missing {required}")
+    layouts = [root / name for name in ("out", "deliverable") if (root / name).exists()]
+    if len(layouts) != 1:
+        raise ValueError("source ZIP must contain exactly one application source layout")
+    source_dir = layouts[0]
+    for required in (root / "LICENSE", source_dir / "LICENSE", source_dir / "deps.lock"):
+        if not required.is_file():
+            raise ValueError(f"source ZIP is missing {required.relative_to(root)}")
+    return source_dir
 
 
 def check_metadata(args, apk):
@@ -116,9 +121,8 @@ def build(args, record):
         shutil.copyfile(args.source, source)
         if file_digest(source) != args.source_sha256:
             raise ValueError("copied source ZIP does not match the approved digest")
-        extract_source(source, root / "source")
-        deliverable = root / "source" / "deliverable"
-        run(deliverable / "scripts" / "build-all.sh")
+        source_dir = extract_source(source, root / "source")
+        run(source_dir / "scripts" / "build-all.sh")
         subprocess.run(
             [
                 "./gradlew", "--no-daemon",
@@ -126,9 +130,9 @@ def build(args, record):
                 f"-PmuxReleaseVersionName={args.version_name}",
                 ":android:assembleRelease",
             ],
-            cwd=deliverable / "app", check=True,
+            cwd=source_dir / "app", check=True,
         )
-        apk = deliverable / "app/android/build/outputs/apk/release/android-release-unsigned.apk"
+        apk = source_dir / "app/android/build/outputs/apk/release/android-release-unsigned.apk"
         check_metadata(args, apk)
         payload(apk, signed=False)
         result = subprocess.run(

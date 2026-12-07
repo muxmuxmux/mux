@@ -6,7 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNamingStrategy
 
-// Kotlin mirrors of the core API's JSON types (deliverable/core/api, store). Field names follow the
+// Kotlin mirrors of the core API's JSON types (out/core/api, store). Field names follow the
 // core's snake_case through the naming strategy below.
 
 @OptIn(ExperimentalSerializationApi::class)

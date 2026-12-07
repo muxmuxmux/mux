@@ -50,8 +50,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version-file: deliverable/core/go.mod
-          cache-dependency-path: deliverable/core/go.sum
+          go-version-file: out/core/go.mod
+          cache-dependency-path: out/core/go.sum
 
       - name: Set up Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -60,14 +60,14 @@ jobs:
           java-version: '21'
           cache: gradle
           cache-dependency-path: |
-            deliverable/app/**/*.gradle.kts
-            deliverable/app/gradle/wrapper/gradle-wrapper.properties
+            out/app/**/*.gradle.kts
+            out/app/gradle/wrapper/gradle-wrapper.properties
 
       - name: Reuse the pinned static Signal library
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/Library/Caches/mux/libsignal-ffi
-          key: libsignal-macos-arm64-${{ hashFiles('deliverable/deps.lock', 'deliverable/scripts/build-libsignal.sh') }}
+          key: libsignal-macos-arm64-${{ hashFiles('out/deps.lock', 'out/scripts/build-libsignal.sh') }}
 
       - name: Build mux for Apple Silicon
         env:
@@ -79,7 +79,7 @@ jobs:
           command -v rustup >/dev/null || brew install rustup
           command -v cmake >/dev/null || brew install cmake
           command -v protoc >/dev/null || brew install protobuf
-          deliverable/scripts/build-macos.sh
+          out/scripts/build-macos.sh
 
       - name: Sign and notarize the public package
         if: inputs.sign
@@ -120,22 +120,22 @@ jobs:
           xcrun notarytool store-credentials "$MUX_MACOS_NOTARY_PROFILE" --keychain "$keychain" \
             --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
           unset APPLE_ID APPLE_PASSWORD APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD keychain_password
-          deliverable/scripts/package-macos-release.sh "$MUX_MACOS_VERSION"
+          out/scripts/package-macos-release.sh "$MUX_MACOS_VERSION"
 
       - name: Stage the private unsigned package
         if: '!inputs.sign'
         run: |
           set -euo pipefail
-          out=deliverable/build/macos/release
+          out=out/build/macos/release
           mkdir -p "$out"
-          ditto -c -k --keepParent deliverable/app/desktop/build/compose/binaries/main/app/mux.app \
+          ditto -c -k --keepParent out/app/desktop/build/compose/binaries/main/app/mux.app \
             "$out/mux-$MUX_MACOS_VERSION-macos-arm64.zip"
 
       - name: Upload the verified release package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mux-${{ inputs.version }}-macos-arm64
-          path: deliverable/build/macos/release/mux-${{ inputs.version }}-macos-arm64.zip*
+          path: out/build/macos/release/mux-${{ inputs.version }}-macos-arm64.zip*
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
