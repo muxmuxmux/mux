@@ -2,8 +2,16 @@
 
 The hosting stack creates a private S3 origin, one CloudFront distribution,
 an ACM certificate and apex DNS records. The static files live in `out/site/`.
-GitHub Actions uses the stack's OIDC role. The production job accepts only
-`main` from the existing source repository's immutable OIDC subject.
+GitHub Actions uses the stack's OIDC role. The production job deploys only from
+`muxmuxmux/mux` main (repository ID `1468176263`).
+
+For the repository transfer, keep site deployment disabled while checking the
+repository identity and OIDC subject. In an approved stack update select
+`WebsiteDeployTrust=transition` if both exact subjects are needed across the
+cutover. After verifying the new subject and site readback, use
+`WebsiteDeployTrust=destination` to remove the old subject. The default
+`legacy` trusts the original subject only. The trust change leaves the origin,
+CloudFront distribution, DNS, site paths and cache policy intact.
 
 ## Initial setup
 

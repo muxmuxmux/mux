@@ -144,22 +144,23 @@ rejects both `REQUEST_INSTALL_PACKAGES` and `UPDATE_PACKAGES_WITHOUT_USER_ACTION
 
 ## Coordinated release dispatch
 
-Run **Release Mux** from the private `smotanacom/most` main branch. Choose a full
+Run **Release Mux** from the `muxmuxmux/mux` main branch (repository ID `1468176263`). Choose a full
 GitHub-verified signed commit at the dispatched main tip, one release version and Android
 version code, and user-facing release notes. The version is shared by the
 macOS and three Android outputs. The existing version defaults remain available
 for local Android development. The selected SHA is bound before packaging and
 each job uses it for the checkout, build and verification.
 
-With **Publish** off, the dispatch stages artifacts privately and prints the
+With **Publish** off, the dispatch stages artifacts for workflow review and prints the
 SHA-256 of its deterministic Corresponding Source ZIP. You can also prepare
 that ZIP locally from the same clean signed main commit using
 `release-coordinator.py prepare`. Review the exact ZIP and supply its digest
-when you start the publishing dispatch. Source review is preparation. The
+when you start the publishing dispatch. Pin the reviewed source ZIP to the
+standalone, source-only `source-v<version>` tag before publishing. The
 publishing dispatch itself runs once, pauses at the protected GitHub
 Environments for signing and publication approvals, and checks the reviewed
-digest before building. The workflow keeps private checkout history out of the
-public release tag, notes, manifest and source archive.
+digest before building. The publisher verifies the standalone tag covers the same
+paths, blob contents and executable modes as the reviewed ZIP.
 
 Direct downloads use the approved production Android signer for `io.most.app`
 and Developer ID signing, notarization and stapling for the Apple Silicon
@@ -168,7 +169,8 @@ package. The public `muxmuxmux/mux` release at `v<version>` publishes
 `SHA256SUMS`, and `release-manifest.json`. The manifest records the version,
 Android version code and artifact digests. An existing public release is
 reused only when its complete verified assets and notes match. Public tags
-point to the public downloads repository's own history.
+for new releases point to the verified source-only commit. Existing release tags
+and assets keep their existing targets and contents.
 
 The publish job checks the authenticated Internal testing track for
 `app.getmux` and the advancing version code. It creates or resumes a GitHub
@@ -189,7 +191,7 @@ retrying an ambiguous failure.
 
 Configure the following prerequisites before enabling publication.
 
-- Set `MUX_RELEASE_PUBLICATION_ENABLED` to `true` on private `smotanacom/most`. Restrict
+- Set `MUX_RELEASE_PUBLICATION_ENABLED` to `true` on `muxmuxmux/mux`. Restrict
   the release environments to main and configure their intended reviewers.
 - Set the Developer ID and notarization inputs in `macos-release` as listed in
   [Public Mac downloads](apps.md#public-mac-downloads).
@@ -198,8 +200,8 @@ Configure the following prerequisites before enabling publication.
   `MUX_PLAY_UPLOAD_KEYSTORE`, and `MUX_PLAY_UPLOAD_PASSWORD`. Set
   `MUX_DIRECT_KEY_ALIAS`, `MUX_PLAY_UPLOAD_ALIAS`, `MUX_DIRECT_CERT_SHA256`,
   and `MUX_PLAY_UPLOAD_CERT_SHA256` to the verified signing identities.
-- In `release-publish`, supply `MUX_PUBLIC_RELEASE_TOKEN` with Contents write
-  access to public `muxmuxmux/mux`. Supply an existing Play service account
+- The protected `release-publish` job uses its same-repository GitHub Actions token
+  with Contents write. Supply the existing Play service account
   with authority to release to the test track as `MUX_PLAY_SERVICE_ACCOUNT`.
   Set `MUX_PLAY_INTERNAL_TRACK` to the authenticated track identifier for the
   existing Internal testing track. Keep the existing tester list.
