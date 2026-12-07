@@ -8,6 +8,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.OperationApplicationException
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.RemoteException
 import android.provider.CalendarContract
@@ -17,6 +18,7 @@ import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
 import io.most.shared.CalendarDraft
+import io.most.shared.CalendarDeleteOption
 import io.most.shared.CalendarEditOption
 import io.most.shared.CalendarEditScope
 import io.most.shared.CalendarGuest
@@ -64,6 +66,12 @@ internal object CalendarProviderWrites {
             throw CalendarWriteProblem("Calendar editing permission is no longer available.")
         } catch (e: RemoteException) {
             throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.", outcomeUnknown = true)
+        } catch (e: UnsupportedOperationException) {
+            if (draft.edit?.option?.scope != CalendarEditScope.Future) throw e
+            throw CalendarWriteProblem("Use the phone calendar to edit this and future events.")
+        } catch (e: IllegalArgumentException) {
+            if (draft.edit?.option?.scope != CalendarEditScope.Future) throw e
+            throw CalendarWriteProblem("Use the phone calendar to edit this and future events.")
         }
     }
 
@@ -202,7 +210,8 @@ internal object CalendarProviderWrites {
         if (!calendar.shown || !calendar.writable || calendar.id != source.calendarId || source.cancelled) return emptyList()
         val id = calendar.id.toLongOrNull() ?: return emptyList()
         val access = calendarAccess(context, id, calendar.accountName, calendar.accountType) ?: return emptyList()
-        val state = editState(context.contentResolver, source, id, access) ?: return emptyList()
+        if (calendar.accountId != access.canonicalId) return emptyList()
+        val state = editState(context, source, id, access) ?: return emptyList()
         return state.scopes.map { scope ->
             val startZone = if (source.allDay) "UTC" else validZone(state.event[Events.EVENT_TIMEZONE], displayZone)
             val endZone = if (source.allDay) "UTC" else validZone(state.event[Events.EVENT_END_TIMEZONE], startZone)
@@ -210,10 +219,107 @@ internal object CalendarProviderWrites {
                 source, scope, state.revision, calendar, source.providerStart, source.providerEnd, source.allDay,
                 startZone, endZone, state.event.text(Events.TITLE), state.event.text(Events.EVENT_LOCATION),
                 state.event.text(Events.DESCRIPTION), state.guests, CalendarGuestAccess(
-                    state.canChangeGuests, state.organizer, canInvite = state.canChangeGuests && access.supportsGuestInvites,
+                    state.canChangeGuests && scope != CalendarEditScope.Future, state.organizer,
+                    canInvite = state.canChangeGuests && scope != CalendarEditScope.Future && access.supportsGuestInvites,
                 ),
                 state.hasGuests, state.alerts,
             )
+        }
+    }
+
+    fun deleteOptions(context: Context, source: CalendarOccurrence, calendar: WorkspaceCalendar): List<CalendarDeleteOption> {
+        if (!calendar.shown || !calendar.writable || calendar.id != source.calendarId || source.cancelled) return emptyList()
+        val id = calendar.id.toLongOrNull() ?: return emptyList()
+        val access = calendarAccess(context, id, calendar.accountName, calendar.accountType) ?: return emptyList()
+        if (calendar.accountId != access.canonicalId) return emptyList()
+        val state = editState(context, source, id, access) ?: return emptyList()
+        return deleteMutations(state).map {
+            CalendarDeleteOption(source, calendar, it.scope, state.revision, state.hasGuests)
+        }
+    }
+
+    private fun deleteMutations(state: EditState) = calendarDeleteMutations(
+        state.scopes, organizer = state.event[Events.IS_ORGANIZER] == "1",
+        syncedSeries = !state.event[Events._SYNC_ID].isNullOrBlank(),
+        syncedExceptionLink = !state.event[Events.ORIGINAL_SYNC_ID].isNullOrBlank(),
+        // With a synced series AOSP leaves synced exceptions to the server.
+        canRemoveRelatedExceptions = state.recurringExceptions.isEmpty() || (state.systemProvider &&
+            state.recurringExceptions.none { !it[Events._SYNC_ID].isNullOrBlank() }),
+    )
+
+    fun delete(context: Context, option: CalendarDeleteOption) {
+        if (context.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            throw CalendarWriteProblem("Allow calendar editing to delete this event.")
+        }
+        val calendar = option.calendar
+        val source = option.source
+        fun stale(): Nothing = throw CalendarWriteProblem("This event or calendar changed. Open the event again before deleting.")
+        val id = calendar.id.toLongOrNull() ?: stale()
+        val eventId = source.eventId.toLongOrNull() ?: stale()
+        if (!calendar.shown || !calendar.writable || source.cancelled) stale()
+        try {
+            val cr = context.contentResolver
+            val access = calendarAccess(context, id, calendar.accountName, calendar.accountType) ?: stale()
+            if (access.canonicalId != calendar.accountId) stale()
+            val state = editState(context, source, id, access) ?: stale()
+            if (state.revision != option.revision) stale()
+            val mutation = deleteMutations(state).singleOrNull { it.scope == option.scope } ?: stale()
+            val ops = arrayListOf(calendarAssertion(id, access), state.event.assertAt(Events.CONTENT_URI),
+                occurrenceQuery(source).assertCount(1))
+            ops += assertRows(Attendees.CONTENT_URI, Attendees.EVENT_ID, eventId, state.attendees)
+            ops += assertRows(Reminders.CONTENT_URI, Reminders.EVENT_ID, eventId, state.reminders)
+            val eventUri = ContentUris.withAppendedId(Events.CONTENT_URI, eventId)
+            when (mutation) {
+                CalendarDeleteMutation.RemoveSeries -> {
+                    ops += relatedExceptions(source, state.event).assertCount(state.recurringExceptions.size)
+                    ops += state.recurringExceptions.map { it.assertAt(Events.CONTENT_URI) }
+                    // AOSP's local cascade follows ORIGINAL_ID without a calendar filter.
+                    ops += ProviderQuery(Events.CONTENT_URI, "${Events.CALENDAR_ID}<>? AND ${Events.ORIGINAL_ID}=?",
+                        listOf(id.toString(), eventId.toString())).assertCount(0)
+                    ops += ContentProviderOperation.newDelete(eventUri).withExpectedCount(1).build()
+                }
+                CalendarDeleteMutation.CancelOccurrence -> {
+                    ops += otherExceptions(source, state.event).assertCount(0)
+                    ops += ContentProviderOperation.newInsert(Events.CONTENT_URI)
+                        .withValue(Events.CALENDAR_ID, id)
+                        .withValue(Events.TITLE, state.event[Events.TITLE])
+                        .withValue(Events.ORGANIZER, state.event[Events.ORGANIZER])
+                        .withValue(Events.DTSTART, source.providerStart)
+                        .withValue(Events.DTEND, source.providerEnd)
+                        .withValue(Events.EVENT_TIMEZONE, state.event[Events.EVENT_TIMEZONE])
+                        .withValue(Events.ALL_DAY, if (source.allDay) 1 else 0)
+                        .withValue(Events.ORIGINAL_ALL_DAY, if (source.allDay) 1 else 0)
+                        .withValue(Events.ORIGINAL_ID, eventId)
+                        .withValue(Events.ORIGINAL_SYNC_ID, state.event[Events._SYNC_ID])
+                        .withValue(Events.ORIGINAL_INSTANCE_TIME, source.providerStart)
+                        .withValue(Events.STATUS, Events.STATUS_CANCELED)
+                        .build()
+                }
+                CalendarDeleteMutation.CancelException -> {
+                    // Deleting the exception row could restore the original occurrence.
+                    ops += ContentProviderOperation.newUpdate(eventUri).withValue(Events.STATUS, Events.STATUS_CANCELED)
+                        .withExpectedCount(1).build()
+                }
+                CalendarDeleteMutation.RemoveEvent ->
+                    ops += ContentProviderOperation.newDelete(eventUri).withExpectedCount(1).build()
+            }
+            val result = cr.applyBatch(CalendarContract.AUTHORITY, ops).getOrNull(ops.lastIndex)
+            if (result?.count != 1 && result?.uri?.takeIf { it.authority == CalendarContract.AUTHORITY }
+                    ?.lastPathSegment?.toLongOrNull()?.let { it > 0 } != true) {
+                throw CalendarWriteProblem("The calendar did not confirm the deletion. Check it before trying again.",
+                    outcomeUnknown = true)
+            }
+        } catch (_: OperationApplicationException) {
+            stale()
+        } catch (_: SecurityException) {
+            throw CalendarWriteProblem("Calendar editing permission is no longer available.")
+        } catch (_: RemoteException) {
+            throw CalendarWriteProblem("The calendar did not confirm the deletion. Check it before trying again.",
+                outcomeUnknown = true)
+        } catch (_: IllegalArgumentException) {
+            throw CalendarWriteProblem("Use the phone calendar to delete this event.")
+        } catch (_: UnsupportedOperationException) {
+            throw CalendarWriteProblem("Use the phone calendar to delete this event.")
         }
     }
 
@@ -224,13 +330,15 @@ internal object CalendarProviderWrites {
         val cr = context.contentResolver
         val eventId = source.eventId.toLong()
         fun stale(): Nothing = throw CalendarWriteProblem("This event changed. Open it again for the latest version. Your draft is still here.")
-        val state = editState(cr, source, id, access) ?: stale()
+        val state = editState(context, source, id, access) ?: stale()
+        if (original.calendar.id != draft.calendarId || original.calendar.accountId != access.canonicalId ||
+            draft.calendarAccountId != access.canonicalId) stale()
         if (state.revision != original.revision || original.scope !in state.scopes) stale()
         val occurrence = original.scope == CalendarEditScope.Occurrence
         val allDayChanged = original.allDay != draft.allDay
         if (allDayChanged && !(edit.startChanged && edit.endChanged)) stale()
         val timeChange = edit.startChanged || edit.endChanged
-        if (timeChange && original.scope == CalendarEditScope.Series) {
+        if ((timeChange || allDayChanged) && original.scope.keepsSchedule) {
             throw CalendarWriteProblem("Use the phone calendar to change the recurring schedule.")
         }
         if (timeChange && draft.end <= draft.start) throw CalendarWriteProblem("The event must end after it starts.")
@@ -249,7 +357,7 @@ internal object CalendarProviderWrites {
         if (edit.endChanged && allDayChanged) differences.put(Events.EVENT_END_TIMEZONE, draft.endZone)
 
         val guestChanges = calendarGuestDelta(state.guests, draft.guests, setOf(access.owner, state.organizer))
-        if (guestChanges.changed && !state.canChangeGuests) throw CalendarWriteProblem("This event does not allow guest changes.")
+        if (guestChanges.changed && (!state.canChangeGuests || original.scope == CalendarEditScope.Future)) throw CalendarWriteProblem("This event does not allow guest changes.")
         val alertIds = state.reminders.filter { it.alertMinutes()?.let { minutes -> minutes !in draft.alerts } == true }
         val newAlerts = draft.alerts.filterNot { it in state.alerts }
         if (newAlerts.isNotEmpty()) checkAlertLimit(access, state.reminders.size - alertIds.size + newAlerts.size)
@@ -260,7 +368,32 @@ internal object CalendarProviderWrites {
         ops += occurrenceQuery(source).assertCount(1)
         ops += assertRows(Attendees.CONTENT_URI, Attendees.EVENT_ID, eventId, state.attendees)
         ops += assertRows(Reminders.CONTENT_URI, Reminders.EVENT_ID, eventId, state.reminders)
-        val target = if (occurrence) {
+        val target = if (original.scope == CalendarEditScope.Future) {
+            ops += relatedExceptions(source, state.event).assertCount(0)
+            val rule = requireNotNull(state.futureRule)
+            if (rule.past == null) EventTarget.Existing(eventId)
+            else {
+                val index = ops.size
+                ops += ContentProviderOperation.newInsert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, eventId))
+                    .withValues(differences)
+                    .withValue(Events.ORIGINAL_INSTANCE_TIME, source.providerStart)
+                    .withValue(Events.DTSTART, source.providerStart)
+                    .withValue(Events.RRULE, rule.remaining)
+                    .build()
+                // AOSP expands the new local series but can leave cached instances under
+                // the old ID. Recompute the old series with the same DTSTART and exact cap.
+                ops += updateEvent(EventTarget.Existing(eventId), ContentValues().apply {
+                    put(Events.DTSTART, state.event[Events.DTSTART]?.toLongOrNull())
+                    put(Events.RRULE, rule.past)
+                })
+                ops += occurrenceQuery(source).assertCount(0)
+                val newOccurrence = occurrenceQuery(source)
+                ops += ContentProviderOperation.newAssertQuery(newOccurrence.uri)
+                    .withSelection(newOccurrence.selection, newOccurrence.arguments.toTypedArray())
+                    .withSelectionBackReference(0, index).withExpectedCount(1).build()
+                EventTarget.Inserted(index)
+            }
+        } else if (occurrence) {
             ops += otherExceptions(source, state.event).assertCount(0)
             val index = ops.size
             val exception = ContentProviderOperation.newInsert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, eventId))
@@ -306,7 +439,8 @@ internal object CalendarProviderWrites {
         return operation.withExpectedCount(1).build()
     }
 
-    private fun editState(cr: ContentResolver, source: CalendarOccurrence, id: Long, access: CalendarWriteAccess): EditState? {
+    private fun editState(context: Context, source: CalendarOccurrence, id: Long, access: CalendarWriteAccess): EditState? {
+        val cr = context.contentResolver
         val eventId = source.eventId.toLongOrNull() ?: return null
         val event = readRows(cr, ProviderQuery(ContentUris.withAppendedId(Events.CONTENT_URI, eventId)), eventColumns)
             .singleOrNull() ?: return null
@@ -322,6 +456,22 @@ internal object CalendarProviderWrites {
             !event[Events.ORIGINAL_SYNC_ID].isNullOrBlank()
         val recurring = !event[Events.RRULE].isNullOrBlank() || !event[Events.RDATE].isNullOrBlank()
         if (recurring && exception) return null
+        val recurringExceptions = if (recurring) readRows(cr, relatedExceptions(source, event), exceptionColumns) else emptyList()
+        val attendees = readRows(cr, childQuery(Attendees.CONTENT_URI, Attendees.EVENT_ID, eventId), attendeeColumns)
+        val reminders = readRows(cr, childQuery(Reminders.CONTENT_URI, Reminders.EVENT_ID, eventId), reminderColumns)
+        val systemProvider = recurring && isSystemCalendarProvider(context)
+        val futureRule = if (systemProvider && recurringExceptions.isEmpty() && event[Events.IS_ORGANIZER] == "1" &&
+            event[Events.HAS_ATTENDEE_DATA] == "1" && access.accountType == CalendarContract.ACCOUNT_TYPE_LOCAL && event[Events._SYNC_ID].isNullOrBlank() &&
+            event[Events.UID_2445].isNullOrBlank() &&
+            attendees.all { it[Attendees.ATTENDEE_RELATIONSHIP]?.toIntOrNull() == Attendees.RELATIONSHIP_ORGANIZER } &&
+            listOf(Events.RDATE, Events.EXRULE, Events.EXDATE).all { event[it].isNullOrBlank() } &&
+            !event[Events.DURATION].isNullOrBlank()) {
+            val zone = if (source.allDay) ZoneOffset.UTC else
+                event[Events.EVENT_TIMEZONE]?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+            val first = event[Events.DTSTART]?.toLongOrNull()
+            if (first != null && zone != null) calendarFutureRule(event.text(Events.RRULE), first, source.providerStart, zone, source.allDay)
+            else null
+        } else null
         val scopes = when {
             exception -> listOf(CalendarEditScope.Exception)
             !recurring -> listOf(CalendarEditScope.Single)
@@ -330,17 +480,17 @@ internal object CalendarProviderWrites {
                     readRows(cr, otherExceptions(source, event), arrayOf(Events._ID)).isEmpty()) {
                     add(CalendarEditScope.Occurrence)
                 }
+                if (futureRule != null) add(CalendarEditScope.Future)
                 add(CalendarEditScope.Series)
             }
         }
-        val attendees = readRows(cr, childQuery(Attendees.CONTENT_URI, Attendees.EVENT_ID, eventId), attendeeColumns)
-        val reminders = readRows(cr, childQuery(Reminders.CONTENT_URI, Reminders.EVENT_ID, eventId), reminderColumns)
-        return EditState(event, attendees, reminders, access, scopes)
+        return EditState(event, attendees, reminders, access, scopes, recurringExceptions, futureRule, systemProvider)
     }
 
     private data class EditState(
         val event: ProviderRow, val attendees: List<ProviderRow>, val reminders: List<ProviderRow>,
         val access: CalendarWriteAccess, val scopes: List<CalendarEditScope>,
+        val recurringExceptions: List<ProviderRow>, val futureRule: CalendarFutureRule?, val systemProvider: Boolean,
     ) {
         val organizer get() = event.text(Events.ORGANIZER).ifBlank { access.owner }
         val canChangeGuests get() =
@@ -354,7 +504,7 @@ internal object CalendarProviderWrites {
         }.distinctBy { it.email.lowercase() }
         val hasGuests get() = guestRows.isNotEmpty() || event[Events.HAS_ATTENDEE_DATA] != "1"
         val alerts get() = reminders.mapNotNull { it.alertMinutes() }.distinct().sortedDescending()
-        val revision get() = revisionFor(listOf(event) + attendees + reminders, access, attendees.size, reminders.size)
+        val revision get() = revisionFor(listOf(event) + attendees + reminders + recurringExceptions, access, attendees.size, reminders.size)
     }
 
     private fun validZone(raw: String?, fallback: String): String =
@@ -369,6 +519,27 @@ internal object CalendarProviderWrites {
             "${Instances.EVENT_ID}=? AND ${Instances.CALENDAR_ID}=? AND ${Instances.BEGIN}=? AND ${Instances.END}=?",
             listOf(source.eventId, source.calendarId, source.providerStart.toString(), source.providerEnd.toString()))
     }
+
+    private fun relatedExceptions(source: CalendarOccurrence, event: ProviderRow): ProviderQuery {
+        val keys = mutableListOf(source.calendarId, source.eventId)
+        val syncId = event[Events._SYNC_ID]?.takeIf { it.isNotBlank() }
+        if (syncId != null) keys += syncId
+        val original = if (syncId == null) "${Events.ORIGINAL_ID}=?"
+            else "(${Events.ORIGINAL_ID}=? OR ${Events.ORIGINAL_SYNC_ID}=?)"
+        return ProviderQuery(Events.CONTENT_URI, "${Events.CALENDAR_ID}=? AND $original", keys)
+    }
+
+    private fun isSystemCalendarProvider(context: Context): Boolean {
+        val provider = context.packageManager.resolveContentProvider(CalendarContract.AUTHORITY, 0) ?: return false
+        return provider.packageName == "com.android.providers.calendar" &&
+            provider.name == "com.android.providers.calendar.CalendarProvider2" &&
+            provider.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
+    }
+
+    private val exceptionColumns = arrayOf(
+        Events._ID, Events.CALENDAR_ID, Events.ORIGINAL_ID, Events.ORIGINAL_SYNC_ID, Events.ORIGINAL_INSTANCE_TIME,
+        Events._SYNC_ID, Events.DELETED, Events.LAST_SYNCED, Events.STATUS,
+    )
 
     private fun otherExceptions(source: CalendarOccurrence, event: ProviderRow): ProviderQuery {
         val keys = mutableListOf(source.calendarId, source.providerStart.toString(), source.eventId)

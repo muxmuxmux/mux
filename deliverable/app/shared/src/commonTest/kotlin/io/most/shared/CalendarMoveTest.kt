@@ -59,7 +59,7 @@ class CalendarMoveTest {
         val occurrence = option(CalendarEditScope.Occurrence)
         val writes = mutableListOf<CalendarDraft>()
         var permissions = 0
-        val state = CalendarMoveState(this, { _, _ -> listOf(occurrence, option(CalendarEditScope.Series)) },
+        val state = CalendarMoveState(this, { _, _ -> listOf(occurrence, option(CalendarEditScope.Future), option(CalendarEditScope.Series)) },
             { it }, { permissions++; true }, { writes += it })
         val target = CalendarMoveDates(event.start + 60_000, event.end + 60_000)
         assertTrue(state.begin(event, calendar))
@@ -116,6 +116,7 @@ class CalendarMoveTest {
         }
         reject(listOf(option.copy(revision = "changed")), true)
         reject(listOf(option(CalendarEditScope.Series)), true)
+        reject(listOf(option(CalendarEditScope.Future)), true)
         reject(listOf(option), false)
         available = listOf(option(CalendarEditScope.Series))
         assertTrue(state.begin(event, calendar))

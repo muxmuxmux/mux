@@ -114,11 +114,25 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   the active profile. Other participants have no chat action. **Copy email** remains available when
   an unmatched participant has a valid address. **Back** returns to the same event occurrence. A location can open the device's Maps app on tap. Joining an online meeting is a
   separate action.
-- For a recurring event the editor identifies whether it changes **This event** or the
-  **Entire series**. A separated occurrence keeps its original recurrence link. An entire series
-  edit changes details, guests or alerts without shifting the schedule. **Open in calendar** hands
-  off to the phone calendar for actions and scopes mux cannot apply, such as changing the whole
-  schedule or this and following events.
+- Android's **Edit event** offers the scopes the phone provider can apply. **This event**
+  preserves the original recurrence link. **Entire series** changes details, guests or alerts
+  and keeps the schedule. **This and future events** changes details and alerts on supported
+  device-local daily or weekly series, keeping the earlier occurrences and the remaining
+  schedule. The provider splits at the selected occurrence in one transaction. An edit from
+  the first occurrence can update the existing series. Mux offers this scope only for simple
+  rules with no guests, exceptions or extra dates and a verified split point. Weekly rules may
+  name the start weekday and a valid week start. A later occurrence of a COUNT-limited series
+  is supported only in a fixed-offset zone, including UTC all-day events.
+  **Open in calendar** hands off unsupported scopes and schedule changes to the phone calendar.
+- **Delete event** in Android event details lists the provider's supported scopes and requires
+  confirmation before any write. **This event** removes a standalone event or cancels just the
+  selected recurrence occurrence. A recurring occurrence uses this action only when the
+  provider supplies a synced series link. **Entire series** removes the recurring event where mux can
+  verify the scope, including existing exceptions the provider can remove with the series.
+  The confirmation names the scope and warns when the provider may notify guests. Mux verifies
+  the active profile, exact calendar, write permission and current provider revision before
+  applying the delete. A rejected write leaves the details open. Mac and link subscriptions
+  are read-only in mux.
 - Long-press an editable event and drag it in **Day**, **3 days** or **Week** to preview a move
   to a visible day and time. Timed starts snap to 15-minute slots. The all-day row and **Month**
   offer date moves for the events they display, keeping timed events at the same displayed clock

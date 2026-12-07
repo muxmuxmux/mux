@@ -69,6 +69,7 @@
 
     <!-- Android 11+ package visibility: whether a network's own app is installed (incoming calls). -->
     <queries>
+        <provider android:authorities="com.android.calendar" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <package android:name="org.telegram.messenger" />

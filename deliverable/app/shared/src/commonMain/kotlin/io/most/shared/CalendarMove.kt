@@ -75,7 +75,7 @@ private fun Long.floorToMinute(): Long = this - ((this % 60_000 + 60_000) % 60_0
 
 internal fun List<CalendarEditOption>.calendarMoveOption(event: CalendarOccurrence): CalendarEditOption? =
     singleOrNull {
-        it.scope != CalendarEditScope.Series && it.source == event && it.allDay == event.allDay &&
+        !it.scope.keepsSchedule && it.source == event && it.allDay == event.allDay &&
             it.start == event.providerStart && it.end == event.providerEnd
     }
 
@@ -84,6 +84,7 @@ internal data class CalendarMoveProposal(val option: CalendarEditOption, val dat
         option.calendar.id, option.title, dates.start, dates.end, option.startZone, option.endZone,
         option.allDay, option.location, option.description, option.alerts, option.calendar.accountName,
         option.calendar.accountType, option.guests, CalendarEditRequest(option, startChanged = true, endChanged = true),
+        calendarAccountId = option.calendar.accountId,
     )
 }
 
