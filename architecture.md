@@ -155,10 +155,10 @@ Every native source implements four operations:
 
 ## Repository layout
 
-The deliverable lives under `deliverable/`:
+The deliverable lives under `out/`:
 
 ```
-deliverable/
+out/
   core/       Go module: api/, store/, people/, dedup/, localmx/,
               sources/{gmail,imap,pop3,gcal,zoom,github}/, cmd/mostd
   app/        Compose Multiplatform: shared/, android/, desktop/

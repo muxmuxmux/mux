@@ -1259,9 +1259,9 @@ and [Signal Desktop receiver](https://github.com/signalapp/Signal-Desktop/blob/m
   unlink it, the account turns red with "log in again".
 - **Build:** `libsignal-ffi` is built from source at exactly the libsignal version the pinned
   mautrix-signal requires (`deps.lock`), with that release's pinned Rust toolchain through rustup,
-  by `deliverable/scripts/build-libsignal.sh`: as a static library for `aarch64-linux-android` with
+  by `out/scripts/build-libsignal.sh`: as a static library for `aarch64-linux-android` with
   the Android NDK, and for the host so the core's tests run against it. The archives are cached in
-  `deliverable/build/third_party` and rebuilt only when the pin changes; `build-all.sh` and
+  `out/build/third_party` and rebuilt only when the pin changes; `build-all.sh` and
   `build-core-android.sh` run the script. The release bump stops when a new mautrix-signal needs
   another libsignal. A macOS build of the core uses the same script's host build; the macOS app's
   own packaging of it is still to do. Signal adds about 18 MB to `libmost.so`.

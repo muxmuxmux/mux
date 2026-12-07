@@ -19,7 +19,7 @@ repository. Show the current status until visitors can use the download.
 
 ## Hosting
 
-GitHub Actions publishes the `site/` tree from `main` to a private S3 bucket. CloudFront serves
+GitHub Actions publishes the `out/site/` tree from `main` to a private S3 bucket. CloudFront serves
 it over HTTPS. The workflow checks the public home and download pages against the sources after
-cache invalidation. The [deployment runbook](infra/website/README.md) covers setup, publication,
+cache invalidation. The [deployment runbook](out/infra/website/README.md) covers setup, publication,
 and verification.

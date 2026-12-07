@@ -8,7 +8,7 @@ root docs ([roadmap.md](../roadmap.md), [chat-networks.md](../chat-networks.md),
 ## Status
 
 What is built (shipped in the app) on main at 7f873f5, checked against the registrations in
-`deliverable/core/networks` and `deliverable/core/sources` and the app's network colours and labels:
+`out/core/networks` and `out/core/sources` and the app's network colours and labels:
 
 - **Chat:** WhatsApp, Telegram, Messenger, Instagram, Google Messages (SMS, MMS, RCS), LinkedIn,
   Slack, Discord, Signal, X, Reddit, [Matrix](../matrix.md), [IRC](../irc.md),
@@ -30,14 +30,14 @@ What is built (shipped in the app) on main at 7f873f5, checked against the regis
 
 **How this was checked.**
 
-- The "what we have" columns come from the root docs, `deliverable/deps.lock` and
-  `deliverable/core/networks` / `deliverable/core/sources` on `main` at 7ad56dd, plus decisions Matus
+- The "what we have" columns come from the root docs, `out/deps.lock` and
+  `out/core/networks` / `out/core/sources` on `main` at 7ad56dd, plus decisions Matus
   made since: Google Contacts and Google OAuth removed, the Google Calendar API deferred, Zoom on
   hold. At 7ad56dd, roadmap.md and contacts.md still list Google Contacts as P1 and email.md still
   describes Google OAuth, so those docs have yet to follow the decision.
 - The build status (the Status section, the Status columns, and "(built)" in section headings) was
-  rechecked on main at 7f873f5 against the `register` calls in `deliverable/core/networks`, the
-  packages in `deliverable/core/sources` and the core API that wires them, and the app's network
+  rechecked on main at 7f873f5 against the `register` calls in `out/core/networks`, the
+  packages in `out/core/sources` and the core API that wires them, and the app's network
   colours and labels (`NetworkColours.kt`, `App.kt`), then compared with chat-networks.md and
   roadmap.md.
 - Third-party facts come from [RESEARCH.md](RESEARCH.md), [beeper-chesly-features.md](beeper-chesly-features.md)
@@ -1260,7 +1260,7 @@ What adding the shipped networks cost, as a guide for the next ones.
 
 - **A Rust libsignal build takes about 3.6 GB of temporary disk**, and a few minutes per target
   (Android arm64 and the host). `build-libsignal.sh` frees it afterwards and caches the result in
-  `deliverable/build/third_party`, rebuilding only when the pin changes. Check free space before a
+  `out/build/third_party`, rebuilding only when the pin changes. Check free space before a
   clean build or a release bump.
 - **The APK is now about 207 MB.** It holds every shipped connector, the static libsignal, and the
   on-device language-tool runtimes. For scale, four connectors alone were 79 MB stripped in the
@@ -1754,13 +1754,13 @@ Project:
   [calendar-meetings.md](../calendar-meetings.md), [imessage.md](../imessage.md),
   [safety.md](../safety.md), [architecture.md](../architecture.md)
 - [RESEARCH.md](RESEARCH.md), [beeper-chesly-features.md](beeper-chesly-features.md),
-  [protocol-features.md](protocol-features.md), `deliverable/deps.lock`
-- Code on main at 7ad56dd: `deliverable/core/networks/{whatsapp,telegram,messenger,gmessages,linkedin,slack,signal,discord,reddit}.go`
-  and `networks/reddit/`, `deliverable/core/sources/{gmail,github,bitchat,devicecontacts,devicecalendar}`;
+  [protocol-features.md](protocol-features.md), `out/deps.lock`
+- Code on main at 7ad56dd: `out/core/networks/{whatsapp,telegram,messenger,gmessages,linkedin,slack,signal,discord,reddit}.go`
+  and `networks/reddit/`, `out/core/sources/{gmail,github,bitchat,devicecontacts,devicecalendar}`;
   [bitchat.md](../bitchat.md), [github.md](../github.md), [zoom.md](zoom.md)
-- Code on main at 7f873f5, for build status: `deliverable/core/networks/*.go` (adding instagram, x,
-  line, matrix, irc, xmpp, bonjour), `deliverable/core/sources/*` (adding outlook, calllog, arrivals,
-  localsend, kdeconnect, tracking, fileimport), `deliverable/core/api`, and the app's
+- Code on main at 7f873f5, for build status: `out/core/networks/*.go` (adding instagram, x,
+  line, matrix, irc, xmpp, bonjour), `out/core/sources/*` (adding outlook, calllog, arrivals,
+  localsend, kdeconnect, tracking, fileimport), `out/core/api`, and the app's
   `NetworkColours.kt` and `App.kt`
 
 Bridges:

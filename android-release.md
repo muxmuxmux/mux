@@ -24,7 +24,7 @@ Run the staging tool with Python 3 and Android SDK Build Tools available.
 Choose a fresh staging directory outside the private checkout.
 
 ```sh
-python3 deliverable/scripts/mux-apk.py build \
+python3 out/scripts/mux-apk.py build \
   --source /path/to/mux-source.zip --source-sha256 "$REVIEWED_SOURCE_SHA256" \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   --build-tools "$ANDROID_BUILD_TOOLS" --stage /path/to/new-staging-directory
@@ -39,7 +39,7 @@ when Play performs signing. Android updates require a compatible signing
 lineage with the installed app, including for existing debug installs.
 
 ```sh
-python3 deliverable/scripts/mux-apk.py verify \
+python3 out/scripts/mux-apk.py verify \
   --source /path/to/mux-source.zip --source-sha256 "$REVIEWED_SOURCE_SHA256" \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   --build-tools "$ANDROID_BUILD_TOOLS" --stage /path/to/new-staging-directory \
@@ -110,7 +110,7 @@ tooling, and it must ignore the public update feed while it is debuggable.
 
 ## Version codes
 
-`deliverable/app/android/release-version.properties` holds the current public release's
+`out/app/android/release-version.properties` holds the current public release's
 `versionCode` and `versionName`:
 
 ```properties
@@ -206,9 +206,12 @@ Configure the following prerequisites before enabling publication.
 
 The F-Droid job builds and checks the unsigned `io.most.app` edition and
 produces private packaging evidence. The fdroiddata recipe is
-[io.most.app.yml](deliverable/fdroid/io.most.app.yml). F-Droid builds Go, libsignal and
+[io.most.app.yml](out/fdroid/io.most.app.yml). F-Droid builds Go, libsignal and
 whisper.cpp from its own source libraries, and the store listing comes from the
-[Fastlane metadata](fastlane/metadata/android/en-US), with one changelog per version code.
+[Fastlane metadata](out/fastlane/metadata/android/en-US), with one changelog per version code. New F-Droid recipes use `subdir: out`
+so the metadata is discoverable and invoke the Gradle project in `app/`. Recipes pinned to
+older source tags keep their original build directories. Corresponding Source archives
+include the application and store metadata and exclude website and infrastructure files.
 Official listing still requires a reviewed public source Git revision that the recipe's
 `Repo` and `commit` name, and accepted fdroiddata metadata, followed by F-Droid's own build,
 signing and index publication. The dispatch makes no claim that a new official listing is live.

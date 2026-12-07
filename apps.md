@@ -2,8 +2,8 @@
 
 ## App identity
 
-The displayed name is **mux**, always lowercase. The [mark](deliverable/brand/mux-mark.svg) is a
-rounded lowercase m with a short connection on its left. The [wordmark](deliverable/brand/mux-wordmark.svg)
+The displayed name is **mux**, always lowercase. The [mark](out/brand/mux-mark.svg) is a
+rounded lowercase m with a short connection on its left. The [wordmark](out/brand/mux-wordmark.svg)
 uses that same m.
 
 Android keeps application ID `io.most.app` and the existing signing identity. Upgrades keep app data,
@@ -133,8 +133,8 @@ thumbnails. A cloud-only item can appear without a preview. The source has its o
 leaves Google Photos and Android media alone. Limited access and interrupted scans preserve the
 existing index. Browsing requires full Photos access. Removing the account removes its Mux index.
 
-On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
-`deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
+On Apple Silicon, run `out/scripts/build-macos.sh` for a local app bundle and
+`out/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
 Add `--window` to exercise the packaged shared UI in a logged-in graphical session.
 Separate source setup, wake recovery and signed distribution are verified before widening
 the preview.
@@ -146,7 +146,7 @@ The Apple Silicon download requires macOS 13 or later. Open the ZIP and move **m
 Applications. Each release includes SHA-256 checksums for the download and its corresponding source.
 
 Build from the clean, reviewed source revision with `MUX_MACOS_VERSION` set to the public
-version. The [release packaging script](deliverable/scripts/package-macos-release.sh) copies the
+version. The [release packaging script](out/scripts/package-macos-release.sh) copies the
 finished app to a staging directory. It signs the app, bundled runtime and helpers with Developer
 ID, uses Apple notarization, staples the app, and rechecks the extracted public ZIP. Run the
 offline packaged-host smoke test and verify first launch in a clean graphical session before
@@ -176,7 +176,7 @@ stay in place. Quit the app and pause the helper to apply a pending build.
 The local updater remembers the signing mode of a verified baseline. With Developer ID,
 each update must use the same team and satisfy the enrolled application and helper signing
 requirements. The updater looks up the signing identity in the Mac's Keychain and uses the same
-[signing script](deliverable/scripts/sign-macos-developer-id.sh) as the public package. Ad hoc
+[signing script](out/scripts/sign-macos-developer-id.sh) as the public package. Ad hoc
 baselines can continue using ad hoc builds.
 
 To switch a configured ad hoc installation, quit mux and pause the helper, then run
@@ -193,7 +193,7 @@ packaged SQLite dependency requires the manual release procedure. The operator t
 on a copy and verifies the resulting schema before adopting the new baseline.
 
 The installer verifies that the installed bundle matches a signed source release before
-enabling updates. See [the operator commands](deliverable/scripts/update-macos.py). The
+enabling updates. See [the operator commands](out/scripts/update-macos.py). The
 updater logs in `~/Library/Application Support/mux-desktop-updater/update.log`.
 An unchanged release skips the build. A failed revision stays paused until it is promoted
 again or replaced by a reviewed successor.
@@ -211,7 +211,7 @@ as a white mask. Colour network icons use the brand artwork where available (see
 from their official brand files. Outlook's owner's marks are not in Simple Icons and its
 official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `mux` is not
 affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
-icon is mux's own mark. `deliverable/NOTICE` records the sources, licences and this
+icon is mux's own mark. `out/NOTICE` records the sources, licences and this
 disclaimer.
 
 ## Android app
@@ -350,7 +350,7 @@ upgrades. The list works offline. Its links open pages and leave any further act
 An upgrade drops persisted test assignments from the earlier QA checklist.
 
 Set a fresh `buildId` for each delivered APK in
-`deliverable/app/android/src/main/assets/most-qa.json`. Android package versioning is independent of
+`out/app/android/src/main/assets/most-qa.json`. Android package versioning is independent of
 this release stamp. The normal Android build packages this file:
 
 ```json
@@ -482,7 +482,7 @@ no updates.
 - **Network icon:** the notification's small icon, shown in the status bar and the notification
   header, is the network's monochrome glyph, the same mark the app uses everywhere (envelope for
   email, the WhatsApp bubble for WhatsApp). The header keeps the app name. The icons are vector
-  drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
+  drawables generated from the app's glyph set by `out/scripts/gen-network-icons.py`.
 - **Avatars:** the sender's picture is the one the app shows for them: their chosen, contact or
   network photo, else their sender logo (see [sender-logos.md](sender-logos.md#picture-priority)),
   else the app's letter avatar: the first letter (a phone number's last 3 digits, see

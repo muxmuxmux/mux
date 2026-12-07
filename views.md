@@ -859,7 +859,7 @@ and assistant provider rows in Accounts follow the same appearance setting.
   Connect's is a phone beside a monitor, not KDE's logo; IRC's is a speech bubble with a hash; Bonjour
   chat's is a speech bubble with two radio arcs, not Apple's logo).
   With colour icons on, Bonjour chat shows Apple's Bonjour mark, a bitmap the project owner supplied,
-  unaltered on white (its source and checksum are in `deliverable/deps.lock` and NOTICE).
+  unaltered on white (its source and checksum are in `out/deps.lock` and NOTICE).
   iMessage uses the macOS Messages app icon in colour and a filled Messages speech bubble in
   one-colour mode. Account setup and sign-in headers use the same shared mark as account rows.
   Outlook, whose owner's marks are not in Simple Icons either, keeps the app's own glyph (an
@@ -3389,7 +3389,7 @@ A search field filters the list by name or licence.
 - The list is generated at build time, never maintained by hand: the Go modules from `go list` over
   the packages linked into `libmost.so` with each module's own licence files, the Android libraries
   from their Maven metadata (the AboutLibraries Gradle plugin), and the native, data and model
-  entries from a short checked-in list beside `deliverable/NOTICE`. `deliverable/NOTICE` carries
+  entries from a short checked-in list beside `out/NOTICE`. `out/NOTICE` carries
   the same attributions in text.
 - The list and the texts ship inside the APK as one compressed file, so both screens work offline.
   Only the GitHub links need the network.

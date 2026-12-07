@@ -15,7 +15,7 @@ with no LinkedIn conversation. Respect rate limits; slow is fine. Everything lea
 directory refresh runs about weekly per account, and some user actions can trigger an earlier,
 bounded refresh.
 
-**How this was checked.** Root docs and code on `main` (`deliverable/core/people`, `store`,
+**How this was checked.** Root docs and code on `main` (`out/core/people`, `store`,
 `localmx`, `api/newchat.go`, `sources/*`), and the pinned connectors in the Go module cache at
 release set `v0.2611.0` (mautrix-go `v0.33.0`, whatsmeow `19d61352436f`, mautrix-slack `v0.2611.0`,
 which is in the cache but not yet in `go.mod`). Nothing was logged in to and no network was

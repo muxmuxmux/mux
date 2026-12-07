@@ -10,7 +10,7 @@ There is no server and no Matrix homeserver.
 |---|---|
 | `*.md` at the root | The product docs: the intended behavior. [README.md](README.md) is the entry point and lists every doc. |
 | `plan/` | Upcoming plans, research and spikes. Reference material, not requirements. Never write code here. |
-| `deliverable/` | The source code and tests: `core/` (Go), `app/` (Compose Multiplatform), `mac/` (Swift helper), `deps.lock`. |
+| `out/` | Source and tests in `core/`, `app/`, and `mac/`, plus deployment templates in `infra/`, the website in `site/`, and store metadata in `fastlane/`. |
 | `.jazyk/` | Jazyk configuration and compiled graph. Edit only through Jazyk tools. |
 
 AGENTS.md is agent guidance, not part of the document set.
@@ -23,7 +23,7 @@ AGENTS.md is agent guidance, not part of the document set.
 - Facts marked **[unverified]** must be checked before code depends on them.
 - Build only P1 until the MVP (Phases 0–3 in [roadmap.md](roadmap.md)) is done. Phase 0 is a
   go/no-go gate: report its measurements before continuing.
-- Never modify upstream mautrix bridge code. Pin versions in `deliverable/deps.lock` and adapt in
+- Never modify upstream mautrix bridge code. Pin versions in `out/deps.lock` and adapt in
   `localmx`.
 - Adding or changing a network: follow the checklist in [networks.md](networks.md#adding-a-network).
   Give it a row in `NetworkSpecs.kt` and in `core/networks/capabilities.go`, with every feature Yes
@@ -61,7 +61,7 @@ AGENTS.md is agent guidance, not part of the document set.
 
 ## Android build and release
 
-- Use [the full build script](deliverable/scripts/build-all.sh) in the designated release worktree.
+- Use [the full build script](out/scripts/build-all.sh) in the designated release worktree.
   Go or isolated Kotlin checks are useful before integration. The actual Android build still
   verifies the final Compose, Gradle, native, dependency, and JNI combination. Use the existing
   Android signing identity and verify the exact APK digest. Check capacity before building. Repo,
@@ -72,7 +72,7 @@ AGENTS.md is agent guidance, not part of the document set.
   the app for a protected cold snapshot. Preserve the main and Graph databases with their SQLite
   sidecars and required settings. Work on copies for rehearsals. If the app becomes active during
   the attempt, discard the incomplete copy and wait for another quiet window.
-- [The Store schema](deliverable/core/store/schema.go) migrations are positional. Preserve all
+- [The Store schema](out/core/store/schema.go) migrations are positional. Preserve all
   shipped upgrade bodies and append new ones in release order, including when two branches chose
   the same next version. Test the exact migration and its repeat on an isolated copy of a verified
   prior database. Check integrity, expected schema changes, and representative data fingerprints
@@ -80,14 +80,14 @@ AGENTS.md is agent guidance, not part of the document set.
   settled receipts from pending sends before interrupting the live app. A route whose single
   message ended as uncertain is settled, because it is never retried, so it must not hold the
   idle gate. Copy the gate's queue probe from
-  [MuxReleaseState.java](deliverable/scripts/release-handset/MuxReleaseState.java) and run the
+  [MuxReleaseState.java](out/scripts/release-handset/MuxReleaseState.java) and run the
   release ops scripts with the login shell's Python 3.15.
 - After installation, verify the on-device APK hash, app startup, bridge and mail readiness,
   existing QA state, and any relevant job or migration status. Use read-only checks and synthetic
   behavior tests. Publication should identify the exact verified installed commit and preserve the
   rollback artifact. Report any phone or provider interaction that still needs live verification.
 - Each delivered APK gets a fresh `buildId` and short feature checks in
-  [the QA manifest](deliverable/app/android/src/main/assets/most-qa.json). Use stable item IDs and
+  [the QA manifest](out/app/android/src/main/assets/most-qa.json). Use stable item IDs and
   existing safe destinations. Preserve user dismissals and prior pending feature checks. Skip
   generic Inbox startup tasks. The QA checklist belongs in **More** while checks are pending, with
   indicators on the menu and checklist item. QA shortcuts must leave the action to the user.

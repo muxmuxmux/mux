@@ -9,7 +9,7 @@ quietly lack a feature the others have.
 
 ## The two tables
 
-- **`NetworkSpecs`** (`deliverable/app/shared/.../NetworkSpecs.kt`) is the app's table: one row
+- **`NetworkSpecs`** (`out/app/shared/.../NetworkSpecs.kt`) is the app's table: one row
   per network with its ID, name, kind, accent colour, channel rail group, and every optional UI
   feature as `Feature.Yes(how)` or `Feature.No(reason)`: the Connect code, reading its scanned
   links, the Call option, the Incognito page's note, and what a live location card says where
@@ -18,7 +18,7 @@ quietly lack a feature the others have.
   order of a person's identities on their profile are read from it. `NetworkSpecsTest` checks
   every row against the tables that stay in their own files: the glyph, the icon colours, the rail
   group, the Connect code and scan, and the Call options.
-- **`Capabilities`** (`deliverable/core/networks/capabilities.go`) is the core's table: one row
+- **`Capabilities`** (`out/core/networks/capabilities.go`) is the core's table: one row
   per bridge network with every per-network feature the core decides, each `Yes(how)` or
   `No(reason)`. `networks.list` passes each row to the app as `capabilities`. Broadcast refusals
   are read from it, and for the nearby sources that are not bridge networks (Bitchat, LocalSend,
@@ -84,7 +84,7 @@ the step is forgotten.
 | Surface | Where | Guarded by |
 |---|---|---|
 | Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
-| Core registration, login flows, recommended flow | `deliverable/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
+| Core registration, login flows, recommended flow | `out/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
 | Core capabilities: broadcasts, requests, wake, directory, live location, start by email | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
 | Chat customizations: what the network's chats carry and what mux shows | `networks/capabilities.go` `ChatCustomization`; `NetworkSpecs.kt` `chatCustomization`; [chat customizations](chat-networks.md#chat-customizations) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppChatCustomizationFollowsTheCore` |
 | Declare presence: what is received passively, what requires broadcasting our own, and the Incognito behavior. Any send of presence, typing or receipts goes through `presence.MayBroadcast` | `networks/capabilities.go` `PresenceReceive`, `PresenceBroadcast`; `NetworkSpecs.kt` `presence`; [contact presence](chat-networks.md#contact-presence) | `TestEveryNetworkDeclaresEveryCapability`, `TestAppPresenceFollowsTheCore`, `NetworkSpecsTest`, `TestPresenceGate` |
@@ -155,7 +155,7 @@ come from the core with the conversation (see [requests.md](requests.md#open-in-
 ### Delivery and read on local device networks
 
 The local device networks have no server to confirm a send, so each states what its own protocol
-proves. `networks.LocalDelivery` (`deliverable/core/networks/delivery.go`) holds the same rows,
+proves. `networks.LocalDelivery` (`out/core/networks/delivery.go`) holds the same rows,
 checked by `TestLocalNetworksDeclareDeliveryAndRead`.
 
 | Network | Delivered | Seen |

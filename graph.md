@@ -968,7 +968,7 @@ intent and sends nothing anywhere itself.
 
 - Graph carries an on-device gazetteer built from GeoNames `cities1000` (every place with at least
   1,000 people, about 170,000 places, so small towns and larger villages are placed at their own
-  point; CC-BY 4.0, credited in `deliverable/NOTICE` and pinned in `deliverable/deps.lock`): each
+  point; CC-BY 4.0, credited in `out/NOTICE` and pinned in `out/deps.lock`): each
   place's name, Latin-script alternate names (so "Lisboa" and "Wien" match), coordinates, country,
   region and population, and the country names and codes. It loads once, on first use, and stays
   within about 30 MB of memory.

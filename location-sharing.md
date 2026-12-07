@@ -11,7 +11,7 @@ This document adds live locations.
 
 ## What each connector does
 
-Read from the pinned connector source (`deliverable/deps.lock`, release set v0.2611.0). "Start" is
+Read from the pinned connector source (`out/deps.lock`, release set v0.2611.0). "Start" is
 the first message of a live location; "updates" are the later positions; "stop" is its end.
 
 | Network | Live location received | Live location sent | Static location sent |

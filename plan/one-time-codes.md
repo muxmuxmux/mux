@@ -269,7 +269,7 @@ expires in N minutes.", plus seconds and hours. Without one, a code expires afte
 
 ### Test corpus
 
-`deliverable/core/otp/testdata/corpus.jsonl` holds one case per line: source, sender, text (or
+`out/core/otp/testdata/corpus.jsonl` holds one case per line: source, sender, text (or
 HTML), and the expected code, issuer and expiry, or none. The cases are synthetic but use real
 phrasing. They cover:
 

@@ -17,7 +17,7 @@ export holds what the bridge or client cannot give, and feed it into the graph.
 **How this was checked.**
 
 - Code on `main` at `77390061`:
-  - `deliverable/core/sources/fileimport`, `core/sources/gphotos`, `core/api/directoryapi.go`,
+  - `out/core/sources/fileimport`, `core/sources/gphotos`, `core/api/directoryapi.go`,
     `core/people/engine.go`, `core/graph/edges.go`;
   - `PeopleDirectory.kt`, `GooglePhotos*.kt`, `TakeoutBrowserActivity.kt`,
     `ImportNotification.kt`.

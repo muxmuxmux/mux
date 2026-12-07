@@ -115,7 +115,7 @@ official app shows up twice on the computer, and that pairing both is fine.
 ## Protocol
 
 `mux` follows KDE Connect's protocol version 8 as implemented by kdeconnect-kde and
-kdeconnect-android (pinned in `deliverable/deps.lock` as the reference). It is written from the
+kdeconnect-android (pinned in `out/deps.lock` as the reference). It is written from the
 protocol; no code is copied from those GPL projects.
 
 - **Packets** are JSON objects, one per line (`\n`), with `id` (milliseconds), `type` and `body`,

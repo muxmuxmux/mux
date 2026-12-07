@@ -16,7 +16,7 @@ The connector is `irc` in the core (`core/networks/irc`), like Reddit's (see
 [chat-networks.md](chat-networks.md#reddit-p1)). It uses irc-go's `ircevent` connection (TLS, SASL,
 capability negotiation, batches, keepalive, reconnection) and `ircmsg` parser. irc-go is ISC,
 and `ircevent`, which descends from thoj/go-ircevent, is BSD-3-Clause. Both are compatible with the
-AGPL. It is pinned in `deliverable/deps.lock`.
+AGPL. It is pinned in `out/deps.lock`.
 
 ## Accounts and login
 

@@ -65,7 +65,7 @@ For each authenticated sender's organisational domain:
 4. **Certificate.** The chain in the PEM must validate:
    - it chains to a recognised mark-certificate root. `mux` bundles the roots the Mark Verifying
      Authorities publish (DigiCert, Entrust, GlobalSign and SSL.com), as collected by the MVARCS
-     store; they are pinned in `deliverable/deps.lock` and attributed in `deliverable/NOTICE`;
+     store; they are pinned in `out/deps.lock` and attributed in `out/NOTICE`;
    - the leaf carries the BIMI extended key usage (`1.3.6.1.5.5.7.3.31`);
    - it has not expired and is already valid;
    - its subject alternative names include the domain itself (an exact DNS name, or the

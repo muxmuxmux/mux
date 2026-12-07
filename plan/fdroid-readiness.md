@@ -8,10 +8,10 @@ candidate APK before preparing metadata.
 
 ## Building the edition
 
-Run `ANDROID_HOME=/path/to/sdk deliverable/scripts/build-fdroid.sh` from a clean checkout with
+Run `ANDROID_HOME=/path/to/sdk out/scripts/build-fdroid.sh` from a clean checkout with
 the toolchain below. The wrapper builds an unsigned arm64-v8a release APK. The Gradle switch
 `-PmuxFdroid=true` selects the F-Droid Kotlin and resource paths and uses the isolated
-`deliverable/build/core-android-fdroid` native output. The native build uses the existing
+`out/build/core-android-fdroid` native output. The native build uses the existing
 `no_line` tag and the license generator uses the same tag. Builds without the flag keep the
 standard source set and dependencies.
 

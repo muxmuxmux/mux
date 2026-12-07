@@ -120,4 +120,4 @@ Every feature carries a priority:
 `mux` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.
 mautrix-go and whatsmeow are MPL-2.0, and beeper/platform-imessage is MIT; all are compatible.
 Settings → About links the source code and lists every bundled component with its licence (see
-[views.md](views.md#about)); `deliverable/NOTICE` holds the same list in text.
+[views.md](views.md#about)); `out/NOTICE` holds the same list in text.

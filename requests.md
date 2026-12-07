@@ -11,7 +11,7 @@ existing session with the headers it already sends (see [safety.md](safety.md)).
 
 ## What each network offers
 
-What the pinned connectors (see [deliverable/deps.lock](deliverable/deps.lock)) and their client
+What the pinned connectors (see [out/deps.lock](out/deps.lock)) and their client
 libraries expose, and what `mux` does with it. "Accept" and "Decline" are the calls `mux` makes on
 the user's tap; a request without a Decline call has **Open in app** for it.
 

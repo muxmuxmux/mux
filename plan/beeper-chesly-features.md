@@ -419,7 +419,7 @@ Chesly:
 - https://apps.apple.com/us/app/chesly/id6760231731
 
 Connector capabilities (verified in the local Go module cache, the versions pinned in
-`deliverable/deps.lock`):
+`out/deps.lock`):
 - `maunium.net/go/mautrix@v0.33.0/bridgev2/networkinterface.go`: `ReadReceiptHandlingNetworkAPI`,
   `TypingHandlingNetworkAPI`, `ChatViewingNetworkAPI`, `MarkedUnreadHandlingNetworkAPI`,
   `MuteHandlingNetworkAPI`, `TagHandlingNetworkAPI`, `PollHandlingNetworkAPI`.

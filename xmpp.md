@@ -16,7 +16,7 @@ mellium.im/xmpp and the stanza types of the XMPP connector.
 | xmppo/go-xmpp (BSD-3) | A single client file with no IQ correlation and no MUC, MAM or bookmark helpers |
 
 mautrix-xmpp is a young, single-maintainer project (first release 2026-10-20) **[unverified long-term
-maintenance]**. It is pinned in `deliverable/deps.lock` and moved only with its own build and tests.
+maintenance]**. It is pinned in `out/deps.lock` and moved only with its own build and tests.
 mellium.im/xmpp (BSD-2) is maintained and fixes security issues in its releases.
 
 ### Login
@@ -157,7 +157,7 @@ third-party clients take that instead. Nothing is created on the server.
 - Bonjour has no Connect code: its instance names are local and change with the device.
 - **Icon:** with colour icons on, Bonjour shows Apple's Bonjour mark, a bitmap the project owner
   supplied, bundled unaltered on white (Wikipedia lists the file as non-free; its source and checksum
-  are in `deliverable/deps.lock` and NOTICE). The one-colour icons and the notification icon keep
+  are in `out/deps.lock` and NOTICE). The one-colour icons and the notification icon keep
   `mux`'s own glyph, a speech bubble with two radio arcs. Its network colour is amber #F57C00, clear
   of Reddit's orange.
 

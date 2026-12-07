@@ -27,8 +27,8 @@ identities that can merge. Watch the fork trap: a repository forked from elsewhe
 user's organizations must not make every upstream contributor look like a colleague. Explore what
 GitHub gives (people, profiles, pictures) and come back with a plan.
 
-**How this was checked.** The root docs above, `deliverable/core/sources/github` on `main`
-(`device.go`, `verify.go`, `teams.go`, `sync.go`, `types.go`), `deliverable/core/graph` (edges), and
+**How this was checked.** The root docs above, `out/core/sources/github` on `main`
+(`device.go`, `verify.go`, `teams.go`, `sync.go`, `types.go`), `out/core/graph` (edges), and
 GitHub's official REST and GraphQL documentation (links in [Sources](#sources)). The user's token
 was not used and no GitHub API was called. Facts the docs do not state are marked **[unverified]**
 and must be checked against a fake or a throwaway token before code depends on them. All examples

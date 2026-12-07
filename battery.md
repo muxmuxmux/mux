@@ -1,7 +1,7 @@
 # Battery
 
 Every wake-up of a sleeping phone costs battery. `mux` keeps its wake-ups in one place, the **wake
-policy**, a pure function in the core (`deliverable/core/wakepolicy`). It reads what the phone and
+policy**, a pure function in the core (`out/core/wakepolicy`). It reads what the phone and
 the user are doing and decides how often each kind of background work may wake the phone, with a
 reason for each decision. Settings → Battery & background shows the policy, its inputs, every background feature
 and a history of recent wake-ups.

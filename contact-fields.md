@@ -37,8 +37,8 @@ Local detail edits publish `contact.details_changed`. The Details screen also re
 Directory/import refresh and provider profile reads keep their own invalidation events
 (`directory.changed`, `directory.import_changed`, `profile.about.changed`).
 
-[Details API](deliverable/core/api/contact_details.go) · [Local storage](deliverable/core/store/contact_details.go) ·
-[Identity summary](deliverable/core/people/persons.go) · [Directory provenance](directory.md#provenance) ·
+[Details API](out/core/api/contact_details.go) · [Local storage](out/core/store/contact_details.go) ·
+[Identity summary](out/core/people/persons.go) · [Directory provenance](directory.md#provenance) ·
 [Graph observations and facts](graph.md#resolving-facts)
 
 ## Source capabilities
@@ -88,14 +88,14 @@ directory-supplied profile evidence for the affected account. The Google Chat re
 observed name and email to the known account and identity in `googlechat.profile`, `refresh` scope.
 Typed observations preserve their source and support display without creating matching keys.
 
-[Bridge directory adapter](deliverable/core/api/directorytargets.go) ·
-[Connector profile input](deliverable/core/localmx/intent.go) ·
-[Identifier rules](deliverable/core/people/keys.go) ·
-[Android field adapter](deliverable/app/android/src/main/kotlin/io/most/app/PhoneContactFields.kt) ·
-[Android write adapter](deliverable/app/android/src/main/kotlin/io/most/app/PhoneContactWrites.kt) ·
-[Profile About](deliverable/core/api/profile_about.go) ·
-[GitHub profile reader](deliverable/core/sources/github/profile.go) ·
-[File import](deliverable/core/sources/fileimport/fileimport.go)
+[Bridge directory adapter](out/core/api/directorytargets.go) ·
+[Connector profile input](out/core/localmx/intent.go) ·
+[Identifier rules](out/core/people/keys.go) ·
+[Android field adapter](out/app/android/src/main/kotlin/io/most/app/PhoneContactFields.kt) ·
+[Android write adapter](out/app/android/src/main/kotlin/io/most/app/PhoneContactWrites.kt) ·
+[Profile About](out/core/api/profile_about.go) ·
+[GitHub profile reader](out/core/sources/github/profile.go) ·
+[File import](out/core/sources/fileimport/fileimport.go)
 
 ## Field consumers
 
@@ -116,10 +116,10 @@ Typed observations preserve their source and support display without creating ma
 | Connection date or relationship | Imports contribute connection dates in About. Manual relationships use separate person anchors and profile-local Graph edits, with no provider write. |
 | Calendar and message evidence | Attendees and item metadata may match existing people and support timeline grouping or Graph evidence. Calendar event deduplication uses event/conversation evidence independently of editable contact values. |
 
-[Contact matching](people.md#merge-rules) · [Cached avatar index](deliverable/core/people/avatar_index.go) ·
-[Search](deliverable/core/api/hubsearch.go) · [Direct addresses](deliverable/core/api/newchat_address.go) ·
-[Calendar audience](deliverable/core/api/calendar_audience.go) · [Calendar deduplication](dedup.md) ·
-[Graph card claims](deliverable/core/graph/cards.go) · [Website icon action](deliverable/core/api/contact_website_icon.go)
+[Contact matching](people.md#merge-rules) · [Cached avatar index](out/core/people/avatar_index.go) ·
+[Search](out/core/api/hubsearch.go) · [Direct addresses](out/core/api/newchat_address.go) ·
+[Calendar audience](out/core/api/calendar_audience.go) · [Calendar deduplication](dedup.md) ·
+[Graph card claims](out/core/graph/cards.go) · [Website icon action](out/core/api/contact_website_icon.go)
 
 ## Keeping it current
 
