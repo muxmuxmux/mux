@@ -572,6 +572,9 @@ fun PersonScreen(
                 val reversed = entries.asReversed()
                 val items = entries.mapNotNull { it.item }
                 val albums = groupAlbums(items) // views.md "Albums"
+                val dayStarts = chatDayStarts(entries, ::personTimelineKey, { e ->
+                    e.ts.takeIf { e.multiSend != null || e.item?.let { item -> !albums.hides(item) } == true }
+                })
                 val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId,
                     hasSeparator = { older, newer -> moments.any { it.ts > older && it.ts <= newer } })
                 val deliveryTail = chatMessageTail(entries)
@@ -601,6 +604,7 @@ fun PersonScreen(
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier
                     e.multiSend?.let { dispatch ->
                         Column {
+                            ChatDayDivider(dayStarts[rowKey])
                             Box(highlightModifier) {
                                 PersonMultiSendBubble(api, dispatch, reveal,
                                     selectRoute = { route -> sourceSelection { person?.multiSendReplyTarget(route, emails, accountsNow) } },
@@ -641,6 +645,7 @@ fun PersonScreen(
                     }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
+                    ChatDayDivider(dayStarts[rowKey])
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
                     Box(highlightModifier) {
                         val system = item.systemLine()

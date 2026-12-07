@@ -28,7 +28,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -78,7 +77,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -939,7 +937,7 @@ fun HubScreen(
                             val dividers = hubDayDividers(displayedRows, now, isLifted = { it.isLiftedInHub(graph) })
                             for (thread in displayedRows) {
                                 dividers[thread.id]?.let { divider ->
-                                    item(key = "hub-day:${divider.day}") { HubDateDivider(divider.timestamp, now) }
+                                    item(key = "hub-day:${divider.day}") { DayDivider(divider.timestamp, now) }
                                 }
                                 item(key = thread.id) { rowContent(thread) }
                             }
@@ -1005,18 +1003,6 @@ fun HubScreen(
             }, onDismiss = close)
         }
     }
-    }
-}
-
-@Composable
-private fun HubDateDivider(timestamp: Long, now: Long) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(friendlyDay(timestamp, now), style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
-        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

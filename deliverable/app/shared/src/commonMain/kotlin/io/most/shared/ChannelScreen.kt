@@ -672,6 +672,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             readers = readers[item.id].orEmpty())
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
+                    timeline.dayStarts[item.id]?.let { ts ->
+                        item(key = "chat-day:${item.id}") { ChatDayDivider(ts) }
+                    }
                 }
             } }
             pinned?.let { card ->

@@ -255,6 +255,9 @@ fun GroupScreen(
                 val reversed = entries.asReversed()
                 val items = entries.mapNotNull { it.item }
                 val albums = groupAlbums(items) // views.md "Albums"
+                val dayStarts = chatDayStarts(entries, { it.item?.id }, { e ->
+                    e.ts.takeIf { e.item?.let { item -> !albums.hides(item) } == true }
+                })
                 val runs = timelineMessageRuns(entries, albums, opener.mark?.firstUnreadId)
                 val deliveryTail = chatMessageTail(entries)?.item
                 val readers = visibleChatReadPositions(seenPositions, items, albums)
@@ -286,6 +289,7 @@ fun GroupScreen(
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
+                    ChatDayDivider(dayStarts[item.id])
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {

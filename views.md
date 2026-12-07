@@ -2238,6 +2238,10 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A regular text chat bubble has an 80 dp minimum width where the available space permits.
 - Images and videos fill the bubble's width edge to edge, with no inner padding and with the
   bubble's rounded corners. A caption, if any, goes below the media.
+- Conversation timelines in the channel, person and merged group views use the Inbox day
+  divider’s label and rule. A heading starts each loaded local calendar day, including Today.
+  Yesterday and earlier dates use the same wording as Inbox. Screen readers get the full date.
+  An album stays together under the day of its first message.
 - Consecutive chat bubbles form a run when the sender and exact network, account, conversation,
   and delivery state agree. Neighbours must be no more than two minutes apart and on the same
   local day. Unread dividers, timeline moments, and other rows such as media albums start a new

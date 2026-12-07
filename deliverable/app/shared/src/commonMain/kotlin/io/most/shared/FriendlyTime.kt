@@ -89,11 +89,16 @@ fun timeOfDay(ts: Long, now: Long = nowMillis()): String {
     return if (t.epochDay == localParts(now).epochDay) clock(t) else friendlyTime(ts, now)
 }
 
+internal fun fullCalendarDay(ts: Long): String = fullCalendarDay(localParts(ts))
+
+private fun fullCalendarDay(p: LocalParts): String =
+    "${Weekdays[p.weekday - 1]} ${p.day} ${Months[p.month - 1]} ${p.year}"
+
 /** The exact moment, for a message's Info only: "Mon 23 Nov 2026, 14:05:32". */
 fun exactTime(ts: Long): String {
     if (ts <= 0) return ""
     val p = localParts(ts)
-    return "${Weekdays[p.weekday - 1]} ${p.day} ${Months[p.month - 1]} ${p.year}, ${two(p.hour)}:${two(p.minute)}:${two(p.second)}"
+    return "${fullCalendarDay(p)}, ${two(p.hour)}:${two(p.minute)}:${two(p.second)}"
 }
 
 /**
