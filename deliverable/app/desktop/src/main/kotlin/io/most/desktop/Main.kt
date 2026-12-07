@@ -59,9 +59,10 @@ fun main(args: Array<String>) {
     val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid/core.sock"), synthetic != null)
     val prefs = if (synthetic == null) Preferences.userNodeForPackage(HostClient::class.java) else null
     // MCP Background access on the Mac: the host reports the background mode while this app runs and
-    // the Mac is awake, and this app shows the menu bar item with Stop (mcp-server.md).
+    // the Mac is awake (mcp-server.md "Availability").
     io.most.shared.McpPlatform.hooks = object : io.most.shared.McpPlatformHooks {
         override val backgroundSupported = true
+        override val backgroundLabel = "Background access while Mux is running and the Mac is awake"
         override fun setBackground(on: Boolean) {}
         override fun wifiAddress(): Pair<String, String>? = null
     }
@@ -73,7 +74,6 @@ fun main(args: Array<String>) {
     if (prefs != null) MacWindowSharing.install(prefs)
 
     application {
-        if (synthetic == null) McpMenuBarItem(client)
         val state = rememberWindowState(
             width = (testWidth ?: prefs?.getInt("width", 1160) ?: 1160).coerceIn(350, 2400).dp,
             height = (testHeight ?: prefs?.getInt("height", 760) ?: 760).coerceIn(320, 1800).dp,

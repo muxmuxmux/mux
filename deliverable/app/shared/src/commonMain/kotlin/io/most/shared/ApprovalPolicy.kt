@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -54,6 +56,9 @@ val approvalDecisions = listOf("allow" to "Allow", "ask" to "Ask", "never" to "N
 fun approvalDecision(policy: Map<String, String>, group: String): String =
     policy[group]?.takeIf { d -> approvalDecisions.any { it.first == d } } ?: defaultApprovalDecision(group)
 
+internal fun uniformApprovalDecision(policy: Map<String, String>): String? =
+    approvalGroups.map { approvalDecision(policy, it.id) }.distinct().singleOrNull()
+
 /** The "Always allow …" label of a card for [group]; null when the group is unknown. */
 fun alwaysAllowLabel(group: String): String? =
     approvalGroups.firstOrNull { it.id == group }?.let { "Always allow ${it.label.replaceFirstChar { c -> c.lowercase() }}" }
@@ -66,48 +71,102 @@ suspend fun Api.approvalPolicy(): ApprovalPolicyView = client.request("approval.
 suspend fun Api.setApprovalDecision(group: String, decision: String): ApprovalPolicyView =
     client.request("approval.policy.set", buildJsonObject { put("group", group); put("decision", decision) })
 
-/** One group's row: its label, what it covers, and Allow / Ask / Never. */
+internal suspend fun Api.setAllApprovalDecisions(decision: String): ApprovalPolicyView =
+    client.request("approval.policy.set", buildJsonObject {
+        put("policy", buildJsonObject {
+            for (group in approvalGroups) put(group.id, decision)
+        })
+    })
+
 @Composable
-fun ApprovalPolicyRow(group: ApprovalGroup, decision: String, onChange: (String) -> Unit) {
+private fun ApprovalPolicyRow(label: String, description: String, decision: String?, enabled: Boolean, onChange: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(group.label)
-        Text(group.covers, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label)
+        Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((d, label) in approvalDecisions) FilterChip(selected = decision == d, onClick = { onChange(d) }, label = { Text(label) })
+            for ((d, name) in approvalDecisions) {
+                FilterChip(selected = decision == d, enabled = enabled, onClick = { onChange(d) }, label = { Text(name) })
+            }
         }
     }
 }
 
 /** The editor for [groups] of [policy]. */
 @Composable
-fun ApprovalPolicyEditor(policy: Map<String, String>, groups: List<ApprovalGroup> = approvalGroups, onChange: (String, String) -> Unit) {
+fun ApprovalPolicyEditor(
+    policy: Map<String, String>,
+    groups: List<ApprovalGroup> = approvalGroups,
+    enabled: Boolean = true,
+    onChange: (String, String) -> Unit,
+) {
     Column(Modifier.fillMaxWidth()) {
-        for (g in groups) ApprovalPolicyRow(g, approvalDecision(policy, g.id)) { onChange(g.id, it) }
+        for (group in groups) {
+            ApprovalPolicyRow(group.label, group.covers, approvalDecision(policy, group.id), enabled) {
+                onChange(group.id, it)
+            }
+        }
     }
 }
 
 /** The mux assistant's approval settings, in the mux profile's Approvals (mux-ai.md "Profile"). */
 @Composable
 fun AssistantApprovalSettings(api: Api) {
-    var view by remember { mutableStateOf(ApprovalPolicyView()) }
-    val policy = view.policy
-    var error by remember { mutableStateOf<String?>(null) }
+    var view by remember(api) { mutableStateOf<ApprovalPolicyView?>(null) }
+    var error by remember(api) { mutableStateOf<String?>(null) }
+    var saving by remember(api) { mutableStateOf(false) }
+    val requests = remember(api) { Mutex() }
     val scope = rememberCoroutineScope()
+    suspend fun refresh() {
+        requests.withLock {
+            try {
+                val loaded = api.approvalPolicy()
+                if (view == null) error = null
+                view = loaded
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (view == null) error = e.message ?: "Couldn’t load permissions."
+            }
+        }
+    }
+    fun save(update: suspend () -> ApprovalPolicyView) {
+        if (saving || view == null) return
+        saving = true
+        scope.launch {
+            try {
+                requests.withLock {
+                    view = update()
+                    error = null
+                }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message ?: "Couldn’t save permissions."
+            } finally {
+                saving = false
+            }
+        }
+    }
     LaunchedEffect(api) {
-        runCatching { view = api.approvalPolicy() }.onFailure { error = it.message }
+        refresh()
         api.client.events.collect { e ->
-            if (e.type() == "approval.policy.changed") runCatching { view = api.approvalPolicy() }
+            if (e.type() == "approval.policy.changed") refresh()
         }
     }
     Column(Modifier.fillMaxWidth()) {
         Text("What mux may do without asking", style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        Text("Allow runs the action at once, Ask shows a card, Never blocks it. Every action is still recorded.",
+        Text("Allow permits actions where available. Required confirmations still apply. Ask shows a card, and Never blocks the group. Every action is still recorded.",
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-        ApprovalPolicyEditor(policy) { group, decision ->
-            scope.launch {
-                runCatching { api.setApprovalDecision(group, decision) }
-                    .onSuccess { view = view.copy(policy = it.policy); error = null }.onFailure { error = it.message }
+        view?.let { loaded ->
+            val policy = loaded.policy
+            val uniform = uniformApprovalDecision(policy)
+            ApprovalPolicyRow(
+                "All permission groups",
+                if (uniform == null) "Mixed · Choose a setting for every group." else "Choose a setting for every group.",
+                uniform,
+                enabled = !saving,
+            ) { decision -> save { api.setAllApprovalDecisions(decision) } }
+            ApprovalPolicyEditor(policy, enabled = !saving) { group, decision ->
+                save { api.setApprovalDecision(group, decision) }
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }

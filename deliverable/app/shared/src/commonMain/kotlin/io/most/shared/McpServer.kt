@@ -92,6 +92,7 @@ data class McpStatus(
     val lanUrl: String = "",
     val fingerprint: String = "",
     val bindError: String = "",
+    val storageError: String = "",
 ) {
     val config get() = McpConfig(enabled, lan, `interface`, lanAddress, availability, port, scheme)
 }
@@ -276,6 +277,7 @@ suspend fun Api.mcpCert(): McpCert = client.request("mcp.cert.export")
 interface McpPlatformHooks {
     /** Whether this platform offers Background access. */
     val backgroundSupported: Boolean
+    val backgroundLabel: String get() = "Background access, with an ongoing notification and Stop"
 
     /** Starts or stops the ongoing notification (Android) or menu bar status (Mac). */
     fun setBackground(on: Boolean)
@@ -425,6 +427,7 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
                 "A client can keep or forward anything it reads.", style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (status.bindError.isNotEmpty()) Text(status.bindError, color = MaterialTheme.colorScheme.error)
+            if (status.storageError.isNotEmpty()) Text(status.storageError, color = MaterialTheme.colorScheme.error)
 
             for (req in oauth) Card(Modifier.fillMaxWidth().clickable { deciding = req }) {
                 Column(Modifier.padding(12.dp)) {
@@ -442,7 +445,7 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
             if (hooks?.backgroundSupported == true) Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clickable { apply(status.config.copy(availability = "background")) }) {
                 RadioButton(status.availability == "background", onClick = { apply(status.config.copy(availability = "background")) })
-                Text("Background access, with an ongoing notification and Stop")
+                Text(hooks.backgroundLabel)
             }
             Text("Connection protocol", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

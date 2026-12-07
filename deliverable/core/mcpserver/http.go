@@ -173,7 +173,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.connected[client.ID] = now
 	s.mu.Unlock()
-	_ = s.db.touchClient(r.Context(), client.ID, now)
+	s.recordStorageFailure(s.db.touchClient(r.Context(), client.ID, now))
 
 	if req.Method != "initialize" {
 		sid := r.Header.Get("Mcp-Session-Id")
@@ -213,7 +213,9 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) statusEntry(clientID, status string) {
 	e := &Entry{ClientID: clientID, Time: s.now(), Kind: "status", Status: status}
-	if s.db.addEntry(context.Background(), e, s.now()) == nil {
+	if err := s.db.addEntry(context.Background(), e, s.now()); err != nil {
+		s.recordStorageFailure(err)
+	} else {
 		s.opts.Emit("mcp.activity", e)
 	}
 }
@@ -243,7 +245,9 @@ func (s *Server) initialize(w http.ResponseWriter, c *Client, params json.RawMes
 	s.mu.Unlock()
 	w.Header().Set("Mcp-Session-Id", sid)
 	e := &Entry{ClientID: c.ID, Time: now, Kind: "connected", Status: "connected"}
-	if s.db.addEntry(context.Background(), e, now) == nil {
+	if err := s.db.addEntry(context.Background(), e, now); err != nil {
+		s.recordStorageFailure(err)
+	} else {
 		s.opts.Emit("mcp.activity", e)
 	}
 	s.emitClients()

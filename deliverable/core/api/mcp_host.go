@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -95,8 +96,7 @@ func (c *Core) mcpServer() (*mcpserver.Server, error) {
 	mcpserver.Instructions = MCPServerInstructions
 	db, err := mcpserver.OpenDB(c.ctx, "sqlite3-fk-wal", filepath.Join(c.cfg.DataDir, "mcp.db"))
 	if err != nil {
-		c.mcp.openErr = err
-		return nil, err
+		return nil, c.mcpOpenError(err)
 	}
 	if c.mcp.audit == nil {
 		c.mcp.audit = tb.NewMemoryAudit()
@@ -114,11 +114,19 @@ func (c *Core) mcpServer() (*mcpserver.Server, error) {
 		Logf: func(format string, args ...any) { c.log.Info().Msgf(format, args...) }})
 	if err != nil {
 		_ = db.Close()
-		c.mcp.openErr = err
-		return nil, err
+		return nil, c.mcpOpenError(err)
 	}
 	c.mcp.server, c.mcp.db = srv, db
 	return srv, nil
+}
+
+// mcpOpenError runs under mcp.mu. A capacity failure is retryable when space is freed.
+func (c *Core) mcpOpenError(err error) error {
+	if mcpserver.IsStorageFull(err) {
+		return fmt.Errorf("MCP storage could not open. Free disk space and reopen MCP server settings: %w", err)
+	}
+	c.mcp.openErr = err
+	return err
 }
 
 // mcpAvailabilityChanged recomputes whether the server may serve: while the app is visible, or
@@ -276,6 +284,7 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 	ctx := c.ctx
 	switch method {
 	case "mcp.status":
+		c.mcpAvailabilityChanged()
 		return srv.Status(), true, nil
 	case "mcp.configure":
 		cfg, err := parse[mcpserver.Config](params)
