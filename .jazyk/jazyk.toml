@@ -5,4 +5,4 @@ id = "most"
 name = "most"
 docs = ["*.md", "!AGENTS.md"]
 roots = ["README.md"]
-source = ["out/**"]
+source = ["out/**", "!out/build/**", "!out/third_party/**", "!out/app/**/build/**"]
