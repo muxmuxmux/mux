@@ -91,6 +91,11 @@ jobs:
           fi
           test -n "$manager" && test -x "$manager"
           "$manager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          ndk="$ANDROID_HOME/ndk/27.1.12297006"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+          for variable in ANDROID_NDK_HOME ANDROID_NDK_ROOT NDK_HOME NDK_ROOT; do
+            printf '%s=%s\n' "$variable" "$ndk" >> "$GITHUB_ENV"
+          done
           df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
       - name: Check protobuf standard imports
         run: |
