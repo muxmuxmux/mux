@@ -1,0 +1,76 @@
+name: Private direct Android stage
+
+on:
+  push:
+    branches: [preflight/private-android-stage]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: github.repository == 'smotanacom/most' && github.ref == 'refs/heads/preflight/private-android-stage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 105
+    env:
+      REVISION: 05d4b4cd734926b349330eb4cc03ef9e0cdcc847
+      REVIEWED_DIGEST: 30e03e18892c01b03b45b35e1eaf823a920364ea945a2f09f308409ec2a39281
+      VERSION: '1.0.36'
+      VERSION_CODE: '2026120604'
+      CARGO_BUILD_JOBS: '2'
+      GRADLE_OPTS: -Dorg.gradle.workers.max=2
+      MUX_RELEASE_NOTES: Delete calendar events and edit this and future occurrences. Chat timelines use consistent day dividers. Set all Mux AI approvals at once. Includes media Save and Share, improved playback, group profiles, avatars and dial pad updates.
+    steps:
+      - name: Verify the private signed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REVIEWED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          test "$REVISION" != "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION" --jq '[.sha,.commit.verification.verified] | @tsv')" = "$(printf '%s\ttrue' "$REVISION")"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: deliverable/core/go.mod
+          cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify tooling and record available workspace
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
+          command -v protoc ninja rustup
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
+      - name: Run full Android gates and produce unsigned direct APK
+        run: |
+          set -euo pipefail
+          trap 'df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"' EXIT
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deliverable/scripts/tests -p 'test_release_*.py'
+          inputs="$RUNNER_TEMP/release-inputs"
+          stage="$RUNNER_TEMP/android-stage"
+          python3 deliverable/scripts/release-coordinator.py prepare \
+            --revision "$REVISION" --version "$VERSION" --version-code "$VERSION_CODE" \
+            --directory "$inputs" --reviewed-source-sha256 "$REVIEWED_DIGEST"
+          python3 deliverable/scripts/mux-apk.py build --source "$inputs/mux-source.zip" \
+            --source-sha256 "$REVIEWED_DIGEST" --version-code "$VERSION_CODE" --version-name "$VERSION" \
+            --build-tools "$ANDROID_HOME/build-tools/36.0.0" --stage "$stage"
+          printf 'source=%s\nworkflow=%s\nrun=%s\n' "$REVISION" "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$stage/provenance.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mux-private-direct-unsigned
+          path: |
+            ${{ runner.temp }}/android-stage/
+            ${{ runner.temp }}/release-inputs/
+          if-no-files-found: error
+          retention-days: 7
