@@ -66,7 +66,7 @@ def validate(args):
 # The website and infrastructure are repository neighbors, outside the release archive.
 SOURCE_PATHS = {
     "out": ("LICENSE", *(f"out/{part}" for part in (
-        ".gitignore", "LICENSE", "NOTICE", "app", "brand", "core", "deps.lock",
+        ".gitignore", "COPYRIGHT", "LICENSE", "NOTICE", "app", "brand", "core", "deps.lock",
         "fastlane", "fdroid", "licenses", "mac", "scripts",
     ))),
     "deliverable": ("LICENSE", "deliverable", "fastlane"),
