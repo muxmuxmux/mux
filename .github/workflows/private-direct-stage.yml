@@ -54,11 +54,13 @@ jobs:
             mkdir -p "$RUNNER_TEMP/protobuf"
             (
               cd "$RUNNER_TEMP/protobuf"
-              apt-get download protobuf-compiler libprotobuf32t64 libprotoc32t64
+              apt-get download protobuf-compiler libprotobuf32t64 libprotoc32t64 libprotobuf-dev
               for package in ./*.deb; do dpkg-deb -x "$package" .; done
             )
             printf '%s\n' "$RUNNER_TEMP/protobuf/usr/bin" >> "$GITHUB_PATH"
             printf 'LD_LIBRARY_PATH=%s\n' "$RUNNER_TEMP/protobuf/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+            test -f "$RUNNER_TEMP/protobuf/usr/include/google/protobuf/duration.proto"
+            printf 'PROTOC_INCLUDE=%s\n' "$RUNNER_TEMP/protobuf/usr/include" >> "$GITHUB_ENV"
           fi
           manager="$(command -v sdkmanager || true)"
           if [[ -z "$manager" ]]; then
