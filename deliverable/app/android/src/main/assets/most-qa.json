@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261206-dial-contact-name-save",
+  "buildId": "android-20261206-calendar-chat-approvals",
   "items": [
     {
       "id": "connect-scan-opens-profile",
@@ -2331,6 +2331,26 @@
       "id": "dial-round-keypad-controls",
       "description": "Use the circular number keys and Call button",
       "destination": "inbox"
+    },
+    {
+      "id": "calendar-delete-event",
+      "description": "Delete an event from a writable calendar",
+      "destination": "calendar"
+    },
+    {
+      "id": "calendar-edit-this-and-future",
+      "description": "Edit this and future occurrences of a repeating event",
+      "destination": "calendar"
+    },
+    {
+      "id": "chat-day-dividers",
+      "description": "Chat day dividers stay consistent when loading older messages",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-ai-global-approvals",
+      "description": "Apply one approval policy to all Mux AI groups",
+      "destination": "settings"
     }
   ]
 }
