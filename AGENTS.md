@@ -272,7 +272,7 @@ state the concrete missing capability once. With no Jazyk MCP connection, use
 
 Document sets:
 
-- `most` (most): docs `*.md` (1 exclusion), roots `README.md`, source `deliverable/**`
+- `most` (most): docs `*.md` (1 exclusion), roots `README.md`, source `out/**`
 
 `.jazyk/jazyk.toml` is authoritative. Use `list_document_sets` when a set-local
 operation needs an ID. Do not guess an ambiguous set or reuse IDs across sets.
