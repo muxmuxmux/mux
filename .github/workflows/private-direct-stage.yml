@@ -69,6 +69,17 @@ jobs:
           test -n "$manager" && test -x "$manager"
           "$manager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
           df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
+      - name: Check protobuf standard imports
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/proto-check.XXXXXX")"
+          trap 'rm -rf "$scratch"' EXIT
+          include="${PROTOC_INCLUDE:-/usr/include}"
+          test -r "$include/google/protobuf/duration.proto"
+          printf '%s\n' 'syntax = "proto3";' 'import "google/protobuf/duration.proto";' \
+            'message ImportCheck { google.protobuf.Duration duration = 1; }' > "$scratch/check.proto"
+          protoc -I "$scratch" -I "$include" --descriptor_set_out="$scratch/check.pb" "$scratch/check.proto"
+          test -s "$scratch/check.pb"
       - name: Run full Android gates and produce unsigned direct APK
         run: |
           set -euo pipefail
