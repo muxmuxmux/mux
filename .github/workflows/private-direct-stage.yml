@@ -48,8 +48,24 @@ jobs:
         run: |
           set -euo pipefail
           df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
-          command -v protoc ninja rustup
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          command -v ninja
+          command -v rustup
+          if ! command -v protoc; then
+            mkdir -p "$RUNNER_TEMP/protobuf"
+            (
+              cd "$RUNNER_TEMP/protobuf"
+              apt-get download protobuf-compiler libprotobuf32t64 libprotoc32t64
+              for package in ./*.deb; do dpkg-deb -x "$package" .; done
+            )
+            printf '%s\n' "$RUNNER_TEMP/protobuf/usr/bin" >> "$GITHUB_PATH"
+            printf 'LD_LIBRARY_PATH=%s\n' "$RUNNER_TEMP/protobuf/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+          fi
+          manager="$(command -v sdkmanager || true)"
+          if [[ -z "$manager" ]]; then
+            manager="$(find "$ANDROID_HOME" -type f -path '*/bin/sdkmanager' -print -quit)"
+          fi
+          test -n "$manager" && test -x "$manager"
+          "$manager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
           df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
       - name: Run full Android gates and produce unsigned direct APK
         run: |
