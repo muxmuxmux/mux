@@ -20,6 +20,7 @@ import zipfile
 
 
 PUBLIC_REPO = "muxmuxmux/mux"
+REPOSITORY_ID = 1468176263
 PLAY_PACKAGE = "app.getmux"
 PLAY_SCOPE = "https://www.googleapis.com/auth/androidpublisher"
 PLAY_API = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PLAY_PACKAGE}"
@@ -184,18 +185,63 @@ def verify_github_release(args, release, expected):
     return assets
 
 
-def github_draft(args, expected, release):
+def verified_source_commit(args):
+    repo_url = f"repos/{PUBLIC_REPO}"
+    repo = json.loads(output("gh", "api", repo_url))
+    require(repo["full_name"] == PUBLIC_REPO and repo["id"] == REPOSITORY_ID and repo["private"] is False,
+            "publication repository does not match the verified public transfer destination")
+    ref = json.loads(output("gh", "api", f"{repo_url}/git/ref/tags/source-v{args.version}"))["object"]
+    sha = ref["sha"]
+    require(ref["type"] == "commit" and re.fullmatch(r"[a-f0-9]{40}", sha),
+            "reviewed source tag must point directly to a commit")
+    commit = json.loads(output("gh", "api", f"{repo_url}/git/commits/{sha}"))
+    require(commit["sha"] == sha and not commit["parents"], "reviewed source commit must have no parents")
+    tree = json.loads(output("gh", "api", f"{repo_url}/git/trees/{commit['tree']['sha']}?recursive=1"))
+    require(not tree["truncated"], "reviewed source tree listing is incomplete")
+    files = {}
+    for item in tree["tree"]:
+        if item["type"] == "tree":
+            continue
+        require(item["type"] == "blob" and item["mode"] in ("100644", "100755") and item["path"] not in files,
+                "reviewed source tree contains an unexpected entry")
+        files[item["path"]] = (item["mode"], item["sha"])
+
+    with zipfile.ZipFile(args.directory / "mux-source.zip") as archive:
+        entries = archive.infolist()
+        require(len(entries) == len(files) and set(archive.namelist()) == files.keys(),
+                "reviewed source tag paths differ from the release ZIP")
+        for entry in entries:
+            mode = entry.external_attr >> 16
+            require(stat.S_ISREG(mode), "reviewed source ZIP contains a non-file entry")
+            digest = hashlib.sha1(f"blob {entry.file_size}\0".encode())
+            with archive.open(entry) as data:
+                for block in iter(lambda: data.read(1024 * 1024), b""):
+                    digest.update(block)
+            expected_mode = "100755" if mode & stat.S_IXUSR else "100644"
+            require(files[entry.filename] == (expected_mode, digest.hexdigest()),
+                    "reviewed source tag contents or executable modes differ from the release ZIP")
+    return sha
+
+
+def check_release_tag(tag, source, *, required=False):
+    ref = f"refs/tags/{tag}"
+    actual = output("git", "ls-remote", "--refs", f"https://github.com/{PUBLIC_REPO}.git", ref)
+    require(actual == f"{source}\t{ref}" or (not required and not actual),
+            "release tag does not point to the reviewed source-only commit")
+
+
+def github_draft(args, expected, release, source):
     tag = f"v{args.version}"
+    check_release_tag(tag, source)
     if release is None:
-        public_main = output("gh", "api", f"repos/{PUBLIC_REPO}/git/ref/heads/main", "--jq", ".object.sha")
-        require(re.fullmatch(r"[a-f0-9]{40}", public_main), "cannot pin the public downloads repository target")
         subprocess.run(
-            ["gh", "release", "create", tag, "--repo", PUBLIC_REPO, "--target", public_main, "--draft",
+            ["gh", "release", "create", tag, "--repo", PUBLIC_REPO, "--target", source, "--draft",
              "--title", f"Mux {args.version}", "--notes-file", str(args.directory / "release-notes.md")], check=True,
         )
         release = selected_release(github_releases(), tag)
     asset_digests = verify_github_release(args, release, expected)
-    require(release["draft"], "GitHub release changed while preparing its draft")
+    require(release["draft"] and release["target_commitish"] == source,
+            "GitHub draft must target the reviewed source-only commit")
     missing = [str(args.directory / name) for name in expected if name not in asset_digests]
     if missing:
         subprocess.run(["gh", "release", "upload", tag, "--repo", PUBLIC_REPO, *missing], check=True)
@@ -204,6 +250,7 @@ def github_draft(args, expected, release):
     result = json.loads(output("gh", "api", "--method", "PATCH", f"repos/{PUBLIC_REPO}/releases/{release['id']}",
                                "-f", f"name={release['name']}"))
     verify_github_draft(args, expected, release["id"], result)
+    require(result["target_commitish"] == source, "GitHub draft target changed")
     return release["id"]
 
 
@@ -212,15 +259,19 @@ def verify_github_draft(args, expected, release_id, release):
             and release["id"] == release_id and release["draft"], "verified GitHub draft changed")
 
 
-def publish_github(args, expected, release_id):
+def publish_github(args, expected, release_id, source):
+    tag = f"v{args.version}"
+    check_release_tag(tag, source)
     current = json.loads(output("gh", "api", f"repos/{PUBLIC_REPO}/releases/{release_id}"))
-    require(verify_github_release(args, current, expected) == expected and current["id"] == release_id,
+    require(verify_github_release(args, current, expected) == expected and current["id"] == release_id
+            and current["target_commitish"] == source,
             "GitHub draft assets changed before publication")
     if current["draft"]:
         result = json.loads(output("gh", "api", "--method", "PATCH", f"repos/{PUBLIC_REPO}/releases/{release_id}",
                                    "-F", "draft=false", "-f", "make_latest=true"))
         require(verify_github_release(args, result, expected) == expected
                 and result["id"] == release_id and not result["draft"], "GitHub publication did not read back")
+    check_release_tag(tag, source, required=True)
 
 
 class Play:
@@ -336,8 +387,10 @@ def publish_play(service, code, bundle, digest, wanted):
 
 def publish(args):
     expected = verify_assets(args)
+    source = verified_source_commit(args)
     tag = f"v{args.version}"
     prior = github_check(args, tag)
+    check_release_tag(tag, source, required=bool(prior and not prior["draft"]))
     if prior:
         verify_github_release(args, prior, expected)
     service = Play(os.environ["MUX_PLAY_INTERNAL_TRACK"])
@@ -350,12 +403,12 @@ def publish(args):
         require(play_done, "GitHub release is already public but the exact Play release is missing")
         print("Verified existing GitHub and Play Internal releases")
         return
-    draft = github_draft(args, expected, prior)
+    draft = github_draft(args, expected, prior, source)
     print("Verified complete GitHub draft and Contents write permission", flush=True)
     if not play_done:
         publish_play(service, args.version_code, bundle, digest, wanted)
     print("Verified Play Internal testing release", args.version_code, flush=True)
-    publish_github(args, expected, draft)
+    publish_github(args, expected, draft, source)
     print("Verified public GitHub release", tag)
 
 

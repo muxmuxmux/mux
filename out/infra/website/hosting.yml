@@ -6,6 +6,16 @@ Parameters:
     Type: AWS::Route53::HostedZone::Id
     Description: The existing public Route 53 zone for getmux.app
 
+  WebsiteDeployTrust:
+    Type: String
+    Default: legacy
+    AllowedValues: [legacy, transition, destination]
+    Description: Which exact immutable GitHub main subjects may assume the deploy role
+
+Conditions:
+  TrustLegacyRepository: !Not [!Equals [!Ref WebsiteDeployTrust, destination]]
+  TrustDestinationRepository: !Not [!Equals [!Ref WebsiteDeployTrust, legacy]]
+
 Resources:
   SiteBucket:
     Type: AWS::S3::Bucket
@@ -174,7 +184,15 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: 'repo:smotanacom@186217045/most@1468176263:ref:refs/heads/main'
+                token.actions.githubusercontent.com:sub:
+                  - !If
+                    - TrustLegacyRepository
+                    - 'repo:smotanacom@186217045/most@1468176263:ref:refs/heads/main'
+                    - !Ref AWS::NoValue
+                  - !If
+                    - TrustDestinationRepository
+                    - 'repo:muxmuxmux@363634621/mux@1468176263:ref:refs/heads/main'
+                    - !Ref AWS::NoValue
       Policies:
         - PolicyName: publish-site
           PolicyDocument:

@@ -2,11 +2,14 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+import hashlib
 import json
 import runpy
+import stat
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 
@@ -21,6 +24,18 @@ class PublishTest(unittest.TestCase):
         self.args = SimpleNamespace(version="1.0.0", version_code=4, directory=Path(scratch.name))
         for name in (*self.module["PUBLIC_ASSETS"], "mux-play.aab"):
             (self.args.directory / name).write_text(name)
+        self.source = "a" * 40
+        self.repository_id = 1468176263
+        self.source_parents = []
+        self.tree_truncated = False
+        self.tree_mode = "100755"
+        self.release_ref = None
+        self.source_blob = b"fixture source"
+        entry = zipfile.ZipInfo("out/scripts/fixture.sh")
+        entry.create_system = 3
+        entry.external_attr = (stat.S_IFREG | 0o755) << 16
+        with zipfile.ZipFile(self.args.directory / "mux-source.zip", "w") as archive:
+            archive.writestr(entry, self.source_blob)
         (self.args.directory / "release-notes.md").write_text("Make release publication recoverable.")
         self.module["assemble"](self.args)
         self.expected = self.module["verify_assets"](self.args)
@@ -50,16 +65,30 @@ class PublishTest(unittest.TestCase):
     def draft(self, names=(), *, public=False):
         return {
             "tag_name": "v1.0.0", "id": 125, "name": "Mux 1.0.0", "draft": not public, "prerelease": False,
-            "body": "Make release publication recoverable.",
+            "body": "Make release publication recoverable.", "target_commitish": self.source,
             "assets": [{"name": name, "digest": self.expected[name], "state": "uploaded"} for name in names],
         }
 
     def cli_read(self, *cmd):
+        if cmd[:2] == ("git", "ls-remote"):
+            self.assertEqual(cmd[-2], "https://github.com/muxmuxmux/mux.git")
+            if self.release_ref is not None:
+                return f"{self.release_ref}\t{cmd[-1]}"
+            return f"{self.source}\t{cmd[-1]}" if self.release and not self.release["draft"] else ""
+        if cmd == ("gh", "api", "repos/muxmuxmux/mux"):
+            return json.dumps({"full_name": "muxmuxmux/mux", "id": self.repository_id, "private": False})
         self.assertTrue(any(arg.startswith("repos/muxmuxmux/mux/") for arg in cmd))
+        if "git/ref/tags/source-v1.0.0" in str(cmd):
+            return json.dumps({"object": {"sha": self.source, "type": "commit"}})
+        if "git/commits/" in str(cmd):
+            return json.dumps({"sha": self.source, "tree": {"sha": "b" * 40}, "parents": self.source_parents})
+        if "git/trees/" in str(cmd):
+            digest = hashlib.sha1(f"blob {len(self.source_blob)}\0".encode() + self.source_blob).hexdigest()
+            return json.dumps({"truncated": self.tree_truncated, "tree": [
+                {"mode": self.tree_mode, "type": "blob", "path": "out/scripts/fixture.sh", "sha": digest},
+            ]})
         if "--paginate" in cmd:
             return json.dumps([[self.release] if self.release else []])
-        if "git/ref/heads/main" in str(cmd):
-            return "a" * 40
         if "PATCH" not in cmd:
             return json.dumps(self.release)
         if "draft=false" in cmd:
@@ -78,6 +107,7 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--repo") + 1], "muxmuxmux/mux")
         if "create" in cmd:
             self.assertIn("--draft", cmd)
+            self.assertEqual(cmd[cmd.index("--target") + 1], self.source)
             self.release = self.draft()
             self.events.append("github-draft-created")
         elif "upload" in cmd:
@@ -178,6 +208,37 @@ class PublishTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact Play release is missing"):
             self.run_publish()
         self.assertNotIn("play-upload", self.events)
+
+    def test_wrong_repo_id_stops_before_any_writes(self):
+        self.repository_id = 1474714593
+        with self.assertRaisesRegex(ValueError, "transfer destination"):
+            self.run_publish()
+        self.assertEqual(self.events, [])
+
+    def test_source_tag_must_be_a_complete_standalone_match(self):
+        for attr, value, message in (
+            ("source_parents", ["b" * 40], "no parents"),
+            ("tree_truncated", True, "listing is incomplete"),
+            ("tree_mode", "100644", "executable modes differ"),
+            ("source_blob", b"altered data", "contents or executable modes differ"),
+        ):
+            with self.subTest(attr=attr), patch.object(self, attr, value):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_publish()
+        self.assertEqual(self.events, [])
+
+    def test_wrong_release_tag_stops_before_any_writes(self):
+        self.release_ref = "b" * 40
+        with self.assertRaisesRegex(ValueError, "release tag does not point"):
+            self.run_publish()
+        self.assertEqual(self.events, [])
+
+    def test_wrong_draft_target_stops_before_upload(self):
+        self.release = self.draft()
+        self.release["target_commitish"] = "main"
+        with self.assertRaisesRegex(ValueError, "draft must target"):
+            self.run_publish()
+        self.assertEqual(self.events, [])
 
 
 if __name__ == "__main__":

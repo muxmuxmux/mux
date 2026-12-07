@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   package:
-    if: github.repository == 'smotanacom/most' && github.ref == 'refs/heads/main'
+    if: github.repository == 'muxmuxmux/mux' && github.repository_id == '1468176263' && github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 120
     environment: ${{ inputs.sign && 'macos-release' || '' }}

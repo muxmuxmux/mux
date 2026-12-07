@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_revision:
-        description: Full GitHub-verified signed commit SHA currently on private main
+        description: Full GitHub-verified signed commit SHA currently on muxmuxmux/mux main
         required: true
         type: string
       version:
@@ -20,7 +20,7 @@ on:
         required: true
         type: string
       reviewed_source_sha256:
-        description: Approved Corresponding Source digest from a private staging run
+        description: Approved Corresponding Source digest from a staging run
         required: false
         type: string
       publish:
@@ -38,7 +38,7 @@ concurrency:
 
 jobs:
   plan:
-    if: github.repository == 'smotanacom/most' && github.ref == 'refs/heads/main'
+    if: github.repository == 'muxmuxmux/mux' && github.repository_id == '1468176263' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -200,11 +200,13 @@ jobs:
           printf '%s\n' '### F-Droid candidate' 'Private unsigned APK and disabled recipe built. Official listing still requires approved public Git source and F-Droid review, signing and publication.' >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    if: inputs.publish
+    if: inputs.publish && github.repository == 'muxmuxmux/mux' && github.repository_id == '1468176263' && github.ref == 'refs/heads/main'
     needs: [plan, macos, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release-publish
+    permissions:
+      contents: write
     env:
       REVISION: ${{ inputs.source_revision }}
       VERSION: ${{ inputs.version }}
@@ -237,7 +239,7 @@ jobs:
           python3 out/scripts/release-coordinator.py assemble --directory "$dest" --version "$VERSION" --version-code "$VERSION_CODE"
       - name: Verify the GitHub draft, publish to Play and publish GitHub
         env:
-          GH_TOKEN: ${{ secrets.MUX_PUBLIC_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           MUX_PLAY_SERVICE_ACCOUNT: ${{ secrets.MUX_PLAY_SERVICE_ACCOUNT }}
           MUX_PLAY_INTERNAL_TRACK: ${{ vars.MUX_PLAY_INTERNAL_TRACK }}
         shell: bash
