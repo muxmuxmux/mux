@@ -1,4 +1,4 @@
-name: Private direct Android stage
+name: Direct Android build with encrypted handoff
 
 on:
   push:
@@ -9,8 +9,7 @@ permissions:
 
 jobs:
   android:
-    # Fill in the confirmed post-cutover private repository before enabling the job.
-    if: github.repository == 'verified-private-owner/verified-private-repo' && github.repository_id == '1468176263' && github.event.repository.private && github.ref == 'refs/heads/preflight/private-android-stage'
+    if: github.repository == 'muxmuxmux/mux' && github.repository_id == '1468176263' && github.event.repository.private == false && github.ref == 'refs/heads/preflight/private-android-stage'
     runs-on: ubuntu-24.04
     timeout-minutes: 105
     env:
@@ -100,12 +99,13 @@ jobs:
           trap 'rm -rf "$scratch"' EXIT
           include="${MUX_PROTOBUF_HEADERS:-/usr/include}"
           test -r "$include/google/protobuf/duration.proto"
+          mkdir -p "$scratch/src/proto"
           printf '%s\n' 'syntax = "proto3";' 'import "google/protobuf/duration.proto";' \
-            'message ImportCheck { google.protobuf.Duration duration = 1; }' > "$scratch/check.proto"
+            'message ImportCheck { google.protobuf.Duration duration = 1; }' > "$scratch/src/proto/backup.proto"
           (
             cd "$scratch"
-            protoc --descriptor_set_out=default.pb check.proto
-            protoc -I . --descriptor_set_out=explicit.pb check.proto
+            protoc --descriptor_set_out=default.pb src/proto/backup.proto
+            protoc -I . --descriptor_set_out=explicit.pb src/proto/backup.proto
             test -s default.pb && test -s explicit.pb
           )
       - name: Run full Android gates and produce unsigned direct APK
@@ -142,11 +142,50 @@ jobs:
           wait "$build_pid"
           build_pid=
           printf 'source=%s\nworkflow=%s\nrun=%s\n' "$REVISION" "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$stage/provenance.txt"
+      - name: Encrypt the verified stage for local signing
+        env:
+          ARTIFACT_RECIPIENT: |
+            -----BEGIN CERTIFICATE-----
+            MIIEQTCCAqmgAwIBAgIUQsjwjmfsZGwkb2CUXRD9ejFhWU4wDQYJKoZIhvcNAQEL
+            BQAwMDEuMCwGA1UEAwwlTXV4IDEuMC4zNiBvbmUtcnVuIGFydGlmYWN0IHJlY2lw
+            aWVudDAeFw0yNjEyMDcwMTQ2MjRaFw0yNzAxMDYwMTQ2MjRaMDAxLjAsBgNVBAMM
+            JU11eCAxLjAuMzYgb25lLXJ1biBhcnRpZmFjdCByZWNpcGllbnQwggGiMA0GCSqG
+            SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDsQe5BGakO7YWI2g8dVmDTIJOzC5TL/qt4
+            vzQ1QJYRU+Md4xogu28z+HPt49Q8L3smV/tYgbgHpf+RZo3ic3FVI6iwVKJKfATR
+            nySunVU8Bpot2wDpbrVvYK4cqzkll8VEYeqo7dJ4yD1dcNOIIRDzUWCAhVGn0S5d
+            gHo19R5tNAcgFHt/Ccf09IY/QUO9gDnP/R8+OZYh60eH8luhgNXcuQUfgAixmW3I
+            GFbpeWJtUh1/HR3RaP+0laOkQp605sEVzd/aIsTaUbGdcwe5llKz8PTznhLpG1Kq
+            reiUDwbXDi62D+h3JUn0N71PWNSxCfQxiGRuI//PlLndl3uRxgP8U7aT6aRlT6fG
+            YPXvh+jzbpr5/CALWXtPmkifJmSwikqE1J0MZ8ImT7iQsjpfqTKOKuG/9bCHEvRr
+            NvPXdqTnDHV7G1D+ims8k46en3DiYN3JeH2E2awlnU5PjtiBDmnNAXncznAkaWtx
+            tdVU6zuGh9IJFn14qYl0VW0zICExYgECAwEAAaNTMFEwHQYDVR0OBBYEFJJJCGtM
+            xSau8HuxkNMK1lOprV/pMB8GA1UdIwQYMBaAFJJJCGtMxSau8HuxkNMK1lOprV/p
+            MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBANugfJux/wE3BCYr
+            XULynioRAIH1ZNZ3uxnjkGPAG9KUCQyAtW+hoiYNqQiBL6RJZOtG7PjGTir6oecX
+            7hwRnrJs41vNtrk+jpJPNW58OQUWSw2rMZom6TgANk66pWrnkK0PXhFYPBB6vl0c
+            fCeXv31/JlH+xDUYa1bt0BTvjqKlYys9hMV0ORWLyd3PsGi6QDAoZ4ZqwKO1Z8JP
+            3MeVOpC7y0Hxb8LIhx3owqPLGo3JdZPwoPw2DXpzvqUH6dbIKD/XaKphqwhOyLYD
+            hk2GtBDmpTmGkExy8BjE4av/9Xb2/Q4w4xO/QB79djw94pGz76fbCc5Rq3i90Nhs
+            18sFc+3UXZhQw38rTiFakNoh+LZiHVKVmaQO6ziEnr+qd6AcaZS2rpbo3McXVksh
+            +VUWZ19cAeX0GUHkZ4XsBv1kBlZpfF4zUfCjfIPDJCoiZBXWQmskLN4aTM+hSy2g
+            q3ODFs2U3jiHAFAWt1osB2vqV3iKjsQR1IUirQTulc0IhlwtaQ==
+            -----END CERTIFICATE-----
+        run: |
+          set -euo pipefail
+          umask 077
+          recipient="$RUNNER_TEMP/artifact-recipient.pem"
+          printf '%s\n' "$ARTIFACT_RECIPIENT" > "$recipient"
+          artifact="$RUNNER_TEMP/mux-direct-136.cms"
+          trap 'rm -f "$artifact"' EXIT
+          tar -c -C "$RUNNER_TEMP/android-stage" mux-unsigned.apk build.json provenance.txt \
+            -C "$RUNNER_TEMP/release-inputs" mux-source.zip |
+            openssl cms -encrypt -aes-256-gcm -stream -binary -outform DER -out "$artifact" "$recipient"
+          test -s "$artifact"
+          trap - EXIT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: mux-private-direct-unsigned
-          path: |
-            ${{ runner.temp }}/android-stage/
-            ${{ runner.temp }}/release-inputs/
+          name: mux-direct-136-encrypted
+          path: ${{ runner.temp }}/mux-direct-136.cms
+          compression-level: 0
           if-no-files-found: error
           retention-days: 7
