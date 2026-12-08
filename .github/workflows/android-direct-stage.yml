@@ -1,0 +1,197 @@
+name: Direct Android build with encrypted handoff
+
+on:
+  push:
+    branches: [staging/android-direct-v1.0.41]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: github.repository == 'muxmuxmux/mux' && github.repository_id == '1468176263' && github.event.repository.private == false && github.ref == 'refs/heads/staging/android-direct-v1.0.41'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 105
+    env:
+      REVISION: 8ede500c678afe3b521def7fb215d90938e629a8
+      REVIEWED_DIGEST: 1a37edf0e1c40cc2e78041796aa0d1372199b5751cf3e137a4a8e8f0288427f9
+      VERSION: '1.0.41'
+      VERSION_CODE: '2026120803'
+      ORIGINAL_REVISION: 1e172996a79a4e4a90a424b0ed16f1f5a9f014de
+      CARGO_BUILD_JOBS: '2'
+      GRADLE_OPTS: -Dorg.gradle.workers.max=2
+      MUX_RELEASE_NOTES: Reduce background battery use with per-account connection check pacing, bounded avatar scans, reusable foreground timer handling, and fewer unrelated email and Takeout scans. Improve contact suggestions and preserve reviewed matches and pins in portable archives.
+    steps:
+      - name: Verify the signed corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REVIEWED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          test "$REVISION" != "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION" --jq '[.sha,.commit.verification.verified] | @tsv')" = "$(printf '%s\ttrue' "$REVISION")"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - name: Reclaim stock hosted runner tools unused by Android
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
+          # The exact build uses Go, Java, Rust, Ninja, and the pinned Android SDK/NDK.
+          # Leave the runner, actions cache, and existing project workspace alone.
+          for path in /usr/share/dotnet /opt/ghc /usr/local/share/boost; do
+            if [[ -d "$path" && ! -L "$path" ]]; then
+              sudo du -sh "$path"
+              sudo rm -rf --one-file-system -- "$path"
+            fi
+          done
+          sdk="$(realpath "$ANDROID_HOME")"
+          test "$sdk" = /usr/local/lib/android/sdk
+          for path in "$sdk"/ndk/[0-9]* "$sdk"/system-images; do
+            case "$path" in "$sdk/ndk/27.1.12297006") continue ;; esac
+            if [[ -d "$path" && ! -L "$path" ]]; then
+              du -sh "$path"
+              sudo rm -rf --one-file-system -- "$path"
+            fi
+          done
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: deliverable/core/go.mod
+          cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify tooling and record available workspace
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
+          command -v ninja
+          command -v rustup
+          if ! command -v protoc; then
+            mkdir -p "$RUNNER_TEMP/protobuf"
+            (
+              cd "$RUNNER_TEMP/protobuf"
+              apt-get download protobuf-compiler libprotobuf32t64 libprotoc32t64 libprotobuf-dev
+              for package in ./*.deb; do dpkg-deb -x "$package" .; done
+            )
+            printf '%s\n' "$RUNNER_TEMP/protobuf/usr/bin" >> "$GITHUB_PATH"
+            printf 'LD_LIBRARY_PATH=%s\n' "$RUNNER_TEMP/protobuf/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+            test -f "$RUNNER_TEMP/protobuf/usr/include/google/protobuf/duration.proto"
+            printf 'MUX_PROTOBUF_HEADERS=%s\n' "$RUNNER_TEMP/protobuf/usr/include" >> "$GITHUB_ENV"
+          fi
+          manager="$(command -v sdkmanager || true)"
+          if [[ -z "$manager" ]]; then
+            manager="$(find "$ANDROID_HOME" -type f -path '*/bin/sdkmanager' -print -quit)"
+          fi
+          test -n "$manager" && test -x "$manager"
+          "$manager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          ndk="$ANDROID_HOME/ndk/27.1.12297006"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+          for variable in ANDROID_NDK_HOME ANDROID_NDK_ROOT NDK_HOME NDK_ROOT; do
+            printf '%s=%s\n' "$variable" "$ndk" >> "$GITHUB_ENV"
+          done
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
+      - name: Check protobuf standard imports
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/proto-check.XXXXXX")"
+          trap 'rm -rf "$scratch"' EXIT
+          include="${MUX_PROTOBUF_HEADERS:-/usr/include}"
+          test -r "$include/google/protobuf/duration.proto"
+          mkdir -p "$scratch/src/proto"
+          printf '%s\n' 'syntax = "proto3";' 'import "google/protobuf/duration.proto";' \
+            'message ImportCheck { google.protobuf.Duration duration = 1; }' > "$scratch/src/proto/backup.proto"
+          (
+            cd "$scratch"
+            protoc --descriptor_set_out=default.pb src/proto/backup.proto
+            protoc -I . --descriptor_set_out=explicit.pb src/proto/backup.proto
+            test -s default.pb && test -s explicit.pb
+          )
+      - name: Run full Android gates and produce unsigned direct APK
+        run: |
+          set -euo pipefail
+          # Bound disk monitoring to the owned build. Fail before the runner loses its logs.
+          export TMPDIR="$RUNNER_TEMP"
+          build_pid=
+          trap 'if [[ -n "$build_pid" ]]; then kill -TERM -- "-$build_pid" 2>/dev/null || true; fi; df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s out/scripts/tests -p 'test_release_*.py'
+          inputs="$RUNNER_TEMP/release-inputs"
+          stage="$RUNNER_TEMP/android-stage"
+          python3 out/scripts/release-coordinator.py prepare \
+            --revision "$REVISION" --version "$VERSION" --version-code "$VERSION_CODE" \
+            --directory "$inputs" --reviewed-source-sha256 "$REVIEWED_DIGEST"
+          setsid python3 out/scripts/mux-apk.py build --source "$inputs/mux-source.zip" \
+            --source-sha256 "$REVIEWED_DIGEST" --version-code "$VERSION_CODE" --version-name "$VERSION" \
+            --build-tools "$ANDROID_HOME/build-tools/36.0.0" --stage "$stage" &
+          build_pid=$!
+          while kill -0 "$build_pid" 2>/dev/null; do
+            available_kib="$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+            if (( available_kib < 1048576 )); then
+              echo "::error::Hosted build workspace dropped below 1 GiB before packaging completed."
+              kill -TERM -- "-$build_pid" 2>/dev/null || true
+              wait "$build_pid" || true
+              build_pid=
+              exit 1
+            fi
+            sleep 5
+          done
+          wait "$build_pid"
+          build_pid=
+          printf 'source=%s\noriginal_source=%s\nworkflow=%s\nrun=%s\n' "$REVISION" "$ORIGINAL_REVISION" "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$stage/provenance.txt"
+      - name: Encrypt the verified stage for local signing
+        env:
+          ARTIFACT_RECIPIENT: |
+            -----BEGIN CERTIFICATE-----
+            MIIEIDCCAoigAwIBAgIUcXnOE/vfi1bIPSK96/b2cEsK0wEwDQYJKoZIhvcNAQEL
+            BQAwMDEuMCwGA1UEAwwlTXV4IDEuMC40MSBvbmUtcnVuIGFydGlmYWN0IHJlY2lw
+            aWVudDAeFw0yNjEyMDgyMDEzNTZaFw0yNzAxMDcyMDEzNTZaMDAxLjAsBgNVBAMM
+            JU11eCAxLjAuNDEgb25lLXJ1biBhcnRpZmFjdCByZWNpcGllbnQwggGiMA0GCSqG
+            SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDuomN7ggNpEnPWtGAETXGWw2z0LYwe4PNL
+            C8kpqa91pgc6BkyCxOO9nAxc/9DR4Hbs7Ie72IxztuLSd0yF8aQEtPY6/t+e2rbG
+            KiBcQgIBhZ3KoQ/XtPg7Z+W9u9I1BBMIn+2HOVkvJaQGFTv398XABhSpEi1kbA9z
+            y1PBR774lORrMoKO1SDS9QVfgQkmAs4ue4FqHEzCVw6QCPIJzQSlUnMzAhKN4LxF
+            LGAakEB61usB+NECqGKlSum1941ynNQ4vQQUDAwqmN0BhExilQHS/G3h5L+dRIs8
+            IqF0Uwx3mcTMdFtfw3U9iibBKFs0kq4+Oh4CzlRZ/tqJrpJyFtzvttqtk88fzAzu
+            AWPJiHO+u1wvn71bJ0P8hgS3+aDfloP2lebz0Zeq47xttzvuIDjrr8PcO3dYfQB3
+            /JOTIq/PNgMQgptOsifhZVFfK+U/A59r2x5IU9yMv44mZhZv4FIzxX5vJoQrvXBd
+            6jcorxAA/y1mdmN1mkvm4z78QLUx3OsCAwEAAaMyMDAwHQYDVR0OBBYEFNNMR3zH
+            qt3VS/P3ZqDI+IQq2ch0MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQAD
+            ggGBAOTfTURnZ9Dqv+nbOcZAXySCvAKRYmw3nFMnHlB+BGQ/8dxwgundKk62C0+m
+            Zm/ZydxHlCPK1gVmfI4kLJ41T/jAzylcsIwIB1d8fSDcM/n0QGiwqleRLO0B2kwP
+            H0BHFd+akkO4Ik3gL7d8eKU2X7gVat6d/ZBQpoK8OtqbVlz/OVvdXsGBAR75qtlx
+            8K8jFqjbWzLIvs76Qr31ExIdQZwx2ygIGzQfnaF5EdkhZ+isedGQ1cYsx2JpiQvz
+            KR/lwTuvi9SY4aAYT+EA51FjdnIFb9HgdlBNR3YZkzfJiASPIKQsoEfeQ+ajGsAv
+            cNoWxtwfMPFmoynWsBJSJ/MJ+sLvqHb7rFw0THhS7T7wEa5Lm8z3Pos6vwqMle48
+            aaYfB/PB57JWOyMF4yaNJ9Pphf8nViwny2kXW69EzMVhHuUI90aOT7tkOmuXQu5m
+            4qcKxW2sr9BKRLq6YDKA3cm/5plZJpsVm9z0YOrdv6J7/AyTFcMBVtn5mZAlycFa
+            W9s1hw==
+            -----END CERTIFICATE-----
+        run: |
+          set -euo pipefail
+          umask 077
+          recipient="$RUNNER_TEMP/artifact-recipient.pem"
+          printf '%s\n' "$ARTIFACT_RECIPIENT" > "$recipient"
+          artifact="$RUNNER_TEMP/mux-direct-141.cms"
+          trap 'rm -f "$artifact"' EXIT
+          tar -c -C "$RUNNER_TEMP/android-stage" mux-unsigned.apk build.json provenance.txt \
+            -C "$RUNNER_TEMP/release-inputs" mux-source.zip |
+            openssl cms -encrypt -aes-256-gcm -stream -binary -outform DER -out "$artifact" "$recipient"
+          test -s "$artifact"
+          trap - EXIT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mux-direct-141-encrypted
+          path: ${{ runner.temp }}/mux-direct-141.cms
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
