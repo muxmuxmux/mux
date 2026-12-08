@@ -62,7 +62,7 @@ jobs:
           df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$ANDROID_HOME"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version-file: deliverable/core/go.mod
+          go-version-file: out/core/go.mod
           cache: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
