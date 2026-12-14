@@ -1,0 +1,31 @@
+{
+  "description": "Sends one message on an exact route (route_ref from mux_list_routes or a chat) and returns the send status, message ID and network. Use it whenever the user asks to send a message. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done. Pass a stable request_id; never resend after an unknown outcome.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "route_ref": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "reply_to_id": {
+        "type": "string",
+        "description": "Message ID in the same chat to reply to."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Stable ID; repeating the same request returns the same operation."
+      }
+    },
+    "required": [
+      "profile_id",
+      "route_ref",
+      "body"
+    ]
+  }
+}

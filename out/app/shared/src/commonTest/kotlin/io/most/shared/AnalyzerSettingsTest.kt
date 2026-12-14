@@ -1,0 +1,48 @@
+package io.most.shared
+
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class AnalyzerSettingsTest {
+    private val unavailable = AnalyzerStatus("global", true, 7, false, "runtime_unavailable", 8, 0)
+
+    @Test
+    fun availabilityPermissionsAndPendingHaveDistinctLabels() {
+        assertEquals("On-device Analyzer unavailable", unavailable.label)
+        val ready = unavailable.copy(runtimeAvailable = true, enabled = true)
+        assertEquals("Paused", ready.copy(enabled = false, reason = "disabled").label)
+        assertEquals("Paused in Incognito", ready.copy(reason = "incognito").label)
+        assertEquals("Waiting for suitable device conditions", ready.copy(reason = "host_ineligible").label)
+        assertEquals("Daily call limit reached", ready.copy(reason = "eligible", callsToday = 8).label)
+    }
+
+    @Test
+    fun profileCanPauseAndResumeWithoutRuntime() = runTest {
+        val calls = mutableListOf<Pair<String, String>>()
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                calls += method to params.toString()
+                val resumed = calls.size == 2
+                return Json.parseToJsonElement("""{"profile_id":"global","enabled":$resumed,"generation":${7 + calls.size},
+                    "runtime_available":false,"reason":"runtime_unavailable","call_limit":8,"calls_today":0}""")
+            }
+        })
+        val paused = api.setAnalyzerEnabled(unavailable, false)
+        assertEquals(8L, paused.generation)
+        assertEquals("Paused", paused.label)
+        assertEquals("On-device Analyzer unavailable", api.setAnalyzerEnabled(paused, true).label)
+        assertEquals(listOf(
+            "analyzer.set_enabled" to """{"profile_id":"global","generation":7,"enabled":false}""",
+            "analyzer.set_enabled" to """{"profile_id":"global","generation":8,"enabled":true}""",
+        ), calls)
+        assertFailsWith<CoreError> { api.analyzerStatus("other") }
+        assertFailsWith<CoreError> { api.setAnalyzerEnabled(unavailable.copy(profile = "other"), false) }
+    }
+}

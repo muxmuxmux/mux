@@ -1,0 +1,21 @@
+{{#approval_required}}
+{{>includes/replies/approval-required.mustache}}
+{{/approval_required}}
+{{#body_length}}
+body must be 1 to {{{limit}}} characters
+{{/body_length}}
+{{#chat_is_a_pending_request}}
+this chat is a pending request; accept it in Mux first
+{{/chat_is_a_pending_request}}
+{{#invalid_route_reference}}
+route_ref must come from a chat or mux_list_routes
+{{/invalid_route_reference}}
+{{#message_was_not_sent}}
+the message was not sent
+{{/message_was_not_sent}}
+{{#mux_cannot_send_to_this}}
+Mux cannot send to this chat now
+{{/mux_cannot_send_to_this}}
+{{#no_such_message}}
+no such message
+{{/no_such_message}}

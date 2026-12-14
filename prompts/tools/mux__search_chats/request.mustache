@@ -1,0 +1,25 @@
+{
+  "description": "Finds chats by title, newest activity first. Returns exact chat IDs and route_ref values for later tools.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "query": {
+        "type": "string"
+      },
+      {{>includes/tool-parameters/accounts.mustache}},
+      "archived": {
+        "type": "boolean"
+      },
+      "kind": {
+        "type": "string",
+        "description": "Conversation kind, such as dm or group."
+      },
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id"
+    ]
+  }
+}

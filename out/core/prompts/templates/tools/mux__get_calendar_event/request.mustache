@@ -1,0 +1,21 @@
+{
+  "description": "Returns one event occurrence. Attendees are included only when the client may also read People.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "calendar_ref": {
+        "type": "string"
+      },
+      "event_ref": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "calendar_ref",
+      "event_ref"
+    ]
+  }
+}

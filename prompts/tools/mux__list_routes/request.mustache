@@ -1,0 +1,21 @@
+{
+  "description": "Lists the exact routes (chat and account) that can reach a person. Pass a route_ref from here to mux_send_message.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "person_id": {
+        "type": "string"
+      },
+      "account_id": {
+        "type": "string"
+      },
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id",
+      "person_id"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "description": "Returns a person's name and their identities on networks with a granted chat.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "person_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "person_id"
+    ]
+  }
+}
