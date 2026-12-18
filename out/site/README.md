@@ -1,8 +1,8 @@
 # getmux.app
 
-The home page introduces mux as one inbox for chats and email. Its lead image shows the real portrait inbox with fictional data and the native channel sidebar open. An icon-only grid follows the hero. Keep the grid aligned with the app's `NetworkSpecs` registry and use the app's marks. Screen-reader labels and hover titles identify each icon.
+The home page introduces mux as an open-source inbox for chats, email and calendars that runs on your devices. The hero shows the inbox with its sidebar. A supported-app icon list follows the hero. Keep the list aligned with the app's `NetworkSpecs` registry and use the app's marks. Screen-reader labels and hover titles identify each icon.
 
-Feature previews lead with Graph and Map, then show the combined chat and email timeline and other features. Each preview uses a screenshot from the app with fictional contacts and a short description.
+The Graph and geographic Map lead the feature previews. Keep Photos within the Map preview and preserve map attribution. The connection diagram shows direct provider connections and encrypted Device Sync between two devices on the same local network. Give each feature its own section and use genuine, full-frame app screenshots with fictional data. Link each preview to its full-size image.
 
 The download section at the bottom of the homepage lists Android and macOS requirements and provides install links as each release becomes available. The site uses no scripts, analytics, or external assets.
 
