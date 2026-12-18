@@ -159,18 +159,37 @@
     </div>
     <section class="get-mux wrap" id="download" tabindex="-1" aria-labelledby="get-mux-title">
       <h2 id="get-mux-title">Download mux</h2>
-      <p>Download mux for Android, or see every edition and its requirements.</p>
-      <div class="get-mux-actions">
-        <a class="button" href="/download/">Download mux</a>
-        <a class="text-link" href="https://github.com/muxmuxmux/mux/releases/latest/download/mux-android-arm64.apk">Latest Android APK</a>
+      <div class="download-platforms">
+        <section class="download-platform" aria-labelledby="download-android">
+          <h3 id="download-android">Android</h3>
+          <p class="download-requirements">Android 10 or later · ARM64</p>
+          <a class="button" href="https://github.com/muxmuxmux/mux/releases/latest/download/mux-android-arm64.apk">Download signed APK</a>
+          <p class="download-release-links">
+            <a class="text-link" href="https://github.com/muxmuxmux/mux/releases/latest/download/SHA256SUMS">SHA256SUMS</a> ·
+            <a class="text-link" href="https://github.com/muxmuxmux/mux/releases/latest">Release notes and source</a>
+          </p>
+          <ul class="download-channels" role="list">
+            <li>
+              <h4><a class="text-link" href="https://play.google.com/apps/internaltest/4700709178712112149">Google Play beta</a></h4>
+              <p>Invited testers only. Sign in with your approved Google Account.</p>
+            </li>
+            <li>
+              <h4>F-Droid</h4>
+              <p>Not listed yet.</p>
+            </li>
+          </ul>
+        </section>
+        <section class="download-platform" aria-labelledby="download-macos">
+          <h3 id="download-macos">macOS</h3>
+          <p class="download-requirements">Apple silicon</p>
+          <p class="download-status">Public download pending.</p>
+        </section>
       </div>
     </section>
   </main>
   <footer class="footer wrap">
     <a class="wordmark" href="/" aria-label="mux home"><img src="/assets/mux-wordmark.svg" alt="mux" width="108" height="28"></a>
-    <nav aria-label="Footer navigation">
-      <a href="https://github.com/muxmuxmux/mux/releases">GitHub releases</a>
-    </nav>
+    <small class="copyright">© 2026 mux</small>
   </footer>
 </body>
 </html>

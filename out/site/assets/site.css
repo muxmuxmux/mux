@@ -247,8 +247,9 @@ nav a:hover, nav a[aria-current] { text-decoration: underline; text-underline-of
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
   gap: 1rem;
-  margin-top: clamp(1.75rem, 5vw, 3rem);
+  margin: clamp(1.75rem, 5vw, 3rem) auto 0;
   max-width: 58rem;
+  text-align: left;
 }
 .download-platform {
   min-width: 0;
@@ -257,14 +258,21 @@ nav a:hover, nav a[aria-current] { text-decoration: underline; text-underline-of
   border: 1px solid var(--rule);
   border-radius: .85rem;
 }
-.download-platform h2 { font-size: clamp(1.8rem, 5vw, 2.5rem); }
+.download-platform h3 {
+  margin: 0;
+  font-size: clamp(1.8rem, 5vw, 2.5rem);
+  letter-spacing: -.04em;
+  line-height: 1;
+}
 .download-requirements { margin-top: .6rem; }
+.download-release-links { margin-top: .65rem; }
 .download-channels { padding: 0; margin-top: 1.2rem; list-style: none; }
 .download-channels li + li { border-top: 1px solid var(--rule); margin-top: .8rem; padding-top: .8rem; }
-.download-channels h3 { margin: 0; font-size: 1rem; }
+.download-channels h4 { margin: 0; font-size: 1rem; }
 .download-channels p { margin-top: .25rem; }
 .download-status, .download-platform .button { margin-top: 1.2rem; }
 .footer { min-height: 4.7rem; border-top: 1px solid var(--rule); }
+.copyright { color: var(--secondary); }
 
 @media (max-width: 45rem) {
   .hero-layout { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
@@ -295,13 +303,4 @@ nav a:hover, nav a[aria-current] { text-decoration: underline; text-underline-of
   text-align: center;
   padding-block: clamp(3rem, 7vw, 5.5rem);
   border-top: 1px solid #0000001a;
-}
-.get-mux p { margin: .9rem auto 0; max-width: 40ch; }
-.get-mux-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 1.25rem 1.75rem;
-  margin-top: clamp(1.25rem, 2.9vw, 2rem);
 }
