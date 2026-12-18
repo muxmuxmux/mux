@@ -1,11 +1,21 @@
 # Mux website
 
-[Get Mux](https://getmux.app/) introduces the combined chat and email inbox. The hero uses an
-app screenshot with the channel sidebar open and buttons for the download section and the
-[Mux repository on GitHub](https://github.com/muxmuxmux/mux). The header links to GitHub and
-downloads. The supported apps appear as named icons, and the feature previews show Graph, Map,
-and combined chat history in that order. Product screenshots use fictional contacts and messages.
-The homepage footer shows the mux wordmark and copyright.
+[Get Mux](https://getmux.app/) introduces an open-source, on-device inbox for multiple chat, email
+and calendar accounts. The hero shows the inbox with its network sidebar. The first feature
+previews show the genuine relationship Graph and geographic Map with fictional contacts. The
+Map also shows its optional Photos layer and carries map attribution.
+The header and hero link to downloads and the [Mux repository on GitHub](https://github.com/muxmuxmux/mux).
+The supported apps appear as named icons.
+
+A compact diagram shows a phone and a paired Mac on the same local network. Mux Device Sync
+connects the two devices. In the example, the phone connects directly to external accounts.
+The caption explains the encrypted device link and the direct connection to accounts.
+
+Feature sections show a person's combined history, a Blast reaching several people, the inbox,
+merged contacts and shared photos, multi-send, composer options, calls, calendar, Mux AI and
+Matters. Each screenshot shows its original frame and proportions and opens at full size.
+Captions identify distinct views that appear together. The homepage footer shows the mux wordmark
+and copyright.
 
 ## Downloads
 
