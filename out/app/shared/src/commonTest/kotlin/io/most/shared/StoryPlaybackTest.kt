@@ -54,10 +54,23 @@ class StoryPlaybackTest {
     fun onlyMetaStubsWithAnExactPersonChooseAProviderRead() {
         val stub = GraphStory(key = "stub", personId = 7, stub = true)
         assertEquals(StoryProviderTarget("stub", 7), stub.copy(network = "messenger").providerPrefetchTarget())
-        assertEquals(StoryProviderTarget("stub", 7), stub.copy(network = "instagram").providerPrefetchTarget())
+        assertNull(stub.copy(network = "instagram").providerPrefetchTarget())
         assertNull(stub.copy(network = "telegram").providerPrefetchTarget())
-        assertNull(stub.copy(network = "instagram", personId = 0).providerPrefetchTarget())
-        assertNull(stub.copy(network = "instagram", stub = false).providerPrefetchTarget())
+        assertNull(stub.copy(network = "messenger", personId = 0).providerPrefetchTarget())
+        assertNull(stub.copy(network = "messenger", stub = false).providerPrefetchTarget())
+    }
+
+    @Test
+    fun anOpenedStubCanUseOnlyItsSupportedExactProviderRoute() {
+        val stub = GraphStory(key = "stub", personId = 7, network = "telegram", stub = true)
+        val target = StoryProviderTarget("stub", 7)
+        assertEquals(target, stub.providerLoadTarget())
+        assertEquals(target, stub.copy(network = "messenger").providerLoadTarget())
+        assertEquals(target, stub.copy(network = "instagram").providerLoadTarget())
+        assertNull(stub.copy(network = "whatsapp").providerLoadTarget())
+        assertNull(stub.copy(personId = 0).providerLoadTarget())
+        assertNull(stub.copy(key = "").providerLoadTarget())
+        assertNull(stub.copy(stub = false).providerLoadTarget())
     }
 
     private val now = 1_000_000L

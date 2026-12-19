@@ -195,8 +195,12 @@ func (c *Core) wakeGitHub() {
 // signal that Only while open features follow (battery.md "Nearby features after leaving the app").
 func (c *Core) setAppVisible(on bool) {
 	c.github.mu.Lock()
+	entered := on && !c.github.foreground
 	c.github.foreground = on
 	c.github.mu.Unlock()
+	if entered {
+		c.wakeAvatarBackfill()
+	}
 	for _, a := range c.githubAccounts() {
 		a.SetForeground(on)
 	}
@@ -480,6 +484,7 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 		if p.Visible {
 			c.requestsOnOpen()
 			c.requestStoryRefresh()
+			c.offerAnalyzerOpportunity()
 		} else {
 			// Android may stop a backgrounded app without a shutdown: write pending drafts now
 			// (views.md "Drafts").

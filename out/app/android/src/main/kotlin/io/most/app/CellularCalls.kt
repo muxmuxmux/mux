@@ -8,6 +8,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -30,8 +31,10 @@ import io.most.shared.speakerToggleTarget
 import io.most.shared.CallPhase
 import io.most.shared.CallUi
 import io.most.shared.InCallUi
+import io.most.shared.retainEndedCall
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -120,7 +123,9 @@ object CellularCalls {
             primary.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE))
         val canSwap = (other != null && other.stateCompat() == Call.STATE_HOLDING) ||
             primary?.details?.can(Call.Details.CAPABILITY_SWAP_CONFERENCE) == true
-        _ui.value = InCallUi(
+        val previous = _ui.value
+        val now = SystemClock.elapsedRealtime()
+        val next = InCallUi(
             primary = primary?.let(::toUi),
             secondary = other?.let(::toUi),
             muted = muted(),
@@ -128,7 +133,13 @@ object CellularCalls {
             speakerReturnTo = speakerReturnTo,
             canMerge = canMerge,
             canSwap = canSwap,
-        )
+        ).retainEndedCall(previous, now)
+        _ui.value = next
+        next.ended?.takeIf { it != previous.ended }?.let { ended ->
+            main.postDelayed({
+                _ui.update { shown -> if (shown.ended == ended) shown.copy(ended = null) else shown }
+            }, ended.remainingMs(now))
+        }
     }
 
     @Suppress("DEPRECATION")

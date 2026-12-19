@@ -17,6 +17,7 @@ type restoredKey struct{ table, match string }
 // where an unrelated record could have reused an archive ID.
 var restoredKeys = map[string]restoredKey{
 	"contact_decisions":      {"live.most_merge_op", "d.op_id=s.op_id"},
+	"contact_pins":           {"live.most_archive_contact_pin", "d.thread_key=s.thread_key AND d.pinned=s.pinned AND d.position=s.position AND d.updated_ts=s.updated_ts"},
 	"people":                 {"live.most_person", "d.id=s.id"},
 	"identities":             {"live.most_identity", "d.id=s.id AND s.face_photo IS json_extract(d.extra,'$.face_photo')"},
 	"identity_keys":          {"live.most_identity_key", "d.identity_id=s.identity_id AND d.type=s.kind AND d.value=s.value"},
@@ -212,7 +213,7 @@ func carryUnified(ctx context.Context, db *sql.DB, live, scratch string) (string
 		if err != nil {
 			return "", err
 		}
-		if err = materializeStore(ctx, stage, upgraded, selection); err != nil {
+		if err = materializeStore(ctx, stage, upgraded, selection, nil); err != nil {
 			return "", err
 		}
 		if _, err = foldCarried(ctx, upgraded, stage, unifiedArchiveID(m), selection); err != nil {

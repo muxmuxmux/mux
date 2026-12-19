@@ -50,7 +50,7 @@ func accountAttention(a *store.Account, in attentionInput) *Attention {
 		}
 		return nil
 	}
-	if a.State == "UNCONFIGURED" || (a.BridgeID != "" && a.LoginID == "") {
+	if a.LoggedOutLocally() || a.State == "UNCONFIGURED" || (a.BridgeID != "" && a.LoginID == "") {
 		return nil
 	}
 	reconnect := ""

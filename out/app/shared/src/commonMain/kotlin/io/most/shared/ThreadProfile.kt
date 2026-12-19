@@ -70,9 +70,13 @@ internal fun ThreadProfileScreen(api: Api, conversationId: Long, title: String, 
     var addressShown by remember { mutableStateOf<EmailRosterEntry?>(null) }
     addressShown?.let { EmailRosterAddressDialog(it, onDismiss = { addressShown = null }) }
     val data = result?.getOrNull()
+    val privateChat = rememberMuxAIPagePrivate(api, data?.conversation?.id)
     ConversationProfilePage(
         onBack = onBack,
         status = if (data != null) null else if (result == null) "Loading…" else "Conversation unavailable",
+        floatingActionButton = {
+            if (!privateChat) ReportMuxPageSelection(muxAIChannelPage(data?.conversation, ChatFeatures()))
+        },
     ) {
         if (data == null) return@ConversationProfilePage
         val conversation = data.conversation

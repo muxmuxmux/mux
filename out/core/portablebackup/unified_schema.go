@@ -5,7 +5,7 @@ import "strings"
 const (
 	unifiedScope      = "unified-storage"
 	unifiedDB         = "storage.sqlite"
-	unifiedVersion    = 6
+	unifiedVersion    = 8
 	unifiedPlainMagic = "MOST-PORTABLE-PLAIN/1\n"
 	// The USTAR size field contains 11 octal digits. The entry count limit
 	// bounds metadata and also gives the maximum aggregate representable here.
@@ -46,12 +46,12 @@ func (t unifiedTable) carried() unifiedTable {
 }
 
 func unifiedBaseTables(version int) []unifiedTable {
-	if version >= 6 {
+	if version >= 8 {
 		return unifiedTables
 	}
 	tables := make([]unifiedTable, 0, len(unifiedTables))
 	for _, table := range unifiedTables {
-		if table.name == "contact_decisions" || table.name == "contact_superseded" || (version < 5 && table.name == "account_labels") || (version < 4 &&
+		if table.name == "contact_pins" || (version < 6 && (table.name == "contact_decisions" || table.name == "contact_superseded")) || (version < 5 && table.name == "account_labels") || (version < 4 &&
 			(table.name == "contact_details" || table.name == "device_contact_details")) {
 			continue
 		}
@@ -95,14 +95,18 @@ var unifiedTables = []unifiedTable{
 	{"person_identities", "contacts", "person_id INTEGER NOT NULL, identity_id INTEGER NOT NULL, source TEXT NOT NULL, confidence REAL NOT NULL", "person_id, identity_id",
 		`SELECT i.network, p.person_id, p.identity_id, p.source, p.confidence FROM live.most_person_identity p JOIN live.most_identity i ON i.id=p.identity_id`},
 	{"contact_decisions", "contacts", "op_id TEXT NOT NULL, timestamp INTEGER NOT NULL, kind TEXT NOT NULL, args TEXT NOT NULL", "op_id",
-		`SELECT 'local',op_id,ts,kind,json_object(
+		`SELECT 'local',op_id,ts,kind,CASE WHEN kind='dismiss' THEN json_object(
+			'a',json(coalesce(args->'$.a','[]')),
+			'b',json(coalesce(args->'$.b','[]'))) ELSE json_object(
 			'identities',json(coalesce(args->'$.identities','[]')),
 			'off',json(coalesce(args->'$.off','[]')),
-			'from',json(coalesce(args->'$.from','[]')))
-		FROM live.most_merge_op WHERE kind IN ('merge','split') AND json_valid(args)
+			'from',json(coalesce(args->'$.from','[]'))) END
+		FROM live.most_merge_op WHERE kind IN ('merge','split','dismiss') AND json_valid(args)
 			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.identities','[]')) WHERE value->>'$.network'='mux_archive')
 			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.off','[]')) WHERE value->>'$.network'='mux_archive')
-			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.from','[]')) WHERE value->>'$.network'='mux_archive')`},
+			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.from','[]')) WHERE value->>'$.network'='mux_archive')
+			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.a','[]')) WHERE value->>'$.network'='mux_archive')
+			AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(args->'$.b','[]')) WHERE value->>'$.network'='mux_archive')`},
 
 	{"contact_superseded", "contacts", "contact_id INTEGER NOT NULL", "contact_id",
 		`SELECT 'local',0 WHERE 0`},
@@ -163,7 +167,9 @@ var unifiedTables = []unifiedTable{
 		`SELECT 'local',scope,coalesce(value->>'$.conversation',''),coalesce(value->>'$.address',''),
    coalesce(value->>'$.account',''),updated_ts FROM live.most_pref WHERE key='default_channel' AND json_valid(value)`},
 	{"pins", "preferences", "thread_key TEXT NOT NULL, pinned INTEGER NOT NULL, position INTEGER NOT NULL, updated_ts INTEGER NOT NULL", "thread_key",
-		`SELECT 'local',thread_key,pinned,position,updated_ts FROM live.most_pin`},
+		`SELECT 'local',thread_key,pinned,position,updated_ts FROM live.most_pin WHERE thread_key NOT LIKE 'person:%'`},
+	{"contact_pins", "contacts", "thread_key TEXT NOT NULL, pinned INTEGER NOT NULL, position INTEGER NOT NULL, updated_ts INTEGER NOT NULL", "thread_key",
+		archiveContactPinProjection},
 	{"archived_threads", "preferences", "thread_key TEXT NOT NULL, archived INTEGER NOT NULL, archived_ts INTEGER NOT NULL, updated_ts INTEGER NOT NULL", "thread_key",
 		`SELECT 'local',thread_key,archived,archived_ts,updated_ts FROM live.most_archive`},
 	{"discovery_overrides", "preferences", "number TEXT NOT NULL", "number",

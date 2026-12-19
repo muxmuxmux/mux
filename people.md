@@ -121,7 +121,8 @@ their contact card" or "Same X account on GitHub".
 The rules apply in this order:
 
 1. **Auto-merge on a strong key.** Any two identities that share a normalized phone or email key
-   belong to one person, unless the key is **shared** (below).
+   belong to one person, unless the key is **shared** (below). Document notification routes
+   contribute no contact keys or names (see [Email](email.md)).
 2. **Contact cards are glue.** A contact card with phone P and email E links every identity that
    carries P or E into one person.
 
@@ -247,6 +248,10 @@ calls, messages, contacts, account readiness or linked identities change.
   Nadja"), comparing case-, accent- and punctuation-insensitively, with words of at least three
   letters. A WhatsApp privacy ID without its phone number counts as a network of its own here,
   so it can be suggested with the person that holds the phone-number identity.
+- A one-word name matches an expanded name only when the word occurs in one distinct expanded
+  name among eligible contacts. A surname shared by people with different full names cannot
+  connect them into one suggestion. An exact one-word match and stronger contact evidence still
+  work.
 - **Names in another order or with a nickname.** Two names also match when they share at least two
   words in any order, counting nickname forms as the same word (Ann, Anne and Annie; Bob and
   Robert; Slovak diminutives such as Janko and Ján, Zuzka and Zuzana) and allowing one word of at
@@ -609,26 +614,22 @@ by default. Turning it off leaves verified joined-roster suggestions in the acti
   when it was last active ("Active 3 days ago"). A `directory` member says how it is known in plain
   words, for example "In your LinkedIn connections" (see [directory.md](directory.md#provenance)).
   Tapping the name opens the contact profile.
-- **Merge.** The user taps **Merge** for a pair or for two or more selected candidates. Those members become one
-  person (one `merge` op), and that person leaves the card: each ticked member is dismissed against
-  each unticked one, so the merged person is not suggested against them again. If two or more
-  members remain, the card stays with them so the user can select again; otherwise it goes away.
-- **Undo** after a card's merge or dismiss removes exactly the ops that action wrote (its `merge`
-  op and the `dismiss` ops for the unticked members, or the card's `dismiss` ops), so the people,
-  their links and names, and the suggestion come back as they were. It is offered only for the
-  latest merge or dismiss.
+- **Merge.** Merge joins only the selected contacts. The selected rows leave the card. Two or
+  more remaining candidates stay together, and a single remainder does not form a card. If a
+  previously capped match becomes eligible after the merge, the card can bring it in alongside
+  the merged contact once, within the original card's visible size. Only current, in-scope matches
+  qualify. Contacts left unchecked have no review or dismissal recorded for them.
+- **Undo** reverses the latest merge or dismissal and restores the card's previous candidates.
 - **Dismiss** rejects the rest of the card: every remaining member is dismissed against every other
   (one `dismiss` op per pair), so none of them is suggested against another again, directly or
   through the cluster.
 - **Show dismissed** in the page's **More** menu shows saved dismissals as suggestion cards,
-  including pairs dismissed when the user merged part of a card. The user can merge the pair or skip
-  it. Groups must be reviewed before the merge.
-- **Skip** hides the card until the screen is opened again.
+  including pairs dismissed when the user merged part of a card. The user can merge the pair. Groups must be reviewed before the merge.
 - There is no edit step on a card. To link a person by hand, the user uses the People directory's
   **Merge** or the [Edit screen](views.md#edit-screen).
 - Group suggestions (see [Group merging](#group-merging)) are clustered the same way, as cards of
   groups: "Fords · 3 possible matches", each candidate with its network glyph and title, with the
-  same **Merge**, **Dismiss** and **Skip**. Merging ticked groups dismisses their pair suggestions
+  same **Merge** and **Dismiss**. Merging ticked groups dismisses their pair suggestions
   with the unticked ones; **Dismiss** dismisses every pair suggestion left in the card.
 
 ### Editing a person
@@ -848,8 +849,11 @@ Each network's `add_contact` and `follow` capabilities say what is offered, or w
   `mux`: none of the pinned connectors makes those calls, and making them from an unofficial client
   is what those networks restrict accounts for. The profile opens in their own app instead.
 - An action is offered only for an identity the person really has on that network and for an
-  account the active profile includes, signed in and able to make the call. A network with no
-  action shows no button; a person already connected shows the state instead of the action.
+  account the active profile includes, signed in and able to make a network change. For an
+  existing Discord conversation, the external action uses the saved one-to-one chat whose
+  peer and account match the visible identity and profile. Its state remains available in the
+  accessible label. An existing device contact opens only when the local platform can verify
+  the exact card.
 - When the network does not confirm, the profile shows the error and nothing is retried.
 - Add to phone contacts writes nothing itself. Once the user saves the card, it is a contact card
   like any other and links the person as usual (see [Merge rules](#merge-rules)).

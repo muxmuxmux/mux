@@ -19,6 +19,7 @@ import (
 
 	"most/core/dedup"
 	"most/core/people"
+	"most/core/sources"
 	"most/core/store"
 )
 
@@ -56,6 +57,9 @@ type Payload struct {
 	// AutoReply marks a received automatic reply, which never notifies (email.md "Auto-replies
 	// and out of office").
 	AutoReply bool `json:"auto_reply,omitempty"`
+	// ContactHistory is mail fetched on demand for an exact person. An old unseen message
+	// still has its server flag but does not add unread to the Inbox.
+	ContactHistory bool `json:"contact_history,omitempty"`
 	// Bulk is the per-message header classification used by Graph and correspondence counts.
 	Bulk bool `json:"bulk,omitempty"`
 	// Unreadable marks the placeholder of a quarantined message, and RawSize is that message's
@@ -605,6 +609,10 @@ func (a *Account) savePayload(ctx context.Context, it *store.Item, p *Payload) e
 // failures by UID), is quarantined, and the rest are returned to be retried (email.md, Messages
 // that fail to store). The error is a connection or context failure.
 func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, initial bool, validity uint32, touched map[int64]bool, attempts map[uint32]int) ([]storeFailure, error) {
+	scope, historical := ctx.Value(contactMailScopeKey{}).(contactMailScope)
+	if historical && !scope.allowed() {
+		return nil, context.Canceled
+	}
 	st := a.opts.Store
 	var small, selective, known []*meta
 	for _, m := range ms {
@@ -633,7 +641,7 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 			return ctxErr
 		}
 		class := failureClass(err)
-		if permanentFailure(class) || attempts[m.uid]+1 >= maxStoreAttempts {
+		if !historical && (permanentFailure(class) || attempts[m.uid]+1 >= maxStoreAttempts) {
 			qerr := a.quarantine(ctx, m, validity, touched)
 			if qerr == nil {
 				return nil
@@ -665,6 +673,9 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 	for start := 0; start < len(small); start += bodyBatch {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if historical && !scope.allowed() {
+			return failures, context.Canceled
 		}
 		batch := small[start:min(start+bodyBatch, len(small))]
 		byUID := map[uint32][]byte{}
@@ -709,6 +720,9 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 	for _, m := range selective {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if historical && !scope.allowed() {
+			return failures, context.Canceled
 		}
 		preview, err := fetchCompactMessage(c, m.uid)
 		var unreadableErr *unreadableError
@@ -834,9 +848,8 @@ type identityCache map[string]int64
 // email key.
 func (a *Account) identity(ctx context.Context, cache identityCache, addr Address) (int64, error) {
 	norm := people.NormalizeEmail(addr.Addr)
-	if norm == "" || people.IsGitHubSystemAddress(norm) {
-		// A GitHub repository, reason or notification address is the thread, not a person
-		// (github.md "GitHub addresses are not people").
+	if norm == "" || people.IsGitHubSystemAddress(norm) || store.IsGoogleDocsNotificationAddress(norm) {
+		// Service mailboxes stay in the message envelope and do not create people.
 		return 0, nil
 	}
 	if id, ok := cache[norm]; ok {
@@ -884,6 +897,10 @@ func (a *Account) storeCompactMessage(ctx context.Context, m *meta, preview *com
 }
 
 func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parsed, raw []byte, truncated, initial, compact bool, validity uint32) (int64, error) {
+	scope, historical := ctx.Value(contactMailScopeKey{}).(contactMailScope)
+	if historical && (!scope.allowed() || !contactMailMatches(a.isMe, scope.addresses, parsed.From, parsed.To, parsed.Cc)) {
+		return 0, nil
+	}
 	st := a.opts.Store
 	var err error
 	if parsed.MessageID == "" {
@@ -966,7 +983,7 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 		HasHTML: parsed.HTML != "", RemoteImgs: parsed.RemoteImages, Attachments: parsed.Attachments,
 		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Starred: hasFlag(m.flags, imap.FlaggedFlag), Labels: m.labels,
 		Truncated: truncated, CompactMIME: compact, AttachmentSource: source,
-		AutoReply: parsed.AutoReply && !fromMe, Bulk: parsed.Bulk,
+		AutoReply: parsed.AutoReply && !fromMe, ContactHistory: historical, Bulk: parsed.Bulk,
 	}
 	if parsed.Auth.DMARC != "" || parsed.Auth.Domain != "" || parsed.Auth.Server != "" || len(parsed.Auth.DKIM) > 0 {
 		a := parsed.Auth
@@ -1067,7 +1084,11 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 		a.recordOutOfOffice(ctx, from.Addr, parsed.Subject, text, ts)
 	}
 	if a.opts.Sink != nil {
-		a.opts.Sink.ItemAdded(ctx, it, !initial && !p.Seen && !fromMe && !p.AutoReply)
+		notify := !initial && !p.Seen && !fromMe && !p.AutoReply
+		a.opts.Sink.ItemAdded(ctx, it, notify)
+		if !initial && !notify {
+			sources.ReportQuietIncoming(ctx, a.opts.Sink, it)
+		}
 		if receiver, ok := a.opts.Sink.(interface{ AuthenticatedMailArrived(string) }); ok && !initial && senderDomain != "" {
 			receiver.AuthenticatedMailArrived(senderDomain)
 		}
@@ -1120,7 +1141,7 @@ func (a *Account) finishConversationsLocked(ctx context.Context, touched map[int
 			}
 			if !it.FromMe {
 				incoming = true
-				if !p.Seen {
+				if !p.Seen && !p.ContactHistory {
 					unread++
 				}
 			}

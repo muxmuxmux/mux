@@ -1,6 +1,8 @@
 import AppKit
 import Darwin
 import Foundation
+import IOKit.ps
+import Network
 import os
 import Security
 import ServiceManagement
@@ -73,71 +75,17 @@ private func callABI(_ data: Data, _ call: (UnsafeMutablePointer<CChar>?) -> Uns
     }
 }
 
-/// Incoming calls on the Mac (apps.md "macOS incoming calls"): Answer opens the network's own Mac
-/// app, which answers the call; mux never answers or declines one.
-enum MacCalls {
-    static let category = "mux.call"
-    static let answer = "answer"
-    /// The network's Mac apps, first installed one wins.
-    static let apps: [String: [String]] = [
-        "whatsapp": ["net.whatsapp.WhatsApp"],
-        "telegram": ["ru.keepcoder.Telegram", "org.telegram.desktop"],
-        "messenger": ["com.facebook.archon"],
-        "signal": ["org.whispersystems.signal-desktop"],
-        "discord": ["com.hnc.Discord"],
-    ]
-    static let labels = ["whatsapp": "WhatsApp", "telegram": "Telegram", "messenger": "Messenger",
-                         "signal": "Signal", "matrix": "Matrix", "instagram": "Instagram", "discord": "Discord"]
-
-    static func appURL(network: String) -> URL? {
-        for id in apps[network] ?? [] {
-            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return url }
-        }
-        return nil
-    }
-
-    /// The notification for a ringing call whose alert is on, or nil for any other event.
-    static func content(for event: [String: Any]) -> UNMutableNotificationContent? {
-        guard let call = event["call"] as? [String: Any], call["state"] as? String == "ringing",
-              let conv = event["conversation"] as? [String: Any] else { return nil }
-        let network = conv["network"] as? String ?? ""
-        let label = labels[network] ?? network.capitalized
-        let kind = call["type"] as? String == "video" ? "video call" : "voice call"
-        let content = UNMutableNotificationContent()
-        let caller = (call["caller_name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Incoming call"
-        content.title = caller
-        content.body = ([label + " " + kind, call["account_label"] as? String ?? ""].filter { !$0.isEmpty })
-            .joined(separator: " · ")
-        content.categoryIdentifier = category
-        content.userInfo = ["network": network]
-        content.sound = .default
-        return content
-    }
-}
-
-private final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
-    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
-                                withCompletionHandler completionHandler: @escaping () -> Void) {
-        let content = response.notification.request.content
-        if content.categoryIdentifier == MacCalls.category,
-           response.actionIdentifier == MacCalls.answer || response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-           let network = content.userInfo["network"] as? String, let app = MacCalls.appURL(network: network) {
-            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
-        } else if response.actionIdentifier != UNNotificationDismissActionIdentifier {
-            NSWorkspace.shared.open(Bundle.main.bundleURL)
-        }
-        completionHandler()
-    }
-
-    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list])
-    }
+private struct DesktopNotificationReply<Result: Encodable>: Encodable {
+    let ok: Bool
+    let result: Result
 }
 
 private final class Host {
     private let events = DispatchQueue(label: "io.most.desktop.events")
     private var subscribers: Set<Int32> = []
+    private var notificationWindow: Int32?
+    private var networkMonitor: NWPathMonitor?
+    private var networkPathAvailable: Bool?
     /// Notices a subscriber's end of file at once, so a desktop app that is killed is noticed
     /// without waiting for the next failed write.
     private var subscriberWatchers: [Int32: DispatchSourceRead] = [:]
@@ -147,9 +95,13 @@ private final class Host {
     private let phoneTools = MacPhoneTools()
     private var sleepObserver: NSObjectProtocol?
     private var heartbeat: DispatchSourceTimer?
+    private var analyzerAwake = true
     private let workers = DispatchSemaphore(value: 24)
-    private let notifications = NotificationHandler()
-    private var notificationCenter: UNUserNotificationCenter?
+    private lazy var notifications = MacNotificationCenter(permission: notificationPermission)
+    private let notificationPermission = HostNotificationPermission { errorClass in
+        let log = Logger(subsystem: "io.most.desktop.host", category: "notifications")
+        log.error("Notification delivery failed: \(errorClass, privacy: .public)")
+    }
     private let synthetic: Bool
     private let archiveRoot: URL
     private var activeData: URL?
@@ -249,6 +201,7 @@ private final class Host {
     private func startCore(data: URL, key: Data, notificationProbe: String?) throws {
         let config = try JSONSerialization.data(withJSONObject: [
             "data_dir": data.path,
+            "analyzer_ownership_dir": data.deletingLastPathComponent().appendingPathComponent("mux-analyzer-ownership").path,
             "device_name": "mux for Mac",
             "mac_host": true,
             "secrets_key": key.base64EncodedString(),
@@ -256,14 +209,10 @@ private final class Host {
         guard let response = callABI(config, most_init),
               let result = try JSONSerialization.jsonObject(with: response) as? [String: Any],
               result["ok"] as? Bool == true else { throw HostError.badResponse }
-        if (!synthetic || notificationProbe == "notifications"), Bundle.main.bundleIdentifier == "io.most.desktop" {
-            notificationCenter = muxNotificationCenter(notifications)
-            notificationCenter?.setNotificationCategories([UNNotificationCategory(
-                identifier: MacCalls.category,
-                actions: [UNNotificationAction(identifier: MacCalls.answer, title: "Answer", options: [.foreground])],
-                intentIdentifiers: [], options: [.customDismissAction])])
+        if !synthetic || notificationProbe == "notifications" {
+            notifications.install()
         }
-        if !synthetic && notificationCenter == nil {
+        if !synthetic && !notificationPermission.available {
             fputs("mux host: native notifications unavailable\n", stderr)
         }
         activeData = data
@@ -282,6 +231,10 @@ private final class Host {
                     // MCP Background access resumes on wake while the desktop app is connected.
                     if let self, self.events.sync(execute: { !self.subscribers.isEmpty }) { reportMCPBackground(true) }
                 }
+                self?.events.async { [weak self] in
+                    self?.analyzerAwake = true
+                    self?.reportAnalyzerConditions()
+                }
             }
             // Locking the screen ends phone tool work at once; the desktop app hears it as an event.
             for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
@@ -295,14 +248,19 @@ private final class Host {
             }
             sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: nil
-            ) { _ in
+            ) { [weak self] _ in
                 reportMCPBackground(false)
+                self?.events.sync {
+                    self?.analyzerAwake = false
+                    self?.reportAnalyzerConditions()
+                }
             }
         }
         let timer = DispatchSource.makeTimerSource(queue: events)
         timer.schedule(deadline: .now() + 20, repeating: 20)
         timer.setEventHandler { [weak self] in
             self?.broadcast(Data(#"{"type":"desktop.heartbeat"}"#.utf8))
+            self?.reportAnalyzerConditions()
         }
         timer.resume()
         heartbeat = timer
@@ -392,14 +350,21 @@ private final class Host {
         }
         switch method {
         case "desktop.subscribe":
+            let wantsNotifications = (payload["params"] as? [String: Any])?["window_notifications"] as? Bool == true
+            let isNotificationWindow = !synthetic && wantsNotifications && isWindowProcess(fd)
             return events.sync {
                 guard subscribers.count < 4, writeFrame(Data(#"{"ok":true}"#.utf8), to: fd) else { return false }
+                if let available = networkPathAvailable, !writeFrame(networkPathEvent(available), to: fd) { return false }
                 let firstSubscriber = subscribers.isEmpty
                 subscribers.insert(fd)
+                if isNotificationWindow { notificationWindow = fd }
                 watchSubscriber(fd)
                 if firstSubscriber {
                     setAppVisible(true)
-                    if !synthetic { reportMCPBackground(true) }
+                    if !synthetic {
+                        startNetworkMonitor()
+                        reportMCPBackground(true)
+                    }
                 }
                 return true
             }
@@ -483,18 +448,39 @@ private final class Host {
             } catch {
                 _ = writeFrame(Data(#"{"ok":false,"error":"This archive review is unavailable. Open the backup for review again."}"#.utf8), to: fd)
             }
+        case "desktop.notifications.preview":
+            // Only the authorized GUI process can redeem the local one-use permit.
+            let params = payload["params"] as? [String: Any]
+            guard !synthetic, isWindowProcess(fd), let token = params?["token"] as? String,
+                  MacMessageNotifications.isPreviewToken(token) else { return false }
+            let response = callABI(Data(token.utf8), most_desktop_notification_preview)
+                ?? Data(#"{"ok":true}"#.utf8)
+            _ = writeFrame(response, to: fd)
         case "desktop.notifications.status":
-            _ = writeFrame(Data((notificationCenter == nil ? #"{"ok":true,"result":false}"#
-                : #"{"ok":true,"result":true}"#).utf8), to: fd)
+            _ = writeFrame(Data((notificationPermission.available ? #"{"ok":true,"result":true}"#
+                : #"{"ok":true,"result":false}"#).utf8), to: fd)
+        case "desktop.notifications.settings":
+            let reply = DesktopNotificationReply(ok: true, result: notificationPermission.status())
+            if let frame = try? JSONEncoder().encode(reply) { _ = writeFrame(frame, to: fd) }
+        case "desktop.notifications.activity":
+            let reply = DesktopNotificationReply(ok: true, result: notificationPermission.activity())
+            if let frame = try? JSONEncoder().encode(reply) { _ = writeFrame(frame, to: fd) }
         case "desktop.notifications":
-            guard !synthetic, let notificationCenter else {
+            guard !synthetic, notificationPermission.requestAuthorization() else {
                 _ = writeFrame(Data(#"{"ok":false,"error":"Native notifications are unavailable."}"#.utf8), to: fd)
                 return false
             }
-            DispatchQueue.main.async {
-                notificationCenter.requestAuthorization(options: [.alert, .badge]) { _, _ in }
-            }
             _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+        case "desktop.notifications.open_settings":
+            guard !synthetic else {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Native notifications are unavailable."}"#.utf8), to: fd)
+                return false
+            }
+            let opened = DispatchQueue.main.sync {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+            }
+            let response = opened ? #"{"ok":true}"# : #"{"ok":false,"error":"Could not open macOS Notifications settings."}"#
+            _ = writeFrame(Data(response.utf8), to: fd)
         case "desktop.background.enable", "desktop.background.disable":
             do {
                 guard !synthetic else { return false }
@@ -572,8 +558,61 @@ private final class Host {
         return false
     }
 
+    private func networkPathEvent(_ available: Bool) -> Data {
+        Data((available ? #"{"type":"desktop.network_path","available":true}"#
+            : #"{"type":"desktop.network_path","available":false}"#).utf8)
+    }
+
+    // The OS reports path availability without sending requests. Observe only while the UI is connected.
+    private func startNetworkMonitor() {
+        let monitor = NWPathMonitor()
+        networkMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+            guard let self, let monitor, self.networkMonitor === monitor else { return }
+            let available = path.status == .satisfied
+            guard self.networkPathAvailable != available else { return }
+            self.networkPathAvailable = available
+            self.broadcast(self.networkPathEvent(available))
+            self.reportAnalyzerConditions()
+        }
+        monitor.start(queue: events)
+    }
+
+    // Reuse the host heartbeat and path/sleep notifications rather than waking the Mac for Analyzer.
+    // Runs on the event queue, which owns the path status and awake flag.
+    private func reportAnalyzerConditions() {
+        guard !synthetic else { return }
+        guard analyzerAwake, !subscribers.isEmpty else {
+            most_analyzer_host_sample(16)
+            return
+        }
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let supply = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue() else {
+            most_analyzer_host_sample(0)
+            return
+        }
+        let process = ProcessInfo.processInfo
+        let idle = [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .mouseMoved, .scrollWheel].allSatisfy {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) >= 60
+        }
+        let power = (supply as String) == kIOPSACPowerValue && !process.isLowPowerModeEnabled
+        let thermal = process.thermalState == .nominal || process.thermalState == .fair
+        let flags: UInt32 = 16 | 1 | (idle ? 2 : 0) | (power ? 4 : 0) |
+            (thermal ? 8 : 0) | (networkPathAvailable == true ? 64 : 0)
+        most_analyzer_host_sample(flags)
+    }
+
     private func broadcast(_ data: Data) {
         for fd in subscribers.filter({ !writeFrame(data, to: $0) }) { dropSubscriber(fd) }
+    }
+
+    private func isWindowProcess(_ fd: Int32) -> Bool {
+        var pid: pid_t = 0
+        var length = socklen_t(MemoryLayout<pid_t>.size)
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0, pid > 0,
+              let app = NSRunningApplication(processIdentifier: pid),
+              app.bundleIdentifier == "io.most.desktop" else { return false }
+        return app.bundleURL?.resolvingSymlinksInPath().path == Bundle.main.bundleURL.resolvingSymlinksInPath().path
     }
 
     /// Watches a subscriber for its end of file. Runs on the event queue.
@@ -594,9 +633,14 @@ private final class Host {
     /// Runs on the event queue.
     private func dropSubscriber(_ fd: Int32) {
         guard subscribers.remove(fd) != nil else { return }
+        if notificationWindow == fd { notificationWindow = nil }
         lifecycleLog.notice("desktop app disconnected; \(self.subscribers.count, privacy: .public) left")
         if let watcher = subscriberWatchers.removeValue(forKey: fd) { watcher.cancel() } else { close(fd) }
         guard subscribers.isEmpty else { return }
+        networkMonitor?.cancel()
+        networkMonitor = nil
+        networkPathAvailable = nil
+        reportAnalyzerConditions()
         setAppVisible(false)
         // The desktop app is gone: Background access needs it running (mcp-server.md "Availability").
         if !synthetic {
@@ -654,37 +698,55 @@ private final class Host {
         return result["path"] as? String
     }
 
+    /// Runs on the event queue and makes one submission decision for this event.
+    private func deliverNotification(_ request: UNNotificationRequest) {
+        let window: ((Data) -> Bool)? = notificationWindow.map { fd in
+            { frame in
+                guard writeFrame(frame, to: fd) else {
+                    self.dropSubscriber(fd)
+                    return false
+                }
+                return true
+            }
+        }
+        switch MacWindowNotificationRoute.deliver(request, toWindow: window, headless: notificationPermission.deliverWhenAuthorized) {
+        case .headless: break
+        case .handedOff: notificationPermission.recordWindowHandoff(true)
+        case .handoffFailed: notificationPermission.recordWindowHandoff(false)
+        }
+    }
+
     private func publish(_ data: Data) {
         events.async {
-            self.broadcast(data)
-            guard !self.synthetic, let notificationCenter = self.notificationCenter,
-                  let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+            guard let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                self.broadcast(data)
+                return
+            }
+            if event["type"] as? String == "matter.notification" {
+                if !self.synthetic, let request = MacMessageNotifications.matterRequest(for: event) {
+                    self.deliverNotification(request)
+                }
+                return
+            }
+            if let shared = MacMessageNotifications.subscriberFrame(data, event: event) {
+                self.broadcast(shared)
+            }
+            guard !self.synthetic else { return }
             if let request = MacRequestNotifications.spec(for: event) {
                 // A new request names its requester and shows their picture (requests.md "Notifications").
                 let content = MacRequestNotifications.content(for: request, picturePath: self.mediaPath(request.picture))
-                DispatchQueue.main.async {
-                    notificationCenter.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
-                }
+                self.deliverNotification(
+                    UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
                 return
             }
-            guard event["type"] as? String == "item.added",
-                  event["notify"] as? Bool == true, event["system_allowed"] as? Bool != false,
-                  let item = event["item"] as? [String: Any], item["from_me"] as? Bool != true,
-                  let itemID = item["id"] as? Int else { return }
-            if item["kind"] as? String == "call", let content = MacCalls.content(for: event) {
+            guard let item = self.notificationPermission.allowedIncomingItem(event) else { return }
+            if item.kind == "call", let content = MacCalls.content(for: event) {
                 // A ringing call (apps.md "macOS incoming calls"); a missed call notifies as a message.
-                DispatchQueue.main.async {
-                    notificationCenter.add(UNNotificationRequest(identifier: "call-\(itemID)", content: content, trigger: nil))
-                }
+                self.deliverNotification(
+                    UNNotificationRequest(identifier: "call-\(item.id)", content: content, trigger: nil))
                 return
             }
-            let content = UNMutableNotificationContent()
-            content.title = "mux"
-            content.body = item["kind"] as? String == "reaction_activity" ? "New reaction" : "New message"
-            DispatchQueue.main.async {
-                notificationCenter.add(UNNotificationRequest(
-                    identifier: "message-\(itemID)", content: content, trigger: nil))
-            }
+            self.deliverNotification(MacMessageNotifications.request(for: event, id: item.id, kind: item.kind))
         }
     }
 }
@@ -845,10 +907,17 @@ private func performArchiveRequest(parent: URL, request: [String: Any], method: 
         fields["encrypted"] = encrypted
     case "unified.verify", "unified.stage", "unified.prepare":
         guard let path = request["path"] as? String, path.hasPrefix("/") else { throw HostError.badResponse }
+        if let fixtureSource {
+            let archive = URL(fileURLWithPath: path)
+            guard archive.path == path, archive.deletingLastPathComponent().path == fixtureSource.path else { throw HostError.badResponse }
+        }
         fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         var info = stat()
         guard fd >= 3, fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
             throw HostError.system("archive file", EINVAL)
+        }
+        if fixtureSource != nil && (info.st_uid != getuid() || info.st_nlink != 1) {
+            throw HostError.system("fixture archive file", EINVAL)
         }
         if method == "unified.stage" || automatic {
             // The archive is uncompressed, so the encoded file bounds verification scratch.
@@ -900,6 +969,72 @@ private func performArchiveRequest(parent: URL, request: [String: Any], method: 
     if progress { FileHandle.standardOutput.write(Data([0x0a])) }
 }
 
+private func fixtureDirectoryInfo(_ path: String) -> stat? {
+    var info = stat()
+    guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return nil }
+    return info
+}
+
+private func fixtureBuildIsIgnored(_ checkout: URL) -> Bool {
+    let metadata = checkout.appendingPathComponent(".git")
+    for folder in [metadata, metadata.appendingPathComponent("objects")] {
+        guard let info = fixtureDirectoryInfo(folder.path), info.st_uid == getuid(), (info.st_mode & 0o022) == 0 else { return false }
+    }
+    var head = stat()
+    guard lstat(metadata.appendingPathComponent("HEAD").path, &head) == 0,
+          (head.st_mode & S_IFMT) == S_IFREG, head.st_uid == getuid(), (head.st_mode & 0o022) == 0 else { return false }
+    let ignore = checkout.appendingPathComponent("out/.gitignore")
+    let fd = open(ignore.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard fd >= 0 else { return false }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var info = stat()
+    guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_uid == getuid(), (info.st_mode & 0o022) == 0,
+          (1...4096).contains(info.st_size), let raw = try? file.read(upToCount: 4097), raw.count <= 4096,
+          let text = String(data: raw, encoding: .utf8) else { return false }
+    let rules = text.split(whereSeparator: \.isNewline).map { String($0).trimmingCharacters(in: .whitespaces) }
+    return rules.contains("build/") && !rules.contains { $0.hasPrefix("!") }
+}
+
+private func fixtureRoot(_ path: String) throws -> URL {
+    let invalid = HostError.system("fixture directory", EINVAL)
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.first == "", let name = parts.last,
+          name.range(of: #"^mux-test\.[A-Za-z0-9_-]{8,48}$"#, options: .regularExpression) != nil,
+          parts.dropFirst().allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { throw invalid }
+    let root = URL(fileURLWithPath: path, isDirectory: true)
+    let parent = root.deletingLastPathComponent()
+    let legacy = parent.path == "/private/tmp"
+    let checkout: URL?
+    if legacy {
+        checkout = nil
+    } else {
+        guard parts.dropLast().suffix(4).map(String.init) == ["out", "build", "mux-coordinator", "scratch"] else { throw invalid }
+        let repository = URL(fileURLWithPath: parts.dropLast(5).joined(separator: "/"), isDirectory: true)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        guard repository.path.hasPrefix(home + "/") else { throw invalid }
+        checkout = repository
+    }
+
+    // Validate each ancestor before inspecting repository metadata or using a fixture path.
+    var prefix = ""
+    for component in parts.dropFirst() {
+        prefix += "/\(component)"
+        guard let info = fixtureDirectoryInfo(prefix) else { throw invalid }
+        if legacy && prefix == "/private/tmp" {
+            guard info.st_uid == 0, (info.st_mode & 0o1000) != 0 else { throw invalid }
+        } else {
+            guard (info.st_uid == 0 || info.st_uid == getuid()), (info.st_mode & 0o022) == 0 else { throw invalid }
+        }
+        if prefix == path || (!legacy && prefix == parent.path) {
+            guard info.st_uid == getuid(), (info.st_mode & 0o777) == 0o700 else { throw invalid }
+        }
+    }
+    if let checkout {
+        guard fixtureBuildIsIgnored(checkout) else { throw invalid }
+    }
+    return root
+}
+
 private func run() throws {
     umask(0o077)
     let args = Array(CommandLine.arguments.dropFirst())
@@ -926,9 +1061,9 @@ private func run() throws {
         try runArchive(at: applicationSupport.appendingPathComponent("mux-archive-reviews"), id: args[1], reviewOnly: true)
         return
     }
-    if args.count == 3 && args.first == "--archive-review-fixture", args[1].hasPrefix("/private/tmp/mux-test.") {
-        let testRoot = URL(fileURLWithPath: args[1], isDirectory: true)
-        try privateDirectory(testRoot)
+    if args.first == "--archive-review-fixture" {
+        guard args.count == 3 else { throw HostError.system("fixture arguments", EINVAL) }
+        let testRoot = try fixtureRoot(args[1])
         try runArchive(at: testRoot.appendingPathComponent("reviews"), id: args[2], fixtureSource: testRoot, reviewOnly: true)
         return
     }
@@ -936,9 +1071,9 @@ private func run() throws {
         try manageArchiveRecoveryCode()
         return
     }
-    if args.count == 3 && args.first == "--archive-fixture", args[1].hasPrefix("/private/tmp/mux-test.") {
-        let testRoot = URL(fileURLWithPath: args[1], isDirectory: true)
-        try privateDirectory(testRoot)
+    if args.first == "--archive-fixture" {
+        guard args.count == 3 else { throw HostError.system("fixture arguments", EINVAL) }
+        let testRoot = try fixtureRoot(args[1])
         try runArchive(at: testRoot.appendingPathComponent("libraries"), id: args[2], fixtureSource: testRoot)
         return
     }
@@ -948,11 +1083,8 @@ private func run() throws {
     var archiveRoot = applicationSupport.appendingPathComponent("mux-archive-reviews")
     var notificationProbe: String?
     if synthetic {
-        guard args.count == 3, args[1].hasPrefix("/private/tmp/mux-test.") else {
-            throw HostError.system("synthetic directory", EINVAL)
-        }
-        let root = URL(fileURLWithPath: args[1], isDirectory: true)
-        try privateDirectory(root)
+        guard args.count == 3 else { throw HostError.system("fixture arguments", EINVAL) }
+        let root = try fixtureRoot(args[1])
         archiveRoot = root.appendingPathComponent("reviews")
         data = root.appendingPathComponent("data")
         socket = root.appendingPathComponent("core.sock")

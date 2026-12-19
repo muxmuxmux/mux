@@ -156,7 +156,8 @@ func TestProfileEnforcement(t *testing.T) {
 	if r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p2"}`)); r.Error == nil || r.Error.Class != ErrNotFound {
 		t.Fatalf("other profile = %+v", r.Error)
 	}
-	if r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","bogus":1}`)); r.Error == nil || r.Error.Class != ErrInvalidArgument {
+	if r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1","bogus":1}`)); r.Error == nil ||
+		r.Error.Class != ErrInvalidArgument || r.Error.Message != `invalid arguments: unknown field "bogus"` {
 		t.Fatalf("unknown arg = %+v", r.Error)
 	}
 	if r := f.b.Propose(ctx, p, "mux.list_chats", json.RawMessage(`{"profile_id":"p1"}`)); r.Error != nil {
@@ -444,5 +445,35 @@ func TestSensitiveResultsStayOutOfActivityAndOutcomes(t *testing.T) {
 	}
 	if op, _ := f.b.Proposal(r.Proposal.ID); op.Outcome == nil || len(op.Outcome.Data) != 0 || !op.Outcome.Sensitive {
 		t.Fatalf("stored outcome = %+v", op.Outcome)
+	}
+}
+
+func TestMatterThreadDoesNotCreateAReviewOperation(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	for _, matterThread := range []bool{true, false} {
+		p, err := f.b.Open(Session{Source: SourceMuxAI, ID: "fixture-turn", Grant: fullGrant, MatterThread: matterThread})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.b.SetIntent(p, []Scope{ScopeChatSend}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.b.SetPolicy(p, Policy{GroupSend: DecisionAsk}); err != nil {
+			t.Fatal(err)
+		}
+		result := f.b.Propose(ctx, p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"Fixture"}`))
+		operations := f.b.Proposals(p.SessionKey())
+		if matterThread {
+			if result.Error == nil || result.Error.Class != ErrReviewOutsideMatter || result.Proposal != nil || len(operations) != 0 {
+				t.Fatalf("Matter review had an operation: count=%d, %+v", len(operations), result)
+			}
+		} else if result.Error != nil || result.Proposal == nil || len(operations) != 1 {
+			t.Fatalf("regular Mux AI review changed: count=%d, %+v", len(operations), result)
+		}
+		f.b.Close(p)
+	}
+	if len(f.sent) != 0 {
+		t.Fatal("a send ran without approval")
 	}
 }

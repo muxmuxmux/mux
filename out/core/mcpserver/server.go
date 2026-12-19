@@ -66,13 +66,16 @@ type Options struct {
 	Audit *tb.MemoryAudit
 	Now   func() time.Time
 	// Emit sends a host event ("mcp.status", "mcp.activity", "mcp.proposal", "mcp.oauth.request",
-	// "mcp.clients").
+	// "mcp.clients", ClientConnectionEvent).
 	Emit func(kind string, payload any)
 	// Version is reported as serverInfo.version.
 	Version string
 	// Logf receives operational messages without secrets or payloads.
 	Logf func(format string, args ...any)
 }
+
+// ClientConnectionEvent refreshes connection health without announcing tool activity.
+const ClientConnectionEvent = "mcp.client_connection"
 
 type brokerSession struct {
 	p     tb.Principal
@@ -199,9 +202,13 @@ func (s *Server) audit(e tb.AuditEntry) {
 }
 
 func (s *Server) emitClients() {
+	s.emitClientList("mcp.clients")
+}
+
+func (s *Server) emitClientList(kind string) {
 	cs, err := s.Clients(context.Background())
 	if err == nil {
-		s.opts.Emit("mcp.clients", cs)
+		s.opts.Emit(kind, cs)
 	}
 }
 

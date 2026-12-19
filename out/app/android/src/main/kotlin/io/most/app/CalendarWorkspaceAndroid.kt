@@ -48,6 +48,12 @@ object CalendarWorkspaceAndroid {
         CalendarHook.verifyNoticeProof = { proof ->
             withContext(Dispatchers.IO) { CalendarProviderWrites.verifyNoticeProof(app, proof) }
         }
+        CalendarHook.createLocalCalendar = { draft ->
+            val saved = withContext(Dispatchers.IO) { CalendarCollectionAndroid.create(app, draft) }
+            PhoneCalendar.syncCreatedCalendar(saved, draft.title.trim())
+            CalendarHook.changed.value++
+            saved
+        }
         CalendarHook.write = { draft ->
             val saved = withContext(Dispatchers.IO) {
                 val result = CalendarProviderWrites.save(app, draft)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"go.mau.fi/util/jsontime"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 )
@@ -33,6 +34,14 @@ func TextEvent(roomID id.RoomID, text string, replyTo id.EventID) *event.Event {
 	content := &event.MessageEventContent{MsgType: event.MsgText, Body: text}
 	if replyTo != "" {
 		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(replyTo)
+	}
+	return ownerEvent(roomID, event.EventMessage, content)
+}
+
+// ThreadTextEvent is a native thread reply, keeping its root separate from a quote.
+func ThreadTextEvent(roomID id.RoomID, text string, root id.EventID) *event.Event {
+	content := &event.MessageEventContent{
+		MsgType: event.MsgText, Body: text, RelatesTo: (&event.RelatesTo{}).SetThread(root, root),
 	}
 	return ownerEvent(roomID, event.EventMessage, content)
 }
@@ -103,6 +112,18 @@ func DeleteChatEvent(roomID id.RoomID) *event.Event {
 // BlockUserEvent changes the provider’s block status for the exact direct chat.
 func BlockUserEvent(roomID id.RoomID, block, reportSpam bool) *event.Event {
 	return ownerEvent(roomID, event.BeeperBlockUser, &event.BeeperBlockUserEventContent{Block: block, ReportSpam: reportSpam})
+}
+
+// DisappearingTimerEvent requests a native after-send timer for this exact portal.
+func DisappearingTimerEvent(roomID id.RoomID, duration time.Duration) *event.Event {
+	timer := &event.BeeperDisappearingTimer{Type: event.DisappearingTypeAfterSend, Timer: jsontime.MS(duration)}
+	if duration == 0 {
+		timer.Type = event.DisappearingTypeNone
+	}
+	stateKey := ""
+	evt := ownerEvent(roomID, event.StateBeeperDisappearingTimer, timer)
+	evt.StateKey = &stateKey
+	return evt
 }
 
 // AcceptMessageRequestEvent accepts the room's pending message request on the network

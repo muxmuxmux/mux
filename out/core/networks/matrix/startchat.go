@@ -35,21 +35,31 @@ func (c *MatrixClient) ResolveIdentifier(ctx context.Context, identifier string,
 		resp.Chat = &bridgev2.CreateChatResponse{PortalKey: c.portalKey(room)}
 		return resp, nil
 	}
+	if err := c.ensureCrypto(ctx); err != nil {
+		return nil, err
+	}
+	encryption := &event.EncryptionEventContent{Algorithm: id.AlgorithmMegolmV1}
 	created, err := c.cli.CreateRoom(ctx, &mautrix.ReqCreateRoom{
 		Preset:   "trusted_private_chat",
 		IsDirect: true,
 		Invite:   []id.UserID{user},
 		InitialState: []*event.Event{{
 			Type:    event.StateEncryption,
-			Content: event.Content{Parsed: &event.EncryptionEventContent{Algorithm: id.AlgorithmMegolmV1}},
+			Content: event.Content{Parsed: encryption},
 		}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create the chat: %w", err)
 	}
-	if err = c.addDirect(ctx, user, created.RoomID); err != nil {
+	c.cryptoMu.Lock()
+	err = c.cli.StateStore.SetEncryptionEvent(ctx, created.RoomID, encryption)
+	c.cryptoMu.Unlock()
+	if directErr := c.addDirect(ctx, user, created.RoomID); directErr != nil {
 		// The room exists and the person is invited; other clients just won't list it as direct.
-		c.log.Warn().Err(err).Msg("Couldn't record the new chat in m.direct")
+		c.log.Warn().Err(directErr).Msg("Couldn't record the new chat in m.direct")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("save the new chat's encryption state: %w", err)
 	}
 	resp.Chat = &bridgev2.CreateChatResponse{PortalKey: c.portalKey(created.RoomID)}
 	return resp, nil

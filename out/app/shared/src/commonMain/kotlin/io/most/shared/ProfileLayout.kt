@@ -34,13 +34,12 @@ import androidx.compose.ui.unit.dp
 /** The profile's sections, in the order they show (views.md "Sections"). */
 enum class ProfileSection(val title: String) {
     Connections("Connections"),
-    Map("Map"),
     About("About"),
     Contact("Contact info"),
-    Work("Work & profiles"),
-    Places("Places"),
-    Photos("In your photos"),
-    Channels("Channels and identities"),
+    Work("Work"),
+    Channels("Profiles & chats"),
+    Photos("Photos"),
+    Places("Recent places together"),
 }
 
 /** What the profile knows before drawing, to decide which sections can have anything in them. */
@@ -56,6 +55,8 @@ data class ProfileContent(
     val contactFields: Set<ProfileSection> = emptySet(),
     val places: Int = 0,
     val github: Boolean = false,
+    val workFacts: Boolean = false,
+    val channelFacts: Boolean = false,
     val googlePhotos: Boolean = false,
     val hasMap: Boolean = false,
 )
@@ -66,15 +67,14 @@ data class ProfileContent(
  */
 fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.entries.filter { s ->
     when (s) {
-        ProfileSection.Channels -> c.identityRows > 0 || c.reachable > 0
+        ProfileSection.Channels -> c.identityRows > 0 || c.reachable > 0 || s in c.contactFields || c.channelFacts
         // Graph's sections are absent for the user's own person, except About (graph.md "On the profile").
         ProfileSection.About -> c.showContactLanguage || c.identityRows > 0 || c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
         ProfileSection.Photos -> c.googlePhotos && !c.isSelf
         ProfileSection.Contact -> s in c.contactFields
-        ProfileSection.Work -> s in c.contactFields || c.github
-        ProfileSection.Places -> s in c.contactFields || c.places > 0
+        ProfileSection.Work -> s in c.contactFields || c.github || c.workFacts
+        ProfileSection.Places -> s in c.contactFields || c.places > 0 || c.graphOn && !c.isSelf && c.hasMap
         ProfileSection.Connections -> c.graphOn && !c.isSelf
-        ProfileSection.Map -> c.graphOn && !c.isSelf && c.hasMap
     }
 }
 
@@ -241,19 +241,27 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.EditPhoneName -> MenuGlyphs.Edit
 }
 
-/**
- * The header's one-line summary (views.md "Header"): "Known since Mar 2015 · 34 photos · Vienna",
- * from Graph's facts; with none of those, the person's [networks] (already labelled).
- */
-fun profileSummary(facts: List<GraphFact>, networks: List<String>): String {
-    fun text(vararg predicates: String) = predicates.firstNotNullOfOrNull { p -> facts.firstOrNull { it.predicate == p }?.text?.ifBlank { null } }
-    val parts = listOfNotNull(
-        text("known_since")?.let { "Known since " + it.removeSuffix(" (photos)") },
-        text("photos")?.substringBefore(" · "),
-        text("lives_in", "photo_home")?.substringBefore(" · "),
-    )
-    if (parts.isNotEmpty()) return parts.joinToString(" · ")
-    return networks.distinct().take(3).joinToString(" · ")
+internal fun profileFactSection(predicate: String): ProfileSection = when (predicate) {
+    "works_at" -> ProfileSection.Work
+    "connected_since" -> ProfileSection.Channels
+    "photos", "known_since" -> ProfileSection.Photos
+    "photo_place", "photo_home", "lives_at", "lives_in" -> ProfileSection.Places
+    else -> ProfileSection.About
+}
+
+/** An identity row keeps any handle without a separate detail sourced to that same identity. */
+internal fun profileIdentityHandles(row: IdentityRow, fields: List<ContactField>): List<String> {
+    val ids = row.identities.mapTo(mutableSetOf()) { it.id }
+    return row.handles.filterNot { handle ->
+        fields.any { field ->
+            field.sources.any { it.identityId in ids && it.network == row.network } && when (field.kind) {
+                "phone" -> profileDialNumber(handle)?.let { it == profileDialNumber(field.value) } == true
+                "email" -> field.value.equals(handle, ignoreCase = true)
+                "username", "im" -> field.value == handle
+                else -> false
+            }
+        }
+    }
 }
 
 /** Which sections the user collapsed; it holds for every profile while the app runs. */

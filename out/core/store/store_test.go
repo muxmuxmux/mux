@@ -10,7 +10,12 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-func openTest(t *testing.T) *Store {
+func openTest(t testing.TB) *Store {
+	t.Helper()
+	return openTestAt(t, CurrentSchemaVersion())
+}
+
+func openTestAt(t testing.TB, version int) *Store {
 	t.Helper()
 	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on&_txlock=immediate&_busy_timeout=5000")
 	if err != nil {
@@ -18,7 +23,7 @@ func openTest(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { db.Close() })
 	s := New(db)
-	if err = s.Upgrade(context.Background()); err != nil {
+	if err = s.upgradeTo(context.Background(), version); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -30,8 +35,9 @@ func TestUpgradeIsIdempotent(t *testing.T) {
 		t.Fatalf("second upgrade: %v", err)
 	}
 	var v int
-	if err := s.DB.QueryRow(`SELECT version FROM most_version`).Scan(&v); err != nil || v != schemaVersion {
-		t.Fatalf("version = %d, %v; want %d", v, err, schemaVersion)
+	want := CurrentSchemaVersion()
+	if err := s.DB.QueryRow(`SELECT version FROM most_version`).Scan(&v); err != nil || v != want {
+		t.Fatalf("version = %d, %v; want %d", v, err, want)
 	}
 }
 
@@ -273,5 +279,50 @@ func TestState(t *testing.T) {
 	all, _ := s.StatesOfType(ctx, "!r", "m.room.member")
 	if len(all) != 1 {
 		t.Fatalf("want 1 member state, got %d", len(all))
+	}
+}
+
+func TestInboxAndPastExcludeEmailThreadWithNoLocalMail(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	account := &Account{ID: "gmail:fixture", Kind: "email", Network: "gmail"}
+	if err := s.UpsertAccount(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	thread, _, err := s.EnsureConversation(ctx, "fixture-old-thread", account.ID, "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, _, err := s.EnsureConversation(ctx, "fixture-other-thread", account.ID, "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := &Item{AccountID: account.ID, ConversationID: thread, Kind: "email", NativeID: "fixture-removed", TS: 100, Summary: "Old email"}
+	for _, item := range []*Item{removed, {AccountID: account.ID, ConversationID: keep, Kind: "email", NativeID: "fixture-kept", TS: 200, Summary: "Other email"}} {
+		if _, err := s.InsertItem(ctx, item, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteItem(ctx, removed.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertVisible := func(filter HubFilter) {
+		t.Helper()
+		rows, err := s.ListThreads(ctx, filter)
+		if err != nil || len(rows) != 1 || rows[0].ConversationID != keep {
+			t.Fatalf("thread list = %+v, %v; want only %d", rows, err, keep)
+		}
+	}
+	assertVisible(HubFilter{})
+	if err := s.SetConversationArchived(ctx, thread, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetConversationArchived(ctx, keep, true); err != nil {
+		t.Fatal(err)
+	}
+	assertVisible(HubFilter{PastOnly: true})
+	rows, err := s.ListHub(ctx, 10, true)
+	if err != nil || len(rows) != 1 || rows[0].ID != keep {
+		t.Fatalf("legacy conversation list = %+v, %v; want only %d", rows, err, keep)
 	}
 }

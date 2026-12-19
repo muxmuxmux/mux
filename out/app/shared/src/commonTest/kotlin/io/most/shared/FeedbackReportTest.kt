@@ -34,6 +34,19 @@ class FeedbackReportTest {
     private fun files(choices: FeedbackChoices = FeedbackChoices()) = feedbackFiles(inputs, choices).associateBy { it.name }
 
     @Test
+    fun buildIdentityComesFromTheInstalledPackageWithoutRequiringTheChecklist() {
+        val build = AppBuildInfo("1.0.97", 2026121802, "802c6d9")
+        val identity = feedbackBuildIdentity("android", build)
+        assertEquals("android-2026121802-802c6d9", identity)
+        assertEquals("android-2026121802", feedbackBuildIdentity("android", build.copy(commit = null)))
+        assertNull(feedbackBuildIdentity("desktop", build))
+        assertNull(feedbackBuildIdentity("android", build.copy(versionCode = 0)))
+        val versionReport = feedbackFiles(inputs.copy(build = build, buildId = identity), FeedbackChoices())
+            .single { it.name == "app.json" }.text.orEmpty()
+        assertTrue("\"whats_new_build\": \"android-2026121802-802c6d9\"" in versionReport)
+    }
+
+    @Test
     fun includesEverythingByDefaultWithPersonalDataMasked() {
         val f = files()
         assertEquals(

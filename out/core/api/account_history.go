@@ -326,7 +326,13 @@ func (c *Core) executeAccountHistory(work historyWork) {
 	}
 }
 
-func (c *Core) pullAccountHistory(ctx context.Context, account *store.Account, conversation, requested int64) (status string, resultErr error) {
+const accountHistoryExhausted = "The provider has no more available history for this chat."
+
+func (c *Core) pullAccountHistory(ctx context.Context, account *store.Account, conversation, requested int64) (string, error) {
+	return c.pullAccountHistoryPage(ctx, account, conversation, requested, false)
+}
+
+func (c *Core) pullAccountHistoryPage(ctx context.Context, account *store.Account, conversation, requested int64, scopedPerson bool) (status string, resultErr error) {
 	defer func() {
 		if recover() != nil {
 			status, resultErr = "", errors.New("the history connector failed")
@@ -343,12 +349,15 @@ func (c *Core) pullAccountHistory(ctx context.Context, account *store.Account, c
 	if _, ok := r.login.Client.(bridgev2.BackfillingNetworkAPI); !ok {
 		return "Older history is unavailable for this chat.", nil
 	}
+	if !localmx.OlderHistoryAllowed(ctx) {
+		return "", context.Canceled
+	}
 	db := r.h.br.DB
 	anchor, err := db.Message.GetFirstPortalMessage(ctx, r.portal.PortalKey)
 	if err != nil {
 		return "", err
 	}
-	if anchor == nil {
+	if anchor == nil && !scopedPerson {
 		return "This chat has no history anchor yet.", nil
 	}
 	tasks := db.BackfillTask
@@ -363,7 +372,7 @@ func (c *Core) pullAccountHistory(ctx context.Context, account *store.Account, c
 		return "", errors.New("history task account does not match")
 	}
 	if task.IsDone {
-		return "The provider has no more available history for this chat.", nil
+		return accountHistoryExhausted, nil
 	}
 	if requested != 0 && task.CompletedAt.UnixMilli() >= requested {
 		return "History page checked.", nil
@@ -380,6 +389,19 @@ func (c *Core) pullAccountHistory(ctx context.Context, account *store.Account, c
 	case err := <-result:
 		if err != nil {
 			return "", err
+		}
+		if !scopedPerson {
+			return "History page checked.", nil
+		}
+		current, err := tasks.GetNextForPortal(ctx, r.portal.PortalKey, true)
+		if err != nil {
+			return "", err
+		}
+		if current == nil || current.UserLoginID != r.login.ID {
+			return "", errors.New("history task account changed")
+		}
+		if current.IsDone {
+			return accountHistoryExhausted, nil
 		}
 		return "History page checked.", nil
 	default:

@@ -15,12 +15,15 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
+val macPackageVersion = providers.environmentVariable("MUX_MACOS_VERSION").orElse("1.0.0")
+
 compose.desktop {
     application {
         mainClass = "io.most.desktop.MainKt"
+        jvmArgs += "-Dio.most.desktop.packageVersion=${macPackageVersion.get()}"
         nativeDistributions {
             packageName = "mux"
-            packageVersion = providers.environmentVariable("MUX_MACOS_VERSION").orElse("1.0.0").get()
+            packageVersion = macPackageVersion.get()
             macOS {
                 bundleID = "io.most.desktop"
                 iconFile.set(rootProject.projectDir.resolve("../brand/mux-macos.icns"))

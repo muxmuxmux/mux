@@ -1202,11 +1202,21 @@ func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
 
 // lookupProfiles keeps a separate cooldown for an explicit repair of missing profile data.
 func (a *Account) lookupProfiles(ctx context.Context, logins []string, repair map[string]bool) {
+	a.lookupProfilesWhile(ctx, logins, repair, func() bool { return ctx.Err() == nil })
+}
+
+// RefreshContactProfile reuses the ordinary profile cooldown and rate budget for the exact login
+// the active profile's shared-discussion proof authorized.
+func (a *Account) RefreshContactProfile(ctx context.Context, login string, allowed func() bool) {
+	a.lookupProfilesWhile(ctx, []string{login}, nil, allowed)
+}
+
+func (a *Account) lookupProfilesWhile(ctx context.Context, logins []string, repair map[string]bool, allowed func() bool) {
 	st := a.opts.Store
 	now := a.opts.Now()
 	n := 0
 	for _, login := range logins {
-		if n >= usersPerPoll || a.client.Low() {
+		if !allowed() || n >= usersPerPoll || a.client.Low() {
 			return
 		}
 		if login == a.opts.Login || !loginRe.MatchString(login) {
@@ -1228,6 +1238,12 @@ func (a *Account) lookupProfiles(ctx context.Context, logins []string, repair ma
 			if isStop(err) {
 				return
 			}
+			continue
+		}
+		if !allowed() {
+			return
+		}
+		if u.Login != "" && !strings.EqualFold(u.Login, login) {
 			continue
 		}
 		timestamp := strconv.FormatInt(now.UnixMilli(), 10)

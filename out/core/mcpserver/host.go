@@ -8,16 +8,20 @@ import (
 	tb "most/core/toolbroker"
 )
 
-// Proposals lists a client's proposals for its chat's approval cards.
-func (s *Server) Proposals(clientID string) []*ProposalView {
+func (s *Server) clientProposals(clientID string) []*tb.Proposal {
 	s.mu.Lock()
 	ss := s.sessions[clientID]
 	s.mu.Unlock()
-	out := []*ProposalView{}
 	if ss == nil {
-		return out
+		return nil
 	}
-	for _, p := range s.broker.Proposals(ss.p.SessionKey()) {
+	return s.broker.Proposals(ss.p.SessionKey())
+}
+
+// Proposals lists a client's proposals for its chat's approval cards.
+func (s *Server) Proposals(clientID string) []*ProposalView {
+	out := []*ProposalView{}
+	for _, p := range s.clientProposals(clientID) {
 		out = append(out, proposalView(p))
 	}
 	return out
@@ -97,7 +101,7 @@ type ClientSummary struct {
 	Revoked bool      `json:"revoked"`
 }
 
-// ClientSummaries lists the clients that have connected at least once.
+// ClientSummaries lists clients with tool history or an operation awaiting review.
 func (s *Server) ClientSummaries(ctx context.Context) ([]ClientSummary, error) {
 	cs, err := s.Clients(ctx)
 	if err != nil {
@@ -109,15 +113,20 @@ func (s *Server) ClientSummaries(ctx context.Context) ([]ClientSummary, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(es) == 0 {
-			continue
+		sum := ClientSummary{ID: c.ID, Name: c.Name, Revoked: c.Revoked}
+		if len(es) > 0 {
+			sum.Last, sum.Preview = es[0].Time, summaryLine(es[0])
 		}
-		e := es[0]
-		sum := ClientSummary{ID: c.ID, Name: c.Name, Last: e.Time, Revoked: c.Revoked, Preview: summaryLine(e)}
-		for _, p := range s.Proposals(c.ID) {
+		for _, p := range s.clientProposals(c.ID) {
 			if p.State == tb.OpPending {
 				sum.Pending++
+				if p.Created.After(sum.Last) {
+					sum.Last = p.Created
+				}
 			}
+		}
+		if sum.Last.IsZero() {
+			continue
 		}
 		if sum.Pending > 0 {
 			sum.Preview = "Waiting for your review"
@@ -129,8 +138,6 @@ func (s *Server) ClientSummaries(ctx context.Context) ([]ClientSummary, error) {
 
 func summaryLine(e *Entry) string {
 	switch e.Kind {
-	case "connected":
-		return "Connected"
 	case "request", "response":
 		if e.Error != nil {
 			return e.Tool + " failed"

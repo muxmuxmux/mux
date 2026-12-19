@@ -6,6 +6,8 @@ import (
 	"unicode"
 
 	"github.com/nyaruka/phonenumbers"
+
+	"most/core/store"
 )
 
 // defaultRegion is the region a phone number without a country code is read in (people.md: the
@@ -97,6 +99,83 @@ func NormalizePhone(raw, region string) string {
 	return phonenumbers.Format(num, phonenumbers.E164)
 }
 
+// PhoneSearch separates an exact canonical number from a partial digit match.
+type PhoneSearch struct {
+	Exact         string
+	Digits        string
+	International bool
+}
+
+func ParsePhoneSearch(raw string) PhoneSearch {
+	raw = strings.TrimSpace(raw)
+	for i, r := range raw {
+		if !unicode.IsDigit(r) && !unicode.IsSpace(r) && !strings.ContainsRune("().-\u2010\u2011\u2012\u2013\u2014", r) &&
+			!(i == 0 && r == '+') {
+			return PhoneSearch{}
+		}
+	}
+	digits := phonenumbers.NormalizeDigitsOnly(raw)
+	international := strings.HasPrefix(raw, "+") || strings.HasPrefix(digits, "00")
+	number := digits
+	if international {
+		if !strings.HasPrefix(raw, "+") {
+			digits = strings.TrimPrefix(digits, "00")
+		}
+		number = "+" + digits
+	}
+	if len(digits) < 3 {
+		return PhoneSearch{}
+	}
+	canonical := NormalizePhone(number, "")
+	if canonical != "" {
+		if parsed, err := phonenumbers.Parse(canonical, "ZZ"); err != nil || !phonenumbers.IsValidNumber(parsed) {
+			canonical = ""
+		}
+	}
+	return PhoneSearch{Exact: canonical, Digits: digits, International: international}
+}
+
+func (q PhoneSearch) Match(number string) NameMatch {
+	if q.Exact != "" && number == q.Exact {
+		return NameExact
+	}
+	if q.Digits == "" {
+		return NameNoMatch
+	}
+	digits := phonenumbers.NormalizeDigitsOnly(number)
+	if q.International {
+		if q.Exact == "" && strings.HasPrefix(number, "+") && strings.HasPrefix(digits, q.Digits) {
+			return NamePrefix
+		}
+	} else if strings.Contains(digits, q.Digits) {
+		return NameSubstring
+	}
+	return NameNoMatch
+}
+
+func (q PhoneSearch) PartialPattern() string {
+	if q.Digits == "" || q.International && q.Exact != "" {
+		return ""
+	}
+	if q.International {
+		return "+" + q.Digits + "%"
+	}
+	return "%" + q.Digits + "%"
+}
+
+// NationalPhoneSearchDigits is an additional search key for an existing E.164 number in the
+// configured region. The stored dial string remains the target of the contact row.
+func NationalPhoneSearchDigits(number, region string) string {
+	if region == "" || !strings.HasPrefix(number, "+") {
+		return ""
+	}
+	parsed, err := phonenumbers.Parse(number, "ZZ")
+	if err != nil || phonenumbers.Format(parsed, phonenumbers.E164) != number || !phonenumbers.IsValidNumberForRegion(parsed, region) {
+		return ""
+	}
+	return phonenumbers.NormalizeDigitsOnly(phonenumbers.Format(parsed, phonenumbers.NATIONAL))
+}
+
 // NormalizeEmail returns the stored form of an email key: the address, trimmed and lowercased.
 func NormalizeEmail(raw string) string {
 	raw = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "mailto:")))
@@ -111,6 +190,9 @@ func NormalizeEmail(raw string) string {
 // and +tags in the local part and fold googlemail.com into gmail.com; other domains drop +tags.
 func MatchEmail(email string) string {
 	email = NormalizeEmail(email)
+	if store.IsGoogleDocsNotificationAddress(email) {
+		return email
+	}
 	at := strings.LastIndexByte(email, '@')
 	if at <= 0 {
 		return email

@@ -145,7 +145,8 @@ fun PinStrip(
     val density = LocalDensity.current
     val storyByScope = remember(stories) { stories.associateBy { it.stripId } }
     val tiles = remember(pins, stories, steamPlaying, online, endpoints) { stripTiles(pins, stories, steamPlaying, online, endpoints) }
-    val showStoryLine = steamPlaying.isNotEmpty() || online.isNotEmpty() || stories.any { it.preview.hasPreview }
+    val showStoryLine = steamPlaying.isNotEmpty() || online.isNotEmpty() || stories.any { it.preview.hasPreview } ||
+        tiles.any { it is StripTile.Nearby && it.endpoint.online }
     val positions = remember(pins, tiles) { pinStripPositions(pins.map { it.id }, emptyList(), tiles.map { it.key }) }
     val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
     val badgeWidths = remember { mutableStateMapOf<String, Int>() }
@@ -212,44 +213,54 @@ private fun SteamPlayingPin(api: Api, friend: SteamPlayingContact, onOpen: () ->
 @Composable
 private fun OnlinePin(api: Api, contact: OnlineContact, showStoryLine: Boolean, onOpen: () -> Unit) {
     val name = contact.name.ifBlank { "Unknown" }
-    val networks = contact.networks.joinToString(", ") { networkLabel(it) }
+    val networks = presenceBadgeNetworks(contact.networks)
+    val presence = if (networks.isEmpty()) "online" else "online on ${clusterLabel(networks)}"
     Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
-        .clickable(onClickLabel = "Open $name’s profile, online on $networks", onClick = onOpen)
+        .clickable(onClickLabel = "Open $name’s profile, $presence", onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box {
-            Avatar(name, "", contact.avatar, api, size = PinAvatar)
-            Box(Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
-                .background(OnlineGreen))
-        }
+        PresencePinAvatar(api, name, contact.avatar, networks, online = true)
         Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-        if (showStoryLine) Text("Online", style = MaterialTheme.typography.labelSmall, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp))
+        if (showStoryLine) OnlinePinLabel()
     }
+}
+
+@Composable
+private fun OnlinePinLabel() {
+    Text("Online", style = MaterialTheme.typography.labelSmall, maxLines = 1,
+        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp))
 }
 
 /** The online dot's colour. */
 private val OnlineGreen = Color(0xFF31A24C)
 
+internal fun presenceBadgeNetworks(networks: List<String>): List<String> =
+    networks.filter { it.isNotBlank() && networkGlyph(it) !== Glyphs.Generic }.distinct()
+
+@Composable
+private fun PresencePinAvatar(api: Api, label: String, avatar: String, networks: List<String>, online: Boolean) {
+    Box {
+        Avatar(label, "", avatar, api, size = PinAvatar)
+        AvatarBadges(networks, PinAvatar)
+        if (online) Box(Modifier.align(Alignment.BottomStart).size(14.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
+            .background(OnlineGreen))
+    }
+}
+
 @Composable
 private fun NearbyEndpointPin(endpoint: NearbyEndpoint, api: Api, showStoryLine: Boolean, onOpen: () -> Unit) {
     val network = networkLabel(endpoint.network)
     val label = endpoint.label.ifBlank { network }
+    val action = if (endpoint.online) "Open chat with $label" else "Open $label on $network"
     Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
-        .clickable(onClickLabel = "Open $label on $network", onClick = onOpen)
+        .clickable(onClickLabel = action, onClick = onOpen)
         .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box {
-            Avatar(label, "", "", api, size = PinAvatar)
-            Box(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.surface).padding(2.dp)) {
-                NetworkIcon(endpoint.network, 13)
-            }
-        }
+        PresencePinAvatar(api, label, "", presenceBadgeNetworks(listOf(endpoint.network)), endpoint.online)
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
-        if (showStoryLine) PinStoryLabel(null, Modifier)
+        if (endpoint.online) OnlinePinLabel() else if (showStoryLine) PinStoryLabel(null, Modifier)
     }
 }
 

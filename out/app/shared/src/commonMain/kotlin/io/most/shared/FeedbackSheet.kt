@@ -173,12 +173,12 @@ private suspend fun gatherCoreLog(api: Api): List<String> = try {
  * and battery snapshot, when that is available.
  */
 @Composable
-fun FeedbackSheetHost(api: Api, buildId: String?, diagnostics: (suspend () -> JsonObject?)? = null) {
+fun FeedbackSheetHost(api: Api, diagnostics: (suspend () -> JsonObject?)? = null) {
     val request = FeedbackHost.request ?: return
     androidx.compose.runtime.key(request) {
         Dialog(onDismissRequest = { FeedbackHost.close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxSize()) {
-                FeedbackSheet(api, request, buildId, diagnostics)
+                FeedbackSheet(api, request, diagnostics)
             }
         }
     }
@@ -186,8 +186,9 @@ fun FeedbackSheetHost(api: Api, buildId: String?, diagnostics: (suspend () -> Js
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FeedbackSheet(api: Api, request: FeedbackRequest, buildId: String?, diagnostics: (suspend () -> JsonObject?)?) {
+private fun FeedbackSheet(api: Api, request: FeedbackRequest, diagnostics: (suspend () -> JsonObject?)?) {
     val build = rememberAppBuildInfo()
+    val buildId = feedbackBuildIdentity(feedbackPlatform, build)
     val send = rememberFeedbackSender(api)
     val scope = rememberCoroutineScope()
     var description by remember { mutableStateOf("") }

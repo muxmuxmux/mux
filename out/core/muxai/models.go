@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // ModelInfo is one model a provider lists (mux-ai.md "Choosing a model").
@@ -144,10 +145,19 @@ func listModels(ctx context.Context, client *http.Client, base, key string) ([]M
 	resp, err := client.Do(req)
 	if err != nil {
 		var ne net.Error
-		if ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()) {
-			return nil, &ProviderError{Class: ErrUnavailable, Message: "the provider did not answer in time"}
+		var dns *net.DNSError
+		message := "the provider could not be reached"
+		switch {
+		case ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()):
+			message = "the provider did not answer in time"
+		case errors.As(err, &dns):
+			message = "the endpoint hostname could not be resolved"
+		case errors.Is(err, syscall.ECONNREFUSED):
+			message = "the endpoint refused the connection. Check its address, port, and server"
+		case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+			message = "there is no route to the endpoint"
 		}
-		return nil, &ProviderError{Class: ErrUnavailable, Message: "the provider could not be reached"}
+		return nil, &ProviderError{Class: ErrUnavailable, Message: message, cause: err}
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))

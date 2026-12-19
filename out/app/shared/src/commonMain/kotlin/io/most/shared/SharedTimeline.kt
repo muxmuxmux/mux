@@ -83,7 +83,7 @@ class TimelineActions internal constructor(
             onDeleteForMe = { act { api.deleteForMe(conv, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed") } },
             retry = { api.retryChatSend(it, profileId) },
             onMarkUnread = { msg ->
-                reading.markUnread(conv, scope, onError, { onMarkedUnread(msg, it.count) }) {
+                reading.markUnread(api, conv, scope, onError, { onMarkedUnread(msg, it.count) }) {
                     UnreadAction(msg.id, api.markUnreadFrom(conv, msg.nativeId))
                 }
             },

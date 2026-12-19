@@ -8,6 +8,7 @@ app=${1:?Usage: sign-macos-developer-id.sh PATH_TO_MUX_APP}
 : "${APPLE_TEAM_ID:?Set the local Developer ID team ID.}"
 [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "Invalid Developer ID team." >&2; exit 1; }
 [[ -d "$app" && ! -L "$app" ]] || { echo "Expected an app bundle directory." >&2; exit 1; }
+"$root/scripts/macos-mustache-license.sh" verify "$app"
 source_info="$app/Contents/Info.plist"
 if /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$source_info" >/dev/null 2>&1; then
     /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 13.0' "$source_info"
@@ -52,6 +53,7 @@ inspect_signature() {
     grep -Eq 'flags=.*runtime' <<<"$details"
 }
 inspect_signature "$app"
+"$root/scripts/macos-mustache-license.sh" verify "$app"
 for member in mux-host mux-auth libmost.dylib libmux-email-webkit.dylib; do
     details=$(/usr/bin/codesign --display --verbose=4 "$app/Contents/MacOS/$member" 2>&1)
     grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<<"$details"

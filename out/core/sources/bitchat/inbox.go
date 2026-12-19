@@ -160,6 +160,9 @@ func (in *Inbox) Incoming(ctx context.Context, convID int64, from PeerInfo, mess
 	_ = st.AddItemIdentity(ctx, it.ID, sender, "from")
 	if in.Sink != nil {
 		in.Sink.ItemAdded(ctx, it, notify)
+		if !notify {
+			sources.ReportQuietIncoming(ctx, in.Sink, it)
+		}
 		in.Sink.ConversationChanged(ctx, convID)
 	}
 	return true, nil

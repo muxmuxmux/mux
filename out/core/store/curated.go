@@ -263,11 +263,14 @@ func (s *Store) SetComposerDraft(ctx context.Context, key string, draft Composer
 type ThreadDraft struct {
 	Text      string
 	UpdatedTS int64
+	// ConversationID is set when the draft belongs to a child channel's composer.
+	ConversationID int64
 }
 
-// ThreadDrafts maps each local thread ID with a draft to its newest draft.
-func (s *Store) ThreadDrafts(ctx context.Context) (map[string]ThreadDraft, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT thread_key, text, updated_ts FROM most_draft ORDER BY updated_ts`)
+// threadDrafts maps each local thread to its newest draft from the thread composer or a
+// visible channel composer.
+func (s *Store) threadDrafts(ctx context.Context, convs []*Conversation) (map[string]ThreadDraft, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT thread_key, text, updated_ts FROM most_draft ORDER BY updated_ts, thread_key`)
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +279,7 @@ func (s *Store) ThreadDrafts(ctx context.Context) (map[string]ThreadDraft, error
 		d   ThreadDraft
 	}
 	var all []row
+	channels := make(map[string]*Conversation)
 	for rows.Next() {
 		var r row
 		if err = rows.Scan(&r.key, &r.d.Text, &r.d.UpdatedTS); err != nil {
@@ -283,14 +287,36 @@ func (s *Store) ThreadDrafts(ctx context.Context) (map[string]ThreadDraft, error
 			return nil, err
 		}
 		all = append(all, r)
+		if nativeID, ok := strings.CutPrefix(r.key, "conv:"); ok {
+			channels[nativeID] = nil
+		}
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	if len(channels) > 0 {
+		for _, c := range convs {
+			if _, hasDraft := channels[c.NativeID]; hasDraft && !c.ArchiveReadOnly {
+				channels[c.NativeID] = c
+			}
+		}
+	}
 	out := map[string]ThreadDraft{}
 	res := s.resolver()
 	for _, r := range all {
+		if nativeID, ok := strings.CutPrefix(r.key, "conv:"); ok {
+			c := channels[nativeID]
+			if c == nil {
+				continue
+			}
+			tid := ThreadIDOf(c)
+			if tid != ConversationThreadID(c.ID) {
+				r.d.ConversationID = c.ID
+			}
+			out[tid] = r.d
+			continue
+		}
 		tid, err := res.resolve(ctx, r.key)
 		if err != nil {
 			return nil, err
@@ -561,8 +587,8 @@ func (t *Thread) sortTS() int64 {
 }
 
 // decorateThreads fills each hub row's draft, archive state and reminder.
-func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
-	drafts, err := s.ThreadDrafts(ctx)
+func (s *Store) decorateThreads(ctx context.Context, threads []*Thread, convs []*Conversation) error {
+	drafts, err := s.threadDrafts(ctx, convs)
 	if err != nil {
 		return err
 	}
@@ -593,6 +619,7 @@ func (s *Store) decorateThreads(ctx context.Context, threads []*Thread) error {
 		}
 		if d, ok := drafts[t.ID]; ok {
 			t.Draft = d.Text
+			t.DraftConversationID = d.ConversationID
 		}
 		if ts, ok := archived[t.ID]; ok && t.LastActivityTS <= ts {
 			t.Archived = true

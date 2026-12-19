@@ -13,6 +13,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"most/core/directory"
+	"most/core/localmx"
 	"most/core/networks"
 	"most/core/sources/androidsms"
 	"most/core/sources/arrivals"
@@ -37,7 +38,8 @@ type AccountPrefs struct {
 	ContactsSync string `json:"contacts_sync,omitempty"`
 	// CallAlertsOff turns off the account's incoming-call alerts (chat-networks.md "Incoming calls");
 	// they are on by default, so the zero value keeps them on.
-	CallAlertsOff bool `json:"call_alerts_off,omitempty"`
+	CallAlertsOff  bool `json:"call_alerts_off,omitempty"`
+	StoriesEnabled bool `json:"stories_enabled"`
 }
 
 // AccountView is an account with the user's settings, as accounts.list returns it.
@@ -47,8 +49,15 @@ type AccountView struct {
 	// CanRemove and CanReconnect say which actions this account offers.
 	CanRemove           bool `json:"can_remove"`
 	CanReconnect        bool `json:"can_reconnect"`
+	CanUseStories       bool `json:"can_use_stories"`
+	CanLogout           bool `json:"can_logout"`
+	LoggedOutLocally    bool `json:"logged_out_locally"`
 	OutgoingSMTP        bool `json:"outgoing_smtp,omitempty"`
 	ImportedPlaceholder bool `json:"imported_placeholder,omitempty"`
+	// SameProviderAccountID is an Accounts presentation association for a peer history row.
+	SameProviderAccountID string `json:"same_provider_account_id,omitempty"`
+	// SameImportedAccountID points to a single imported setup entry for the same source account.
+	SameImportedAccountID string `json:"same_imported_account_id,omitempty"`
 	// Attention is set while the account needs the user (login-and-health.md "Needs attention").
 	Attention *Attention `json:"attention,omitempty"`
 }
@@ -63,7 +72,9 @@ func (c *Core) accountPrefs(ctx context.Context, id string) AccountPrefs {
 func accountPrefsIn(ctx context.Context, st *store.Store, id string) AccountPrefs {
 	var p AccountPrefs
 	if raw, err := st.Meta(ctx, accountPrefsKey(id)); err == nil && raw != "" {
-		_ = json.Unmarshal([]byte(raw), &p)
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			p.StoriesEnabled = false
+		}
 	}
 	return p
 }
@@ -80,7 +91,7 @@ func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
 }
 
 func (c *Core) accountViewIn(ctx context.Context, from *store.Store, a *store.Account) *AccountView {
-	v := &AccountView{Account: a, Prefs: accountPrefsIn(ctx, from, a.ID)}
+	v := &AccountView{Account: a, Prefs: accountPrefsIn(ctx, from, a.ID), CanUseStories: supportsAccountStories(a)}
 	if gmail.IsGenericMailNetwork(a.Network) {
 		running := c.gmailByID(a.ID)
 		v.OutgoingSMTP = running != nil && running.CanSend()
@@ -97,6 +108,14 @@ func (c *Core) accountViewIn(ctx context.Context, from *store.Store, a *store.Ac
 		v.CanRemove, v.CanReconnect = true, true
 	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network || a.Network == androidsms.Network || a.Network == steamNetwork || a.Network == "imessage":
 		v.CanRemove = true
+	}
+	v.LoggedOutLocally = a.LoggedOutLocally()
+	if supportsAccountLogout(a) && !v.LoggedOutLocally {
+		_, _, err := c.stoppedInstagramLogin(a)
+		v.CanLogout = err == nil
+	}
+	if v.LoggedOutLocally {
+		v.CanReconnect = false
 	}
 	return v
 }
@@ -130,18 +149,60 @@ func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
 	for _, a := range archives {
 		out = append(out, &AccountView{Account: &a.Account, ImportedPlaceholder: true})
 	}
+	if profileID == store.GlobalProfile || profileID == store.EverythingProfile {
+		peerAccounts, err := c.reads.ListDeviceSyncAccounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, account := range peerAccounts {
+			view := &AccountView{Account: account}
+			for _, local := range accounts {
+				if account.DeviceSyncHistoryFor(local) {
+					view.SameProviderAccountID = local.ID
+					break
+				}
+			}
+			if view.SameProviderAccountID == "" {
+				for _, archive := range archives {
+					if !account.DeviceSyncHistoryForImportedSetup(archive) {
+						continue
+					}
+					if view.SameImportedAccountID != "" {
+						view.SameImportedAccountID = ""
+						break
+					}
+					view.SameImportedAccountID = archive.ID
+				}
+			}
+			out = append(out, view)
+		}
+	}
 	return out, nil
 }
 
 // setAccountPrefs changes the given settings of one account.
-func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSync *string, callAlerts *bool) (*AccountView, error) {
+func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSync *string, callAlerts, storiesEnabled *bool) (*AccountView, error) {
+	c.accountStories.mu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			c.accountStories.mu.Unlock()
+		}
+	}()
 	acc, err := c.Store.GetAccount(c.ctx, id)
 	if err != nil {
 		return nil, err
 	} else if acc == nil {
 		return nil, errors.New("no such account")
 	}
+	if storiesEnabled != nil && !supportsAccountStories(acc) {
+		return nil, errors.New("this account does not support stories")
+	}
 	p := c.accountPrefs(c.ctx, id)
+	storiesChanged := storiesEnabled != nil && p.StoriesEnabled != *storiesEnabled
+	if storiesEnabled != nil {
+		p.StoriesEnabled = *storiesEnabled
+	}
 	if label != nil {
 		p.Label = strings.TrimSpace(*label)
 	}
@@ -151,6 +212,7 @@ func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSy
 	if callAlerts != nil {
 		p.CallAlertsOff = !*callAlerts
 	}
+	directoryChanged := false
 	if contactsSync != nil {
 		switch *contactsSync {
 		case "", "off", "on_demand", "weekly":
@@ -160,8 +222,7 @@ func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSy
 				if _, err = directory.SetModeFor(c.ctx, c.Store, acc.ID, acc.Network, *contactsSync); err != nil {
 					return nil, err
 				}
-				c.publishNextTimer()
-				c.publish(map[string]any{"type": "directory.changed"})
+				directoryChanged = true
 			}
 		default:
 			return nil, fmt.Errorf("unknown contacts sync mode %q", *contactsSync)
@@ -171,12 +232,32 @@ func (c *Core) setAccountPrefs(id string, label *string, muted *bool, contactsSy
 	if err = c.Store.SetMeta(c.ctx, accountPrefsKey(id), string(raw)); err != nil {
 		return nil, err
 	}
+	if storiesChanged && !p.StoriesEnabled {
+		c.accountStories.cancelLocked(id)
+		c.instagramStories.cancelAccount(id)
+	}
+	c.accountStories.mu.Unlock()
+	locked = false
+	if directoryChanged {
+		c.publishNextTimer()
+		c.publish(map[string]any{"type": "directory.changed"})
+	}
 	c.publishAccount(id)
+	if storiesChanged {
+		c.storiesChanged()
+	}
 	return c.accountView(c.ctx, acc), nil
 }
 
 // bridgeLogin finds the bridgev2 login of an account.
 func (c *Core) bridgeLogin(acc *store.Account) (*bridgev2.UserLogin, error) {
+	if acc.LoggedOutLocally() {
+		return nil, errAccountLoggedOut
+	}
+	return c.cachedBridgeLogin(acc)
+}
+
+func (c *Core) cachedBridgeLogin(acc *store.Account) (*bridgev2.UserLogin, error) {
 	h, err := c.bridge(acc.BridgeID)
 	if err != nil {
 		return nil, err
@@ -212,6 +293,10 @@ func (c *Core) reconnectAccount(id string) error {
 func (c *Core) removeAccount(id string) error {
 	c.genericMailMu.Lock()
 	defer c.genericMailMu.Unlock()
+	if localmx.LoginOfAccount("instagram", id) != "" {
+		c.instagramSessionMu.Lock()
+		defer c.instagramSessionMu.Unlock()
+	}
 	acc, err := c.Store.GetAccount(c.ctx, id)
 	if err != nil {
 		return err
@@ -230,7 +315,7 @@ func (c *Core) removeAccount(id string) error {
 			return errors.New("this account cannot be removed here")
 		}
 	case acc.BridgeID != "":
-		login, err := c.bridgeLogin(acc)
+		login, err := c.cachedBridgeLogin(acc)
 		if err != nil {
 			return err
 		}
@@ -285,10 +370,17 @@ func (c *Core) removeAccount(id string) error {
 	default:
 		return errors.New("this account cannot be removed here")
 	}
-	if err = c.Store.DeleteAccountData(c.ctx, id); err != nil {
+	c.accountStories.mu.Lock()
+	err = c.Store.DeleteAccountData(c.ctx, id)
+	if err == nil {
+		_ = c.Store.SetMeta(c.ctx, accountPrefsKey(id), "")
+		c.accountStories.cancelLocked(id)
+		c.instagramStories.cancelAccount(id)
+	}
+	c.accountStories.mu.Unlock()
+	if err != nil {
 		return err
 	}
-	_ = c.Store.SetMeta(c.ctx, accountPrefsKey(id), "")
 	c.keeper.forget(id)
 	log.Info().Msg("Removed account from this device (no remote logout)")
 	if acc.Network == steamNetwork {
@@ -308,18 +400,19 @@ func (c *Core) handleAccounts(method string, params json.RawMessage) (result any
 	switch method {
 	case "account.set_prefs":
 		p, err := parse[struct {
-			AccountID    string  `json:"account_id"`
-			Label        *string `json:"label"`
-			Muted        *bool   `json:"muted"`
-			ContactsSync *string `json:"contacts_sync"`
-			CallAlerts   *bool   `json:"call_alerts"`
+			AccountID      string  `json:"account_id"`
+			Label          *string `json:"label"`
+			Muted          *bool   `json:"muted"`
+			ContactsSync   *string `json:"contacts_sync"`
+			CallAlerts     *bool   `json:"call_alerts"`
+			StoriesEnabled *bool   `json:"stories_enabled"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		v, err := c.setAccountPrefs(p.AccountID, p.Label, p.Muted, p.ContactsSync, p.CallAlerts)
+		v, err := c.setAccountPrefs(p.AccountID, p.Label, p.Muted, p.ContactsSync, p.CallAlerts, p.StoriesEnabled)
 		return v, ok, err
-	case "account.reconnect", "account.remove":
+	case "account.reconnect", "account.logout", "account.remove":
 		p, err := parse[struct {
 			AccountID string `json:"account_id"`
 		}](params)
@@ -328,6 +421,9 @@ func (c *Core) handleAccounts(method string, params json.RawMessage) (result any
 		}
 		if method == "account.reconnect" {
 			return nil, ok, c.reconnectAccount(p.AccountID)
+		}
+		if method == "account.logout" {
+			return nil, ok, c.logoutAccount(p.AccountID)
 		}
 		return nil, ok, c.removeAccount(p.AccountID)
 	case "network.settings":

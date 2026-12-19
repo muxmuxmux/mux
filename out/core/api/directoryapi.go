@@ -27,6 +27,7 @@ type dirRuntime struct {
 	mu             sync.Mutex
 	connectedSince map[string]time.Time
 	live           *directory.Live
+	search         searchOwnership
 	sync           *directory.Sync
 	running        atomic.Bool
 	searchAvatars  map[providerAvatarKey]pendingProviderAvatar
@@ -91,12 +92,14 @@ func (c *Core) liveSearchOn() bool {
 //
 // rail, when not nil, keeps only those accounts (the channel rail's network or account, views.md
 // "Search and filters").
-func (c *Core) startLive(searchID, query string, local []*PeopleRow, profileID string, rail map[string]bool) ([]*LiveSearching, error) {
-	out := []*LiveSearching{}
-	if !c.liveSearchOn() {
-		return out, nil
+func (c *Core) startLive(ctx context.Context, request *ownedSearch, searchID, query string, local []*PeopleRow, profileID string, rail map[string]bool) ([]*LiveSearching, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	allowed, all, err := c.Store.ProfileAccounts(c.ctx, profileID)
+	if !c.liveSearchOn() {
+		return []*LiveSearching{}, nil
+	}
+	allowed, all, err := c.Store.ProfileAccounts(ctx, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -112,12 +115,27 @@ func (c *Core) startLive(searchID, query string, local []*PeopleRow, profileID s
 			exclude[ii.ID] = true
 		}
 	}
+	return c.launchLiveSearch(ctx, request, searchID, query, targets, exclude, len(local) == 0)
+}
+
+// The ownership check and live start share the lock with cancellation. Local search and
+// target selection finish before taking it.
+func (c *Core) launchLiveSearch(ctx context.Context, request *ownedSearch, searchID, query string, targets []directory.Target, exclude map[int64]bool, trigger bool) ([]*LiveSearching, error) {
+	if request != nil {
+		s := &c.dir.search
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.current != request || ctx.Err() != nil {
+			return nil, context.Canceled
+		}
+	}
+	out := []*LiveSearching{}
 	for _, p := range c.live().Start(searchID, query, targets, exclude) {
 		out = append(out, &LiveSearching{Network: p.Network, AccountID: p.AccountID, Name: networkDisplayName(p.Network)})
 	}
-	if len(local) == 0 {
+	if trigger {
 		for _, t := range targets {
-			c.triggerDirectory("search", t.AccountID())
+			c.triggerDirectory(ctx, "search", t.AccountID())
 		}
 	}
 	return out, nil
@@ -183,9 +201,12 @@ func (c *Core) runDirectory(reason string) {
 }
 
 // triggerDirectory runs a triggered step in the background (directory.md "Triggers").
-func (c *Core) triggerDirectory(kind, accountID string) {
+func (c *Core) triggerDirectory(ctx context.Context, kind, accountID string) {
 	go func() {
-		if n := c.dirSync().Trigger(c.ctx, kind, accountID); n > 0 {
+		if ctx.Err() != nil {
+			return
+		}
+		if n := c.dirSync().Trigger(ctx, kind, accountID); n > 0 {
 			c.log.Info().Int("steps", n).Str("trigger", kind).Msg("Ran triggered contact directory steps")
 			c.publish(map[string]any{"type": "directory.changed"})
 			c.publishNextTimer()
@@ -268,7 +289,7 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		if err != nil {
 			return nil, ok, err
 		}
-		c.triggerDirectory(p.Kind, p.AccountID)
+		c.triggerDirectory(c.ctx, p.Kind, p.AccountID)
 		return map[string]bool{"ok": true}, ok, nil
 
 	case "directory.prioritize_avatar":
@@ -291,14 +312,39 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		go c.refreshPerson(p.PersonID, p.ProfileID, p.AccountID)
 		return map[string]bool{"ok": true}, ok, nil
 
+	case "directory.facebook_profile_preview":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+			FD        int    `json:"fd"`
+			Path      string `json:"path"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		result, err := c.previewFacebookOwner(p.AccountID, p.FD, p.Path)
+		return result, ok, err
+	case "directory.facebook_profile":
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		profile, err := c.Store.FacebookArchiveProfile(c.ctx, p.AccountID)
+		return struct {
+			Profile *store.FacebookArchiveProfile `json:"profile,omitempty"`
+		}{profile}, ok, err
+
 	case "directory.import":
 		p, err := parse[struct {
-			AccountID   string `json:"account_id"`
-			FD          int    `json:"fd"`
-			Path        string `json:"path"`
-			ArchiveKey  string `json:"archive_key"`
-			KeepWaiting bool   `json:"keep_waiting"`
-			Incremental bool   `json:"incremental"`
+			AccountID           string `json:"account_id"`
+			FD                  int    `json:"fd"`
+			Path                string `json:"path"`
+			ArchiveKey          string `json:"archive_key"`
+			KeepWaiting         bool   `json:"keep_waiting"`
+			Incremental         bool   `json:"incremental"`
+			IncludeOwnerProfile bool   `json:"include_owner_profile"`
+			OwnerProfileDigest  string `json:"owner_profile_digest"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -316,6 +362,10 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		if p.Incremental && kind != fileimport.Facebook && kind != fileimport.Instagram {
 			return nil, ok, errors.New("Pick a Facebook or Instagram account for this monthly archive")
 		}
+		if (p.IncludeOwnerProfile || p.OwnerProfileDigest != "") && (kind != fileimport.Facebook || !p.IncludeOwnerProfile) {
+			return nil, ok, errors.New("Review the Facebook profile before saving it")
+		}
+
 		file, err := openImport(p.FD, p.Path, "directory-export")
 		if err != nil {
 			return nil, ok, err
@@ -325,6 +375,21 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			res, err := c.importLinkedInArchive(p.AccountID, file, p.ArchiveKey, p.KeepWaiting)
 			return res, ok, err
 		}
+		if p.FD > 0 && (kind == fileimport.Facebook || kind == fileimport.Instagram) {
+			seekable, stageErr := stageMetaPickerStream(c.ctx, file, c.cfg.CacheDir, maxMetaPickerStream, metaPickerIdle)
+			if stageErr != nil {
+				return nil, ok, stageErr
+			}
+			if seekable != file {
+				defer seekable.Close()
+				file = seekable
+			}
+		}
+		if p.IncludeOwnerProfile {
+			res, err := c.applyReviewedFacebookOwner(file, p.AccountID, p.OwnerProfileDigest, p.Incremental)
+			return res, ok, err
+		}
+
 		records, err := fileimport.Read(file, kind)
 		if err != nil {
 			stage, section, class := fileimport.Classify(err)
@@ -370,6 +435,14 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		imported, err := c.Store.LinkedInArchiveImported(c.ctx, p.AccountID, p.ArchiveKey)
 		return map[string]bool{"imported": imported}, ok, err
 
+	case "directory.archive_collection.resolve", "directory.archive_collection.bind":
+		p, err := parse[metaArchiveBinding](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		result, err := c.resolveMetaArchiveBinding(p, method == "directory.archive_collection.bind")
+		return result, ok, err
+
 	case "directory.archive_collection":
 		p, err := parse[struct {
 			AccountID      string `json:"account_id"`
@@ -385,7 +458,9 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			row, err := c.Store.InspectMetaArchiveCollection(c.ctx, p.AccountID, p.ArchiveKey, p.ManifestDigest, p.PartCount)
 			return row, ok, err
 		}
+		c.metaArchiveWork.commit.Lock()
 		row, err := c.Store.MetaArchiveCollection(c.ctx, p.AccountID, p.ArchiveKey, p.ManifestDigest, p.PartCount)
+		c.metaArchiveWork.commit.Unlock()
 		if err == nil {
 			c.fileExportStatusChanged(p.AccountID)
 		}
@@ -643,36 +718,56 @@ func (c *Core) profileRefreshes(personID int64, profileID, accountID string, tar
 }
 
 func (c *Core) refreshPerson(personID int64, profileID, accountID string) {
+	c.refreshPersonWhile(c.ctx, personID, profileID, accountID, 30*time.Second, func() bool { return c.ctx.Err() == nil })
+}
+
+func (c *Core) refreshPersonWhile(ctx context.Context, personID int64, profileID, accountID string, stepTimeout time.Duration, allowed func() bool) {
 	for _, refresh := range c.profileRefreshes(personID, profileID, accountID, c.directoryTargets()) {
+		if !allowed() {
+			return
+		}
 		login := refresh.target.login
-		if !login.Client.IsLoggedIn() {
+		if login.Client == nil || !login.Client.IsLoggedIn() || refresh.target.network == "linkedin" {
+			// The pinned LinkedIn connector gets live profiles from messages and search results.
 			continue
 		}
-		if refresh.target.network == "linkedin" {
-			// The pinned connector gets live profiles from messages and search results.
+		ghost, err := login.Bridge.GetGhostByID(ctx, refresh.userID)
+		if err != nil || ghost == nil || !c.claimProfileRefresh(refresh, time.Now()) || !allowed() {
 			continue
 		}
-		ghost, err := login.Bridge.GetGhostByID(c.ctx, refresh.userID)
-		if err != nil || ghost == nil || !c.claimProfileRefresh(refresh, time.Now()) {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
-		info, err := login.Client.GetUserInfo(ctx, ghost)
-		if err != nil || info == nil {
-			cancel()
-			continue
-		}
-		if mx, ok := login.Bridge.Matrix.(*localmx.Connector); ok && refresh.target.network == "googlechat" {
-			c.recordGoogleChatProfile(ctx, personID, refresh, info)
-			if mx.ApplyProfileRefresh(ctx, ghost, info) {
-				c.markPeopleDirty()
+		client := login.Client
+		step, cancel := context.WithTimeout(ctx, stepTimeout)
+		info, err := client.GetUserInfo(step, ghost)
+		if err == nil && info != nil && client == login.Client && allowed() && c.profileRefreshStillOwned(ctx, personID, profileID, refresh) {
+			if mx, ok := login.Bridge.Matrix.(*localmx.Connector); ok && refresh.target.network == "googlechat" {
+				c.recordGoogleChatProfile(step, personID, refresh, info)
+				if mx.ApplyProfileRefresh(step, ghost, info) {
+					c.markPeopleDirty()
+				}
+			} else {
+				ghost.UpdateInfo(step, info)
 			}
-			cancel()
-		} else {
-			cancel()
-			ghost.UpdateInfo(c.ctx, info)
+		}
+		cancel()
+	}
+}
+
+func (c *Core) profileRefreshStillOwned(ctx context.Context, personID int64, profile string, refresh profileRefresh) bool {
+	allowed, all, err := c.reads.ProfileAccounts(ctx, profile)
+	if err != nil || !all && !allowed[refresh.target.accountID] {
+		return false
+	}
+	person, err := c.people.Person(ctx, personID)
+	if err != nil || person == nil || refresh.target.login.Client == nil || !refresh.target.login.Client.IsLoggedIn() {
+		return false
+	}
+	for _, identity := range person.Identities {
+		if identity.Network == refresh.target.network && identity.NativeID == string(refresh.userID) &&
+			slices.ContainsFunc(identity.Sources, func(source *store.IdentitySource) bool { return source.AccountID == refresh.target.accountID }) {
+			return true
 		}
 	}
+	return false
 }
 
 // Claim before fetching so concurrent profile opens follow the same per-account cooldown.
@@ -700,11 +795,15 @@ func publicHandleKey(userID string) string { return "public-handle/" + userID }
 // under the account's lookup budget and backoff. The handle lets the exact slug link join the
 // result to the user's imported connection; a namesake stays separate.
 func (c *Core) readPublicHandle(target *bridgeTarget, identityID int64, userID string) {
+	c.readPublicHandleWhile(c.ctx, target, identityID, userID, func() bool { return c.ctx.Err() == nil })
+}
+
+func (c *Core) readPublicHandleWhile(ctx context.Context, target *bridgeTarget, identityID int64, userID string, allowed func() bool) {
 	n, err := networks.Get(target.network)
 	if err != nil || n.PublicHandles == nil || target.login == nil || target.login.Client == nil || !target.login.Client.IsLoggedIn() {
 		return
 	}
-	c.recordPublicHandle(target, identityID, userID, func(ctx context.Context) (string, error) {
+	c.recordPublicHandleWhile(ctx, target, identityID, userID, allowed, func(ctx context.Context) (string, error) {
 		handles, err := n.PublicHandles(ctx, target.login, []string{userID})
 		return handles[userID], err
 	})
@@ -713,6 +812,11 @@ func (c *Core) readPublicHandle(target *bridgeTarget, identityID int64, userID s
 // recordPublicHandle runs fetch at most once per member and account, under the lookup budget, and
 // saves a handle it returns.
 func (c *Core) recordPublicHandle(target directory.Target, identityID int64, userID string, fetch func(context.Context) (string, error)) {
+	c.recordPublicHandleWhile(c.ctx, target, identityID, userID, func() bool { return c.ctx.Err() == nil }, fetch)
+}
+
+func (c *Core) recordPublicHandleWhile(parent context.Context, target directory.Target, identityID int64, userID string,
+	allowed func() bool, fetch func(context.Context) (string, error)) {
 	// A public handle the identity already has (from a chat or a search) needs no request.
 	if handle, err := c.Store.IdentityHandle(c.ctx, identityID); err != nil || handle != "" && !strings.EqualFold(handle, userID) {
 		return
@@ -722,10 +826,13 @@ func (c *Core) recordPublicHandle(target directory.Target, identityID int64, use
 	if found, err := c.Store.SourceStateJSON(c.ctx, target.AccountID(), key, &done); err != nil || found {
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	var slug string
 	err := c.live().RunLookup(ctx, target, func(ctx context.Context) error {
+		if !allowed() {
+			return context.Canceled
+		}
 		var err error
 		slug, err = fetch(ctx)
 		return err
@@ -741,7 +848,7 @@ func (c *Core) recordPublicHandle(target directory.Target, identityID int64, use
 	}
 	// The outcome class only: never the member, the handle or the error text.
 	c.log.Info().Str("network", target.Network()).Str("outcome", outcome).Msg("Read an opened member's public handle")
-	if err != nil {
+	if err != nil || !allowed() {
 		return
 	}
 	if c.Store.SetSourceStateJSON(c.ctx, target.AccountID(), key, true) != nil || slug == "" {
@@ -786,18 +893,27 @@ func publicHandleReads(identities []*people.IdentityInfo, degree func(int64) int
 // identity on a network that has one to read and lacks it (LinkedIn's public profile slug)
 // (data-exports.md "File imports"). Each member is read at most once per account, under the
 // lookup budget.
-func (c *Core) readPersonPublicHandles(d *people.PersonDetail) {
-	if d == nil || d.IsSelf {
+func (c *Core) readPersonPublicHandles(ctx context.Context, d *people.PersonDetail, p personHistoryRequest) {
+	if d == nil || d.IsSelf || !c.personOnDemandAllowed(ctx, p) {
 		return
 	}
 	degree := func(id int64) int {
 		var n int
-		_ = c.Store.IdentityExtraField(c.ctx, id, store.ConnectionDegreeField, &n)
+		_ = c.Store.IdentityExtraField(ctx, id, store.ConnectionDegreeField, &n)
 		return n
 	}
 	for _, read := range publicHandleReads(d.Identities, degree) {
+		if !c.personOnDemandAllowed(ctx, p) {
+			return
+		}
 		if bridge, ok := c.directoryTarget(read.account).(*bridgeTarget); ok {
-			c.readPublicHandle(bridge, read.identity.ID, read.identity.NativeID)
+			refresh := profileRefresh{target: bridge, userID: networkid.UserID(read.identity.NativeID)}
+			allowed := func() bool {
+				return c.personOnDemandAllowed(ctx, p) && c.profileRefreshStillOwned(ctx, p.PersonID, p.ProfileID, refresh)
+			}
+			if allowed() {
+				c.readPublicHandleWhile(ctx, bridge, read.identity.ID, read.identity.NativeID, allowed)
+			}
 		}
 	}
 }

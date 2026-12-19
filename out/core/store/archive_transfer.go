@@ -48,7 +48,9 @@ CREATE INDEX IF NOT EXISTS most_archive_origin_source_idx ON most_archive_origin
 
 type ArchiveAccount struct {
 	Account
-	ProfileID string
+	ProfileID       string
+	sourceAccountID string
+	providerID      string
 }
 
 func archiveSourceKey(parts ...string) string {
@@ -98,7 +100,7 @@ func applyTransferProjection(ctx context.Context, tx *sql.Tx, archive CurrentArc
 }
 
 func (s *Store) ListArchiveAccounts(ctx context.Context, profileID string) ([]ArchiveAccount, error) {
-	rows, err := s.queryer().QueryContext(ctx, `SELECT a.id,a.profile_id,a.network,a.kind,r.imported_ts,a.label
+	rows, err := s.queryer().QueryContext(ctx, `SELECT a.id,a.profile_id,a.network,a.kind,r.imported_ts,a.label,a.source_account,a.provider_id
 		FROM most_archive_account a JOIN most_current_archive r ON r.id=a.archive_id
 		WHERE (? OR a.profile_id=?) AND NOT EXISTS (SELECT 1 FROM most_account live
 			WHERE live.id=a.source_account AND live.network=a.network AND coalesce(live.login_id,'')=a.provider_id)
@@ -110,7 +112,7 @@ func (s *Store) ListArchiveAccounts(ctx context.Context, profileID string) ([]Ar
 	var out []ArchiveAccount
 	for rows.Next() {
 		var a ArchiveAccount
-		if err = rows.Scan(&a.ID, &a.ProfileID, &a.Network, &a.Kind, &a.CreatedTS, &a.RemoteName); err != nil {
+		if err = rows.Scan(&a.ID, &a.ProfileID, &a.Network, &a.Kind, &a.CreatedTS, &a.RemoteName, &a.sourceAccountID, &a.providerID); err != nil {
 			return nil, err
 		}
 		a.State = "needs_sign_in"
@@ -127,7 +129,7 @@ func projectArchiveLibrary(ctx context.Context, tx *sql.Tx, archiveID string) er
 	// Every statement is safe to rerun and appends only archive-owned rows.
 	decisionMatch := ""
 	if archiveID != "" {
-		decisionMatch = `AND (NOT EXISTS (SELECT 1 FROM most_archive_contact_decision d WHERE d.archive_id=c.archive_id)
+		decisionMatch = `AND (NOT EXISTS (SELECT 1 FROM most_archive_contact_decision d WHERE d.archive_id=c.archive_id AND d.kind IN ('merge','split'))
 			OR count(DISTINCT ai.source_id)=(SELECT count(*) FROM most_current_archive_identity i WHERE i.contact_id=c.id))`
 	}
 	for _, query := range archiveProjectionSQL {

@@ -273,6 +273,8 @@ type Finding struct {
 	// it is. Such a finding has no keys; it only links into the one delivery it fits (tracking.md
 	// "Texts").
 	Hint *TextHint `json:"hint,omitempty"`
+	// ReviewAfter binds an approved correction to the exact older field source it can replace.
+	ReviewAfter *ReviewedFieldVersion `json:"review_after,omitempty"`
 }
 
 // TextHint is what a text without a tracking number says about its delivery: the carrier named

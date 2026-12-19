@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -143,6 +144,7 @@ class MessageActions(
     /** Marks the conversation unread from a message; null hides Mark unread. */
     val onMarkUnread: ((Item) -> Unit)? = null,
     val retry: (suspend (Item) -> Unit)? = null,
+    val onReplyInThread: ((Item) -> Unit)? = null,
 )
 
 /** One chat message, with its source and receipt positioned around the bubble itself. */
@@ -181,7 +183,7 @@ internal fun MessageRow(
     val retry = actions.retry
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     RevealRow(reveal, item.ts) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+        ChatBubbleColumn(mine) {
             if (!mine && isGroup && run.startsRun && item.kind == "message") {
                 val click = if (openProfile != null) Modifier.clickable(onClickLabel = "Open sender profile", onClick = openProfile) else Modifier
                 Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
@@ -281,6 +283,28 @@ internal fun regularTextBubbleMinWidth(item: Item): Dp {
     }
 }
 
+private fun Modifier.chatBubbleSurface(color: Color): Modifier =
+    clip(RoundedCornerShape(16.dp)).background(color)
+
+private fun Modifier.chatBubbleTextPadding(): Modifier = padding(horizontal = 10.dp, vertical = 6.dp)
+
+@Composable
+private fun ChatBubbleColumn(fromMe: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start, content = content)
+}
+
+@Composable
+internal fun LocalChatTextBubble(text: String, fromMe: Boolean) {
+    ChatBubbleColumn(fromMe) {
+        val colors = MaterialTheme.colorScheme
+        SelectionContainer {
+            Text(text, modifier = Modifier.sizeIn(minWidth = 80.dp, maxWidth = 300.dp)
+                .chatBubbleSurface(if (fromMe) colors.primaryContainer else colors.surfaceVariant)
+                .chatBubbleTextPadding())
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album?, canRevealDeleted: Boolean) {
@@ -300,7 +324,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val save = rememberGallerySaver()
     var savingAlbum by remember(item.id) { mutableStateOf(false) }
     var galleryResult by remember(item.id) { mutableStateOf<String?>(null) }
-    val hasMedia = album != null || (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
+    val hasMedia = album != null || (item.isPicture() || item.isVideo()) && !item.redacted
     val photoHandlesPress = album != null || hasMedia && item.isPicture()
     val showMenu = { menu = true }
     val contextPress = Modifier.messageContextClick(showMenu)
@@ -308,7 +332,6 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val captionItem = album?.captionItem ?: item
     val cardUrl = actions.features.openUrl.takeIf { item.isCard() && !item.redacted && it.isNotBlank() }
     val showDeleted = canRevealDeleted && item.redacted && item.hasDeletedContent && IncognitoState.privacy.keepDeletedMessages
-    val shape = RoundedCornerShape(16.dp)
     val ownTheme = if (mine) themedOwnBubble(actions.features.networkTheme()) else null
     // Only emoji: large, with no bubble behind them (views.md "Jumbo emoji").
     val jumbo = remember(item.id, item.summary, item.payload, item.reply, hasMedia, cardUrl) {
@@ -325,8 +348,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
             Column(
                 if (jumbo != null) Modifier.sizeIn(maxWidth = 300.dp).then(messagePress)
                 else (if (hasMedia) Modifier.width(260.dp)
-                    else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
-                    .background(bubbleColor)
+                    else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp))
+                    .chatBubbleSurface(bubbleColor)
                     .then(if (item.mentionsMe && !mine && !item.redacted) mentionBar(MaterialTheme.colorScheme.primary) else Modifier)
                     .then(if (photoHandlesPress) contextPress else messagePress),
             ) {
@@ -336,7 +359,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                 else if (hasMedia) BubbleMedia(api, item, onLongClick = showMenu.takeIf { photoHandlesPress })
                 if (item.geoPoint() != null && !item.redacted) item.live?.let { LiveLocationBubble(api, item, it) } ?: LocationPreview(item)
                 if (item.isEventFile()) EventFileCard(api, item)
-                if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
+                if (isVoiceNote(item) && !item.redacted) VoiceNotePlayer(api, item)
                 // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).
                 if (item.hasFileChip()) { if (item.isArrival()) FileChip(api, item) else DocumentCard(api, item) }
                 if (item.isArrival() && !item.redacted) ArrivalActions(item)
@@ -345,8 +368,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                 else if (hasBody) {
                     val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().combinedClickable(onClick = {},
                         onLongClickLabel = "Message actions", onLongClick = showMenu) else Modifier
-                    Column(footerPress.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        BubbleText(captionItem, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
+                    Column(footerPress.chatBubbleTextPadding()) {
+                        BubbleText(captionItem, hasMedia || isVoiceNote(item) || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
                         if (showDeleted) DeletedMessageAction(api, item)
                         if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
                         if (cardUrl != null) CardLink(item, cardUrl)
@@ -522,6 +545,11 @@ private fun MessageMenu(
             HorizontalDivider()
         }
         if (f.reply && sent && !item.redacted) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { onDismiss(); actions.onReply(item) })
+        val replyInThread = actions.onReplyInThread
+        if (replyInThread != null && item.canStartChannelThread(f)) {
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply in thread") },
+                onClick = { onDismiss(); replyInThread(item) })
+        }
         editOption(item, f, now)?.let { edit ->
             if (edit.enabled) {
                 DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit") }, onClick = { onDismiss(); actions.onEdit(item) })

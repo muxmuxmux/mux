@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"most/core/prompts"
 	"most/core/store"
 	tb "most/core/toolbroker"
 )
@@ -15,24 +16,26 @@ import (
 const mcpStoryWindow = 48 * time.Hour
 
 func (c *Core) registerMuxStoryReadTools(b *tb.Broker) {
+	listStoriesPrompt := prompts.MustTool("mux__list_stories")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.list_stories", Group: tb.GroupRead, Title: "List stories", Scopes: []tb.Scope{tb.ScopeStories}, Annotations: readOnly,
-		Description: "Lists stories and statuses cached on this device from the last 48 hours, newest first. Reading sends no view receipt.",
-		Input:       schema(pProfile+`,`+pAccounts+`,"person_id":{"type":"string"},`+pPage, "profile_id"),
+		Description: listStoriesPrompt.Description,
+		Input:       listStoriesPrompt.Input,
 		Run:         c.mcpListStories,
 	})
+	getStoryPrompt := prompts.MustTool("mux__get_story")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.get_story", Group: tb.GroupRead, Title: "Get story", Scopes: []tb.Scope{tb.ScopeStories}, Annotations: readOnly,
-		Description: "Returns one cached story's metadata and caption. Media is not returned. Reading sends no view receipt.",
-		Input:       schema(pProfile+`,"account_id":{"type":"string"},"story_id":{"type":"string"}`, "profile_id", "account_id", "story_id"),
+		Description: getStoryPrompt.Description,
+		Input:       getStoryPrompt.Input,
 		Run:         c.mcpGetStory,
 	})
 }
 
 // storyFeed reports whether a story's private feed is inside the profile and account grant.
-func (s *mcpScope) storyFeed(conv *store.Conversation) bool {
+func (s *mcpScope) storyFeed(ctx context.Context, conv *store.Conversation) bool {
 	return conv != nil && conv.Kind == store.KindStoryFeed && s.call.AccountAllowed(conv.Network, conv.AccountID) &&
-		s.members.In(conv, s.call.Profile)
+		s.members.In(conv, s.call.Profile) && s.c.storyAccountEnabled(ctx, conv.AccountID)
 }
 
 func (c *Core) storyRecord(ctx context.Context, it *store.Item, cv *store.Conversation, profile string) tb.Record {
@@ -90,7 +93,7 @@ func (c *Core) mcpListStories(ctx context.Context, call *tb.Call) (*tb.Result, e
 	for scanned := 0; len(r.Records) < size && scanned < 2000; {
 		items, err := c.reads.StoryItems(ctx, since, cur.TS, cur.ID, 200)
 		if err != nil {
-			return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "stories are unavailable")
+			return nil, mcpToolFailure("mux__list_stories", tb.ErrTemporarilyUnavailable, "stories_are_unavailable", nil)
 		}
 		for _, it := range items {
 			if len(r.Records) == size {
@@ -100,7 +103,7 @@ func (c *Core) mcpListStories(ctx context.Context, call *tb.Call) (*tb.Result, e
 			cv, seen := convs[it.ConversationID]
 			if !seen {
 				cv, _ = c.reads.GetConversation(ctx, it.ConversationID)
-				if !s.storyFeed(cv) || !keep(cv) {
+				if !s.storyFeed(ctx, cv) || !keep(cv) {
 					cv = nil
 				}
 				convs[it.ConversationID] = cv
@@ -131,7 +134,7 @@ func (c *Core) mcpListStories(ctx context.Context, call *tb.Call) (*tb.Result, e
 			return nil, err
 		}
 	}
-	return r, r.SetData(map[string]any{"count": len(r.Records)})
+	return r, mcpToolData(r, "mux__list_stories", "success", map[string]any{"count": len(r.Records)})
 }
 
 func (c *Core) mcpGetStory(ctx context.Context, call *tb.Call) (*tb.Result, error) {
@@ -153,11 +156,11 @@ func (c *Core) mcpGetStory(ctx context.Context, call *tb.Call) (*tb.Result, erro
 	}
 	it, err := c.reads.GetItem(ctx, id)
 	if err != nil || it == nil || it.Kind != store.KindStory || it.RelationType != "" || it.AccountID != in.AccountID {
-		return nil, tb.Errorf(tb.ErrNotFound, "no such story")
+		return nil, mcpToolFailure("mux__get_story", tb.ErrNotFound, "no_such_story", nil)
 	}
 	cv, err := c.reads.GetConversation(ctx, it.ConversationID)
-	if err != nil || !s.storyFeed(cv) {
-		return nil, tb.Errorf(tb.ErrNotFound, "no such story")
+	if err != nil || !s.storyFeed(ctx, cv) {
+		return nil, mcpToolFailure("mux__get_story", tb.ErrNotFound, "no_such_story", nil)
 	}
 	return &tb.Result{Records: []tb.Record{c.storyRecord(ctx, it, cv, call.Profile)}}, nil
 }

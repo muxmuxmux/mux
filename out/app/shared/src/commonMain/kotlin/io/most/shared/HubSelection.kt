@@ -125,11 +125,15 @@ fun mergeLabels(current: List<Long>, checked: Set<Long>, cleared: Set<Long>): Li
 
 /** The single-row actions fanned out over the selected rows (views.md "Multi-select"). */
 object HubBulk {
-    suspend fun markRead(api: Api, rows: List<Thread>) =
-        bulkEach(rows.filter { it.unreadCount > 0 }) { t -> t.allConversationIds().forEach { api.markReadNow(it) } }
+    suspend fun markRead(api: Api, rows: List<Thread>, profile: String = GlobalProfileId) =
+        bulkEach(rows.filter { it.unreadCount > 0 }) { row ->
+            api.hubUnreadChanges.readRow(profile, row.allConversationIds()) { api.markReadNow(it) }
+        }
 
-    suspend fun markUnread(api: Api, rows: List<Thread>) =
-        bulkEach(rows.filter { it.canMarkUnread() }) { api.markChatUnread(it.conversationId) }
+    suspend fun markUnread(api: Api, rows: List<Thread>, profile: String = GlobalProfileId) =
+        bulkEach(rows.filter { it.canMarkUnread() }) { row ->
+            api.hubUnreadChanges.unread(profile, row.conversationId) { api.markChatUnread(row.conversationId) }
+        }
 
     suspend fun archive(api: Api, rows: List<Thread>, archived: Boolean) =
         bulkEach(rows) { if (archived) api.archive(it.id) else api.unarchive(it.id) }
@@ -142,10 +146,10 @@ object HubBulk {
         bulkEach(before.filter { !it.isEmailOnly() }) { api.muteChats(it.conversationIds.ifEmpty { listOf(it.conversationId) }, it.muted) }
 
     /** Pins (or unpins) the rows not already so, in list order; returns the rows it changed. */
-    suspend fun pin(api: Api, rows: List<Thread>, pinned: Boolean): Pair<BulkResult, List<Thread>> {
+    suspend fun pin(api: Api, rows: List<Thread>, pinned: Boolean, profileId: String? = null): Pair<BulkResult, List<Thread>> {
         val changed = mutableListOf<Thread>()
         val r = bulkEach(rows.filter { it.pinned != pinned }) { t ->
-            if (pinned) api.pin(t.id) else api.unpin(t.id)
+            if (pinned) api.pin(t.id, profileId) else api.unpin(t.id, profileId)
             changed += t
         }
         return r to changed

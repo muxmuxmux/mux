@@ -109,7 +109,7 @@ func TestCallAlertSwitches(t *testing.T) {
 		t.Fatal(err)
 	}
 	muted := true
-	if _, err = core.setAccountPrefs(account, nil, &muted, nil, nil); err != nil {
+	if _, err = core.setAccountPrefs(account, nil, &muted, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	n := 0
@@ -144,18 +144,18 @@ func TestCallAlertSwitches(t *testing.T) {
 	}
 
 	label := "Work"
-	if _, err = core.setAccountPrefs(account, &label, nil, nil, nil); err != nil {
+	if _, err = core.setAccountPrefs(account, &label, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	off := false
-	if _, err = core.setAccountPrefs(account, nil, nil, nil, &off); err != nil {
+	if _, err = core.setAccountPrefs(account, nil, nil, nil, &off, nil); err != nil {
 		t.Fatal(err)
 	}
 	if e, call = ring(); call["alert"] == true || e["notify"] == true || call["account_label"] != "Work" {
 		t.Fatalf("the account's switch silences the alert: notify=%v call=%v", e["notify"], call)
 	}
 	on := true
-	if _, err = core.setAccountPrefs(account, nil, nil, nil, &on); err != nil {
+	if _, err = core.setAccountPrefs(account, nil, nil, nil, &on, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err = core.handleCalls("calls.set_settings", json.RawMessage(`{"alerts":false}`)); err != nil {

@@ -4,11 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import io.most.shared.EndedCallScreen
+import kotlinx.coroutines.delay
 import io.most.shared.proximityApplies
 import io.most.shared.InCallActions
 import io.most.shared.InCallScreen
@@ -72,13 +78,34 @@ class InCallActivity : ComponentActivity() {
         setContent {
             MostTheme {
                 val ui by CellularCalls.ui.collectAsState()
-                LaunchedEffect(ui.primary == null) { if (ui.primary == null) finish() }
+                val ended = ui.ended.takeIf { ui.primary == null }
+                var secondsRemaining by remember(ended) {
+                    mutableIntStateOf(ended?.remainingMs(SystemClock.elapsedRealtime())?.secondsRoundedUp() ?: 0)
+                }
+                LaunchedEffect(ui.primary?.id, ended) {
+                    if (ui.primary != null) return@LaunchedEffect
+                    if (ended != null) {
+                        while (true) {
+                            val remaining = ended.remainingMs(SystemClock.elapsedRealtime())
+                            if (remaining == 0L) break
+                            secondsRemaining = remaining.secondsRoundedUp()
+                            delay(remaining - (secondsRemaining - 1) * 1_000L)
+                        }
+                    }
+                    val latest = CellularCalls.ui.value
+                    if (latest.primary == null && latest.ended == ended) finish()
+                }
                 val atEar = proximityApplies(ui.primary?.phase, ui.audio)
                 LaunchedEffect(atEar) { setProximity(atEar) }
-                InCallScreen(ui, actions, nowMs = System::currentTimeMillis)
+                when {
+                    ui.primary != null -> InCallScreen(ui, actions, nowMs = System::currentTimeMillis)
+                    ended != null && secondsRemaining > 0 -> EndedCallScreen(ended.caller, secondsRemaining, actions, ::finish)
+                }
             }
         }
     }
+
+    private fun Long.secondsRoundedUp() = ((this + 999L) / 1000L).toInt()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

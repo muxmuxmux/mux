@@ -171,3 +171,43 @@ func TestOpenAppProfileLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscordContactChatRequiresExactPeerAndScope(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	const account = "discord:100"
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: "discord"}); err != nil {
+		t.Fatal(err)
+	}
+	peer, _, err := c.Store.EnsureIdentity(ctx, "discord", "200", "Fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := string(localmx.RoomIDFor("discord", networkid.PortalKey{ID: "300", Receiver: "100"}))
+	id, _, err := c.Store.EnsureConversation(ctx, native, account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	person := &people.PersonDetail{PersonSummary: &people.PersonSummary{
+		Identities: []*people.IdentityInfo{{ID: peer, Network: "discord", NativeID: "200"}},
+	}, Channels: []*people.Channel{{Conversation: &store.Conversation{
+		ID: id, AccountID: account, Network: "discord", Kind: "dm", NativeID: native,
+	}}}}
+	allowed := func(candidate string) bool { return candidate == account }
+	if got := c.discordContactChat(person, allowed); got != nil {
+		t.Fatalf("a portal with no verified peer produced a link: %+v", got)
+	}
+	if err = c.Store.AddConversationIdentity(ctx, id, peer); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.discordContactChat(person, allowed); got == nil || got.URL != "https://discord.com/channels/@me/300" || got.IdentityID != peer {
+		t.Fatalf("exact Discord chat link = %+v", got)
+	}
+	if got := c.discordContactChat(person, func(string) bool { return false }); got != nil {
+		t.Fatalf("out-of-profile chat produced a link: %+v", got)
+	}
+	person.Channels[0].Kind = "group"
+	if got := c.discordContactChat(person, allowed); got != nil {
+		t.Fatalf("group chat produced a contact link: %+v", got)
+	}
+}

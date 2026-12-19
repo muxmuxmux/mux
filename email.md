@@ -3,6 +3,21 @@
 Email is a native source, not a bridge. It keeps email shapes in the store and is never converted
 into Matrix events.
 
+## Earlier mail in a person chat
+
+The merged person chat can look behind the account's usual saved range without changing
+its sync checkpoint. Use a short read-only IMAP request per connected account in the
+active profile. Search Gmail's All Mail and the Inbox and supported Sent folder of an
+Outlook or generic IMAP account. Only exact linked email addresses can enter the provider
+query. Check the received headers for a direct exchange between that account and the
+selected person before requesting the body, and check again before storing it. Skip
+already stored mail, drafts, unrelated correspondents and group mail. POP3 has no
+targeted search route.
+
+One pass imports a bounded page of previously uncached messages into their normal
+local email threads. It never creates a provider conversation, changes server flags,
+triggers arrival rules or notifications, or adds new unread badges.
+
 ## Gmail (P1)
 
 `mux` supports several Gmail accounts at once, each its own account.
@@ -34,6 +49,12 @@ into Matrix events.
   the lowercased address and whose `email` key is that address. The account's own address is the
   account's login, so it belongs to the self person. An address the user marked as their own (see
   [people.md](people.md#marking-yourself)) belongs to the self person too.
+- **Google Docs notifications.** Google Docs relays such as `d+…@docs.google.com` and the known Docs
+  comment and Drive share notification mailboxes are service routes. Keep their displayed authors,
+  addresses, and Reply-To values on each email. Their service addresses and displayed authors supply
+  no contact identity or merge evidence. On upgrade, rebuild contact grouping without the generated
+  mail identities for these routes. The messages, reply addresses, and saved decisions about real
+  contacts remain available.
 - **Direction:** an email counts as sent by the user when its sender is the account's address, it
   is in the sent folder, or its sender is an address the user marked as their own. Marking and
   unmarking an address updates the stored email from it, so reply learning, "you replied" markers
@@ -243,6 +264,9 @@ selected actions and reports their outcomes separately.
   group view with other chats or threads stays and shows what remains. When an action fails or
   its outcome is unconfirmed, the popup stays open with each action's result, and failed actions
   can be selected again.
+  When a confirmed move removes the last email from a thread, Inbox and Past remove that thread
+  even if saving its local report receipt fails. A stale navigation entry to the removed thread
+  says the conversation is unavailable and offers **Back**.
 - **Already handled.** Reporting an email that `mux` already moved to Spam or Trash, that left
   the Inbox, or whose sender is already unsubscribed shows that state ("Already reported as
   spam", "Already in Trash", "Already archived", "Unsubscribed") instead of an error, and offers
@@ -491,7 +515,8 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   as it scrolls.
 - **Stable preview height:** an inline HTML body reserves 60% of the screen height, capped at
   480 dp, from the moment the bubble appears. Loading, fitting to width, and image arrival leave
-  that height fixed. A cached-text fallback uses the same space. Body content that exceeds the
+  that height fixed. A progress indicator shows while the body is prepared. A cached-text
+  fallback uses the same space. Body content that exceeds the
   preview fades out with **Show more**, which opens the full-screen viewer.
 - **Measuring:** the web view measures the fitted content to tell whether it exceeds the fixed preview.
   Viewport-relative and percentage heights and minimum heights, such as `100vh` wrappers and
@@ -530,6 +555,11 @@ handled in the order above; the snackbar says how many were unsubscribed and how
     that appear later stay blocked until approved. The core also records the exact selected
     emails so a shop email's product pictures may be fetched for its order's chat (see
     [shopping.md](shopping.md#chat-pictures)).
+  - **Always load in this thread:** an email thread can remember this choice for its exact account
+    and active profile. Images load for current and future emails in that thread when it is opened
+    in that profile, including emails from different or unmapped senders. **Stop always loading**
+    in the thread removes this choice. Individual load-once and verified-contact approvals still
+    apply. Until the app can read the thread choice, regular blocking rules apply.
   - **Always for this contact:** this is offered only when every blocked email in the banner
     maps to the same exact sender identity, verified against its From address and mail network.
     Approval applies to that sender identity across accounts on that network. A linked identity,
@@ -575,6 +605,15 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   - Saved attachment files are a cache, removed with the app's other caches.
 - **Dark mode:** the HTML body has a light background in both themes. Inverting colours breaks many
   designed emails and their images, so `mux` does not transform them.
+
+On Mac, **Open email** opens the reader inside the conversation pane. Plain text
+can be selected and copied. Back returns to the same timeline and scroll position.
+The reader closes when its source row disappears or the active profile changes.
+For an eligible live email, Mux AI can use the current message through the existing
+permission and privacy checks. Opening the reader does not send anything. If the
+in-app assistant overlaps native HTML, the affected view uses its scrollable
+snapshot until the overlap ends. Native HTML text selection resumes when the
+live view returns.
 
 ## Thread participants
 

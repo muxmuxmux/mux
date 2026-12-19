@@ -35,13 +35,9 @@ fun unreadMarkOf(items: List<Item>, unreadBy: Map<Long, Int>, anchors: Map<Long,
     return first?.let { UnreadMark(it.id, total) }
 }
 
-/** Whether the loaded items hold fewer incoming messages of some conversation than it has unread. */
-fun unreadBeyondPage(items: List<Item>, unreadBy: Map<Long, Int>): Boolean =
-    unreadBy.any { (conv, n) -> n > 0 && items.count { it.conversationId == conv && !it.fromMe } < n }
-
 /**
  * The unread divider of one opening of a screen. The first load with unread counts fixes it: it
- * pages back until the first unread message is loaded, then scrolls so the divider sits at the top.
+ * finds the unread boundary on the loaded page and scrolls so the divider sits at the top.
  * The mark stays while the screen stays open, even after the chat is marked read.
  */
 class UnreadOpener internal constructor(private val scope: CoroutineScope) {
@@ -52,27 +48,20 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
     private var placement: kotlinx.coroutines.Job? = null
 
     /**
-     * Call after every load, before marking read. [loadOlder] loads one older page and returns false
-     * when there is none; [rowOf] is the list row of the divider (or of the row that holds it), found
+     * Call after loading the initial page, before marking read. [rowOf] is the divider row, found
      * by its key, or -1 until the list shows it.
      */
     suspend fun onLoaded(
         listState: LazyListState,
         unreadBy: Map<Long, Int>,
         items: () -> List<Item>,
-        loadOlder: suspend () -> Boolean,
         rowOf: (UnreadMark) -> Int,
         /** Explicit unread anchors, loaded only on the first snapshot of this view. */
         loadAnchors: suspend () -> Map<Long, String> = { emptyMap() },
     ) {
         if (opened) return
         opened = true
-        var pages = 0
         val anchors = loadAnchors()
-        fun missingAnchor(): Boolean = anchors.any { (conv, id) ->
-            items().none { it.conversationId == conv && it.nativeId == id }
-        }
-        while (!manuallyMoved && (missingAnchor() || unreadBeyondPage(items(), unreadBy)) && pages < 20 && loadOlder()) pages++
         if (manuallyMoved) return
         val m = unreadMarkOf(items(), unreadBy, anchors) ?: return
         mark = m

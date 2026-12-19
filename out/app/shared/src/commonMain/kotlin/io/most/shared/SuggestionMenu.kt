@@ -58,7 +58,7 @@ internal fun SuggestionActions(state: SuggestionsState, api: Api, onShowDismisse
                 },
             )
             DropdownMenuItem(
-                text = { Text("Show dismissed") },
+                text = { Text("Show locally dismissed") },
                 onClick = {
                     menuOpen = false
                     onShowDismissed()

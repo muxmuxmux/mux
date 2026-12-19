@@ -311,7 +311,7 @@ func (c *Core) scoreLive(r *directory.Result) {
 	if err != nil {
 		sums = nil
 	}
-	counts, _ := c.reads.PersonMessageCounts(c.ctx, ids)
+	counts, _ := c.reads.PersonMessageCounts(c.ctx, ids, closeVolumeFull)
 	var starred, cadence map[int64]bool
 	if c.graph != nil {
 		if idx, err := c.graph.SearchIndex(c.ctx); err == nil && idx != nil {

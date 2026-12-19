@@ -27,8 +27,9 @@ import (
 
 // Errors of the recovery key (matrix.md "Verification and key backup").
 var (
-	ErrNoSecretStorage  = errors.New("this account has no secure backup to verify with; set it up in another Matrix app first")
-	ErrWrongRecoveryKey = errors.New("that recovery key doesn't match this account")
+	ErrNoSecretStorage          = errors.New("this account has no secure backup to verify with; set it up in another Matrix app first")
+	ErrWrongRecoveryKey         = errors.New("that recovery key doesn't match this account")
+	errMessageCryptoUnavailable = errors.New("the Matrix account's encryption is unavailable")
 )
 
 // Bounds of the key bookkeeping (matrix.md "Messages waiting for their key").
@@ -318,7 +319,7 @@ func (c *MatrixClient) prepareSend(ctx context.Context, roomID id.RoomID) (bool,
 	if err := c.ensureCrypto(ctx); err != nil {
 		return false, err
 	}
-	encrypted, err := c.cli.StateStore.IsEncrypted(ctx, roomID)
+	encrypted, err := c.roomMessageEncryption(ctx, roomID)
 	if err != nil || !encrypted {
 		return false, err
 	}
@@ -334,6 +335,72 @@ func (c *MatrixClient) prepareSend(ctx context.Context, roomID id.RoomID) (bool,
 		c.membersMu.Unlock()
 	}
 	return true, nil
+}
+
+func (c *MatrixClient) roomMessageEncryption(ctx context.Context, roomID id.RoomID) (bool, error) {
+	c.cryptoMu.Lock()
+	defer c.cryptoMu.Unlock()
+	return c.readRoomMessageEncryption(ctx, roomID)
+}
+
+// readRoomMessageEncryption is called with cryptoMu held.
+func (c *MatrixClient) readRoomMessageEncryption(ctx context.Context, roomID id.RoomID) (bool, error) {
+	if c.cli == nil || c.cli.StateStore == nil {
+		return false, errors.New("the room's encryption state is unavailable")
+	}
+	reader, ok := c.cli.StateStore.(interface {
+		GetEncryptionEvent(context.Context, id.RoomID) (*event.EncryptionEventContent, error)
+	})
+	if !ok {
+		return false, errors.New("the room's encryption state is unavailable")
+	}
+	state, err := reader.GetEncryptionEvent(ctx, roomID)
+	if err != nil || state == nil {
+		return false, err
+	}
+	if state.Algorithm != id.AlgorithmMegolmV1 {
+		return false, errors.New("this room uses an unsupported encryption algorithm")
+	}
+	return true, nil
+}
+
+// RoomUsesMessageEncryption checks the active crypto helper and the exact room's saved state
+// without starting crypto or making a network request.
+func (c *MatrixClient) RoomUsesMessageEncryption(ctx context.Context, roomID id.RoomID) bool {
+	c.cryptoMu.Lock()
+	defer c.cryptoMu.Unlock()
+	if c.helper == nil {
+		return false
+	}
+	encrypted, err := c.readRoomMessageEncryption(ctx, roomID)
+	return err == nil && encrypted
+}
+
+// sendRoomEvent fixes the wire event type before transport. An explicitly encrypted send cannot
+// fall through to SendMessageEvent's optional clear path if the crypto helper is stopped.
+func (c *MatrixClient) sendRoomEvent(ctx context.Context, roomID id.RoomID, typ event.Type, content any, encrypted bool) (*mautrix.RespSendEvent, error) {
+	current, err := c.roomMessageEncryption(ctx, roomID)
+	if err != nil {
+		return nil, err
+	}
+	if current != encrypted {
+		return nil, errors.New("the room's encryption state changed while preparing the message")
+	}
+	if encrypted {
+		c.cryptoMu.Lock()
+		if c.helper == nil {
+			c.cryptoMu.Unlock()
+			return nil, errMessageCryptoUnavailable
+		}
+		ciphertext, err := c.helper.Encrypt(ctx, roomID, typ, content)
+		c.cryptoMu.Unlock()
+		if err != nil {
+			return nil, fmt.Errorf("couldn't encrypt the message: %w", err)
+		}
+		content = ciphertext
+		typ = event.EventEncrypted
+	}
+	return c.cli.SendMessageEvent(ctx, roomID, typ, content, mautrix.ReqSendEvent{DontEncrypt: true})
 }
 
 // findKey looks for a missing room key once per session: in the key backup when it is unlocked,

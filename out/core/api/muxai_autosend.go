@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"most/core/muxai"
+	"most/core/prompts"
 	"most/core/store"
 	tb "most/core/toolbroker"
 )
@@ -56,8 +57,7 @@ func (l *bgSendLog) Invoke(ctx context.Context, p muxai.Principal, name string, 
 	again := l.uncertain[dest.key]
 	l.mu.Unlock()
 	if again {
-		b, _ := json.Marshal(map[string]string{"status": "not_sent",
-			"message": "An earlier send to this chat may not have finished. mux never sends it again; the user checks the chat."})
+		b := prompts.MustJSON("tool-runtime/responses/cards/suppressed-send.mustache", nil)
 		return muxai.ToolResult{Data: b, ErrorClass: string(tb.ErrDenied)}, nil
 	}
 	r, err := l.inner.Invoke(ctx, p, name, args, a)
@@ -174,45 +174,40 @@ func autoSentText(title, network, body string) string {
 	if cut {
 		excerpt += "…"
 	}
-	return "Sent to " + title + " on " + networkDisplayName(network) + ": " + excerpt
+	return prompts.MustRender("tool-runtime/responses/cards/sent.mustache", map[string]any{
+		"title": title, "network": networkDisplayName(network), "excerpt": excerpt,
+	})
 }
 
 // autoNotSentText is the card for a send that was refused or over a limit.
-func autoNotSentText(title, reason string) string { return "Not sent to " + title + ": " + reason }
+func autoNotSentText(title, reason string) string {
+	return prompts.MustRender("tool-runtime/responses/cards/not-sent.mustache", map[string]any{"title": title, "reason": reason})
+}
 
 // autoUncertainText is the card for a send whose outcome is unknown.
 func autoUncertainText(title string) string {
-	return "Sending to " + title + " may not have finished. Check the chat before sending again."
+	return prompts.MustRender("tool-runtime/responses/cards/uncertain-send.mustache", map[string]any{"title": title})
 }
 
 // autoNeedsTapText is the card for a send that needs the user's tap.
 func autoNeedsTapText(title string) string {
-	return "This needs your tap: mux wanted to send a message to " + title + ". Nothing was done. Reply here to ask for it."
+	return prompts.MustRender("tool-runtime/responses/cards/send-needs-tap.mustache", map[string]any{"title": title})
 }
 
 // notSentReason is the host's words for a refused send.
 func notSentReason(r muxai.ToolResult) string {
-	switch tb.ErrorClass(r.ErrorClass) {
-	case tb.ErrRateLimited:
-		if m := strings.TrimSpace(r.ErrorMessage); m != "" {
-			return "the limit for sends without your tap was reached (" + m + ")"
+	kind := "other"
+	if tb.ErrDenied == tb.ErrorClass(r.ErrorClass) && strings.Contains(r.ErrorMessage, "its own chat") {
+		kind = "matched_chat"
+	} else {
+		switch tb.ErrorClass(r.ErrorClass) {
+		case tb.ErrRateLimited, tb.ErrDenied, tb.ErrNotFound, tb.ErrInvalidArgument, tb.ErrUnsupported, tb.ErrTemporarilyUnavailable:
+			kind = r.ErrorClass
 		}
-		return "the limit for sends without your tap was reached"
-	case tb.ErrDenied:
-		if strings.Contains(r.ErrorMessage, "its own chat") {
-			return "this rule can only send in the chat that started it"
-		}
-		return "your approval settings block it"
-	case tb.ErrNotFound:
-		return "mux could not reach that chat"
-	case tb.ErrInvalidArgument:
-		return "the message was not valid"
-	case tb.ErrUnsupported:
-		return "mux cannot send to this chat now"
-	case tb.ErrTemporarilyUnavailable:
-		return "the send failed before it reached the network"
 	}
-	return "it could not be sent"
+	return prompts.MustRender("tool-runtime/responses/cards/not-sent-reason.mustache", map[string]any{
+		kind: true, "detail": strings.TrimSpace(r.ErrorMessage),
+	})
 }
 
 func (l *bgSendLog) post(ctx context.Context, d bgDest, out bgOutcome, r muxai.ToolResult, body string) {

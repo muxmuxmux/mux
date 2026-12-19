@@ -63,96 +63,108 @@ func (c *Core) refreshMessengerStories(ctx context.Context, manual bool) error {
 		return err
 	}
 	for _, account := range accounts {
-		if !c.messengerStoriesEnabled(ctx) {
+		if ctx.Err() != nil || !c.messengerStoriesEnabled(ctx) {
 			return nil
 		}
-		login, err := c.bridgeLogin(account)
-		if err != nil {
-			// Not ready yet (startup or reconnect): read the tray once the bridge connects.
-			c.storyRefreshWait.hold("messenger")
-			continue
-		}
-		start := c.graph.MessengerStoryReadStart
-		if manual {
-			start = func(ctx context.Context, account string, _ bool) (bool, error) {
-				return c.graph.MessengerStoryManualStart(ctx, account)
-			}
-		}
-		allowed, err := start(ctx, account.ID, false)
-		if err != nil {
+		if err := c.refreshMessengerAccount(ctx, account, manual); err != nil {
 			return err
 		}
-		if !allowed {
+	}
+	return nil
+}
+
+func (c *Core) refreshMessengerAccount(ctx context.Context, account *store.Account, manual bool) error {
+	ctx, stop, enabled := c.storyAccountContext(ctx, account.ID)
+	if !enabled {
+		return nil
+	}
+	defer stop()
+	login, err := c.bridgeLogin(account)
+	if err != nil {
+		// Not ready yet (startup or reconnect): read the tray once the bridge connects.
+		c.storyRefreshWait.hold("messenger")
+		return nil
+	}
+	start := c.graph.MessengerStoryReadStart
+	if manual {
+		start = func(ctx context.Context, account string, _ bool) (bool, error) {
+			return c.graph.MessengerStoryManualStart(ctx, account)
+		}
+	}
+	allowed, err := start(ctx, account.ID, false)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return nil
+	}
+	buckets, status, err := networks.MessengerStoryTray(ctx, login)
+	if err != nil {
+		c.messengerStoryFailed(ctx, account.ID, status, err)
+		return nil
+	}
+	if ctx.Err() != nil || !c.messengerStoriesEnabled(ctx) {
+		return nil
+	}
+	var stories []graph.ProviderStory
+	now := time.Now().Unix()
+	for _, bucket := range buckets {
+		owner := bucket.Owner
+		id, parseErr := strconv.ParseInt(owner.ID, 10, 64)
+		if parseErr != nil || id <= 0 || owner.ID == account.LoginID ||
+			(owner.Type != "" && owner.Type != "User") || !messengerStoryToken(bucket.ID) {
 			continue
 		}
-		buckets, status, err := networks.MessengerStoryTray(ctx, login)
-		if err != nil {
-			c.messengerStoryFailed(ctx, account.ID, status, err)
-			continue
-		}
-		if !c.messengerStoriesEnabled(ctx) {
-			return nil
-		}
-		var stories []graph.ProviderStory
-		now := time.Now().Unix()
-		for _, bucket := range buckets {
-			owner := bucket.Owner
-			id, parseErr := strconv.ParseInt(owner.ID, 10, 64)
-			if parseErr != nil || id <= 0 || owner.ID == account.LoginID ||
-				(owner.Type != "" && owner.Type != "User") || !messengerStoryToken(bucket.ID) {
+		start := len(stories)
+		for _, edge := range bucket.Items.Edges[:min(25, len(bucket.Items.Edges))] {
+			item := edge.Node
+			if !messengerStoryToken(item.ID) || item.Created <= 0 || item.Expires <= now ||
+				item.Expires <= item.Created || item.Expires > now+int64(7*24*time.Hour/time.Second) {
 				continue
 			}
-			start := len(stories)
-			for _, edge := range bucket.Items.Edges[:min(25, len(bucket.Items.Edges))] {
-				item := edge.Node
-				if !messengerStoryToken(item.ID) || item.Created <= 0 || item.Expires <= now ||
-					item.Expires <= item.Created || item.Expires > now+int64(7*24*time.Hour/time.Second) {
-					continue
-				}
-				isNote := strings.Contains(strings.ToLower(item.Card.Type), "note")
-				if isNote && strings.TrimSpace(item.Card.Text) == "" {
-					continue
-				}
-				story := graph.ProviderStory{Author: owner.ID, Identity: owner.ID, Reel: bucket.ID, Media: item.ID, Story: graph.Story{
-					Key: messengerStoryKey(account.ID, bucket.ID, item.ID), Network: "messenger", Kind: "text",
-					Text: "Facebook story", Stub: true, TS: item.Created * 1000, Expire: item.Expires * 1000, Viewed: item.Seen.Viewed,
-				}}
-				if isNote {
-					story.Story.Text, story.Stub = item.Card.Text, false
-				}
-				stories = append(stories, story)
+			isNote := strings.Contains(strings.ToLower(item.Card.Type), "note")
+			if isNote && strings.TrimSpace(item.Card.Text) == "" {
+				continue
 			}
-			if len(stories) > start {
-				identity, created, err := c.Store.EnsureIdentity(ctx, "messenger", owner.ID, "")
-				if err != nil {
-					return err
-				}
-				if created && owner.Name != "" {
-					if err := c.Store.SetIdentityName(ctx, identity, owner.Name); err != nil {
-						return err
-					}
-				}
-				if err := c.Store.AddIdentitySource(ctx, identity, account.ID, store.OriginLookup, "", 0); err != nil {
-					return err
-				}
-				if _, err := people.Resolve(ctx, c.Store, identity); err != nil {
+			story := graph.ProviderStory{Author: owner.ID, Identity: owner.ID, Reel: bucket.ID, Media: item.ID, Story: graph.Story{
+				Key: messengerStoryKey(account.ID, bucket.ID, item.ID), Network: "messenger", Kind: "text",
+				Text: "Facebook story", Stub: true, TS: item.Created * 1000, Expire: item.Expires * 1000, Viewed: item.Seen.Viewed,
+			}}
+			if isNote {
+				story.Story.Text, story.Stub = item.Card.Text, false
+			}
+			stories = append(stories, story)
+		}
+		if len(stories) > start {
+			identity, created, err := c.Store.EnsureIdentity(ctx, "messenger", owner.ID, "")
+			if err != nil {
+				return err
+			}
+			if created && owner.Name != "" {
+				if err := c.Store.SetIdentityName(ctx, identity, owner.Name); err != nil {
 					return err
 				}
 			}
+			if err := c.Store.AddIdentitySource(ctx, identity, account.ID, store.OriginLookup, "", 0); err != nil {
+				return err
+			}
+			if _, err := people.Resolve(ctx, c.Store, identity); err != nil {
+				return err
+			}
 		}
-		if err := c.graph.SaveMessengerStories(ctx, account.ID, stories); err != nil {
-			return err
-		}
-		outcome := "stories_projected"
-		if len(buckets) == 0 {
-			outcome = "empty_collection"
-		} else if len(stories) == 0 {
-			outcome = "no_eligible_items"
-		}
-		c.log.Info().Str("outcome", outcome).Int("buckets", len(buckets)).Int("items", len(stories)).Msg("Messenger story tray refreshed")
-		if len(stories) > 0 {
-			c.storiesChanged()
-		}
+	}
+	if err := c.graph.SaveMessengerStories(ctx, account.ID, stories); err != nil {
+		return err
+	}
+	outcome := "stories_projected"
+	if len(buckets) == 0 {
+		outcome = "empty_collection"
+	} else if len(stories) == 0 {
+		outcome = "no_eligible_items"
+	}
+	c.log.Info().Str("outcome", outcome).Int("buckets", len(buckets)).Int("items", len(stories)).Msg("Messenger story tray refreshed")
+	if len(stories) > 0 {
+		c.storiesChanged()
 	}
 	return nil
 }
@@ -210,6 +222,11 @@ func (c *Core) loadMessengerStory(ctx context.Context, personID int64, key strin
 	if err != nil {
 		return err
 	}
+	ctx, stop, enabled := c.storyAccountContext(ctx, accountID)
+	if !enabled {
+		return errors.New("Stories are off for this account")
+	}
+	defer stop()
 	login, err := c.bridgeLogin(account)
 	if err != nil {
 		return err
@@ -231,7 +248,7 @@ func (c *Core) loadMessengerStory(ctx context.Context, personID int64, key strin
 		c.messengerStoryFailed(ctx, accountID, 0, err)
 		return err
 	}
-	if !c.messengerStoriesEnabled(ctx) || target.Expire <= time.Now().UnixMilli() {
+	if ctx.Err() != nil || !c.messengerStoriesEnabled(ctx) || target.Expire <= time.Now().UnixMilli() {
 		return networks.ErrMessengerStoryResponse
 	}
 	target.BlobRef, err = c.blobs.Put(data)
@@ -280,7 +297,7 @@ func downloadMessengerStory(ctx context.Context, raw, kind string) ([]byte, stri
 	return data, mime, nil
 }
 
-func (c *Core) markMessengerStorySeen(target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+func (c *Core) markMessengerStorySeen(ctx context.Context, target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
 	account, err := c.reads.GetAccount(c.ctx, target.AccountID)
 	if err != nil || account == nil || account.Network != "messenger" {
 		return networks.WhatsAppReceiptUnavailable
@@ -289,7 +306,7 @@ func (c *Core) markMessengerStorySeen(target *graph.SeenTarget, permit networks.
 	if err != nil {
 		return networks.WhatsAppReceiptDisconnected
 	}
-	outcome, status, err := networks.MessengerMarkStorySeen(c.ctx, login, target.MessengerBucketID, target.MessengerStoryID, permit)
+	outcome, status, err := networks.MessengerMarkStorySeen(ctx, login, target.MessengerBucketID, target.MessengerStoryID, permit)
 	if err != nil {
 		c.messengerStoryFailed(c.ctx, target.AccountID, status, err)
 	}

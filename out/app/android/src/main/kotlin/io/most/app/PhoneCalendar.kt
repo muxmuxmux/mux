@@ -12,8 +12,12 @@ import android.os.Looper
 import android.provider.CalendarContract
 import android.util.Log
 import io.most.shared.CalendarAccess
+import io.most.shared.CalendarCollectionSaveResult
 import io.most.shared.CalendarHook
 import io.most.shared.CalendarWorkingLocations
+import io.most.shared.CalendarWriteProblem
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -47,6 +51,7 @@ object PhoneCalendar {
     private const val SETTLE_MS = 5_000L
 
     private val worker = Executors.newSingleThreadExecutor()
+    private val workerDispatcher = worker.asCoroutineDispatcher()
     private val main = Handler(Looper.getMainLooper())
     private var observer: ContentObserver? = null
     private val pending = Runnable {
@@ -147,14 +152,7 @@ object PhoneCalendar {
             val forced = forceNext.getAndSet(false)
             try {
                 if (!granted(app)) return@execute
-                val now = System.currentTimeMillis()
-                val data = read(now - PAST_DAYS * DAY, now + AHEAD_DAYS * DAY)
-                // A read identical to the last one is not sent again.
-                val hash = data.toString().hashCode().toString()
-                val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                if (forced || hash != prefs.getString(HASH, null)) {
-                    send(now, data, hash)
-                }
+                sync(force = forced)
             } catch (e: Exception) {
                 Log.w(TAG, "Phone calendar sync failed", e)
                 runCatching { reportState("error", "Sync failed: " + (e.message ?: e.javaClass.simpleName)) }
@@ -164,8 +162,33 @@ object PhoneCalendar {
         }
     }
 
+    /** Serializes the readback with the regular observer and refresh work. */
+    suspend fun syncCreatedCalendar(saved: CalendarCollectionSaveResult, title: String) = withContext(workerDispatcher) {
+        fun unconfirmed(): Nothing = throw CalendarWriteProblem(
+            "Android saved the calendar. Mux could not confirm it in Calendar yet.", outcomeUnknown = true,
+        )
+        if (!::app.isInitialized || !granted(app)) unconfirmed()
+        val syncResult = try {
+            sync(force = true) { includesCreatedCalendar(it["calendars"], saved, title) }
+        } catch (_: Exception) {
+            unconfirmed()
+        }
+        val accounts = (syncResult as? JsonObject)?.get("accounts") as? JsonArray
+        if (accounts == null || JsonPrimitive(saved.accountId) !in accounts) unconfirmed()
+    }
+
+    private fun sync(force: Boolean, verify: ((Map<String, JsonElement>) -> Boolean)? = null): JsonElement? {
+        val now = System.currentTimeMillis()
+        val data = read(now - PAST_DAYS * DAY, now + AHEAD_DAYS * DAY)
+        if (verify?.invoke(data) == false) return null
+        // A read identical to the last one is not sent again.
+        val hash = data.toString().hashCode().toString()
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return if (force || hash != prefs.getString(HASH, null)) send(now, data, hash) else null
+    }
+
     /** Sends one read of the sync window to the core. */
-    private fun send(now: Long, data: Map<String, JsonElement>, hash: String) {
+    private fun send(now: Long, data: Map<String, JsonElement>, hash: String): JsonElement {
         val params = JsonObject(data + mapOf(
             "network" to JsonPrimitive("androidcalendar"),
             "window_start" to JsonPrimitive(now - PAST_DAYS * DAY),
@@ -173,9 +196,10 @@ object PhoneCalendar {
             // The midnight a daily meeting surfaces at is the phone's (calendar-meetings.md "Surfacing").
             "zone" to JsonPrimitive(ZoneId.systemDefault().id),
         ))
-        AndroidCore.callBlocking("calendar.device_sync", params)
+        val result = AndroidCore.callBlocking("calendar.device_sync", params)
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(HASH, hash).putBoolean(SYNCED, true).apply()
         Log.i(TAG, "Synced the phone calendar")
+        return result
     }
 
     /**

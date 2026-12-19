@@ -61,8 +61,18 @@ suspend fun Api.setContactsSync(accountId: String, mode: String) {
     client.call("account.set_prefs", buildJsonObject { put("account_id", accountId); put("contacts_sync", mode) })
 }
 
+internal suspend fun Api.setAccountStoriesEnabled(accountId: String, enabled: Boolean): Account =
+    client.request("account.set_prefs", buildJsonObject {
+        put("account_id", accountId)
+        put("stories_enabled", enabled)
+    })
+
 suspend fun Api.reconnectAccount(accountId: String) {
     client.call("account.reconnect", buildJsonObject { put("account_id", accountId) })
+}
+
+suspend fun Api.logoutAccount(accountId: String) {
+    client.call("account.logout", buildJsonObject { put("account_id", accountId) })
 }
 
 suspend fun Api.removeAccount(accountId: String) {
@@ -96,7 +106,8 @@ fun notificationChannelFor(acc: Account, accountsOnNetwork: Int): String =
 const val MessageChannelPrefix = "msg2_"
 
 internal fun showsAccountRelogin(acc: Account): Boolean =
-    acc.bridgeId.isNotBlank() || acc.network in EmailNetworks || acc.network == "github" || acc.attention?.fix == "relogin"
+    acc.loggedOutLocally || acc.bridgeId.isNotBlank() || acc.network in EmailNetworks || acc.network == "github" ||
+        acc.attention?.fix == "relogin"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,6 +126,11 @@ fun AccountSettingsScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var relogin by remember { mutableStateOf(false) }
+    var confirmLogout by remember(accountId) { mutableStateOf(false) }
+    var loggingOut by remember(accountId) { mutableStateOf(false) }
+    var logoutError by remember(accountId) { mutableStateOf<String?>(null) }
+    var savingStories by remember(api, accountId) { mutableStateOf(false) }
+    var storiesError by remember(api, accountId) { mutableStateOf<String?>(null) }
     var removeStep by remember { mutableStateOf(0) }
     var labelDraft by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -122,7 +138,7 @@ fun AccountSettingsScreen(
     val setupNetwork = setupSourceFromAccountId(accountId)
     val acc = accounts.firstOrNull { it.id == accountId }
     val nativeStates by SystemSourcesHook.states.collectAsState()
-    val nativeNetwork = (setupNetwork ?: acc?.network)?.takeIf {
+    val nativeNetwork = (setupNetwork ?: acc?.takeUnless { it.isPeerOnly }?.network)?.takeIf {
         SystemSourcesHook.sync != null && it in nativeMacNetworks
     }
     val nativeState = nativeNetwork?.let { nativeStates[it] ?: "stopped" }
@@ -130,18 +146,18 @@ fun AccountSettingsScreen(
     val contactsSyncing by PhoneContactsHook.syncing.collectAsState()
 
     LaunchedEffect(api, accountId) {
-        suspend fun load() {
-            try {
-                accounts = api.accounts()
-                val a = accounts.firstOrNull { it.id == accountId }
-                net = api.networks().firstOrNull { it.id == a?.network }
-            } catch (e: Exception) {
-                e.rethrowCancellation(); error = e.message
-            }
-        }
-        load()
-        api.client.events.collect { if (it.type() in setOf("account.changed", "account.removed")) load() }
+        observeAccountReads(api.client.events, read = { api.accounts() }, onValue = {
+            accounts = it
+            error = null
+        }, onError = { error = it.message })
     }
+    LaunchedEffect(api, acc?.network, acc?.isPeerOnly) {
+        val network = acc?.takeUnless { it.isPeerOnly }?.network ?: return@LaunchedEffect
+        observeAccountReads(api.client.events, eventTypes = AccountListEvents + "network.changed",
+            read = { api.networks().firstOrNull { it.id == network } },
+            onValue = { net = it }, onError = { error = it.message })
+    }
+
     fun act(done: String? = null, block: suspend () -> Unit) {
         scope.launch {
             try {
@@ -192,6 +208,13 @@ fun AccountSettingsScreen(
             }
             if (acc == null) {
                 Text(if (accounts.isEmpty()) "Loading…" else "This account is no longer on this device.")
+                return@Column
+            }
+            if (acc.isPeerOnly) {
+                Section("Device Sync")
+                Text("${acc.peerSourceLabel()} · ${acc.peerConnectionLabel()}")
+                Text("You can read the saved history on this device.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { onOpen(Screen.SettingsPage(SettingsSection.DeviceSync)) }) { Text("Open Device Sync") }
                 return@Column
             }
             if (acc.network == "macphotos") ApplePhotosAccountSection(api, nativeState)
@@ -250,6 +273,39 @@ fun AccountSettingsScreen(
                 // The account's own contact directory (directory.md "Sync modes").
                 Section("Contacts sync")
                 AccountDirectorySection(api, acc.id, acc.network, acc.prefs.contactsSync) { mode -> act { api.setContactsSync(acc.id, mode) } }
+            }
+            if (acc.canUseStories) {
+                if (acc.network == "instagram") {
+                    Text(
+                        "Experimental, this is known to cause temporary account suspension.",
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                SettingsSwitchRow("Stories", "Show Stories and updates from this account.",
+                    checked = acc.prefs.storiesEnabled, enabled = !savingStories) { enabled ->
+                    if (!savingStories && enabled != acc.prefs.storiesEnabled) {
+                        savingStories = true
+                        storiesError = null
+                        scope.launch {
+                            try {
+                                val saved = api.setAccountStoriesEnabled(acc.id, enabled)
+                                accounts = accounts.map {
+                                    if (it.id == acc.id && saved.id == acc.id) {
+                                        it.copy(prefs = it.prefs.copy(storiesEnabled = saved.prefs.storiesEnabled))
+                                    } else it
+                                }
+                            } catch (e: Exception) {
+                                e.rethrowCancellation()
+                                storiesError = e.message?.takeIf { it.isNotBlank() } ?: "Couldn’t save Stories settings."
+                            } finally {
+                                savingStories = false
+                            }
+                        }
+                    }
+                }
+                storiesError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             if (acc.network == "androidcalllog") {
                 PhoneAppSection()
@@ -360,18 +416,26 @@ fun AccountSettingsScreen(
             if (health.level == HealthLevel.Bad && lastError.isNotBlank()) InfoLine("Last error", lastError)
 
             Section("Actions")
+            logoutError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (acc.canReconnect) {
-                OutlinedButton(onClick = { act("Reconnecting…") { api.reconnectAccount(acc.id) } }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { act("Reconnecting…") { api.reconnectAccount(acc.id) } },
+                    enabled = !loggingOut, modifier = Modifier.fillMaxWidth()) {
                     Text("Reconnect")
                 }
                 Text("Disconnects and connects again, which also catches up on chats.", style = MaterialTheme.typography.bodySmall)
             }
             if (showsAccountRelogin(acc)) {
-                OutlinedButton(onClick = { relogin = true }, enabled = net?.flows?.isNotEmpty() == true,
+                OutlinedButton(onClick = { relogin = true }, enabled = !loggingOut && net?.flows?.isNotEmpty() == true,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Text("Log in again")
                 }
                 Text("Signing in to the same account keeps its chats and data.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (acc.canLogout) {
+                OutlinedButton(onClick = { confirmLogout = true }, enabled = !loggingOut,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text(if (loggingOut) "Logging out…" else "Log out")
+                }
             }
             if (net?.id == acc.network) {
                 NetworkSettingsSection(api, acc.network, onTelegramSetup)
@@ -384,6 +448,7 @@ fun AccountSettingsScreen(
                 HorizontalDivider()
                 Button(
                     onClick = { removeStep = 1 },
+                    enabled = !loggingOut,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 ) { Text("Remove account from this device") }
@@ -402,7 +467,36 @@ fun AccountSettingsScreen(
             relogin = false
             if (messenger) onOpen(Screen.Login(n.id, flow.id, flow.name, acc.id))
             else onLogin(n.id, flow)
-        }, messengerReconnect = messenger, signedInFlow = preferred)
+        }, messengerReconnect = messenger, signedInFlow = preferred, retainedAccountSignIn = acc.loggedOutLocally)
+    }
+    if (acc != null && confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("Log out of ${accountDisplayName(acc)}?") },
+            text = {
+                Text("Your saved chats, messages and contacts stay on this device. " +
+                    "Mux keeps this account disconnected until you log in again.")
+            },
+            confirmButton = {
+                TextButton(enabled = acc.canLogout && !loggingOut, onClick = {
+                    confirmLogout = false
+                    loggingOut = true
+                    logoutError = null
+                    info = null
+                    scope.launch {
+                        try {
+                            api.logoutAccount(acc.id)
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            logoutError = e.message?.takeIf { it.isNotBlank() } ?: "Couldn't log out."
+                        } finally {
+                            loggingOut = false
+                        }
+                    }
+                }) { Text("Log out") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
+        )
     }
     if (acc != null && removeStep > 0) {
         val name = accountDisplayName(acc)

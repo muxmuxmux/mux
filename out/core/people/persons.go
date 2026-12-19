@@ -24,6 +24,8 @@ type IdentityInfo struct {
 	DisplayName string   `json:"display_name"`
 	Avatar      string   `json:"avatar,omitempty"`
 	Phones      []string `json:"phones"`
+	PhoneKeys   []string `json:"-"`
+	rawPhones   []string
 	Emails      []string `json:"emails"`
 	Source      string   `json:"source"`
 	// Username is the handle the directory learned for the identity (a Telegram username), or "".
@@ -43,6 +45,8 @@ type PersonSummary struct {
 	LastActivityTS int64           `json:"last_activity_ts"`
 	// Tier is engaged, card or directory (people.md "Tiers and directory identities").
 	Tier string `json:"tier"`
+	// RawPhoneSearchMatch identifies a result already projected to the matching local cards.
+	RawPhoneSearchMatch bool `json:"-"`
 }
 
 // loadSummaries returns every person (or only the given ones) with identities and keys.
@@ -98,6 +102,7 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 			var list []string
 			if json.Unmarshal([]byte(raw), &list) == nil && len(list) > 0 {
 				rawPhones[ii.ID] = list
+				ii.rawPhones = list
 			}
 		}
 		p := out[pid]
@@ -153,6 +158,7 @@ func (e *Engine) loadSummaries(ctx context.Context, only []int64) (map[int64]*Pe
 		switch typ {
 		case "phone":
 			ii.Phones = append(ii.Phones, value)
+			ii.PhoneKeys = ii.Phones
 		case "email":
 			ii.Emails = append(ii.Emails, value)
 		}
@@ -226,16 +232,6 @@ func stripAccents(s string) string {
 	return s
 }
 
-func digitsOf(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
 // Search finds persons by name, phone, email or network handle across all networks (people.md),
 // most recently active first.
 func (e *Engine) Search(ctx context.Context, query string, limit int) ([]*PersonSummary, error) {
@@ -247,17 +243,31 @@ func (e *Engine) SearchForMerge(ctx context.Context, query string, limit int) ([
 	return e.SearchFiltered(ctx, query, limit, true, nil)
 }
 
+type rawContactPhoneScopeKey struct{}
+
+// WithRawContactPhoneSearch admits literal local card matches for an ordinary People or Inbox query.
+func WithRawContactPhoneSearch(ctx context.Context, scope store.HubFilter) context.Context {
+	return context.WithValue(ctx, rawContactPhoneScopeKey{}, scope)
+}
+
 // SearchFiltered applies caller eligibility before capping results.
 func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, forMerge bool, include func(*PersonSummary) (bool, error)) ([]*PersonSummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	q := fold(query)
-	qDigits := digitsOf(query)
+	phone := ParsePhoneSearch(query)
 	// Hidden and blocked people never appear in a search (people.md "Hide").
 	concealed, err := e.s.ConcealedPersonIDs(ctx)
 	if err != nil {
 		return nil, err
+	}
+	historyAliases, err := e.s.MailHistoryAliasPersonIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for id := range historyAliases {
+		concealed[id] = true
 	}
 	if q == "" && include != nil {
 		inner := include
@@ -270,7 +280,14 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 		return e.browseFiltered(ctx, limit, forMerge, include)
 	}
 	nameQuery := newFoldedNameQuery(q)
-	ids, err := e.searchCandidates(ctx, query, nameQuery, limit, forMerge || hasNearbyProfile(ctx))
+	var rawPhones map[int64]bool
+	if scope, ok := ctx.Value(rawContactPhoneScopeKey{}).(store.HubFilter); ok && !forMerge && !phone.International {
+		rawPhones, err = e.s.RawPhoneSearchIdentities(ctx, phone.Digits, scope.ProfileID, scope, 2000)
+		if err != nil {
+			return nil, err
+		}
+	}
+	ids, err := e.searchCandidates(ctx, query, nameQuery, phone, rawPhones, limit, forMerge || hasNearbyProfile(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +306,10 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 			if p == nil || concealed[p.ID] {
 				continue
 			}
-			rank := matchPersonSearch(p, nameQuery, qDigits)
+			rank := matchPersonSearch(p, nameQuery, phone)
+			if raw := rawPhoneSearchPerson(p, rawPhones, phone.Digits); raw != nil {
+				p, rank = raw, max(matchPersonSearch(raw, nameQuery, phone), NameSubstring)
+			}
 			if q != "" && rank == NameNoMatch {
 				continue
 			}
@@ -308,6 +328,31 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func rawPhoneSearchPerson(p *PersonSummary, matches map[int64]bool, digits string) *PersonSummary {
+	if len(matches) == 0 || p.IsSelf {
+		return nil
+	}
+	local := &PersonSummary{ID: p.ID, Tier: TierCard, RawPhoneSearchMatch: true}
+	for _, identity := range p.Identities {
+		if !matches[identity.ID] || !slices.ContainsFunc(identity.rawPhones, func(number string) bool {
+			return store.RawPhoneSearchDigits(number) == digits
+		}) {
+			continue
+		}
+		if local.DisplayName == "" {
+			local.DisplayName, local.Avatar = identity.DisplayName, identity.Avatar
+		}
+		local.Identities = append(local.Identities, identity)
+		if !containsString(local.Networks, identity.Network) {
+			local.Networks = append(local.Networks, identity.Network)
+		}
+	}
+	if len(local.Identities) == 0 {
+		return nil
+	}
+	return local
 }
 
 func (e *Engine) searchSummary(ctx context.Context, p *PersonSummary, forMerge bool) (*PersonSummary, error) {
@@ -424,7 +469,7 @@ func mergeSearchIdentity(identity *IdentityInfo) bool {
 
 // searchCandidates reads from the full-text indexes and literal keys. Typo candidates come from a
 // name-only scan, so keys, provenance and identities are only hydrated for matching persons.
-func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery foldedNameQuery, limit int, nearbyContacts bool) ([]int64, error) {
+func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery foldedNameQuery, phone PhoneSearch, rawPhones map[int64]bool, limit int, nearbyContacts bool) ([]int64, error) {
 	db := e.s.DB
 	var ids []int64
 	seen := map[int64]bool{}
@@ -454,19 +499,22 @@ func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery f
 		return nonEmpty(ids), err
 	}
 	const cap = 2000
-	if hits, err := e.s.Search(ctx, query, cap); err != nil {
-		return nil, err
-	} else {
-		for _, h := range hits {
-			if h.Kind == "person" && !seen[h.Ref] {
-				seen[h.Ref] = true
-				ids = append(ids, h.Ref)
-			}
-		}
-	}
-	identIDs, err := e.s.SearchIdentityIDs(ctx, query, cap)
+	personIDs, err := e.s.SearchPersonIDs(ctx, query, cap)
 	if err != nil {
 		return nil, err
+	}
+	for _, id := range personIDs {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	identIDs, err := e.s.SearchIdentityIDsWithPhone(ctx, query, phone.Exact, phone.PartialPattern(), cap)
+	if err != nil {
+		return nil, err
+	}
+	for id := range rawPhones {
+		identIDs = append(identIDs, id)
 	}
 	if lower := strings.ToLower(query); len([]rune(lower)) >= 3 {
 		// Handles and native IDs: usernames, numbers, email addresses.
@@ -620,7 +668,7 @@ func SortPeople(out []*PersonSummary, foldedQuery string) {
 	})
 }
 
-func matchPersonSearch(p *PersonSummary, query foldedNameQuery, qDigits string) NameMatch {
+func matchPersonSearch(p *PersonSummary, query foldedNameQuery, phone PhoneSearch) NameMatch {
 	q := query.text
 	rank := query.match(fold(p.DisplayName))
 	for _, ii := range p.Identities {
@@ -629,9 +677,9 @@ func matchPersonSearch(p *PersonSummary, query foldedNameQuery, qDigits string) 
 		for _, e := range ii.Emails {
 			rank = max(rank, literalPersonMatch(e, q))
 		}
-		if len(qDigits) >= 3 {
-			for _, ph := range ii.Phones {
-				rank = max(rank, literalPersonMatch(digitsOf(ph), qDigits))
+		if phone.Digits != "" {
+			for _, ph := range ii.PhoneKeys {
+				rank = max(rank, phone.Match(ph))
 			}
 		}
 		if rank == NameExact {
@@ -704,7 +752,8 @@ func (e *Engine) Person(ctx context.Context, personID int64) (*PersonDetail, err
 	if choice := e.SavedNameChoice(personID); choice != (NameChoice{}) {
 		d.NameChoice = &choice
 	}
-	pins, err := e.s.PinnedThreads(ctx)
+	profile, _ := ctx.Value(nearbyProfileKey{}).(string)
+	pins, err := e.s.PinnedThreadsForProfile(ctx, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -746,7 +795,9 @@ type SuggestionView struct {
 
 // SuggestionViews returns the open suggestions with their persons.
 func (e *Engine) SuggestionViews(ctx context.Context, excluded ...map[int64]bool) ([]*SuggestionView, error) {
-	sugg, err := e.viewSuggestions(ctx, excluded...)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	sugg, err := e.viewSuggestionsLocked(ctx, excluded...)
 	if err != nil {
 		return nil, err
 	}

@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 )
 
 // Store helpers for calendar events (calendar-meetings.md): an event conversation holds one event
@@ -83,26 +82,74 @@ func (s *Store) DeleteEmptyConversations(ctx context.Context, accountID string) 
 	return int(n), nil
 }
 
-// eventSurface is an event item's surface time: when it enters the inbox (calendar-meetings.md
-// "Surfacing"). An all-day event uses the midnight its calendar source stored. A timed instance
-// surfaces at its earliest alert, from the reminder minutes in its payload, or at its start without
-// one; computing it here keeps instances synced under an earlier rule correct without a resync.
-const eventSurface = `(CASE WHEN json_extract(it.payload, '$.all_day') THEN COALESCE(json_extract(it.payload, '$.surface_at'), it.ts)
-	ELSE it.ts - 60000 * COALESCE((SELECT MAX(r.value) FROM json_each(it.payload, '$.reminders') r
-		WHERE r.type = 'integer' AND r.value >= 0), 0) END)`
+// Calendar occurrences retain their scheduled start in it.ts. The only activity for an all-day
+// occurrence is the local midnight normalized by its source.
+const eventAllDay = `json_extract(it.payload, '$.all_day')`
+const eventDayStart = `COALESCE(json_extract(it.payload, '$.surface_at'), it.ts)`
+const eventAlerts = ` FROM json_each(it.payload, '$.reminders') r WHERE r.type = 'integer' AND r.value >= 0`
+const eventAlertAt = `(it.ts - 60000 * r.value)`
 
-// EventSurfacedSQL keeps an item unless it is a calendar event that has not surfaced yet; it takes
-// the current time as its one argument.
-const EventSurfacedSQL = `(it.kind <> 'event' OR ` + eventSurface + ` <= ?)`
+// eventActivityAt returns the last reached scheduled activity, or NULL before the event surfaces.
+// clock is a SQL expression for the wall time, using the same value throughout the read or update.
+func eventActivityAt(clock string) string {
+	return `(CASE WHEN ` + eventAllDay + ` THEN CASE WHEN ` + eventDayStart + ` <= ` + clock + ` THEN ` + eventDayStart + ` END
+		WHEN it.ts <= ` + clock + ` THEN it.ts
+		ELSE (SELECT MAX(` + eventAlertAt + `)` + eventAlerts + ` AND ` + eventAlertAt + ` <= ` + clock + `) END)`
+}
 
-// RefreshEventActivity sets every event conversation's last activity to the start of its latest
-// instance that has surfaced by now, or 0 while none has (calendar-meetings.md "Surfacing"), so the
-// thread sorts by when the event starts. It returns how many conversations changed.
+// CalendarOccurrenceRef identifies one saved timeline occurrence independently of activity order.
+type CalendarOccurrenceRef struct {
+	ConversationID int64 `json:"conversation_id"`
+	ItemID         int64 `json:"item_id"`
+	Start          int64 `json:"start"`
+}
+
+// ScopedSurfacedCalendarItem verifies the exact non-archived calendar item visible in a profile.
+func (s *Store) ScopedSurfacedCalendarItem(ctx context.Context, profile string, ref CalendarOccurrenceRef, at int64) (*Item, error) {
+	if ref.ConversationID <= 0 || ref.ItemID <= 0 {
+		return nil, nil
+	}
+	series, err := s.ConversationLite(ctx, ref.ConversationID)
+	if err != nil || series == nil || series.Kind != ConversationKindEvent || series.ArchiveReadOnly {
+		return nil, err
+	}
+	membership, err := s.LoadMembership(ctx)
+	if err != nil || !membership.In(series, profile) {
+		return nil, err
+	}
+	item, err := s.SurfacedCalendarItem(ctx, ref.ConversationID, ref.ItemID, ref.Start, at)
+	if err != nil || item == nil || item.AccountID != series.AccountID {
+		return nil, err
+	}
+	return item, nil
+}
+
+// SurfacedCalendarItem opens the exact occurrence already shown in a timeline. Its
+// scheduled start identifies the occurrence even when an alert changes its timeline position.
+func (s *Store) SurfacedCalendarItem(ctx context.Context, conversationID, itemID, start, at int64) (*Item, error) {
+	items, err := s.timelineItems(ctx, "it.conversation_id = ? AND it.id = ? AND it.ts = ? AND it.kind = 'event'",
+		[]any{conversationID, itemID, start}, TimelineQuery{Limit: 1, activityNow: at})
+	if err != nil || len(items) == 0 || items[0].Redacted {
+		return nil, err
+	}
+	return items[0], nil
+}
+
+// EventSurfacedSQL tests whether a stored item may appear in messaging and search. It binds now.
+const EventSurfacedSQL = `(it.kind <> 'event' OR (CASE WHEN ` + eventAllDay + ` THEN ` + eventDayStart + `
+	ELSE it.ts - 60000 * COALESCE((SELECT MAX(r.value)` + eventAlerts + `), 0) END) <= ?)`
+
+// eventConversationActivity reduces one event series to the latest activity of its occurrences.
+func eventConversationActivity(clock string) string {
+	return `COALESCE((SELECT MAX(` + eventActivityAt(clock) + `) FROM most_item it
+		WHERE it.conversation_id = most_conversation.id AND it.kind = 'event' AND it.relation_type = ''), 0)`
+}
+
+// RefreshEventActivity updates the event conversation's Hub position from the wall clock.
 func (s *Store) RefreshEventActivity(ctx context.Context, now int64) (int, error) {
-	const latest = `COALESCE((SELECT MAX(it.ts) FROM most_item it WHERE it.conversation_id = most_conversation.id
-		AND it.relation_type = '' AND ` + eventSurface + ` <= ?), 0)`
+	latest := eventConversationActivity("?1")
 	res, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = `+latest+`
-		WHERE kind = ? AND last_activity_ts <> `+latest, now, ConversationKindEvent, now)
+		WHERE kind = ? AND last_activity_ts <> `+latest, now, ConversationKindEvent)
 	if err != nil {
 		return 0, err
 	}
@@ -110,16 +157,21 @@ func (s *Store) RefreshEventActivity(ctx context.Context, now int64) (int, error
 	return int(n), nil
 }
 
-// NextEventSurface is the next time an event instance surfaces after now, or 0 when none will.
+// NextEventSurface returns the next due activity. A reached but unapplied activity is due now,
+// including on restart or a wall-clock change while the app was asleep.
 func (s *Store) NextEventSurface(ctx context.Context, now int64) (int64, error) {
+	next := `CASE WHEN ` + eventAllDay + ` THEN CASE WHEN ` + eventDayStart + ` > ?1 THEN ` + eventDayStart + ` END
+		WHEN it.ts > ?1 THEN COALESCE((SELECT MIN(` + eventAlertAt + `)` + eventAlerts + ` AND ` + eventAlertAt + ` > ?1), it.ts) END`
 	var ts sql.NullInt64
-	err := s.DB.QueryRowContext(ctx, `SELECT MIN(`+eventSurface+`) FROM most_conversation c
-		CROSS JOIN most_item it ON it.conversation_id = c.id
-		WHERE c.kind = ? AND it.relation_type = '' AND `+eventSurface+` > ?`, ConversationKindEvent, now).Scan(&ts)
-	if errors.Is(err, sql.ErrNoRows) || !ts.Valid {
-		return 0, nil
+	err := s.DB.QueryRowContext(ctx, `SELECT MIN(due) FROM (
+		SELECT CASE WHEN COALESCE(MAX(`+eventActivityAt("?1")+`), 0) <> c.last_activity_ts THEN ?1
+			ELSE MIN(`+next+`) END AS due
+		FROM most_conversation c JOIN most_item it ON it.conversation_id = c.id
+		WHERE c.kind = ? AND it.kind = 'event' AND it.relation_type = '' GROUP BY c.id)`, now, ConversationKindEvent).Scan(&ts)
+	if err != nil {
+		return 0, err
 	}
-	return ts.Int64, err
+	return ts.Int64, nil
 }
 
 // EventEntry is one event instance with its conversation's thread, for the Agenda and Upcoming.

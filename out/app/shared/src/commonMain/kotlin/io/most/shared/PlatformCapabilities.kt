@@ -1,5 +1,7 @@
 package io.most.shared
 
+import androidx.compose.ui.input.pointer.PointerIcon
+
 internal data class PlatformCapabilities(
     val macSystemSources: Boolean = false,
     val deviceSources: Boolean = true,
@@ -10,6 +12,9 @@ internal data class PlatformCapabilities(
     val dialPad: Boolean = true,
     /** A Refresh button in the hub's top bar, where pull-to-refresh is not a gesture. */
     val refreshButton: Boolean = false,
+    val inPaneEmailReader: Boolean = false,
 )
 
 internal expect val platformCapabilities: PlatformCapabilities
+
+internal expect val horizontalResizePointer: PointerIcon

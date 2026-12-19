@@ -18,7 +18,8 @@ import (
 // second Start chat reuses it (people.md "Connect and add").
 func TestStartChatCreatesOneDirectRoom(t *testing.T) {
 	ctx := context.Background()
-	f := newFakeHS(t)
+	env := startEnv(t)
+	f := env.fake
 	me := "@me:" + fakeServer
 	token := f.addToken(me, "MUX", password)
 	cli, err := mautrix.NewClient(f.srv.URL, id.UserID(me), token)
@@ -26,13 +27,15 @@ func TestStartChatCreatesOneDirectRoom(t *testing.T) {
 		t.Fatal(err)
 	}
 	cli.Log = zerolog.Nop()
+	cli.DeviceID = "MUX"
 	bob := id.UserID("@bob:" + fakeServer)
 	if err = cli.SetAccountData(ctx, event.AccountDataDirectChats.Type,
 		&event.DirectChatsEventContent{bob: {"!old:" + fakeServer}}); err != nil {
 		t.Fatal(err)
 	}
 	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "me", Metadata: &UserLoginMetadata{UserID: id.UserID(me)}}}
-	c := &MatrixClient{cli: cli, login: login, log: zerolog.Nop()}
+	c := &MatrixClient{mc: env.mc, cli: cli, login: login, log: zerolog.Nop()}
+	defer c.stopCrypto()
 	alice := id.UserID("@alice:" + fakeServer)
 
 	resolved, err := c.ResolveIdentifier(ctx, string(alice), false)
@@ -48,6 +51,9 @@ func TestStartChatCreatesOneDirectRoom(t *testing.T) {
 	}
 	if len(f.created) != 1 {
 		t.Fatalf("rooms created = %d", len(f.created))
+	}
+	if !c.RoomUsesMessageEncryption(ctx, id.RoomID(first.Chat.PortalKey.ID)) {
+		t.Fatal("the new direct chat's encrypted mode was not cached for its first send")
 	}
 	body := f.created[0]
 	invite, _ := body["invite"].([]any)
@@ -70,5 +76,9 @@ func TestStartChatCreatesOneDirectRoom(t *testing.T) {
 	}
 	if _, err = c.ResolveIdentifier(ctx, "not-a-user", true); err == nil {
 		t.Fatal("accepted a non-Matrix ID")
+	}
+	c.stopCrypto()
+	if c.RoomUsesMessageEncryption(ctx, id.RoomID(first.Chat.PortalKey.ID)) {
+		t.Fatal("the disconnected Matrix account still confirmed chat encryption")
 	}
 }

@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/id"
 
+	"most/core/localmx"
 	"most/core/networks"
 	"most/core/people"
 	"most/core/sources/github"
@@ -26,7 +28,8 @@ const (
 	// ConnectStartChat opens a new direct chat (Matrix).
 	ConnectStartChat = "start_chat"
 	// ConnectPhoneContact opens the phone's new-contact screen, filled in; the app does it.
-	ConnectPhoneContact = "phone_contact"
+	ConnectPhoneContact     = "phone_contact"
+	ConnectOpenPhoneContact = "open_phone_contact"
 	// ConnectOpenApp opens the person's profile in the network's own app.
 	ConnectOpenApp = "open_app"
 
@@ -73,10 +76,7 @@ var openAppLabels = map[string]string{"linkedin": "Open in LinkedIn", "messenger
 // connectedRelations are the directory relations that mean the person is already connected.
 var connectedRelations = map[string]bool{"contact": true, "friend": true, "connection": true}
 
-var (
-	safeProfileHandle = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	cardNetworks      = map[string]bool{"androidcontacts": true, "maccontacts": true, "qrcontacts": true}
-)
+var safeProfileHandle = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // connectOptions lists the person's Connect row in the active profile.
 func (c *Core) connectOptions(personID int64, profileID string) ([]*ConnectOption, error) {
@@ -98,13 +98,14 @@ func (c *Core) connectOptions(personID int64, profileID string) ([]*ConnectOptio
 	seen := map[string]bool{}
 	var hasCard bool
 	var phones, emails []string
-	for _, ii := range d.Identities {
-		if cardNetworks[ii.Network] {
+	for _, ii := range contactIdentitiesInAccounts(d.Identities, allowed, all) {
+		if (ii.Network == "androidcontacts" || ii.Network == "maccontacts") && strings.HasPrefix(ii.NativeID, "device/") {
 			hasCard = true
 		}
 		phones = appendNew(phones, ii.Phones...)
 		emails = appendNew(emails, ii.Emails...)
 	}
+	discord := c.discordContactChat(d, inProfile)
 	for _, ii := range d.Identities {
 		if store.IsInstagramStoryAuthor(ii.Network, ii.NativeID) || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
 			continue
@@ -123,6 +124,9 @@ func (c *Core) connectOptions(personID int64, profileID string) ([]*ConnectOptio
 		}
 		words, ok := connectLabels[ii.Network]
 		if !ok || seen[ii.Network] {
+			continue
+		}
+		if ii.Network == "discord" && discord != nil && ii.ID != discord.IdentityID {
 			continue
 		}
 		if ii.Network == github.Network {
@@ -151,6 +155,9 @@ func (c *Core) connectOptions(personID int64, profileID string) ([]*ConnectOptio
 			continue
 		}
 		for _, accountID := range c.connectAccounts(ii, inProfile) {
+			if ii.Network == "discord" && discord != nil && accountID != discord.AccountID {
+				continue
+			}
 			opt := &ConnectOption{Network: ii.Network, DisplayName: networkDisplayName(ii.Network), AccountID: accountID,
 				IdentityID: ii.ID, Label: words.label, Confirm: words.effect}
 			if ii.Network == "matrix" {
@@ -176,20 +183,70 @@ func (c *Core) connectOptions(personID int64, profileID string) ([]*ConnectOptio
 					}
 				}
 			}
+			if discord != nil && ii.ID == discord.IdentityID && accountID == discord.AccountID {
+				opt.URL = discord.URL
+				if opt.State != "" {
+					opt.Kind, opt.Label = ConnectOpenApp, discord.Label
+				}
+			}
 			seen[ii.Network] = true
 			out = append(out, opt)
 			break
 		}
 	}
-	if len(phones)+len(emails) > 0 {
+	if discord != nil && !seen["discord"] {
+		out = append(out, discord)
+	}
+	if hasCard {
+		network := "androidcontacts"
+		if c.cfg.MacHost {
+			network = "maccontacts"
+		}
+		out = append(out, &ConnectOption{Kind: ConnectOpenPhoneContact, Network: network,
+			DisplayName: "Contacts", Label: "Open in Contacts", State: "In your contacts"})
+	} else if len(phones)+len(emails) > 0 {
 		opt := &ConnectOption{Kind: ConnectPhoneContact, Network: "androidcontacts", DisplayName: "Phone contacts",
 			Label: "Add to phone contacts", Name: d.DisplayName, Phones: phones, Emails: emails}
-		if hasCard {
-			opt.State = "In your contacts"
-		}
 		out = append(out, opt)
 	}
 	return out, nil
+}
+
+func (c *Core) discordContactChat(person *people.PersonDetail, inProfile func(string) bool) *ConnectOption {
+	identities := map[string]int64{}
+	for _, identity := range person.Identities {
+		if identity.Network == "discord" && allDigits.MatchString(identity.NativeID) {
+			identities[identity.NativeID] = identity.ID
+		}
+	}
+	if len(identities) == 0 {
+		return nil
+	}
+	var match *ConnectOption
+	for _, channel := range person.Channels {
+		if channel.Network != "discord" || channel.Kind != "dm" || channel.ArchiveReadOnly || channel.Request || !inProfile(channel.AccountID) {
+			continue
+		}
+		bridge, key, ok := localmx.ParseRoomID(id.RoomID(channel.NativeID))
+		own := string(localmx.LoginOfAccount(bridge, channel.AccountID))
+		if !ok || bridge != "discord" || !allDigits.MatchString(own) || (key.Receiver != "" && string(key.Receiver) != own) {
+			continue
+		}
+		peers, err := c.Store.ConversationPeers(c.ctx, channel.ID, own)
+		if err != nil || len(peers) != 1 || identities[peers[0].NativeID] == 0 {
+			continue
+		}
+		destination := requestLink("discord", string(key.ID), peers[0])
+		if destination == "" {
+			continue
+		}
+		if match != nil && (match.URL != destination || match.AccountID != channel.AccountID || match.IdentityID != identities[peers[0].NativeID]) {
+			return nil
+		}
+		match = &ConnectOption{Kind: ConnectOpenApp, Network: "discord", DisplayName: "Discord", AccountID: channel.AccountID,
+			IdentityID: identities[peers[0].NativeID], Label: "Open Discord chat", URL: destination}
+	}
+	return match
 }
 
 // connectAccounts are the signed-in accounts in the profile that know the identity, the ones whose

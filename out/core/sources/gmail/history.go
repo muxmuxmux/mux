@@ -411,7 +411,7 @@ func (a *Account) historyHeader(ctx context.Context, cache identityCache, h mail
 	}
 	out.FromMe = len(from) > 0 && a.isMe(from[0].Addr)
 	add := func(ad Address) (int64, error) {
-		if a.isMe(ad.Addr) {
+		if a.isMe(ad.Addr) || (a.opts.Provider.Network == Network && store.IsGmailHistoryAlias(ad.Addr)) {
 			return 0, nil
 		}
 		id, err := a.identity(ctx, cache, ad)

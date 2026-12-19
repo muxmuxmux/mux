@@ -27,6 +27,7 @@ type nearbyEndpoint struct {
 	nearbyEndpointKey
 	Label          string `json:"label"`
 	ConversationID int64  `json:"conversation_id,omitempty"`
+	Online         bool   `json:"online,omitempty"`
 }
 
 type nearbyRoute struct {
@@ -162,9 +163,20 @@ func (c *Core) handleNearbyEndpoints(method string, raw json.RawMessage) (any, e
 		return nil, err
 	}
 	routes := c.nearbyRoutes(allowed, all)
+	if c.deviceSync != nil {
+		routes = append(routes, c.nearbyMuxChatRoutes(c.deviceSync, p.ProfileID)...)
+	}
+	var target *nearbyEndpointKey
+	if method == "nearby.endpoint.open" {
+		target = &p.nearbyEndpointKey
+	}
+	return c.resolveNearbyEndpoints(ctx, p.ProfileID, target, routes)
+}
+
+func (c *Core) resolveNearbyEndpoints(ctx context.Context, profileID string, target *nearbyEndpointKey, routes []nearbyRoute) (any, error) {
 	out := []nearbyEndpoint{}
 	if len(routes) == 0 {
-		if method == "nearby.endpoint.open" {
+		if target != nil {
 			return nil, errNearbyEndpointUnavailable
 		}
 		return out, nil
@@ -179,11 +191,12 @@ func (c *Core) handleNearbyEndpoints(method string, raw json.RawMessage) (any, e
 	}
 	visible := func(conv *store.Conversation, route nearbyRoute) bool {
 		return conv != nil && conv.AccountID == route.AccountID && conv.Network == route.Network &&
-			conv.NativeID == route.nativeID && !conv.Request && membership.In(conv, p.ProfileID) &&
+			conv.NativeID == route.nativeID && !conv.Request && membership.In(conv, profileID) &&
+			(route.Network != muxChatNetwork || muxChatConversation(conv)) &&
 			(archived[store.ThreadIDOf(conv)] == 0 || conv.LastActivityTS > archived[store.ThreadIDOf(conv)])
 	}
 	for _, route := range routes {
-		if method == "nearby.endpoint.open" && route.nearbyEndpointKey != p.nearbyEndpointKey {
+		if target != nil && route.nearbyEndpointKey != *target {
 			continue
 		}
 		id, _, err := c.reads.ConversationIDByNativeID(ctx, route.nativeID)
@@ -198,11 +211,16 @@ func (c *Core) handleNearbyEndpoints(method string, raw json.RawMessage) (any, e
 			if !visible(conv, route) {
 				continue
 			}
-			if method == "nearby.endpoint.open" {
+			if target != nil && route.Network != muxChatNetwork {
 				return conv, nil
 			}
+		} else if route.Network == muxChatNetwork {
+			proposed := &store.Conversation{AccountID: route.AccountID, Network: route.Network, NativeID: route.nativeID, Kind: "dm"}
+			if !membership.In(proposed, profileID) {
+				continue
+			}
 		}
-		if method == "nearby.endpoint.open" {
+		if target != nil {
 			id, err := route.open(ctx)
 			if err != nil {
 				return nil, err
@@ -220,7 +238,7 @@ func (c *Core) handleNearbyEndpoints(method string, raw json.RawMessage) (any, e
 		route.ConversationID = id
 		out = append(out, route.nearbyEndpoint)
 	}
-	if method == "nearby.endpoint.open" {
+	if target != nil {
 		return nil, errNearbyEndpointUnavailable
 	}
 	sort.Slice(out, func(i, j int) bool {

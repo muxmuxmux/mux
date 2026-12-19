@@ -79,11 +79,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.serialization.Serializable
 
 /**
  * One entry of the channel rail (views.md "Channel rail"): a network, an account, a group of them, a
  * tracking type, a label or a top-section filter.
  */
+@Serializable
 data class RailChannel(val key: String, val label: String, val network: String, val accountId: String? = null, val kind: String? = null,
     val labelId: Long? = null, val color: String? = null, val tag: String? = null,
     /** A GitHub repository's filter key, repo:<account>/<owner>/<name> (github.md "Repositories"). */
@@ -145,8 +147,10 @@ data class RailChannel(val key: String, val label: String, val network: String, 
  * "Preferences"), so it never changes. Search under a filter is the full search, scoped to it
  * (views.md "Search and filters"). A new filter (such as Requests) adds an entry here and its [RailView].
  */
+@Serializable
 enum class RailFilter(val key: String, val label: String, val emptyText: String) {
     Drafts("drafts", "Drafts", "No drafts"),
+    FollowUps("followups", "Matters", "No Matters"),
     Snoozed("snoozed", "Snoozed", "Nothing snoozed"),
     Archived("archived", "Archived", "Nothing archived"),
     Muted("muted", "Muted", "No muted chats"),
@@ -162,6 +166,7 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
         Archived -> f.copy(archivedOnly = true)
         Muted -> f.copy(mutedOnly = true)
         Mentions -> f.copy(mentionsOnly = true)
+        FollowUps -> f
         Requests -> f // its rows are the requests, not threads
     }
 
@@ -172,7 +177,7 @@ enum class RailFilter(val key: String, val label: String, val emptyText: String)
         Archived -> t.archived
         Muted -> t.muted
         Mentions -> t.unreadMention
-        Requests -> false
+        Requests, FollowUps -> false
     }
 
     /** Its rail channel. */
@@ -211,7 +216,7 @@ fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
  * [filter] narrow the hub in place. Photos fills the same content area with its own rows.
  */
 enum class RailView(val label: String, val filter: RailFilter? = null) {
-    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), Network("Graph"),
+    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), FollowUps("Matters", RailFilter.FollowUps), Map("Map"), Network("Graph"),
     /** The photo browser (google-photos.md "Photos with a person"), while there are people. */
     Photos("Photos"), Calendar("Calendar"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
@@ -248,7 +253,7 @@ fun railMapLive(s: RailViewState): Boolean = s.graphOn && s.live > 0
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
 fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
     when (it) {
-        RailView.Inbox, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted -> true
+        RailView.Inbox, RailView.FollowUps, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted -> true
         RailView.Drafts -> s.drafts > 0
         RailView.Map, RailView.Network -> s.graphOn
         RailView.Photos -> s.photos
@@ -358,19 +363,13 @@ fun RailColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun RailDivider() {
-    // No padding of its own: the column's gap sits on each side, like between two tiles.
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+private fun RailDivider(modifier: Modifier = Modifier, home: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp)
+        .background(if (home) colors.outline else colors.outlineVariant))
 }
 
-/**
- * The channel rail (views.md "Channel rail"): a compact left column of the hub with its top section
- * (Inbox, Drafts, Map, Graph, Photos, Send later, Snoozed, Archived, Muted, Requests), then the groups of
- * channels, each a tile that expands to its members, then each label, then the Edit button; the
- * profile switcher stays fixed at the very bottom. In edit mode the tiles wiggle and can be dragged
- * and hidden, hidden ones gather in a Hidden section, and a + adds an account or a label.
- * [HubRailLayout] slides it in and out.
- */
+/** The shared sidebar shows Home pages first, then the remaining entries. */
 @Composable
 fun ChannelRail(
     channels: List<RailChannel>,
@@ -398,6 +397,8 @@ fun ChannelRail(
     /** How far the rail is into its labels stage: 0 icons only … 1 names beside every icon. */
     labelFraction: Float = 0f,
     headerContent: @Composable ColumnScope.() -> Unit = {},
+    /** Active pager key, including special views that have no channel filter. */
+    selectedPageKey: String? = null,
 ) = CompositionLocalProvider(LocalRailLabels provides labelFraction) {
     val editing = edit.editing
     val sections = railSections(railViews(views), channels, labels, layout, editing)
@@ -417,7 +418,7 @@ fun ChannelRail(
         c: RailChannel, modifier: Modifier = Modifier, eyeKey: String? = c.key, member: Boolean = false,
         drag: RailDrag? = null, hiddenByParent: Boolean = false,
     ) {
-        RailEntry(c.label, c.network.ifBlank { null }, selected?.key == c.key, unread(c), color = c.color,
+        RailEntry(c.label, c.network.ifBlank { null }, (selectedPageKey ?: selected?.key) == c.key, unread(c), color = c.color,
             icon = railChannelIcon(c), tag = c.tag ?: c.labelId?.let { c.label.take(RailTagLength).trimEnd() },
             modifier = modifier, onLongClick = enterEdit, eye = eyeKey?.let(::eye), rotation = wiggle,
             enabled = !editing, editing = editing, small = member, slot = if (member) RailGroupSlot else RailWidth,
@@ -437,88 +438,88 @@ fun ChannelRail(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(RailGap),
         ) {
-            val viewKeys = sections.views.map { it.layoutKey }
-            ReorderColumn(viewKeys, editing, onMove = { from, to -> onLayout(layout.moved(viewKeys, from, to)) }) { key, mod, drag ->
-                val v = sections.views.first { it.layoutKey == key }
-                val c = v.channel()
-                val isSelected = if (v == RailView.Inbox) selected == null else c != null && selected?.key == c.key
-                val badge = when (v) {
-                    RailView.Inbox -> unread(null)
-                    RailView.Drafts -> views.drafts
-                    RailView.SendLater -> views.scheduled
-                    RailView.Snoozed -> views.snoozed
-                    RailView.Requests -> views.requestCount
-                    RailView.Mentions -> views.mentions
-                    else -> 0 // Archived and Muted never badge the rail
-                }
-                // The Map entry: a green live dot and "Map · 2 live" while anyone shares a live location.
-                val live = v == RailView.Map && railMapLive(views)
-                RailEntry(if (v == RailView.Map) railMapLabel(views.live) else v.label, null, isSelected, badge, icon = railViewIcon(v),
-                    modifier = mod, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, enabled = !editing, live = live,
-                    editing = editing, dim = editing && layout.isHidden(key) && v != RailView.Inbox, drag = drag) {
-                    when {
-                        v == RailView.Inbox -> onPick(null)
-                        c != null -> onPick(c)
-                        else -> onOpenView(v)
-                    }
-                }
-            }
-            if (sections.groups.isNotEmpty()) RailDivider()
-            // Expanding is the user's own toggle, apart from the selection (views.md "Channel rail").
             val openKeys = railExpandedKeys(expanded, selected, sections.groups, editing)
-            val networkRows = sections.networkRows
-            val networkKeys = networkRows.map { it.key }
-            ReorderColumn(networkKeys, editing, onMove = { from, to -> onLayout(layout.movedNetworks(networkRows, from, to)) }) { key, mod, drag ->
-                val row = networkRows.first { it.key == key }
-                val g = row.group
-                val flatMember = row.member
-                val groupHidden = layout.isHidden(g.entry.key)
-                if (flatMember != null) {
-                    Column(mod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
-                        ChannelTile(flatMember, drag = drag, hiddenByParent = groupHidden)
-                        val parentHidden = groupHidden || layout.isHidden(flatMember.key)
-                        for (child in g.childrenOf(flatMember)) ChannelTile(child, eyeKey = null, hiddenByParent = parentHidden)
-                    }
-                } else {
-                    val shown = key in openKeys
-                    RailGroupBox(shown, reduced, mod.padding(vertical = RailGroupSpace)) {
-                        RailEntry(g.entry.label, null, selected?.key == g.entry.key, if (g.grouped) unread(g.entry) else 0,
-                            icon = railGroupIcon(g.group), tag = g.entry.label, onLongClick = enterEdit,
-                            eye = eye(key), rotation = wiggle, header = shown.takeIf { g.grouped }, enabled = g.grouped,
-                            slot = RailGroupSlot, editing = editing, dim = editing && (groupHidden || !g.grouped),
-                            drag = drag, grouping = grouping(g)) {
-                            val tap = tapRailGroup(g, expanded, selected, sections.groups, editing)
-                            onExpanded(tap.expanded)
-                            tap.pick?.let(onPick)
+            val keys = if (editing || sections.homeRows.isNotEmpty() && sections.sidebarRows.isNotEmpty()) {
+                sections.editPageKeys
+            } else (sections.homeRows + sections.sidebarRows).map { it.key }
+            ReorderColumn(keys, editing, onMove = { from, to -> onLayout(layout.movedPage(sections, from, to)) },
+                fixedKey = RailHomeDividerKey) { key, mod, drag ->
+                val page = sections.page(key)
+                val v = page?.view
+                val row = page?.network
+                when {
+                    key == RailHomeDividerKey -> RailDivider(mod, home = true)
+                    v != null -> {
+                        val c = page.channel
+                        val isSelected = selectedPageKey?.let { it == key }
+                            ?: if (v == RailView.Inbox) selected == null else c != null && selected?.key == c.key
+                        val badge = when (v) {
+                            RailView.Inbox -> unread(null)
+                            RailView.Drafts -> views.drafts
+                            RailView.SendLater -> views.scheduled
+                            RailView.Snoozed -> views.snoozed
+                            RailView.Requests -> views.requestCount
+                            RailView.Mentions -> views.mentions
+                            else -> 0 // Archived and Muted never badge the rail
                         }
-                        if (g.grouped) {
-                            val panel: @Composable () -> Unit = {
-                                val memberKeys = g.primary.map { it.key }
-                                RailGroupMembers {
-                                    ReorderColumn(memberKeys, editing, onMove = { from, to -> onLayout(layout.movedMember(key, memberKeys, from, to)) }) { mk, mmod, memberDrag ->
-                                        val m = g.primary.first { it.key == mk }
-                                        Column(mmod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
-                                            ChannelTile(m, member = true, drag = memberDrag, hiddenByParent = groupHidden)
-                                            val parentHidden = groupHidden || layout.isHidden(m.key)
-                                            for (child in g.childrenOf(m)) {
-                                                ChannelTile(child, eyeKey = null, member = true, hiddenByParent = parentHidden)
+                        // The Map entry: a green live dot and "Map · 2 live" while anyone shares a live location.
+                        val live = v == RailView.Map && railMapLive(views)
+                        RailEntry(if (v == RailView.Map) railMapLabel(views.live) else v.label, null, isSelected, badge, icon = railViewIcon(v),
+                            modifier = mod, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, enabled = !editing, live = live,
+                            editing = editing, dim = editing && layout.isHidden(key) && v != RailView.Inbox, drag = drag) {
+                            when {
+                                v == RailView.Inbox -> onPick(null)
+                                c != null -> onPick(c)
+                                else -> onOpenView(v)
+                            }
+                        }
+                    }
+                    row != null -> {
+                        val g = row.group
+                        val flatMember = row.member
+                        val groupHidden = layout.isHidden(g.entry.key)
+                        if (flatMember != null) {
+                            Column(mod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
+                                ChannelTile(flatMember, drag = drag, hiddenByParent = groupHidden)
+                                val parentHidden = groupHidden || layout.isHidden(flatMember.key)
+                                for (child in g.childrenOf(flatMember)) ChannelTile(child, eyeKey = null, hiddenByParent = parentHidden)
+                            }
+                        } else {
+                            val shown = key in openKeys
+                            RailGroupBox(shown, reduced, mod.padding(vertical = RailGroupSpace)) {
+                                RailEntry(g.entry.label, null, (selectedPageKey ?: selected?.key) == key, if (g.grouped) unread(g.entry) else 0,
+                                    icon = railGroupIcon(g.group), tag = g.entry.label, onLongClick = enterEdit,
+                                    eye = eye(key), rotation = wiggle, header = shown.takeIf { g.grouped }, enabled = g.grouped,
+                                    slot = RailGroupSlot, editing = editing, dim = editing && (groupHidden || !g.grouped),
+                                    drag = drag, grouping = grouping(g)) {
+                                    val tap = tapRailGroup(g, expanded, selected, sections.groups, editing)
+                                    onExpanded(tap.expanded)
+                                    val target = tap.pick ?: g.entry.takeIf { !editing && selectedPageKey != null && selectedPageKey != key }
+                                    target?.let(onPick)
+                                }
+                                if (g.grouped) {
+                                    val panel: @Composable () -> Unit = {
+                                        val memberKeys = g.primary.map { it.key }
+                                        RailGroupMembers {
+                                            ReorderColumn(memberKeys, editing, onMove = { from, to -> onLayout(layout.movedMember(key, memberKeys, from, to)) }) { mk, mmod, memberDrag ->
+                                                val m = g.primary.first { it.key == mk }
+                                                Column(mmod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
+                                                    ChannelTile(m, member = true, drag = memberDrag, hiddenByParent = groupHidden)
+                                                    val parentHidden = groupHidden || layout.isHidden(m.key)
+                                                    for (child in g.childrenOf(m)) {
+                                                        ChannelTile(child, eyeKey = null, member = true, hiddenByParent = parentHidden)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
+                                    if (reduced) { if (shown) panel() }
+                                    else AnimatedVisibility(shown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { panel() }
                                 }
                             }
-                            if (reduced) { if (shown) panel() }
-                            else AnimatedVisibility(shown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { panel() }
                         }
                     }
-                }
-            }
-            if (sections.labels.isNotEmpty()) {
-                // Each label is its own entry (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
-                RailDivider()
-                val labelKeys = sections.labels.map { it.key }
-                ReorderColumn(labelKeys, editing, onMove = { from, to -> onLayout(layout.moved(labelKeys, from, to)) }) { key, mod, drag ->
-                    ChannelTile(sections.labels.first { it.key == key }, mod, drag = drag)
+                    else -> page?.channel?.let { ChannelTile(it, mod, drag = drag) }
                 }
             }
             if (edit.showsAdd) RailAdd(onAddAccount, onNewLabel)
@@ -606,6 +607,7 @@ private fun rememberWiggle(on: Boolean): Float {
  */
 @Composable
 private fun ReorderColumn(keys: List<String>, enabled: Boolean, onMove: (from: Int, to: Int) -> Unit,
+    fixedKey: String? = null,
     item: @Composable (key: String, modifier: Modifier, drag: RailDrag?) -> Unit) {
     val current by rememberUpdatedState(keys)
     val move by rememberUpdatedState(onMove)
@@ -621,7 +623,7 @@ private fun ReorderColumn(keys: List<String>, enabled: Boolean, onMove: (from: I
                 move(i, i + delta)
                 return true
             }
-            val drag = if (!enabled || keys.size < 2) null else RailDrag(
+            val drag = if (!enabled || k == fixedKey || keys.size < 2) null else RailDrag(
                 modifier = Modifier.pointerInput(k) {
                     detectVerticalDragGestures(
                         onDragStart = { dragging = k; offset = 0f },
@@ -664,6 +666,7 @@ internal fun railDragStep(offset: Float, above: Int?, below: Int?, gap: Float): 
 fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Inbox -> Glyphs.Inbox
     RailView.Drafts -> Glyphs.Compose
+    RailView.FollowUps -> Glyphs.Check
     RailView.Map -> MapGlyph
     RailView.Network -> NetworkGlyph
     RailView.Photos -> Glyphs.Gallery

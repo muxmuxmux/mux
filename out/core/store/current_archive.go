@@ -82,6 +82,7 @@ type CurrentArchiveImport struct {
 	Transfer              bool
 	Origin                string
 	Carried               []CurrentArchiveImport
+	ContactPins           iter.Seq2[Pin, error]
 	ContactDecisions      iter.Seq2[ArchiveContactDecision, error]
 	Accounts              iter.Seq2[CurrentArchiveAccount, error]
 	ExpectedActiveProfile string
@@ -137,6 +138,8 @@ type CurrentArchiveReceipt struct {
 	ProfileID                string `json:"profile_id"`
 	AccountsAdded            int64  `json:"accounts_added"`
 	ContactDecisionConflicts int64  `json:"contact_decision_conflicts"`
+	ContactPinsAdded         int64  `json:"contact_pins_added"`
+	ContactDecisionsApplied  int64  `json:"-"`
 	ContactDecisionsAdded    int64  `json:"contact_decisions_added"`
 	ContactsAdded            int64  `json:"contacts_added"`
 	IdentitiesAdded          int64  `json:"identities_added"`
@@ -233,6 +236,9 @@ func applyCurrentArchiveScope(ctx context.Context, tx *sql.Tx, archive CurrentAr
 		}
 	}
 	if archive.Transfer {
+		if err := applyArchiveContactPins(ctx, tx, archive, receipt); err != nil {
+			return err
+		}
 		if err := applyArchiveContactDecisions(ctx, tx, archive, receipt); err != nil {
 			return err
 		}

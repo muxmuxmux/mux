@@ -27,6 +27,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -272,21 +274,37 @@ data class RailCounts(val snoozed: Int = 0, val scheduled: Int = 0,
     /** Pending requests, and whether Requests has anything at all (requests.md "In the hub and the rail"). */
     val requests: Int = 0, val requestsShown: Boolean = false)
 
+internal data class HomeRailCounts(
+    val api: Api,
+    val profileId: String?,
+    val incognito: Boolean,
+    val counts: State<RailCounts>,
+)
+
+internal val LocalHomeRailCounts = compositionLocalOf<HomeRailCounts?> { null }
+
 /** Keeps [RailCounts] current: snoozes on hub changes, scheduled messages on their own changes. */
 @Composable
-fun rememberRailCounts(api: Api, profileId: String?): androidx.compose.runtime.State<RailCounts> {
-    val counts = remember(api, profileId) { mutableStateOf(RailCounts()) }
-    LaunchedEffect(api, profileId) {
+fun rememberRailCounts(api: Api, profileId: String?): State<RailCounts> {
+    val incognito = IncognitoState.on
+    val shared = LocalHomeRailCounts.current
+    if (shared != null && shared.api === api && shared.profileId == profileId && shared.incognito == incognito) {
+        return shared.counts
+    }
+    val counts = remember(api, profileId, incognito) { mutableStateOf(RailCounts()) }
+    LaunchedEffect(api, profileId, incognito) {
         val refresh = Channel<Unit>(CONFLATED)
         launch { api.client.events.collect { if (it.type() in HubEvents || it.type() == "scheduled.changed" || it.type() in RequestEvents ||
             it.type() == TrackingChangedEvent) refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
             AppForeground.await() // no core reads while the app is in the background; one refresh on return
-            val snoozed = runCatching { api.threads(HubFilter(snoozedOnly = true, profileId = profileId)).size }
-                .getOrElse { counts.value.snoozed }
-            val scheduled = runCatching { api.scheduledList(profileId).count { it.status == "pending" } }.getOrElse { counts.value.scheduled }
-            val requests = runCatching { api.requests(profileId) }.getOrNull()
+            val snoozed = try { api.threads(HubFilter(snoozedOnly = true, profileId = profileId)).size }
+                catch (e: Exception) { e.rethrowCancellation(); counts.value.snoozed }
+            val scheduled = try { api.scheduledList(profileId).count { it.status == "pending" } }
+                catch (e: Exception) { e.rethrowCancellation(); counts.value.scheduled }
+            val requests = try { api.requests(profileId) }
+                catch (e: Exception) { e.rethrowCancellation(); null }
             counts.value = RailCounts(snoozed, scheduled, requests = requests?.count ?: counts.value.requests,
                 requestsShown = requests?.let { it.requests.isNotEmpty() || it.notInContacts.isNotEmpty() } ?: counts.value.requestsShown)
             delay(2000) // at most one count every two seconds while history is syncing

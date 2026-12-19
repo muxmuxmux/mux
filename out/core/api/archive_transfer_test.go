@@ -195,3 +195,74 @@ func TestArchiveExportPreflightErrorCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveTransferScopedContactPinRoutes(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := t.Context()
+	work, err := c.Store.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := c.Store.CreateProfile(ctx, "Home", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const account = "telegram:fixture"
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Network: "telegram", Kind: "chat", LoginID: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range []string{work.ID, home.ID} {
+		if err := c.Store.SetAccountMember(ctx, profile, account, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = c.Store.DB.Exec(`
+		INSERT INTO most_person(id,display_name) VALUES(55,'Alice Example');
+		INSERT INTO most_identity(id,network,native_id,display_name) VALUES(77,'telegram','9001','Alice Example');
+		INSERT INTO most_person_identity(person_id,identity_id,source) VALUES(55,77,'manual');
+		INSERT INTO most_conversation(id,account_id,native_id,kind,thread_kind,thread_person_id,last_activity_ts)
+			VALUES(80,'telegram:fixture','fixture-dm','dm','person',55,500);
+		INSERT INTO most_conversation_identity VALUES (80,77);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	apply := func(id string) {
+		t.Helper()
+		if _, err := c.Store.ApplyCurrentArchive(ctx, work.ID, store.CurrentArchiveImport{
+			ID: strings.Repeat(id, 64), Transfer: true,
+			ContactPins: func(yield func(store.Pin, error) bool) {
+				yield(store.Pin{Key: store.PersonPinKey("telegram", "9001"), Pinned: true, UpdatedTS: 150}, nil)
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("a")
+	check := func(profile string, want bool) {
+		t.Helper()
+		params := map[string]any{"profile_id": profile, "thread_id": "p:55"}
+		var info threadInfo
+		if err := json.Unmarshal(call(t, c, "thread.get", params), &info); err != nil || info.Pinned != want {
+			t.Fatalf("thread.get %s pinned=%t want %t: %v", profile, info.Pinned, want, err)
+		}
+		var detail struct{ Pinned bool }
+		if err := json.Unmarshal(call(t, c, "person.get", map[string]any{"profile_id": profile, "person_id": 55}), &detail); err != nil || detail.Pinned != want {
+			t.Fatalf("person.get %s pinned=%t want %t: %v", profile, detail.Pinned, want, err)
+		}
+		var list []*store.Thread
+		err := json.Unmarshal(call(t, c, "hub.threads", map[string]any{"profile_id": profile}), &list)
+		if err != nil || len(list) != 1 || list[0].ID != "p:55" || list[0].Pinned != want {
+			t.Fatalf("Hub %s threads=%+v want pinned=%t: %v", profile, list, want, err)
+		}
+	}
+	check(work.ID, true)
+	check(home.ID, false)
+	workParams := map[string]any{"profile_id": work.ID, "thread_id": "p:55"}
+	call(t, c, "hub.unpin", workParams)
+	apply("b")
+	check(work.ID, false)
+	check(home.ID, false)
+	call(t, c, "hub.pin", workParams)
+	check(work.ID, true)
+	check(home.ID, false)
+}

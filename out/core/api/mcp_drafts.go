@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"most/core/mcpserver"
+	"most/core/muxai"
+	"most/core/prompts"
 	tb "most/core/toolbroker"
 )
 
@@ -19,7 +21,7 @@ const mcpDraftMax = 20000
 func (c *Core) mcpDraftDB() (*mcpserver.DB, error) {
 	srv, err := c.mcpServer()
 	if err != nil {
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "drafts are unavailable")
+		return nil, mcpToolFailure("shared/draft", tb.ErrTemporarilyUnavailable, "drafts_are_unavailable", nil)
 	}
 	return srv.DB(), nil
 }
@@ -34,40 +36,52 @@ func draftRecord(d *mcpserver.Draft, profile string) tb.Record {
 		Body: d.Body, Time: d.Updated.UnixMilli(), Fields: f}
 }
 
+func assistantDraftAction(scope tb.Scope) func(*tb.Call) []tb.Scope {
+	return func(call *tb.Call) []tb.Scope {
+		if call.Source != tb.SourceMuxAI {
+			return nil
+		}
+		return []tb.Scope{scope}
+	}
+}
+
 func (c *Core) registerMuxDraftTools(b *tb.Broker) {
+	listDraftsPrompt := prompts.MustTool("mux__list_drafts")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.list_drafts", Group: tb.GroupRead, Title: "List drafts", Scopes: []tb.Scope{tb.ScopeDrafts}, Annotations: readOnly,
-		Description: "Lists the drafts this client saved in the profile, newest first.",
-		Input:       schema(pProfile+`,"kind":{"type":"string","enum":["message","email"]},`+pPage, "profile_id"),
+		Description: listDraftsPrompt.Description,
+		Input:       listDraftsPrompt.Input,
 		Run:         c.mcpListDrafts,
 	})
+	getDraftPrompt := prompts.MustTool("mux__get_draft")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.get_draft", Group: tb.GroupRead, Title: "Get draft", Scopes: []tb.Scope{tb.ScopeDrafts}, Annotations: readOnly,
-		Description: "Returns one of this client's drafts with its revision.",
-		Input:       schema(pProfile+`,"draft_id":{"type":"string"}`, "profile_id", "draft_id"),
+		Description: getDraftPrompt.Description,
+		Input:       getDraftPrompt.Input,
 		Run:         c.mcpGetDraft,
 	})
+	saveDraftPrompt := prompts.MustTool("mux__save_draft")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.save_draft", Group: tb.GroupLocal, Title: "Save draft", Scopes: []tb.Scope{tb.ScopeDraftsWrite}, Approval: tb.ApprovalAgent,
-		Description: "Saves a local draft owned by this client. It is never sent; the user can send it from Mux. " +
-			"Pass draft_id and expected_revision to replace an existing draft.",
-		Input: schema(pProfile+`,"kind":{"type":"string","enum":["message","email"]},"body":{"type":"string","minLength":1},`+
-			`"route_ref":{"type":"string"},"subject":{"type":"string"},"draft_id":{"type":"string"},"expected_revision":{"type":"integer"}`,
-			"profile_id", "kind", "body"),
-		Run:     c.mcpSaveDraft,
-		Prepare: c.prepareSaveDraft,
+		Description:  saveDraftPrompt.Description,
+		Input:        saveDraftPrompt.Input,
+		Run:          c.mcpSaveDraft,
+		Prepare:      c.prepareSaveDraft,
+		ActionScopes: assistantDraftAction(muxai.ScopeAssistantDraftSave),
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			return c.mcpSaveDraft(ctx, call)
 		},
 	})
+	deleteDraftPrompt := prompts.MustTool("mux__delete_draft")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.delete_draft", Group: tb.GroupLocal, Title: "Delete draft", Scopes: []tb.Scope{tb.ScopeDraftsWrite}, Approval: tb.ApprovalAgent,
-		Annotations: tb.Annotations{Destructive: true},
-		Description: "Deletes one of this client's drafts at the expected revision.",
-		Input:       schema(pProfile+`,"draft_id":{"type":"string"},"expected_revision":{"type":"integer"}`, "profile_id", "draft_id", "expected_revision"),
-		Run:         c.mcpDeleteDraft,
+		Annotations:  tb.Annotations{Destructive: true},
+		Description:  deleteDraftPrompt.Description,
+		Input:        deleteDraftPrompt.Input,
+		Run:          c.mcpDeleteDraft,
+		ActionScopes: assistantDraftAction(muxai.ScopeAssistantDraftDelete),
 		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
-			return &tb.Review{Summary: "Delete a draft"}, nil
+			return &tb.Review{Summary: mcpToolReview("mux__delete_draft", nil)}, nil
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			return c.mcpDeleteDraft(ctx, call)
@@ -96,7 +110,7 @@ func (c *Core) mcpListDrafts(ctx context.Context, call *tb.Call) (*tb.Result, er
 	}
 	ds, err := db.Drafts(ctx, draftOwner(call), call.Profile, in.Kind, after, in.Size()+1)
 	if err != nil {
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "drafts are unavailable")
+		return nil, mcpToolFailure("mux__list_drafts", tb.ErrTemporarilyUnavailable, "drafts_are_unavailable", nil)
 	}
 	r := &tb.Result{}
 	if len(ds) > in.Size() {
@@ -108,7 +122,7 @@ func (c *Core) mcpListDrafts(ctx context.Context, call *tb.Call) (*tb.Result, er
 	for _, d := range ds {
 		r.Records = append(r.Records, draftRecord(d, call.Profile))
 	}
-	return r, r.SetData(map[string]any{"count": len(ds)})
+	return r, mcpToolData(r, "mux__list_drafts", "success", map[string]any{"count": len(ds)})
 }
 
 func (c *Core) mcpGetDraft(ctx context.Context, call *tb.Call) (*tb.Result, error) {
@@ -137,10 +151,10 @@ func (c *Core) ownDraft(ctx context.Context, call *tb.Call, draftID string) (*mc
 	}
 	d, err := db.Draft(ctx, draftOwner(call), call.Profile, id)
 	if err != nil {
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "drafts are unavailable")
+		return nil, mcpToolFailure("shared/draft", tb.ErrTemporarilyUnavailable, "drafts_are_unavailable", nil)
 	}
 	if d == nil {
-		return nil, tb.Errorf(tb.ErrNotFound, "no such draft")
+		return nil, mcpToolFailure("shared/draft", tb.ErrNotFound, "no_such_draft", nil)
 	}
 	return d, nil
 }
@@ -161,18 +175,18 @@ func (c *Core) checkSaveDraft(ctx context.Context, call *tb.Call) (*saveDraftArg
 		return nil, err
 	}
 	if in.Kind != "message" && in.Kind != "email" {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "kind must be message or email")
+		return nil, mcpToolFailure("mux__save_draft", tb.ErrInvalidArgument, "kind_must_be_message_or", nil)
 	}
 	if strings.TrimSpace(in.Body) == "" || !utf8.ValidString(in.Body) || len([]rune(in.Body)) > mcpDraftMax {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "body must be 1 to %d characters", mcpDraftMax)
+		return nil, mcpToolFailure("mux__save_draft", tb.ErrInvalidArgument, "body_length", map[string]any{"limit": mcpDraftMax})
 	}
 	if len([]rune(in.Subject)) > 300 {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "subject is too long")
+		return nil, mcpToolFailure("mux__save_draft", tb.ErrInvalidArgument, "subject_is_too_long", nil)
 	}
 	if in.RouteRef != "" {
 		chat, ok := strings.CutPrefix(in.RouteRef, "chat:")
 		if !ok {
-			return nil, tb.Errorf(tb.ErrInvalidArgument, "route_ref must come from a chat or mux_list_routes")
+			return nil, mcpToolFailure("mux__save_draft", tb.ErrInvalidArgument, "invalid_route_reference", nil)
 		}
 		s, err := c.mcpScopeFor(ctx, call)
 		if err != nil {
@@ -183,7 +197,7 @@ func (c *Core) checkSaveDraft(ctx context.Context, call *tb.Call) (*saveDraftArg
 		}
 	}
 	if in.DraftID != "" && in.ExpectedRevision <= 0 {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "expected_revision is required to replace a draft")
+		return nil, mcpToolFailure("mux__save_draft", tb.ErrInvalidArgument, "revision_required", nil)
 	}
 	return &in, nil
 }
@@ -195,7 +209,7 @@ func (c *Core) prepareSaveDraft(ctx context.Context, call *tb.Call) (*tb.Review,
 	}
 	d, _ := json.Marshal(map[string]any{"action": "save_draft", "kind": in.Kind, "route_ref": in.RouteRef,
 		"subject": in.Subject, "body": in.Body})
-	return &tb.Review{Summary: "Save a " + in.Kind + " draft", Detail: d}, nil
+	return &tb.Review{Summary: mcpToolReview("mux__save_draft", map[string]any{"kind": in.Kind}), Detail: d}, nil
 }
 
 func (c *Core) mcpSaveDraft(ctx context.Context, call *tb.Call) (*tb.Result, error) {
@@ -216,14 +230,14 @@ func (c *Core) mcpSaveDraft(ctx context.Context, call *tb.Call) (*tb.Result, err
 	saved, err := db.SaveDraft(ctx, draftOwner(call), d, in.ExpectedRevision, c.now())
 	switch {
 	case errors.Is(err, mcpserver.ErrRevision):
-		return nil, tb.Errorf(tb.ErrStaleReview, "the draft changed or does not exist; read it again")
+		return nil, mcpToolFailure("mux__save_draft", tb.ErrStaleReview, "draft_revision_mismatch", nil)
 	case err != nil && strings.HasPrefix(err.Error(), "too many drafts"):
-		return nil, tb.Errorf(tb.ErrRateLimited, "too many drafts; delete some first")
+		return nil, mcpToolFailure("mux__save_draft", tb.ErrRateLimited, "too_many_drafts_delete_some", nil)
 	case err != nil:
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the draft was not saved")
+		return nil, mcpToolFailure("mux__save_draft", tb.ErrTemporarilyUnavailable, "draft_was_not_saved", nil)
 	}
 	r := &tb.Result{}
-	return r, r.SetData(map[string]any{"draft_id": idStr(saved.ID), "revision": saved.Revision})
+	return r, mcpToolData(r, "mux__save_draft", "success", map[string]any{"draft_id": idStr(saved.ID), "revision": saved.Revision})
 }
 
 func (c *Core) mcpDeleteDraft(ctx context.Context, call *tb.Call) (*tb.Result, error) {
@@ -244,8 +258,8 @@ func (c *Core) mcpDeleteDraft(ctx context.Context, call *tb.Call) (*tb.Result, e
 		return nil, err
 	}
 	if err := db.DeleteDraft(ctx, draftOwner(call), call.Profile, id, in.ExpectedRevision); err != nil {
-		return nil, tb.Errorf(tb.ErrStaleReview, "the draft changed or does not exist; read it again")
+		return nil, mcpToolFailure("mux__delete_draft", tb.ErrStaleReview, "draft_revision_mismatch", nil)
 	}
 	r := &tb.Result{}
-	return r, r.SetData(map[string]any{"deleted": true})
+	return r, mcpToolData(r, "mux__delete_draft", "success", nil)
 }

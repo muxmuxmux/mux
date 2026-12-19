@@ -49,6 +49,13 @@ func registriesFor(s Source) []Registry {
 // ("phone.battery").
 type Scope string
 
+// ScopeMatterBackground authorizes the Matter catalog for a host-bound incoming turn.
+// It is separate from the grants available to MCP clients and scheduled rules.
+const ScopeMatterBackground Scope = "matter.background"
+
+// ScopeMatterWrite is the checked action grant for an exact local Matter change.
+const ScopeMatterWrite Scope = "matter.write"
+
 // Read domains for the mux registry.
 const (
 	ScopeDiscovery   Scope = "discovery"
@@ -167,6 +174,10 @@ type Session struct {
 	// taken from wire input.
 	ID    string
 	Grant Grant
+	// ReadOnly limits foreground suggested-reply and notification turns to read tools.
+	ReadOnly bool
+	// MatterThread limits this local conversation to actions that can run without a review.
+	MatterThread bool
 	// Limits overrides the default per-session rate limits; zero fields keep the defaults.
 	Limits Limits
 }

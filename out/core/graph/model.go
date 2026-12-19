@@ -281,6 +281,11 @@ func (g *Graph) Forget(ctx context.Context, source string) error {
 			return err
 		}
 	}
+	if source == SourceInstagramStories {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM g_meta WHERE key LIKE 'ig/media_routes/%'`); err != nil {
+			return err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}

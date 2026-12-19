@@ -58,11 +58,9 @@ const (
 
 // Tool is one catalog entry.
 type Tool struct {
-	Name        string
-	Title       string
-	Description string
-	Schema      string
-	Class       ResultClass
+	Name  string
+	Title string
+	Class ResultClass
 	// PerUse tools need the user's approval of each exact call; the others run once the user turns
 	// on their scope for the agent session.
 	PerUse bool
@@ -199,12 +197,10 @@ func textArg(m map[string]any, key string, maxChars int) (string, error) {
 
 var catalog = []*Tool{
 	{
-		Name:        "phone.battery.get",
-		Description: "Battery percentage, whether it is charging and whether battery saver is on.",
-		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
-		Class:       ResultCoarse,
-		parse:       noArgs,
-		deadline:    fixed(defaultDeadlineMs),
+		Name:     "phone.battery.get",
+		Class:    ResultCoarse,
+		parse:    noArgs,
+		deadline: fixed(defaultDeadlineMs),
 		result: map[string]fieldSpec{
 			"present":  {kind: kindBool},
 			"percent":  {kind: kindInt, min: 0, max: 100},
@@ -213,12 +209,10 @@ var catalog = []*Tool{
 		},
 	},
 	{
-		Name:        "phone.network.get",
-		Description: "Whether the device is connected, whether internet access is validated, whether the connection is metered, and the transport type. No addresses or network names.",
-		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
-		Class:       ResultCoarse,
-		parse:       noArgs,
-		deadline:    fixed(defaultDeadlineMs),
+		Name:     "phone.network.get",
+		Class:    ResultCoarse,
+		parse:    noArgs,
+		deadline: fixed(defaultDeadlineMs),
 		result: map[string]fieldSpec{
 			"connected": {kind: kindBool},
 			"validated": {kind: kindBool},
@@ -227,12 +221,10 @@ var catalog = []*Tool{
 		},
 	},
 	{
-		Name:        "phone.device.get",
-		Description: "The platform, OS major version, broad form factor and app version. No identifiers, accounts or app list.",
-		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
-		Class:       ResultCoarse,
-		parse:       noArgs,
-		deadline:    fixed(defaultDeadlineMs),
+		Name:     "phone.device.get",
+		Class:    ResultCoarse,
+		parse:    noArgs,
+		deadline: fixed(defaultDeadlineMs),
 		result: map[string]fieldSpec{
 			"platform":    {kind: kindEnum, enum: []string{"android", "macos"}},
 			"os_major":    {kind: kindInt, min: 0, max: 1000},
@@ -241,20 +233,16 @@ var catalog = []*Tool{
 		},
 	},
 	{
-		Name:        "phone.notifications.status",
-		Description: "Whether mux may post notifications. Nothing about any notification.",
-		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
-		Class:       ResultCoarse,
-		parse:       noArgs,
-		deadline:    fixed(defaultDeadlineMs),
-		result:      map[string]fieldSpec{"enabled": {kind: kindBool}},
+		Name:     "phone.notifications.status",
+		Class:    ResultCoarse,
+		parse:    noArgs,
+		deadline: fixed(defaultDeadlineMs),
+		result:   map[string]fieldSpec{"enabled": {kind: kindBool}},
 	},
 	{
-		Name:        "phone.sensors.sample",
-		Description: "One short capture of the accelerometer, gyroscope or ambient light sensor, returned as minimum, maximum and mean per axis. At most 2 seconds at 20 Hz.",
-		Schema:      `{"type":"object","properties":{"kind":{"type":"string","enum":["accelerometer","gyroscope","light"]},"durationMs":{"type":"integer","minimum":50,"maximum":2000,"default":500},"rateHz":{"type":"integer","minimum":1,"maximum":20,"default":10}},"required":["kind"],"additionalProperties":false}`,
-		Class:       ResultCoarse,
-		Foreground:  true,
+		Name:       "phone.sensors.sample",
+		Class:      ResultCoarse,
+		Foreground: true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"kind", "durationMs", "rateHz"})
 			if err != nil {
@@ -287,12 +275,10 @@ var catalog = []*Tool{
 		},
 	},
 	{
-		Name:        "phone.location.current",
-		Description: "Takes one new location fix. The user approves the request, then sees the exact position and approves sending it to this session's model. Approximate positions are snapped to about 2 km.",
-		Schema:      `{"type":"object","properties":{"precision":{"type":"string","enum":["approximate","precise"],"default":"approximate"},"timeoutMs":{"type":"integer","minimum":1000,"maximum":15000,"default":10000}},"additionalProperties":false}`,
-		Class:       ResultValue,
-		Foreground:  true,
-		PerUse:      true,
+		Name:       "phone.location.current",
+		Class:      ResultValue,
+		Foreground: true,
+		PerUse:     true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"precision", "timeoutMs"})
 			if err != nil {
@@ -338,12 +324,10 @@ var catalog = []*Tool{
 		},
 	},
 	{
-		Name:        "phone.clipboard.paste_text",
-		Description: "Asks the user to paste text into mux. The user sees the exact text and approves sending it to this session's model. Clips marked sensitive are refused.",
-		Schema:      `{"type":"object","properties":{"maxChars":{"type":"integer","minimum":1,"maximum":1024,"default":1024}},"additionalProperties":false}`,
-		Class:       ResultValue,
-		Foreground:  true,
-		PerUse:      true,
+		Name:       "phone.clipboard.paste_text",
+		Class:      ResultValue,
+		Foreground: true,
+		PerUse:     true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"maxChars"})
 			if err != nil {
@@ -372,12 +356,10 @@ var catalog = []*Tool{
 		},
 	},
 	{
-		Name:        "phone.clipboard.copy_text",
-		Description: "Copies up to 1,024 characters to the clipboard after the user sees and approves them. The clip is marked sensitive.",
-		Schema:      `{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":1024}},"required":["text"],"additionalProperties":false}`,
-		Class:       ResultReceipt,
-		Foreground:  true,
-		PerUse:      true,
+		Name:       "phone.clipboard.copy_text",
+		Class:      ResultReceipt,
+		Foreground: true,
+		PerUse:     true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"text"})
 			if err != nil {
@@ -393,12 +375,10 @@ var catalog = []*Tool{
 		result:   map[string]fieldSpec{"copied": {kind: kindBool}},
 	},
 	{
-		Name:        "phone.photo.pick",
-		Description: "Opens the system photo picker for still images. The user sees the picked photos and chooses whether to send them, downscaled and without metadata, to this session's model; otherwise only the count is returned.",
-		Schema:      `{"type":"object","properties":{"kind":{"type":"string","enum":["image"],"default":"image"},"maxItems":{"type":"integer","minimum":1,"maximum":3,"default":1}},"additionalProperties":false}`,
-		Class:       ResultValue,
-		Foreground:  true,
-		PerUse:      true,
+		Name:       "phone.photo.pick",
+		Class:      ResultValue,
+		Foreground: true,
+		PerUse:     true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"kind", "maxItems"})
 			if err != nil {
@@ -423,12 +403,10 @@ var catalog = []*Tool{
 		fix: fixImages,
 	},
 	{
-		Name:        "phone.camera.capture_photo",
-		Description: "Opens the camera so the user can take one photo. The user sees it and chooses whether to send it, downscaled and without metadata, to this session's model; otherwise only a receipt is returned.",
-		Schema:      `{"type":"object","properties":{"facing":{"type":"string","enum":["back","front"],"default":"back"}},"additionalProperties":false}`,
-		Class:       ResultValue,
-		Foreground:  true,
-		PerUse:      true,
+		Name:       "phone.camera.capture_photo",
+		Class:      ResultValue,
+		Foreground: true,
+		PerUse:     true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"facing"})
 			if err != nil {
@@ -449,12 +427,10 @@ var catalog = []*Tool{
 		fix: fixImages,
 	},
 	{
-		Name:        "phone.contacts.pick",
-		Description: "Opens the system contact picker so the user can pick one contact's name, phone number or email. The user sees the value and approves sending it to this session's model.",
-		Schema:      `{"type":"object","properties":{"field":{"type":"string","enum":["name","phone","email"],"default":"name"}},"additionalProperties":false}`,
-		Class:       ResultValue,
-		Foreground:  true,
-		PerUse:      true,
+		Name:       "phone.contacts.pick",
+		Class:      ResultValue,
+		Foreground: true,
+		PerUse:     true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"field"})
 			if err != nil {
@@ -474,47 +450,39 @@ var catalog = []*Tool{
 		},
 	},
 	{
-		Name:        "phone.alarm.open_clock",
-		Description: "Opens the Clock app's alarms so the user can set an alarm or timer there. Returns whether it opened.",
-		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
-		Class:       ResultReceipt,
-		Foreground:  true,
-		PerUse:      true,
-		parse:       noArgs,
-		deadline:    fixed(defaultDeadlineMs),
-		result:      map[string]fieldSpec{"opened": {kind: kindBool}},
+		Name:       "phone.alarm.open_clock",
+		Class:      ResultReceipt,
+		Foreground: true,
+		PerUse:     true,
+		parse:      noArgs,
+		deadline:   fixed(defaultDeadlineMs),
+		result:     map[string]fieldSpec{"opened": {kind: kindBool}},
 	},
 	{
-		Name:        "phone.flashlight.on",
-		Description: "Turns the flashlight on after the user approves. It turns itself off after 30 seconds, or when mux leaves the screen or the screen locks.",
-		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
-		Class:       ResultReceipt,
-		Foreground:  true,
-		PerUse:      true,
-		parse:       noArgs,
-		deadline:    fixed(defaultDeadlineMs),
+		Name:       "phone.flashlight.on",
+		Class:      ResultReceipt,
+		Foreground: true,
+		PerUse:     true,
+		parse:      noArgs,
+		deadline:   fixed(defaultDeadlineMs),
 		result: map[string]fieldSpec{
 			"enabled":     {kind: kindBool},
 			"auto_off_ms": {kind: kindInt, min: 0, max: FlashlightAutoOffMs},
 		},
 	},
 	{
-		Name:        "phone.flashlight.off",
-		Description: "Turns the flashlight off. Needs no approval.",
-		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
-		Class:       ResultReceipt,
-		Foreground:  true,
-		parse:       noArgs,
-		deadline:    fixed(defaultDeadlineMs),
-		result:      map[string]fieldSpec{"enabled": {kind: kindBool}},
+		Name:       "phone.flashlight.off",
+		Class:      ResultReceipt,
+		Foreground: true,
+		parse:      noArgs,
+		deadline:   fixed(defaultDeadlineMs),
+		result:     map[string]fieldSpec{"enabled": {kind: kindBool}},
 	},
 	{
-		Name:        "phone.tts.speak",
-		Description: "Speaks up to 500 characters aloud with an offline voice after the user sees and approves the text. Returns the playback status.",
-		Schema:      `{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":500},"locale":{"type":"string"}},"required":["text"],"additionalProperties":false}`,
-		Class:       ResultReceipt,
-		Foreground:  true,
-		PerUse:      true,
+		Name:       "phone.tts.speak",
+		Class:      ResultReceipt,
+		Foreground: true,
+		PerUse:     true,
 		parse: func(raw json.RawMessage) (map[string]any, error) {
 			m, err := decodeObject(raw, []string{"text", "locale"})
 			if err != nil {

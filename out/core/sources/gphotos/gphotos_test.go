@@ -480,6 +480,28 @@ func TestSuggestionsOnly(t *testing.T) {
 	}
 }
 
+func TestExportMailTrigger(t *testing.T) {
+	ordinary := []string{"Meeting notes", "Receipt ready", "Download your photos", "", "data isn't ready"}
+	summaries := []string{"Your Google DATA IS READY", "Google TaKeOuT", "Archive ready to download"}
+	summaries = append(summaries, ordinary...)
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for i, summary := range summaries {
+		var eligible bool
+		err := db.QueryRow(`SELECT ? LIKE '%data is ready%' OR ? LIKE '%Takeout%' OR ? LIKE '%ready to download%'`,
+			summary, summary, summary).Scan(&eligible)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := MayContainExport(summary); got != eligible || got != (i < 3) {
+			t.Fatalf("%q: trigger=%v, previous SQLite filter=%v", summary, got, eligible)
+		}
+	}
+}
+
 func TestParseExport(t *testing.T) {
 	text := "Your Google data is ready\nThis archive will be available until December 1, 2026.\n" +
 		"Download part 1: https://takeout.google.com/settings/takeout/download?j=abc123&i=0&user=42\n" +

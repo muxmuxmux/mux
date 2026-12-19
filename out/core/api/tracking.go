@@ -35,7 +35,7 @@ type trackingState struct {
 func (c *Core) startTracking() {
 	c.tracking = srctracking.New(srctracking.Options{
 		Store: c.Store, Sink: (*sink)(c), Secrets: c.secrets, HTTP: &http.Client{Timeout: 30 * time.Second},
-		Loc: c.location,
+		Now: c.now, Loc: c.location,
 		Blobs: func(ref string) ([]byte, error) {
 			if c.blobs == nil || len(ref) < 3 || strings.ContainsAny(ref, `/\.`) {
 				return nil, errors.New("no blob")

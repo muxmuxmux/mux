@@ -22,20 +22,18 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -133,19 +131,32 @@ fun AlbumStack(api: Api, album: Album, onLongClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         shown.reversed().forEachIndexed { i, item ->
-            val thumb by produceState<ImageBitmap?>(null, item.blobRef) {
-                value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { if (item.isVideo()) decodeVideoFrame(it, 480) else decodeImageFile(it, 480) }
-            }
             val shift = (i - (shown.size - 1)) * 8
             Box(Modifier.fillMaxSize().offset(x = shift.dp, y = (-shift / 2).dp).rotate(turns[i]).clip(RoundedCornerShape(12.dp))
-                .border(2.dp, Color.White, RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceDim)) {
-                thumb?.let { Image(it, contentDescription = item.summary, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                .border(2.dp, Color.White, RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceDim),
+                contentAlignment = Alignment.Center) {
+                AlbumThumbnail(api, item, showPlaceholder = i == shown.lastIndex)
             }
         }
         Row(Modifier.align(Alignment.BottomEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (album.hasVideo) Badge("▶ Video")
             if (album.items.size > 3) Badge("+${album.items.size - 3}")
         }
+    }
+}
+
+@Composable
+private fun AlbumThumbnail(api: Api, item: Item, showPlaceholder: Boolean = true) {
+    val preview = rememberContentLoad(api, item.blobRef, item.isVideo()) {
+        val path = api.mediaPath("mxc://most.local/${item.blobRef}") ?: return@rememberContentLoad null
+        if (item.isVideo()) decodeVideoFrame(path, 480) else decodeImageFile(path, 480)
+    }.value
+    when (preview) {
+        is ContentLoad.Ready -> Image(preview.content, contentDescription = item.summary,
+            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        ContentLoad.Loading -> if (showPlaceholder) ContentLoadingIndicator(if (item.isVideo()) "Loading video preview" else "Loading image")
+        ContentLoad.Unavailable -> if (showPlaceholder) Icon(if (item.isVideo()) Glyphs.Video else Glyphs.Gallery,
+            "Media preview unavailable", tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -174,12 +185,10 @@ fun AlbumGridHost(api: Api) {
                     LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         itemsIndexed(album.items, key = { _, it -> it.id }) { i, item ->
-                            val thumb by produceState<ImageBitmap?>(null, item.blobRef) {
-                                value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { if (item.isVideo()) decodeVideoFrame(it, 480) else decodeImageFile(it, 480) }
-                            }
                             Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { MediaViewerState.openList(album.items.map { it.toViewerMedia() }, i) }) {
-                                thumb?.let { Image(it, contentDescription = item.summary, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                                .clickable { MediaViewerState.openList(album.items.map { it.toViewerMedia() }, i) },
+                                contentAlignment = Alignment.Center) {
+                                AlbumThumbnail(api, item)
                                 if (item.isVideo()) {
                                     val ms = item.voiceInfo().first
                                     Box(Modifier.align(Alignment.BottomEnd).padding(4.dp)) {

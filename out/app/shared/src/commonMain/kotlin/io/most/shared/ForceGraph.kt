@@ -954,7 +954,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
     highlightCircle: Set<Long> = emptySet(), onCircleTap: ((Long) -> Unit)? = null,
     onBackground: () -> Unit = {}, onReady: () -> Unit = {}, layoutProfile: String? = null,
-    outlinedPeople: Set<Long> = emptySet(), outlinedPeopleWidth: Float = 2.5f, regroupVersion: Int? = null, onTap: (ForceNode) -> Unit) {
+    outlinedPeople: Set<Long> = emptySet(), outlinedPeopleWidth: Float = 2.5f, regroupVersion: Int? = null,
+    retainedPictures: Map<String, ImageBitmap?>? = null, onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
     val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
     val active = LocalScreenActive.current
@@ -1034,7 +1035,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     // Spacing is read by every step; a change wakes the picture gently (graph.md "Filters apply live").
     LaunchedEffect(sim, spacing) { if (ready) sim.applySpacing(spacing) else sim.spacing = spacing }
     LaunchedEffect(api, avatarUris, active) {
-        if (!active) return@LaunchedEffect
+        if (!active || retainedPictures != null) return@LaunchedEffect
         val wanted = avatarUris.toSet()
         pictures.keys.filter { it !in wanted }.forEach { pictures.remove(it) }
         for (uri in avatarUris) if (uri !in pictures) pictures[uri] = avatarBitmap(api, uri, 96)
@@ -1215,7 +1216,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             }
             drawCircle(surface.copy(alpha = dim), r + 2.5f, p)
             drawCircle(ring.copy(alpha = dim), r + 1.5f, p)
-            val pic = pictures[nodes[i].avatar]
+            val pic = (retainedPictures ?: pictures)[nodes[i].avatar]
             if (pic != null) {
                 val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(p, r)) }
                 clipPath(clip) {

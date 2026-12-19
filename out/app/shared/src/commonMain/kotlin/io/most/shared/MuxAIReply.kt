@@ -89,7 +89,31 @@ fun Item.muxAIReplyId(): String? {
 }
 
 /** A timeline row's key: a mux assistant reply's by its history ID, any other item's by its ID. */
-fun Item.channelRowKey(): Any = muxAIReplyId()?.let(::muxAIReplyKey) ?: id
+fun Item.channelRowKey(): Any = muxAIReplyId()?.let(::muxAIReplyKey) ?: muxAIReasoning()?.key ?: id
+
+private const val MuxAIReasoningSuffix = "_reasoning"
+
+data class MuxAIReasoningSummary(val itemId: String, val text: String) {
+    val key: String get() = "muxai-reasoning:$itemId"
+    val replyId: String get() = itemId.removeSuffix(MuxAIReasoningSuffix)
+}
+
+internal fun Item.muxAIReasoning(): MuxAIReasoningSummary? {
+    if (kind != MuxAICardKind || redacted) return null
+    val mi = (payload as? JsonObject)?.get("muxai") as? JsonObject ?: return null
+    if (mi.muxStr("kind") != "reasoning_summary") return null
+    val id = mi.muxStr("id")
+    val text = mi.muxStr("text")
+    if (!id.endsWith(MuxAIReasoningSuffix) || text.isBlank()) return null
+    return MuxAIReasoningSummary(id, text)
+}
+
+@Composable
+internal fun MuxAIReasoningRow(summary: MuxAIReasoningSummary) {
+    Text(markdownPlainText(summary.text, MdFlavor.Assistant), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
 
 /** One reply as it streams: the history ID it is stored under and its text so far. */
 data class MuxAILiveReply(val itemId: String, val text: String)
@@ -102,6 +126,7 @@ data class MuxAIStream(
     val running: Boolean = false,
     /** The reply the turn is on now, so a failed turn drops only its unstored text. */
     val currentId: String = "",
+    val reasoning: List<MuxAIReasoningSummary> = emptyList(),
 ) {
     /** The next state after [evt], for the mux assistant conversation [conversationId]. */
     fun after(evt: JsonObject, conversationId: Long): MuxAIStream {
@@ -114,6 +139,20 @@ data class MuxAIStream(
                 val next = if (i >= 0) replies.toMutableList().also { it[i] = it[i].copy(text = it[i].text + text) }
                     else replies + MuxAILiveReply(id, text)
                 copy(replies = next, running = true, currentId = id)
+            }
+            "muxai.reasoning" -> {
+                val id = evt.muxStr("item_id")
+                if (!id.endsWith(MuxAIReasoningSuffix)) return this
+                val text = evt.muxStr("text")
+                val next = reasoning.toMutableList()
+                val index = next.indexOfFirst { it.itemId == id }
+                when {
+                    text.isBlank() && index >= 0 -> next.removeAt(index)
+                    text.isBlank() -> return this
+                    index >= 0 -> next[index] = MuxAIReasoningSummary(id, text)
+                    else -> next.add(MuxAIReasoningSummary(id, text))
+                }
+                copy(reasoning = next)
             }
             "muxai.status" -> {
                 val s = parseMuxAIStatus(evt) ?: return this
@@ -135,8 +174,11 @@ data class MuxAIStream(
     }
 
     /** Without the replies the timeline already shows as stored items. */
-    fun settled(stored: Set<String>): MuxAIStream =
-        if (replies.none { it.itemId in stored }) this else copy(replies = replies.filterNot { it.itemId in stored })
+    fun settled(stored: Set<String>, storedReasoning: Set<String> = emptySet()): MuxAIStream {
+        if (replies.none { it.itemId in stored } && reasoning.none { it.itemId in storedReasoning }) return this
+        return copy(replies = replies.filterNot { it.itemId in stored },
+            reasoning = reasoning.filterNot { it.itemId in storedReasoning })
+    }
 
     /**
      * The rows below the stored items, oldest first: each reply not stored yet, then the bubble of
@@ -158,6 +200,7 @@ data class MuxAIReplyView(
     val markdown: String,
     /** The live status shown with it, while the turn is on this reply. */
     val status: MuxAIStatus? = null,
+    val inert: Boolean = false,
 ) {
     val key: String get() = muxAIReplyKey(itemId)
 }
@@ -169,7 +212,11 @@ fun Item.muxAIReplyView(): MuxAIReplyView? {
 }
 
 /** A list's stored replies by item ID, and their history IDs. */
-class MuxAIReplies(val byItem: Map<Long, MuxAIReplyView>) {
+class MuxAIReplies(
+    val byItem: Map<Long, MuxAIReplyView>,
+    val reasoning: Map<Long, MuxAIReasoningSummary> = emptyMap(),
+) {
+    val storedReasoning = reasoning.values.mapTo(HashSet()) { it.itemId }
     val stored: Set<String> = byItem.values.mapTo(HashSet()) { it.itemId }
 }
 
@@ -181,7 +228,10 @@ class MuxAIReplyCache {
     fun of(items: List<Item>): MuxAIReplies {
         if (items !== last) {
             last = items
-            replies = MuxAIReplies(items.mapNotNull { it.muxAIReplyView()?.let { v -> it.id to v } }.toMap())
+            replies = MuxAIReplies(
+                items.mapNotNull { it.muxAIReplyView()?.let { v -> it.id to v } }.toMap(),
+                items.mapNotNull { it.muxAIReasoning()?.let { v -> it.id to v } }.toMap(),
+            )
         }
         return replies
     }
@@ -276,6 +326,8 @@ fun MuxAIReplyRow(view: MuxAIReplyView, item: Item?, actions: MessageActions?, o
                 ) {
                     if (layout.placeholder != null) {
                         Text(layout.placeholder, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (view.inert) {
+                        Text(markdownPlainText(view.markdown, MdFlavor.Assistant))
                     } else {
                         MarkdownView(view.markdown, "", flavor = MdFlavor.Assistant, textStyle = LocalTextStyle.current,
                             onMuxLocalLink = onLocalLink)

@@ -92,9 +92,10 @@ func (a *Account) tokenRequest(ctx context.Context, op string, form url.Values) 
 }
 
 // setTokens keeps a fresh access token in memory. Caller holds a.mu.
-func (a *Account) setTokens(tr *tokenResponse) {
+func (a *Account) setTokens(tr *tokenResponse, grant string) {
 	now := a.cfg.Now()
 	a.access = tr.AccessToken
+	a.accessGrant = grant
 	exp := tr.ExpiresIn
 	if exp <= 0 {
 		exp = 3600
@@ -114,18 +115,42 @@ func (a *Account) setTokens(tr *tokenResponse) {
 
 // Token returns a current access token, refreshing when under five minutes remain.
 func (a *Account) Token(ctx context.Context) (string, error) {
+	return a.token(ctx, nil)
+}
+
+var ErrGrantChanged = errors.New("the ChatGPT sign-in changed")
+
+// TokenForGrant returns tokens only from the saved explicit sign-in captured by the caller.
+func (a *Account) TokenForGrant(ctx context.Context, grant string) (string, error) {
+	return a.token(ctx, &grant)
+}
+
+func (a *Account) token(ctx context.Context, grant *string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if grant != nil {
+		rec, err := a.load()
+		if err != nil {
+			return "", err
+		}
+		if rec == nil || rec.Grant != *grant {
+			return "", ErrGrantChanged
+		}
+		if rec.NeedsSignIn {
+			return "", ErrSignInAgain
+		}
+	}
+	current := a.access != "" && (grant == nil || a.accessGrant == *grant)
 	now := a.cfg.Now()
-	if a.access != "" && now.Before(a.expiry) {
+	if current && now.Before(a.expiry) {
 		left := a.expiry.Sub(now)
 		if left > refreshMargin || now.Before(a.earliest) {
 			return a.access, nil
 		}
 	}
-	if err := a.refreshLocked(ctx); err != nil {
+	if err := a.refreshLocked(ctx, grant); err != nil {
 		// A transient failure inside the margin still leaves a usable token.
-		if errors.Is(err, ErrUnavailable) && a.access != "" && now.Before(a.expiry) {
+		if errors.Is(err, ErrUnavailable) && current && a.access != "" && now.Before(a.expiry) {
 			return a.access, nil
 		}
 		return "", err
@@ -137,7 +162,7 @@ func (a *Account) Token(ctx context.Context) (string, error) {
 func (a *Account) Refresh(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.refreshLocked(ctx)
+	return a.refreshLocked(ctx, nil)
 }
 
 // invalidate drops a token the API rejected so the next Token refreshes, unless a concurrent
@@ -158,7 +183,7 @@ var permanentRefresh = map[string]bool{
 }
 
 // refreshLocked rotates the refresh token. Caller holds a.mu, which serializes refreshes.
-func (a *Account) refreshLocked(ctx context.Context) error {
+func (a *Account) refreshLocked(ctx context.Context, grant *string) error {
 	now := a.cfg.Now()
 	if now.Before(a.retryAt) {
 		return a.lastErr
@@ -171,6 +196,9 @@ func (a *Account) refreshLocked(ctx context.Context) error {
 	if rec == nil || rec.ClientID == "" || rec.RefreshToken == "" {
 		a.access = ""
 		return ErrNotSignedIn
+	}
+	if grant != nil && rec.Grant != *grant {
+		return ErrGrantChanged
 	}
 	if rec.NeedsSignIn {
 		a.access = ""
@@ -233,7 +261,7 @@ func (a *Account) refreshLocked(ctx context.Context) error {
 	if err := a.save(rec); err != nil {
 		return fmt.Errorf("could not save the rotated ChatGPT sign-in: %w", err)
 	}
-	a.setTokens(tr)
+	a.setTokens(tr, rec.Grant)
 	return nil
 }
 

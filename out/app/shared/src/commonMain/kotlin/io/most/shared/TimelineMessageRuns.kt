@@ -66,7 +66,7 @@ private fun sameMessageRun(older: Item, olderNetwork: String, newer: Item, newer
 /** What a chat's rows need from the whole timeline, computed once per change of its inputs. */
 internal class ChatTimelineRows(
     val albums: AlbumIndex,
-    val dayStarts: Map<Long, Long>,
+    val dayStarts: Map<Any, Long>,
     val runs: Map<Long, MessageRunPosition>,
     val deliveryTail: Item?,
     val readers: Map<Long, List<GroupReadPosition>>,
@@ -84,7 +84,7 @@ internal fun chatTimelineRows(
     val entries = items.map { TimelineEntry("item", it.ts, network, it) }
     return ChatTimelineRows(
         albums = albums,
-        dayStarts = chatDayStarts(items, Item::id, { it.ts.takeUnless { _ -> albums.hides(it) } }),
+        dayStarts = chatDayStarts<Item, Any>(items, Item::id, { it.ts.takeUnless { _ -> albums.hides(it) } }),
         runs = timelineMessageRuns(entries, albums, firstUnreadId),
         deliveryTail = chatMessageTail(entries)?.item,
         readers = visibleChatReadPositions(seenPositions, items, albums),

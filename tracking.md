@@ -216,6 +216,46 @@ carrier and number, never taken from an email. An email's check-in or manage-boo
 only from an authenticated email, and only when its host is the email's authenticated domain, the
 airline's own domain, or a subdomain of either.
 
+<a id="connections-on-follow-ups"></a>
+## Connections on Matters
+
+In a Matter's details, **Add tracked item** lists deliveries and flights in the active profile.
+A connection opens the existing Tracking chat and card. It keeps the original source binding if
+Tracking merges duplicate chats. The Matter can disconnect a tracked item without removing the
+Tracking chat, its sources, or its status. Editing or closing the Matter keeps its connections.
+
+Mux checks the tracked chat and its underlying source records each time it offers, attaches, or
+opens a connection. It needs an authenticated local source and keeps the connection unavailable
+when any of its original sources falls outside the current profile or is unavailable. Connected
+Tracking items stay on their own device. A Global Matter with eligible Global Tracking evidence
+can still sync its ordinary shared fields.
+
+<a id="missing-information-from-analyzer"></a>
+### Missing information from Mux AI
+
+Mux AI uses the same Matter tools during an interactive request or an incoming
+turn. A purchase, delay and delivery can each add evidence to one Matter and link
+to the same Tracking item. The tool shows what Tracking already found. An
+authenticated email that Tracking matched to exactly one parcel by its number or
+one flight by its number and departure date can supply a missing fact from its
+unquoted text. The supported facts are an expected delivery date and a departure gate.
+
+A review can fill a field that Tracking missed. It can also propose a change to a gate or to a
+date-only delivery estimate from the same authenticated Gmail sender on the same account.
+The original messages must have server-assigned append positions in the same mailbox
+generation, and mailbox order must agree with Tracking order for the current value and the
+proposed update. Missing or conflicting mailbox evidence leaves the confirmed field alone.
+Terminal evidence, an unverified sender, and delivery estimates with a time or range also hold
+corrections.
+
+The ordinary Mux AI turn records the exact Tracking item, source and supported
+fact. A change to an established field shows the previous value and uses the
+normal approval flow. Core rechecks the original messages, profile, confirmed
+field and ordering in the same transaction that records a change. A saved fact
+retains its source. Tracking can recompute it from saved evidence, and newer
+verified automatic findings continue to take precedence. A Mux AI turn cannot
+create a Tracking item from a guess or call a Tracking provider.
+
 ## One chat per item
 
 Each parcel, flight or booking is one conversation of kind `thread` on the Tracking account, a

@@ -140,6 +140,53 @@ func TestTokenAfterRestartRefreshes(t *testing.T) {
 	}
 }
 
+func TestChatGPTBoundBearerSurvivesRefreshButCannotUseAnotherSignIn(t *testing.T) {
+	f, _, store := setup(t)
+	config := f.config()
+	var firstGrant string
+	config.OnSignIn = func(s Status) error {
+		if firstGrant != "" {
+			// The replacement credentials are saved, but the caller's provider binding
+			// has not yet been updated by its sign-in callback.
+			old := New(store, "same-row", f.config()).HTTPClientForGrant(firstGrant)
+			if resp, err := old.Get(f.srv.URL + "/v1/models"); !errors.Is(err, ErrGrantChanged) {
+				if resp != nil {
+					_ = resp.Body.Close()
+				}
+				return errors.New("stale provider dispatched with replacement credentials")
+			}
+		}
+		return nil
+	}
+	a := New(store, "same-row", config)
+	first := signIn(t, a)
+	firstGrant = first.Grant
+	if firstGrant == "" {
+		t.Fatal("explicit sign-in did not persist a grant generation")
+	}
+	if err := a.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed := storedRecord(t, a); refreshed.Grant != firstGrant {
+		t.Fatal("refresh replaced the grant generation")
+	}
+	if resp, err := a.HTTPClientForGrant(firstGrant).Get(f.srv.URL + "/v1/models"); err != nil {
+		t.Fatal(err)
+	} else {
+		_ = resp.Body.Close()
+	}
+	f.mu.Lock()
+	f.email = "bob@example.com"
+	f.mu.Unlock()
+	second := signIn(t, a)
+	if second.Email == first.Email || second.Grant == firstGrant {
+		t.Fatal("different login reused the old provider grant")
+	}
+	if _, err := a.TokenForGrant(t.Context(), firstGrant); !errors.Is(err, ErrGrantChanged) {
+		t.Fatalf("old grant after reauthentication: %v", err)
+	}
+}
+
 func TestPortInUseStops(t *testing.T) {
 	f, _, store := setup(t)
 	busy, err := net.Listen("tcp4", "127.0.0.1:0")

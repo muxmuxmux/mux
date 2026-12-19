@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.heading
@@ -64,6 +66,9 @@ fun AccountsScreen(
     onGlobalSettings: () -> Unit = {},
     onMuxAccount: () -> Unit = {},
 ) {
+    val active = LocalScreenActive.current
+    val profile = LocalProfiles.current?.active
+    val listState = key(profile) { rememberLazyListState() }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var accountsLoaded by remember { mutableStateOf(false) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
@@ -81,28 +86,37 @@ fun AccountsScreen(
     var loginChecklist by remember { mutableStateOf<List<LoginItem>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(api) {
-        suspend fun load() {
-            try {
-                accounts = api.accounts()
-                accountsLoaded = true
-                nets = api.networks().filter { net ->
+    LaunchedEffect(api, active) {
+        if (!active) return@LaunchedEffect
+        observeAccountReads(api.client.events, read = { api.accounts() }, onValue = {
+            accounts = it
+            accountsLoaded = true
+            error = null
+        }, onError = { error = it.message })
+    }
+    // Auxiliary settings must not delay the account health subscription or its readback.
+    LaunchedEffect(api, active) {
+        if (!active) return@LaunchedEffect
+        observeAccountReads(api.client.events,
+            eventTypes = AccountListEvents + setOf("network.changed", TrackingChangedEvent),
+            read = {
+                val networks = api.networks().filter { net ->
                     platformCapabilities.linkableNetworks?.contains(net.id) != false
                 }
-                error = null
-                trackingSupported = platformCapabilities.deviceSources && runCatching { api.trackingStatus() }.isSuccess
-                loginChecklist = try { pendingLoginChecklist(api.loginsChecklist()) } catch (e: Exception) {
-                    e.rethrowCancellation()
-                    emptyList()
+                val tracking = platformCapabilities.deviceSources && try {
+                    api.trackingStatus(); true
+                } catch (e: Exception) {
+                    e.rethrowCancellation(); false
                 }
-            } catch (e: Exception) {
-                error = e.message
-            }
-        }
-        load()
-        api.client.events.collect { evt ->
-            if (evt.type() in AccountListEvents || evt.type() in setOf("network.changed", TrackingChangedEvent)) load()
-        }
+                val checklist = try { pendingLoginChecklist(api.loginsChecklist()) } catch (e: Exception) {
+                    e.rethrowCancellation(); emptyList()
+                }
+                Triple(networks, tracking, checklist)
+            }, onValue = { (networks, tracking, checklist) ->
+                nets = networks
+                trackingSupported = tracking
+                loginChecklist = checklist
+            }, onError = { error = it.message })
     }
 
     fun add(net: NetworkInfo) {
@@ -119,6 +133,10 @@ fun AccountsScreen(
     val unavailableSetup = unavailableMacAccountSetup(platformCapabilities.macSystemSources, netById["gmessages"])
     // Google Photos opens its settings page; every other account its account settings.
     fun open(acc: Account) {
+        if (acc.isPeerOnly) {
+            onAccount(acc.id)
+            return
+        }
         if (acc.importedPlaceholder) {
             if (acc.network == MacMessagesNetwork && platformCapabilities.macSystemSources && SystemSourcesHook.sync != null) {
                 onAccount(setupAccountId(acc.network))
@@ -174,7 +192,7 @@ fun AccountsScreen(
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
             item(key = "background") { BackgroundIssues() }
             item(key = "global-settings") {
                 SettingsRow(SettingsSection.AccountsGlobal.title, SettingsSection.AccountsGlobal.summary,
@@ -217,9 +235,17 @@ fun AccountsScreen(
                 val members = layout.groups[group] ?: continue
                 item(key = "group:${group.name}") { AccountsGroupHeading(group.title) }
                 items(members, key = { "acct:${it.id}" }) { acc ->
-                    AccountListRow(acc, nativeState = nativeStates[acc.network],
-                        unavailable = unavailableSetup[acc.network].takeIf { acc.importedPlaceholder },
-                        onClick = { open(acc) })
+                    Column {
+                        AccountListRow(acc, nativeState = nativeStates[acc.network].takeUnless { acc.isPeerOnly },
+                            unavailable = unavailableSetup[acc.network].takeIf { acc.importedPlaceholder && !acc.isPeerOnly },
+                            onClick = { open(acc) })
+                        for (history in layout.pairedHistoryByAccount[acc.id].orEmpty()) {
+                            Box(Modifier.padding(start = 34.dp)) {
+                                SettingsRow(history.peerSourceLabel(), "Read-only history · ${history.peerConnectionLabel()}",
+                                    onClick = { open(history) })
+                            }
+                        }
+                    }
                 }
             }
             if (layout.groups.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
@@ -232,7 +258,14 @@ fun AccountsScreen(
                 if (entry.provider == GPhotosNetwork) {
                     AccountImportEntry("Takeout import", entry.ownerLabel, icon = { NetworkIcon(GPhotosNetwork, 20) }, onOpen = { open(owner) })
                 } else {
-                    FileImportRow(api, owner, entry.provider, entry.ownerLabel) { importAccountId = owner.id }
+                    val guide = linkedProviderExportGuide(owner, entry.provider)
+                    val openBrowser = AccountExportBrowserHook.open
+                    FileImportRow(api, owner, entry.provider, entry.ownerLabel) { status ->
+                        if (guide != null && openBrowser != null) {
+                            runCatching { openBrowser(guide, owner.id, owner.remoteName, providerImportEntryMode(status)) }
+                                .onFailure { error = "Couldn’t open the ${guide.provider} export page" }
+                        } else importAccountId = owner.id
+                    }
                 }
             }
 
@@ -324,14 +357,23 @@ internal fun AccountListRow(acc: Account, nativeState: String?, unavailable: Str
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
         add(accountNetworkLabel(acc.network))
-        if (unavailable == null) add(if (acc.importedPlaceholder) "Needs sign-in" else
-            nativeState?.let { systemSourceSummary(acc.network, it) } ?: if (synced) acc.stateMessage else health.label)
-        if (acc.prefs.muted) add("muted")
+        if (acc.isPeerOnly) {
+            add(acc.peerSourceLabel())
+            add("Read-only history")
+            add(acc.peerConnectionLabel())
+        } else {
+            if (unavailable == null) add(if (acc.importedPlaceholder) "Needs sign-in" else
+                nativeState?.let { systemSourceSummary(acc.network, it) } ?: if (synced) acc.stateMessage else health.label)
+            if (acc.prefs.muted) add("muted")
+        }
     }.joinToString(" · ")
     val name = when {
+        acc.isPeerOnly && (acc.remoteName.isNotBlank() || acc.prefs.label.isNotBlank()) -> accountDisplayName(acc)
         acc.network == "gmessages" && acc.prefs.label.isBlank() -> "Google Messages (SMS/RCS)"
         acc.network == GPhotosNetwork -> "Google Photos"
-        acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> if (unavailable == null) "On this phone" else "Phone SMS"
+        acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() ->
+            if (acc.isPeerOnly || unavailable != null) "Phone SMS" else "On this phone"
+        acc.isPeerOnly -> accountNetworkLabel(acc.network)
         else -> accountDisplayName(acc)
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = unavailable == null, onClickLabel = "Open account settings", onClick = onClick)
@@ -352,7 +394,7 @@ internal fun AccountListRow(acc: Account, nativeState: String?, unavailable: Str
                     Spacer(Modifier.size(8.dp).clip(CircleShape).background(indicatorColor(it)))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(status, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(status, style = MaterialTheme.typography.bodySmall, maxLines = if (acc.isPeerOnly) 2 else 1, overflow = TextOverflow.Ellipsis,
                     color = if (level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             unavailable?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -387,6 +429,7 @@ fun SignInSheet(
     onPick: (LoginFlow) -> Unit,
     messengerReconnect: Boolean = false,
     signedInFlow: String? = null,
+    retainedAccountSignIn: Boolean = false,
 ) {
     // Telegram's bot-token and manual-session flows are not personal-account logins.
     val flows = net.flows.filterNot {
@@ -399,7 +442,11 @@ fun SignInSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NetworkIcon(net.id, 20)
                 Spacer(Modifier.width(10.dp))
-                Text(if (messengerReconnect) "Reconnect Messenger" else "Add ${net.displayName} account",
+                Text(when {
+                    messengerReconnect -> "Reconnect Messenger"
+                    retainedAccountSignIn -> "Log in to ${net.displayName}"
+                    else -> "Add ${net.displayName} account"
+                },
                     style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(8.dp))
@@ -407,7 +454,11 @@ fun SignInSheet(
                 "Continue with the linked account on the provider page. If it’s already signed in here, you can confirm that sign-in.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (hasAccount && !messengerReconnect) Text(
+            if (retainedAccountSignIn) Text(
+                "Sign in to the same account to resume syncing these chats.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            else if (hasAccount && !messengerReconnect) Text(
                 "Use this for a different ${net.displayName} account. Logging in the same account again replaces this " +
                     "device's link to it and keeps its chats.",
                 style = MaterialTheme.typography.bodySmall,

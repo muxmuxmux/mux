@@ -65,6 +65,8 @@ struct MacCalendarSourceTests {
             start: window.start.addingTimeInterval(-60), end: window.start.addingTimeInterval(60)))
         try snapshot.add(MacCalendarOccurrence(calendarIdentifier: work.identifier, itemIdentifier: "tooLate",
             start: window.end, end: window.end.addingTimeInterval(60)))
+        try snapshot.add(MacCalendarOccurrence(calendarIdentifier: optIn[2].identifier, itemIdentifier: "fixture-birthday",
+            start: now, end: now.addingTimeInterval(3600)))
         let params = try snapshot.finish(checkpoint: {})
         let rows = params["calendars"] as! [[String: Any]]
         let events = params["instances"] as! [[String: Any]]
@@ -75,7 +77,10 @@ struct MacCalendarSourceTests {
         try check(rows.filter { $0["account_name"] as? String == MacCalendarSnapshot.id("source", "source/one") }.count == 2,
             "one stable identity per source")
         try check(rows.allSatisfy { $0["account_label"] as? String == "Fixture account" }, "display label separate from identity")
-        try check(events.count == 1, "ongoing included and upper boundary excluded")
+        try check(events.count == 2, "ongoing and birthday included and upper boundary excluded")
+        try check(events.filter { $0["event_type"] as? String == "birthday" }.count == 1
+            && events.first { $0["event_type"] as? String == "birthday" }?["calendar_id"] as? String == optIn[2].id,
+            "only the structured EventKit birthday calendar marks its event as a birthday")
         let data = try JSONSerialization.data(withJSONObject: params)
         try check((try? JSONSerialization.jsonObject(with: data)) != nil, "strict JSON snapshot")
     }

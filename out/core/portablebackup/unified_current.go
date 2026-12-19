@@ -19,6 +19,7 @@ type CurrentArchivePreview struct {
 	ProfileName      string           `json:"profile_name,omitempty"`
 	Accounts         int64            `json:"accounts"`
 	MapRows          int64            `json:"map_rows"`
+	ContactPins      int64            `json:"contact_pins"`
 	ContactDecisions int64            `json:"contact_decisions"`
 	Contacts         int64            `json:"contacts"`
 	Conversations    int64            `json:"conversations"`
@@ -129,6 +130,15 @@ func withCurrentArchive(ctx context.Context, parent, token string, expected Unif
 			preview.Unsupported["people_without_identity"] = withoutIdentity
 		}
 		archive.Contacts = currentArchiveContacts(ctx, db, original.Unified.Version)
+		if transfer {
+			table := "contact_pins"
+			if original.Unified.Version < 8 {
+				table = "pins"
+			}
+			if err = setArchiveContactPins(ctx, db, "", table, &preview, &archive); err != nil {
+				return err
+			}
+		}
 		if transfer && original.Unified.Version >= 6 {
 			if err = setArchiveContactDecisions(ctx, db, "", &preview, &archive); err != nil {
 				return err

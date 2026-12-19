@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
@@ -20,17 +22,30 @@ sealed interface Screen {
     @Serializable
     data object Hub : Screen
     @Serializable
+    data class HubChannel(val channel: RailChannel?) : Screen
+    @Serializable
+    data class FollowUpDetail(val id: Long) : Screen
+    // These variants decode saved stacks from builds with a separate activity screen.
+    @Serializable
+    data class FollowUpReview(val profile: String, val itemId: Long, val revision: String) : Screen
+    @Serializable
+    data object MuxAIActivity : Screen
+    @Serializable
     data class Channel(
         val conversationId: Long,
         val title: String,
         val blastReply: BlastReply? = null,
         val scheduledId: Long? = null,
         val muxLink: String? = null,
+        val muxLinkProfile: String? = null,
     ) : Screen
     @Serializable
     data object Accounts : Screen
     @Serializable
     data class EmailExportImport(val itemId: Long) : Screen
+
+    @Serializable
+    data object EmailReader : Screen
     @Serializable
     data object MuxAccount : Screen
     @Serializable
@@ -147,8 +162,12 @@ sealed interface Screen {
     data object Profiles : Screen
     @Serializable
     data class ProfileEdit(val profileId: String) : Screen
+    /** Only decoded to drop the retired entry from a saved back stack. */
     @Serializable
-    data object Qa : Screen
+    @kotlinx.serialization.SerialName("io.most.shared.Screen.Qa")
+    data object RetiredBuildChecks : Screen
+    @Serializable
+    data class Changelog(val openedThrough: String?) : Screen
     @Serializable
     data object Settings : Screen
     /** A page of Settings by itself; route keys map to it through settingsRoute (SettingsRoutes.kt). */
@@ -167,30 +186,50 @@ sealed interface Screen {
 
 /** The app root: a back stack of screens over the hub (views.md "Opening screens"). */
 @Composable
-fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklist? = null) {
+fun App(
+    client: CoreClient,
+    startScreen: Screen? = null,
+    floatingMuxAIPreviouslyEnabled: Boolean = false,
+    releaseHistoryProgress: ReleaseHistoryProgress? = null,
+) {
     val api = remember(client) { Api(client) }
+    val floatingMuxAI = rememberFloatingMuxAIPreference(api, floatingMuxAIPreviouslyEnabled)
     MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     // Feedback (login-and-health.md "Feedback"): the sheet, and on Android the shake that opens it.
     androidx.compose.runtime.LaunchedEffect(api) { FeedbackSettings.load(api) }
     androidx.compose.runtime.LaunchedEffect(api) { api.typingStore.run(api.client.events) }
+    androidx.compose.runtime.LaunchedEffect(api) { api.observeSuggestionReads() }
+    androidx.compose.runtime.LaunchedEffect(api) { api.serveMuxAICalendarWrites() }
     ShakeToFeedback(FeedbackSettings.shake)
     val diagnosticsSource = remember(api) { coreDiagnosticsSnapshot(api) }
-    FeedbackSheetHost(api, buildId = qaChecklist?.buildId, diagnostics = { diagnosticsSource.snapshot() })
+    FeedbackSheetHost(api, diagnostics = { diagnosticsSource.snapshot() })
     DocumentViewerHost() // the PDF and text viewers
     AlbumGridHost(api) // the album grid (views.md "Albums")
-    // Nothing here reads the stack while composing, so a push or pop does not recompose the app.
     val stack = rememberBackStack(*listOfNotNull(Screen.Hub, startScreen?.takeIf { it != Screen.Hub }).toTypedArray())
+    var home by rememberSaveable(stateSaver = HomePagerState.Saver) { mutableStateOf(HomePagerState.create()) }
+    var desktopRailExpanded by rememberSaveable { mutableStateOf(true) }
+    fun changeHome(next: HomePagerState) { home = next }
     fun push(s: Screen) { stack.push(s) }
     fun pop() { stack.pop() }
-    fun replace(s: Screen) { stack.replace(s) }
-    val developerFlags = rememberDeveloperFlags(api)
-    val visibleUpdates = developerFlags.whatsNew(qaChecklist)
+    fun replace(s: Screen) {
+        if (stack.size == 1) push(s) else stack.replace(s)
+    }
+    val changelogProgress = remember(releaseHistoryProgress) {
+        releaseHistoryProgress ?: ReleaseHistoryProgress(read = { null }, save = {})
+    }
     val accounts = rememberAccounts(api)
     // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
-    val hubChrome = rememberHubChrome(api)
-    fun selectHubRail(channel: RailChannel) {
-        if (channel.scheduled) hubChrome.searchSession.exit()
-        hubChrome.pick(channel)
+    val hubChrome = rememberHubChrome(api, restoreSelection = false)
+    fun openHomeChannel(channel: RailChannel?) = push(Screen.HubChannel(channel))
+    fun selectHubRail(channel: RailChannel) = openHomeChannel(channel)
+    fun pickDesktopChannel(channel: RailChannel?) {
+        val page = channel?.key ?: HomePagerPage.Inbox
+        if (page in home.permanentOrder) {
+            stack.popToRoot()
+            changeHome(home.open(page))
+        } else {
+            stack.openWorkspaceDetail(stack.entries.first().id, Screen.HubChannel(channel))
+        }
     }
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
@@ -201,13 +240,21 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     // profile, else their profile, so a person known only from Google Photos never lands on an
     // empty chat (views.md).
     val navScope = androidx.compose.runtime.rememberCoroutineScope()
-    fun openPerson(id: Long, replaceTop: Boolean = false, fromSplitHub: Boolean = false) {
+    val homeChromes = remember(api, profiles.active) { mutableMapOf<String, HubChrome>() }
+    androidx.compose.runtime.LaunchedEffect(api) { api.hubThreadUpdates.observe(api.client.events, AppForeground.visible) }
+    fun openPerson(id: Long, replaceTop: Boolean = false, workspaceSource: Long? = null) {
         val profileId = profiles.scopeId ?: EverythingProfileId
+        val origin = home.selected
+        val originEntry = stack.top.id
         navScope.launch {
             val screen = try {
                 personEntryScreen(api.person(id, profileId), try { api.emailAddresses(id, profileId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() })
             } catch (e: Exception) { e.rethrowCancellation(); Screen.Person(id) }
-            if (replaceTop) replace(screen) else stack.openHubConversation(screen, fromSplitHub)
+            if (home.selected == origin && stack.top.id == originEntry &&
+                (profiles.scopeId ?: EverythingProfileId) == profileId) {
+                if (workspaceSource != null) stack.openWorkspaceDetail(workspaceSource, screen)
+                else if (replaceTop) replace(screen) else push(screen)
+            }
         }
     }
     // Graph (graph.md): its rail entry and settings show only while the core says it is on.
@@ -238,32 +285,93 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     androidx.compose.runtime.LaunchedEffect(profiles.loaded) {
         AppNavigation.requests.collect { r ->
             if (r == null) return@collect
+            if (r is NavRequest.MatterNotification) {
+                if (!profiles.loaded) return@collect
+                val profile = profiles.active
+                val destination = if (IncognitoState.on) null else try {
+                    api.resolveMuxAILink(r.link, profile)
+                } catch (error: Exception) {
+                    error.rethrowCancellation()
+                    null
+                }
+                if (destination != null && destination.followUpId > 0 && profiles.active == profile &&
+                    !IncognitoState.on && AppNavigation.requests.value == r &&
+                    stack.top.screen != Screen.FollowUpDetail(destination.followUpId)) {
+                    applyNavRequest(stack, NavRequest.MuxLink(r.link, destination, profile))
+                }
+                AppNavigation.consumed(r)
+                return@collect
+            }
             if (r is NavRequest.Person && r.profileId != null) {
                 if (!profiles.loaded) return@collect
                 if (r.profileId != GlobalProfileId && r.profileId != EverythingProfileId && profiles.profile(r.profileId) == null) {
                     AppNavigation.consumed(r)
                     return@collect
                 }
-                profiles.select(r.profileId)
+                if (profiles.active != r.profileId) {
+                    stack.popToRoot()
+                    profiles.select(r.profileId)
+                    changeHome(home.configure(home.permanentOrder, profiles.active))
+                }
+            }
+            val overlayProfile = when (r) {
+                is NavRequest.MuxLink -> r.profileId
+                is NavRequest.CalendarReceipt -> r.profileId
+                else -> null
+            }
+            if (overlayProfile != null && (!profiles.loaded || profiles.active != overlayProfile || IncognitoState.on)) {
+                AppNavigation.consumed(r)
+                return@collect
             }
             applyNavRequest(stack, r, onCodeCorrection = { correctionItemId = it }, onHubRail = ::selectHubRail)
-            if (r is NavRequest.Hub) profiles.select(r.profileId)
+            if (r is NavRequest.Hub) {
+                changeHome(home.backToHome())
+                profiles.select(r.profileId)
+            }
             // A request's notification: the hub on the Requests filter (requests.md "Notifications").
-            if (r is NavRequest.Requests) hubChrome.pick(RequestsChannel)
+            if (r is NavRequest.Requests) openHomeChannel(RequestsChannel)
             AppNavigation.consumed(r)
         }
     }
+    val pageRoute = remember(stack.top.id, stack.top.screen, home.selected, profiles.active, IncognitoState.revision) {
+        MuxPageRoute()
+    }
+    val pageId = pageRoute.nestedPages.values.singleOrNull() ?: when {
+        stack.top.screen == Screen.EmailReader -> stack.entries.getOrNull(stack.size - 2)?.screen?.muxPageId()
+            ?: "channel"
+        stack.top.screen == Screen.Hub && home.selected != HomePagerPage.Inbox -> when (home.selected) {
+            HomePagerPage.Calendar -> "calendar"
+            HomePagerPage.LeftRail -> "left-rail"
+            HomePagerPage.RightRail -> "right-rail"
+            else -> "home-page"
+        }
+        (stack.top.screen as? Screen.HubChannel)?.channel?.calendar == true -> "calendar"
+        else -> stack.top.screen.muxPageId()
+    }
+    val pageSelection = pageRoute.selection().takeUnless { IncognitoState.on }
+    val publishedPage = remember(pageId, profiles.active, pageSelection) { MuxPageContext(pageId, profiles.active, pageSelection) }
+    androidx.compose.runtime.SideEffect {
+        FloatingMuxAIPage.publish(
+            publishedPage.takeIf { profiles.loaded && !IncognitoState.on },
+            profiles.active.takeIf { profiles.loaded && !IncognitoState.on },
+            profiles.takeIf { it.loaded && !IncognitoState.on },
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(api) { onDispose { FloatingMuxAIPage.publish(null, null) } }
     val messageSpeech = androidx.compose.runtime.remember(api) { MessageSpeechState() }
+    val floatingFootprint = remember { if (platformCapabilities.macSystemSources) FloatingMuxAIFootprint() else null }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalMessageSpeech provides messageSpeech,
+        LocalMuxPageRoute provides pageRoute,
+        LocalFloatingMuxAIPreference provides floatingMuxAI,
+        LocalFloatingMuxAIFootprint provides floatingFootprint,
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
-        LocalDeveloperFlags provides developerFlags,
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
-        LocalCalendarOpenParticipantChat provides { id -> push(Screen.Person(id)) },
         LocalCalendarEventEditor provides { form -> push(form) },
         LocalOpenTalkSettings provides { push(Screen.TalkSettings) },
         LocalCalendarOpenEvent provides { event -> push(Screen.CalendarEventDetails(profiles.scopeId, event)) },
         LocalCalendarOpenSource provides { source -> push(Screen.Channel(source.conversationId, source.title)) },
+        LocalOpenMuxAIToolSource provides { link, destination, profile -> push(destination.toScreen(link, profile)) },
     ) { SaveContactHost(api, onOpenPerson = {
         val profile = Screen.Profile(it)
         if (stack.top.screen is Screen.DialContactProfile) replace(profile) else push(profile)
@@ -273,14 +381,34 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             // Each stack entry gets its own state, so two person views in a row never share a filter.
             // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
             lateinit var render: @Composable (Screen) -> Unit
-            val settingsNav = SettingsNav(open = { push(it) }, openHubRail = { channel ->
-                selectHubRail(channel)
-                stack.popToRoot()
-            })
+            val settingsNav = SettingsNav(open = { push(it) }, openHubRail = ::selectHubRail)
             render = { screen ->
-            val split = LocalPersistentHubRail.current
-            fun openHubConversation(destination: Screen) = stack.openHubConversation(destination, split)
+            val hostedHome = LocalHostedHubPage.current
+            val screenActive = LocalScreenActive.current
+            val desktopWorkspace = LocalDesktopWorkspace.current
+            val workspaceSource = LocalWorkspaceSource.current
+            val desktopHomePage = home.selected.takeUnless(HomePagerPage::isRail) ?: home.permanentOrder.first()
+            fun openHubConversation(destination: Screen) {
+                if (workspaceSource == null) push(destination)
+                else stack.openWorkspaceDetail(workspaceSource.id, destination)
+            }
+            fun openHomeView(view: RailView) {
+                when (view) {
+                    RailView.Map -> push(Screen.GraphMap())
+                    RailView.Network -> push(Screen.GraphNetwork())
+                    else -> Unit
+                }
+            }
             when (val s = screen) {
+                is Screen.HubChannel -> {
+                    val page = remember(api, s, profiles.active) {
+                        HubChrome(api, navScope).also { it.pick(s.channel, rememberChannel = false) }
+                    }
+                    androidx.compose.runtime.LaunchedEffect(page) { page.load(restoreSelection = false) }
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalHostedHubPage provides HostedHubPage(s.channel?.key ?: HomePagerPage.Inbox, page, destination = true),
+                    ) { render(Screen.Hub) }
+                }
                 is Screen.CalendarDate -> ProfileCalendarDate(api, profiles.scopeId, s.day, onBack = { pop() })
                 is Screen.CalendarEventForm -> CalendarEventPage(api, s, onBack = { pop() })
                 is Screen.CalendarEventDetails -> CalendarEventDetailsPage(api, s, onBack = { pop() })
@@ -292,33 +420,127 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         else Screen.Channel(conversation.id, conversation.title))
                     },
                     onOpenScheduled = { conversation, id -> openHubConversation(Screen.Channel(conversation.id, conversation.title, scheduledId = id)) },
-                    onOpenPerson = { openPerson(it, fromSplitHub = split) },
+                    onOpenPerson = { openPerson(it, workspaceSource = workspaceSource?.id) },
                     onOpenContactChat = { id -> openHubConversation(Screen.Person(id)) },
-                    onOpenProfile = { push(Screen.Profile(it)) },
+                    onOpenProfile = { openHubConversation(Screen.Profile(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
+                    onOpenFollowUp = { openHubConversation(Screen.FollowUpDetail(it)) },
                     onOpenChannel = { id, title -> openHubConversation(Screen.Channel(id, title)) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
-                    onDiagnostics = { push(Screen.Diagnostics) },
                     onOpenSearchDestination = settingsNav::go,
-                    onQa = visibleUpdates?.let { { push(Screen.Qa) } },
-                    pendingQa = visibleUpdates?.pending?.size ?: 0,
+                    onChangelog = { push(Screen.Changelog(changelogProgress.readThrough)) },
                     onSuggestions = { push(Screen.Suggestions) },
                     onConnect = { push(Screen.Connect()) },
                     onOpenMe = {
                         navScope.launch {
                             val id = try { api.primarySelfPersonId() }
                                 catch (e: Exception) { e.rethrowCancellation(); null }
-                            push(id?.let { Screen.Profile(it) } ?: settingsRouteScreen("my-addresses"))
+                            openHubConversation(id?.let { Screen.Profile(it) } ?: settingsRouteScreen("my-addresses"))
                         }
                     },
-                    chrome = hubChrome,
+                    chrome = hostedHome?.chrome ?: hubChrome,
+                    railChrome = if (desktopWorkspace) hubChrome else hostedHome?.chrome ?: hubChrome,
+                    onOpenHomeSidebar = if (hostedHome?.destination == true || desktopWorkspace) null else {
+                        { changeHome(home.open(HomePagerPage.LeftRail)) }
+                    },
+                    onBackFromPage = if (hostedHome?.destination == true && !desktopWorkspace) ::pop else null,
+                    homeShell = if (hostedHome?.destination == true && desktopWorkspace) HubHomeShell(
+                        selected = hostedHome.key,
+                        active = screenActive || workspaceSource != null,
+                        onPickChannel = ::pickDesktopChannel,
+                        onPickView = ::openHomeView,
+                    ) { _, rail, inbox ->
+                        DesktopWorkspaceRail(desktopRailExpanded, hubChrome.railEdit.editing,
+                            onToggle = { desktopRailExpanded = !desktopRailExpanded }, rail = rail, content = inbox)
+                    } else if (hostedHome != null) null else HubHomeShell(
+                        selected = if (desktopWorkspace) desktopHomePage else home.selected,
+                        active = (screenActive || workspaceSource != null) &&
+                            (if (desktopWorkspace) desktopHomePage else home.selected) == HomePagerPage.Inbox,
+                        onPickChannel = if (desktopWorkspace) ::pickDesktopChannel else ::openHomeChannel,
+                        onPickView = ::openHomeView,
+                    ) { sections, rail, inbox ->
+                        androidx.compose.runtime.SideEffect {
+                            if (profiles.loaded) {
+                                val configured = home.configure(sections.homeRows.map { it.key }, profiles.active)
+                                if (home.profileId != null && configured.profileId != home.profileId) stack.popToRoot()
+                                changeHome(configured)
+                            }
+                        }
+                        @Composable
+                        fun hubPage(key: String, channel: RailChannel?) {
+                            val page = homeChromes.getOrPut(key) {
+                                HubChrome(api, navScope).also { it.pick(channel, rememberChannel = false) }
+                            }
+                            androidx.compose.runtime.LaunchedEffect(page) { page.load(restoreSelection = false) }
+                            androidx.compose.runtime.LaunchedEffect(page, channel) {
+                                if (page.channel?.key == channel?.key) page.refreshSelected(listOfNotNull(channel))
+                                else page.pick(channel, rememberChannel = false)
+                            }
+                            androidx.compose.runtime.CompositionLocalProvider(LocalHostedHubPage provides HostedHubPage(key, page)) {
+                                render(Screen.Hub)
+                            }
+                        }
+                        PlatformBackHandler(enabled = screenActive &&
+                            (home.selected != home.permanentOrder.first() || hubChrome.railEdit.editing)) {
+                            if (hubChrome.railEdit.editing) hubChrome.railEdit = RailEdit()
+                            else changeHome(home.backToHome())
+                        }
+                        val pageState = if (platformCapabilities.resizableRail) rememberSaveableStateHolder() else null
+                        @Composable
+                        fun homePage(key: String, active: Boolean) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                LocalScreenActive provides (active && screenActive),
+                                LocalWorkspaceSource provides workspaceSource.takeIf { active },
+                            ) {
+                                when {
+                                    HomePagerPage.isRail(key) -> rail()
+                                    key == HomePagerPage.Inbox -> inbox()
+                                    else -> {
+                                        val row = sections.page(key)
+                                        when (row?.view) {
+                                            RailView.Map -> {
+                                                ReportMuxPageId(Screen.GraphMap().muxPageId())
+                                                render(Screen.GraphMap())
+                                            }
+                                            RailView.Network -> {
+                                                ReportMuxPageId(Screen.GraphNetwork().muxPageId())
+                                                render(Screen.GraphNetwork())
+                                            }
+                                            else -> if (row != null) hubPage(key, row.channel)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val pageContent: @Composable (String, Boolean) -> Unit = { key, active ->
+                            if (pageState == null) homePage(key, active)
+                            else pageState.SaveableStateProvider(key) { homePage(key, active) }
+                        }
+                        if (desktopWorkspace) {
+                            val index = home.permanentOrder.indexOf(desktopHomePage)
+                            fun pageAction(offset: Int): (() -> Unit)? = home.permanentOrder.getOrNull(index + offset)
+                                ?.let { page -> { stack.popToRoot(); changeHome(home.open(page)) } }
+                            DesktopWorkspaceRail(desktopRailExpanded, hubChrome.railEdit.editing,
+                                onToggle = { desktopRailExpanded = !desktopRailExpanded },
+                                rail = { pageContent(HomePagerPage.LeftRail, false) },
+                                previousPage = pageAction(-1), nextPage = pageAction(1),
+                                content = { pageContent(desktopHomePage, true) })
+                        } else {
+                            HomePager(home, ::changeHome, swipeEnabled = screenActive && !hubChrome.railEdit.editing,
+                                editing = hubChrome.railEdit.editing, content = pageContent)
+                        }
+                    },
                     railBottomContent = {
                         ProfileSwitcher(profiles) { id ->
                             if (id != profiles.active) {
+                                if (workspaceSource != null) {
+                                    stack.popToRoot()
+                                    changeHome(home.backToHome())
+                                }
                                 profiles.select(id)
                                 if (hubChrome.channel?.calendar != true) hubChrome.pick(null)
                             }
@@ -332,7 +554,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         }
                     },
                     onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
-                    profileSwipe = profiles.swipe(), onOpenBlast = { push(Screen.Blast(it)) })
+                    onOpenBlast = { openHubConversation(Screen.Blast(it)) })
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks, initialAccountIds = s.accountIds,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
@@ -415,8 +637,16 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
                     onOpenPerson = { push(suggestionCandidateScreen(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
+                Screen.MuxAIActivity, is Screen.FollowUpReview -> Unit // Removed routes are filtered from saved stacks.
+                is Screen.FollowUpDetail -> androidx.compose.runtime.key(profiles.active, s.id) {
+                    if (profiles.loaded) FollowUpPage(api, profiles.active, s.id, onBack = { pop() },
+                        onSource = { link, destination ->
+                            val target = destination.toScreen(link, profiles.scopeId)
+                            push(if (target is Screen.Channel) target.copy(muxLinkProfile = profiles.active) else target)
+                        })
+                }
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply, scheduledId = s.scheduledId,
-                    muxLink = s.muxLink, onOpenMuxLink = { link, dest -> push(dest.toScreen(link, profiles.scopeId)) },
+                    muxLink = s.muxLink, muxLinkProfile = s.muxLinkProfile, onOpenMuxLink = { link, dest -> push(dest.toScreen(link, profiles.scopeId)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
@@ -426,10 +656,12 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenMuxSettings = { push(settingsRouteScreen("mux-ai")) })
                 Screen.MuxAssistantProfile -> MuxAssistantProfileScreen(api, onBack = { pop() },
                     onConfiguration = { push(settingsRouteScreen("mux-ai")) },
-                    onVoiceClone = { navScope.launch { push(api.myVoiceDestination(forMux = true)) } })
+                    onVoiceClone = { navScope.launch { push(api.myVoiceDestination(forMux = true)) } },
+                    onOpenMatter = { push(Screen.FollowUpDetail(it)) })
                 Screen.MuxAccount, Screen.MuxImport, is Screen.ImportedArchive ->
                     MuxArchiveScreen(api.client, onBack = { pop() })
                 is Screen.EmailExportImport -> EmailExportImportScreen(api, s.itemId, onBack = { pop() })
+                Screen.EmailReader -> Unit // NavHost renders the transient reader entry.
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
@@ -502,25 +734,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it, profileId = profiles.scopeId)) })
-                Screen.Qa -> if (visibleUpdates != null) {
-                    QaChecklistScreen(visibleUpdates, onBack = { pop() }, onOpen = { destination ->
-                        when (val target = destination.screen()) {
-                            Screen.Hub -> {
-                                hubChrome.pick(
-                                    if (destination == QaDestination.Calendar) CalendarChannel else null,
-                                    rememberChannel = false,
-                                )
-                                stack.popToRoot()
-                            }
-                            Screen.Qa -> Unit
-                            else -> push(target)
-                        }
-                    })
-                } else if (developerFlags.loaded) {
-                    androidx.compose.runtime.LaunchedEffect(stack) {
-                        if (stack.top.screen == Screen.Qa) pop()
-                    }
-                } else Unit
+                is Screen.Changelog -> ReleaseHistoryScreen(muxReleaseHistory, s.openedThrough, changelogProgress, onBack = { pop() })
+                Screen.RetiredBuildChecks -> Unit
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
                 Screen.Licences -> OpenSourceLicencesScreen(onBack = { pop() }, onOpen = { push(Screen.LicenceText(it)) })
@@ -528,7 +743,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 // Back pops; the screens slide, and the hub stays alive under the others.
-                NavHost(stack) { render(it) }
+                NavHost(stack, singlePane = true, desktopWorkspace = true, content = render)
                 MessageSpeechPlayback(api, messageSpeech, profiles.scopeId)
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })
@@ -537,6 +752,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
                 // What another app shared: the Share to chooser, or straight to a Direct Share target.
                 ShareHost(api)
+                AppFloatingMuxAI(api, floatingMuxAI.enabled)
             }
         }
     } } }

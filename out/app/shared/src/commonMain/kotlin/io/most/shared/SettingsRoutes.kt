@@ -18,6 +18,7 @@ enum class SettingsSection(
     Accounts("accounts", "Accounts", "Networks, sign-ins, sync, history and calendars", Screen.Accounts),
     MuxAI("mux-ai", "Mux AI", "Accounts, models, approvals, rules and schedules"),
     McpServer("mcp-server", "MCP server", "Client access, authorization requests and activity", Screen.McpServer),
+    DeviceSync("device-sync", "Device Sync", "Pair your devices and sync eligible account history over your local network"),
     Notifications("notifications", "Notifications", "Android permission, live updates, quiet hours, profiles, accounts, requests, codes and Graph"),
     Messaging("messaging", "Messaging", "Scheduled, broadcasts, drafts, suggested replies, voice and translation, labels"),
     /** People and contacts: merging, Search everyone, and the contact sources (its key is "people"). */
@@ -37,6 +38,13 @@ enum class SettingsSection(
     /** The on-device health recorder (diagnostics.md); the "diagnostics" route stays the Logs alias. */
     Performance("app-health", "Performance & battery", "Slow calls and frames, crashes, reconnects and battery drain", parent = "developer"),
     AccountsGlobal("account-global-settings", "Global settings", "Inbox sync and default chat history", parent = "accounts"),
+    MuxAIAccounts("mux-ai-accounts", "Accounts and models", "Provider accounts, API endpoints and models", parent = "mux-ai"),
+    MuxAIApprovals("mux-ai-approvals", "Approvals", "Which actions mux can take without asking", parent = "mux-ai"),
+    MuxAIRules("mux-ai-rules", "Rules", "Rules, approvals and run history", parent = "mux-ai"),
+    MuxAIScheduled("mux-ai-scheduled", "Scheduled", "Scheduled follow-ups", parent = "mux-ai"),
+    MuxAIBackground("mux-ai-background", "Background AI", "Mode, limits and usage", parent = "mux-ai"),
+    MuxAIDeviceTools("mux-ai-device-tools", "Phone and Mac tools", "Device tool availability and approvals", parent = "mux-ai"),
+    MuxAIAnalyzer("mux-ai-analyzer", "Background processing", "Incoming messages, provider approval and readiness", parent = "mux-ai"),
     Codes("codes", "One-time codes", "Copying codes, what is never a code, and recent detections", parent = "notifications"),
     Replies("replies", "Suggested replies", "Smart replies in chats and notifications, learned on this device", parent = "messaging"),
     GooglePhotos("google-photos", "Google Photos", "Takeout exports: names, places and dates for merges and Graph", parent = "accounts"),
@@ -66,6 +74,7 @@ val SettingsGroups: List<SettingsSection> = listOf(
     SettingsSection.Accounts,
     SettingsSection.MuxAI,
     SettingsSection.McpServer,
+    SettingsSection.DeviceSync,
     SettingsSection.Notifications,
     SettingsSection.Messaging,
     SettingsSection.Contacts,
@@ -79,6 +88,8 @@ val SettingsGroups: List<SettingsSection> = listOf(
     SettingsSection.Developer,
     SettingsSection.About,
 )
+
+internal val MuxAISettingsSections = SettingsSection.entries.filter { it.parentSection == SettingsSection.MuxAI }
 
 /** Where a Settings row, search result or deep link leads. */
 sealed interface SettingsTarget {
@@ -179,9 +190,24 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     // Accounts.
     si("account-global-settings", "Global settings", SettingsSection.Accounts, SettingsSection.AccountsGlobal.target,
         keywords = "older chat history, default history, github inbox sync, account sync, sync now, backfill"),
+    // Mux AI.
+    si("mux-ai-accounts", "Accounts and models", SettingsSection.MuxAI, SettingsSection.MuxAIAccounts.target,
+        keywords = "provider, endpoint, openai, chatgpt, api key"),
+    si("mux-ai-approvals", "Approvals", SettingsSection.MuxAI, SettingsSection.MuxAIApprovals.target,
+        keywords = "permission, allow, ask, never"),
+    si("mux-ai-rules", "Rules", SettingsSection.MuxAI, SettingsSection.MuxAIRules.target,
+        keywords = "reply rules, run history"),
+    si("mux-ai-scheduled", "Scheduled", SettingsSection.MuxAI, SettingsSection.MuxAIScheduled.target,
+        keywords = "scheduled follow-ups, reminders"),
+    si("mux-ai-background", "Background AI", SettingsSection.MuxAI, SettingsSection.MuxAIBackground.target,
+        keywords = "usage, limits, background turns"),
+    si("mux-ai-device-tools", "Phone and Mac tools", SettingsSection.MuxAI, SettingsSection.MuxAIDeviceTools.target,
+        keywords = "phone tools, mac tools, device tools"),
+    si("mux-ai-analyzer", "Background processing", SettingsSection.MuxAI, SettingsSection.MuxAIAnalyzer.target,
+        keywords = "analyzer, matters, incoming messages, provider consent, run now"),
     // Notifications.
-    si("notification-permission", "Android notification settings", onNotifications,
-        keywords = "permission, allow notifications, blocked, system, full screen, calls, lock screen, sound, importance, channel"),
+    si("notification-permission", "System notification settings", onNotifications,
+        keywords = "Android, macOS, permission, allow notifications, blocked, banners, full screen, calls, lock screen, sound, importance, channel"),
     si("live-updates", "Live updates", onNotifications,
         keywords = "ongoing, now bar, status bar chip, promoted, live notifications, delivery, parcel, flight, gate, ride, uber"),
     si("quiet-hours", "Quiet hours", onNotifications, keywords = "do not disturb, night, silent, summarised, sleep"),
@@ -289,8 +315,9 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
 private val groupKeywords: Map<SettingsSection, List<String>>
     get() = mapOf(
         SettingsSection.Accounts to listOf("networks", "sign in", "login", "add account", "reconnect", "calendar", "call history", "bitchat", "localsend", "kde connect"),
-        SettingsSection.MuxAI to listOf("mux assistant", "models", "approvals", "rules", "follow-ups"),
+        SettingsSection.MuxAI to listOf("mux assistant", "configuration"),
         SettingsSection.McpServer to listOf("clients", "authorization", "oauth", "audit", "activity log"),
+        SettingsSection.DeviceSync to listOf("pair devices", "phone and mac", "local network", "lan", "sync history"),
         SettingsSection.Notifications to listOf("alerts", "sound", "mute"),
         SettingsSection.Messaging to listOf("send", "compose"),
         SettingsSection.Contacts to listOf("contacts", "people"),

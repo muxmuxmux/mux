@@ -55,7 +55,7 @@ func (c *Core) muxAIAttach(conv *store.Conversation, p *mediaParams) (*store.Ite
 		mt = mime.TypeByExtension(filepath.Ext(name))
 	}
 	att := &muxai.Attachment{Kind: p.Kind, Name: name, Mime: mt, Size: st.Size(), Width: p.Width, Height: p.Height}
-	return c.muxAIStoreAttachment(conv, chatSendProfile(p.ProfileID), att, p.Caption, func() error {
+	return c.muxAIStoreAttachment(conv, p.ProfileID, att, p.Caption, func() error {
 		hash, err := c.copyIntoBlobs(p.Path)
 		att.Blob = hash
 		return err
@@ -73,7 +73,7 @@ func (c *Core) muxAILocation(conv *store.Conversation, profileID string, loc mux
 // non-empty caption as the user's instruction.
 func (c *Core) muxAIStoreAttachment(conv *store.Conversation, profileID string, att *muxai.Attachment, caption string,
 	persist func() error) (*store.Item, error) {
-	if err := c.chatSendAccess(conv, profileID); err != nil {
+	if err := c.chatSendAccess(conv, chatSendProfile(profileID)); err != nil {
 		return nil, err
 	}
 	h, err := c.muxAIHistory()
@@ -93,7 +93,10 @@ func (c *Core) muxAIStoreAttachment(conv *store.Conversation, profileID string, 
 			return nil, err
 		}
 	}
-	_, provider, selErr := c.muxAISelectedAdapter()
+	selected, provider, selErr := c.muxAISelectedAdapter()
+	if selected != nil && selected.Kind == muxAIGraniteKind {
+		return nil, errors.New("Granite supports text chat without attachments")
+	}
 	if persist != nil {
 		if err := persist(); err != nil {
 			return nil, err
@@ -117,7 +120,7 @@ func (c *Core) muxAIStoreAttachment(conv *store.Conversation, profileID string, 
 		}
 	}
 	if caption != "" {
-		if _, err := c.muxAISubmit(conv, profileID, caption); err != nil {
+		if _, err := c.muxAISubmit(conv, profileID, caption, false); err != nil {
 			return stored, err
 		}
 	}

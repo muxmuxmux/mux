@@ -6,11 +6,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -68,6 +72,49 @@ class RotaryDialOffscreenTest {
     }
 
     private fun abs(f: Float) = kotlin.math.abs(f)
+
+    @Test
+    fun turningToTheStopInOneMoveEntersOneDigitOnlyOnRelease() {
+        val seen = mutableMapOf<String, Rect>()
+        val numbers = mutableListOf<String>()
+        val scene = ImageComposeScene(360, 720, Density(1f)) {
+            CompositionLocalProvider(LocalDialPadProbe provides { name, rect -> seen[name] = rect }) {
+                MostTheme {
+                    DialPadPanel("", onNumber = { numbers += it }, onCall = { _, _ -> error("Turning must never call") },
+                        style = DialPadStyle.Rotary)
+                }
+            }
+        }
+        try {
+            scene.render(0).close()
+            scene.render(16_000_000).close()
+            val dial = assertNotNull(seen["dial"])
+            val thirdHole = assertNotNull(seen["hole:3"]).center
+            val secondHole = assertNotNull(seen["hole:2"]).center
+            val angle = RotaryStopAngle * PI / 180.0
+            val radius = (thirdHole - dial.center).getDistance()
+            val stop = dial.center + Offset((cos(angle) * radius).toFloat(), (sin(angle) * radius).toFloat())
+            var millis = 16L
+            fun event(type: PointerEventType, at: Offset, pressed: Boolean) {
+                millis += 16
+                scene.sendPointerEvent(type, at, type = PointerType.Touch, buttons = PointerButtons(isPrimaryPressed = pressed),
+                    timeMillis = millis)
+                scene.render(millis * 1_000_000).close()
+            }
+            event(PointerEventType.Press, thirdHole, true)
+            event(PointerEventType.Move, secondHole, true)
+            event(PointerEventType.Release, secondHole, false)
+            assertTrue(numbers.isEmpty(), "A short turn must enter nothing")
+
+            event(PointerEventType.Press, thirdHole, true)
+            event(PointerEventType.Move, stop, true)
+            assertTrue(numbers.isEmpty(), "Reaching the stop must not enter the digit before release")
+            event(PointerEventType.Release, stop, false)
+            assertEquals(listOf("3"), numbers)
+        } finally {
+            scene.close()
+        }
+    }
 
     @Test
     fun rotaryDialScreenFitsAt360And412WithCallHiddenUnlessTouchExploring() {

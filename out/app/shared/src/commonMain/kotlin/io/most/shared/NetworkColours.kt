@@ -156,7 +156,7 @@ fun networkColours(network: String): NetworkColours? {
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
         "androidsms" -> NetworkColours(Color(0xFF3F7E7A))
         // The mux assistant wears the mux mark's teal.
-        MuxAINetwork -> NetworkColours(MuxTeal)
+        MuxAINetwork, "muxchat" -> NetworkColours(MuxTeal)
         "imessage" -> NetworkColours(Color(0xFF248A3D), backdrop = Backdrop.White,
             bitmapMark = "imessage", markScale = 1f)
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))

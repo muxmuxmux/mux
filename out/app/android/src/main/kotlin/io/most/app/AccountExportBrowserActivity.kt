@@ -3,7 +3,6 @@ package io.most.app
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
@@ -40,11 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +49,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,6 +77,7 @@ import io.most.shared.PageSnapshot
 import io.most.shared.providerImportProblem
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -93,7 +88,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** An account's setup page. Each assisted click follows the user's review of the visible profile. */
+/** The linked account's provider browser and exact archive actions. */
 class AccountExportBrowserActivity : ComponentActivity() {
     companion object {
         private const val GUIDE = "guide"
@@ -108,8 +103,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 !!(document.body && document.body.innerText.trim());
         })()"""
 
-        fun open(context: Context, guide: AccountExportGuide, accountId: String, accountName: String, mode: AccountExportMode) {
+        fun open(context: Context, guide: AccountExportGuide, accountId: String, accountName: String, mode: AccountExportMode,
+            fresh: Boolean = false,
+        ) {
             context.startActivity(Intent(context, AccountExportBrowserActivity::class.java)
+                .apply { if (!fresh) addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP) }
                 .putExtra(GUIDE, guide.name).putExtra(ACCOUNT_ID, accountId).putExtra(ACCOUNT_NAME, accountName)
                 .putExtra(MODE, mode.name))
         }
@@ -149,7 +147,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var routedFingerprint: String? = null
     private var failedFingerprint: String? = null
     private var verifyAfter = 0L
-    private var accountGuidance by mutableStateOf<String?>(null)
     private var browserReceipts by mutableStateOf<List<ProviderBrowserReceipt>>(emptyList())
     private var receiptBindings by mutableStateOf<Map<String, String>>(emptyMap())
     private var receiptBindingDocuments: Map<String, String> = emptyMap()
@@ -164,16 +161,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
     private var retainedFilesView = false
     private var completedFilesDialogOpen by mutableStateOf(false)
     private var completedFilesContextChanged by mutableStateOf(false)
-    private var lastAccountDiagnostic: String? = null
-    private var lastListingDiagnostic: String? = null
+    private var exportTrace = emptyList<String>()
     private var refreshHistory: () -> Unit = {}
-    private var pendingExplicitRequest = false
-    private var pendingRequestAllInformation = false
-    private var pendingAcceptWhenConfirmed = false
-    private var requestRouteDeadline = 0L
 
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -198,7 +190,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
             } else "true"
         }
         val mode = AccountExportMode.entries.firstOrNull { it.name == intent.getStringExtra(MODE) } ?: AccountExportMode.Check
-        val pickup = if (mode == AccountExportMode.Resume) MetaReadyPickup.take(accountId, guide, this) else null
+        val pickup = if (mode != AccountExportMode.Request && guide != AccountExportGuide.LinkedIn)
+            MetaReadyPickup.take(accountId, guide, this) else null
         pickup?.appFileToken = appFileToken
         resumedArchive = pickup
         var pendingConfirmation by mutableStateOf(pickup)
@@ -245,18 +238,22 @@ class AccountExportBrowserActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
-                    val selection = fileDestinationNavigation.consume(navigation, SystemClock.elapsedRealtime(),
-                        request.hasGesture(), request.isRedirect) as? MetaReadyPickup.FileSelection
+                    val match = fileDestinationNavigation.consume(navigation, SystemClock.elapsedRealtime(),
+                        request.hasGesture(), request.isRedirect)?.takeIf {
+                        request.method == "GET" && canReadProviderPage() && hasWindowFocus() &&
+                            (it.redirect || view.url == it.source) && policy.acceptsSetup(it.source)
+                    }
+                    val selection = match?.selection as? MetaReadyPickup.FileSelection
                     val url = request.url.toString()
-                    if (guide != AccountExportGuide.LinkedIn && selection != null && request.method == "GET" &&
-                        canReadProviderPage() && hasWindowFocus() && policy.acceptsSetup(view.url.orEmpty()) &&
-                        MetaReadyPickup.queueInstagramFileDelivery(view, selection, url, view.settings.userAgentString, request.requestHeaders)) {
+                    if (guide != AccountExportGuide.LinkedIn && match != null && selection != null &&
+                        MetaReadyPickup.queueVerifiedMetaFileDelivery(view, selection, url, view.settings.userAgentString,
+                            request.requestHeaders, navigationSource = match.source)) {
                         android.util.Log.i("MuxProviderExport", "${guide.network} file destination queued for bounded delivery")
                         return true
                     }
                     if (policy.allows(url)) {
                         // An allowed provider hop can redirect to the file host; keep the selection for it.
-                        if (selection != null) fileDestinationNavigation.carry(selection, SystemClock.elapsedRealtime())
+                        if (match != null && selection != null) fileDestinationNavigation.carry(match, url)
                         return false
                     }
                     val rejectedFile = selection != null && !isFinishing && !isDestroyed && hasWindowFocus() &&
@@ -283,16 +280,21 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 }
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                    fileDestinationNavigation.clear()
+                    if (fileDestinationNavigation.pageStarted(url, SystemClock.elapsedRealtime())) return
                     activeReimport?.takeIf { !it.bound && !MetaReadyPickup.isReimport(view) }?.invalidate()
                     if (pageLoad == PageLoad.Failed) return
                     if (guide != AccountExportGuide.LinkedIn && !MetaReadyPickup.hasBoundPickup(view)) clearReceiptBindings()
                     if (policy.allows(url)) beginLoad() else failLoad("This provider page needs to open in your browser.")
                 }
 
-                override fun onPageCommitVisible(view: WebView, url: String) = probePage(view, url)
+                override fun onPageCommitVisible(view: WebView, url: String) = finishProviderPage(view, url)
 
-                override fun onPageFinished(view: WebView, url: String) = probePage(view, url)
+                override fun onPageFinished(view: WebView, url: String) = finishProviderPage(view, url)
+
+                private fun finishProviderPage(view: WebView, url: String) {
+                    if (fileDestinationNavigation.pageCommitted(url) && pageLoad != PageLoad.Failed) beginLoad()
+                    probePage(view, url)
+                }
 
                 private fun probePage(view: WebView, url: String) {
                     if (pageLoad != PageLoad.Loading || view.url != url || !policy.allows(url)) return
@@ -311,12 +313,13 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             return
                         }
                     }
-                    if (request.isForMainFrame) failLoad("The provider page couldn’t load.")
-                    else if (guide == AccountExportGuide.LinkedIn && downloadSelected && request.method == "GET") {
+                    if (guide == AccountExportGuide.LinkedIn && downloadSelected && request.method == "GET") {
                         linkedInArchiveHttpIssue(request.url.toString(), error.statusCode)?.let {
-                            visibleDownloads.trySend(ArchiveDownloadSignal("", "", it))
+                            visibleDownloads.trySend(ArchiveDownloadSignal("", "", it, navigationGeneration = navigation))
+                            return
                         }
                     }
+                    if (request.isForMainFrame) failLoad("The provider page couldn’t load.")
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -330,12 +333,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             MetaReadyPickup.authorizeAppFile(view, defaultValue) else null
                         val response = if (appFile == null) "deny" else {
                             val (selection, href) = appFile
-                            if (href != null && MetaReadyPickup.queueInstagramFileDelivery(
+                            if (href != null && MetaReadyPickup.queueVerifiedMetaFileDelivery(
                                     view, selection, href, view.settings.userAgentString, emptyMap(),
                                 )) {
                                 "queued"
                             } else {
-                                fileDestinationNavigation.arm(selection, navigation, SystemClock.elapsedRealtime(), appDriven = true)
+                                fileDestinationNavigation.arm(selection, navigation, url, SystemClock.elapsedRealtime(), appDriven = true)
                                 "allow"
                             }
                         }
@@ -347,19 +350,28 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         return true
                     }
                     if (message == partGestureToken) {
-                        val allowed = accountId.isNotBlank() && canReadProviderPage() && url == view.url &&
-                            policy.acceptsSetup(url) && defaultValue != null && defaultValue.length <= 100_000 &&
-                            MetaReadyPickup.manualPart(view, defaultValue)
-                        if (allowed) {
+                        val file = if (accountId.isNotBlank() && canReadProviderPage() && hasWindowFocus() &&
+                            url == view.url && policy.acceptsSetup(url) &&
+                            defaultValue != null && defaultValue.length <= 100_000)
+                            MetaReadyPickup.manualPart(view, defaultValue) else null
+                        val response = if (file != null) {
                             downloadSelected = true
-                            MetaReadyPickup.fileSelection(view)?.let {
-                                fileDestinationNavigation.arm(it, navigation, SystemClock.elapsedRealtime())
+                            val (selection, href) = file
+                            if (href != null && MetaReadyPickup.queueVerifiedMetaFileDelivery(
+                                    view, selection, href, view.settings.userAgentString, emptyMap(),
+                                )) "queued"
+                            else {
+                                fileDestinationNavigation.arm(selection, navigation, url, SystemClock.elapsedRealtime())
+                                "allow"
                             }
-                        } else notice = MetaReadyPickup.readingNotice(view) ?: MetaReadyPickup.fileGuidance(view)
-                            ?: "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
-                        providerExportLog(guide.network, "file selection ${if (allowed) "accepted" else "denied"}")
-                        result.confirm(if (allowed) "allow" else "deny")
-                        if (allowed) main.post { exportRun?.continueImport() }
+                        } else {
+                            notice = MetaReadyPickup.readingNotice(view) ?: MetaReadyPickup.fileGuidance(view)
+                                ?: "Mux couldn’t verify this file selection. Wait for the current file, or reopen this import."
+                            "deny"
+                        }
+                        providerExportLog(guide.network, "file selection ${if (file != null) "accepted" else "denied"}")
+                        result.confirm(response)
+                        if (file != null) main.post { exportRun?.continueImport() }
                         return true
                     }
                     val entry = if (pendingConfirmation == null && accountId.isNotBlank() && canReadProviderPage() &&
@@ -376,8 +388,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         result.confirm("deny")
                         return true
                     }
-                    val pinnedSelection = exportRun?.uncertainHandoff == true || MetaReadyPickup.hasBoundPickup(web)
-                    val allowed = entry != null && (!pinnedSelection || selectedExportKey == entry.key) &&
+                    val allowed = entry != null && selectedExportKey == entry.key &&
+                        selectedExportDocumentSignature == entry.documentSignature &&
                         exportRun?.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)
                     if (allowed) {
                         selectedExportKey = entry!!.key
@@ -398,14 +410,16 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 if ((!downloadSelected && pending == null && !boundFile) || url.isNullOrBlank() || agent.isNullOrBlank()) {
                     notice = "Mux couldn’t match this download to the selected export."
                 } else {
-                    if (pending != null) pending.download.trySend(ArchiveDownloadSignal(url, agent, navigationSource = web.url))
-                    else MetaReadyPickup.queueVisibleDownload(web, visibleDownloads, ArchiveDownloadSignal(url, agent, navigationSource = web.url))
+                    val signal = ArchiveDownloadSignal(url, agent, navigationSource = web.url, navigationGeneration = navigation)
+                    if (pending != null) pending.download.trySend(signal)
+                    else MetaReadyPickup.queueVisibleDownload(web, visibleDownloads, signal)
                     if (pending == null && boundFile && !downloadSelected) exportRun?.continueImport()
                 }
             }
         }
         val run = AccountExportRun(guide, accountName, mode, policy, web,
-            canReadPage = ::canReadProviderPage, pageNavigation = { navigation }, scope = lifecycleScope,
+            canReadPage = ::canReadProviderPage,
+            pageNavigation = { navigation }, scope = lifecycleScope,
             claimRequest = { claimLinkedInArchiveRequest(applicationContext, accountId, it) },
             saveAcceptance = { page, metaScope ->
                 check(accountId.isNotBlank())
@@ -427,15 +441,21 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 val reimport = boundReimport || attempt?.let { it.valid && it.bound } == true
                     if (guide == AccountExportGuide.LinkedIn) {
                         importLinkedInReadyInBrowser(applicationContext, accountId, web, page, visibleDownloads, manual,
-                            onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) }, reimport = reimport)
+                            onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) }, reimport = reimport,
+                            navigationCurrent = { navigation }, canAcquire = {
+                                canReadProviderPage() && hasWindowFocus() && accountVerified &&
+                                    verifiedFingerprint == providerBrowserSessionFingerprint(guide)
+                            })
+                        ImportOutcome.Imported
                     } else {
                         if (MetaReadyPickup.isInvalidated(web)) throw ReadyArchiveFailure("collection")
                         if (MetaReadyPickup.hasBoundPickup(web)) {
-                            MetaReadyPickup.resumeVisible(web) { showImportProgress(it) }
+                            val result = MetaReadyPickup.resumeVisible(web) { showImportProgress(it) }
+                            if (result == MetaReadyResult.Queued) return@AccountExportRun ImportOutcome.Queued
                             MetaReadyPickup.boundOperation(web)?.let {
                                 MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, it)
                             }
-                            return@AccountExportRun
+                            return@AccountExportRun ImportOutcome.Imported
                         }
                         if (ready == null) throw ReadyArchiveFailure("page")
                         if (!MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true)) {
@@ -443,11 +463,15 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         }
                         val profile = currentMetaSession(guide)?.profile ?: throw ReadyArchiveFailure("sign_in")
                         if (!verifyMetaExportProfile(accountId, profile)) throw ReadyArchiveFailure("account")
-                        MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready, visibleDownloads, manual,
+                        val result = MetaReadyPickup.importVisible(web, accountId, guide, accountName, profile, page, ready, visibleDownloads, manual,
                             onStatus = { showImportProgress(if (reimport) "Re-import · $it" else it) }, reimport = reimport,
                             reimportCollectionKey = attempt?.receipt?.takeIf { it.partCount > 0 }?.key,
-                            appFileToken = appFileToken)
-                        MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.key.orEmpty())
+                            appFileToken = appFileToken,
+                            canAcquire = { canReadProviderPage() && hasWindowFocus() })
+                        if (result == MetaReadyResult.Queued) ImportOutcome.Queued else {
+                            MetaMonthlyExports.finishReadySession(applicationContext, accountId, guide, ready.key.orEmpty())
+                            ImportOutcome.Imported
+                        }
                     }
                 } catch (failure: ReadyArchiveFailure) {
                     if (!MetaReadyPickup.hasBoundPickup(web) && failure.issue != "link_timeout") activeReimport = null
@@ -479,7 +503,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     MetaMonthlyExports.canReconnect(applicationContext, accountId, guide)
             },
             saveReconnect = { check(MetaMonthlyExports.reconnect(applicationContext, accountId, guide)) },
-            onAccepted = { pendingExplicitRequest = false; clearReceiptBindings(); refreshHistory() },
+            onAccepted = {
+                clearReceiptBindings()
+                listingObservation = null
+                refreshHistory()
+            },
             onImported = {
                 completedFilesDialogOpen = MetaReadyPickup.hasBoundCollection(web)
                 activeReimport = null
@@ -517,6 +545,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     page != null && MetaMonthlyExports.acceptExisting(applicationContext, accountId, guide, accountName, page, connectedOnly = true)
                 }
             },
+            diagnose = { stage, result -> logDetector(guide, stage, "result=${result.name}") },
+            providerPrompt = ::pendingProviderPrompt,
         )
         exportRun = run
         lifecycleScope.launch {
@@ -531,9 +561,11 @@ class AccountExportBrowserActivity : ComponentActivity() {
             }
         }
         val app = applicationContext
+        var resumedImportJob: Job? = null
         fun followDownload() {
             val pickup = pendingConfirmation ?: return
-            lifecycleScope.launch {
+            if (resumedImportJob?.isActive == true) return
+            resumedImportJob = lifecycleScope.launch {
                 when (val outcome = MetaReadyPickup.await(pickup, visible = true, awaitingConfirmation = true) { resumeStatus = it }) {
                     MetaReadyResult.Imported -> {
                         MetaMonthlyExports.finishReadySession(app, accountId, guide, pickup.evidence.key.orEmpty())
@@ -543,6 +575,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         MetaReadyPickup.release(web)
                         refreshHistory()
                         run.observe()
+                        notice = "Import complete."
+                    }
+                    MetaReadyResult.Queued -> {
+                        resumeStatus = "All remaining archive files are queued. You can close this browser while mux imports them."
+                        pendingConfirmation = null
+                        notice = resumeStatus
                     }
                     is MetaReadyResult.Failure -> {
                         when (outcome.reason) {
@@ -592,22 +630,34 @@ class AccountExportBrowserActivity : ComponentActivity() {
         }
         refreshHistory()
         fun backToExports() {
-            if (isFinishing || pendingConfirmation != null || rowActionPending || pendingExplicitRequest ||
+            if (isFinishing) return
+            if (pendingConfirmation != null || rowActionPending ||
                 run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) return
             // DownloadListener cannot correlate a late response with its old request.
             // Retire the bound WebView and reopen Check with the same provider cookie store.
             fileDestinationNavigation.clear()
             downloadSelected = false
-            MetaReadyPickup.release(web)
+            resumedImportJob?.cancel()
             run.close()
+            MetaReadyPickup.release(web)
             web.stopLoading()
-            open(this, guide, accountId, accountName, AccountExportMode.Check)
+            open(this, guide, accountId, accountName, AccountExportMode.Check, fresh = true)
             finish()
         }
-        fun ingestEntry(entry: ProviderExportEntry, kind: ProviderActionKind) {
+        fun clearLinkedInDownloadSignals() {
+            if (guide == AccountExportGuide.LinkedIn) {
+                while (visibleDownloads.tryReceive().isSuccess) Unit
+            }
+        }
+        fun ingestEntry(selected: ProviderExportEntry, kind: ProviderActionKind) {
             android.util.Log.i("MuxProviderExport", "${guide.network} row action ${kind.name}")
-            if (!accountVerified || verifiedFingerprint != providerBrowserSessionFingerprint(guide) || completedFilesDialogOpen ||
-                rowActionPending || historyLoading || historyIssue != null || pendingExplicitRequest ||
+            val fingerprint = providerBrowserSessionFingerprint(guide)
+            val observed = listingObservation?.takeIf { it.settled && it.navigation == navigation && it.session == fingerprint }
+            val entry = exportList?.currentImportSelection(selected) ?: return
+            if (observed == null || !canReadProviderPage() || !hasWindowFocus() ||
+                !accountVerified || fingerprint == null || verifiedFingerprint != fingerprint ||
+                completedFilesDialogOpen || pendingProviderPrompt() != ProviderActionPrompt.None ||
+                rowActionPending || historyLoading || historyIssue != null || run.requestInProgress ||
                 run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) ||
                 exportList?.state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) return
             if ((run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web)) && selectedExportKey != entry.key) return
@@ -643,6 +693,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         selectedExportDocumentSignature = current.documentSignature
                         retainedFilesView = true
                         notice = null
+                        clearLinkedInDownloadSignals()
                         run.ingestSelection(current.scopedPage, ProviderExportList.selectScript(guide, accountName, current))
                     } catch (error: CancellationException) { throw error }
                     catch (failure: ReadyArchiveFailure) {
@@ -652,7 +703,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
                         if (failure.issue == "account") {
                             accountVerified = false
                             failedFingerprint = providerBrowserSessionFingerprint(guide)
-                            accountGuidance = "This provider account couldn’t be matched to the linked account. Use the linked account on the provider page."
                         }
                     }
                     catch (_: Exception) {
@@ -664,22 +714,21 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 }
                 return
             }
-            if (imported) { notice = "This export is Imported. Choose Re-import to validate it again."; return }
+            if (imported) { notice = "This export is already imported. Use its Import button to check it again."; return }
             activeReimport = null
             selectedExportKey = entry.key
             selectedExportDocumentSignature = entry.documentSignature
             retainedFilesView = true
             notice = null
             if (MetaReadyPickup.hasBoundPickup(web)) run.continueImport()
-            else run.ingestSelection(entry.scopedPage, ProviderExportList.selectScript(guide, accountName, entry))
+            else {
+                clearLinkedInDownloadSignals()
+                run.ingestSelection(entry.scopedPage, ProviderExportList.selectScript(guide, accountName, entry))
+            }
         }
         lifecycleScope.launch {
             while (isActive) {
                 try {
-                    if (pendingExplicitRequest && android.os.SystemClock.elapsedRealtime() > requestRouteDeadline) {
-                        pendingExplicitRequest = false
-                        notice = "The provider’s request controls couldn’t be verified. No export was requested."
-                    }
                     if (android.os.SystemClock.elapsedRealtime() - lastHistoryRead > 4_000L) readHistory()
                     if (canReadProviderPage()) {
                         val fingerprint = providerBrowserSessionFingerprint(guide)
@@ -693,7 +742,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             verifiedFingerprint = null
                             routedFingerprint = null
                             failedFingerprint = null
-                            accountGuidance = "Log in to ${guide.provider} on the provider page with your linked account."
                         } else {
                             if (verifiedFingerprint != fingerprint) {
                                 accountVerified = false
@@ -701,19 +749,16 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                 clearReceiptBindings()
                                 if (failedFingerprint != fingerprint || android.os.SystemClock.elapsedRealtime() >= verifyAfter) {
                                     logAccountState(guide, "verifying")
-                                    accountGuidance = "Verifying the exact linked ${guide.provider} account…"
                                     val matches = verifyProviderBrowserAccount(guide, accountId, web.settings.userAgentString)
                                     if (matches && fingerprint == providerBrowserSessionFingerprint(guide)) {
                                         verifiedFingerprint = fingerprint
                                         accountVerified = true
                                         logAccountState(guide, "verified")
                                         failedFingerprint = null
-                                        accountGuidance = null
                                     } else {
                                         logAccountState(guide, "not_matched")
                                         failedFingerprint = fingerprint
                                         verifyAfter = android.os.SystemClock.elapsedRealtime() + 30_000L
-                                        accountGuidance = "This provider account couldn’t be matched to the linked account. Log in with the correct account on the provider page."
                                     }
                                 }
                             } else accountVerified = true
@@ -733,7 +778,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                     if (navigationEntry != null) openMetaEntry(guide, policy)
                                     else {
                                         val listing = decodeProviderExportListing(web.evaluateProviderPage(ProviderExportList.snapshotScript(guide, accountName)), guide, accountName)
-                                        logExportListing(guide, listing)
                                         val files = if (retainedFilesView && guide != AccountExportGuide.LinkedIn)
                                             decodeMetaArchiveParts(web.evaluateProviderPage(MetaArchiveParts.snapshotScript(policy, accountName)), guide, accountName) else null
                                         if (!canReadProviderPage() || scannedNavigation != navigation ||
@@ -741,6 +785,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                             delay(400)
                                             continue
                                         }
+                                        logExportListing(guide, listing)
                                         listingObservation = listingObservation?.observe(scannedNavigation, fingerprint, listing.state)
                                             ?: ProviderListingObservation(scannedNavigation, fingerprint, listing.state)
                                         if (files == null) {
@@ -769,15 +814,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
                                             exportList = listing
                                             if (listing.state !in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) retainedFilesView = false
                                         }
-                                        if (pendingExplicitRequest) {
-                                            if (listing.requestAllowed) {
-                                                pendingExplicitRequest = false
-                                                run.requestNewExport(pendingRequestAllInformation, pendingAcceptWhenConfirmed)
-                                            } else if (android.os.SystemClock.elapsedRealtime() > requestRouteDeadline) {
-                                                pendingExplicitRequest = false
-                                                notice = "The provider’s request controls couldn’t be verified. No export was requested."
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -798,9 +834,34 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 delay(1_000L)
             }
         }
+        fun operating(): Boolean = rowActionPending || pendingConfirmation != null ||
+            run.requestInProgress || run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)
+        fun cancelAndClose() {
+            resumedImportJob?.cancel()
+            run.cancel()
+            finish()
+        }
+        fun requestExport() {
+            val fingerprint = providerBrowserSessionFingerprint(guide)
+            val listing = exportList ?: return
+            val observation = listingObservation ?: return
+            if (operating() || listing.hasPendingRequest || !canReadProviderPage() || !hasWindowFocus() || !accountVerified ||
+                fingerprint == null || verifiedFingerprint != fingerprint || !observation.settled ||
+                observation.navigation != navigation || observation.session != fingerprint ||
+                observation.state != listing.state || !listing.requestAllowed || historyLoading || historyIssue != null ||
+                completedFilesDialogOpen || completedFilesContextChanged || run.uncertainHandoff ||
+                MetaReadyPickup.hasBoundPickup(web) || MetaReadyPickup.isInvalidated(web) ||
+                pendingProviderPrompt() != ProviderActionPrompt.None) return
+            notice = null
+            activeReimport = null
+            clearReceiptBindings()
+            run.requestNewExport(includeAllInformation = false, createExport = true)
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (pendingConfirmation == null && pageLoad == PageLoad.Ready && web.canGoBack()) web.goBack() else finish()
+                if (operating()) cancelAndClose()
+                else if (pageLoad == PageLoad.Ready && web.canGoBack()) web.goBack()
+                else finish()
             }
         })
         setContent {
@@ -809,108 +870,71 @@ class AccountExportBrowserActivity : ComponentActivity() {
                   BoxWithConstraints(Modifier.fillMaxSize()) {
                     val paneMaxHeight = (maxHeight * 0.40f).coerceAtMost(220.dp)
                     val paneScroll = rememberScrollState()
-                    var menuOpen by remember { mutableStateOf(false) }
-                    var guideOpen by remember { mutableStateOf(false) }
-                    var historyOpen by remember { mutableStateOf(false) }
-                    var confirmingOption by remember { mutableStateOf(false) }
-                    var includeAllInformation by remember { mutableStateOf(false) }
+                    val copy = ProviderBrowserCopy(guide)
                     val typing = WindowInsets.isImeVisible || WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                    // Request new export confirms in a dialog; Create export in the verified No export ready state is the confirmation.
-                    fun startRequest(allInformation: Boolean, acceptWhenConfirmed: Boolean) {
-                        if (!rowActionPending && !pendingExplicitRequest && !historyLoading && historyIssue == null && !completedFilesDialogOpen &&
-                            run.phase !in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) && exportList?.requestAllowed == true &&
-                            accountVerified && verifiedFingerprint == providerBrowserSessionFingerprint(guide) && !run.uncertainHandoff && !MetaReadyPickup.hasBoundPickup(web)) {
-                            activeReimport = null
-                            clearReceiptBindings()
-                            pendingExplicitRequest = true
-                            pendingRequestAllInformation = allInformation
-                            pendingAcceptWhenConfirmed = acceptWhenConfirmed
-                            requestRouteDeadline = android.os.SystemClock.elapsedRealtime() + 30_000L
-                            openGuide()
-                        }
-                    }
-                    val accountInstruction = if (accountName.isBlank()) "Sign in on the provider page with the account you connected to Mux."
+                    val accountInstruction = if (accountName.isBlank()) "Sign in with the account you connected to Mux."
                         else "Sign in on the provider page with the same account as $accountName in Mux."
-                    Column(Modifier.safeDrawingPadding().imePadding()) {
-                        // The back arrow closes the browser; the system back gesture still steps back in the page.
+                    Column(Modifier.safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = ::finish, modifier = Modifier.testTag("provider-export-back")) {
-                                Icon(Glyphs.Back, contentDescription = "Close", modifier = Modifier.size(22.dp))
+                            IconButton(onClick = { if (operating()) cancelAndClose() else finish() },
+                                modifier = Modifier.testTag("provider-export-back")) {
+                                Icon(Glyphs.Back, contentDescription = if (operating()) "Cancel" else "Close", modifier = Modifier.size(22.dp))
                             }
-                            val title = if (mode == AccountExportMode.Request) "${guide.provider} export request" else "${guide.provider} import"
-                            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                            Text(copy.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (!typing) Box {
-                                IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag("provider-export-menu")) {
-                                    Icon(Glyphs.More, contentDescription = "More options", modifier = Modifier.size(22.dp))
-                                }
-                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    DropdownMenuItem(text = { Text("Import history") },
-                                        onClick = { menuOpen = false; historyOpen = true; refreshHistory() })
-                                    DropdownMenuItem(text = { Text("Show setup guide") },
-                                        onClick = { menuOpen = false; guideOpen = true })
-                                    DropdownMenuItem(text = { Text("Open in browser") },
-                                        onClick = { menuOpen = false; openInBrowser(guide) })
-                                }
-                            }
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
-                            AndroidView(factory = { web.also { it.doOnLayout {
-                                if (pickup == null) openGuide()
-                                else {
-                                    pageLoad = PageLoad.Ready
-                                    web.evaluateJavascript(installDownloadObserver(), null)
-                                    followDownload()
-                                }
-                            } } }, modifier = Modifier.fillMaxSize())
-                            if (pageLoad != PageLoad.Ready) Surface(Modifier.fillMaxSize()) {
-                                if (pageLoad == PageLoad.Loading) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator()
+                            AndroidView(factory = {
+                                web.also { view ->
+                                    view.doOnLayout {
+                                        if (pickup == null) openGuide()
+                                        else {
+                                            pageLoad = PageLoad.Ready
+                                            web.evaluateJavascript(installDownloadObserver(), null)
+                                            followDownload()
+                                        }
                                     }
                                 }
+                            }, modifier = Modifier.fillMaxSize().testTag("provider-export-web"))
+                            if (pageLoad == PageLoad.Loading) Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
+                                CircularProgressIndicator()
                             }
                         }
                         val issue = run.lastImportIssue ?: resumedIssue ?: rowGuideIssue
                         val status = when {
-                            pendingExplicitRequest -> "Opening the new export request…"
                             issue != null -> if (run.lastImportIssue != null) run.status else notice ?: providerImportProblem(issue)
                             else -> foregroundProgress ?: notice ?: run.status
                         }
-                        val busy = run.phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running) ||
-                            pendingExplicitRequest || rowActionPending || historyLoading || pageLoad == PageLoad.Loading
-                        val pinned = selectedExportKey.takeIf { run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web) }
+                        val busy = operating() || historyLoading || pageLoad == PageLoad.Loading
                         val fingerprint = providerBrowserSessionFingerprint(guide)
-                        val accountState = when {
+                        val account = when {
                             accountVerified && fingerprint != null && verifiedFingerprint == fingerprint -> ProviderActionAccount.Verified
                             fingerprint == null -> ProviderActionAccount.SignedOut
                             failedFingerprint == fingerprint -> ProviderActionAccount.WrongAccount
                             else -> ProviderActionAccount.Verifying
                         }
-                        val prompt = when (MetaReadyPickup.confirmationKind(web)) {
-                            "password" -> ProviderActionPrompt.Password
-                            null -> ProviderActionPrompt.None
-                            else -> ProviderActionPrompt.Security
-                        }
+                        val listing = exportList
+                        val observation = listingObservation?.takeIf { it.navigation == navigation && it.session == fingerprint }
+                        val settled = pageLoad == PageLoad.Ready && observation?.let { it.settled && it.state == listing?.state } == true
+                        val pinned = selectedExportKey.takeIf { run.uncertainHandoff || MetaReadyPickup.hasBoundPickup(web) }
                         val mayRecheckFile = MetaReadyPickup.mayRecheckFile(web)
                         val manualGuidance = if (mayRecheckFile) MetaReadyPickup.fileGuidance(web) else MetaReadyPickup.fileGestureGuidance(web)
-                        val listing = exportList
-                        val context = ProviderActionContext(accountState, prompt, busy, pinned,
+                        val context = ProviderActionContext(account, pendingProviderPrompt(), busy, pinned,
                             listing?.state ?: ProviderExportState.Unknown,
                             localHistoryIssue = historyIssue, manualFileGuidance = manualGuidance,
                             requiresFreshBrowser = MetaReadyPickup.isInvalidated(web) || completedFilesContextChanged,
                             completedFilesDialogOpen = completedFilesDialogOpen)
-                        val currentObservation = listingObservation?.takeIf {
-                            it.navigation == navigation && it.session == fingerprint
-                        }
+                        val requestContext = if (context.listingState == ProviderExportState.Unknown &&
+                            listing?.entries.isNullOrEmpty()) context.copy(listingState = ProviderExportState.NoExports) else context
+                        val exportEnabled = settled && providerRequestPresentation(requestContext, listing?.requestAllowed == true).enabled
                         val guidance = providerImportGuide(context, run.phase, status,
-                            accountInstruction = when (accountState) {
-                                ProviderActionAccount.Verifying -> "Checking the linked ${guide.provider} account…"
-                                ProviderActionAccount.WrongAccount -> "Sign in on the provider page with the linked ${guide.provider} account."
+                            accountInstruction = when (account) {
+                                ProviderActionAccount.Verifying -> copy.verifyingAccount
+                                ProviderActionAccount.WrongAccount -> copy.wrongAccount
                                 else -> accountInstruction
                             },
                             pageMessage = when (pageLoad) {
-                                PageLoad.Loading -> "Opening ${guide.provider}…"
+                                PageLoad.Loading -> copy.opening
                                 PageLoad.Failed -> notice ?: "The provider page couldn’t load."
                                 PageLoad.Ready -> null
                             },
@@ -918,93 +942,62 @@ class AccountExportBrowserActivity : ComponentActivity() {
                             resumedConfirmation = resumeStatus.takeIf { pendingConfirmation != null },
                             issue = issue, exportListObserved = listing != null, mayRecheckFile = mayRecheckFile,
                             requestInProgress = run.requestInProgress, activeProgress = foregroundProgress,
-                            currentPageObserved = currentObservation != null,
-                            listingSettled = currentObservation?.let { it.settled && it.state == listing?.state } == true,
-                            provider = guide.provider, requestAllowed = listing?.requestAllowed == true,
-                            requestAction = if (guide == AccountExportGuide.LinkedIn) ProviderGuideAction.RequestExport else ProviderGuideAction.CreateExport)
-                        // IME visibility changes only the guide's measured space, preserving the same WebView and list scroll.
+                            canContinueRequest = run.canContinueRequest, profileChoiceVisible = run.profileChoiceVisible,
+                            currentPageObserved = observation != null, listingSettled = settled, provider = guide.provider)
+                        val guidanceLine = (guidance as? ProviderImportGuide.Instruction)?.let { instruction ->
+                            when (instruction.action) {
+                                ProviderGuideAction.SaveRequest -> instruction.takeIf { run.canRetryConfirmedRequestSave }
+                                    ?: instruction.copy(action = null)
+                                ProviderGuideAction.CreateExport, ProviderGuideAction.RequestExport,
+                                ProviderGuideAction.StopRequest -> instruction.copy(action = null)
+                                else -> instruction
+                            }
+                        } ?: when (run.outcome) {
+                            ImportOutcome.Imported -> ProviderImportGuide.Instruction("Import complete.")
+                            ImportOutcome.Queued -> ProviderImportGuide.Instruction(run.status)
+                            else -> notice?.let { ProviderImportGuide.Instruction(it) }
+                                ?: ProviderImportGuide.Instruction("${guide.provider} is preparing your export. Mux will check back.")
+                                    .takeIf { listing?.hasPendingRequest == true }
+                        }
                         val paneModifier = if (typing) Modifier.height(0.dp).clipToBounds()
                             .clearAndSetSemantics { invisibleToUser() }
                         else Modifier.heightIn(min = 64.dp.coerceAtMost(paneMaxHeight), max = paneMaxHeight)
-                        // A terminal outcome adds Close beside any recovery action.
-                        val onClose: (() -> Unit)? = if (run.outcome != null && !busy) ({ finish() }) else null
-                        // mux's automation guide sits on its own tinted surface, apart from the provider page.
                         Surface(Modifier.fillMaxWidth().then(paneModifier)
                             .semantics { testTagsAsResourceId = true }.testTag("provider-export-pane"),
                             shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
                             color = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             tonalElevation = 3.dp, shadowElevation = 6.dp) {
-                            // After a completed import the provider page moves on; report the outcome, not that page.
-                            val shown = if (run.outcome == ImportOutcome.Imported && issue == null && !busy &&
-                                guidance is ProviderImportGuide.Instruction && guidance.action != ProviderGuideAction.StopRequest)
-                                ProviderImportGuide.Instruction("Import complete.", ProviderGuideAction.BackToExports) else guidance
-                            when (shown) {
-                                ProviderImportGuide.Exports -> if (listing != null) Column {
-                                    if (run.outcome == ImportOutcome.Imported) ProviderBrowserBar(
-                                        ProviderImportGuide.Instruction("Import complete."), onClose = onClose) {}
-                                    ProviderExportRows(guide, listing, browserReceipts, receiptBindings,
-                                        completedReceiptKeys, context, scroll = paneScroll, onAction = ::ingestEntry, onRequest = {
-                                            if (providerRequestPresentation(context, exportList?.requestAllowed == true).enabled) {
-                                                includeAllInformation = false
-                                                confirmingOption = true
+                            Column {
+                                Column(Modifier.weight(1f, fill = false).verticalScroll(paneScroll)) {
+                                    guidanceLine?.let { line ->
+                                        ProviderBrowserBar(line) { action ->
+                                            when (action) {
+                                                ProviderGuideAction.BackToExports -> backToExports()
+                                                ProviderGuideAction.RetryHistory -> refreshHistory()
+                                                ProviderGuideAction.RetryImport -> run.continueImport()
+                                                ProviderGuideAction.ContinueFile -> if (MetaReadyPickup.mayRecheckFile(web)) run.continueImport()
+                                                ProviderGuideAction.ContinueRequest -> run.continueRequest()
+                                                ProviderGuideAction.SaveRequest -> if (run.canRetryConfirmedRequestSave) run.acceptRequest()
+                                                else -> Unit
                                             }
-                                        })
-                                }
-                                is ProviderImportGuide.Instruction -> ProviderBrowserBar(shown, onClose = onClose) { action ->
-                                    when (action) {
-                                        ProviderGuideAction.BackToExports -> backToExports()
-                                        ProviderGuideAction.RetryHistory -> refreshHistory()
-                                        ProviderGuideAction.RetryImport -> run.continueImport()
-                                        ProviderGuideAction.ContinueFile -> if (MetaReadyPickup.mayRecheckFile(web)) run.continueImport()
-                                        ProviderGuideAction.StopRequest -> run.stop()
-                                        ProviderGuideAction.SaveRequest -> run.acceptRequest()
-                                        // Meta's default All available information includes Followers and following.
-                                        ProviderGuideAction.CreateExport, ProviderGuideAction.RequestExport ->
-                                            startRequest(allInformation = guide != AccountExportGuide.LinkedIn, acceptWhenConfirmed = true)
+                                        }
                                     }
+                                    if (settled && listing != null && account == ProviderActionAccount.Verified &&
+                                        context.prompt == ProviderActionPrompt.None) {
+                                        ProviderExportRows(guide, listing, browserReceipts, receiptBindings, completedReceiptKeys, context,
+                                            onAction = ::ingestEntry)
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                                    if (operating()) TextButton(onClick = ::cancelAndClose,
+                                        modifier = Modifier.testTag("provider-export-cancel")) { Text("Cancel") }
+                                    TextButton(enabled = exportEnabled && listing?.hasPendingRequest != true, onClick = ::requestExport,
+                                        modifier = Modifier.testTag("provider-export-request")) { Text("Export") }
                                 }
                             }
                         }
                     }
-                    if (historyOpen) AlertDialog(
-                        onDismissRequest = { historyOpen = false },
-                        title = { Text("Import history") },
-                        text = { ProviderSavedImports(browserReceipts, historyIssue) },
-                        confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("Close") } },
-                    )
-                    if (guideOpen) AlertDialog(
-                        onDismissRequest = { guideOpen = false },
-                        title = { Text("Setup guide") },
-                        text = {
-                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(accountInstruction)
-                                Text(guide.instructions)
-                            }
-                        },
-                        confirmButton = { TextButton(onClick = { guideOpen = false }) { Text("Close") } },
-                    )
-                    if (confirmingOption) AlertDialog(
-                        onDismissRequest = { confirmingOption = false },
-                        title = { Text("Request new export?") },
-                        text = {
-                            Column {
-                                Text("Ask ${guide.provider} to prepare a new export for the verified linked account. Existing imports are kept.")
-                                if (guide != AccountExportGuide.LinkedIn) Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(checked = includeAllInformation, onCheckedChange = { includeAllInformation = it })
-                                    Text("Include all available information")
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag("provider-export-confirm-request"), onClick = {
-                                if (!confirmingOption) return@TextButton
-                                confirmingOption = false
-                                startRequest(includeAllInformation, acceptWhenConfirmed = false)
-                            }) { Text("Request new export") }
-                        },
-                        dismissButton = { TextButton(onClick = { confirmingOption = false }) { Text("Cancel") } },
-                    )
                   }
                 }
             }
@@ -1020,17 +1013,20 @@ class AccountExportBrowserActivity : ComponentActivity() {
 
     private fun logAccountState(guide: AccountExportGuide, state: String) {
         check(state in setOf("signed_out", "verifying", "verified", "not_matched"))
-        if (lastAccountDiagnostic == state) return
-        lastAccountDiagnostic = state
-        android.util.Log.i("MuxProviderExport", "${guide.network} account scope $state")
+        logDetector(guide, ProviderExportDetectorStage.Account, "result=$state")
     }
 
     private fun logExportListing(guide: AccountExportGuide, listing: ProviderExportListing) {
-        val summary = "${guide.network} export list ${listing.state.name} rows=${listing.entries.size} ready=${listing.entries.count { it.state == ProviderExportState.Ready }} processing=${listing.entries.count { it.state == ProviderExportState.Processing }} unavailable=${listing.entries.count { it.state == ProviderExportState.Unavailable }}" +
-            " issue=${listing.issue ?: "-"} requestable=${listing.requestAllowed} ${listing.diagnostic}"
-        if (lastListingDiagnostic == summary) return
-        lastListingDiagnostic = summary
-        android.util.Log.i("MuxProviderExport", summary)
+        val summary = "result=${listing.state.name} rows=${listing.entries.size} ready=${listing.entries.count { it.state == ProviderExportState.Ready }} processing=${listing.entries.count { it.state == ProviderExportState.Processing }} unavailable=${listing.entries.count { it.state == ProviderExportState.Unavailable }}" +
+            " issue=${listing.issue ?: "none"} requestable=${listing.requestAllowed} ${listing.diagnostic}"
+        logDetector(guide, ProviderExportDetectorStage.List, summary)
+    }
+
+    private fun logDetector(guide: AccountExportGuide, stage: ProviderExportDetectorStage, summary: String) {
+        val line = "page=$navigation detector=${stage.name} $summary".trimEnd()
+        if (line in exportTrace) return
+        exportTrace = (exportTrace + line).takeLast(24)
+        providerExportLog(guide.network, "provider page detection $line")
     }
 
     private fun clearReceiptBindings() {
@@ -1109,7 +1105,7 @@ class AccountExportBrowserActivity : ComponentActivity() {
                     if (checkedNavigation == navigation) openMetaEntry(guide, policy, probes - 1)
                 }, PROBE_INTERVAL_MS) else {
                     attemptedMetaEntry = true
-                    notice = "Open Export your information on the provider page, or choose Open in browser from Options."
+                    notice = "Open Export your information on the provider page, then try again."
                 }
                 return@snapshot
             }
@@ -1118,10 +1114,16 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 allowSubmit = false, requireNoDialog = true)
             web.evaluateJavascript(click) { clicked ->
                 if (clicked != "true" && canReadProviderPage() && checkedNavigation == navigation) {
-                    notice = "Open Export your information on the provider page, or choose Open in browser from Options."
+                    notice = "Open Export your information on the provider page, then try again."
                 }
             }
         })
+    }
+
+    private fun pendingProviderPrompt(): ProviderActionPrompt = when (MetaReadyPickup.confirmationKind(web)) {
+        "password" -> ProviderActionPrompt.Password
+        null -> ProviderActionPrompt.None
+        else -> ProviderActionPrompt.Security
     }
 
     private fun canReadProviderPage(): Boolean =
@@ -1139,11 +1141,6 @@ class AccountExportBrowserActivity : ComponentActivity() {
         reportLoadIssue()
     }
 
-    private fun openInBrowser(guide: AccountExportGuide) {
-        exportRun?.stop()
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(guide.url))) }
-            .onFailure { notice = "Couldn’t open the provider in your browser." }
-    }
 
     override fun onStop() {
         android.util.Log.i("MuxProviderExport", "provider browser paused")
@@ -1187,11 +1184,10 @@ class AccountExportBrowserActivity : ComponentActivity() {
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun ProviderBrowserBar(
     guidance: ProviderImportGuide.Instruction,
-    onClose: (() -> Unit)? = null,
     onAction: (ProviderGuideAction) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+        Modifier.fillMaxWidth()
             .semantics { testTagsAsResourceId = true }.testTag("provider-export-guidance")
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1203,11 +1199,8 @@ private fun ProviderBrowserBar(
         Text(guidance.text, Modifier.weight(1f).testTag("provider-export-status"), style = MaterialTheme.typography.bodyMedium)
         guidance.action?.let { action ->
             TextButton(modifier = Modifier.testTag("provider-export-guide-action"), onClick = { onAction(action) }) {
-                Text(action.label)
+                Text(if (action == ProviderGuideAction.SaveRequest) "Retry" else action.label)
             }
-        }
-        onClose?.let {
-            TextButton(modifier = Modifier.testTag("provider-export-close"), onClick = it) { Text("Close") }
         }
     }
 }

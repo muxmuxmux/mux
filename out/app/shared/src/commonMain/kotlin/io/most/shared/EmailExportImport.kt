@@ -9,8 +9,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -62,9 +64,31 @@ internal fun EmailExportImportScreen(api: Api, itemId: Long, onBack: () -> Unit)
     var chosenId by rememberSaveable(itemId, profiles?.active) { mutableStateOf<String?>(null) }
     val chosen = chosenImportAccount(accounts, chosenId)
     val title = if (guide == null) "Open import" else "${guide.provider} Import"
+    val browserGuide = chosen?.let { linkedProviderExportGuide(it, shortcut?.network.orEmpty()) }
+    val openBrowser = AccountExportBrowserHook.open
+    var browserOpened by rememberSaveable(profileId, itemId, chosen?.id) { mutableStateOf(false) }
+    var browserFailed by rememberSaveable(profileId, itemId, chosen?.id) { mutableStateOf(false) }
+    val active = LocalScreenActive.current
+    fun showBrowser() {
+        if (!active || chosen == null || browserGuide == null || openBrowser == null) return
+        browserOpened = true
+        browserFailed = runCatching {
+            openBrowser(browserGuide, chosen.id, chosen.remoteName, AccountExportMode.Check)
+        }.isFailure
+        if (!browserFailed) onBack()
+    }
+    LaunchedEffect(profileId, itemId, chosen?.id, browserGuide, openBrowser, active) {
+        if (!browserOpened) showBrowser()
+    }
 
     Scaffold(topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { BackIconButton(onBack) }) }) { padding ->
         when {
+            browserGuide != null && openBrowser != null -> Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                if (browserFailed) {
+                    Text("Couldn’t open the ${browserGuide.provider} export page")
+                    TextButton(onClick = ::showBrowser, enabled = active) { Text("Retry") }
+                } else Text("Opening ${browserGuide.provider}…")
+            }
             chosen != null && guide != null -> Column(Modifier.fillMaxSize().padding(padding)) {
                 key(chosen.id) {
                     FileImportPanel(api, chosen.id, guide.network, accountName = chosen.remoteName,

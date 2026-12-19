@@ -125,14 +125,14 @@ private suspend fun Api.shareRoute(destination: ShareDestination, thread: Thread
 
 /**
  * Puts the shared content into one destination's composer and opens it: the text joins its draft,
- * the files wait for its attachment preview. The user reviews and taps Send there.
+ * the files wait for that profile's attachment draft. The user reviews and taps Send there.
  */
-internal suspend fun Api.openShared(content: SharedContent, destination: ShareDestination) {
+internal suspend fun Api.openShared(content: SharedContent, destination: ShareDestination, profile: String) {
     when (destination) {
         is ShareDestination.Chat -> addSharedToDraft(null, destination.conversationId, content.text)
         is ShareDestination.Person -> addSharedToDraft("p:${destination.personId}", 0, content.text)
     }
-    ShareLaunch.offer(destination, content.files)
+    ShareLaunch.offer(destination, content.files, (destination as? ShareDestination.Person)?.profileId ?: profile)
     ShareHook.used(destination)
     AppNavigation.request(when (destination) {
         is ShareDestination.Chat -> NavRequest.Conversation(destination.conversationId, destination.title)
@@ -145,10 +145,13 @@ internal suspend fun Api.openShared(content: SharedContent, destination: ShareDe
 fun ShareHost(api: Api) {
     val incoming by ShareHook.incoming.collectAsState()
     val content = incoming ?: return
+    val profiles = LocalProfiles.current
+    if (profiles?.loaded == false) return
+    val draftProfile = profiles?.active ?: GlobalProfileId
     val destination = content.destination
     if (destination != null) {
         LaunchedEffect(content) {
-            val err = runAction { api.openShared(content, destination) }
+            val err = runAction { api.openShared(content, destination, draftProfile) }
             if (err != null) AppNavigation.request(when (destination) {
                 is ShareDestination.Chat -> NavRequest.Conversation(destination.conversationId, destination.title)
                 is ShareDestination.Person -> NavRequest.Person(destination.personId, destination.profileId)
@@ -163,6 +166,7 @@ fun ShareHost(api: Api) {
 @Composable
 private fun ShareChooser(api: Api, content: SharedContent, onDone: () -> Unit) {
     val profileId = LocalProfiles.current?.scopeId
+    val draftProfile = LocalProfiles.current?.active ?: GlobalProfileId
     val accounts = LocalAccounts.current
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
@@ -190,7 +194,8 @@ private fun ShareChooser(api: Api, content: SharedContent, onDone: () -> Unit) {
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             if (reviewing) {
-                ShareReview(api, content, selected.toList(), routes, profileId, onBack = { reviewing = false }, onDone = onDone)
+                ShareReview(api, content, selected.toList(), routes, profileId, draftProfile,
+                    onBack = { reviewing = false }, onDone = onDone)
                 return@Surface
             }
             Column(Modifier.fillMaxSize().imePadding()) {
@@ -201,7 +206,7 @@ private fun ShareChooser(api: Api, content: SharedContent, onDone: () -> Unit) {
                         if (selected.size == 1) {
                             val row = selected.single()
                             scope.launch {
-                                error = runAction { api.openShared(content, row.destination) }
+                                error = runAction { api.openShared(content, row.destination, draftProfile) }
                                 if (error == null) onDone()
                             }
                         } else reviewing = true
@@ -307,6 +312,7 @@ private suspend fun Api.sendSharedCopy(row: ShareRow, route: ShareRoute, text: S
 @Composable
 private fun ShareReview(
     api: Api, content: SharedContent, rows: List<ShareRow>, routes: Map<String, ShareRoute>, profileId: String?,
+    draftProfile: String,
     onBack: () -> Unit, onDone: () -> Unit,
 ) {
     val accounts = LocalAccounts.current
@@ -372,7 +378,7 @@ private fun ShareReview(
                             // Opening hands over what was shared, as a single choice would, for the user to send there.
                             val leftover = if (state is ShareSendState.Failed && route?.reviewBlock == null) content.copy(text = "", files = emptyList())
                                 else content.copy(text = text)
-                            api.openShared(leftover, row.destination)
+                            api.openShared(leftover, row.destination, draftProfile)
                             onDone()
                         }
                     }) { Text(if (blocked) "Open" else "Open chat") }

@@ -23,9 +23,15 @@ import androidx.lifecycle.lifecycleScope
 import io.most.shared.AccountExportFolders
 import io.most.shared.App
 import io.most.shared.AppNavigation
+import io.most.shared.ReleaseHistoryProgress
 import io.most.shared.CallHistoryHook
+import io.most.shared.CalendarAccess
+import io.most.shared.CalendarCollectionAccess
+import io.most.shared.CalendarHook
 import io.most.shared.requestBatteryExemption
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,11 +68,18 @@ class MainActivity : ComponentActivity() {
     // without the dialog, means Android blocked it (restricted settings, or "don't ask again").
     private var callLogAskedAt = 0L
     // The phone-app role and the phone permission (phone.md "Default phone app"), from the user's taps.
+    private val phoneRoleRefresh by lazy {
+        PhoneRoleRefresh(
+            lifecycleScope,
+            read = { withContext(Dispatchers.IO) { PhoneRole.readSnapshot(applicationContext) } },
+            publish = PhoneRole::publishSnapshot,
+        )
+    }
     private val phoneRoleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        PhoneRole.refresh(this)
+        phoneRoleRefresh.refresh()
     }
     private val phonePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        PhoneRole.refresh(this)
+        phoneRoleRefresh.refresh()
     }
     private val callLogPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val instant = android.os.SystemClock.elapsedRealtime() - callLogAskedAt < 600
@@ -128,11 +141,29 @@ class MainActivity : ComponentActivity() {
 
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
-    private var calendarWriteResult: ((Boolean) -> Unit)? = null
-    private val calendarWritePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val result = calendarWriteResult
-        calendarWriteResult = null
-        result?.invoke(granted)
+    private var calendarAccessResult: (() -> Unit)? = null
+    private val calendarAccessPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val result = calendarAccessResult
+        calendarAccessResult = null
+        result?.invoke()
+    }
+
+    private fun calendarPermissionGranted(permission: String): Boolean =
+        checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun askCalendarPermissions(vararg permissions: String, onResult: () -> Unit) {
+        val missing = permissions.filterNot(::calendarPermissionGranted)
+        if (missing.isEmpty() || calendarAccessResult != null) {
+            onResult()
+            return
+        }
+        calendarAccessResult = onResult
+        try {
+            calendarAccessPermission.launch(missing.toTypedArray())
+        } catch (_: IllegalStateException) {
+            calendarAccessResult = null
+            onResult()
+        }
     }
 
     private val contactsWritePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -261,7 +292,6 @@ class MainActivity : ComponentActivity() {
                         .putExtra(DialActivity.EXTRA_PLACE, true).putExtra(DialActivity.EXTRA_PICK_SIM, pickSim))
                 }
             }
-            io.most.shared.PhoneAppHook.dialContacts = { PhoneRole.dialContacts(applicationContext) }
             io.most.shared.PhoneAppHook.openDialPad = { number ->
                 runCatching {
                     startActivity(android.content.Intent(this, DialActivity::class.java)
@@ -269,7 +299,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        PhoneRole.refresh(this)
         if (PhoneSms.available(this)) {
             io.most.shared.PhoneSmsHook.request = {
                 if (PhoneSms.granted(this)) PhoneSms.refresh(this, enable = true)
@@ -333,15 +362,21 @@ class MainActivity : ComponentActivity() {
             if (guide == io.most.shared.AccountExportGuide.LinkedIn) LinkedInDeferredExports.forget(applicationContext, accountId)
             else MetaMonthlyExports.forget(applicationContext, accountId, guide)
         }
-        io.most.shared.CalendarHook.request = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
-        io.most.shared.CalendarHook.requestWrite = { result ->
-            if (checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                result(true)
-            } else if (calendarWriteResult != null) {
-                result(false)
-            } else {
-                calendarWriteResult = result
-                calendarWritePermission.launch(Manifest.permission.WRITE_CALENDAR)
+        CalendarHook.request = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
+        CalendarHook.requestWrite = { result ->
+            askCalendarPermissions(Manifest.permission.WRITE_CALENDAR) {
+                result(calendarPermissionGranted(Manifest.permission.WRITE_CALENDAR))
+            }
+        }
+        CalendarHook.requestCollectionAccess = { result ->
+            askCalendarPermissions(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR) {
+                val canRead = PhoneCalendar.granted(this)
+                if (canRead != (CalendarHook.access.value == CalendarAccess.On)) PhoneCalendar.start(this)
+                result(when {
+                    !canRead -> CalendarCollectionAccess.ReadDenied
+                    !calendarPermissionGranted(Manifest.permission.WRITE_CALENDAR) -> CalendarCollectionAccess.WriteDenied
+                    else -> CalendarCollectionAccess.Granted
+                })
             }
         }
         // LocalSend needs no runtime permission (localsend.md "Protocol").
@@ -356,7 +391,13 @@ class MainActivity : ComponentActivity() {
                 bitchatPermissions.launch(BitchatRadio.permissions())
             }
         }
-        val qaChecklist = loadQaChecklist(this)
+        val releasePreferences = getSharedPreferences("most", Context.MODE_PRIVATE)
+        val releaseHistoryProgress = ReleaseHistoryProgress(
+            read = { releasePreferences.getString(ReleaseHistoryProgress.PreferenceKey, null) },
+            save = { releasePreferences.edit().putString(ReleaseHistoryProgress.PreferenceKey, it).apply() },
+        )
+        val floatingMuxAIPreviouslyEnabled = getSharedPreferences("floating-mux-ai", Context.MODE_PRIVATE)
+            .getBoolean("enabled", false)
         // The core opens off the main thread, so the hub paints its snapshot meanwhile; calls to the
         // core wait for the open (views.md "Opening the app").
         lifecycleScope.launch {
@@ -375,7 +416,13 @@ class MainActivity : ComponentActivity() {
             if (startError != null) {
                 Text("mux could not start: $startError")
             } else {
-                App(AndroidCore, qaChecklist = qaChecklist)
+                AndroidConnectivityNotice(this) {
+                    App(
+                        AndroidCore,
+                        floatingMuxAIPreviouslyEnabled = floatingMuxAIPreviouslyEnabled,
+                        releaseHistoryProgress = releaseHistoryProgress,
+                    )
+                }
                 phoneToolsHost?.let { io.most.shared.MostTheme { io.most.shared.PhoneToolsOverlay(it) } }
                 BackupRestoredDialog()
                 if (DataArchivePanel.restored) {
@@ -390,6 +437,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Setup can open Main while the Activity is already resumed.
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) phoneRoleRefresh.refresh()
     }
 
     /** The core opened (or failed to): start what needs it, then route a notification's tap. */
@@ -407,6 +456,7 @@ class MainActivity : ComponentActivity() {
         if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             Notifications.appResumed = true
             tellAppVisible(true)
+            io.most.shared.FloatingMuxAIPage.setMuxForeground(true)
         }
         PhoneContacts.start(this)
         if (CallHistory.available(this)) CallHistory.start(this)
@@ -448,9 +498,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         io.most.shared.AppForeground.set(true)
         BitchatRadio.screenChanged()
-        if (mainOpened) PhoneContacts.refreshWriteAccess(this)
-        if (mainOpened) PhoneRole.refresh(this)
         if (!mainOpened) return
+        PhoneContacts.refreshWriteAccess(this)
+        phoneRoleRefresh.refresh()
+        io.most.shared.FloatingMuxAIPage.setMuxForeground(true)
         lifecycleScope.launch { AccountExportFolders.scan(applicationContext, AndroidCore) }
         lifecycleScope.launch { LinkedInDeferredExports.scan(applicationContext) }
         lifecycleScope.launch { MetaMonthlyExports.scan(applicationContext) }
@@ -473,16 +524,21 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        io.most.shared.FloatingMuxAIPage.setMuxForeground(false)
         io.most.shared.AppForeground.set(false)
         BitchatRadio.screenChanged()
         Notifications.appResumed = false
         AppDiagnostics.stopFrames(this)
-        if (mainOpened) tellAppVisible(false)
+        if (mainOpened) {
+            phoneRoleRefresh.cancel()
+            tellAppVisible(false)
+        }
         phoneTools.onResumed(false)
         super.onPause()
     }
 
     override fun onDestroy() {
+        if (mainOpened) phoneRoleRefresh.cancel()
         archiveTransfer.unbind()
         phoneTools.onDestroy()
         super.onDestroy()
@@ -493,14 +549,7 @@ class MainActivity : ComponentActivity() {
      * radio and the multicast lock follow the core's nearby.visible, which adds the grace period.
      */
     private fun tellAppVisible(visible: Boolean) {
-        Thread {
-            runCatching {
-                AndroidCore.callBlocking("app.visible", kotlinx.serialization.json.buildJsonObject {
-                    put("visible", kotlinx.serialization.json.JsonPrimitive(visible))
-                })
-                if (visible) LocalNetwork.resumeLocalSend(applicationContext)
-            }
-        }.start()
+        appVisibilityReports.trySend(applicationContext to visible)
     }
 
     /** A notification tapped while the activity exists (open or in the background). */
@@ -560,6 +609,20 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        // Own overlay focus is not an Activity pause. Report actual Activity transitions in order.
+        private val appVisibilityReports = Channel<Pair<Context, Boolean>>(Channel.CONFLATED).also { reports ->
+            CoroutineScope(Dispatchers.IO).launch {
+                for ((context, visible) in reports) {
+                    runCatching {
+                        AndroidCore.callBlocking("app.visible", kotlinx.serialization.json.buildJsonObject {
+                            put("visible", kotlinx.serialization.json.JsonPrimitive(visible))
+                        })
+                        if (visible) LocalNetwork.resumeLocalSend(context)
+                    }
+                }
+            }
+        }
+
         const val ACTION_SAVE_CONTACT = "io.most.app.SAVE_CONTACT"
         const val EXTRA_SAVE_NUMBER = "number"
         const val EXTRA_SAVE_EXISTING = "existing"

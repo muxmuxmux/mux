@@ -1,0 +1,20 @@
+{
+  "description": "Creates a new named device-local calendar collection on this Android phone in the current profile. Use when the user asks for the calendar itself without specifying a provider. Ask for the calendar's name if missing. This tool creates no event, meeting, or appointment and does not create a provider calendar.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "description": "Name of the new calendar collection, not the title of an event."
+      }
+    },
+    "required": [
+      "profile_id",
+      "title"
+    ]
+  }
+}

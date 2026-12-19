@@ -94,6 +94,31 @@ func TestReportGmailSpamMovesTheThreadAndRemembersIt(t *testing.T) {
 	}
 }
 
+func TestReportGmailSpamCleansUpWhenReceiptCannotBeSaved(t *testing.T) {
+	ctx := context.Background()
+	h, first, uids := gmailThreads(t)
+	payload, err := DecodePayload(first.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.DB.ExecContext(ctx, `CREATE TRIGGER test_refuse_mail_receipt BEFORE INSERT ON most_source_state
+		WHEN NEW.key = 'report.removed' BEGIN SELECT RAISE(ABORT, 'receipt write unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	members := h.acc.reportThread(ctx, first, payload)
+	// Only local reconciliation follows a successful IMAP command. A failing receipt write is
+	// independent of removing the local items and refreshing the affected conversation.
+	if err := h.acc.finishReportMailAction(members, uids[:2], payload.UIDValidity, ActionSpam); err == nil {
+		t.Fatal("receipt write should fail")
+	}
+	if conv, err := h.st.GetConversation(ctx, first.ConversationID); err != nil || conv != nil {
+		t.Fatalf("empty reported conversation remains: %+v, %v", conv, err)
+	}
+	if h.conv(2).Archived || len(h.items(h.conv(2).ID)) != 1 {
+		t.Fatal("cleanup changed another mail thread")
+	}
+}
+
 func TestReportGmailFailureRestoresTheInboxView(t *testing.T) {
 	ctx := context.Background()
 	h, first, uids := gmailThreads(t)

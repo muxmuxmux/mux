@@ -22,9 +22,11 @@ enum class PickSource { Camera, Gallery, File, Contact, Event }
 /**
  * Opens the system picker for a source. [onPicked] gets the copied file, or null after cancellation.
  * [onGalleryPicked] opts into a multiple-file Gallery result, empty after cancellation.
+ * [imagesOnly] limits the gallery to photos on platforms with a typed photo picker.
  */
 @Composable
 expect fun rememberPicker(
+    imagesOnly: Boolean = false,
     onPicked: (PickSource, PickedFile?) -> Unit,
     onError: (String) -> Unit,
     onGalleryPicked: ((List<PickedFile>) -> Unit)? = null,

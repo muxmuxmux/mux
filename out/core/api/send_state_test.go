@@ -81,10 +81,8 @@ func TestSentence(t *testing.T) {
 	}
 }
 
-// A tapped suggested reply in the mux assistant chat is a trusted instruction, and its words set
-// the turn's action intent. A reply that quotes injected data must not make an action phrase one
-// tap away there, while other chats keep it (mux-ai.md "Prompt-injection safety").
-func TestMuxAIChatOffersOnlyReadOnlySuggestions(t *testing.T) {
+// Assistant reply suggestions come from the user's reply bank, just like other chats.
+func TestMuxAIChatSuggestionsUseTheReplyBank(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := context.Background()
 	var opened struct {
@@ -114,12 +112,12 @@ func TestMuxAIChatOffersOnlyReadOnlySuggestions(t *testing.T) {
 
 	mux := suggestTexts(t, c, map[string]any{"conversation_id": opened.ConversationID})
 	for _, s := range mux {
-		if !muxai.DeriveIntent(s).Empty() || strings.Contains(s, "example.com") {
-			t.Fatalf("mux assistant chat offers an action phrase %q in %v", s, mux)
+		if strings.Contains(s, "example.com") {
+			t.Fatalf("mux assistant chat offers a phrase from untrusted data %q in %v", s, mux)
 		}
 	}
 	if !contains(mux, "Tell me more") || !contains(mux, "Thanks") {
-		t.Fatalf("read-only pinned replies missing in the mux assistant chat: %v", mux)
+		t.Fatalf("pinned replies missing in the mux assistant chat: %v", mux)
 	}
 	if other := suggestTexts(t, c, map[string]any{"conversation_id": friend}); !contains(other, "Yes, forward it") {
 		t.Fatalf("an ordinary chat lost the user's own phrase: %v", other)

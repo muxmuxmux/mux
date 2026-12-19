@@ -231,7 +231,7 @@ fun BlastScreen(
             }
             if (chatSearch.open && ChatSearchPanel(
                     api, chatSearch, "Search this Blast",
-                    group?.searchNetworks.orEmpty(),
+                    group?.searchNetworks.orEmpty(), blastId = blastId,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     fetch = { q -> api.searchBlast(blastId, q).map {
                         TimelineEntry(it.kind, it.ts, it.conversation?.network.orEmpty(), it.item, broadcast = it.broadcast)

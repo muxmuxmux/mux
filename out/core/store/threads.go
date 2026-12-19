@@ -1,7 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,7 +37,9 @@ type Thread struct {
 	AccountIDs               []string       `json:"account_ids"`
 	LastActivityTS           int64          `json:"last_activity_ts"`
 	UnreadCount              int            `json:"unread_count"`
-	Muted                    bool           `json:"muted"`
+	// UnreadConversations attributes the row totals to their visible member conversations.
+	UnreadConversations map[int64]ThreadUnread `json:"unread_conversations,omitempty"`
+	Muted               bool                   `json:"muted"`
 	// UnreadMention marks a row with an unread message that mentions the user, even when muted
 	// (views.md "Hub list").
 	UnreadMention  bool   `json:"unread_mention,omitempty"`
@@ -60,9 +64,11 @@ type Thread struct {
 	PreviewCall  *CallPreview  `json:"preview_call,omitempty"`
 	PreviewEvent *EventPreview `json:"preview_event,omitempty"`
 	// User-curated state (views.md "Drafts", "Archive", "Reminders and snooze").
-	Draft    string    `json:"draft,omitempty"`
-	Archived bool      `json:"archived,omitempty"`
-	Reminder *Reminder `json:"reminder,omitempty"`
+	Draft string `json:"draft,omitempty"`
+	// The exact child channel to open when its draft supplies this preview.
+	DraftConversationID int64     `json:"draft_conversation_id,omitempty"`
+	Archived            bool      `json:"archived,omitempty"`
+	Reminder            *Reminder `json:"reminder,omitempty"`
 	// Hidden marks a hidden person's thread with no activity since the hide; Blocked a person
 	// blocked in mux (people.md "Hiding, blocking and forgetting").
 	Hidden  bool `json:"hidden,omitempty"`
@@ -80,6 +86,11 @@ type Thread struct {
 	// TrackingType is a tracking chat's type ("deliveries", "flights", …, "trips"), for the rail's
 	// Deliveries and Travel groups (views.md "Channel rail").
 	TrackingType string `json:"tracking_type,omitempty"`
+}
+
+type ThreadUnread struct {
+	Count   int  `json:"count"`
+	Mention bool `json:"mention,omitempty"`
 }
 
 // HubFilter narrows the hub list. Empty fields do not filter.
@@ -123,6 +134,12 @@ type HubFilter struct {
 	SearchTitles bool `json:"-"`
 	// ThreadID keeps only that thread's conversations, for GetThread.
 	ThreadID string `json:"-"`
+	// PersonIDs keeps a bounded set of canonical person threads for local search results.
+	PersonIDs []int64 `json:"-"`
+
+	// PageAfter and Supplemental are supplied only by the app-local paged view.
+	PageAfter    *HubThreadCursor `json:"-"`
+	Supplemental []*Thread        `json:"-"`
 
 	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
 	// (account settings) and the conversations and persons of muted profiles.
@@ -182,6 +199,40 @@ func ThreadIDOf(c *Conversation) string {
 	return ConversationThreadID(c.ID)
 }
 
+// HubThreadCursor records the ordering boundary without requiring the anchor row to still exist.
+type HubThreadCursor struct {
+	Section        int    `json:"s"`
+	Pin            int    `json:"p,omitempty"`
+	SortTS         int64  `json:"t,omitempty"`
+	LastActivityTS int64  `json:"a,omitempty"`
+	ConversationID int64  `json:"c,omitempty"`
+	ID             string `json:"i"`
+}
+
+func (t *Thread) HubCursor(showPins bool) HubThreadCursor {
+	cursor := HubThreadCursor{
+		Section: 1, SortTS: t.sortTS(), LastActivityTS: t.LastActivityTS,
+		ConversationID: t.ConversationID, ID: t.ID,
+	}
+	if showPins && t.Pinned {
+		cursor.Section, cursor.Pin, cursor.SortTS = 0, t.PinPosition, 0
+	} else if t.Muted && !t.UnreadMention {
+		cursor.Section = 2
+	}
+	return cursor
+}
+
+func compareHubCursor(a, b HubThreadCursor) int {
+	return cmp.Or(
+		cmp.Compare(a.Section, b.Section),
+		cmp.Compare(a.Pin, b.Pin),
+		cmp.Compare(b.SortTS, a.SortTS),
+		cmp.Compare(b.LastActivityTS, a.LastActivityTS),
+		cmp.Compare(b.ConversationID, a.ConversationID),
+		cmp.Compare(a.ID, b.ID),
+	)
+}
+
 // ListThreads returns the hub in activity order, with pins first outside network filters.
 func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error) {
 	phases := newListPhases()
@@ -191,7 +242,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		`NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)`,
 		// An email thread or text chat that only carries a tracking chat's sources is listed as
 		// that chat (tracking.md "Folded in the hub").
-		`NOT EXISTS (SELECT 1 FROM most_tracking_folded tf WHERE tf.conversation_id = c.id)`}
+		`NOT EXISTS (SELECT 1 FROM most_tracking_folded tf WHERE tf.conversation_id = c.id)`, mailThreadHasActivity}
 	var args []any
 	if f.PastOnly {
 		where = append(where, `c.archived = 1`)
@@ -211,6 +262,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		where = append(where, cond)
 		args = append(args, arg)
+	}
+	if len(f.PersonIDs) > 0 {
+		where = append(where, `c.thread_kind='person' AND c.thread_person_id IN (`+placeholders(len(f.PersonIDs))+`)`)
+		for _, id := range f.PersonIDs {
+			args = append(args, id)
+		}
 	}
 	if len(f.AccountIDs) > 0 {
 		where = append(where, `c.account_id IN (`+placeholders(len(f.AccountIDs))+`)`)
@@ -300,8 +357,11 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if err != nil {
 		return nil, err
 	}
-	pins, err := s.PinnedThreads(ctx)
+	pins, err := s.PinnedThreadsForProfile(ctx, f.ProfileID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.overlayDeviceChatPins(ctx, f.ProfileID, convs, pins); err != nil {
 		return nil, err
 	}
 
@@ -367,6 +427,12 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		}
 		t.UnreadCount += c.UnreadCount
 		t.UnreadMention = t.UnreadMention || mentions[c.ID]
+		if c.UnreadCount != 0 || mentions[c.ID] {
+			if t.UnreadConversations == nil {
+				t.UnreadConversations = make(map[int64]ThreadUnread)
+			}
+			t.UnreadConversations[c.ID] = ThreadUnread{Count: c.UnreadCount, Mention: mentions[c.ID]}
+		}
 		// A thread is muted when every conversation of it is: by its own flag, its account or a profile.
 		convMuted := c.Muted || f.MutedAccounts[c.AccountID] || f.MutedConvs[c.ID] ||
 			(c.ThreadPersonID != nil && c.ThreadKind == "person" && f.MutedPersons[*c.ThreadPersonID])
@@ -404,7 +470,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 
 	phases.mark("photos_titles")
-	if err = s.decorateThreads(ctx, order); err != nil {
+	if err = s.decorateThreads(ctx, order, convs); err != nil {
 		return nil, err
 	}
 	out := make([]*Thread, 0, len(order))
@@ -444,29 +510,21 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		out = append(out, t)
 	}
 	phases.mark("decorate")
-	if err := s.addReachableNetworks(ctx, out, f.ProfileID); err != nil {
-		return nil, err
-	}
+	out = append(out, f.Supplemental...)
 	showPins := len(f.Networks) == 0
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if showPins {
-			if a.Pinned != b.Pinned {
-				return a.Pinned
-			}
-			if a.Pinned {
-				return a.PinPosition < b.PinPosition
-			}
-		}
-		// Unmuted rows, then muted rows, each by last message time (views.md "Hub list"). A muted
-		// row with an unread mention sorts with the unmuted rows.
-		if aQuiet, bQuiet := a.Muted && !a.UnreadMention, b.Muted && !b.UnreadMention; aQuiet != bQuiet {
-			return !aQuiet
-		}
-		return a.sortTS() > b.sortTS()
+	slices.SortFunc(out, func(a, b *Thread) int {
+		return compareHubCursor(a.HubCursor(showPins), b.HubCursor(showPins))
 	})
+	if f.PageAfter != nil {
+		// The first strictly later key starts the next page, even if the anchor was removed.
+		at := sort.Search(len(out), func(i int) bool { return compareHubCursor(out[i].HubCursor(showPins), *f.PageAfter) > 0 })
+		out = out[at:]
+	}
 	if f.Limit > 0 && len(out) > f.Limit {
 		out = out[:f.Limit]
+	}
+	if err := s.addReachableNetworks(ctx, out, f.ProfileID); err != nil {
+		return nil, err
 	}
 	phases.mark("reachable_sort")
 	if err = s.applyGroupAvatarMembers(ctx, out); err != nil {
@@ -614,7 +672,7 @@ func (s *Store) PersonTimeline(ctx context.Context, personID int64, q TimelineQu
 	}
 	out := make([]*TimelineEntry, 0, len(items))
 	for _, it := range items {
-		out = append(out, &TimelineEntry{Type: "item", TS: it.TS, Network: networks[it.AccountID], Item: it})
+		out = append(out, &TimelineEntry{Type: "item", TS: it.timelineTS(), Network: networks[it.AccountID], Item: it})
 	}
 	return out, nil
 }
@@ -647,7 +705,7 @@ func (s *Store) personActivity(ctx context.Context, scope string, scopeArgs []an
 			}
 			convs[it.ConversationID] = c
 		}
-		e := &TimelineEntry{Type: "item", TS: it.TS, Network: networks[it.AccountID], Item: it}
+		e := &TimelineEntry{Type: "item", TS: it.timelineTS(), Network: networks[it.AccountID], Item: it}
 		if c != nil && c.ThreadKind != "person" {
 			e.Group = c
 		}
@@ -739,7 +797,7 @@ func (s *Store) GroupTimeline(ctx context.Context, id int64, q TimelineQuery) ([
 	}
 	out := make([]*TimelineEntry, 0, len(items))
 	for _, it := range items {
-		out = append(out, &TimelineEntry{Type: "item", TS: it.TS, Network: networks[it.AccountID], Item: it})
+		out = append(out, &TimelineEntry{Type: "item", TS: it.timelineTS(), Network: networks[it.AccountID], Item: it})
 	}
 	return out, nil
 }

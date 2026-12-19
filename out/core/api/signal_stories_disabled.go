@@ -14,6 +14,6 @@ import (
 
 func configureSignalStories(context.Context, bridgev2.NetworkConnector, *localmx.Connector) {}
 
-func (c *Core) markSignalStorySeen(*graph.SeenTarget, networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+func (c *Core) markSignalStorySeen(context.Context, *graph.SeenTarget, networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
 	return networks.WhatsAppReceiptUnavailable
 }

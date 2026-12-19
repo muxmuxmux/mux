@@ -268,7 +268,8 @@ func (c *MatrixClient) handleBeacon(ctx context.Context, key networkid.PortalKey
 // beacon. It is called only for a share the user started.
 func (c *MatrixClient) StartLive(ctx context.Context, portal networkid.PortalKey, lat, lng float64, d time.Duration) (networkid.MessageID, error) {
 	roomID := id.RoomID(portal.ID)
-	if _, err := c.prepareSend(ctx, roomID); err != nil {
+	encrypted, err := c.prepareSend(ctx, roomID)
+	if err != nil {
 		return "", err
 	}
 	now := time.Now().UnixMilli()
@@ -278,29 +279,30 @@ func (c *MatrixClient) StartLive(ctx context.Context, portal networkid.PortalKey
 		return "", sendError(ctx, err)
 	}
 	c.beacons.put(resp.EventID, &beacon{key: portal, sender: c.ownID(), start: now, until: now + info.Timeout})
-	if err = c.sendBeacon(ctx, roomID, resp.EventID, lat, lng); err != nil {
+	if err = c.sendBeacon(ctx, roomID, resp.EventID, lat, lng, encrypted); err != nil {
 		return "", err
 	}
 	return networkid.MessageID(resp.EventID), nil
 }
 
-func (c *MatrixClient) sendBeacon(ctx context.Context, roomID id.RoomID, infoID id.EventID, lat, lng float64) error {
+func (c *MatrixClient) sendBeacon(ctx context.Context, roomID id.RoomID, infoID id.EventID, lat, lng float64, encrypted bool) error {
 	content := &beaconContent{
 		RelatesTo:   &beaconRelation{RelType: "m.reference", EventID: string(infoID)},
 		LocUnstable: &locationContent{URI: geoURI(lat, lng)},
 		TSUnstable:  time.Now().UnixMilli(),
 	}
-	_, err := c.cli.SendMessageEvent(ctx, roomID, event.Type{Type: beaconUnstable, Class: event.MessageEventType}, content)
+	_, err := c.sendRoomEvent(ctx, roomID, event.Type{Type: beaconUnstable, Class: event.MessageEventType}, content, encrypted)
 	return sendError(ctx, err)
 }
 
 // UpdateLive sends a new position of the user's share.
 func (c *MatrixClient) UpdateLive(ctx context.Context, portal networkid.PortalKey, msg networkid.MessageID, lat, lng float64) error {
 	roomID := id.RoomID(portal.ID)
-	if _, err := c.prepareSend(ctx, roomID); err != nil {
+	encrypted, err := c.prepareSend(ctx, roomID)
+	if err != nil {
 		return err
 	}
-	return c.sendBeacon(ctx, roomID, id.EventID(msg), lat, lng)
+	return c.sendBeacon(ctx, roomID, id.EventID(msg), lat, lng, encrypted)
 }
 
 // StopLive ends the user's share: a beacon_info with live false.

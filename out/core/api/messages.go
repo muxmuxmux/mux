@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,8 @@ import (
 // Features is what a conversation's connector supports, so the UI offers only those actions.
 type Features struct {
 	Reply             bool     `json:"reply"`
+	ChannelThreads    bool     `json:"channel_threads"`
+	CanReplyInThread  bool     `json:"can_reply_in_thread"`
 	React             bool     `json:"react"`
 	MaxReactions      int      `json:"max_reactions,omitempty"` // per person; 0 = no limit
 	AllowedReactions  []string `json:"allowed_reactions,omitempty"`
@@ -118,6 +121,15 @@ func (c *Core) chatRoomFor(conv *store.Conversation) (*chatRoom, error) {
 		receiver = localmx.LoginOfAccount(bridgeID, conv.AccountID)
 	}
 	if receiver != "" {
+		if bridgeID == "instagram" {
+			acc, err := c.Store.GetAccount(c.ctx, localmx.AccountID(bridgeID, receiver))
+			if err != nil {
+				return nil, err
+			}
+			if acc != nil && acc.LoggedOutLocally() {
+				return r, nil
+			}
+		}
 		r.login = h.br.GetCachedUserLoginByID(receiver)
 	}
 	return r, nil
@@ -158,7 +170,7 @@ func (c *Core) textSendState(conv *store.Conversation, f *Features) (bool, strin
 		return false, "Phone calls are history only. Nothing can be sent here."
 	case conv.Network == "tracking":
 		return false, "Tracking chats only show what mux finds. Nothing can be sent here."
-	case muxAIConversation(conv), kdeconnectConversation(conv), bitchatConversation(conv), localsendConversation(conv),
+	case muxChatConversation(conv), muxAIConversation(conv), kdeconnectConversation(conv), bitchatConversation(conv), localsendConversation(conv),
 		conv.Network == steamNetwork, conv.Network == store.GitHubNetwork:
 		if f.UnavailableReason != "" {
 			return false, sentence(f.UnavailableReason)
@@ -192,6 +204,7 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	if conv == nil {
 		return f, nil
 	}
+	f.ChannelThreads = channelThreadHistory(conv)
 	convID := conv.ID
 	policy, saved := c.chatPrivacy(conv)
 	f.ShowInIncognito = saved
@@ -254,6 +267,10 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 		}
 		return f, nil
 	}
+	if muxChatConversation(conv) {
+		c.muxChatFeatures(conv, f)
+		return f, nil
+	}
 	if bitchatConversation(conv) {
 		c.bitchatFeatures(conv, f)
 		return f, nil
@@ -267,8 +284,15 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 		return f, nil
 	}
 	if muxAIConversation(conv) {
-		if _, sel := c.muxAIProviders(); sel.ProviderID == "" {
-			f.UnavailableReason = "Add a mux assistant account to chat"
+		providers, selection := c.muxAIProviders()
+		if selection.ProviderID == muxAIGraniteID {
+			if !c.muxAIGraniteInstalled() {
+				f.UnavailableReason = errMuxAIGraniteDownloadRequired.Error()
+			}
+			return f, nil
+		}
+		if !slices.ContainsFunc(providers, func(p muxAIProvider) bool { return p.ID == selection.ProviderID && p.Ready }) {
+			f.UnavailableReason = "Choose a Mux AI provider to chat"
 		}
 		f.Media = muxAIMedia()
 		return f, nil
@@ -305,6 +329,8 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	_, canType := r.login.Client.(bridgev2.TypingHandlingNetworkAPI)
 	f.MaxTextLength = caps.MaxTextLength
 	f.Reply = caps.Reply.Partial()
+	f.ChannelThreads = f.ChannelThreads && caps.Thread.Partial()
+	f.CanReplyInThread = f.ChannelThreads && !r.portal.UserBlocked && r.h.net.CheckExistingThread == nil
 	f.React = canReact && caps.Reaction.Partial()
 	f.MaxReactions = caps.ReactionCount
 	f.AllowedReactions = caps.AllowedReactions

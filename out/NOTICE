@@ -179,7 +179,7 @@ Components
 The full list, written by out/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
-Go modules in the core (125)
+Go modules in the core (126)
 - filippo.io/age, v1.3.2, BSD-3-Clause, https://pkg.go.dev/filippo.io/age
 - filippo.io/edwards25519, v1.2.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/edwards25519
 - filippo.io/hpke, v0.4.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/hpke
@@ -198,9 +198,10 @@ Go modules in the core (125)
 - github.com/bytemare/cryptotools, v0.0.0-20210309005813-f9985b05742f, MIT, https://github.com/bytemare/cryptotools
 - github.com/bytemare/opaque, v0.0.0-20210310201842-16a10d180656, MIT, https://github.com/bytemare/opaque
 - github.com/bytemare/voprf, v0.0.0-20210221170502-f0af88d24d16, MIT, https://github.com/bytemare/voprf
+- github.com/cbroglie/mustache, v1.4.2, MIT, https://github.com/cbroglie/mustache
 - github.com/cenkalti/backoff/v4, v4.3.0, MIT, https://github.com/cenkalti/backoff
 - github.com/cespare/xxhash/v2, v2.3.0, MIT, https://github.com/cespare/xxhash
-- github.com/coder/websocket, v1.8.15, ISC, https://github.com/coder/websocket
+- github.com/coder/websocket, v1.8.17, ISC, https://github.com/coder/websocket
 - github.com/coreos/go-systemd/v22, v22.7.0, Apache-2.0, https://github.com/coreos/go-systemd
 - github.com/Deniel9204/mautrix-googlechat, v0.2609.3-0.20261028200540-5eeada18f6ed, AGPL-3.0, https://github.com/Deniel9204/mautrix-googlechat
 - github.com/disintegration/imaging, v1.6.2, MIT, https://github.com/disintegration/imaging
@@ -233,11 +234,11 @@ Go modules in the core (125)
 - github.com/mattn/go-colorable, v0.1.15, MIT, https://github.com/mattn/go-colorable
 - github.com/mattn/go-isatty, v0.0.24, MIT, https://github.com/mattn/go-isatty
 - github.com/mattn/go-pointer, v0.0.1, MIT, https://github.com/mattn/go-pointer
-- github.com/mattn/go-sqlite3, v1.14.53, MIT, https://github.com/mattn/go-sqlite3
+- github.com/mattn/go-sqlite3, v1.14.55, MIT, https://github.com/mattn/go-sqlite3
 - github.com/munnerz/goautoneg, v0.0.0-20191010083416-a7dc8b61c822, BSD-3-Clause, https://github.com/munnerz/goautoneg
 - github.com/nyaruka/phonenumbers, v1.8.1, MIT, https://github.com/nyaruka/phonenumbers
 - github.com/openziti/secretstream, v0.1.53, MIT, https://github.com/openziti/secretstream
-- github.com/petermattis/goid, v0.0.0-20261109124353-7cfa343ad0ab, Apache-2.0, https://github.com/petermattis/goid
+- github.com/petermattis/goid, v0.0.0-20261216001037-62aa10022a66, Apache-2.0, https://github.com/petermattis/goid
 - github.com/prometheus/client_golang, v1.25.0, Apache-2.0, https://github.com/prometheus/client_golang
 - github.com/prometheus/client_model, v0.6.3, Apache-2.0, https://github.com/prometheus/client_model
 - github.com/prometheus/common, v0.72.0, Apache-2.0, https://github.com/prometheus/common
@@ -266,18 +267,18 @@ Go modules in the core (125)
 - github.com/vmihailenco/tagparser/v2, v2.0.0, BSD-2-Clause, https://github.com/vmihailenco/tagparser
 - github.com/x448/float16, v0.8.4, MIT, https://github.com/x448/float16
 - github.com/yuin/goldmark, v1.8.7, MIT, https://github.com/yuin/goldmark
-- Go standard library and runtime, 1.27.3, BSD-3-Clause, https://go.dev
+- Go standard library and runtime, 1.27.5, BSD-3-Clause, https://go.dev
 - go.mau.fi/libsignal, v0.2.3, GPL-3.0, https://pkg.go.dev/go.mau.fi/libsignal
-- go.mau.fi/mautrix-discord, v0.7.6-0.20261123104031-c0ade76546d2, AGPL-3.0, https://github.com/mautrix/discord
-- go.mau.fi/mautrix-gmessages, v0.2611.0, AGPL-3.0, https://github.com/mautrix/gmessages
+- go.mau.fi/mautrix-discord, v0.7.6-0.20261124182305-f6955f09bd13, AGPL-3.0, https://github.com/mautrix/discord
+- go.mau.fi/mautrix-gmessages, v0.2611.1-0.20261123155105-cdbe4a46c333, AGPL-3.0, https://github.com/mautrix/gmessages
 - go.mau.fi/mautrix-linkedin (github.com/muxmuxmux/linkedin), v0.2611.1-0.20261202174305-fe935a0e060b, AGPL-3.0, https://github.com/muxmuxmux/linkedin
 - go.mau.fi/mautrix-meta (github.com/muxmuxmux/meta), v0.2611.1-0.20261203125355-aa5b29fe9178, AGPL-3.0, https://github.com/muxmuxmux/meta
 - go.mau.fi/mautrix-signal (github.com/muxmuxmux/signal), v0.2611.1-0.20261202192907-c6699245a66e, AGPL-3.0, https://github.com/muxmuxmux/signal
 - go.mau.fi/mautrix-slack (github.com/muxmuxmux/slack), v0.2611.1-0.20261202212937-b541e123f733, AGPL-3.0, https://github.com/muxmuxmux/slack
 - go.mau.fi/mautrix-telegram (github.com/muxmuxmux/telegram), v0.2611.1-0.20261203140902-1c379c113b43, AGPL-3.0, https://github.com/muxmuxmux/telegram
 - go.mau.fi/mautrix-twitter (github.com/muxmuxmux/twitter), v0.2609.1-0.20261202202543-5d5eb21baeb4, AGPL-3.0, https://github.com/muxmuxmux/twitter
-- go.mau.fi/mautrix-whatsapp, v0.2611.0, AGPL-3.0, https://github.com/mautrix/whatsapp
-- go.mau.fi/util, v0.11.1, MPL-2.0, https://github.com/mautrix/go-util
+- go.mau.fi/mautrix-whatsapp, v0.2611.1-0.20261124181641-56978c6c0187, AGPL-3.0, https://github.com/mautrix/whatsapp
+- go.mau.fi/util, v0.12.0, MPL-2.0, https://github.com/mautrix/go-util
 - go.mau.fi/webp, v0.3.0, BSD-3-Clause, https://pkg.go.dev/go.mau.fi/webp
 - go.mau.fi/whatsmeow, v0.0.0-20261116172437-19d61352436f, MPL-2.0, https://github.com/tulir/whatsmeow
 - go.mau.fi/zeroconfig, v0.2.0, MPL-2.0, https://pkg.go.dev/go.mau.fi/zeroconfig
@@ -287,19 +288,19 @@ Go modules in the core (125)
 - go.uber.org/atomic, v1.12.0, MIT, https://pkg.go.dev/go.uber.org/atomic
 - go.uber.org/multierr, v1.11.0, MIT, https://pkg.go.dev/go.uber.org/multierr
 - go.uber.org/zap, v1.28.0, MIT, https://pkg.go.dev/go.uber.org/zap
-- golang.org/x/crypto, v0.59.0, BSD-3-Clause, https://go.googlesource.com/crypto
-- golang.org/x/exp, v0.0.0-20261113113407-e3970619a1a4, BSD-3-Clause, https://go.googlesource.com/exp
+- golang.org/x/crypto, v0.61.0, BSD-3-Clause, https://go.googlesource.com/crypto
+- golang.org/x/exp, v0.0.0-20261214193729-c46b427933ef, BSD-3-Clause, https://go.googlesource.com/exp
 - golang.org/x/image, v0.48.0, BSD-3-Clause, https://go.googlesource.com/image
-- golang.org/x/net, v0.62.0, BSD-3-Clause, https://go.googlesource.com/net
+- golang.org/x/net, v0.65.0, BSD-3-Clause, https://go.googlesource.com/net
 - golang.org/x/sync, v0.25.0, BSD-3-Clause, https://go.googlesource.com/sync
-- golang.org/x/sys, v0.50.0, BSD-3-Clause, https://go.googlesource.com/sys
-- golang.org/x/text, v0.44.0, BSD-3-Clause, https://go.googlesource.com/text
+- golang.org/x/sys, v0.51.0, BSD-3-Clause, https://go.googlesource.com/sys
+- golang.org/x/text, v0.45.0, BSD-3-Clause, https://go.googlesource.com/text
 - google.golang.org/genproto/googleapis/rpc, v0.0.0-20260817212433-ac3dfec99bb1, Apache-2.0, https://pkg.go.dev/google.golang.org/genproto/googleapis/rpc
 - google.golang.org/grpc, v1.85.0, Apache-2.0, https://pkg.go.dev/google.golang.org/grpc
 - google.golang.org/protobuf, v1.36.12, BSD-3-Clause, https://pkg.go.dev/google.golang.org/protobuf
 - gopkg.in/natefinch/lumberjack.v2, v2.2.1, MIT, https://pkg.go.dev/gopkg.in/natefinch/lumberjack.v2
 - gopkg.in/yaml.v3, v3.0.1, Apache-2.0 AND MIT, https://pkg.go.dev/gopkg.in/yaml.v3
-- maunium.net/go/mautrix, v0.33.0, MPL-2.0, https://github.com/mautrix/go
+- maunium.net/go/mautrix, v0.33.1-0.20261124142044-1555ca7c54c6, MPL-2.0, https://github.com/mautrix/go
 - mellium.im/reader, v0.1.0, BSD-2-Clause, https://pkg.go.dev/mellium.im/reader
 - mellium.im/sasl, v0.3.2, BSD-2-Clause, https://codeberg.org/mellium/sasl
 - mellium.im/xmlstream, v0.15.4, BSD-2-Clause AND BSD-3-Clause, https://codeberg.org/mellium/xmlstream
@@ -490,7 +491,7 @@ Native libraries (6)
 - libwebp, 1.6.0, BSD-3-Clause, https://chromium.googlesource.com/webm/libwebp
 - LLVM libc++ (Android NDK 27.1), 27.1.12297006, Apache-2.0 WITH LLVM-exception, https://libcxx.llvm.org
 - sherpa-onnx, 2.0.3, Apache-2.0, https://github.com/k2-fsa/sherpa-onnx
-- SQLite, 3.54.1, blessing (public domain), https://www.sqlite.org
+- SQLite, 3.55.0, blessing (public domain), https://www.sqlite.org
 - whisper.cpp and ggml, 1.9.5, MIT, https://github.com/ggml-org/whisper.cpp
 
 Rust crates in libsignal-ffi (351)

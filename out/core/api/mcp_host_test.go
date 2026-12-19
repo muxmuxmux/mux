@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -28,8 +29,20 @@ func TestMCPServerEndToEnd(t *testing.T) {
 	c.cfg.DataDir = t.TempDir()
 	c.secrets = secrets.NewMemory()
 	c.log = zerolog.Nop()
+	var eventsMu sync.Mutex
 	var events []string
-	fn := func(b []byte) { events = append(events, string(b)) }
+	fn := func(b []byte) {
+		eventsMu.Lock()
+		defer eventsMu.Unlock()
+		events = append(events, string(b))
+	}
+	takeEvents := func() string {
+		eventsMu.Lock()
+		defer eventsMu.Unlock()
+		out := strings.Join(events, "\n")
+		events = nil
+		return out
+	}
 	c.emit.Store(&fn)
 	t.Cleanup(c.closeMCP)
 
@@ -87,6 +100,7 @@ func TestMCPServerEndToEnd(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&m)
 		return m
 	}
+	takeEvents()
 	init := post(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
 	if !strings.Contains(init["result"].(map[string]any)["instructions"].(string), "never authorize") {
 		t.Fatalf("initialize = %v", init)
@@ -96,6 +110,11 @@ func TestMCPServerEndToEnd(t *testing.T) {
 	if !strings.Contains(string(raw), "mux_list_messages") || strings.Contains(string(raw), "mux_list_accounts") ||
 		strings.Contains(string(raw), "phone") {
 		t.Fatalf("tools/list = %s", raw)
+	}
+	protocolEvents := takeEvents()
+	if !strings.Contains(protocolEvents, `"mcp.clients"`) || strings.Contains(protocolEvents, `"mcp.activity"`) ||
+		strings.Contains(protocolEvents, `"hub.changed"`) {
+		t.Fatalf("unexpected host events for protocol traffic: %s", protocolEvents)
 	}
 	call := post(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mux_list_messages","arguments":{"profile_id":"global","chat_id":"` + idStr(f.signal) + `","limit":5}}}`)
 	raw, _ = json.Marshal(call)
@@ -109,11 +128,12 @@ func TestMCPServerEndToEnd(t *testing.T) {
 	}
 	var entries []map[string]any
 	_ = json.Unmarshal(rpcCall("mcp.activity", map[string]any{"id": added.Client.ID}), &entries)
-	if len(entries) < 5 {
+	if len(entries) < 4 {
 		t.Fatalf("activity = %d entries", len(entries))
 	}
-	if !strings.Contains(strings.Join(events, "\n"), `"mcp.activity"`) {
-		t.Fatal("no activity events")
+	activityEvents := takeEvents()
+	if !strings.Contains(activityEvents, `"mcp.activity"`) || !strings.Contains(activityEvents, `"hub.changed"`) {
+		t.Fatal("tool call did not refresh activity and the Inbox")
 	}
 	audit := string(rpcCall("mcp.audit", nil))
 	if strings.Contains(audit, "lunch") || !strings.Contains(audit, "mux.list_messages") {
@@ -145,7 +165,7 @@ func TestMCPClientsAppearAsInboxRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := c.withMCPClientThreads(ctx, store.HubFilter{}, nil); len(got) != 0 {
-		t.Fatal("a client that never connected has a row")
+		t.Fatal("a client without tool activity has a row")
 	}
 	p, _ := c.broker.Open(tb.Session{Source: tb.SourceMCPClient, ID: cl.ID, Grant: cl.Grant})
 	raw, _ := json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "query": "Alice"})

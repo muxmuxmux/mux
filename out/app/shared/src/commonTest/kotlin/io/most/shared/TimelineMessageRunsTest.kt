@@ -38,6 +38,20 @@ class TimelineMessageRunsTest {
     }
 
     @Test
+    fun ordinaryBackgroundHistorySharesDayHeadingsAndSeparatesMessageRuns() {
+        val firstMessage = first.copy(ts = 1_802_088_000_000L)
+        val nextMessage = second.copy(ts = firstMessage.ts + 60_000)
+        val olderCard = Item(101, kind = MuxAICardKind, ts = firstMessage.ts - 3 * 86_400_000)
+        val card = Item(102, kind = MuxAICardKind, ts = firstMessage.ts)
+        val rows = chatTimelineRows(listOf(olderCard, firstMessage, card, nextMessage), "signal", null, emptyList())
+        assertEquals(mapOf<Any, Long>(olderCard.id to olderCard.ts, firstMessage.id to firstMessage.ts), rows.dayStarts)
+        assertTrue(rows.runs.isEmpty())
+
+        val joined = chatTimelineRows(listOf(olderCard, firstMessage, nextMessage), "signal", null, emptyList())
+        assertEquals(mapOf(firstMessage.id to MessageRunPosition.First, nextMessage.id to MessageRunPosition.Last), joined.runs)
+    }
+
+    @Test
     fun groupsConsecutiveMessagesWithoutChangingMessageRows() {
         assertEquals(mapOf(1L to MessageRunPosition.First, 2L to MessageRunPosition.Middle, 3L to MessageRunPosition.Last),
             placements(row(first), row(second.copy(edited = true)), row(third)))

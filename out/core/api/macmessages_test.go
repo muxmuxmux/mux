@@ -2,11 +2,107 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"most/core/sources/devicecalendar"
 	"most/core/store"
 )
+
+func TestMacMessagesDeviceSyncTransfersOriginalTextOnly(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.cfg.MacHost = true
+	caption := macMessage{Row: 1, GUID: "with-file", Chat: "fixture", Time: 1700000000000,
+		Body: "Original caption", Files: []string{"fixture-private-name.png"}, FromMe: true}
+	attachment := caption
+	attachment.Row, attachment.GUID, attachment.Body = 2, "file-only", ""
+	plain := caption
+	plain.Row, plain.GUID, plain.Body, plain.Files = 3, "plain", "Attachments: the user typed this", nil
+	call(t, c, "imessage.ingest", map[string]any{"rows": []macMessage{caption, attachment, plain}, "through": 3})
+	item, err := c.Store.ItemByNativeID(c.ctx, "imessage/message/fixture/with-file")
+	if err != nil || item == nil || !strings.Contains(item.Summary, caption.Files[0]) {
+		t.Fatalf("local timeline lost attachment label: %+v, %v", item, err)
+	}
+	batch, err := c.Store.DeviceSyncExport(c.ctx, 0, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, change := range batch.Changes {
+		if !change.Removed {
+			texts = append(texts, change.Body)
+		}
+	}
+	if !slices.Equal(texts, []string{caption.Body, plain.Body}) {
+		t.Fatalf("paired history included unexpected text: %q", texts)
+	}
+}
+
+func TestMacMessagesCaptionRepairJournalsOnlyExactLegacyRows(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.cfg.MacHost = true
+	caption := macMessage{Row: 1, GUID: "exact", Chat: "fixture", Time: 1700000000000,
+		Body: "Original caption", Files: []string{"fixture-private-name.png"}, FromMe: true}
+	unverified := caption
+	unverified.Row, unverified.GUID = 2, "unverified"
+	call(t, c, "imessage.ingest", map[string]any{
+		"rows": []macMessage{caption, unverified}, "through": 2,
+	})
+	for _, row := range []macMessage{caption, unverified} {
+		item, err := c.Store.ItemByNativeID(c.ctx, "imessage/message/"+row.Chat+"/"+row.GUID)
+		if err != nil || item == nil {
+			t.Fatalf("missing native fixture row: %v", err)
+		}
+		legacy, err := json.Marshal(map[string]string{"msgtype": "m.text", "body": row.renderedBody()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Store.SetItemPayload(c.ctx, item.ID, legacy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := c.Store.DeviceSyncExport(c.ctx, 0, 64)
+	if err != nil || len(before.Changes) != 2 || !before.Changes[0].Removed || !before.Changes[1].Removed {
+		t.Fatalf("untyped legacy history should carry no text: %+v, %v", before, err)
+	}
+	unverified.Time++
+	page, err := json.Marshal(map[string]any{
+		"after": 0, "through": 2, "until": 2, "rows": []macMessage{caption, unverified},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := macMessageCaptionPlan{Until: 2}
+	if after, err := c.repairMacMessageCaptions(plan, page); err != nil || after != plan.Until {
+		t.Fatalf("repair page did not complete: %d, %v", after, err)
+	}
+	var stored macMessageCaptionPlan
+	ok, err := c.Store.SourceStateJSON(c.ctx, macMessagesAccount, macMessageCaptionState, &stored)
+	if err != nil || !ok || stored.After != stored.Until || stored.Until != 2 {
+		t.Fatalf("bad repair checkpoint: %+v, %v", stored, err)
+	}
+	if _, err := c.repairMacMessageCaptions(stored, page); err == nil {
+		t.Fatal("accepted a stale caption page")
+	}
+	// A receipt write could fail after the exact update. Replaying that same
+	// page must not write another journal row or hide the old local labels.
+	if _, err := c.repairMacMessageCaptions(plan, page); err != nil {
+		t.Fatal(err)
+	}
+	repaired, err := c.Store.DeviceSyncExport(c.ctx, before.Cursor, 64)
+	if err != nil || len(repaired.Changes) != 1 || repaired.Changes[0].Body != caption.Body ||
+		repaired.Changes[0].Item != before.Changes[0].Item || repaired.Cursor != before.Cursor+1 {
+		t.Fatalf("unexpected repair delta: %+v, %v", repaired, err)
+	}
+	if cursor := string(call(t, c, "imessage.cursor", nil)); cursor != "2" {
+		t.Fatalf("repair changed the ordinary import cursor: %s", cursor)
+	}
+	item, err := c.Store.ItemByNativeID(c.ctx, "imessage/message/fixture/exact")
+	if err != nil || item == nil || item.Summary != caption.renderedBody() {
+		t.Fatalf("repair changed the visible local message: %+v, %v", item, err)
+	}
+}
 
 func TestMacMessagesDiscoveryIsMacOnly(t *testing.T) {
 	c, _ := newBareCore(t)

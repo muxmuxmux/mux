@@ -65,6 +65,9 @@ func AccountID(network string) string { return network + ":device" }
 // nativePrefix is the card native_id prefix: native_id is "device/<key>".
 const nativePrefix = "device/"
 
+// NativeID is the stable identifier shared by full snapshots and exact native contact reads.
+func NativeID(key string) string { return nativePrefix + key }
+
 // Result says what a sync changed.
 type Result struct {
 	Cards   int `json:"cards"`
@@ -87,7 +90,7 @@ func Sync(ctx context.Context, o Options, region string, contacts []Contact) (*R
 		if strings.TrimSpace(c.Key) == "" {
 			continue
 		}
-		native := nativePrefix + c.Key
+		native := NativeID(c.Key)
 		if keep[native] {
 			continue
 		}

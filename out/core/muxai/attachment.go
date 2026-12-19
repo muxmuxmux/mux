@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"most/core/prompts"
 )
 
 // Attachments (mux-ai.md "Attachments"): files, photos and locations the user attached in the
@@ -243,6 +245,8 @@ type attachmentMeta struct {
 // attachmentWire turns one attachment item into wire messages: an image or file input in a
 // user-role message with the quoted-data envelope, or a host pseudo tool pair with the extracted
 // text, the location or the note that it could not be read.
+var unreadableAttachmentText = prompts.MustRender("tool-runtime/responses/unreadable-attachment.mustache", nil)
+
 func attachmentWire(it Item) []wireMessage {
 	a := *it.Attachment
 	if a.support == "" && a.Kind == AttachLocation && a.Location != nil {
@@ -276,7 +280,7 @@ func attachmentWire(it Item) []wireMessage {
 		return pseudoPair(it.ID, pseudoAttachment, envelope(dataEnvelope{Trust: TrustQuotedData, Kind: "attachment", Data: data,
 			Text: strings.ToValidUTF8(string(text), "�")}))
 	}
-	meta.Note = "The user attached this file, but this model cannot read it. Its content is not available."
+	meta.Note = unreadableAttachmentText
 	data, _ := json.Marshal(meta)
 	return pseudoPair(it.ID, pseudoAttachment, envelope(dataEnvelope{Trust: TrustQuotedData, Kind: "attachment", Data: data}))
 }

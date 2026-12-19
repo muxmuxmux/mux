@@ -2,7 +2,10 @@ package io.most.shared
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -81,6 +84,8 @@ internal fun desktopRedirectFields(network: String, signIn: String, returned: St
 }
 
 private val linkedInRequestHeaders = setOf("cookie", "x-li-track", "x-li-page-instance", "user-agent")
+private const val discordVerificationUrl = "https://discord.com/company-information"
+private const val discordVerificationField = "captcha_token"
 
 private object MacProviderBrowser {
     external fun open(owner: Window, jawt: String, request: ByteArray): Long
@@ -88,12 +93,21 @@ private object MacProviderBrowser {
     external fun close(handle: Long)
 }
 
-private suspend fun webCookies(params: CookiesParams, owner: Window?): Map<String, String>? = withContext(Dispatchers.IO) {
-    requireNotNull(owner)
-    check(MacEmailNative.available)
+internal fun desktopProviderRequest(params: CookiesParams): JsonObject {
+    val discordVerification = isDiscordVerification(params.networkId, params.stepId)
+    if (discordVerification) {
+        val field = params.fields.singleOrNull()
+        val source = field?.sources?.singleOrNull()
+        require(params.url == discordVerificationUrl && params.extractJs.isNotBlank() &&
+            params.waitForUrlPattern.isEmpty() && params.userAgent.isNotBlank() &&
+            field?.id == discordVerificationField && field.required &&
+            source?.type == "special" && source.name == discordVerificationField && source.cookieDomain.isEmpty()
+        )
+    }
     val fields = params.fields.map { field ->
         field.copy(sources = field.sources.filter { source ->
             source.type == "cookie" ||
+                discordVerification || // Exact single field and source validated above.
                 (params.networkId == "linkedin" && source.type == "request_header" &&
                     source.name.lowercase() in linkedInRequestHeaders) ||
                 (params.networkId == "slack" && field.id == "auth_token" &&
@@ -103,10 +117,15 @@ private suspend fun webCookies(params: CookiesParams, owner: Window?): Map<Strin
     require(!params.jsRequired && params.initialCookies.isEmpty() &&
         fields.any { it.sources.isNotEmpty() } && fields.none { it.required && it.sources.isEmpty() }
     ) { "This provider requires a different sign-in method." }
-    val request = buildJsonObject {
+    return buildJsonObject {
         put("network", params.networkId)
         put("url", params.url)
         put("waitForUrlPattern", params.waitForUrlPattern)
+        if (discordVerification) {
+            put("stepId", params.stepId)
+            put("discordVerificationScript", params.extractJs)
+            put("discordVerificationUserAgent", params.userAgent)
+        }
         putJsonArray("fields") {
             fields.filter { it.sources.isNotEmpty() }.forEach { field ->
                 addJsonObject {
@@ -126,6 +145,12 @@ private suspend fun webCookies(params: CookiesParams, owner: Window?): Map<Strin
             }
         }
     }
+}
+
+private suspend fun webCookies(params: CookiesParams, owner: Window?): Map<String, String>? = withContext(Dispatchers.IO) {
+    requireNotNull(owner)
+    check(MacEmailNative.available)
+    val request = desktopProviderRequest(params)
     val handle = MacProviderBrowser.open(owner, MacEmailNative.jawt, request.toString().encodeToByteArray())
     check(handle != 0L)
     try {
@@ -150,13 +175,16 @@ actual fun CookieLoginView(
     onCancel: () -> Unit, onRetry: () -> Unit, onFallback: () -> Unit,
 ) {
     var redirect by remember(params.url) { mutableStateOf("") }
-    var error by remember(params.url) { mutableStateOf<String?>(null) }
+    var error by remember(params) { mutableStateOf<String?>(null) }
     var opening by remember(params.url) { mutableStateOf(false) }
     val browserReturn = params.networkId in setOf("outlook", "matrix")
+    val discordVerification = isDiscordVerification(params.networkId, params.stepId)
     val scope = rememberCoroutineScope()
     val owner = LocalMacEmailWindow.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (browserReturn) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (discordVerification) {
+            "Discord needs one more check to finish this QR sign-in. Complete its verification in the attached window."
+        } else if (browserReturn) {
             "Sign in in your browser. When it returns you to the final page, paste the full address below."
         } else if (params.networkId == "slack") {
             "Sign in to Slack in the attached mux browser. If Slack says this browser is unsupported, go back and choose Email code if your workspace allows it. Signing in to Slack in your usual browser does not link it here."
@@ -187,13 +215,20 @@ actual fun CookieLoginView(
                         webCookies(params, owner)?.let(onCookies)
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
-                        error = "Could not open the secure sign-in window."
+                        error = if (discordVerification) "Could not open Discord verification. Try opening it again."
+                            else "Could not open the secure sign-in window."
                     } finally {
                         opening = false
                     }
                 }
             }
-        }) { Text(if (browserReturn) "Open in browser" else "Open secure sign-in window") }
+        }) {
+            Text(when {
+                discordVerification -> "Open Discord verification"
+                browserReturn -> "Open in browser"
+                else -> "Open secure sign-in window"
+            })
+        }
         if (browserReturn) {
             OutlinedTextField(
                 redirect, { redirect = it; error = null }, Modifier.fillMaxWidth(),
@@ -213,6 +248,5 @@ actual fun CookieLoginView(
         failure?.fallbackName?.takeIf { it.isNotBlank() }?.let { name ->
             TextButton(onClick = onFallback) { Text(name) }
         }
-        TextButton(onClick = onCancel) { Text("Cancel") }
     }
 }

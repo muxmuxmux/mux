@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Email
 import android.provider.ContactsContract.CommonDataKinds.Event
 import android.provider.ContactsContract.CommonDataKinds.GroupMembership
 import android.provider.ContactsContract.CommonDataKinds.Im
@@ -15,6 +16,7 @@ import android.provider.ContactsContract.CommonDataKinds.Relation
 import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
+import io.most.shared.CalendarNativeContact
 import io.most.shared.ContactsAccess
 import io.most.shared.PhoneContactsHook
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +71,10 @@ object PhoneContacts {
     fun start(context: Context) {
         app = context.applicationContext
         refreshWriteAccess(context)
+        PhoneContactsHook.calendarContactAccess = { granted(app) }
+        PhoneContactsHook.calendarContactLookup = { email ->
+            withContext(Dispatchers.IO) { if (granted(app)) calendarContact(email) else null }
+        }
         PhoneContactsHook.writableTargets = { lookupKey ->
             withContext(Dispatchers.IO) {
                 if (!granted(app)) emptyList() else PhoneContactWrites(app, region()).targets(lookupKey)
@@ -415,12 +421,48 @@ object PhoneContacts {
         return out
     }
 
+    private fun calendarContact(email: String): CalendarNativeContact? {
+        val uri = Uri.withAppendedPath(Email.CONTENT_LOOKUP_URI, Uri.encode(email)).buildUpon()
+            .appendQueryParameter(ContactsContract.DIRECTORY_PARAM_KEY, ContactsContract.Directory.DEFAULT.toString()).build()
+        val columns = arrayOf(Email.CONTACT_ID, Email.LOOKUP_KEY, Email.DISPLAY_NAME_PRIMARY, Email.ADDRESS,
+            Email.PHOTO_THUMBNAIL_URI, Email.IS_USER_PROFILE)
+        var contact: CalendarNativeContact? = null
+        var contactID: Long? = null
+        var photoUri: String? = null
+        app.contentResolver.query(uri, columns, null, null, null)?.use { rows ->
+            while (rows.moveToNext()) {
+                val address = rows.getString(3)?.trim().orEmpty()
+                if (!address.equals(email, ignoreCase = true)) continue
+                val id = rows.getLong(0)
+                val key = rows.getString(1).orEmpty()
+                if (id <= 0 || ContactsContract.Contacts.isEnterpriseContactId(id) || rows.getInt(5) != 0 ||
+                    key.isBlank() || key.encodeToByteArray().size > 512) return null
+                if (contactID != null && (contactID != id || contact?.key != key)) return null
+                contactID = id
+                contact = CalendarNativeContact(key, rows.getString(2).orEmpty(), address)
+                photoUri = rows.getString(4)
+            }
+        }
+        if (!granted(app)) return null
+        val thumbnail = Uri.parse(photoUri.orEmpty()).takeIf {
+            it.scheme == "content" && it.authority == ContactsContract.AUTHORITY
+        }?.toString()
+        val photo = thumbnail?.let(::photo)
+        return if (granted(app)) contact?.copy(photo = photo) else null
+    }
+
     private fun photo(uri: String?): String? {
         if (uri == null) return null
         return try {
             app.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
-                val bytes = input.readBytes()
-                if (bytes.size in 1..MAX_PHOTO_BYTES) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+                val bytes = ByteArray(MAX_PHOTO_BYTES + 1)
+                var length = 0
+                while (length < bytes.size) {
+                    val count = input.read(bytes, length, bytes.size - length)
+                    if (count <= 0) break
+                    length += count
+                }
+                if (length in 1..MAX_PHOTO_BYTES) Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP) else null
             }
         } catch (e: Exception) {
             null

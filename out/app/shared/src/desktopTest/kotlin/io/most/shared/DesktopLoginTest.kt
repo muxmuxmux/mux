@@ -1,7 +1,11 @@
 package io.most.shared
 
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class DesktopLoginTest {
@@ -30,5 +34,25 @@ class DesktopLoginTest {
         assertNull(desktopRedirectFields("matrix", start, "$base?loginToken=fixture"))
         assertNull(desktopRedirectFields("matrix", start, "$base?mux=1&loginToken=one&loginToken=two"))
         assertNull(desktopRedirectFields("matrix", start, "$base?mux=1&loginToken=fixture".replace(".com", ".com.example.org")))
+    }
+
+    @Test
+    fun discordVerificationPassesOnlyThePinnedChallengeToTheNativeSheet() {
+        val challenge = CookiesParams(
+            networkId = "discord", stepId = "fi.mau.discord.captcha",
+            url = "https://discord.com/company-information", userAgent = "fixture",
+            extractJs = "Promise.resolve({captcha_token: 'fixture'})",
+            fields = listOf(CookieField("captcha_token", required = true,
+                sources = listOf(CookieSource("special", "captcha_token")))),
+        )
+        val request = desktopProviderRequest(challenge)
+        assertEquals(challenge.extractJs, request["discordVerificationScript"]?.jsonPrimitive?.content)
+        assertEquals(challenge.userAgent, request["discordVerificationUserAgent"]?.jsonPrimitive?.content)
+        assertEquals(challenge.stepId, request["stepId"]?.jsonPrimitive?.content)
+        assertEquals("captcha_token", request["fields"]!!.jsonArray.single().jsonObject["id"]?.jsonPrimitive?.content)
+        assertFailsWith<IllegalArgumentException> { desktopProviderRequest(challenge.copy(stepId = "fi.mau.discord.cookies")) }
+        assertFailsWith<IllegalArgumentException> { desktopProviderRequest(challenge.copy(url = "https://discord.com.example.org/company-information")) }
+        assertFailsWith<IllegalArgumentException> { desktopProviderRequest(challenge.copy(fields = challenge.fields + challenge.fields)) }
+        assertFailsWith<IllegalArgumentException> { desktopProviderRequest(challenge.copy(extractJs = "")) }
     }
 }

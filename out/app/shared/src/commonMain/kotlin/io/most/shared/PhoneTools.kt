@@ -324,7 +324,7 @@ fun phoneApprovalDetails(tool: String, args: JsonObject): List<String> {
         "phone.clipboard.paste_text" -> listOf("Up to ${n("maxChars") ?: 1024} characters. You see the text before choosing whether to send it.")
         "phone.clipboard.copy_text" -> listOf("Text to copy:", s("text").orEmpty())
         "phone.photo.pick" -> listOf("Up to ${n("maxItems") ?: 1} photo(s). You choose whether to send them, downscaled and without metadata.")
-        "phone.camera.capture_photo" -> listOf("${if (s("facing") == "front") "Front" else "Back"} camera. You choose whether to send the photo.")
+        "phone.camera.capture_photo" -> listOf("Opens the system camera. Choose the lens there if available, then decide whether to send the photo.")
         "phone.contacts.pick" -> listOf("One contact's ${s("field") ?: "name"}. You see it before choosing whether to send it.")
         "phone.alarm.open_clock" -> listOf("You set the alarm or timer in Clock.")
         "phone.flashlight.on" -> listOf("Turns off by itself after 30 seconds or when you leave mux.")

@@ -38,9 +38,12 @@ func TestGroupReadPositionsSchemaUpgradePreservesAggregateStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := s.Upgrade(ctx); err != nil {
+		if err := s.upgradeTo(ctx, 48); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
 	}
 	restored, err := s.ItemByNativeID(ctx, item.NativeID)
 	if err != nil || restored == nil || restored.SendStatus != "read" {

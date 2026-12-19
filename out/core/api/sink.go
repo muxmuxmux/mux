@@ -7,6 +7,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"most/core/localmx"
+	"most/core/sources/gphotos"
 	"most/core/store"
 )
 
@@ -21,6 +22,25 @@ func (s *sink) CalendarInvitesChanged() {
 
 func (s *sink) AuthenticatedMailArrived(domain string) {
 	s.core().queueSenderFavicon(domain)
+}
+
+func (s *sink) QuietIncoming(ctx context.Context, item *store.Item) {
+	c := s.core()
+	if !analyzerInbound(item) {
+		return
+	}
+	if item.SenderIdentityID != nil {
+		blocked, err := c.reads.IdentityBlocked(ctx, *item.SenderIdentityID)
+		if err != nil || blocked {
+			return
+		}
+	}
+	cv, err := c.reads.GetConversation(ctx, item.ConversationID)
+	if err == nil && cv != nil {
+		if err := c.enqueueAnalyzerItem(ctx, item, cv, false); err != nil && ctx.Err() == nil {
+			c.log.Warn().Msg("Analyzer could not queue a live source")
+		}
+	}
 }
 
 func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
@@ -58,6 +78,9 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	if notify && !it.FromMe {
 		// The mux assistant rules see committed live items only (mux-ai.md "Event path").
 		go c.muxAIEvaluate(it, conv, notify)
+		if err := c.enqueueAnalyzerItem(ctx, it, conv, false); err != nil {
+			c.log.Warn().Msg("Analyzer could not queue a live item")
+		}
 	}
 	var call *CallDetails
 	if it.Kind == "call" {
@@ -124,6 +147,14 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		if allowed && blast == nil && deliver && it.Kind == "message" {
 			c.notificationReplies(ctx, conv, evt)
 		}
+		if c.cfg.MacHost && allowed && deliver && deliveryErr == nil && blast == nil {
+			permit, outcome := c.grantDesktopPreview(ctx, it, conv, membership, decision, category, evt["otp"] == nil)
+			if permit != nil {
+				evt["desktop_preview"] = permit
+			} else {
+				evt["desktop_preview_outcome"] = outcome
+			}
+		}
 		if allowed && deliver && it.Kind == store.KindReactionActivity {
 			evt["system_replies"] = c.replySettings(ctx).System
 			evt["reply_note"] = c.replyNote(conv)
@@ -167,14 +198,14 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	}
 	// A new Takeout export starts downloading by itself with the stored session (google-photos.md
 	// "The stored Google session").
-	if !it.FromMe && it.Kind == "email" {
+	if !it.FromMe && it.Kind == "email" && gphotos.MayContainExport(it.Summary) {
 		c.gphotosKickAuto()
 	}
 	// A new sender may join an email thread's mosaic (views.md "Hub rows").
 	if it.Kind == "email" {
 		c.queueFaviconArrival("", it.ID)
 		if !it.FromMe {
-			c.kickEmailMosaics()
+			c.queueEmailMosaics(conv.ID)
 		}
 	}
 }
@@ -203,6 +234,13 @@ func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID s
 		c.reconcileGoogleMessagesItem(ctx, nativeID)
 	}
 
+	if it, err := c.reads.AnalyzerEditedItem(ctx, conversationID, nativeID); err == nil && it != nil {
+		if cv, err := c.reads.GetConversation(ctx, conversationID); err == nil {
+			if err := c.enqueueAnalyzerItem(ctx, it, cv, true); err != nil {
+				c.log.Warn().Msg("Analyzer could not queue an edited item")
+			}
+		}
+	}
 	c.publish(map[string]any{"type": "item.changed", "conversation_id": conversationID, "native_id": nativeID})
 	if found, err := c.Store.IsCurrentPersonMultiSendAttempt(ctx, nativeID); err == nil && found {
 		c.publish(map[string]any{"type": "person.multi_send_failures.changed"})
@@ -250,7 +288,11 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		return
 	}
 	accountID := localmx.AccountID(bridgeID, st.RemoteID)
-	c.keeper.onState(accountID, string(st.StateEvent))
+	if bridgeID == "instagram" {
+		if a, err := c.Store.GetAccount(ctx, accountID); err != nil || a != nil && a.LoggedOutLocally() {
+			return
+		}
+	}
 	if st.StateEvent == status.StateTransientDisconnect {
 		// What the phone was doing when a connection dropped (apps.md "Background connection").
 		evt := c.log.Info().Str("network", bridgeID).Str("error_code", string(st.Error))
@@ -260,16 +302,15 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		evt.Msg("Connection dropped")
 		c.diag.Reconnect(bridgeID, string(st.Error))
 	}
-	c.noteConnected(accountID, st.StateEvent == status.StateConnected)
-	if st.StateEvent == status.StateConnected {
-		c.storyBridgeConnected(bridgeID)
-	}
 	ok, err := c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
 	if err != nil {
 		c.log.Err(err).Msg("Failed to save account state")
 		return
 	}
 	if !ok {
+		if a, err := c.Store.GetAccount(ctx, accountID); err != nil || a != nil && a.LoggedOutLocally() {
+			return
+		}
 		// A login that was just removed from this device can still report its disconnect; it must
 		// not come back as an account (login-and-health.md "Account settings").
 		c.mu.Lock()
@@ -280,10 +321,15 @@ func (s *sink) BridgeState(ctx context.Context, bridgeID string, st *status.Brid
 		}
 		// A login we have not seen yet (it just completed): create its account first.
 		c.upsertLoginAccount(bridgeID, st.RemoteID, st.RemoteName)
-		_, _ = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName))
+		if ok, err = c.Store.SetAccountState(ctx, accountID, string(st.StateEvent), string(st.Error), st.Message, accountName(bridgeID, st.RemoteName)); err != nil || !ok {
+			return
+		}
 	}
+	c.keeper.onState(accountID, string(st.StateEvent))
+	c.noteConnected(accountID, st.StateEvent == status.StateConnected)
 	c.publishAccount(accountID)
 	if st.StateEvent == status.StateConnected {
+		c.storyBridgeConnected(bridgeID)
 		c.accountConnected(accountID)
 	}
 }

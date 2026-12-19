@@ -23,7 +23,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 /**
- * The local-network hook for Bonjour chat (xmpp.md "Bonjour chat"). Android drops multicast
+ * The Wi-Fi link for Bonjour chat and paired Device Sync. Android drops multicast
  * packets unless an app holds a WifiManager.MulticastLock, and Go can't list interfaces on Android
  * 11 and later. So while a network wants it (lan.status), the phone is on Wi-Fi, and the app is on
  * screen (or the network runs Always), this holds the shared multicast lock under the name "bonjour"
@@ -44,6 +44,32 @@ object LocalNetwork {
     private var sent: String? = null
     private var localSendRunning = false
     private var localSendLink: String? = null
+
+    /** A fresh snapshot for Device Sync, independent of multicast and the default network. */
+    @Suppress("DEPRECATION") // All links are needed when cellular or a VPN is the default.
+    fun deviceSyncCandidates(cm: ConnectivityManager): List<String>? = try {
+        val networks = (listOfNotNull(cm.activeNetwork) + cm.allNetworks).distinct()
+        networks.flatMap { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@flatMap emptyList()
+            val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            val lan = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            if (!vpn && !lan) return@flatMap emptyList()
+            val props = cm.getLinkProperties(network) ?: return@flatMap emptyList()
+            props.linkAddresses.map { link ->
+                val ip = link.address
+                val priority = when {
+                    ip.isLinkLocalAddress -> 3
+                    vpn -> 2
+                    ip is Inet4Address && ip.isSiteLocalAddress -> 0
+                    else -> 1
+                }
+                priority to ip.hostAddress
+            }
+        }.sortedBy { it.first }.mapNotNull { it.second }.distinct()
+    } catch (_: SecurityException) {
+        null
+    }
 
     /** Starts watching Wi-Fi; called when the service starts. */
     @Synchronized
@@ -192,33 +218,42 @@ object LocalNetwork {
         if (!::app.isInitialized) return
         updateLocalSend()
         val link = link()
-        if (link != null && lanWanted(status, appVisible, onWifi = true)) {
+        val deviceSyncPrefixes = if (status.deviceSync && appVisible && link != null && link.second > 0) {
+            wifiProps?.linkAddresses.orEmpty()
+                .filter { it.address is Inet4Address }
+                .mapNotNull { address -> address.address.hostAddress?.let { "$it/${address.prefixLength}" } }
+        } else {
+            emptyList()
+        }
+        val bridgesWantLink = lanWanted(status, appVisible, onWifi = link != null)
+        if (link != null && (bridgesWantLink || deviceSyncPrefixes.isNotEmpty())) {
             acquire()
-            val key = "${link.first}/${link.second}/${link.third.joinToString(",")}"
+            val key = "${link.first}/${link.second}/${link.third.joinToString(",")}/$bridgesWantLink/${deviceSyncPrefixes.joinToString(",")}"
             if (key != sent) {
-                call(buildJsonObject {
+                val params = buildJsonObject {
                     put("active", true)
+                    put("bridge_active", bridgesWantLink)
                     put("interface", link.first)
                     put("index", link.second)
                     putJsonArray("ipv4") { link.third.forEach { add(it) } }
-                })
-                sent = key
+                    putJsonArray("devicesync_ipv4_prefixes") { deviceSyncPrefixes.forEach { add(it) } }
+                }
+                if (call(params)) sent = key
             }
         } else {
-            if (sent != null) {
-                call(buildJsonObject { put("active", false) })
+            if (sent != null && call(buildJsonObject { put("active", false) })) {
                 sent = null
             }
             release()
         }
     }
 
-    private fun call(params: JsonObject) {
-        try {
-            AndroidCore.callBlocking("lan.link", params)
-        } catch (e: Exception) {
-            Log.w(TAG, "Local network: lan.link failed", e)
-        }
+    private fun call(params: JsonObject): Boolean = try {
+        AndroidCore.callBlocking("lan.link", params)
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Local network: lan.link failed", e)
+        false
     }
 
     private fun acquire() = MulticastLocks.hold(app, "bonjour", true)

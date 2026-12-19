@@ -4,16 +4,39 @@ from pathlib import Path
 from types import SimpleNamespace
 import hashlib
 import json
+import os
+import re
 import runpy
+import shlex
 import stat
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 import zipfile
 from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "release-coordinator.py"
+ANDROID_PROOF = "mux-android-verification.json"
+ANDROID_CERT = "a3" * 32
+
+
+def write_android_proof(directory, version, code, source=None):
+    if source is None:
+        source = directory / "mux-source.zip"
+    record = {
+        "version": version,
+        "androidVersionCode": code,
+        "androidPackage": "io.most.app",
+        "androidVariant": "release",
+        "androidSigningCertSha256": ANDROID_CERT,
+        "apkSha256": hashlib.sha256((directory / "mux-android-arm64.apk").read_bytes()).hexdigest(),
+        "sourceSha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    }
+    (directory / ANDROID_PROOF).write_text(json.dumps(record))
+    return record
 
 
 class PublishTest(unittest.TestCase):
@@ -27,6 +50,8 @@ class PublishTest(unittest.TestCase):
         self.source = "a" * 40
         self.repository_id = 1468176263
         self.source_parents = []
+        self.source_verified = True
+        self.expect_play = True
         self.tree_truncated = False
         self.tree_mode = "100755"
         self.release_ref = None
@@ -37,6 +62,7 @@ class PublishTest(unittest.TestCase):
         with zipfile.ZipFile(self.args.directory / "mux-source.zip", "w") as archive:
             archive.writestr(entry, self.source_blob)
         (self.args.directory / "release-notes.md").write_text("Make release publication recoverable.")
+        self.android_record = write_android_proof(self.args.directory, self.args.version, self.args.version_code)
         self.module["assemble"](self.args)
         self.expected = self.module["verify_assets"](self.args)
         self.play_digest = self.module["sha256"](self.args.directory / "mux-play.aab")
@@ -81,7 +107,8 @@ class PublishTest(unittest.TestCase):
         if "git/ref/tags/source-v1.0.0" in str(cmd):
             return json.dumps({"object": {"sha": self.source, "type": "commit"}})
         if "git/commits/" in str(cmd):
-            return json.dumps({"sha": self.source, "tree": {"sha": "b" * 40}, "parents": self.source_parents})
+            return json.dumps({"sha": self.source, "tree": {"sha": "b" * 40}, "parents": self.source_parents,
+                               "verification": {"verified": self.source_verified}})
         if "git/trees/" in str(cmd):
             digest = hashlib.sha1(f"blob {len(self.source_blob)}\0".encode() + self.source_blob).hexdigest()
             return json.dumps({"truncated": self.tree_truncated, "tree": [
@@ -92,7 +119,7 @@ class PublishTest(unittest.TestCase):
         if "PATCH" not in cmd:
             return json.dumps(self.release)
         if "draft=false" in cmd:
-            self.assertTrue(self.play_published)
+            self.assertEqual(self.play_published, self.expect_play)
             self.release["draft"] = False
             self.events.append("github-published")
         else:
@@ -218,6 +245,7 @@ class PublishTest(unittest.TestCase):
     def test_source_tag_must_be_a_complete_standalone_match(self):
         for attr, value, message in (
             ("source_parents", ["b" * 40], "no parents"),
+            ("source_verified", False, "not GitHub-verified"),
             ("tree_truncated", True, "listing is incomplete"),
             ("tree_mode", "100644", "executable modes differ"),
             ("source_blob", b"altered data", "contents or executable modes differ"),
@@ -233,12 +261,445 @@ class PublishTest(unittest.TestCase):
             self.run_publish()
         self.assertEqual(self.events, [])
 
+    def test_github_only_publishes_and_reads_back_without_play(self):
+        self.expect_play = False
+        self.args.platforms = "android"
+        (self.args.directory / "mux-play.aab").unlink()
+        (self.args.directory / "mux-macos-arm64.zip").unlink()
+        self.module["assemble"](self.args)
+        self.expected = self.module["verify_assets"](self.args)
+        namespace = self.module["publish_github_only"].__globals__
+        with patch.dict(namespace, {"Play": lambda track: self.fail("GitHub release accessed Play")}):
+            self.module["publish_github_only"](self.args)
+            self.module["publish_github_only"](self.args)
+        self.assertFalse(self.release["draft"])
+        self.assertEqual(self.events.count("github-published"), 1)
+        self.assertEqual(self.play_reads, 0)
+        self.assertNotIn("mux-macos-arm64.zip", {asset["name"] for asset in self.release["assets"]})
+
     def test_wrong_draft_target_stops_before_upload(self):
         self.release = self.draft()
         self.release["target_commitish"] = "main"
         with self.assertRaisesRegex(ValueError, "draft must target"):
             self.run_publish()
         self.assertEqual(self.events, [])
+
+    def test_record_must_bind_package_release_variant_code_apk_and_source(self):
+        proof = self.args.directory / ANDROID_PROOF
+        for field, value in (
+            ("androidPackage", "app.getmux"), ("androidVariant", "debug"), ("androidVersionCode", "4"),
+            ("version", "1.0.1"), ("apkSha256", "a" * 64), ("sourceSha256", "b" * 64),
+            ("androidSigningCertSha256", "malformed"),
+        ):
+            with self.subTest(field=field):
+                proof.write_text(json.dumps({**self.android_record, field: value}))
+                with self.assertRaisesRegex(ValueError, "Android APK verification record"):
+                    self.run_publish()
+        proof.write_text('{"androidPackage":"other",' + json.dumps(self.android_record)[1:])
+        with self.assertRaisesRegex(ValueError, "duplicate fields"):
+            self.run_publish()
+        proof.unlink()
+        with self.assertRaisesRegex(ValueError, "verification record is missing"):
+            self.run_publish()
+        self.assertEqual(self.events, [])
+
+    def test_manifest_identity_must_match_the_verified_apk_record(self):
+        manifest = self.args.directory / "release-manifest.json"
+        expected = json.loads(manifest.read_text())
+        self.assertEqual(expected["androidSigningCertSha256"], ANDROID_CERT)
+        for field in ("androidPackage", "androidVariant", "androidSigningCertSha256"):
+            with self.subTest(field=field):
+                manifest.write_text(json.dumps({k: v for k, v in expected.items() if k != field}))
+                with self.assertRaisesRegex(ValueError, "do not match the coordinated manifest"):
+                    self.run_publish()
+        manifest.write_text(json.dumps({**expected, "androidSigningCertSha256": "b" * 64}))
+        with self.assertRaisesRegex(ValueError, "do not match the coordinated manifest"):
+            self.run_publish()
+        manifest.write_text(json.dumps({**expected, "androidVersionCode": 4.0}))
+        with self.assertRaisesRegex(ValueError, "do not match the coordinated manifest"):
+            self.run_publish()
+        self.assertNotIn(ANDROID_PROOF, self.expected)
+        self.assertEqual(self.events, [])
+
+
+class DailyPlanTest(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.dir = Path(self.scratch.name)
+        self.module = runpy.run_path(str(SCRIPT))
+        self.ns = self.module["plan_ci"].__globals__
+        self.revision, self.digest, self.source = "a" * 40, "b" * 64, "c" * 40
+        self.approval = {"revision": self.revision, "source_sha256": self.digest, "release_notes": "Fixture public notes"}
+        env = patch.dict("os.environ", {
+            "GITHUB_EVENT_NAME": "schedule", "GITHUB_SHA": self.revision,
+            "GITHUB_OUTPUT": str(self.dir / "outputs"), "GITHUB_STEP_SUMMARY": str(self.dir / "summary"),
+            "PUBLICATION_ENABLED": "true", "DAILY_ENABLED": "true", "DAILY_APPROVAL": json.dumps(self.approval),
+            # Even if copied from a combined dispatch, these values cannot select Play on schedule.
+            "PUBLISH_PLAY": "true", "SELECTED_VERSION": "5.0.0", "SELECTED_VERSION_CODE": "8",
+        }, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.steps = []
+        self.releases = []
+        stubs = patch.dict(self.ns, {
+            "tracked_release_version": lambda: ("1.0.42", 2026121301),
+            "signed_public_main": lambda sha: self.steps.append(("main", sha)),
+            "prepare": self.prepare,
+            "github_releases": lambda: self.releases,
+            "github_check": self.check_versions,
+            "verified_source_commit": lambda args: self.steps.append(("source", args.reviewed_source_sha256)) or self.source,
+            "require_release_environments": lambda platforms: self.steps.append(("environments", platforms)),
+            "check_release_tag": lambda *args, **kwargs: self.steps.append("tag"),
+        })
+        stubs.start()
+        self.addCleanup(stubs.stop)
+
+    def prepare(self, candidate):
+        self.assertEqual(candidate.revision, self.revision)
+        self.assertEqual((candidate.version, candidate.version_code), ("1.0.42", 2026121301))
+        self.assertEqual(candidate.reviewed_source_sha256, self.digest)
+        self.assertEqual(candidate.release_notes, self.approval["release_notes"])
+        self.steps.append("archive")
+        return self.digest
+
+    def check_versions(self, candidate, tag, releases):
+        self.assertEqual((candidate.version_code, tag, releases), (2026121301, "v1.0.42", self.releases))
+        self.steps.append("versions")
+        return None
+
+    def run_plan(self):
+        self.module["plan_ci"](SimpleNamespace(directory=self.dir / "inputs"))
+        return (self.dir / "outputs").read_text()
+
+    def test_daily_uses_signed_version_and_never_selects_play(self):
+        result = self.run_plan()
+        self.assertIn("build=true", result)
+        self.assertIn("daily=true", result)
+        self.assertIn("play=false", result)
+        self.assertIn("sign=true", result)
+        self.assertEqual(self.steps, [
+            ("main", self.revision), "archive", "versions", ("source", self.digest), "tag", ("environments", "android-macos"),
+        ])
+        self.assertIn("platforms=android-macos", result)
+
+    def test_android_only_requires_explicit_review_scope_and_does_not_select_play(self):
+        android = dict(self.approval, platforms="android")
+        with patch.dict("os.environ", {"DAILY_APPROVAL": json.dumps(android)}):
+            result = self.run_plan()
+        self.assertIn("platforms=android", result)
+        self.assertIn("play=false", result)
+        self.assertIn("sign=true", result)
+        self.assertEqual(self.steps[-1], ("environments", "android"))
+        for invalid in ("macos", "both", ["android"]):
+            with patch.dict("os.environ", {"DAILY_APPROVAL": json.dumps(dict(self.approval, platforms=invalid))}):
+                with self.assertRaises(ValueError):
+                    self.run_plan()
+
+    def test_daily_rechecks_approved_platforms_at_publication(self):
+        source = self.dir / "mux-source.zip"
+        source.write_bytes(b"source fixture")
+        (self.dir / "release-notes.md").write_text(self.approval["release_notes"])
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        approval = dict(self.approval, source_sha256=digest, platforms="android")
+        args = SimpleNamespace(command="publish-github", directory=self.dir, version="1.0.42", version_code=2026121301,
+                               reviewed_source_sha256=digest, platforms="android")
+        with patch.dict("os.environ", {"DAILY_APPROVAL": json.dumps(approval)}), \
+                patch.dict(self.ns, {"output": lambda *command: self.revision}):
+            self.module["check_ci_publication"](args)
+            self.assertEqual(self.steps[-1], ("environments", "android"))
+            args.platforms = "android-macos"
+            with self.assertRaisesRegex(ValueError, "approval changed"):
+                self.module["check_ci_publication"](args)
+
+    def test_missing_or_stale_approval_and_disabled_lane_do_not_build(self):
+        for key, value in (
+            ("DAILY_APPROVAL", ""),
+            ("DAILY_APPROVAL", json.dumps(dict(self.approval, revision="d" * 40))),
+            ("DAILY_ENABLED", "false"),
+            ("PUBLICATION_ENABLED", ""),
+        ):
+            with self.subTest(key=key, value=value), patch.dict("os.environ", {key: value}):
+                self.assertNotIn("build=true", self.run_plan())
+        self.assertEqual(self.steps, [])
+
+    def test_already_public_source_never_builds_again(self):
+        self.releases = [{"draft": False, "prerelease": False, "assets": [
+            {"name": "mux-source.zip", "digest": "sha256:" + self.digest, "state": "uploaded"},
+            {"name": "release-manifest.json", "state": "uploaded"},
+        ]}]
+        self.assertIn("build=false", self.run_plan())
+        self.assertEqual(self.steps, [("main", self.revision), "archive"])
+
+    def test_unavailable_review_gate_never_requests_signing(self):
+        def no_environment(platforms):
+            self.assertEqual(platforms, "android-macos")
+            raise ValueError("Configure required reviewers for fixture")
+
+        with patch.dict(self.ns, {"require_release_environments": no_environment}):
+            with self.assertRaisesRegex(ValueError, "Configure required reviewers"):
+                self.run_plan()
+        self.assertFalse((self.dir / "outputs").exists())
+
+    def test_scheduled_command_rejects_even_explicit_play_flag(self):
+        with self.assertRaisesRegex(ValueError, "explicit manual dispatch"):
+            self.module["check_ci_publication"](SimpleNamespace(command="publish"))
+
+
+class ReleaseProtectionTest(unittest.TestCase):
+    def test_daily_requires_reviewers_and_main_only_environment(self):
+        script = runpy.run_path(str(SCRIPT))
+        published = script["require_release_environments"]
+        branch = "main"
+        reviewers = [{"type": "required_reviewers", "reviewers": [{"type": "User"}]}]
+
+        def cli(*command):
+            resource = command[-1].split("/")
+            if resource[-1] == "deployment-branch-policies":
+                return json.dumps({"total_count": 1, "branch_policies": [{"name": branch, "type": "branch"}]})
+            return json.dumps({"name": resource[-1], "protection_rules": reviewers,
+                               "deployment_branch_policy": {"custom_branch_policies": True}})
+
+        with patch.dict(published.__globals__, {"output": cli}):
+            published()
+            branch = "*"
+            with self.assertRaisesRegex(ValueError, "Restrict macos-release"):
+                published()
+            reviewers.clear()
+            with self.assertRaisesRegex(ValueError, "Configure required reviewers"):
+                published()
+
+    def test_android_only_environments_never_query_the_macos_gate(self):
+        protected = runpy.run_path(str(SCRIPT))["require_release_environments"]
+        names = []
+
+        def cli(*command):
+            resource = command[-1].split("/")
+            if resource[-1] == "deployment-branch-policies":
+                return json.dumps({"total_count": 1, "branch_policies": [{"name": "main", "type": "branch"}]})
+            names.append(resource[-1])
+            return json.dumps({"name": resource[-1],
+                               "protection_rules": [{"type": "required_reviewers", "reviewers": [{"type": "User"}]}],
+                               "deployment_branch_policy": {"custom_branch_policies": True}})
+
+        with patch.dict(protected.__globals__, {"output": cli}):
+            protected("android")
+        self.assertEqual(names, ["android-release-signing", "release-publish"])
+
+    def test_stable_github_version_and_android_code_must_both_advance(self):
+        script = runpy.run_path(str(SCRIPT))
+        check = script["github_check"]
+        previous = [{
+            "tag_name": "v1.0.41", "draft": False, "prerelease": False,
+        }]
+
+        def fetch(command, **kwargs):
+            self.assertEqual(command[:4], ["gh", "release", "download", "v1.0.41"])
+            self.assertEqual(kwargs, {"check": True})
+            command[-1].write_text(json.dumps({"androidVersionCode": 2026120803}))
+
+        with patch.dict(check.__globals__, {"subprocess": SimpleNamespace(run=fetch)}):
+            with self.assertRaisesRegex(ValueError, "version would go backwards"):
+                check(SimpleNamespace(version="1.0.40", version_code=2026121301), "v1.0.40", previous)
+            with self.assertRaisesRegex(ValueError, "Android version code must advance"):
+                check(SimpleNamespace(version="1.0.42", version_code=2026120803), "v1.0.42", previous)
+            self.assertIsNone(check(SimpleNamespace(version="1.0.42", version_code=2026121301), "v1.0.42", previous))
+
+    def test_direct_signing_never_calls_play_signer_or_consumes_play_credentials(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            sdk, stage, artifacts, tools = (
+                root / "sdk/build-tools/36.0.0", root / "stage", root / "artifacts", root / "bin")
+            for path in (sdk, stage, artifacts, tools):
+                path.mkdir(parents=True)
+            (stage / "mux-unsigned.apk").write_bytes(b"fixture")
+            (artifacts / "mux-direct-unsigned.apk").write_bytes(b"fixture")
+            source = root / "source.zip"
+            source.write_bytes(b"fixture source")
+            fixtures = {
+                sdk / "zipalign": 'cp "$5" "$6"',
+                sdk / "apksigner": """while [[ "$1" != --out ]]; do shift; done
+cp "$3" "$2" """,
+                tools / "python3": 'printf "%s\n" "$1" >> "$TEST_PROOF"',
+                tools / "jarsigner": "exit 91",
+                tools / "keytool": "exit 92",
+            }
+            for path, command in fixtures.items():
+                path.write_text("#!/bin/bash\n" + command + "\n")
+                path.chmod(0o700)
+            env = {
+                "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                "ANDROID_HOME": str(root / "sdk"),
+                "RUNNER_TEMP": str(root),
+                "TEST_PROOF": str(root / "proof"),
+                "MUX_DIRECT_KEYSTORE": "ZmljdHVyZQ==",
+                "MUX_DIRECT_KEYSTORE_PASSWORD": "fixture",
+                "MUX_DIRECT_KEY_ALIAS": "fixture",
+                "MUX_DIRECT_CERT_SHA256": "a" * 64,
+            }
+            signer = SCRIPT.with_name("sign-release-android.sh")
+            subprocess.run(["bash", str(signer), str(stage), str(artifacts), str(source),
+                            "b" * 64, "1.0.42", "2026121301", "direct"], env=env, check=True)
+            self.assertEqual((artifacts / "mux-android-arm64.apk").read_bytes(), b"fixture")
+            self.assertFalse((artifacts / "mux-direct-unsigned.apk").exists())
+            self.assertFalse((artifacts / "mux-play.aab").exists())
+            self.assertEqual([Path(row).name for row in (root / "proof").read_text().splitlines()],
+                             ["mux-apk.py", "check-release-android.py"])
+            self.assertEqual(list(root.glob("mux-signing.*")), [])
+
+
+class AndroidVerificationRecordTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        directory = Path(scratch.name)
+        self.args = SimpleNamespace(
+            stage=directory, build_tools=directory, apk=directory / "mux-android-arm64.apk",
+            source=directory / "mux-source.zip", source_sha256="b" * 64, version_code="4",
+            version_name="1.0.0", cert_sha256=ANDROID_CERT, verification_record=directory / ANDROID_PROOF,
+        )
+        unsigned = directory / "mux-unsigned.apk"
+        with zipfile.ZipFile(unsigned, "w") as archive:
+            archive.writestr("AndroidManifest.xml", b"fixture manifest")
+        self.args.apk.write_bytes(unsigned.read_bytes())
+        with zipfile.ZipFile(self.args.apk, "a") as archive:
+            archive.writestr("META-INF/fixture.RSA", b"fixture signature")
+        self.record = {"package": "io.most.app", "versionCode": "4", "versionName": "1.0.0",
+                       "sourceSha256": self.args.source_sha256,
+                       "unsignedSha256": hashlib.sha256(unsigned.read_bytes()).hexdigest()}
+        (directory / "build.json").write_text(json.dumps(self.record))
+        self.badging = "package: name='io.most.app' versionCode='4' versionName='1.0.0'\napplication-label:'mux'"
+        self.certificates = f"Signer #1 certificate SHA-256 digest: {ANDROID_CERT.upper()}\n"
+        self.verify = runpy.run_path(str(SCRIPT.with_name("mux-apk.py")))["verify"]
+
+    def sdk(self, tool, *args, capture=False):
+        self.assertTrue(capture)
+        if tool.name == "aapt":
+            self.assertEqual(args, ("dump", "badging", self.args.apk))
+            return self.badging
+        self.assertEqual(tool.name, "apksigner")
+        self.assertEqual(args, ("verify", "--print-certs", self.args.apk))
+        return self.certificates
+
+    def test_receipt_records_actual_apk_metadata_and_signer(self):
+        with patch.dict(self.verify.__globals__, {"run": self.sdk}):
+            self.verify(self.args, self.record)
+        self.assertEqual(json.loads(self.args.verification_record.read_text()), {
+            "androidPackage": "io.most.app", "androidVariant": "release", "androidSigningCertSha256": ANDROID_CERT,
+            "version": "1.0.0", "androidVersionCode": 4, "sourceSha256": self.args.source_sha256,
+            "apkSha256": hashlib.sha256(self.args.apk.read_bytes()).hexdigest(),
+        })
+
+    def test_unverified_or_ambiguous_apk_never_produces_a_receipt(self):
+        for attr, value, message in (
+            ("certificates", "", "APK signer differs"),
+            ("certificates", f"Signer #1 certificate SHA-256 digest: {'1' * 64}\n", "APK signer differs"),
+            ("certificates", self.certificates + "Signer #2 certificate SHA-256 digest: invalid\n", "APK signer differs"),
+            ("badging", self.badging.replace("name='io.most.app'", "name='other' name='io.most.app'"), "duplicate fields"),
+            ("badging", self.badging + "\napplication-debuggable", "debuggable APK rejected"),
+        ):
+            with self.subTest(attr=attr, message=message), patch.object(self, attr, value), \
+                    patch.dict(self.verify.__globals__, {"run": self.sdk}):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.verify(self.args, self.record)
+                self.assertFalse(self.args.verification_record.exists())
+
+
+class ScheduledWorkflowHandoffTest(unittest.TestCase):
+    def test_scheduled_publisher_binds_the_planned_artifact_names_without_dispatch_inputs(self):
+        self.check_scheduled_artifacts("android-macos")
+
+    def test_android_only_publisher_assembles_without_a_mac_or_play_artifact(self):
+        self.check_scheduled_artifacts("android")
+
+    def check_scheduled_artifacts(self, platforms):
+        root = SCRIPT.parents[2]
+        workflow = (root / ".github/workflows/release.yml").read_text()
+        _, publish = workflow.split("\n  publish:\n", 1)
+        after_plan = workflow.split("\n  macos:\n", 1)[1]
+        self.assertNotIn("inputs.", after_plan)
+        self.assertIn("needs.plan.outputs.sign == 'true'", publish)
+        self.assertIn("needs.plan.result == 'success'", publish)
+        self.assertIn("needs.android.result == 'success'", publish)
+        self.assertIn("needs.plan.outputs.platforms == 'android' && needs.macos.result == 'skipped'", publish)
+        self.assertIn("needs.plan.outputs.platforms == 'android-macos' && needs.macos.result == 'success'", publish)
+        self.assertIn("!cancelled()", publish)
+        self.assertIn("if: needs.plan.outputs.build == 'true' && needs.plan.outputs.platforms == 'android-macos'", after_plan)
+        self.assertIn("environment: release-publish", publish)
+        _, github_step = publish.split("      - name: Publish and verify the GitHub release\n", 1)
+        github_step, play_step = github_step.split("      - name: Verify the GitHub draft, publish to Play and publish GitHub\n", 1)
+        self.assertIn("if: needs.plan.outputs.play != 'true'", github_step)
+        self.assertIn("release-coordinator.py publish-github", github_step)
+        self.assertNotIn("MUX_PLAY_", github_step)
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.play == 'true'", play_step)
+
+        revision, version, code = "a" * 40, "1.0.42", "2026121301"
+        source = b"reviewed corresponding source fixture"
+        raw = {"revision": revision, "version": version, "code": code, "platforms": platforms,
+               "digest": hashlib.sha256(source).hexdigest()}
+        bindings = dict(re.findall(
+            r"^      ([A-Z_]+): \$\{\{ needs\.plan\.outputs\.([a-z]+) \}\}$", publish, re.MULTILINE))
+        self.assertEqual(bindings, {
+            "REVISION": "revision", "VERSION": "version", "VERSION_CODE": "code", "SOURCE_DIGEST": "digest",
+            "PLATFORMS": "platforms",
+        })
+        bind = publish.split("      - name: Bind the fully verified staged artifacts\n", 1)[1]
+        bind = textwrap.dedent(bind.split("        run: |\n", 1)[1].split("      - name: ", 1)[0])
+        with tempfile.TemporaryDirectory() as temp:
+            runner = Path(temp)
+            bin_dir = runner / "bin"
+            bin_dir.mkdir()
+            git = bin_dir / "git"
+            git.write_text("#!/bin/bash\n[[ \"$*\" == 'rev-parse HEAD' ]] || exit 99\nprintf '%s\\n' \"$GITHUB_SHA\"\n")
+            git.chmod(0o700)
+            # Run the real assembly with the same Python as the test suite.
+            python = bin_dir / "python3"
+            python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+            python.chmod(0o700)
+            mac_slug = f"mux-{version}-macos-arm64"
+            mac = runner / "staged" / mac_slug
+            android = runner / "staged/mux-android-stage"
+            inputs = runner / "staged/mux-release-inputs"
+            for path in (android, inputs):
+                path.mkdir(parents=True)
+            if platforms == "android-macos":
+                mac.mkdir(parents=True)
+                package = mac / f"{mac_slug}.zip"
+                package.write_bytes(b"Mac fixture")
+                package.with_suffix(".zip.source-revision").write_text(revision)
+                package.with_suffix(".zip.sha256").write_text(f"{hashlib.sha256(package.read_bytes()).hexdigest()}  {package.name}\n")
+            (android / "mux-android-arm64.apk").write_bytes(b"Android fixture")
+            (inputs / "mux-source.zip").write_bytes(source)
+            write_android_proof(android, version, int(code), inputs / "mux-source.zip")
+            (inputs / "release-notes.md").write_text("Reviewed fixture release.")
+            env = {
+                "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
+                "RUNNER_TEMP": temp, "GITHUB_EVENT_NAME": "schedule", "GITHUB_SHA": revision,
+                **{name: raw[key] for name, key in bindings.items()},
+            }
+            bound = subprocess.run(["bash", "-c", bind], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(bound.returncode, 0, f"{bound.stdout}\n{bound.stderr}")
+            public = runner / "publish"
+            self.assertFalse((public / "mux-play.aab").exists())
+            files = {"mux-android-arm64.apk", "mux-source.zip", "release-notes.md", "release-manifest.json",
+                     "SHA256SUMS", ANDROID_PROOF}
+            if platforms == "android-macos":
+                files.add("mux-macos-arm64.zip")
+            self.assertEqual({p.name for p in public.iterdir()}, files)
+            manifest = json.loads((public / "release-manifest.json").read_text())
+            self.assertEqual((manifest["version"], manifest["androidVersionCode"]), (version, int(code)))
+            self.assertEqual((manifest["androidPackage"], manifest["androidVariant"], manifest["androidSigningCertSha256"]),
+                             ("io.most.app", "release", ANDROID_CERT))
+            self.assertEqual(manifest["assets"]["mux-source.zip"], raw["digest"])
+            self.assertNotIn(ANDROID_PROOF, manifest["assets"])
+            self.assertEqual("mux-macos-arm64.zip" in manifest["assets"], platforms == "android-macos")
+
+            public.rename(runner / "verified-public")
+            (inputs / "mux-source.zip").write_bytes(b"modified source fixture")
+            wrong = subprocess.run(["bash", "-c", bind], cwd=root, env=env, capture_output=True, text=True)
+            self.assertNotEqual(wrong.returncode, 0)
+            self.assertIn("FAILED", wrong.stdout)
+            self.assertFalse((public / "release-manifest.json").exists())
 
 
 if __name__ == "__main__":

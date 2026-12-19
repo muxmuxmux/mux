@@ -154,6 +154,13 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
         } else null
         try {
             AndroidCore.ensureStarted(context)
+            reportAnalyzerOpportunity(context)
+            val channels = readMessageChannelPolicy(
+                load = { notifications?.notificationChannels.orEmpty() },
+                id = { it.id },
+                isMuted = { it.importance == NotificationManager.IMPORTANCE_NONE },
+                canBypassDnd = { it.canBypassDnd() },
+            )
             val res = AndroidCore.callBlocking("device.state", buildJsonObject {
                 put("screen_on", power.isInteractive)
                 put("idle", power.isDeviceIdleMode)
@@ -163,9 +170,9 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
                 put("metered", runCatching { connectivity.isActiveNetworkMetered }.getOrDefault(false))
                 batteryPct()?.let { put("battery_pct", it) }
                 put("dnd", dnd())
-                put("dnd_bypass", dndBypass())
+                put("dnd_bypass", channels.dndBypass)
                 put("notifications_off", notifications?.areNotificationsEnabled() == false)
-                put("muted_channels", JsonArray(mutedChannels().map { JsonPrimitive(it) }))
+                put("muted_channels", JsonArray(channels.mutedChannels.map { JsonPrimitive(it) }))
                 put("reason", reason)
                 put("wake", wake)
             })
@@ -187,20 +194,6 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
         NotificationManager.INTERRUPTION_FILTER_NONE -> "none"
         else -> "off"
     }
-
-    /** Whether a message channel of most may sound through Do Not Disturb. */
-    private fun dndBypass(): Boolean = runCatching {
-        notifications?.notificationChannels.orEmpty().any {
-            it.id.startsWith(Notifications.MESSAGE_PREFIX) && it.canBypassDnd() && it.importance != NotificationManager.IMPORTANCE_NONE
-        }
-    }.getOrDefault(false)
-
-    /** The network or account IDs whose message channel the user turned off. */
-    private fun mutedChannels(): List<String> = runCatching {
-        notifications?.notificationChannels.orEmpty()
-            .filter { it.id.startsWith(Notifications.MESSAGE_PREFIX) && it.importance == NotificationManager.IMPORTANCE_NONE }
-            .map { it.id.removePrefix(Notifications.MESSAGE_PREFIX) }
-    }.getOrDefault(emptyList())
 
     private fun charging(): Boolean =
         context.getSystemService(BatteryManager::class.java)?.isCharging == true

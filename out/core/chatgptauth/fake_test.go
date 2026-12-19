@@ -44,6 +44,7 @@ type fakeAS struct {
 	callbackClientID *string
 	denyWith         string
 	badNonce         bool
+	email            string
 	refreshGate      chan struct{} // when set, refresh waits on it
 }
 
@@ -82,8 +83,12 @@ func (f *fakeAS) token(prefix string) string {
 }
 
 func (f *fakeAS) idToken(client, nonce string) string {
+	email := f.email
+	if email == "" {
+		email = "alice@example.com"
+	}
 	claims, _ := json.Marshal(map[string]any{"iss": f.srv.URL, "aud": client, "nonce": nonce,
-		"exp": f.now().Add(time.Hour).Unix(), "email": "alice@example.com",
+		"exp": f.now().Add(time.Hour).Unix(), "email": email,
 		"https://api.openai.com/auth": map[string]any{"chatgpt_plan_type": "plus"}})
 	enc := base64.RawURLEncoding.EncodeToString
 	return enc([]byte(`{"alg":"RS256"}`)) + "." + enc(claims) + ".c2ln"

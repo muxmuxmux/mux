@@ -17,15 +17,16 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun ThreadPinMenuItem(api: Api, scope: CoroutineScope, conversationId: Long = 0, threadId: String? = null, dismiss: () -> Unit) {
-    var info by remember(conversationId, threadId) { mutableStateOf<ThreadInfo?>(null) }
-    LaunchedEffect(api, conversationId, threadId) {
+    val profileId = LocalProfiles.current?.scopeId
+    var info by remember(conversationId, threadId, profileId) { mutableStateOf<ThreadInfo?>(null) }
+    LaunchedEffect(api, conversationId, threadId, profileId) {
         info = try {
-            if (threadId != null) api.threadInfo(threadId) else api.threadOfConversation(conversationId)
+            if (threadId != null) api.threadInfo(threadId, profileId) else api.threadOfConversation(conversationId, profileId)
         } catch (e: Exception) { e.rethrowCancellation(); null }
     }
     val i = info ?: return
     DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (i.pinned) "Unpin" else "Pin") }, onClick = {
         dismiss()
-        scope.launch { try { if (i.pinned) api.unpin(i.threadId) else api.pin(i.threadId) } catch (e: Exception) { e.rethrowCancellation() } }
+        scope.launch { try { if (i.pinned) api.unpin(i.threadId, profileId) else api.pin(i.threadId, profileId) } catch (e: Exception) { e.rethrowCancellation() } }
     })
 }

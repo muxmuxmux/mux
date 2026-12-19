@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -63,6 +64,43 @@ func describe(rs []*RankedResult) string {
 		}
 	}
 	return b.String()
+}
+
+func TestHubSearchOmitsLegacyMessagesOnRequest(t *testing.T) {
+	c, _ := newBareCore(t)
+	_, conv := netPerson(t, c, "whatsapp", "Alice Jones", "alice", "Lunch on Friday")
+	netPerson(t, c, "telegram", "Bob Lee", "bob", "Lunch on Monday")
+	params := map[string]any{
+		"scope": "hub", "query": "lunch", "rail": map[string]any{"account_ids": []string{"whatsapp:1"}},
+	}
+	var legacy, ranked SearchResponse
+	if err := json.Unmarshal(call(t, c, "search.query", params), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	params["omit_legacy_messages"] = true
+	if err := json.Unmarshal(call(t, c, "search.query", params), &ranked); err != nil {
+		t.Fatal(err)
+	}
+	if len(legacy.Messages) != 1 || legacy.Messages[0].Item == nil || legacy.Messages[0].Item.ConversationID != conv {
+		t.Fatalf("default legacy message: %+v", legacy.Messages)
+	}
+	if ranked.Messages == nil || len(ranked.Messages) != 0 {
+		t.Fatalf("legacy messages must be an empty array on request: %+v", ranked.Messages)
+	}
+	if len(ranked.Results) != 1 || ranked.Results[0].Message == nil || ranked.Results[0].Message.Item == nil ||
+		ranked.Results[0].Message.Item.ID != legacy.Messages[0].Item.ID {
+		t.Fatalf("ranked results lost the in-scope message: %+v", ranked.Results)
+	}
+	// Recency uses the current time. Compare the ordered results and all their other fields.
+	for _, result := range legacy.Results {
+		result.Score = 0
+	}
+	for _, result := range ranked.Results {
+		result.Score = 0
+	}
+	if !reflect.DeepEqual(ranked.Results, legacy.Results) {
+		t.Fatalf("ranked results changed:\n%s\nwant:\n%s", describe(ranked.Results), describe(legacy.Results))
+	}
 }
 
 // TestHubSearchRanked (views.md "Hub search"): one list where a person's exact name comes before a
@@ -138,7 +176,8 @@ func TestHubSearchRanked(t *testing.T) {
 		t.Fatalf("links and locations, newest first:\n%s", describe(rs))
 	}
 	if rs := hubSearch(t, c, map[string]any{"query": "boathouse", "types": []string{"audio"}}); len(rs) != 1 || rs[0].Message.Ref != voice ||
-		!strings.Contains(rs[0].Message.Snippet, "[boathouse]") {
+		!strings.Contains(rs[0].Message.Snippet, "boathouse") ||
+		!slices.Contains(rs[0].Message.SnippetParts, searchSnippetPart{Text: "boathouse", Match: true}) {
 		t.Fatalf("transcript:\n%s", describe(rs))
 	}
 	if _, err := c.Store.DeleteItemText(ctx, voice, "transcript"); err != nil {

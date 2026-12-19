@@ -33,15 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // Choosing a mux assistant model from the provider's own list (mux-ai.md "Choosing a model"). Typing a model
 // id is only the "Custom model id…" fallback.
-
-/** How long the add form waits after the base URL or key last changed before it lists models. */
-const val MuxAIDiscoverDebounceMs = 600L
 
 @Serializable
 data class MuxAIModel(val id: String = "", val name: String = "")
@@ -53,14 +52,78 @@ data class MuxAIModelList(
     val current: String = "",
     /** muxai.discover_models: the base URL that answered, to save. */
     val baseUrl: String = "",
+    val certificate: MuxAIEndpointCertificate? = null,
 )
+
+@Serializable
+data class MuxAIEndpointCertificate(
+    val origin: String,
+    val sha256: String,
+    @SerialName("replaces_sha256") val replacesSha256: String = "",
+)
+
+@Serializable
+private data class MuxAIEndpointCertificateCheck(val certificate: MuxAIEndpointCertificate? = null)
+
+internal fun JsonObjectBuilder.putEndpointCertificate(certificate: MuxAIEndpointCertificate?) {
+    if (certificate != null) put("certificate", buildJsonObject {
+        put("origin", certificate.origin)
+        put("sha256", certificate.sha256)
+        if (certificate.replacesSha256.isNotBlank()) put("replaces_sha256", certificate.replacesSha256)
+    })
+}
+
+internal suspend fun Api.muxAIEndpointCertificate(baseUrl: String, id: String): MuxAIEndpointCertificate? =
+    if (baseUrl.startsWith("https://", ignoreCase = true)) {
+        client.request<MuxAIEndpointCertificateCheck>("muxai.endpoint_certificate", buildJsonObject {
+            put("base_url", baseUrl)
+            if (id.isNotBlank()) put("id", id)
+        }).certificate
+    } else null
+
+internal suspend fun Api.muxAITrustEndpointCertificate(id: String, certificate: MuxAIEndpointCertificate) {
+    client.call("muxai.trust_endpoint_certificate", buildJsonObject {
+        put("id", id)
+        putEndpointCertificate(certificate)
+    })
+}
 
 suspend fun Api.muxAIModels(id: String): MuxAIModelList =
     client.request("muxai.models", buildJsonObject { put("id", id) })
 
 /** Lists an endpoint's models before it is saved. The key is used for this request only. */
 suspend fun Api.muxAIDiscoverModels(baseUrl: String, key: String): MuxAIModelList =
-    client.request("muxai.discover_models", buildJsonObject { put("base_url", baseUrl); put("key", key) })
+    muxAIDiscoverModels(baseUrl, key, certificate = null)
+
+internal suspend fun Api.muxAIDiscoverModels(
+    baseUrl: String,
+    key: String,
+    id: String = "",
+    action: MuxAIEndpointKeyAction? = null,
+    certificate: MuxAIEndpointCertificate?,
+): MuxAIModelList = client.request("muxai.discover_models", buildJsonObject {
+    put("base_url", baseUrl)
+    if (id.isNotBlank()) put("id", id)
+    if (action != null) put("key_action", action.id)
+    if (action == null || action == MuxAIEndpointKeyAction.Replace) put("key", key)
+    putEndpointCertificate(certificate)
+})
+
+@Composable
+internal fun MuxAIEndpointCertificateDialog(certificate: MuxAIEndpointCertificate, onAllow: () -> Unit, onDecline: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text("Allow this HTTPS certificate?") },
+        text = {
+            val context = if (certificate.replacesSha256.isBlank()) "${certificate.origin} uses a self-signed certificate."
+            else "${certificate.origin} presented a different self-signed certificate."
+            Text("$context Compare its SHA-256 fingerprint " +
+                "with the certificate on your server before allowing it.\n\n${certificate.sha256}")
+        },
+        confirmButton = { TextButton(onClick = onAllow) { Text("Allow") } },
+        dismissButton = { TextButton(onClick = onDecline) { Text("Don't allow") } },
+    )
+}
 
 suspend fun Api.muxAISetModel(id: String, model: String) {
     client.call("muxai.set_model", buildJsonObject { put("id", id); put("model", model) })
@@ -238,16 +301,39 @@ fun MuxAIModelDropdown(
 class MuxAIProviderModels {
     var state by mutableStateOf<MuxAIModelsState>(MuxAIModelsState.Idle)
     var current by mutableStateOf("")
+    var certificate by mutableStateOf<MuxAIEndpointCertificate?>(null)
+        private set
 
     suspend fun load(api: Api, providerId: String) {
+        certificate = null
         state = state.after(MuxAIModelsEvent.Started)
         state = try {
             val list = api.muxAIModels(providerId)
             if (list.current.isNotBlank()) current = list.current
-            state.after(MuxAIModelsEvent.Listed(list.models))
+            certificate = list.certificate
+            if (list.certificate == null) state.after(MuxAIModelsEvent.Listed(list.models))
+            else MuxAIModelsState.Failed("Verify the endpoint's HTTPS certificate to list models.")
         } catch (e: Exception) {
             e.rethrowCancellation()
             state.after(MuxAIModelsEvent.Failed(e.message))
+        }
+    }
+
+    fun declineCertificate() {
+        certificate = null
+        state = MuxAIModelsState.Failed("The HTTPS certificate wasn't allowed.")
+    }
+
+    suspend fun allowCertificate(api: Api, providerId: String, approved: MuxAIEndpointCertificate) {
+        if (certificate != approved) return
+        certificate = null
+        state = MuxAIModelsState.Loading
+        try {
+            api.muxAITrustEndpointCertificate(providerId, approved)
+            load(api, providerId)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            state = state.after(MuxAIModelsEvent.Failed(e.message))
         }
     }
 }
@@ -271,7 +357,7 @@ fun MuxAIProviderModelPicker(
     val scope = rememberCoroutineScope()
     var tries by remember(provider.id) { mutableIntStateOf(if (eager) 1 else 0) }
     LaunchedEffect(provider.id, tries) { if (tries > 0) models.load(api, provider.id) }
-    val selected = provider.model.ifBlank { models.current }
+    val selected = if (provider.kind == "endpoint") provider.model else provider.model.ifBlank { models.current }
     MuxAIModelDropdown(models.state, selected, modifier = modifier, compact = compact, enabled = provider.ready,
         icon = icon, iconLabel = muxAIModelButtonLabel(muxAIModelName(models.state.listed, selected)),
         onOpen = { if (models.state == MuxAIModelsState.Idle) tries++ },
@@ -285,6 +371,11 @@ fun MuxAIProviderModelPicker(
                 }
             }
         })
+    models.certificate?.let { certificate ->
+        MuxAIEndpointCertificateDialog(certificate,
+            onAllow = { scope.launch { models.allowCertificate(api, provider.id, certificate) } },
+            onDecline = models::declineCertificate)
+    }
 }
 
 /** The icon-style model picker's spoken label: "Choose model, now gpt-test", or "Choose model". */

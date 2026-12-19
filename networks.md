@@ -66,6 +66,8 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 
 ## Adding a network
 
+[Mux messaging](mux-messaging.md) uses a local link between verified devices that grant direct messages. It has no provider login.
+
 [Steam](steam.md) uses an on-device Android transport for Friends direct messages.
 
 [The mux assistant](mux-ai.md) (`muxai`) is a network with one fixed contact and one conversation. Its rows

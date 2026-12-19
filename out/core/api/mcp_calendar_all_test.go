@@ -261,9 +261,13 @@ func TestDatesWithoutOffsetAreReadInTheDeviceZone(t *testing.T) {
 }
 
 func TestMuxAIPromptAndZoneForCalendarQuestions(t *testing.T) {
+	scheduled, err := renderMuxAIFollowupInstructions()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{`call mux.list_calendar_events once without calendar_ref, e.g. with when: "today"`,
 		"ask for them in the same response"} {
-		for _, ins := range []string{muxAIInstructions, muxAIFollowupInstructions, muxAIRuleInstructions} {
+		for _, ins := range []string{muxAIInstructions, scheduled, muxAIRuleInstructions} {
 			if !strings.Contains(ins, want) {
 				t.Fatalf("instructions lack %q", want)
 			}

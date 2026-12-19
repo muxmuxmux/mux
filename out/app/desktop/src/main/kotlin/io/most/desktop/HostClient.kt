@@ -2,8 +2,15 @@ package io.most.desktop
 
 import io.most.shared.CoreClient
 import io.most.shared.CoreError
+import io.most.shared.DeviceConnectivity
+import io.most.shared.MacNotificationWindow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -31,10 +38,12 @@ internal fun messengerHistoryTimeoutMillis(method: String): Long? = when (method
  */
 internal class KeychainMissingError(message: String) : IOException(message)
 
-internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClient {
+internal class HostClient(private val path: Path, private val synthetic: Boolean) : CoreClient {
     private val address = UnixDomainSocketAddress.of(path)
     private val coreEvents = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     override val events = coreEvents.asSharedFlow()
+    private val networkPath = MutableStateFlow(DeviceConnectivity.Unknown)
+    val connectivity = networkPath.asStateFlow()
 
     override suspend fun call(method: String, params: JsonObject): JsonElement {
         suspend fun request() = runInterruptible(Dispatchers.IO) {
@@ -59,31 +68,59 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
         }
     }
 
-    suspend fun collectEvents(onConnected: () -> Unit) {
-        kotlinx.coroutines.coroutineScope {
-            val eventQueue = kotlinx.coroutines.channels.Channel<JsonObject>(64)
-            val reader = launch(Dispatchers.IO) {
-                runInterruptible {
-                    connect("desktop.subscribe", buildJsonObject {}) { input ->
-                        result(readFrame(input))
-                        check(eventQueue.trySend(buildJsonObject { put("type", "desktop.connected") }).isSuccess)
-                        while (true) {
-                            val frame = readFrame(input)
-                            if (frame["type"]?.jsonPrimitive?.content != "desktop.heartbeat") {
-                                check(eventQueue.trySend(frame).isSuccess)
-                            }
-                        }
+    suspend fun collectEvents(onConnected: () -> Unit) = coroutineScope {
+        val eventQueue = Channel<JsonObject>(64)
+        val reader = launch(Dispatchers.IO) {
+            try {
+                SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
+                    val subscription = buildJsonObject {
+                        if (!synthetic && MacNotificationWindow.prepare()) put("window_notifications", true)
                     }
+                    runInterruptible { sendRequest(channel, "desktop.subscribe", subscription) }
+                    readHostEvents(Channels.newInputStream(channel).buffered(), eventQueue::send)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                eventQueue.close(error)
+            } finally {
+                eventQueue.close()
+            }
+        }
+        try {
+            for (frame in eventQueue) {
+                val type = frame["type"]?.jsonPrimitive?.content
+                if (type == "desktop.network_path") {
+                    networkPath.value = when (frame["available"]?.jsonPrimitive?.booleanOrNull) {
+                        true -> DeviceConnectivity.Connected
+                        false -> DeviceConnectivity.NoNetworkPath
+                        null -> DeviceConnectivity.Unknown
+                    }
+                } else {
+                    if (type == "desktop.connected") onConnected()
+                    coreEvents.emit(frame)
                 }
             }
-            try {
-                for (frame in eventQueue) {
-                    if (frame["type"]?.jsonPrimitive?.content == "desktop.connected") onConnected()
-                    else coreEvents.emit(frame)
+        } finally {
+            networkPath.value = DeviceConnectivity.Unknown
+            reader.cancel()
+            eventQueue.cancel()
+        }
+    }
+
+    private suspend fun readHostEvents(input: BufferedInputStream, send: suspend (JsonObject) -> Unit) {
+        result(runInterruptible { readFrame(input) })
+        send(buildJsonObject { put("type", "desktop.connected") })
+        while (true) {
+            val frame = runInterruptible { readFrame(input) }
+            when (frame["type"]?.jsonPrimitive?.content) {
+                "desktop.heartbeat" -> Unit
+                "desktop.notification.window" -> {
+                    if (!synthetic) (frame["request"] as? JsonPrimitive)?.contentOrNull?.let { request ->
+                        MacNotificationWindow.deliver(request, path.toString())
+                    }
                 }
-            } finally {
-                reader.cancel()
-                eventQueue.cancel()
+                else -> send(frame)
             }
         }
     }
@@ -93,15 +130,19 @@ internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClie
      * not replay a mutation when the Core result could have been lost.
      */
     private fun <T> connect(method: String, params: JsonObject, consume: (BufferedInputStream) -> T): T {
+        return SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
+            sendRequest(channel, method, params)
+            consume(Channels.newInputStream(channel).buffered())
+        }
+    }
+
+    private fun sendRequest(channel: SocketChannel, method: String, params: JsonObject) {
         val request = buildJsonObject {
             put("method", method)
             put("params", params)
         }
-        return SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
-            channel.connect(address)
-            Channels.newOutputStream(channel).write((request.toString() + "\n").encodeToByteArray())
-            consume(Channels.newInputStream(channel).buffered())
-        }
+        channel.connect(address)
+        Channels.newOutputStream(channel).write((request.toString() + "\n").encodeToByteArray())
     }
 
     private fun readFrame(input: BufferedInputStream): JsonObject {

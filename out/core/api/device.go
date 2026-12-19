@@ -49,6 +49,9 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	st := p.DeviceState
 	c.device.state = &st
 	c.device.mu.Unlock()
+	if st.Charging && (prev == nil || !prev.Charging) {
+		c.wakeAvatarBackfill()
+	}
 	policyChanged := c.noteDeviceSignals(prev, st, p.policySignals, p.Reason)
 	// The language model downloads only on Wi-Fi (suggested-replies.md "Language model").
 	if prev == nil || prev.Network != st.Network {
@@ -80,16 +83,17 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 		// The device now allows the history pass (directory.md "History pass").
 		c.runDirectory("history")
 	}
-	if policyChanged {
-		// The wake policy's inputs changed (the screen went off, say): re-arm the alarm for the
-		// next keepalive at the new interval.
-		c.publishNextTimer()
-	}
 	if !p.Wake {
+		if policyChanged {
+			c.publishNextTimer()
+		}
 		return map[string]any{"checked": 0, "reset": 0}
 	}
 	started := time.Now()
+	// The explicit wake serves the connection check. Publish its new deadline even when
+	// the policy inputs did not change, so Android drops the old connection alarm.
 	c.markKeepalive()
+	c.publishNextTimer()
 	// The phone woke for the user: polls the wake policy held may run now (battery.md "Polls").
 	c.openPollWindow()
 	// GitHub polls once when the device wakes (github.md "Sync"). Keepalive passes check
@@ -103,6 +107,17 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 }
 
 func (c *Core) wakeConnections(reason string) (checked, reset int) {
+	return c.checkConnections(reason, nil, true)
+}
+
+// A nil due set is an explicit recovery check. Periodic checks recheck live eligibility because
+// a connector may have closed between planning and dispatch.
+func connectionCheckSelected(due map[string]bool, network string, n *networks.Network, login *bridgev2.UserLogin) bool {
+	return due == nil || due[localmx.AccountID(network, login.ID)] &&
+		(n.KeepaliveWanted == nil || n.KeepaliveWanted(login))
+}
+
+func (c *Core) checkConnections(reason string, periodic map[string]bool, checkGmail bool) (checked, reset int) {
 	type target struct {
 		network string
 		wake    func(context.Context, *bridgev2.UserLogin) networks.WakeResult
@@ -116,7 +131,7 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 			continue
 		}
 		for _, login := range h.br.GetAllCachedUserLogins() {
-			if login.Client != nil {
+			if login.Client != nil && connectionCheckSelected(periodic, id, h.net, login) {
 				targets = append(targets, target{id, h.net.Wake, h.net.Reset, login})
 			}
 		}
@@ -126,15 +141,17 @@ func (c *Core) wakeConnections(reason string) (checked, reset int) {
 	defer cancel()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	// Native sources hold their own connections (email.md, Waking).
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		ch, rs := c.wakeGmail(ctx)
-		mu.Lock()
-		checked, reset = checked+ch, reset+rs
-		mu.Unlock()
-	}()
+	// Native Gmail keeps its existing shared-check cadence, without adding an alarm.
+	if checkGmail {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ch, rs := c.wakeGmail(ctx)
+			mu.Lock()
+			checked, reset = checked+ch, reset+rs
+			mu.Unlock()
+		}()
+	}
 	for _, t := range targets {
 		wg.Add(1)
 		go func() {

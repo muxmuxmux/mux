@@ -298,14 +298,15 @@ private fun ViewerPage(
     api: Api, media: ViewerMedia, active: Boolean, canPlay: Boolean, photoPlayback: PhotoVideoPlayback, onZoom: (Boolean) -> Unit, onDismiss: () -> Unit,
     onPhotoAvailability: (PhotoAvailability) -> Unit, showControls: Boolean, onToggleControls: () -> Unit,
 ) {
-    val path by produceState(media.path.ifBlank { null }, media.key) {
-        if (value == null && media.blobRef.isNotBlank()) value = runCatching { api.mediaPath("mxc://most.local/${media.blobRef}") }.getOrNull()
-    }
+    val file = if (media.path.isNotBlank()) ContentLoad.Ready(media.path) else rememberBlobPath(api, media.blobRef)
+    val path = file.contentOrNull()
     val still = !media.isVideo && !media.animated
     var thumbnailRead by remember(media.key) { mutableStateOf(false) }
     var opened by remember(media.key) { mutableStateOf<Boolean?>(null) }
     // The thumbnail the strip or grid already shows (the same cache), else a small copy of the file.
-    val thumb by produceState<ImageBitmap?>(null, path) {
+    val thumb by produceState<ImageBitmap?>(null, media.key, path) {
+        value = null
+        thumbnailRead = false
         if (media.isVideo) {
             value = path?.let { decodeVideoFrame(it, 360) }
             return@produceState
@@ -466,7 +467,9 @@ private fun ViewerPage(
                 Text("The matched file could not be opened.", color = Color.White, modifier = Modifier.padding(24.dp))
             p != null && media.isVideo && canPlay && opened == false -> Text("This video could not be played.", color = Color.White)
             p != null && media.isVideo -> Unit
-            else -> Text("Loading…", color = Color.White)
+            file == ContentLoad.Unavailable || (opened == false && thumbnailRead) ->
+                Text("Media unavailable", color = Color.White)
+            else -> ContentLoadingIndicator(if (media.isVideo) "Loading video" else "Loading image", color = Color.White)
         }
     }
 }

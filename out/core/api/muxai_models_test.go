@@ -73,8 +73,8 @@ func TestMuxAIModelPickerThroughTheCore(t *testing.T) {
 		!strings.Contains(msg, "invalid_api_key") || strings.Contains(msg, "sk-wrong-key-0001") {
 		t.Fatalf("401 message %q", msg)
 	}
-	if msg := muxAICallErr(t, c, "muxai.discover_models", map[string]string{"base_url": "http://example.com/v1"}); !strings.Contains(msg, "HTTPS") {
-		t.Fatalf("plain HTTP message %q", msg)
+	if msg := muxAICallErr(t, c, "muxai.discover_models", map[string]string{"base_url": "ftp://example.invalid/v1"}); !strings.Contains(msg, "http:// or https://") {
+		t.Fatalf("unsupported scheme message %q", msg)
 	}
 
 	var prov muxAIProvider

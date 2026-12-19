@@ -57,15 +57,15 @@ func TestMessageRequestsStayOutOfTheHub(t *testing.T) {
 // message request become requests.
 func TestUpgradeFillsMessageRequests(t *testing.T) {
 	ctx := context.Background()
-	s := openTest(t)
-	_ = s.UpsertAccount(ctx, &Account{ID: "x:1", Kind: "chat", Network: "x"})
+	s := openTestAt(t, 10)
+	if err := s.UpsertAccount(ctx, &Account{ID: "x:1", Kind: "chat", Network: "x"}); err != nil {
+		t.Fatal(err)
+	}
 	req, _, _ := s.EnsureConversation(ctx, "!req:most.local", "x:1", "dm")
 	other, _, _ := s.EnsureConversation(ctx, "!other:most.local", "x:1", "dm")
 	for _, q := range []string{
 		`INSERT INTO most_mx_state (room_id, type, state_key, content, ts) VALUES ('!req:most.local', 'm.bridge', '', '{"channel":{"id":"1","com.beeper.message_request":true}}', 1)`,
 		`INSERT INTO most_mx_state (room_id, type, state_key, content, ts) VALUES ('!other:most.local', 'm.bridge', '', '{"channel":{"id":"2"}}', 1)`,
-		`DELETE FROM most_request_chat`,
-		`UPDATE most_version SET version = 10`,
 	} {
 		if _, err := s.DB.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)

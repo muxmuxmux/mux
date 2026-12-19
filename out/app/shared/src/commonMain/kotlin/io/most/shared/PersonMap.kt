@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -300,6 +301,7 @@ internal fun positionedPlacePins(places: List<PersonMapPlace>, projection: MapPr
 internal fun PersonMapPins(
     places: List<PersonMapPlace>, camera: GeoCamera, selectedId: String?, onSelect: (PersonMapPlace) -> Unit,
     modifier: Modifier = Modifier, onVisiblePinDrawn: (() -> Unit)? = null, compact: Boolean = false,
+    onHover: ((PersonMapPlace) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.clipToBounds()) {
@@ -315,8 +317,9 @@ internal fun PersonMapPins(
         for ((place, point) in pins) {
             if (point.x !in -radius..(w + radius) || point.y !in -radius..(h + radius)) continue
             val selected = selectedId == place.id
+            val hover = if (onHover == null) Modifier else Modifier.mapMouseHover(PointerEventType.Enter) { onHover(place) }
             Box(Modifier.absoluteOffset { IntOffset((point.x - radius).roundToInt(), (point.y - radius).roundToInt()) }
-                .size(target).clickable(onClickLabel = place.label) { onSelect(place) }, contentAlignment = Alignment.Center) {
+                .size(target).then(hover).clickable(onClickLabel = place.label) { onSelect(place) }, contentAlignment = Alignment.Center) {
                 val visiblePin = if (onVisiblePinDrawn != null && point.x in 0f..w && point.y in 0f..h) {
                     Modifier.drawWithContent {
                         drawContent()

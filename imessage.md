@@ -18,5 +18,12 @@ Automation. Attachment names are shown when available. Mux does not copy attachm
 NSString payload of common macOS typedstream archives. Unsupported encodings are skipped. The Messages database is a private Apple format and an
 unsupported schema shows a retryable source error.
 
+When Apple Messages supplies text and attachments together, the local timeline shows its
+attachment names and [Device Sync](sync.md) shares only the independently stored original text.
+For a Mac paired for history, an extra bounded page of the existing read-only Apple Messages
+import recovers original text for earlier imports when the source and saved message still
+match. The regular import cursor stays independent. Source rows that Mux cannot verify stay
+unchanged.
+
 The native reader keeps the Swift host independent of Beeper's private framework shims and
 pre-release build dependencies. Access is governed by the macOS privacy settings for the installed mux app.

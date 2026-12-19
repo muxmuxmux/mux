@@ -76,13 +76,18 @@ func nameWordsAll(name string) []string {
 // suggest finds pairs of persons on different networks, with no shared key, whose names are similar:
 // every word of one name appears in the other. Self, split-apart and dismissed pairs are skipped.
 func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool, strict bool) []*Suggestion {
-	// Hidden and blocked people never take part in a suggestion (people.md "Hide").
-	if concealed, err := e.s.ConcealedPersonIDs(ctx); err == nil && len(concealed) > 0 {
-		merged := make(map[int64]bool, len(excluded)+len(concealed))
-		for id := range excluded {
-			merged[id] = excluded[id]
+	// Concealed people and history-only aliases do not take part in suggestions.
+	concealed, _ := e.s.ConcealedPersonIDs(ctx)
+	historyAliases, _ := e.s.MailHistoryAliasPersonIDs(ctx)
+	if len(concealed)+len(historyAliases) > 0 {
+		merged := make(map[int64]bool, len(excluded)+len(concealed)+len(historyAliases))
+		for id, hide := range excluded {
+			merged[id] = hide
 		}
 		for id := range concealed {
+			merged[id] = true
+		}
+		for id := range historyAliases {
 			merged[id] = true
 		}
 		excluded = merged
@@ -138,6 +143,8 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 	index := map[string][]int{}      // word → candidate indexes, ascending
 	nonDir := map[string][]int{}     // the same, without directory persons
 	canonIndex := map[string][]int{} // nickname-folded word → candidate indexes, ascending
+	expandedNamesByWord := map[string]string{}
+	ambiguousShortNames := map[string]bool{}
 	for ci, p := range plans {
 		c := &cand{plan: p, networks: map[string]bool{}, keys: map[string]bool{}, cardNames: map[string]bool{}}
 		cands[ci] = c
@@ -224,6 +231,15 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 		for _, n := range c.names {
 			for _, w := range n {
 				words[w] = true
+			}
+			if c.known && len(n) > 1 {
+				expanded := strings.Join(canonicalWords(n), " ")
+				for _, word := range n {
+					if prior := expandedNamesByWord[word]; prior != "" && prior != expanded {
+						ambiguousShortNames[word] = true
+					}
+					expandedNamesByWord[word] = expanded
+				}
 			}
 		}
 		// A named photo face is the user's own label, like a card (people.md "Suggestions").
@@ -321,6 +337,10 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 				// Two persons without chats are suggested only when one is a contact card and the
 				// other a directory person; two directory persons never are.
 				if !eligibleNamePair(a, b) || !containsName(b.names, words) {
+					continue
+				}
+				if len(words) == 1 && ambiguousShortNames[words[0]] &&
+					(hasExpandedName(a.names, words[0]) || hasExpandedName(b.names, words[0])) {
 					continue
 				}
 				// A one-word name against a directory person must match exactly one directory person.
@@ -559,7 +579,9 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 			}
 		}
 	}
-	out = capPerPerson(out, maxSuggestionsPerPerson)
+	if !snap.uncappedPairs {
+		out = capPerPerson(out, maxSuggestionsPerPerson)
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PersonIDs[0] != out[j].PersonIDs[0] {
 			return out[i].PersonIDs[0] < out[j].PersonIDs[0]
@@ -655,13 +677,39 @@ func suggestionScore(aNames, bNames [][]string, words []string, card bool, relat
 	return score + 2*relation
 }
 
-// capPerPerson keeps, for every person, only its highest-scored suggestions. Ties keep the lower
-// person IDs, so the result is deterministic.
+// capPerPerson keeps each person's highest-ranked pairs. Exact source refs break ties
+// so regrouping or undo cannot replace a tied candidate solely by allocating a new row ID.
 func capPerPerson(in []*Suggestion, limit int) []*Suggestion {
 	sorted := append([]*Suggestion(nil), in...)
+	anchors := func(s *Suggestion) [2]Ref {
+		first := func(refs []Ref) Ref {
+			var anchor Ref
+			for _, ref := range refs {
+				if anchor == (Ref{}) || ref.less(anchor) {
+					anchor = ref
+				}
+			}
+			return anchor
+		}
+		a, b := first(s.refsA), first(s.refsB)
+		if b.less(a) {
+			a, b = b, a
+		}
+		return [2]Ref{a, b}
+	}
+	keys := make(map[*Suggestion][2]Ref, len(in))
+	for _, suggestion := range in {
+		keys[suggestion] = anchors(suggestion)
+	}
 	sort.SliceStable(sorted, func(i, j int) bool {
 		if sorted[i].Score != sorted[j].Score {
 			return sorted[i].Score > sorted[j].Score
+		}
+		a, b := keys[sorted[i]], keys[sorted[j]]
+		for k := range a {
+			if a[k] != b[k] {
+				return a[k].less(b[k])
+			}
 		}
 		if sorted[i].PersonIDs[0] != sorted[j].PersonIDs[0] {
 			return sorted[i].PersonIDs[0] < sorted[j].PersonIDs[0]
@@ -701,6 +749,15 @@ func containsName(names [][]string, words []string) bool {
 			}
 		}
 		if all {
+			return true
+		}
+	}
+	return false
+}
+
+func hasExpandedName(names [][]string, word string) bool {
+	for _, name := range names {
+		if len(name) > 1 && contains(name, word) {
 			return true
 		}
 	}

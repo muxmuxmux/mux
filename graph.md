@@ -308,8 +308,8 @@ through a connection it holds, and the profile plays them.
 
 ### Messenger and Facebook stories
 
-The default-on Messenger and Facebook Stories source uses the existing linked
-Messenger account. Graph settings preserve an explicit off choice. A background
+The Messenger and Facebook Stories source uses the existing linked Messenger account when its
+account switch and Graph source are on. Graph settings preserve an explicit off choice. A background
 refresh starts after one minute of eligibility and then runs at most hourly.
 Each refresh reads the provider's tray once. The viewer loads media from
 each story's exact tray bucket and item. Mux retains the provider's expiry and seen
@@ -325,11 +325,16 @@ viewer. Tray authors without conversations gain no sending route.
 
 ### Instagram stories and Notes
 
-The Instagram source is on by default and uses the existing linked Instagram login.
-Turning it off in Graph settings preserves that choice across restarts and updates. It reads
+The Instagram account's **Stories** switch shows this warning before activation.
+**Experimental, this is known to cause temporary account suspension.**
+
+The Instagram source uses the existing linked Instagram login when its account switch and Graph
+source are on. Turning either off is remembered across restarts and updates. It reads
 the active tray on the first allowed background poll at least one minute after
-the linked account is first eligible, then at most once per hour. Manual refresh
-is spaced at least five minutes apart after an attempt. On upgrade, an older
+the linked account is first eligible, then at most once per hour. Foregrounding
+Mux can refresh a tray at least 30 minutes after its last attempt. An explicit
+refresh can do so after five minutes. The triggers share the same account-specific
+attempt marker, and overlapping refreshes do not queue more reads. On upgrade, an older
 refresh marker may record scheduling alone. The first background refresh can
 use the shorter delay once, at least five minutes after that marker. A story can load its media on demand
 through the same login. Only active items from the provider tray and inbox
@@ -339,12 +344,23 @@ ID without offering a chat route. Normal person grouping rules apply. Mux keeps 
 expiry and combines the provider seen state with local viewing. When a story is presented, Mux marks it seen through the receiving Instagram account
 only if Incognito permits it. Each item gets one receipt attempt.
 
-The Notes inbox lookup reads the audience Instagram returned for that login.
+The Notes inbox lookup reads the audience Instagram returned for that login. It
+runs after a successful tray read, at most once per hour per account even if the
+tray refreshes sooner.
 Mux skips unsupported or expired items and leaves cached Notes to expire if
 the session cannot read them. A challenge or checkpoint stops refreshes
 for that login. A bare redirect or refusal without a challenge defers story
-reads for a day. Rate-limit responses defer further requests. Story media
-loads through the web client's form request for the known tray reel. If a media
+reads for a day. Rate-limit responses defer further requests for at least a day
+and honor any longer Retry-After for the tray, Notes, media metadata or CDN.
+Mux does not schedule a retry when the deferral ends. Story media loads when
+the viewer opens the item and the account is eligible. Mux starts at most one
+media read every three seconds for that account and waits at least 30 seconds
+before attempting the same item again. Concurrent opens of the same active item
+share a read. Moving to another story cancels the previous load and lets the new
+selection wait for the remaining account spacing once. The viewer keeps cached media available
+during delays and allows an explicit retry if an active item could not load. If a tray placeholder
+has already been replaced or expired, the viewer uses the refreshed list rather than retrying the
+old entry. If a media
 rendition cannot be used, Mux can try another advertised rendition of the same
 item and media type. It considers at most three distinct nonempty URLs under one
 20-second download deadline, stops on a rate limit, and accepts only approved CDN
@@ -421,7 +437,7 @@ story view receipts enabled and Incognito off.
 Graph has no feed of its own. What it knows about a person shows on their contact profile (see
 [views.md](views.md#sections)) while Graph is on. The stories strip sits under the name. The
 connections graph follows the header actions. The profile's About section shows facts, Life events and Keep in touch.
-Places shows the places together. With Graph off or paused, or the person hidden from Graph, these
+Recent places together shows the map preview and the places together. With Graph off or paused, or the person hidden from Graph, these
 sections are hidden.
 
 - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
@@ -432,13 +448,22 @@ sections are hidden.
 
 ### Stories and statuses
 
-- A person's unexpired stories span the enabled sources and the active profile's accounts
+- **Stories** starts off for each WhatsApp, Messenger, Instagram, Telegram and Signal account,
+  including existing accounts. Turning it on in the account settings makes that account eligible
+  within the existing Graph source, profile and pacing rules. Turning it off hides cached items for
+  that account and stops Mux’s story-specific fetches and receipts. Providers can still push story
+  events over their chat connection. Mux keeps that connection available for chats and ignores
+  pushed stories while the switch is off. The WhatsApp bridge may process media attached to a
+  pushed status before Mux can discard it. Other account data and cached stories keep their normal
+  retention rules.
+- A person's unexpired stories span the enabled sources and opted-in accounts in the active profile
   while Graph is on. The profile shows a
   ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
   a bright ring and viewed stories stay available on the profile until they expire.
 - Opening the app or returning it to the foreground requests a refresh of the polled story trays,
-  currently Instagram and Messenger/Facebook. Each tray reads at most once per five minutes
-  from these requests and never bypasses a rate-limit deferral or a challenge stop. When the
+  currently Instagram and Messenger/Facebook. Instagram uses the 30-minute foreground interval
+  described above. Messenger/Facebook reads at most once per five minutes. Neither bypasses a
+  rate-limit deferral or a challenge stop. When the
   account's connection is not ready yet, the refresh waits and runs once it connects. New stories
   appear when a tray answers. Telegram stories keep their own 45-minute spacing and are not
   read on open.
@@ -483,9 +508,13 @@ sections are hidden.
 - The viewer plays cached photos and videos or shows text and captions. While a story is open,
   it prepares local media for the next story, including the next author's entry story, and for
   the preceding story. It prepares photos for display and resolves the local files for videos.
-  The viewer can fetch the next Messenger or Instagram item's media through its existing read,
-  within that account's spacing and backoff. It cancels the work when the viewer closes, leaves
-  the foreground, or changes profiles. Telegram stubs still use **Load story**.
+  The viewer can fetch the next Messenger item's media through its existing read, within that
+  account's spacing and backoff. Instagram makes a provider media read only for the current
+  item. Local preparation for cached neighboring items continues on both networks. The viewer
+  automatically loads the selected story if its media is missing, including Telegram stubs,
+  and offers **Retry** if the load fails or the feed does not update. Moving to another story
+  cancels the previous selection. Closing the viewer, leaving the foreground or changing
+  profiles cancels the selected load and prefetch.
   The viewer distinguishes loading from unavailable media and keeps the original caption visible
   when playback fails. Returning to the foreground restores the current video's playback surface. On Android the story viewer
   draws video into its own view, so playback does not wait for a separate window surface. A
@@ -511,9 +540,9 @@ sections are hidden.
 
 ### About
 
-The person's facts: birthday (with the age when the year is known), anniversaries and other dates,
-work (title and company), city and addresses. Each row names its source in small type; tapping it
-opens Why do I see this?, which also lists disagreeing values ("Says 15 March"). A city row has
+About shows the person's birthday (with the age when the year is known), anniversaries and other
+dates. Work shows title and company. Recent places together shows cities and addresses. Tapping a
+row's source opens its evidence and disagreeing values ("Says 15 March"). A city row has
 **On the map**, which opens the [Map](#map) centred on that city. The **Lives in** row is where
 the person lives as [Where people live](#where-people-live) combines it, with its tier and source;
 tapping it opens the location picker.
@@ -522,15 +551,15 @@ Confirmed Steam friends also appear in the Graph’s Steam network without a con
 
 ### From Google Photos
 
-While the **Google Photos** source is on, About also shows what the photo index (see
+While the **Google Photos** source is on, Photos and Recent places together show what the photo index (see
 [google-photos.md](google-photos.md)) says about the person, from the photos their Google Photos
 identity is tagged in. It is computed from the main store when the profile is drawn; nothing is
 copied into `graph.db`:
 
 - **Known since**: the month of the first photo: "Mar 2015 (photos)".
-- **In your photos**: the number and the newest, followed by the photo strip, **See all** and any
+- **Photos**: the number and the newest, followed by the photo strip, **See all** and any
   eligible photo suggestions. For example, "34 photos · last together Aug 2026".
-- **Places** shows places together: one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
+- **Recent places together** shows one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
   2026"; the first place together is marked "first".
 
 Each row's source is "Your Google Photos export". Under them, **Photos with <name>** shows the
@@ -745,7 +774,7 @@ A world map of where people live.
     "Waiting for chats to sync…", see [views.md](views.md#hub-list)), it adds "Still syncing
     <network names>…". An **Add more sources** button opens [Add more sources](#add-more-sources).
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
-  **Open Map**, below Connections, opens the Map focused on the profile's person. A selected
+  **Open Map** in Recent places together opens the Map focused on the profile's person. A selected
   person shows their known home and alternative locations and linked map photos. Selecting a
   person while browsing preserves the camera. The card's **Fit person on map** button fits their
   points above the card. Opening the Map from a profile also starts with that fit. Other people

@@ -16,6 +16,7 @@ import io.most.shared.AccountExportFolders
 import io.most.shared.Api
 import io.most.shared.NetworkLogos
 import io.most.shared.request
+import io.most.shared.rethrowCancellation
 import io.most.shared.type
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -26,6 +27,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -38,11 +40,16 @@ import kotlinx.serialization.json.put
  */
 class MostService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val startup = ServiceCoreStartup()
     private var collecting = false
     private var watcher: DeviceWatcher? = null
     private val calendarNoticeLock = Mutex()
     private val handledCalendarNotices = LinkedHashSet<String>()
+    private val calendarArtworkRefresh = Channel<Unit>(Channel.CONFLATED)
+    private val calendarArtwork by lazy { CalendarReminderAvatars(applicationContext) }
     private val multiSendFailureRefresh = Channel<Unit>(Channel.CONFLATED)
+    private var connections = OngoingConnectionSnapshot()
+    private var postedConnectionNotice: OngoingConnectionNotice? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -64,25 +71,47 @@ class MostService : Service() {
         val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
         val bitchat = if (Build.VERSION.SDK_INT >= 34) BitchatRadio.foregroundType(this) else 0
+        val notice = connectionNotice()
         try {
-            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), base or bitchat)
+            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(notice), base or bitchat)
         } catch (e: SecurityException) {
             Log.w("most", "connectedDevice refused; running as specialUse only", e)
-            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), base)
+            ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(notice), base)
         }
+        postedConnectionNotice = notice
         if (!AndroidCore.hasStore(this)) {
+            alarmHandoff.serviceReady = false
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        try {
-            AndroidCore.ensureStarted(this)
-        } catch (e: Exception) {
-            Log.e("most", "Core did not start", e)
+        val action = intent?.action
+        scope.launch(Dispatchers.Main.immediate) {
+            startup.run(openCore = {
+                try {
+                    AndroidCore.ensureStarted(applicationContext)
+                    true
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    Log.e("most", "Core did not start", e)
+                    false
+                }
+            }) { ready ->
+                alarmHandoff.serviceReady = ready
+                if (!ready) {
+                    connections = OngoingConnectionSnapshot("unavailable")
+                    postConnectionNotice()
+                }
+                finishStart(action)
+            }
         }
+        return START_STICKY
+    }
+
+    private fun finishStart(action: String?) {
         if (watcher == null) {
             watcher = DeviceWatcher(this, scope).also { it.start() }
         }
-        if (intent?.action == null) {
+        if (action == null) {
             val wanted = McpAndroid.backgroundWanted(this)
             val resume = McpAndroid.resumeOnServiceStart(this)
             if (wanted) scope.launch(Dispatchers.IO) {
@@ -97,6 +126,25 @@ class MostService : Service() {
         KdeConnectLock.init(this)
         if (!collecting) {
             collecting = true
+            scope.launch(Dispatchers.Main.immediate) {
+                observeOngoingConnections(AndroidCore.events,
+                    read = { AndroidCore.request<OngoingConnectionSnapshot>("notifications.connection_status") },
+                    publish = { snapshot ->
+                        connections = snapshot
+                        postConnectionNotice()
+                    },
+                )
+            }
+            scope.launch(Dispatchers.IO) {
+                for (refresh in calendarArtworkRefresh) {
+                    try {
+                        calendarArtwork.prepare()
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                    }
+                }
+            }
+            calendarArtworkRefresh.trySend(Unit)
             scope.launch(Dispatchers.IO) {
                 for (refresh in multiSendFailureRefresh) {
                     try {
@@ -121,11 +169,18 @@ class MostService : Service() {
                         "call.stopped" -> (evt["conversation_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()
                             ?.let { Calls.stop(this@MostService, it) }
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
+                        "devicesync.changed" -> LocalNetwork.refresh()
                         "muxai.rule_group" -> Notifications.onRuleGroup(this@MostService, evt)
+                        "matter.notification" -> scope.launch(Dispatchers.IO) { MatterNotifications.post(this@MostService, evt) }
                         "blast.changed" -> Notifications.onBlastChanged(this@MostService, evt)
-                        "broadcasts.changed", "person.multi_send_failures.changed", "people.changed" ->
+                        "broadcasts.changed", "person.multi_send_failures.changed" ->
                             multiSendFailureRefresh.trySend(Unit)
+                        "people.changed" -> {
+                            refreshCalendarArtwork(invalidate = true)
+                            multiSendFailureRefresh.trySend(Unit)
+                        }
                         "account.changed" -> {
+                            refreshCalendarArtwork(invalidate = true)
                             Notifications.onAccountsChanged()
                             LocalNetwork.refresh()
                             multiSendFailureRefresh.trySend(Unit)
@@ -135,6 +190,7 @@ class MostService : Service() {
                             }
                         }
                         "core.ready", "account.removed" -> {
+                            refreshCalendarArtwork(invalidate = true)
                             LocalNetwork.refresh()
                             PhoneSms.refresh(this@MostService)
                             multiSendFailureRefresh.trySend(Unit)
@@ -163,6 +219,8 @@ class MostService : Service() {
                         }
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "event.reminder" -> handleCalendarNotice(evt)
+                        "calendar.changed", "calendar.workspace_changed" -> refreshCalendarArtwork()
+                        "person.avatars_changed" -> refreshCalendarArtwork(invalidate = true)
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
                         "request.new" -> Notifications.onRequest(this@MostService, evt)
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
@@ -175,6 +233,7 @@ class MostService : Service() {
                         }
                         "profiles.summary" -> Notifications.onProfileSummary(this@MostService, evt)
                         "profiles.changed" -> {
+                            refreshCalendarArtwork(invalidate = true)
                             multiSendFailureRefresh.trySend(Unit)
                             launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
                         }
@@ -222,6 +281,7 @@ class MostService : Service() {
                     }
                     if (tick % CALL_HISTORY_TICKS == 0L) step("call history") { CallHistory.periodic(this@MostService) }
                     step("texts") { PhoneSms.refresh(this@MostService) }
+                    refreshCalendarArtwork()
                     AndroidAppUpdate.periodic(scope)
                     step("export folders") { AccountExportFolders.scan(this@MostService, AndroidCore) }
                     step("LinkedIn exports") { LinkedInDeferredExports.scan(this@MostService) }
@@ -235,7 +295,6 @@ class MostService : Service() {
                 }
             }
         }
-        return START_STICKY
     }
 
     private suspend fun replayCalendarNotices() {
@@ -252,7 +311,7 @@ class MostService : Service() {
     private suspend fun handleCalendarNotice(event: JsonObject) = calendarNoticeLock.withLock {
         val key = (event["notice_key"] as? JsonPrimitive)?.content
         if (key == null || key !in handledCalendarNotices) {
-            if (PhoneCalendar.granted(this)) Notifications.onEventReminder(this, event)
+            if (PhoneCalendar.granted(this)) Notifications.onEventReminder(this, event, calendarArtwork.ready(event))
             if (key != null) {
                 handledCalendarNotices.add(key)
                 if (handledCalendarNotices.size > 256) handledCalendarNotices.remove(handledCalendarNotices.first())
@@ -269,36 +328,55 @@ class MostService : Service() {
         }
     }
 
-    private fun ongoing(): Notification {
+    private fun refreshCalendarArtwork(invalidate: Boolean = false) {
+        if (invalidate) calendarArtwork.invalidate()
+        calendarArtworkRefresh.trySend(Unit)
+    }
+
+    private fun connectionNotice(): OngoingConnectionNotice =
+        ongoingConnectionNotice(connections, McpAndroid.backgroundWanted(this))
+
+    private fun ongoing(notice: OngoingConnectionNotice): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val b = NotificationCompat.Builder(this, Notifications.CHANNEL_SERVICE)
+        fun build(text: OngoingConnectionNotice) = NotificationCompat.Builder(this, Notifications.CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("mux is connected")
-            .setContentText("Keeping your chat networks connected on this device")
+            .setContentTitle(text.title)
+            .setContentText(text.body)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (McpAndroid.backgroundWanted(this)) {
+        val builder = build(notice)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(build(PublicConnectionNotice).build())
+        if (notice.details.isNotEmpty()) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(notice.details.joinToString("\n")))
+        }
+        if (notice.mcp) {
             // Background access (mcp-server.md "Availability"): the server stays reachable, with Stop.
             val stop = PendingIntent.getService(this, 1, Intent(this, MostService::class.java).setAction(McpAndroid.ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            b.setContentText("MCP server is available to your clients")
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+            builder.setPriority(NotificationCompat.PRIORITY_LOW)
                 .addAction(0, "Stop MCP server", stop)
         }
-        return b.build()
+        return builder.build()
     }
 
-    private fun refreshOngoing() {
+    private suspend fun refreshOngoing() = withContext(Dispatchers.Main.immediate) { postConnectionNotice() }
+
+    private fun postConnectionNotice() {
+        val next = connectionNotice()
+        if (next == postedConnectionNotice) return
         runCatching {
-            androidx.core.app.NotificationManagerCompat.from(this).notify(Notifications.ONGOING_ID, ongoing())
-        }
+            androidx.core.app.NotificationManagerCompat.from(this).notify(Notifications.ONGOING_ID, ongoing(next))
+        }.onSuccess { postedConnectionNotice = next }
     }
 
     override fun onDestroy() {
+        alarmHandoff.serviceReady = false
         // The OS or the user stopped the service: Background access ends with it.
         if (McpAndroid.backgroundWanted(this)) Thread { McpAndroid.reportBackground(false) }.start()
         LocalNetwork.setLocalSendRunning(this, false)
@@ -314,6 +392,8 @@ class MostService : Service() {
         /** The periodic syncs' shared tick, and the call history's every six hours of it. */
         private const val PERIODIC_TICK_MS = 15 * 60_000L
         private const val CALL_HISTORY_TICKS = CallHistory.PERIOD_MS / PERIODIC_TICK_MS
+
+        internal val alarmHandoff = TimerAlarmHandoff()
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, MostService::class.java))

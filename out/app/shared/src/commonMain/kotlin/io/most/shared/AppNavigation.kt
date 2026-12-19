@@ -12,6 +12,15 @@ sealed interface NavRequest {
     /** Open a conversation on top of whatever is shown. */
     data class Conversation(val conversationId: Long, val title: String) : NavRequest
 
+    data class MuxLink(
+        val link: String, val destination: MuxAILinkDestination, val profileId: String,
+        val sourceProfileId: String = profileId,
+    ) : NavRequest
+
+    data class MatterNotification(val link: String) : NavRequest
+
+    data class CalendarReceipt(val event: CalendarEventReference, val profileId: String, val scopeId: String?) : NavRequest
+
     /** An inbound message associated with a saved Blast. */
     data class Blast(val id: Long, val itemId: Long = 0) : NavRequest
 
@@ -68,6 +77,9 @@ fun notificationRequest(conversationId: Long, title: String?, profileId: String?
     else -> null
 }
 
+fun matterNotificationRequest(link: String?): NavRequest.MatterNotification? =
+    link?.takeIf(::isMuxLocalLink)?.let { NavRequest.MatterNotification(it) }
+
 /** Old explanation intents are ignored. A correction always needs a valid source item. */
 fun codeNotificationRequest(screen: String?, itemId: Long): NavRequest.CodeCorrection? =
     if (screen == "otp_not" && itemId > 0) NavRequest.CodeCorrection(itemId) else null
@@ -87,6 +99,16 @@ fun applyNavRequest(
             val top = stack.top.screen
             if (top is Screen.Channel && top.conversationId == r.conversationId) return
             stack.push(Screen.Channel(r.conversationId, r.title))
+        }
+        is NavRequest.MuxLink -> {
+            val screen = r.destination.toScreen(r.link, r.sourceProfileId)
+            val channelProfile = r.profileId.takeIf { it == r.sourceProfileId }
+            stack.push(if (screen is Screen.Channel) screen.copy(muxLinkProfile = channelProfile) else screen)
+        }
+        is NavRequest.MatterNotification -> Unit // Resolved against the current profile by App.
+        is NavRequest.CalendarReceipt -> {
+            val screen = Screen.CalendarEventDetails(r.scopeId, r.event)
+            if (stack.top.screen != screen) stack.push(screen)
         }
         is NavRequest.Blast -> {
             val top = stack.top.screen

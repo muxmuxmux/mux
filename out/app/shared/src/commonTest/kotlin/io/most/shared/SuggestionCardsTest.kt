@@ -11,7 +11,6 @@ class SuggestionCardsTest {
     private data class P(val id: Long, val recent: Long = 0)
     private data class S(val a: P, val b: P)
 
-    private fun card(key: String, vararg ids: Long) = SuggestionCard(key, ids.map { P(it) })
 
     @Test
     fun pairsChainIntoOneCluster() {
@@ -110,34 +109,38 @@ class SuggestionCardsTest {
     }
 
     @Test
-    fun cardStaysWhileTwoRemain() {
-        val c = card("p:x", 1, 2, 3, 4)
-        val left = leftoverAfterMerge(c, listOf(1L, 2L), { it.id }, "p:")
-        assertEquals(listOf(3L, 4L), left?.members?.map { it.id })
-        assertTrue(left!!.leftover)
-        assertEquals("p:left:3,4", left.key)
-        val remaining = CardSelection(left.members.map { it.id })
-        assertFalse(remaining.showsCheckboxes)
-        assertEquals(listOf(3L, 4L), remaining.chosen)
-        assertTrue(remaining.canMerge)
-        // Only one left: the card goes away.
-        assertNull(leftoverAfterMerge(card("p:y", 1, 2, 3), listOf(1L, 2L), { it.id }, "p:"))
+    fun partialMergeKeepsTwoUncheckedRowsOnTheSameCard() {
+        val review = continuation(3, 4)
+        val refreshed = listOf(cluster(listOf(1, 3, 4), listOf(1, 3), listOf(3, 4)))
+        val cards = continuePersonCards(refreshed, listOf(review), emptySet())
+        assertEquals(listOf("p:original"), cards.map { it.key })
+        assertEquals(listOf(3L, 4L), cards.single().members.map { it.id })
     }
 
     @Test
-    fun leftoverCardsComeFirstAndClaimTheirMembers() {
-        val left = SuggestionCard("p:left:3,4", listOf(P(3), P(4)), leftover = true)
-        // The core no longer clusters 3 and 4 together; 4 is clustered with 5 instead.
-        val core = listOf(card("p:a", 4, 5), card("p:b", 6, 7, 8))
-        val shown = arrangeCards(core, listOf(left), { it.id })
-        assertEquals(listOf("p:left:3,4", "p:b"), shown.map { it.key })
-        // A core card that holds every leftover member covers it, so the leftover is dropped.
-        val covering = listOf(card("p:c", 3, 4, 9))
-        assertEquals(listOf("p:c"), arrangeCards(covering, listOf(left), { it.id }).map { it.key })
-        assertTrue(pruneLeftovers(covering, listOf(left), { it.id }).isEmpty())
-        // Skipped cards stay hidden.
-        assertEquals(listOf("p:left:3,4"), arrangeCards(core, listOf(left), { it.id }, skipped = setOf("p:b")).map { it.key })
+    fun aSingleUncheckedRowDoesNotBecomeASuggestion() {
+        val review = continuation(3)
+        val refreshed = listOf(cluster(listOf(1, 3), listOf(1, 3)))
+        assertTrue(continuePersonCards(refreshed, listOf(review), emptySet()).isEmpty())
     }
+
+    @Test
+    fun overflowRequiresAnExactCurrentPairAndKeepsCanonicalOnceWithinTheCap() {
+        val review = continuation(3, 4).copy(overflow = setOf(5, 6, 7))
+        val refreshed = listOf(cluster(listOf(1, 3, 4, 5, 6, 7),
+            listOf(1, 5), listOf(1, 6), listOf(5, 7)))
+        val shown = continuePersonCards(refreshed, listOf(review), emptySet()).first()
+        assertEquals(listOf(3L, 4L, 1L, 5L), shown.members.map { it.id })
+        val afterDismiss = listOf(cluster(listOf(1, 3, 4, 5, 7), listOf(1, 3), listOf(5, 7)))
+        assertEquals(listOf(3L, 4L), continuePersonCards(afterDismiss, listOf(review), emptySet()).first().members.map { it.id })
+    }
+
+    private fun continuation(vararg ids: Long) = PersonCardContinuation(
+        "p:original", setOf(1, 2), ids.map { PersonSummary(it) }, 1, emptySet(), ids.size + 2,
+    )
+
+    private fun cluster(ids: List<Long>, vararg pairs: List<Long>) =
+        ClusterView("current", persons = ids.map { PersonSummary(it) }, pairs = pairs.toList())
 
     @Test
     fun headerAndDetails() {

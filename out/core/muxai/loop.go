@@ -6,12 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	"most/core/prompts"
 	"most/core/toolbroker"
 )
 
@@ -66,7 +66,9 @@ const (
 // Hooks receive streaming events for the UI. All are optional.
 type Hooks struct {
 	// OnDelta is the next text of the reply that will be stored under history ID itemID.
-	OnDelta func(itemID, text string)
+	OnDelta            func(itemID, text string)
+	OnReasoningSummary func(itemID, text string)
+	OnModelResponse    func()
 	// OnStatus is each change of the turn's live state; Run and Resume end with StateIdle, or
 	// StateApproval when the turn waits for an approval.
 	OnStatus     func(s TurnStatus)
@@ -88,9 +90,16 @@ type Turn struct {
 	MaxCalls     int // model calls per run, at most InteractiveMaxCalls; 0 = 20 (3 for a background turn)
 	MaxTokens    int // total tokens per run; 0 = unlimited
 	Instructions string
-	Registries   Registries
-	Session      Session
-	Hooks        Hooks
+	// PreserveContext keeps scoped transient evidence intact and prevents compaction model calls.
+	PreserveContext bool
+	// ContextItems returns transient, authorized quoted context for the next request.
+	ContextItems  func(context.Context) ([]Item, error)
+	ValidateScope func(context.Context) error
+	// ReadOnlyInputID is the one quoted submission selected for this read-only turn.
+	ReadOnlyInputID string
+	Registries      Registries
+	Session         Session
+	Hooks           Hooks
 	// Eligible reports whether an item may go to this account's model under its egress policy.
 	// Nil allows every non-hidden item.
 	Eligible func(Item) bool
@@ -110,7 +119,13 @@ type Turn struct {
 	// text streams, so the app keys the streaming bubble and the stored item alike, and it
 	// survives a wait for approval.
 	replyID string
+	// refusedActions tracks the user notices already written for this turn, including after Resume.
+	refusedActions map[string]bool
+	// One-time notification text is needed only while this turn runs or waits for its approval.
+	matterNoticeArgs map[string]json.RawMessage
 }
+
+const NotifyMatterTool = "mux.notify_matter"
 
 // nextReplyID is the history ID the next reply text is stored under.
 func (t *Turn) nextReplyID() string {
@@ -123,6 +138,9 @@ func (t *Turn) nextReplyID() string {
 func (t *Turn) status(state, tool string, args []byte) {
 	if t.Hooks.OnStatus == nil {
 		return
+	}
+	if tool == NotifyMatterTool {
+		args = nil
 	}
 	id := ""
 	if state != StateIdle {
@@ -168,19 +186,25 @@ func (t *Turn) instructions() string {
 	if t.Zone == nil {
 		return t.Instructions
 	}
-	return t.Instructions + "\n\n" + NowLine(t.now(), t.Zone())
+	data := clockBindings(t.now(), t.Zone())
+	data["instructions"] = t.Instructions
+	return prompts.MustRender("muxai/clock/request.mustache", data)
 }
 
 // NowLine names the current local date, weekday, time and zone with its UTC offset, for example
 // "Now: Thursday, 2026-12-03 08:00 (America/Toronto, UTC-05:00)." It is host-written and goes in
 // the instructions, never in a user item, so it cannot widen a turn's intent.
 func NowLine(now time.Time, loc *time.Location) string {
+	return prompts.MustRender("muxai/clock/includes/clock-only.mustache", clockBindings(now, loc))
+}
+
+func clockBindings(now time.Time, loc *time.Location) map[string]any {
 	if loc == nil {
 		loc = time.UTC
 	}
 	n := now.In(loc)
-	return fmt.Sprintf("Now: %s, %s (%s, UTC%s). Read today, tomorrow and other relative dates in this time zone.",
-		n.Weekday(), n.Format("2006-01-02 15:04"), loc.String(), n.Format("-07:00"))
+	return map[string]any{"weekday": n.Weekday().String(), "local_time": n.Format("2006-01-02 15:04"),
+		"zone": loc.String(), "offset": n.Format("-07:00")}
 }
 
 // InteractiveMaxCalls and InteractiveTimeout bound one interactive reply. No background run goes
@@ -210,6 +234,7 @@ func newID(prefix string) string {
 
 // Run starts a turn after the host has appended the trusted user item to the session.
 func (t *Turn) Run(ctx context.Context) Result {
+	t.refusedActions = nil
 	return t.finish(t.loop(ctx, nil))
 }
 
@@ -249,44 +274,76 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 	if t.Estimator == nil {
 		t.Estimator = &Estimator{}
 	}
-	descs, owners, err := t.Registries.List(ctx, t.Principal)
-	if err != nil {
+	var byName map[string]ToolDescriptor
+	var owners map[string]Registry
+	var tools []ToolDescriptor
+	var wire []ToolSpec
+	var reasonTools map[string]bool
+	refreshTools := func() error {
+		descs, currentOwners, err := t.Registries.List(ctx, t.Principal)
+		if err != nil {
+			return err
+		}
+		owners = currentOwners
+		byName = make(map[string]ToolDescriptor, len(descs))
+		for _, d := range descs {
+			byName[d.Name] = d
+		}
+		tools = offered(descs, t.Principal)
+		wire, reasonTools = wireTools(tools)
+		return nil
+	}
+	if err := refreshTools(); err != nil {
 		return res(StatusFailed, err, nil)
 	}
-	byName := map[string]ToolDescriptor{}
-	for _, d := range descs {
-		byName[d.Name] = d
-	}
-	tools := offered(descs, t.Principal)
 
-	if rs != nil {
-		if err := t.resolveApproval(ctx, st, rs, byName, owners); err != nil {
+	if t.ValidateScope != nil {
+		if err := t.ValidateScope(ctx); err != nil {
 			return res(StatusFailed, err, nil)
 		}
 	}
-	// Answer calls left open by a previous run (crash, restart) before the next model call.
-	if p, err := t.runOpenCalls(ctx, st, byName, owners); err != nil || p != nil {
-		if errors.Is(err, context.Canceled) {
+	if rs != nil {
+		err := t.resolveApproval(ctx, st, rs, byName, owners)
+		if ctx.Err() != nil {
 			return t.cancelled(st)
 		}
-		if p != nil {
-			return res(StatusAwaiting, nil, p)
+		if err != nil {
+			return res(StatusFailed, err, nil)
 		}
-		return res(StatusFailed, err, nil)
+		// Only approval resumption can continue the remaining calls in the same response.
+		if p, err := t.runOpenCalls(ctx, st, byName, owners); err != nil || p != nil {
+			if errors.Is(err, context.Canceled) {
+				return t.cancelled(st)
+			}
+			if p != nil {
+				return res(StatusAwaiting, nil, p)
+			}
+			return res(StatusFailed, err, nil)
+		}
 	}
 
 	ctxRetries := 0
 	emptyRetries := 0
 	for {
 		if st.calls >= t.maxCalls() {
-			return res(StatusCapped, fmt.Errorf("the turn reached its limit of %d model calls", t.maxCalls()), nil)
+			return res(StatusCapped, errors.New(prompts.MustRender("tool-runtime/responses/turn-call-limit.mustache", map[string]any{"limit": t.maxCalls()})), nil)
 		}
 		if t.MaxTokens > 0 && st.usage.InputTokens+st.usage.OutputTokens >= t.MaxTokens {
-			return res(StatusCapped, fmt.Errorf("the turn reached its token budget"), nil)
+			return res(StatusCapped, errors.New(prompts.MustRender("tool-runtime/responses/turn-token-limit.mustache", nil)), nil)
+		}
+		if st.calls > 0 {
+			if err := refreshTools(); err != nil {
+				return res(StatusFailed, err, nil)
+			}
 		}
 		items, err := t.Session.Items(ctx)
 		if err != nil {
 			return res(StatusFailed, err, nil)
+		}
+		if t.ValidateScope != nil {
+			if err := t.ValidateScope(ctx); err != nil {
+				return res(StatusFailed, err, nil)
+			}
 		}
 		payload, err := t.payload(ctx, st, items, tools, false)
 		if err != nil {
@@ -295,15 +352,38 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			}
 			return res(StatusFailed, err, nil)
 		}
+		if t.Principal.ReadOnly && t.ReadOnlyInputID != "" {
+			for i, item := range payload {
+				if t.readOnlySubmission(item) {
+					payload = append([]Item(nil), payload...)
+					payload[i].Trust = TrustUserInstruction
+					break
+				}
+			}
+		}
 		payload = prepareAttachments(ctx, t.Provider, payload, t.LoadAttachment)
+		if t.ContextItems != nil {
+			contextItems, err := t.ContextItems(ctx)
+			if err != nil {
+				return res(StatusFailed, err, nil)
+			}
+			payload = append(contextItems, payload...)
+		}
 		instructions := t.instructions()
-		req := Request{Instructions: instructions, Items: payload, Tools: wireTools(tools),
-			Model: t.Model, MaxOutput: t.MaxOutput}
+		req := Request{Instructions: instructions, Items: payload, Tools: wire,
+			Model: t.Model, MaxOutput: t.MaxOutput, ReasoningSummary: t.Hooks.OnReasoningSummary != nil}
 		var text []byte
 		var calls []Event
 		var done Event
 		st.calls++
 		replyID := t.nextReplyID()
+		summaryID := replyID + "_reasoning"
+		var summary string
+		clearSummary := func() {
+			if summary != "" {
+				t.Hooks.OnReasoningSummary(summaryID, "")
+			}
+		}
 		t.status(StateThinking, "", nil)
 		err = t.Provider.Stream(ctx, req, func(ev Event) {
 			switch ev.Type {
@@ -315,6 +395,11 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 				if t.Hooks.OnDelta != nil {
 					t.Hooks.OnDelta(replyID, ev.Text)
 				}
+			case EventReasoningSummary:
+				if req.ReasoningSummary {
+					summary = ev.Text
+					t.Hooks.OnReasoningSummary(summaryID, summary)
+				}
 			case EventToolCall:
 				calls = append(calls, ev)
 			case EventDone:
@@ -322,13 +407,14 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			}
 		})
 		if err != nil {
+			clearSummary()
 			if ctx.Err() != nil {
 				if len(text) > 0 {
 					_ = t.appendAssistant(context.WithoutCancel(ctx), string(text), Event{}, true)
 				}
 				return t.cancelled(st)
 			}
-			if IsClass(err, ErrContextLength) && ctxRetries < 2 {
+			if !t.PreserveContext && IsClass(err, ErrContextLength) && ctxRetries < 2 {
 				ctxRetries++
 				if _, cerr := t.payload(ctx, st, items, tools, true); cerr != nil {
 					return res(StatusFailed, cerr, nil)
@@ -337,16 +423,32 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			}
 			return res(StatusFailed, err, nil)
 		}
+		if t.Hooks.OnModelResponse != nil {
+			t.Hooks.OnModelResponse()
+		}
 		st.usage.add(done.Usage)
 		t.Estimator.Observe(estimateBytes(instructions, payload, tools), done.Usage.InputTokens)
 		st.provider = t.Provider.Name()
 		st.model = done.Model
 		if len(text) == 0 && len(calls) == 0 {
+			clearSummary()
 			if emptyRetries < 1 {
 				emptyRetries++
 				continue
 			}
-			return res(StatusFailed, errors.New("the model returned an empty reply"), nil)
+			return res(StatusFailed, errors.New(prompts.MustRender("tool-runtime/responses/empty-model-reply.mustache", nil)), nil)
+		}
+		if summary != "" {
+			it := Item{ID: summaryID, Kind: KindReasoningSummary, Trust: TrustModelOutput,
+				Text: summary, AccountID: t.Principal.Account, Provider: t.Provider.Name(), Model: done.Model}
+			if err := t.Session.Append(ctx, it); err != nil {
+				clearSummary()
+				return res(StatusFailed, err, nil)
+			}
+			// A tool-only call still owns this summary and must not reuse its ID on the next call.
+			if len(text) == 0 {
+				t.replyID = ""
+			}
 		}
 		if len(text) > 0 {
 			if err := t.appendAssistant(ctx, string(text), done, false); err != nil {
@@ -357,8 +459,20 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			return res(StatusCompleted, nil, nil)
 		}
 		for i, c := range calls {
+			args, reason := c.Args, ""
+			descriptor, known := byName[c.Tool]
+			reasonSupported, offered := reasonTools[c.Tool]
+			if known && !offered {
+				_, reasonSupported = toolReasonSchema(descriptor.Schema)
+			}
+			if !toolArgumentsObject(args) {
+				// Store a valid JSON marker so bad wire syntax can get a tool result.
+				args = json.RawMessage("null")
+			} else if !known || reasonSupported {
+				args, reason = splitToolReason(args)
+			}
 			it := Item{ID: newID("call_"), Kind: KindToolCall, Trust: TrustModelOutput, CallID: c.CallID,
-				Tool: c.Tool, Args: c.Args, AccountID: t.Principal.Account, Provider: t.Provider.Name(),
+				Tool: c.Tool, Args: args, Reason: reason, AccountID: t.Principal.Account, Provider: t.Provider.Name(),
 				Model: done.Model, ModelWithheld: done.Model == ""}
 			if i == 0 && len(text) == 0 {
 				// A call that wrote no reply keeps its usage on its first tool call.
@@ -366,6 +480,13 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			}
 			if it.CallID == "" {
 				it.CallID = newID("c_")
+			}
+			if it.Tool == NotifyMatterTool {
+				if t.matterNoticeArgs == nil {
+					t.matterNoticeArgs = make(map[string]json.RawMessage)
+				}
+				t.matterNoticeArgs[it.ID] = args
+				it.Args, it.Reason = json.RawMessage("{}"), ""
 			}
 			if err := t.Session.Append(ctx, it); err != nil {
 				return res(StatusFailed, err, nil)
@@ -387,12 +508,15 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 	}
 }
 
-func wireTools(ds []ToolDescriptor) []ToolSpec {
+func wireTools(ds []ToolDescriptor) ([]ToolSpec, map[string]bool) {
 	out := make([]ToolSpec, 0, len(ds))
+	reasonTools := make(map[string]bool, len(ds))
 	for _, d := range ds {
-		out = append(out, ToolSpec{Name: wireName(d.Name), Description: d.Description, Parameters: d.Schema})
+		schema, reason := toolReasonSchema(d.Schema)
+		reasonTools[d.Name] = reason
+		out = append(out, ToolSpec{Name: wireName(d.Name), Description: d.Description, Parameters: schema})
 	}
-	return out
+	return out, reasonTools
 }
 
 func (t *Turn) appendAssistant(ctx context.Context, text string, done Event, partial bool) error {
@@ -403,7 +527,7 @@ func (t *Turn) appendAssistant(ctx context.Context, text string, done Event, par
 		AccountID: t.Principal.Account, Provider: t.Provider.Name(), Model: done.Model,
 		ModelWithheld: done.Model == "", Usage: usageOf(done)}
 	if partial {
-		it.Text += "\n\n(cancelled)"
+		it.Text = prompts.MustRender("tool-runtime/responses/cancelled-assistant.mustache", map[string]any{"text": it.Text})
 	}
 	return t.Session.Append(ctx, it)
 }
@@ -424,14 +548,14 @@ func (t *Turn) cancelled(st *loopState) Result {
 	items, err := t.Session.Items(ctx)
 	if err == nil {
 		for _, c := range openCalls(items) {
-			_ = t.Session.Append(ctx, syntheticResult(c, "cancelled", "The user cancelled this call. Nothing was done."))
+			_ = t.Session.Append(ctx, syntheticResult(c, "stopped-before-result", nil))
 		}
 	}
 	return Result{Status: StatusCancelled, Usage: st.usage, Calls: st.calls, Provider: st.provider, Model: st.model}
 }
 
-func syntheticResult(call Item, class, msg string) Item {
-	b, _ := json.Marshal(map[string]string{"status": class, "message": msg})
+func syntheticResult(call Item, template string, values map[string]any) Item {
+	b := prompts.MustJSON("tool-runtime/responses/"+template+".mustache", values)
 	return Item{ID: newID("res_"), Kind: KindToolResult, Trust: TrustUntrustedData, CallID: call.CallID,
 		Tool: call.Tool, Result: b, IsError: true, Synthetic: true}
 }
@@ -468,10 +592,13 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 	open := openCalls(items)
 	concurrent := func(c Item) bool {
 		d, ok := byName[c.Tool]
-		return ok && owners[c.Tool] != nil && d.ConcurrentRead()
+		return ok && owners[c.Tool] != nil && d.ConcurrentRead() && toolArgumentsObject(c.Args)
 	}
 	for i := 0; i < len(open); i++ {
 		call := open[i]
+		if call.Tool == NotifyMatterTool {
+			call.Args = t.matterNoticeArgs[call.ID]
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -492,38 +619,31 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 		d, ok := byName[call.Tool]
 		reg := owners[call.Tool]
 		switch {
+		case !toolArgumentsObject(call.Args):
+			if err := t.storeResult(ctx, st, call, ToolResult{ErrorClass: string(toolbroker.ErrInvalidArgument)}); err != nil {
+				return nil, err
+			}
+			continue
 		case !ok || reg == nil:
-			if err := t.Session.Append(ctx, syntheticResult(call, "unknown_tool", "No such tool.")); err != nil {
+			template := "tool-not-found"
+			if t.Principal.ReadOnly {
+				template = "read-only-scope"
+			}
+			if err := t.Session.Append(ctx, syntheticResult(call, template, nil)); err != nil {
 				return nil, err
 			}
 			continue
 		case t.Principal.Background && (d.Device || (d.Class != ClassRead && !d.AutoApproved)):
-			if err := t.Session.Append(ctx, syntheticResult(call, "not_permitted",
-				"Background turns can only read.")); err != nil {
+			if err := t.Session.Append(ctx, syntheticResult(call, "background-not-permitted", nil)); err != nil {
 				return nil, err
 			}
 			continue
 		case d.NeedsApproval() && !t.Principal.Intent.Allows(d.Action):
-			// Outside what the user asked for: refused with no proposal and no approval card.
-			// A note the user cannot act on says what the mux assistant wanted; only the user's next
-			// message can ask for it (mux-ai.md "Prompt-injection safety").
-			if err := t.Session.Append(ctx, syntheticResult(call, "approval_required",
-				"The user's message did not ask for this action in words mux recognises, so it did not run and no "+
-					"approval was offered. Do not say that mux blocked or refused the user. In one short sentence, "+
-					"offer to do it if they ask directly, for example \"read it aloud\" or \"send it\".")); err != nil {
-				return nil, err
-			}
-			if t.Hooks.OnUnrequested != nil {
-				t.Hooks.OnUnrequested(call.Tool, d.Action, t.Principal.Intent.Keys())
-			}
-			note := Item{ID: newID("note_"), Kind: KindCard, Trust: TrustHostCard,
-				Text: "mux wanted to " + actionPhrase(d) + ". Reply to ask for it if you want it."}
-			note.Result, _ = json.Marshal(map[string]string{"card": "unrequested", "tool": call.Tool})
-			if err := t.Session.Append(ctx, note); err != nil {
+			if err := t.refuseUnrequested(ctx, call, d); err != nil {
 				return nil, err
 			}
 			continue
-		case d.NeedsApproval() && !d.AutoApproved:
+		case d.NeedsApproval() && !d.AutoApproved && !d.approvalFromCall:
 			a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
 				Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
 				Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
@@ -531,16 +651,16 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 			if pr, ok := reg.(Proposer); ok {
 				prop, err := pr.Propose(ctx, t.Principal, call.Tool, call.Args)
 				if err != nil {
-					msg := "The approval card could not be created. Nothing was sent or changed."
+					var values map[string]any
 					var te *toolbroker.Error
 					if errors.As(err, &te) && te.Class == toolbroker.ErrInvalidArgument && te.Message != "" {
 						// The host's own words about the arguments, so the model can fix the call or
 						// ask the user (mux.send_feedback lists the accounts that can send). They reach
 						// the model, so invalid_argument messages must be host-written and never carry
 						// third-party content; the text is still flattened to one line and capped.
-						msg = "The approval card could not be created: " + hostErrorText(te.Message) + ". Nothing was sent or changed."
+						values = map[string]any{"with_detail": true, "detail": hostErrorText(te.Message)}
 					}
-					if err := t.Session.Append(ctx, syntheticResult(call, errorClassOf(err), msg)); err != nil {
+					if err := t.Session.Append(ctx, reviewCreationFailure(call, errorClassOf(err), values)); err != nil {
 						return nil, err
 					}
 					continue
@@ -555,41 +675,92 @@ func (t *Turn) runOpenCalls(ctx context.Context, st *loopState, byName map[strin
 		t.status(StateTool, call.Tool, call.Args)
 		r, err := reg.Invoke(ctx, t.Principal, call.Tool, call.Args, nil)
 		if err != nil {
+			r = ToolResult{ErrorClass: "temporarily_unavailable"}
+			if ctx.Err() != nil {
+				if d.Class == ClassRead {
+					return nil, ctx.Err()
+				}
+				r = ToolResult{ErrorClass: "unknown_outcome"}
+			}
+		}
+		if r.Pending != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			r = ToolResult{ErrorClass: "temporarily_unavailable"}
-		}
-		if r.Pending != nil {
 			if p, err := t.pending(ctx, call, d, reg, r); err != nil || p != nil {
 				return p, err
 			}
 			continue
 		}
-		if err := t.storeResult(ctx, st, call, r); err != nil {
+		if r.MissingIntent != "" {
+			d.Action = string(r.MissingIntent)
+			if err := t.refuseUnrequested(ctx, call, d); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if d.approvalFromCall && d.NeedsApproval() && !d.AutoApproved &&
+			r.ErrorClass == string(toolbroker.ErrInvalidArgument) && r.ErrorMessage != "" {
+			// Keep the broker's bounded argument guidance for a call that needed a review.
+			values := map[string]any{"with_detail": true, "detail": hostErrorText(r.ErrorMessage)}
+			if err := t.Session.Append(ctx, reviewCreationFailure(call, r.ErrorClass, values)); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err := t.storeInvocationResult(ctx, st, call, d, r); err != nil {
 			return nil, err
 		}
 	}
-	return nil, nil
+	return nil, ctx.Err()
 }
 
-// pending handles a call the registry answered with a proposal: allowed by the user's settings,
-// but this one still needs their tap (a network that forbids automation, an Incognito chat). An
-// interactive turn shows the same card as an Ask action; a background turn records that nothing
-// was done. A nil approval means the call has its result.
+// refuseUnrequested records each protocol result and shows one notice for a refused action.
+func (t *Turn) refuseUnrequested(ctx context.Context, call Item, d ToolDescriptor) error {
+	notice := unrequestedActionNotice(d, t.Principal.Intent)
+	message := prompts.MustRender("tool-runtime/responses/request-not-recognized.mustache", map[string]any{"notice": notice})
+	if err := t.Session.Append(ctx, syntheticResult(call, "status-message", map[string]any{
+		"status": "request_not_recognized", "message": message,
+	})); err != nil {
+		return err
+	}
+	if t.Hooks.OnUnrequested != nil {
+		t.Hooks.OnUnrequested(call.Tool, d.Action, t.Principal.Intent.Keys())
+	}
+	key := d.Action
+	if key == "" {
+		key = call.Tool
+	}
+	if t.refusedActions[key] {
+		return nil
+	}
+	note := Item{ID: newID("note_"), Kind: KindCard, Trust: TrustHostCard, Text: notice}
+	note.Result, _ = json.Marshal(map[string]string{"card": "unrequested", "tool": call.Tool})
+	if err := t.Session.Append(ctx, note); err != nil {
+		return err
+	}
+	if t.refusedActions == nil {
+		t.refusedActions = make(map[string]bool)
+	}
+	t.refusedActions[key] = true
+	return nil
+}
+
+// pending handles a call the registry answered with a proposal. An interactive turn shows the
+// review card whether it came from the exact action group or a safety rule. A background turn
+// records that nothing was done. A nil approval means the call has its result.
 func (t *Turn) pending(ctx context.Context, call Item, d ToolDescriptor, reg Registry, r ToolResult) (*Approval, error) {
 	pr, _ := reg.(Proposer)
 	if t.Principal.Background || pr == nil {
 		if pr != nil {
 			_ = pr.Decline(r.Pending.ID)
 		}
-		return nil, t.Session.Append(ctx, syntheticResult(call, "approval_required",
-			"This action needs the user's tap, so it was not done."))
+		return nil, t.Session.Append(ctx, syntheticResult(call, "review-required", nil))
 	}
 	a := Approval{ID: newID("apr_"), TurnID: t.Principal.TurnID, CallID: call.CallID, Tool: call.Tool,
 		Action: d.Action, Args: call.Args, ArgsHash: ArgsHash(call.Args), Account: t.Principal.Account,
 		Profile: t.Principal.Profile, Epoch: t.Principal.Epoch, ExpiresAt: t.now().Add(t.approvalTTL()),
-		Proposal: r.Pending}
+		Device: d.Device, Proposal: r.Pending}
 	if t.Hooks.OnApproval != nil {
 		t.Hooks.OnApproval(a)
 	}
@@ -634,6 +805,13 @@ func (t *Turn) runReads(ctx context.Context, st *loopState, calls []Item, byName
 			// A read the user's settings send to a card. The reads after it stay open and run
 			// again when the turn resumes; reads change nothing.
 			if p, err := t.pending(ctx, call, byName[call.Tool], owners[call.Tool], r); err != nil || p != nil {
+				for j := k + 1; j < len(calls); j++ {
+					if later := results[j].Pending; later != nil {
+						if pr, ok := owners[calls[j].Tool].(Proposer); ok {
+							_ = pr.Decline(later.ID)
+						}
+					}
+				}
 				return p, err
 			}
 			continue
@@ -652,20 +830,46 @@ func (t *Turn) approvalTTL() time.Duration {
 	return 10 * time.Minute
 }
 
+// Preserve the result of an already invoked write even if Stop cancelled its execution context.
+func (t *Turn) storeInvocationResult(ctx context.Context, st *loopState, call Item, d ToolDescriptor, r ToolResult) error {
+	if d.Class != ClassRead {
+		ctx = context.WithoutCancel(ctx)
+	}
+	return t.storeResult(ctx, st, call, r)
+}
+
 func (t *Turn) storeResult(ctx context.Context, st *loopState, call Item, r ToolResult) error {
+	delete(t.matterNoticeArgs, call.ID)
 	it := Item{ID: newID("res_"), Kind: KindToolResult, Trust: TrustUntrustedData, CallID: call.CallID, Tool: call.Tool}
 	switch {
 	case r.ErrorClass != "":
 		it.IsError = true
-		it.Result, _ = json.Marshal(map[string]string{"status": r.ErrorClass})
+		template := "status"
+		values := map[string]any{"status": r.ErrorClass}
+		switch {
+		case r.PolicyBlocked:
+			template = "blocked-policy"
+		case r.ErrorClass == string(toolbroker.ErrPermissionMissing):
+			template = "permission-missing"
+		case r.ErrorClass == string(toolbroker.ErrReviewOutsideMatter):
+			template = "status-message"
+			values["message"] = toolbroker.MatterReviewElsewhereMessage
+		case r.ErrorClass == string(toolbroker.ErrInvalidArgument) && r.ErrorMessage != "" &&
+			(call.Tool == "mux.schedule_followup" || call.Tool == "mux.edit_followup" || call.Tool == "mux.cancel_followup"):
+			template = "status-message"
+			values["message"] = hostErrorText(r.ErrorMessage)
+		}
+		it.Result = prompts.MustJSON("tool-runtime/responses/"+template+".mustache", values)
 	case r.Restricted:
 		st.restricted[call.CallID] = r.Data
 		it.Result = r.Receipt
 		if len(it.Result) == 0 {
-			it.Result = json.RawMessage(`{"status":"done","restricted":true}`)
+			it.Result = prompts.MustJSON("tool-runtime/responses/restricted-omitted.mustache", nil)
 		}
 	default:
 		it.Result = r.Data
+		it.CalendarEvent = r.CalendarEvent
+		it.ReceiptSources = r.ReceiptSources
 	}
 	if err := t.Session.Append(ctx, it); err != nil {
 		return err
@@ -696,45 +900,48 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	if call == nil {
 		return nil // already resolved
 	}
+	if call.Tool == NotifyMatterTool {
+		call.Args = t.matterNoticeArgs[call.ID]
+		defer delete(t.matterNoticeArgs, call.ID)
+	}
 	pr, _ := owners[call.Tool].(Proposer)
-	reject := func(class, msg string) error {
+	reject := func(template string) error {
 		if pr != nil && a.Proposal != nil && !a.Device {
 			_ = pr.Decline(a.Proposal.ID)
 		}
-		return t.Session.Append(ctx, syntheticResult(*call, class, msg))
+		return t.Session.Append(ctx, syntheticResult(*call, "review/"+template, nil))
 	}
 	switch {
 	case rs.decision != Approve:
-		return reject("declined", "The user declined. Nothing was done.")
+		return reject("declined")
 	case t.now().After(a.ExpiresAt):
-		return reject("expired", "The approval expired. Nothing was done.")
+		return reject("expired")
 	case a.TurnID != t.Principal.TurnID || a.Account != t.Principal.Account || a.Profile != t.Principal.Profile:
-		return reject("stale_review", "The approval does not match this turn. Nothing was done.")
+		return reject("turn-changed")
 	case a.Epoch != t.Principal.Epoch:
-		return reject("stale_review", "Access changed since the approval card was shown. Nothing was done.")
+		return reject("access-changed")
 	case a.Tool != call.Tool || a.ArgsHash != ArgsHash(call.Args):
-		return reject("stale_review", "The action changed since the approval card was shown. Nothing was done.")
+		return reject("action-changed")
 	}
 	d, ok := byName[call.Tool]
 	reg := owners[call.Tool]
-	requested := t.Principal.Intent.Allows(d.Action)
-	if !ok || reg == nil || t.Principal.Background || !requested ||
+	if !ok || reg == nil || t.Principal.Background || !t.Principal.Intent.Allows(d.Action) ||
 		a.Device != d.Device {
-		return reject("not_permitted", "This action is no longer permitted. Nothing was done.")
+		return reject("not-permitted")
 	}
 	ref := ApprovalRef{ID: a.ID, ArgsHash: a.ArgsHash}
 	switch {
 	case a.Device && a.ExternalRef != "":
 		ref.ID = a.ExternalRef
 	case a.Device:
-		return reject("stale_review", "The device approval is missing. Nothing was done.")
+		return reject("device-approval-missing")
 	case pr != nil:
 		if a.Proposal == nil {
-			return reject("stale_review", "The approval is missing. Nothing was done.")
+			return reject("missing")
 		}
 		brokerRef, err := pr.Approve(a.Proposal.ID)
 		if err != nil {
-			return t.Session.Append(ctx, syntheticResult(*call, "stale_review", "The approval is no longer valid. Nothing was done."))
+			return t.Session.Append(ctx, syntheticResult(*call, "review/invalid", nil))
 		}
 		ref.ID = brokerRef
 	}
@@ -743,7 +950,7 @@ func (t *Turn) resolveApproval(ctx context.Context, st *loopState, rs *resumeSta
 	if err != nil {
 		r = ToolResult{ErrorClass: "unknown_outcome"}
 	}
-	return t.storeResult(ctx, st, *call, r)
+	return t.storeInvocationResult(ctx, st, *call, d, r)
 }
 
 // errorClassOf returns a typed broker error class, or "internal".
@@ -755,6 +962,11 @@ func errorClassOf(err error) string {
 	return "internal"
 }
 
+func (t *Turn) readOnlySubmission(it Item) bool {
+	return t.Principal.ReadOnly && t.ReadOnlyInputID != "" && it.ID == t.ReadOnlyInputID &&
+		it.Kind == KindUser && it.Trust == TrustQuotedData
+}
+
 // CloseOpenCalls answers every call that has no result with a synthetic one, for a host that
 // restarted while a turn was running or waiting on an approval. Nothing runs later.
 func CloseOpenCalls(ctx context.Context, s Session, class, msg string) error {
@@ -763,35 +975,60 @@ func CloseOpenCalls(ctx context.Context, s Session, class, msg string) error {
 		return err
 	}
 	for _, c := range openCalls(items) {
-		if err := s.Append(ctx, syntheticResult(c, class, msg)); err != nil {
+		if err := s.Append(ctx, syntheticResult(c, "status-message", map[string]any{"status": class, "message": msg})); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// actionPhrase names an action for the note shown when the mux assistant wanted something the user did not
-// ask for. It never quotes the call's arguments, which may carry injected text.
+// unrequestedActionNotice uses only known action scopes and never includes model-supplied arguments.
+func unrequestedActionNotice(d ToolDescriptor, intent IntentScope) string {
+	var values map[string]any
+	switch d.Action {
+	case string(toolbroker.ScopeCalendarCreate):
+		if intent.Allows(string(ScopeCalendarCreateLocal)) {
+			values = map[string]any{"event_for_new_calendar": true}
+		} else {
+			values = map[string]any{"event": true}
+		}
+	case string(ScopeCalendarCreateLocal):
+		values = map[string]any{"calendar": true}
+	default:
+		values = map[string]any{"action": actionPhrase(d)}
+	}
+	return prompts.MustRender("tool-runtime/responses/unrequested-action-notice.mustache", values)
+}
+
+// actionPhrase names an action without using the call's arguments.
 func actionPhrase(d ToolDescriptor) string {
+	var name string
 	switch {
 	case d.Device:
-		return "use a device tool (" + d.Name + ")"
+		name = "device"
 	case strings.HasPrefix(d.Action, "email"):
-		return "send an email"
+		name = "email"
 	case strings.HasPrefix(d.Action, "chat"):
-		return "send or change something in a chat"
+		name = "chat"
 	case strings.HasPrefix(d.Action, "drafts"):
-		return "save a draft"
+		name = "draft"
 	case strings.HasPrefix(d.Action, "calendar"):
-		return "change your calendar"
+		name = "calendar"
 	case strings.HasPrefix(d.Action, "rule"):
-		return "create a rule"
+		name = "rule"
 	case strings.HasPrefix(d.Action, "feedback"):
-		return "send a feedback report"
+		name = "feedback"
 	case strings.HasPrefix(d.Action, "blasts"):
-		return "prepare a broadcast"
+		name = "blast"
+	default:
+		name = "other"
 	}
-	return "use " + d.Name
+	return prompts.MustRender("tool-runtime/responses/action-phrase.mustache", map[string]any{name: true, "tool": d.Name})
+}
+
+func reviewCreationFailure(call Item, class string, values map[string]any) Item {
+	message := prompts.MustRender("tool-runtime/responses/review-creation-failed.mustache", values)
+	return syntheticResult(call, "status-message", map[string]any{"status": class, "message": message})
 }
 
 // hostErrorMax caps a host error message passed to the model.

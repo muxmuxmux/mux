@@ -154,7 +154,7 @@ func TestDraftsPerConversationAndThread(t *testing.T) {
 	if got, _ := s.Draft(ctx, convKey); got != "" {
 		t.Fatalf("conversation draft leaked: %q", got)
 	}
-	if th := f.thread(t, HubFilter{}, personTID); th == nil || th.Draft != "see you at" {
+	if th := f.thread(t, HubFilter{}, personTID); th == nil || th.Draft != "see you at" || th.DraftConversationID != 0 {
 		t.Fatalf("hub row draft = %+v", th)
 	}
 	// The has_draft filter keeps exactly the threads with a draft (views.md "Drafts").
@@ -166,7 +166,7 @@ func TestDraftsPerConversationAndThread(t *testing.T) {
 	// The newest of a thread's drafts is the hub preview.
 	time.Sleep(2 * time.Millisecond)
 	_ = s.SetDraft(ctx, convKey, "newer")
-	if th := f.thread(t, HubFilter{}, personTID); th.Draft != "newer" {
+	if th := f.thread(t, HubFilter{}, personTID); th.Draft != "newer" || th.DraftConversationID != f.dm {
 		t.Fatalf("hub row draft = %q, want the newest", th.Draft)
 	}
 	// An existing person draft keeps its key.
@@ -183,6 +183,72 @@ func TestDraftsPerConversationAndThread(t *testing.T) {
 	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM most_draft`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d draft rows left", n)
+	}
+}
+
+func TestHubDraftResumesOnlyVisibleChannel(t *testing.T) {
+	ctx := context.Background()
+	f := newCuratedFixture(t)
+	s := f.s
+	const account = "whatsapp:2"
+	if err := s.UpsertAccount(ctx, &Account{ID: account, Kind: "chat", Network: "whatsapp"}); err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := s.EnsureConversation(ctx, "!other:most.local", account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetConversationThread(ctx, other, "person", &f.person); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.InsertItem(ctx, &Item{AccountID: account, ConversationID: other, Kind: "message",
+		NativeID: "other-item", TS: now() - 1000, Summary: "Example"}, true); err != nil {
+		t.Fatal(err)
+	}
+	work, err := s.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetAccountMember(ctx, work.ID, account, true); err != nil {
+		t.Fatal(err)
+	}
+
+	key, err := s.DraftKey(ctx, "", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := ComposerDraft{Text: "@Example", MentionContext: &DraftMentionContext{
+		ConversationID: other, ProfileID: work.ID, Mentions: []DraftMentionSpan{{ID: "example", Start: 0, End: 8}},
+	}}
+	if err = s.SetComposerDraft(ctx, key, draft); err != nil {
+		t.Fatal(err)
+	}
+
+	person := PersonThreadID(f.person)
+	for _, filter := range []HubFilter{{ProfileID: EverythingProfile}, {ProfileID: work.ID}, {AccountIDs: []string{account}}} {
+		row := f.thread(t, filter, person)
+		if row == nil || row.Draft != draft.Text || row.DraftConversationID != other {
+			t.Fatalf("visible channel draft for %+v = %+v", filter, row)
+		}
+	}
+	for _, filter := range []HubFilter{{ProfileID: GlobalProfile}, {AccountIDs: []string{"whatsapp:1"}}} {
+		row := f.thread(t, filter, person)
+		if row == nil || row.Draft != "" || row.DraftConversationID != 0 {
+			t.Fatalf("draft escaped filtered channel for %+v: %+v", filter, row)
+		}
+	}
+	personKey, err := s.DraftKey(ctx, person, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, err := s.Draft(ctx, personKey); err != nil || text != "" {
+		t.Fatalf("channel draft copied into person composer: %q, %v", text, err)
+	}
+	got, err := s.ComposerDraft(ctx, key)
+	if err != nil || got.Text != draft.Text || got.MentionContext == nil ||
+		got.MentionContext.ConversationID != other || got.MentionContext.ProfileID != work.ID ||
+		!slices.Equal(got.MentionContext.Mentions, draft.MentionContext.Mentions) {
+		t.Fatalf("channel draft with mentions = %+v, %v", got, err)
 	}
 }
 
@@ -323,9 +389,8 @@ func TestCuratedSchemaIsSafeToRerun(t *testing.T) {
 // not archive keeps firing without hiding its thread.
 func TestUpgradeMakesSnoozesNotify(t *testing.T) {
 	ctx := context.Background()
-	s := openTest(t)
+	s := openTestAt(t, 9)
 	for _, q := range []string{
-		`UPDATE most_version SET version = 9`,
 		`INSERT INTO most_reminder (thread_key, due_ts, notify, archive, created_ts, fired_ts) VALUES ('conv:!a:most.local', 500, 0, 1, 1, NULL)`,
 		`INSERT INTO most_reminder (thread_key, due_ts, notify, archive, created_ts, fired_ts) VALUES ('conv:!b:most.local', 600, 1, 0, 1, NULL)`,
 		`INSERT INTO most_reminder (thread_key, due_ts, notify, archive, created_ts, fired_ts) VALUES ('conv:!c:most.local', 400, 0, 1, 1, 450)`,

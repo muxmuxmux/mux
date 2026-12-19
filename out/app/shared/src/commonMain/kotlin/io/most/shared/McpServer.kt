@@ -51,7 +51,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -160,6 +165,9 @@ data class McpEntry(
 @Serializable
 data class McpCalendarWrite(
     val operationId: String,
+    val expiresAt: Long = 0,
+    val action: String = "",
+    val profileId: String = "",
     val calendarId: String = "",
     val accountName: String = "",
     val accountType: String = "",
@@ -173,18 +181,150 @@ data class McpCalendarWrite(
 )
 
 /** Performs an approved event write through the platform calendar adapter and answers Core. */
-suspend fun Api.mcpPerformCalendarWrite(w: McpCalendarWrite) {
-    val write = CalendarHook.write
-    val result = if (write == null) null else runCatching {
-        write(CalendarDraft(calendarId = w.calendarId, title = w.title, start = w.start, end = w.end, zone = w.zone,
-            endZone = w.zone, allDay = w.allDay, location = w.location, description = w.description, alerts = emptyList(),
-            accountName = w.accountName, accountType = w.accountType, guests = emptyList()))
+internal suspend fun Api.serveMuxAICalendarWrites(): Unit = coroutineScope {
+    client.events.collect { event ->
+        if (event.type() != "muxai.calendar.write") return@collect
+        val data = event["data"] as? JsonObject ?: return@collect
+        val write = runCatching { MostJson.decodeFromJsonElement<McpCalendarWrite>(data) }.getOrNull() ?: return@collect
+        launch {
+            try {
+                when (write.action) {
+                    "" -> mcpPerformCalendarWrite(write, askForPermission = true)
+                    "create_local_calendar" -> performLocalCalendarCreate(write)
+                    else -> acknowledgeCalendarWrite(write, "unsupported")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // If Core can no longer be reached it reports an unconfirmed write.
+            }
+        }
     }
+}
+
+suspend fun Api.mcpPerformCalendarWrite(w: McpCalendarWrite, askForPermission: Boolean = false) {
+    val write = CalendarHook.write
+    var eventId: String? = null
+    val permission = if (askForPermission && write != null) calendarPermissionError(w) else null
+    val error = when {
+        write == null || w.action.isNotEmpty() -> "unsupported"
+        permission != null -> permission
+        askForPermission && !claimCalendarWrite(w) -> "cancelled"
+        else -> try {
+            val result = write(CalendarDraft(calendarId = w.calendarId, title = w.title, start = w.start, end = w.end, zone = w.zone,
+                endZone = w.zone, allDay = w.allDay, location = w.location, description = w.description, alerts = emptyList(),
+                accountName = w.accountName, accountType = w.accountType, guests = emptyList()))
+            eventId = result.eventId
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CalendarWriteProblem) {
+            if (e.outcomeUnknown) "unknown" else "failed"
+        } catch (_: Exception) {
+            "unknown"
+        }
+    }
+    acknowledgeCalendarWrite(w, error, eventId = eventId)
+}
+
+private suspend fun Api.performLocalCalendarCreate(w: McpCalendarWrite) {
+    val create = CalendarHook.createLocalCalendar
+    val requestAccess = CalendarHook.requestCollectionAccess
+    val error = when {
+        create == null || requestAccess == null -> "unsupported"
+        w.profileId.isBlank() || w.profileId == EverythingProfileId || !localCalendarProfileIsActive(w) -> "profile_changed"
+        w.expiresAt <= nowMillis() -> "expired"
+        !checkLocalCalendarAccessPrompt(w) -> "cancelled"
+        else -> localCalendarAccessError(w, requestAccess)
+    }
+    if (error != null || create == null) {
+        acknowledgeCalendarWrite(w, error ?: "unsupported")
+        return
+    }
+    var saved: CalendarCollectionSaveResult? = null
+    val writeError = try {
+        when {
+            !localCalendarProfileIsActive(w) -> "profile_changed"
+            w.expiresAt <= nowMillis() -> "expired"
+            !claimCalendarWrite(w) -> "cancelled"
+            else -> {
+                saved = create(CalendarCollectionDraft(w.operationId, w.title, w.profileId))
+                null
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: CalendarWriteProblem) {
+        if (e.outcomeUnknown) "unknown" else "failed"
+    } catch (_: Exception) {
+        "unknown"
+    }
+    acknowledgeCalendarWrite(w, writeError, calendar = saved)
+}
+
+private suspend fun Api.localCalendarProfileIsActive(w: McpCalendarWrite): Boolean = try {
+    prefs()[ActiveProfilePref].orEmpty().ifBlank { GlobalProfileId } == w.profileId
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    false
+}
+
+private suspend fun Api.checkLocalCalendarAccessPrompt(w: McpCalendarWrite): Boolean = try {
+    client.request<Map<String, Boolean>>("mcp.calendar.check_local_access", buildJsonObject {
+        put("operation_id", w.operationId)
+        put("profile_id", w.profileId)
+    })["pending"] == true
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    false
+}
+
+private suspend fun localCalendarAccessError(
+    w: McpCalendarWrite,
+    ask: ((CalendarCollectionAccess) -> Unit) -> Unit,
+): String? {
+    val access = withTimeoutOrNull((w.expiresAt - nowMillis()).coerceAtLeast(0)) {
+        suspendCancellableCoroutine<CalendarCollectionAccess> { result ->
+            ask { if (result.isActive) result.resume(it) }
+        }
+    }
+    return when {
+        access == null || w.expiresAt <= nowMillis() -> "expired"
+        access == CalendarCollectionAccess.ReadDenied -> "read_required"
+        access == CalendarCollectionAccess.WriteDenied -> "permission_denied"
+        else -> null
+    }
+}
+
+private suspend fun calendarPermissionError(w: McpCalendarWrite): String? {
+    val allowed = withTimeoutOrNull((w.expiresAt - nowMillis()).coerceAtLeast(0)) { CalendarHook.allowWriting() }
+    return when {
+        allowed == null || w.expiresAt <= nowMillis() -> "expired"
+        !allowed -> "permission_denied"
+        else -> null
+    }
+}
+
+private suspend fun Api.claimCalendarWrite(w: McpCalendarWrite): Boolean = try {
+    client.request<Map<String, Boolean>>("mcp.calendar.claim_write",
+        buildJsonObject { put("operation_id", w.operationId) })["claimed"] == true
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    false
+}
+
+private suspend fun Api.acknowledgeCalendarWrite(
+    w: McpCalendarWrite, error: String?, eventId: String? = null, calendar: CalendarCollectionSaveResult? = null,
+) {
     client.call("mcp.calendar.write_done", buildJsonObject {
         put("operation_id", w.operationId)
-        put("ok", result?.isSuccess == true)
-        result?.getOrNull()?.let { put("event_id", it.eventId) }
-        if (result == null) put("error", "unsupported") else result.exceptionOrNull()?.let { put("error", "failed") }
+        put("ok", error == null)
+        eventId?.let { put("event_id", it) }
+        calendar?.let { put("calendar_id", it.calendarId); put("account_id", it.accountId) }
+        error?.let { put("error", it) }
     })
 }
 

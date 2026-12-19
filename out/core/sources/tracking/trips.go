@@ -526,10 +526,13 @@ func (e *Engine) Items(ctx context.Context, convID, beforeTS int64, limit int) (
 		beforeTS = 1<<62 - 1
 	}
 	type ref struct {
-		row  *store.Item
-		src  string
-		via  store.ItemVia
-		auth bool
+		row *store.Item
+		src store.TrackingOrigin
+		via store.ItemVia
+	}
+	type sourceKey struct {
+		conversation int64
+		native       string
 	}
 	var refs []ref
 	var natives []string
@@ -540,23 +543,21 @@ func (e *Engine) Items(ctx context.Context, convID, beforeTS int64, limit int) (
 		}
 		for _, it := range own {
 			var p struct {
-				Source        string `json:"source"`
-				SourceNative  string `json:"source_native_id"`
-				SourceConv    int64  `json:"source_conversation_id"`
+				store.TrackingOrigin
 				Sender        string `json:"sender"`
 				Authenticated *bool  `json:"authenticated"`
 			}
 			_ = json.Unmarshal(it.Payload, &p)
 			r := ref{row: it}
-			if (p.Source == "email" || p.Source == "sms") && p.SourceNative != "" {
-				r.src = p.SourceNative
+			if (p.Source == "email" || p.Source == "sms") && p.NativeID != "" && p.ConversationID > 0 {
+				r.src = p.TrackingOrigin
 				kind := "email"
 				if p.Source == "sms" {
 					kind = "text"
 				}
-				r.via = store.ItemVia{Label: strings.TrimSpace("from " + shortSender(p.Sender) + " " + kind), ConversationID: p.SourceConv,
+				r.via = store.ItemVia{Label: strings.TrimSpace("from " + shortSender(p.Sender) + " " + kind), ConversationID: p.ConversationID,
 					Authenticated: p.Authenticated == nil || *p.Authenticated}
-				natives = append(natives, p.SourceNative)
+				natives = append(natives, p.NativeID)
 			}
 			refs = append(refs, r)
 		}
@@ -565,16 +566,16 @@ func (e *Engine) Items(ctx context.Context, convID, beforeTS int64, limit int) (
 	if err != nil {
 		return nil, true, err
 	}
-	byNative := map[string]*store.Item{}
+	byNative := map[sourceKey]*store.Item{}
 	for _, it := range src {
-		byNative[it.NativeID] = it
+		byNative[sourceKey{it.ConversationID, it.NativeID}] = it
 	}
 	seen := map[int64]bool{}
 	var out []*store.Item
 	for _, r := range refs {
 		it := r.row
-		if r.src != "" {
-			if s := byNative[r.src]; s != nil {
+		if r.src.NativeID != "" {
+			if s := byNative[sourceKey{r.src.ConversationID, r.src.NativeID}]; s != nil && (r.src.ItemID == 0 || s.ID == r.src.ItemID) {
 				cp := *s
 				via := r.via
 				via.ConversationID = s.ConversationID

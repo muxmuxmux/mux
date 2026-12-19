@@ -16,35 +16,35 @@ type CalendarFeedEvent struct {
 	Payload           json.RawMessage
 }
 
-// ReplaceCalendarFeed commits metadata, profile assignment and the complete event snapshot together.
-func (s *Store) ReplaceCalendarFeed(ctx context.Context, id, name, profile string, state any, events []CalendarFeedEvent, at int64) error {
+// ReplaceCalendarFeed commits metadata, profile assignment and events, then returns material changes.
+func (s *Store) ReplaceCalendarFeed(ctx context.Context, id, name, profile string, state any, events []CalendarFeedEvent, at int64) ([]int64, error) {
 	raw, err := json.Marshal(state)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO most_account (id,kind,network,remote_name,state,state_message,created_ts,updated_ts)
 		VALUES (?,'calendar',?,?,'CONNECTED','Calendar subscription',?,?)
 		ON CONFLICT (id) DO UPDATE SET remote_name=excluded.remote_name, updated_ts=excluded.updated_ts`,
 		id, CalendarFeedNetwork, name, at, at); err != nil {
-		return err
+		return nil, err
 	}
 	if profile != "" && profile != GlobalProfile && profile != EverythingProfile {
 		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO most_profile_member (profile_id, member_key, mode, added_ts) VALUES (?,?,?,?)`,
 			profile, "acct:"+id, MemberInclude, at); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err = putCalendarFeedState(ctx, tx, id, raw); err != nil {
-		return err
+		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,native_id FROM most_item WHERE account_id=?`, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	missing := map[string]int64{}
 	for rows.Next() {
@@ -52,48 +52,55 @@ func (s *Store) ReplaceCalendarFeed(ctx context.Context, id, name, profile strin
 		var native string
 		if err = rows.Scan(&rowID, &native); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		missing[native] = rowID
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
+	var changed []int64
 	for _, e := range events {
 		var conversation int64
 		native := id + "/" + e.Series
 		if err = tx.QueryRowContext(ctx, `INSERT INTO most_conversation(account_id,native_id,kind,thread_kind,title)
 			VALUES (?,?,'event','standalone',?) ON CONFLICT(native_id) DO UPDATE SET title=excluded.title RETURNING id`,
 			id, native, e.Title).Scan(&conversation); err != nil {
-			return err
+			return nil, err
 		}
 		native = id + "/" + e.ID
-		if _, err = tx.ExecContext(ctx, `INSERT INTO most_item(account_id,conversation_id,kind,native_id,ts,summary,payload)
+		var itemID int64
+		err = tx.QueryRowContext(ctx, `INSERT INTO most_item(account_id,conversation_id,kind,native_id,ts,summary,payload)
 			VALUES (?,?,'event',?,?,?,?) ON CONFLICT(native_id) DO UPDATE SET
 			ts=excluded.ts, summary=excluded.summary, payload=excluded.payload
-			WHERE ts<>excluded.ts OR summary<>excluded.summary OR payload<>excluded.payload`,
-			id, conversation, native, e.Start, "📅 "+e.Title, string(e.Payload)); err != nil {
-			return err
+			WHERE ts<>excluded.ts OR summary<>excluded.summary OR payload<>excluded.payload RETURNING id`,
+			id, conversation, native, e.Start, "📅 "+e.Title, string(e.Payload)).Scan(&itemID)
+		if err == nil {
+			changed = append(changed, itemID)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
 		}
 		delete(missing, native)
 	}
 	for _, item := range missing {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM most_item WHERE id=?`, item); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM most_conversation WHERE account_id=? AND NOT EXISTS
 		(SELECT 1 FROM most_item it WHERE it.conversation_id=most_conversation.id)`, id); err != nil {
-		return err
+		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts=COALESCE(
-		(SELECT MAX(it.ts) FROM most_item it WHERE it.conversation_id=most_conversation.id
-		 AND `+eventSurface+`<=?),0) WHERE account_id=?`, at, id); err != nil {
-		return err
+	if _, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts=`+
+		eventConversationActivity("?1")+` WHERE account_id=?`, at, id); err != nil {
+		return nil, err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return changed, nil
 }
 
 func putCalendarFeedState(ctx context.Context, tx interface {

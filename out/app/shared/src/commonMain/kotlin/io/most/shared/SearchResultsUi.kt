@@ -54,9 +54,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -169,7 +172,7 @@ internal fun UnifiedSearchResults(
     val networkStatuses = if (res != null && type == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
         else emptyList()
     val networkPending = res != null && type == null && live.pending.isNotEmpty()
-    if (destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
+    if (res?.partial != true && res?.failed != true && destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
         SearchEmpty(query, type, modifier.dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe), browsingContacts)
         return
     }
@@ -190,7 +193,6 @@ internal fun UnifiedSearchResults(
         items(destinations, key = { "destination-${it.key}" }) { destination ->
             HubSearchDestinationRow(destination) { onOpenDestination(destination.target) }
         }
-        if (res == null) item(key = "search-loading") { SearchNote("Searching…") }
         for (section in SearchSection.entries) {
             val entries = sections[section].orEmpty()
             val hasNetworkStatus = section == SearchSection.Network && (networkPending || networkStatuses.isNotEmpty())
@@ -213,11 +215,13 @@ internal fun UnifiedSearchResults(
                 }
             }
         }
+        if (res == null || res.partial) item(key = "search-loading") { SearchNote("Searching…") }
+        if (res?.failed == true) item(key = "search-failed") { SearchNote("Couldn’t finish search") }
         if (browsingContacts && nextOffset > 0) item(key = "search-contact-page") {
             LaunchedEffect(res?.searchId, nextOffset, retryPage) {
                 try {
                     val page = api.searchQuery("", "hub", live = false, limit = SearchContactPageSize,
-                        profileId = profileId, rail = rail, offset = nextOffset)
+                        profileId = profileId, rail = rail, offset = nextOffset, omitLegacyMessages = true)
                     moreContacts += page.results
                     nextOffset = page.nextOffset
                     pageError = false
@@ -355,8 +359,19 @@ private fun ContentCard(r: RankedResult, item: Item?, openItem: (Item) -> Unit, 
 @Composable
 private fun Snippet(r: RankedResult) {
     val hit = r.message ?: return
-    Text(hit.snippet.ifBlank { hit.text }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+    Text(searchSnippetText(hit), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+}
+
+internal fun searchSnippetText(hit: SearchHit) = buildAnnotatedString {
+    if (hit.snippetParts.isEmpty()) {
+        append(hit.snippet.ifBlank { hit.text })
+    } else {
+        for (part in hit.snippetParts) {
+            if (part.match) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part.text) }
+            else append(part.text)
+        }
+    }
 }
 
 /** The label of a result's content type, or null for plain text. */

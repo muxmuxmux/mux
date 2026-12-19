@@ -51,6 +51,7 @@ func TestGraphTelegramSchedule(t *testing.T) {
 	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram", BridgeID: "telegram", LoginID: "1"}); err != nil {
 		t.Fatal(err)
 	}
+	call(t, c, "account.set_prefs", map[string]any{"account_id": "telegram:1", "stories_enabled": true})
 	c.graphTGLogin = func(*store.Account) (*bridgev2.UserLogin, error) { return &bridgev2.UserLogin{}, nil }
 	stories, birthdays := 0, 0
 	flood := false

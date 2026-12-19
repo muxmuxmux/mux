@@ -237,6 +237,10 @@ class ProfileState(private val api: Api, private val scope: CoroutineScope) {
         select(next)
     }
 
+    /** The next selection for a sidebar activation, once initial preferences have loaded. */
+    fun nextSidebarProfileId(): String? =
+        if (loaded) peek(1).id.takeUnless { it == active } else null
+
     /** The profile a swipe in [direction] would switch to. */
     fun peek(direction: Int): Profile {
         val order = listOf(GlobalProfileId) + custom.map { it.id }

@@ -1,12 +1,15 @@
 package muxai
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"sort"
 	"strings"
+
+	"most/core/toolbroker"
 )
 
 // ToolClass is what calling a tool does.
@@ -34,6 +37,8 @@ type ToolDescriptor struct {
 	// Sequential keeps a read out of concurrent batches: it records something for the run
 	// (mux.needs_tap) rather than plainly reading.
 	Sequential bool `json:"sequential,omitempty"`
+	// Broker-backed calls use the live decision, which can differ from the offered descriptor.
+	approvalFromCall bool
 }
 
 // ConcurrentRead reports whether a call to this tool may run alongside other reads from the same
@@ -54,6 +59,7 @@ type Principal struct {
 	TurnID     string
 	Epoch      int64 // grant revocation epoch
 	Background bool
+	ReadOnly   bool
 	Intent     IntentScope
 	// Grants lists read domains and action grants by name ("chats", "messages", "email",
 	// "drafts.write"...). Registries check them at discovery and on every call.
@@ -76,10 +82,13 @@ type ToolResult struct {
 	ErrorClass string          `json:"error_class,omitempty"`
 	// ErrorMessage is the broker's host-written reason for ErrorClass. It is for the host's own
 	// cards and never reaches the model or the history.
-	ErrorMessage string `json:"-"`
-	// Pending is set when an action the user's settings allow still needs their tap (a network
-	// that forbids automation, an Incognito chat): the call did nothing yet, and the loop shows
-	// the card for this proposal (mux-ai.md "Approval settings").
+	ErrorMessage   string                           `json:"-"`
+	MissingIntent  toolbroker.Scope                 `json:"-"`
+	PolicyBlocked  bool                             `json:"-"`
+	CalendarEvent  *toolbroker.CalendarEventReceipt `json:"-"`
+	ReceiptSources []toolbroker.Record              `json:"-"`
+	// Pending means the call is awaiting the user's tap under the action's policy or a required
+	// safety review. The call did nothing yet, and the loop shows the card for this proposal.
 	Pending *Proposal `json:"-"`
 }
 
@@ -115,24 +124,32 @@ func (rs Registries) List(ctx context.Context, p Principal) ([]ToolDescriptor, m
 
 // ArgsHash canonicalizes JSON arguments and hashes them, so an approval binds the exact values.
 func ArgsHash(args json.RawMessage) string {
-	var v any
-	if json.Unmarshal(args, &v) != nil {
-		sum := sha256.Sum256(args)
-		return hex.EncodeToString(sum[:])
+	encoded := []byte(args)
+	if json.Valid(args) {
+		decoder := json.NewDecoder(bytes.NewReader(args))
+		decoder.UseNumber()
+		var value any
+		_ = decoder.Decode(&value)
+		encoded, _ = json.Marshal(value) // map keys are sorted by encoding/json
 	}
-	b, _ := json.Marshal(v) // map keys are sorted by encoding/json
-	sum := sha256.Sum256(b)
+	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
 }
 
-// offered filters descriptors to what this turn may see: background turns get read tools and
-// changes in groups the user set to Allow, without device tools. Interactive turns see every tool; a call outside the turn's intent
-// scope still needs the user's tap on a card that says they did not ask for it.
+// offered filters descriptors for the model. Background turns get reads and allowed changes.
+// Blast and Draft write offers require their exact grant. Invocation still checks the exact scope.
 func offered(ds []ToolDescriptor, p Principal) []ToolDescriptor {
 	var out []ToolDescriptor
 	for _, d := range ds {
 		if strings.HasPrefix(d.Name, "mux.history_") || d.Name == pseudoCard || d.Name == pseudoQuoted {
 			continue
+		}
+		switch d.Name {
+		case "mux.blast_save", "mux.blast_send",
+			"mux.save_draft", "mux.delete_draft":
+			if !p.Intent.Allows(d.Action) {
+				continue
+			}
 		}
 		// Background turns get reads and the changes the user set to Allow, never device tools.
 		if p.Background && (d.Device || (d.Class != ClassRead && !d.AutoApproved)) {

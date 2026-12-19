@@ -60,6 +60,13 @@ func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	local, err := store.New(db).SaveInboxFollowup(t.Context(), store.GlobalProfile, store.InboxFollowup{
+		InboxFollowupState: store.InboxFollowupState{Title: "Synthetic local follow-up", Status: "open"},
+	}, 100, "Created follow-up")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if info, err := os.Stat(dbName + "-wal"); err != nil || info.Size() == 0 {
 		t.Fatalf("fixture didn't produce a WAL: %v", err)
 	}
@@ -108,6 +115,17 @@ func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
 	check(`SELECT count(*) FROM most_person_identity`, 1)
 	check(`SELECT count(*) FROM most_identity WHERE extra = '{"face_photo":1}'`, 1)
 	check(`SELECT count(*) FROM sqlite_schema WHERE name = 'connector_session'`, 0)
+	check(`SELECT count(*) FROM most_inbox_followup`, 0)
+	check(`SELECT count(*) FROM most_followup_entry`, 0)
+	check(`SELECT count(*) FROM sqlite_sequence`, 0)
+	var sourceSequence int64
+	if err := db.QueryRowContext(t.Context(), `SELECT seq FROM sqlite_sequence WHERE name='most_followup_entry'`).Scan(&sourceSequence); err != nil || sourceSequence <= 0 {
+		t.Fatalf("live Follow-up sequence changed: %d, %v", sourceSequence, err)
+	}
+	if got, err := store.New(db).InboxFollowup(t.Context(), store.GlobalProfile, local.ID); err != nil || got.Title != local.Title {
+		t.Fatalf("live Follow-up changed: %v", err)
+	}
+
 	crop, err := os.ReadFile(filepath.Join(dir, "blobs", digest[:2], digest))
 	if err != nil || !bytes.Equal(crop, blob) {
 		t.Fatalf("crop missing or invalid: %v", err)
@@ -141,6 +159,7 @@ func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
 	for _, mutation := range []string{
 		"CREATE TABLE connector_session (secret TEXT)",
 		"INSERT INTO most_gphotos_takeout (export_id, handed_ts, expires_ts) VALUES ('pending', 1, 2)",
+		"INSERT INTO sqlite_sequence (name, seq) VALUES ('most_followup_entry', 0)",
 	} {
 		dir := t.TempDir()
 		db, err := sql.Open("sqlite3", filepath.Join(dir, "most.db"))
@@ -153,6 +172,10 @@ func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
 		}
 		var m manifest
 		if err = db.QueryRow("SELECT version FROM most_version").Scan(&m.Schema); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+		if err = omitEmptyFollowupSequence(ctx, db, m.Schema); err != nil {
 			db.Close()
 			t.Fatal(err)
 		}
@@ -230,6 +253,10 @@ func photoDocumentForSchema(t *testing.T, actual, declared int) ([]byte, string,
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := omitEmptyFollowupSequence(t.Context(), db, actual); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err = db.ExecContext(t.Context(), "VACUUM INTO ?", filename); err != nil {
 		t.Fatal(err)
 	}

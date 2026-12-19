@@ -216,6 +216,9 @@ func (in *Inbox) Incoming(ctx context.Context, d Device, c Content, blobHash str
 	_ = in.Store.AddItemIdentity(ctx, it.ID, sender, "from")
 	if in.Sink != nil {
 		in.Sink.ItemAdded(ctx, it, notify)
+		if !notify {
+			sources.ReportQuietIncoming(ctx, in.Sink, it)
+		}
 		in.Sink.ConversationChanged(ctx, convID)
 	}
 	return it, nil

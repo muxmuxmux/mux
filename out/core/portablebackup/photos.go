@@ -139,12 +139,30 @@ func copyPhotoRows(ctx context.Context, db *sql.DB, schema int) error {
 	if sourceVersion != schema {
 		return errors.New("source database schema unsupported for snapshot")
 	}
+	if err = omitEmptyFollowupSequence(ctx, tx, schema); err != nil {
+		return err
+	}
 	for _, statement := range photoProjection {
 		if _, err = tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("snapshot photo index: %w", err)
 		}
 	}
 	return tx.Commit()
+}
+
+// Omit the zero sequence seeded by the Follow-up history migration on an empty
+// photo projection. A received photo database must pass validation before this
+// applies to its independently migrated copy.
+func omitEmptyFollowupSequence(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, schema int) error {
+	if schema < 66 {
+		return nil
+	}
+	_, err := db.ExecContext(ctx, `DELETE FROM main.sqlite_sequence
+		WHERE name = 'most_followup_entry' AND seq = 0
+		AND NOT EXISTS (SELECT 1 FROM main.most_followup_entry)`)
+	return err
 }
 
 // The destination is created with the current schema. Device URI/ID columns

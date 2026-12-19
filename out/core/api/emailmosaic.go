@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -43,6 +44,9 @@ type mosaicRuntime struct {
 	timer   atomic.Pointer[time.Timer]
 	running atomic.Bool
 	again   atomic.Bool
+	mu      sync.Mutex
+	all     bool
+	threads map[int64]struct{}
 }
 
 // mosaicState is a thread's mosaic as last made: the senders and pictures it was made of, and the
@@ -58,10 +62,37 @@ func emailMosaicKey(conversationID int64) string {
 
 // kickEmailMosaics looks at the email thread mosaics soon, once for a burst of changes.
 func (c *Core) kickEmailMosaics() {
+	c.queueEmailMosaics(0)
+}
+
+func (c *Core) queueEmailMosaics(conversationID int64) {
+	c.mosaic.mu.Lock()
+	defer c.mosaic.mu.Unlock()
+	if conversationID == 0 || len(c.mosaic.threads) >= store.MaxMosaicRefreshThreads {
+		c.mosaic.all = true
+		c.mosaic.threads = nil
+	} else if !c.mosaic.all {
+		if c.mosaic.threads == nil {
+			c.mosaic.threads = make(map[int64]struct{})
+		}
+		c.mosaic.threads[conversationID] = struct{}{}
+	}
 	t := time.AfterFunc(mosaicDelay, c.runEmailMosaics)
 	if old := c.mosaic.timer.Swap(t); old != nil {
 		old.Stop()
 	}
+}
+
+func (m *mosaicRuntime) takeScope() (bool, []int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	all := m.all
+	var ids []int64
+	for id := range m.threads {
+		ids = append(ids, id)
+	}
+	m.all, m.threads = false, nil
+	return all, ids
 }
 
 func (c *Core) runEmailMosaics() {
@@ -77,7 +108,11 @@ func (c *Core) runEmailMosaics() {
 		defer c.sourcesWG.Done()
 		for {
 			c.mosaic.again.Store(false)
-			if n := c.refreshEmailMosaics(c.ctx); n > 0 {
+			all, ids := c.mosaic.takeScope()
+			if all {
+				ids = nil
+			}
+			if (all || len(ids) > 0) && c.refreshEmailMosaics(c.ctx, ids...) > 0 {
 				c.publishHubChanged()
 			}
 			if c.ctx.Err() != nil {
@@ -100,15 +135,30 @@ func (c *Core) runEmailMosaics() {
 // refreshEmailMosaics makes the mosaic of every email thread whose senders or their pictures
 // changed, and removes the mosaic of a thread that no longer has several senders. It returns how
 // many threads' pictures changed.
-func (c *Core) refreshEmailMosaics(ctx context.Context) int {
-	senders, err := c.Store.EmailThreadSenders(ctx)
+func (c *Core) refreshEmailMosaics(ctx context.Context, threads ...int64) int {
+	senders, err := c.Store.EmailThreadSenders(ctx, threads...)
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to read email thread senders")
 		return 0
 	}
-	states, err := c.Store.SourceStatesWithPrefix(ctx, mosaicAccount, mosaicKeyPrefix)
-	if err != nil {
-		return 0
+	var states map[string]string
+	if len(threads) == 0 {
+		states, err = c.Store.SourceStatesWithPrefix(ctx, mosaicAccount, mosaicKeyPrefix)
+		if err != nil {
+			return 0
+		}
+	} else {
+		states = make(map[string]string, len(threads))
+		for _, id := range threads {
+			key := emailMosaicKey(id)
+			raw, err := c.Store.SourceState(ctx, mosaicAccount, key)
+			if err != nil {
+				return 0
+			}
+			if raw != "" {
+				states[key] = raw
+			}
+		}
 	}
 	n := 0
 	seen := map[int64]bool{}
@@ -119,7 +169,7 @@ func (c *Core) refreshEmailMosaics(ctx context.Context) int {
 		seen[conv] = true
 		key := emailMosaicKey(conv)
 		var prev mosaicState
-		if _, err := c.Store.SourceStateJSON(ctx, mosaicAccount, key, &prev); err != nil {
+		if raw := states[key]; raw != "" && json.Unmarshal([]byte(raw), &prev) != nil {
 			continue
 		}
 		sig := mosaicSignature(ss)
@@ -145,13 +195,13 @@ func (c *Core) refreshEmailMosaics(ctx context.Context) int {
 	}
 	// Threads that no longer have several senders (now a person's, or merged into a group) lose
 	// the mosaic, unless something else set the picture since.
-	for k := range states {
+	for k, raw := range states {
 		var conv int64
 		if _, err := fmt.Sscan(strings.TrimPrefix(k, mosaicKeyPrefix), &conv); err != nil || seen[conv] {
 			continue
 		}
 		var prev mosaicState
-		if ok, _ := c.Store.SourceStateJSON(ctx, mosaicAccount, k, &prev); ok {
+		if json.Unmarshal([]byte(raw), &prev) == nil {
 			if cv, err := c.Store.GetConversation(ctx, conv); err == nil && cv != nil && cv.Avatar == prev.Avatar && cv.Avatar != "" {
 				_ = c.Store.SetConversationAvatar(ctx, conv, "")
 				n++

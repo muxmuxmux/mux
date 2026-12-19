@@ -33,6 +33,9 @@ func carryRunningLibrary(ctx context.Context, tx *sql.Tx) error {
 }
 
 var runningLibraryCarry = []string{
+	`INSERT OR IGNORE INTO carried_contact_pins
+		SELECT substr(p.thread_key,8,instr(substr(p.thread_key,8),'/')-1),p.archive_id,p.thread_key,
+			p.pinned,p.position,p.updated_ts FROM live.most_archive_contact_pin p`,
 	`INSERT OR IGNORE INTO carried_contact_superseded
 		SELECT 'local',c.archive_id,c.source_id FROM live.most_archive_contact_superseded s
 		JOIN live.most_current_archive_contact c ON c.id=s.archive_contact_id

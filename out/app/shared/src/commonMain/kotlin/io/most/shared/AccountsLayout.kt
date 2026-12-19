@@ -3,6 +3,13 @@ package io.most.shared
 internal fun accountNetworkLabel(network: String): String =
     if (network == ArrivalsNetwork) "Quick Share" else networkLabel(network)
 
+internal val Account.isPeerOnly: Boolean get() = peerDeviceId.isNotBlank()
+
+internal fun Account.peerSourceLabel(): String = peerDeviceName.takeIf { it.isNotBlank() }?.let { "From $it" } ?: "From a paired device"
+
+internal fun Account.peerConnectionLabel(): String =
+    if (state == "CONNECTED") "Device connected" else "Device disconnected"
+
 internal fun configuredAccounts(accounts: List<Account>): List<Account> =
     accounts.filterNot { it.state == "UNCONFIGURED" }
 
@@ -15,7 +22,7 @@ internal fun accountsInDisplayOrder(accounts: List<Account>): List<Account> =
 
 internal enum class AccountGroup(val title: String) {
     Chats("Chats"), Email("Email"), Contacts("Contacts"), Calendar("Calendar"), Photos("Photos"),
-    Code("Code"), Nearby("Nearby"), Local("Local"), Other("Other"),
+    Code("Code"), Nearby("Nearby"), Local("Local"), Other("Other"), PairedHistory("Paired device history"),
 }
 
 private fun accountGroup(account: Account): AccountGroup {
@@ -45,12 +52,26 @@ private fun accountGroup(account: Account): AccountGroup {
 }
 
 internal data class AccountImportRow(val owner: Account, val provider: String, val ownerLabel: String?)
-internal data class AccountsLayout(val groups: Map<AccountGroup, List<Account>>, val imports: List<AccountImportRow>)
+internal data class AccountsLayout(
+    val groups: Map<AccountGroup, List<Account>>,
+    val imports: List<AccountImportRow>,
+    val pairedHistoryByAccount: Map<String, List<Account>>,
+)
 
 internal fun accountsLayout(accounts: List<Account>): AccountsLayout {
     val ordered = accountsInDisplayOrder(accounts)
-    val groups = ordered.filterNot { isLegacyFileImport(it.network) }.groupBy(::accountGroup)
-    val byProvider = ordered.mapNotNull { owner ->
+    val visible = ordered.filterNot { !it.isPeerOnly && isLegacyFileImport(it.network) }
+    val setupById = visible.filterNot { it.isPeerOnly }.associateBy { it.id }
+    val pairedHistory = visible.filter { it.isPeerOnly }.mapNotNull { peer ->
+        val local = setupById[peer.sameProviderAccountId]?.takeIf { !it.importedPlaceholder && it.network == peer.network }
+        val imported = setupById[peer.sameImportedAccountId]?.takeIf { it.importedPlaceholder && it.network == peer.network }
+        (local ?: imported)?.let { it.id to peer }
+    }
+    val attachedIds = pairedHistory.mapTo(mutableSetOf()) { (_, peer) -> peer.id }
+    val groups = visible.filterNot { it.id in attachedIds }.groupBy {
+        if (it.isPeerOnly && networkSpec(it.network) == null) AccountGroup.PairedHistory else accountGroup(it)
+    }
+    val byProvider = ordered.filterNot { it.isPeerOnly }.mapNotNull { owner ->
         val provider = fileImportNetwork(owner.network) ?: owner.network.takeIf { it == GPhotosNetwork }
         provider?.let { it to owner }
     }.groupBy({ it.first }, { it.second })
@@ -70,7 +91,7 @@ internal fun accountsLayout(accounts: List<Account>): AccountsLayout {
             AccountImportRow(owner, provider, label)
         }
     }
-    return AccountsLayout(groups, imports)
+    return AccountsLayout(groups, imports, pairedHistory.groupBy({ it.first }, { it.second }))
 }
 
 internal data class AccountSetupChoice(val network: String, val accountCount: Int, val unavailable: String? = null)
@@ -98,7 +119,7 @@ internal fun accountSetupChoices(
     restoreAccess: Set<String>,
     unavailable: Map<String, String> = emptyMap(),
 ): List<AccountSetupChoice> {
-    val counts = configuredAccounts(accounts).groupingBy { it.network }.eachCount()
+    val counts = configuredAccounts(accounts).filterNot { it.isPeerOnly }.groupingBy { it.network }.eachCount()
     return (available + unavailable.keys).mapNotNull { network ->
         val count = counts[network] ?: 0
         if (network in singleAccountSources && count > 0 && network !in restoreAccess) null

@@ -44,13 +44,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 /**
@@ -58,7 +61,11 @@ import kotlinx.serialization.json.Json
  * so two equal screens on the stack (the same person twice) still keep separate state.
  */
 @Serializable
-data class StackEntry(val id: Long, val screen: Screen)
+data class StackEntry(
+    val id: Long,
+    val screen: Screen,
+    @Transient internal val emailReader: (@Composable (back: () -> Unit) -> Unit)? = null,
+)
 
 /** The app's back stack: the hub at the bottom, the shown screen on top. */
 class BackStack private constructor(initial: List<StackEntry>, private var nextId: Long) {
@@ -76,10 +83,22 @@ class BackStack private constructor(initial: List<StackEntry>, private var nextI
         entries.add(StackEntry(nextId++, screen))
     }
 
+    internal fun openEmailReader(ownerId: Long, content: @Composable (back: () -> Unit) -> Unit) {
+        if (top.id == ownerId) entries.add(StackEntry(nextId++, Screen.EmailReader, content))
+    }
+
     /** Picking a different conversation beside the Hub replaces its detail stack. */
     internal fun openHubConversation(screen: Screen, split: Boolean) {
         if (split) popToRoot()
         push(screen)
+    }
+
+    internal fun openWorkspaceDetail(sourceId: Long, screen: Screen) {
+        val source = entries.indexOfFirst { it.id == sourceId }
+        if (source < 0) return
+        val keep = if (entries.getOrNull(source + 1)?.screen == screen) source + 1 else source
+        while (entries.lastIndex > keep) pop()
+        if (keep == source) push(screen)
     }
 
     /** Closes the top screen; the bottom one stays. */
@@ -107,7 +126,9 @@ class BackStack private constructor(initial: List<StackEntry>, private var nextI
     }
 
     /** The stack as text, so it survives Android stopping the app (views.md "Opening screens"). */
-    fun save(): String = json.encodeToString(SavedStack.serializer(), SavedStack(entries.toList(), nextId))
+    fun save(): String = json.encodeToString(
+        SavedStack.serializer(), SavedStack(entries.filterNot { it.screen == Screen.EmailReader || it.screen.retiredScreen() }, nextId),
+    )
 
     @Serializable
     private class SavedStack(val entries: List<StackEntry>, val nextId: Long)
@@ -118,8 +139,10 @@ class BackStack private constructor(initial: List<StackEntry>, private var nextI
         /** The stack [save] wrote, or null when the text does not read back as one. */
         fun restore(saved: String): BackStack? = try {
             val s = json.decodeFromString(SavedStack.serializer(), saved)
-            if (s.entries.isEmpty() || s.entries.map { it.id }.toSet().size != s.entries.size) null
-            else BackStack(s.entries, maxOf(s.nextId, s.entries.maxOf { it.id } + 1))
+            if (s.entries.isEmpty() || s.entries.any { it.screen == Screen.EmailReader } ||
+                s.entries.map { it.id }.toSet().size != s.entries.size) null
+            else s.entries.filterNot { it.screen.retiredScreen() }.takeIf { it.isNotEmpty() }
+                ?.let { BackStack(it, maxOf(s.nextId, s.entries.maxOf { entry -> entry.id } + 1)) }
         } catch (e: Exception) {
             null
         }
@@ -127,6 +150,9 @@ class BackStack private constructor(initial: List<StackEntry>, private var nextI
         val Saver: Saver<BackStack, String> = Saver(save = { it.save() }, restore = { restore(it) })
     }
 }
+
+private fun Screen.retiredScreen(): Boolean =
+    this == Screen.MuxAIActivity || this is Screen.FollowUpReview || this == Screen.RetiredBuildChecks
 
 /** How the top of the stack changed. */
 enum class NavDirection(
@@ -169,14 +195,24 @@ fun navTransition(before: List<StackEntry>, after: List<StackEntry>): NavTransit
     }
 
 /**
- * The entries composed right now: the hub, covered Maps and Graphs, and the two screens of a running
- * transition or the top screen. Bottom first, in drawing order.
+ * The entries composed right now, including covered viewports that stay mounted.
+ * Bottom first, in drawing order.
  */
 fun composedEntries(stack: List<StackEntry>, transition: NavTransition?): List<StackEntry> {
     val shown = if (transition != null) listOf(transition.back, transition.front) else listOfNotNull(stack.lastOrNull())
-    // Retain the viewport and data for each covered Map or Graph on the stack.
-    val covered = stack.filter { entry ->
-        (entry.screen is Screen.GraphMap || entry.screen is Screen.GraphNetwork) && shown.none { it.id == entry.id }
+    val covered = stack.filterIndexed { index, entry ->
+        val child = stack.getOrNull(index + 1)
+        val retainsViewport = when (entry.screen) {
+            is Screen.GraphMap, is Screen.GraphNetwork, Screen.Accounts -> true
+            // Wide Settings embeds Accounts in its own entry. Keep the loaded list behind its details.
+            Screen.Settings -> when (val detail = child?.screen) {
+                is Screen.AccountSettings, Screen.MuxAccount -> true
+                is Screen.SettingsPage -> detail.section == SettingsSection.AccountsGlobal || detail.section == SettingsSection.GooglePhotos
+                else -> false
+            }
+            else -> false
+        }
+        (retainsViewport || child?.emailReader != null) && shown.none { it.id == entry.id }
     }
     return (listOfNotNull(stack.firstOrNull()) + covered + shown).distinctBy { it.id }
 }
@@ -216,8 +252,35 @@ fun <T> jsonSaver(serializer: KSerializer<T>): Saver<T, String> = Saver(
 /** True for the screen on top of the stack, the one Back acts on; false under it. */
 val LocalScreenActive = compositionLocalOf { true }
 
+internal val LocalOpenEmailReader =
+    compositionLocalOf<((@Composable (back: () -> Unit) -> Unit) -> Unit)?> { null }
+
 internal val LocalPersistentHubRail = compositionLocalOf { false }
 internal val LocalConversationBackVisible = compositionLocalOf { true }
+internal val LocalDesktopWorkspace = compositionLocalOf { false }
+internal val LocalWorkspaceSource = compositionLocalOf<StackEntry?> { null }
+internal val LocalWorkspaceDetail = compositionLocalOf<Screen?> { null }
+
+internal val DesktopWorkspaceMinimumWidth = 900.dp
+
+private fun Screen.workspaceDetail(): Boolean = when (this) {
+    is Screen.Channel, is Screen.Person, is Screen.Group, is Screen.Profile,
+    is Screen.GroupProfile, is Screen.ThreadProfile, is Screen.FollowUpDetail,
+    is Screen.CalendarDate, is Screen.CalendarEventDetails, is Screen.Activity,
+    is Screen.Blast, Screen.EmailReader -> true
+    else -> false
+}
+
+internal fun workspaceSource(entries: List<StackEntry>): StackEntry? {
+    val index = if (entries.getOrNull(1)?.screen is Screen.HubChannel) 1 else 0
+    return entries.getOrNull(index)?.takeIf { source ->
+        (source.screen == Screen.Hub || source.screen is Screen.HubChannel) &&
+            entries.drop(index + 1).all { it.screen.workspaceDetail() }
+    }
+}
+
+internal fun workspacePaneWidth(width: Dp): Dp? =
+    (width * 0.44f).coerceIn(432.dp, 560.dp).takeIf { width >= DesktopWorkspaceMinimumWidth }
 
 internal fun showConversationBack(split: Boolean, previous: Screen?): Boolean =
     !split || previous != Screen.Hub
@@ -413,14 +476,19 @@ class NavMotion(private val stack: BackStack) {
 
 /**
  * Shows [stack] (views.md "Opening screens"): the top screen, and during a change the two screens
- * sliding. Each entry keeps its saved state while it is on the stack. The hub and covered Maps and Graphs
- * stay composed underneath, measured but not drawn. Back, and on Android 14 the back gesture, pops.
+ * sliding. Each entry keeps its saved state while it is on the stack. Retained viewports stay
+ * composed underneath. Back, and on Android 14 the back gesture, pops.
  */
 @Composable
-fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composable (Screen) -> Unit) {
+fun NavHost(
+    stack: BackStack, modifier: Modifier = Modifier, singlePane: Boolean = false, backEnabled: Boolean = true,
+    desktopWorkspace: Boolean = false,
+    content: @Composable (Screen) -> Unit,
+) {
     val holder = rememberSaveableStateHolder()
     val readOpenings = rememberSaveable(saver = ReadOpenings.Saver) { ReadOpenings() }
     val reducedMotion = rememberReducedMotion()
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val scope = rememberCoroutineScope()
     val motion = remember(stack) { NavMotion(stack) }
     motion.onGone = { gone -> gone.forEach { holder.removeState(it) } }
@@ -430,7 +498,7 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
     LaunchedEffect(motion) { motion.watch() }
 
     PlatformPredictiveBackHandler(
-        enabled = stack.size > 1,
+        enabled = stack.size > 1 && backEnabled,
         onProgress = { p -> scope.launch { motion.gestureProgress(p) } },
         onCancel = { scope.launch { motion.gestureCancelled() } },
         onBack = { scope.launch { motion.gestureCommitted() } },
@@ -441,13 +509,27 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
     val topId = stack.top.id
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val desktop = platformCapabilities.resizableRail
-        val splitWidth = hubPaneWidth(maxWidth, desktop)
-        if (desktop && splitWidth != null && stack.top.screen == Screen.Hub) {
+        val desktopWidth = if (desktopWorkspace && desktop) workspacePaneWidth(maxWidth) else null
+        val workspace = if (desktopWidth != null) workspaceSource(stack.entries) else null
+        val splitWidth = if (desktopWorkspace) desktopWidth.takeIf { workspace != null }
+            else if (singlePane) null else hubPaneWidth(maxWidth, desktop)
+        val splitSource = workspace ?: stack.entries.first()
+        val workspaceDetail = workspace?.let { source ->
+            stack.entries.getOrNull(stack.entries.indexOf(source) + 1)?.screen
+        }
+        if (desktop && splitWidth != null && stack.top.id == splitSource.id) {
             EmptyConversationPane(Modifier.fillMaxSize().padding(start = splitWidth))
         }
-        NavEntries(composedEntries(stack.entries, transition), holder) { e ->
+        val prepared = composedEntries(stack.entries, transition)
+        val filteredSource = if (desktopWorkspace && desktop) {
+            stack.entries.getOrNull(1)?.takeIf { it.screen is Screen.HubChannel }
+        } else null
+        val rendered = if (filteredSource != null && filteredSource !in prepared) {
+            listOf(prepared.first(), filteredSource) + prepared.drop(1)
+        } else prepared
+        NavEntries(rendered, holder) { e ->
             val background = MaterialTheme.colorScheme.background
-            val hub = e.screen == Screen.Hub
+            val isSource = e.id == splitSource.id
             Box(
                 Modifier.fillMaxSize()
                     // Measured always, placed (and so drawn and touchable) only while shown.
@@ -461,10 +543,10 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                             }
                         } else {
                             val hubWidth = splitWidth.roundToPx()
-                            val width = if (hub) hubWidth else c.maxWidth - hubWidth
+                            val width = if (isSource) hubWidth else c.maxWidth - hubWidth
                             val pane = m.measure(c.copy(minWidth = width, maxWidth = width))
                             layout(c.maxWidth, pane.height) {
-                                if (hub || e.id == stack.top.id) pane.placeRelative(if (hub) 0 else hubWidth, 0)
+                                if (isSource || e.id == stack.top.id) pane.placeRelative(if (isSource) 0 else hubWidth, 0)
                             }
                         }
                     }
@@ -476,9 +558,9 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                         } else {
                             val l = navLayers(openNow(), reducedMotion)
                             if (e.id == t.front.id) {
-                                translationX = l.frontShift * size.width; alpha = l.frontAlpha
+                                translationX = l.frontShift * size.width * direction; alpha = l.frontAlpha
                             } else {
-                                translationX = l.backShift * size.width; alpha = 1f
+                                translationX = l.backShift * size.width * direction; alpha = 1f
                             }
                         }
                     }
@@ -492,7 +574,7 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                     }
                     .background(background),
             ) {
-                val active = e.id == topId
+                val active = e.id == topId && backEnabled
                 val focusManager = LocalFocusManager.current
                 // A screen covered while it stays on the stack (the hub) lets go of focus and the
                 // keyboard. Composed before the screen, so a newly opened screen can take focus after.
@@ -500,16 +582,26 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                     if (!active && stack.entries.any { it.id == e.id }) focusManager.clearFocus(force = true)
                 }
                 val reading = remember(e.id, readOpenings) { ReadOpening(readOpenings, e.id) }
+                val openEmailReader: ((@Composable (back: () -> Unit) -> Unit) -> Unit)? =
+                    if (platformCapabilities.inPaneEmailReader && e.emailReader == null) {
+                        { reader -> stack.openEmailReader(e.id, reader) }
+                    } else null
                 CompositionLocalProvider(
                     LocalScreenActive provides active,
+                    LocalOpenEmailReader provides openEmailReader,
                     LocalReadOpening provides reading,
-                    LocalPersistentHubRail provides (splitWidth != null),
+                    LocalPersistentHubRail provides (splitWidth != null && isSource),
+                    LocalDesktopWorkspace provides (desktopWidth != null),
+                    LocalWorkspaceSource provides workspace?.takeIf { isSource && backEnabled },
+                    LocalWorkspaceDetail provides workspaceDetail.takeIf { isSource },
                     LocalConversationBackVisible provides showConversationBack(
-                        splitWidth != null,
+                        splitWidth != null && workspace == null,
                         stack.entries.getOrNull(stack.entries.indexOf(e) - 1)?.screen,
                     ),
                 ) {
-                    NavScreen(e.screen, content)
+                    val reader = e.emailReader
+                    if (reader == null) NavScreen(e.screen, content)
+                    else reader { if (stack.top.id == e.id) stack.pop() }
                 }
             }
         }

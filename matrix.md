@@ -169,6 +169,7 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 |---|---|---|
 | Text, with formatting | yes | yes |
 | Replies | yes | yes |
+| [Channel threads](chat-networks.md#channel-threads) | synced `m.thread` replies | text replies with the exact room and thread root |
 | Reactions (any emoji) | yes | yes, and removing them |
 | Edits | yes | yes, the user's own messages |
 | Deletes (redactions) | yes | yes, the user's own messages |
@@ -222,9 +223,17 @@ it receives becomes call items in the chat, as for the other networks (see
 
 ## End-to-end encryption
 
-- Encrypted rooms (`m.room.encryption`) are decrypted and sent encrypted (Megolm) transparently.
-  Room keys are shared with every device of the room's members, verified or not, as Element does by
-  default.
+- Encrypted rooms (`m.room.encryption`) decrypt incoming Megolm events and encrypt outgoing
+  message bodies, edits and attachments. A send prepared for an encrypted room submits a Megolm
+  event or fails. The homeserver never receives that message as a clear event if encryption stops
+  or fails. A declared encryption algorithm other than Megolm blocks the send. Existing clear
+  rooms keep their provider behavior.
+- Chat info reports encryption for the exact linked room when crypto is ready and the local room
+  state confirms it.
+  Missing local evidence leaves the state unconfirmed. Room keys are shared with every device of
+  the room's members, verified or not, as Element does by default. The room's encryption status
+  is distinct from device verification and does not describe metadata such as reactions and
+  receipts.
 - The encryption state (the Olm account, sessions, device lists, cross-signing public keys) lives in
   the core's database, in mautrix-go's own `crypto_` tables and its `mx_` room-state tables, each
   with its own version table; it is not part of `mux`'s own schema. Each login has its own crypto

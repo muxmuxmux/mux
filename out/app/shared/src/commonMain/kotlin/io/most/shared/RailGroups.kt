@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 // draws it.
 
 /** The rail's groups of channels, in their default order. */
+@Serializable
 enum class RailGroup(val key: String, val label: String) {
     Phone("phone", "Phone"),
     Chats("chats", "Chats"),
@@ -30,7 +31,7 @@ private val chatOrder = listOf("whatsapp", "messenger", "telegram", "signal", "g
 private val socialOrder = listOf("instagram", "linkedin", "reddit", "x")
 
 /** The local exchanges that need no server, in their order. */
-private val nearbyOrder = listOf(ArrivalsNetwork, "bitchat", "localsend", "kdeconnect", "bonjour")
+private val nearbyOrder = listOf(ArrivalsNetwork, "bitchat", "muxchat", "localsend", "kdeconnect", "bonjour")
 
 /** Tracking's travel types, in their order, with their names. */
 val TravelTypes = listOf("flights" to "Flights", "stays" to "Stays", "cars" to "Car rentals", "rides" to "Rides",
@@ -180,6 +181,8 @@ data class RailLayout(
     val members: Map<String, List<String>> = emptyMap(),
     val hidden: List<String> = emptyList(),
     val grouping: Map<String, RailGrouping> = emptyMap(),
+    val pageOrder: List<String> = emptyList(),
+    val homePages: List<String> = listOf(InboxKey, CalendarKey),
 ) {
     fun isHidden(key: String): Boolean = key in hidden
 
@@ -205,13 +208,17 @@ data class RailLayout(
         val moved = move(shown, from, to)
         if (moved == shown) return this
         // Old flat positions must not supersede a newly chosen order inside this group.
-        return copy(order = order.filterNot { it in shown },
+        return copy(order = order.filterNot { it in shown }, pageOrder = pageOrder.filterNot { it in shown },
             members = members + (group to mergeOrder(members[group].orEmpty(), moved)))
     }
 
     fun movedNetworks(shown: List<RailNetworkRow>, from: Int, to: Int): RailLayout {
         if (from !in shown.indices || to !in shown.indices || from == to) return this
-        val reordered = shown.toMutableList().apply { add(to, removeAt(from)) }
+        return withNetworkOrder(shown, shown.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    private fun withNetworkOrder(shown: List<RailNetworkRow>, reordered: List<RailNetworkRow>): RailLayout {
+        if (shown == reordered) return this
         val oldFlatOrder = shown.filter { it.member != null }.groupBy { it.group.entry.key }
         val flatOrder = reordered.filter { it.member != null }.groupBy { it.group.entry.key }
         val displayedHeaders = shown.filter { it.member == null }.mapTo(mutableSetOf()) { it.key }
@@ -238,11 +245,31 @@ data class RailLayout(
         return copy(order = mergeOrder(order, nextOrder), members = members + nextMembers)
     }
 
+    /** Move any page row within a section or across the fixed Home divider. */
+    fun movedPage(sections: RailSections, from: Int, to: Int): RailLayout {
+        val slots = sections.editPageKeys
+        val key = slots.getOrNull(from) ?: return this
+        if (key == RailHomeDividerKey || to !in slots.indices || from == to) return this
+        val rows = (sections.homeRows + sections.sidebarRows).associateBy { it.key }
+        val moved = move(slots, from, to)
+        val before = slots.mapNotNull { rows[it]?.network }
+        val after = moved.mapNotNull { rows[it]?.network }
+        val pins = when {
+            to < moved.indexOf(RailHomeDividerKey) -> (homePages + key).distinct()
+            else -> homePages - key
+        }
+        return withNetworkOrder(before, after).copy(
+            pageOrder = mergePageOrder(pageOrder, moved - RailHomeDividerKey),
+            homePages = pins,
+        )
+    }
+
     fun encode(): String = RailLayoutJson.encodeToString(serializer(), this)
 
     companion object {
         /** Inbox's key; it can't be hidden. */
         const val InboxKey = "view:inbox"
+        const val CalendarKey = "view:calendar"
 
         fun decode(s: String?): RailLayout =
             if (s.isNullOrBlank()) RailLayout()
@@ -296,6 +323,16 @@ private fun move(keys: List<String>, from: Int, to: Int): List<String> {
 /** The new order of what is shown, then the saved keys not shown now (another profile's), in their order. */
 private fun mergeOrder(saved: List<String>, shown: List<String>): List<String> = shown + saved.filter { it !in shown }
 
+/** Preserve the saved slots of pages that this profile cannot currently edit. */
+private fun mergePageOrder(saved: List<String>, shown: List<String>): List<String> {
+    val active = shown.toSet()
+    val ordered = shown.iterator()
+    return buildList {
+        for (key in saved.distinct()) add(if (key in active) ordered.next() else key)
+        while (ordered.hasNext()) add(ordered.next())
+    }
+}
+
 /**
  * [defaults] in the user's [saved] order. A key the user never placed (a network or label added
  * later) goes right after the key before it in the default order, or first when none is placed.
@@ -314,13 +351,32 @@ fun applyOrder(defaults: List<String>, saved: List<String>): List<String> {
 /** A top entry's layout key. */
 val RailView.layoutKey: String get() = "view:${name.lowercase()}"
 
-/** The rail's views, networks and labels in their display order. */
+internal const val RailHomeDividerKey = "home:divider"
+
+/** A top-level row and its existing route. A group projects its aggregate channel as one row. */
+data class RailPageRow(
+    val key: String,
+    val view: RailView? = null,
+    val channel: RailChannel? = null,
+    val network: RailNetworkRow? = null,
+)
+
+/** The rail's visible pages and group data, projected from the active profile's inputs. */
 data class RailSections(
     val views: List<RailView>,
     val groups: List<RailGroupEntry>,
     val labels: List<RailChannel>,
     val networkRows: List<RailNetworkRow>,
+    val homeRows: List<RailPageRow> = emptyList(),
+    val sidebarRows: List<RailPageRow> = emptyList(),
 ) {
+    internal val editPageKeys: List<String> get() = homeRows.map { it.key } + RailHomeDividerKey + sidebarRows.map { it.key }
+
+    fun page(key: String): RailPageRow? = homeRows.firstOrNull { it.key == key } ?: sidebarRows.firstOrNull { it.key == key }
+
+    fun pageForChannel(key: String): RailPageRow? =
+        homeRows.firstOrNull { it.channel?.key == key } ?: sidebarRows.firstOrNull { it.channel?.key == key }
+
     fun showsChannel(key: String): Boolean = views.any { it.channel()?.key == key } ||
         labels.any { it.key == key } ||
         groups.any { group -> group.members.any { it.key == key } }
@@ -334,11 +390,14 @@ private fun railNetworkRows(groups: List<RailGroupEntry>, order: List<String>, e
         }
     }
     val byKey = rows.associateBy { it.key }
+    return applyOrder(rows.map { it.key }, expandRailOrder(groups, order, editing)).map(byKey::getValue)
+}
+
+/** Old group anchors place members that have no independent saved slot. */
+private fun expandRailOrder(groups: List<RailGroupEntry>, order: List<String>, editing: Boolean): List<String> {
     val byGroup = groups.associateBy { it.entry.key }
     val placed = order.toSet()
-    // Old layouts place groups by their header. An ungrouped category inherits that position
-    // until its individual members are moved.
-    val rowOrder = order.flatMap { key ->
+    return order.flatMap { key ->
         val group = byGroup[key]
         if (group == null || group.grouped) listOf(key)
         else buildList {
@@ -346,7 +405,6 @@ private fun railNetworkRows(groups: List<RailGroupEntry>, order: List<String>, e
             addAll(group.primary.map { it.key }.filterNot { it in placed })
         }
     }
-    return applyOrder(rows.map { it.key }, rowOrder).map(byKey::getValue)
 }
 
 /**
@@ -398,7 +456,15 @@ fun railSections(
     }
     val labelOrder = applyOrder(labels.map { it.key }, layout.order)
     val shownLabels = labelOrder.filter { editing || !layout.isHidden(it) }.map { k -> labels.first { it.key == k } }
-    return RailSections(shownViews, groups, shownLabels, networkRows)
+    // Legacy layouts ordered each category separately. The first unified edit starts there.
+    val defaults = shownViews.map { RailPageRow(it.layoutKey, view = it, channel = it.channel()) } +
+        networkRows.map { RailPageRow(it.key, channel = it.member ?: it.group.entry, network = it) } +
+        shownLabels.map { RailPageRow(it.key, channel = it) }
+    val byKey = defaults.associateBy { it.key }
+    val order = applyOrder(byKey.keys.toList(), expandRailOrder(allGroups, layout.pageOrder, editing))
+    val home = layout.homePages.toSet()
+    val (homeRows, sidebarRows) = order.map(byKey::getValue).partition { it.key in home }
+    return RailSections(shownViews, groups, shownLabels, networkRows, homeRows, sidebarRows)
 }
 
 /**

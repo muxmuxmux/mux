@@ -120,36 +120,16 @@ func (c *Core) personDefaultRoutes(ctx context.Context, person *people.PersonDet
 	}
 	var out []personDefaultRoute
 	for _, channel := range person.Channels {
-		if channel.Kind != "dm" || channel.Request || !scope.conversation(channel.ID) || !scope.account(channel.AccountID) {
+		if !scope.conversation(channel.ID) || !scope.account(channel.AccountID) {
 			continue
 		}
-		network, portal, ok := localmx.ParseRoomID(id.RoomID(channel.NativeID))
-		if !ok || network != channel.Network {
-			continue
-		}
-		if _, err := networks.Get(network); err != nil {
-			continue
-		}
-		receiver := portal.Receiver
-		if receiver == "" && network == "googlechat" {
-			receiver = localmx.LoginOfAccount(network, channel.AccountID)
-		}
-		if receiver == "" || localmx.AccountID(network, receiver) != channel.AccountID {
-			continue
-		}
-		ids, err := c.Store.ConversationIdentities(ctx, channel.ID)
+		route, err := c.personChatDefaultRoute(ctx, person, channel.Conversation)
 		if err != nil {
 			return nil, err
 		}
-		peerIDs, peer, recipient, err := c.exactDefaultPeer(ctx, person, network, string(receiver), ids)
-		if err != nil {
-			return nil, err
+		if route != nil {
+			out = append(out, *route)
 		}
-		if len(peerIDs) == 0 {
-			continue
-		}
-		out = append(out, personDefaultRoute{DefaultChannel: store.DefaultChannel{ConversationID: channel.ID, AccountID: channel.AccountID, Peer: peer},
-			Network: network, Recipient: recipient, IdentityIDs: peerIDs})
 	}
 	mail, err := c.scopedPersonEmailAddresses(ctx, person, profileID)
 	if err != nil {
@@ -174,4 +154,36 @@ func (c *Core) personDefaultRoutes(ctx context.Context, person *people.PersonDet
 		}
 	}
 	return out, nil
+}
+
+// personChatDefaultRoute validates the provider, sender and linked recipient of one existing DM.
+// Its callers check the profile or client scope before asking for the route.
+func (c *Core) personChatDefaultRoute(ctx context.Context, person *people.PersonDetail, cv *store.Conversation) (*personDefaultRoute, error) {
+	if person == nil || person.IsSelf || cv.Kind != "dm" || cv.Request {
+		return nil, nil
+	}
+	network, portal, ok := localmx.ParseRoomID(id.RoomID(cv.NativeID))
+	if !ok || network != cv.Network {
+		return nil, nil
+	}
+	if _, err := networks.Get(network); err != nil {
+		return nil, nil
+	}
+	receiver := portal.Receiver
+	if receiver == "" && network == "googlechat" {
+		receiver = localmx.LoginOfAccount(network, cv.AccountID)
+	}
+	if receiver == "" || localmx.AccountID(network, receiver) != cv.AccountID {
+		return nil, nil
+	}
+	ids, err := c.Store.ConversationIdentities(ctx, cv.ID)
+	if err != nil {
+		return nil, err
+	}
+	peerIDs, peer, recipient, err := c.exactDefaultPeer(ctx, person, network, string(receiver), ids)
+	if err != nil || len(peerIDs) == 0 {
+		return nil, err
+	}
+	return &personDefaultRoute{DefaultChannel: store.DefaultChannel{ConversationID: cv.ID, AccountID: cv.AccountID, Peer: peer},
+		Network: network, Recipient: recipient, IdentityIDs: peerIDs}, nil
 }

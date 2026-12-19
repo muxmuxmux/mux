@@ -30,7 +30,7 @@ private fun resumeTick(): Int {
 }
 
 @Composable
-actual fun NotificationPermissionRows() {
+actual fun NotificationPermissionRows(api: Api) {
     val context = LocalContext.current
     // Read again on return from Android's settings.
     val tick = resumeTick()
@@ -43,7 +43,8 @@ actual fun NotificationPermissionRows() {
     fun start(intent: Intent) {
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
-    SettingsRow(settingsItem("notification-permission").label,
+    SettingsHeader("This phone")
+    SettingsRow("Android notification settings",
         if (allowed) "Sound, vibration and the lock screen are set per channel there"
         else "Android blocks mux's notifications: nothing new can alert you",
         value = if (allowed) "Allowed" else "Blocked",

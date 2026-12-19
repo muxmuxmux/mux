@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -55,9 +56,12 @@ func TestChatGPTSignInAPI(t *testing.T) {
 	t.Cleanup(func() { testChatGPT = nil })
 	c, events := newBareCore(t)
 	acct := map[string]any{"account_id": "muxai:0123456789abcdef"}
-	var readyID, readyLabel string
+	var readyID, readyLabel, readyGrant string
 	prevReady := chatgptAccountReady
-	chatgptAccountReady = func(_ *Core, _ context.Context, id, label string) error { readyID, readyLabel = id, label; return nil }
+	chatgptAccountReady = func(_ *Core, _ context.Context, id, label, grant string) error {
+		readyID, readyLabel, readyGrant = id, label, grant
+		return nil
+	}
 	t.Cleanup(func() { chatgptAccountReady = prevReady })
 
 	var st struct {
@@ -95,7 +99,7 @@ func TestChatGPTSignInAPI(t *testing.T) {
 	if out.Outcome != "signed_in" || out.Email != "alice@example.com" {
 		t.Fatalf("wait = %s", raw)
 	}
-	if readyID != "muxai:0123456789abcdef" || readyLabel != "alice@example.com" {
+	if readyID != "muxai:0123456789abcdef" || readyLabel != "alice@example.com" || readyGrant == "" {
 		t.Fatalf("account ready hook got %q %q", readyID, readyLabel)
 	}
 	_ = json.Unmarshal(call(t, c, "muxai.chatgpt.status", acct), &st)
@@ -136,6 +140,47 @@ func TestChatGPTSignInAPI(t *testing.T) {
 	}
 	if changed == 0 {
 		t.Fatalf("no muxai.chatgpt.changed event")
+	}
+}
+
+func TestChatGPTExplicitSignInRotatesSelectedProviderBinding(t *testing.T) {
+	srv, _ := fakeChatGPTIssuer(t)
+	previous := testChatGPT
+	testChatGPT = &chatgptauth.Config{Issuer: srv.URL, APIBase: srv.URL + "/v1", Ports: []int{0},
+		Timeout: 10 * time.Second, HTTPClient: srv.Client()}
+	t.Cleanup(func() { testChatGPT = previous })
+	c, _ := newBareCore(t)
+	account, err := c.chatgptAccount("muxai:reauth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(target string) error {
+		resp, err := srv.Client().Get(target)
+		if err != nil {
+			return err
+		}
+		return resp.Body.Close()
+	}
+	first, err := account.SignIn(t.Context(), open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, sel, err := exactMuxAISelectedProvider(c.ctx, c.Store)
+	if err != nil || p.credentialID == "" || p.credentialID != first.Grant || sel.Revision == "" {
+		t.Fatalf("initial grant was not bound to the provider row: %v", err)
+	}
+	if _, err := account.SignIn(t.Context(), open); err != nil {
+		t.Fatal(err)
+	}
+	next, selected, err := exactMuxAISelectedProvider(c.ctx, c.Store)
+	if err != nil || next.ID != p.ID || next.credentialID == p.credentialID || selected.Revision == sel.Revision {
+		t.Fatalf("sign-in on the same provider row kept old approval material: %v", err)
+	}
+	if _, err := account.TokenForGrant(t.Context(), p.credentialID); !errors.Is(err, chatgptauth.ErrGrantChanged) {
+		t.Fatalf("old grant could still get a bearer token: %v", err)
+	}
+	if _, err := account.TokenForGrant(t.Context(), next.credentialID); err != nil {
+		t.Fatalf("current grant cannot get a bearer token: %v", err)
 	}
 }
 

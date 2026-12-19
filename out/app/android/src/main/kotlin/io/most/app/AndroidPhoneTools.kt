@@ -37,11 +37,14 @@ import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import io.most.shared.PhoneCompletion
 import io.most.shared.PhoneEgress
@@ -67,6 +70,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.math.round
 
@@ -78,38 +82,44 @@ import kotlin.math.round
 class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform {
     // Read on use: this object is built with the activity, before it has a context.
     private val app: Context get() = activity.applicationContext
-    private var handoff: CompletableDeferred<Any?>? = null
+    private val activityResults by lazy { ViewModelProvider(activity)[PhoneActivityResultsModel::class.java].slot }
     private val torch = PhoneTorchAutoOff(activity.lifecycleScope, AUTO_OFF_MS) { id -> setTorch(id, false) }
     private var host: PhoneToolsHost? = null
 
-    private val pickOne = register(ActivityResultContracts.PickVisualMedia()) { listOfNotNull(it) }
-    private val pickTwo = register(ActivityResultContracts.PickMultipleVisualMedia(2)) { it }
-    private val pickThree = register(ActivityResultContracts.PickMultipleVisualMedia(3)) { it }
-    private val takePicture = register(ActivityResultContracts.TakePicture()) { it }
-    private val pickContact = register(ActivityResultContracts.StartActivityForResult()) {
+    private val pickOne = register(PhoneActivityResultKind.OnePhoto, ActivityResultContracts.PickVisualMedia()) { listOfNotNull(it) }
+    private val pickTwo = register(PhoneActivityResultKind.TwoPhotos, ActivityResultContracts.PickMultipleVisualMedia(2)) { it }
+    private val pickThree = register(PhoneActivityResultKind.ThreePhotos, ActivityResultContracts.PickMultipleVisualMedia(3)) { it }
+    private val takePicture = register(PhoneActivityResultKind.Camera, ActivityResultContracts.TakePicture()) { it }
+    private val pickContact = register(PhoneActivityResultKind.Contact, ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) it.data?.data else null
     }
 
     private fun <I, O> register(
-        contract: androidx.activity.result.contract.ActivityResultContract<I, O>,
+        kind: PhoneActivityResultKind,
+        contract: ActivityResultContract<I, O>,
         map: (O) -> Any?,
-    ): ActivityResultLauncher<I> = activity.registerForActivityResult(contract) { out ->
-        handoff?.complete(map(out))
-        handoff = null
+    ): ActivityResultLauncher<I> = activity.activityResultRegistry.register(
+        "mux-phone-${activityResultKey}-${kind.name}", activity, contract,
+    ) { out ->
+        activityResults.delivered(kind, map(out))
     }
 
-    /** Opens a system activity and waits for its result; one at a time. */
-    private suspend fun <I> handOff(launcher: ActivityResultLauncher<I>, input: I): Any? {
-        val wait = CompletableDeferred<Any?>()
-        handoff?.cancel()
-        handoff = wait
-        withContext(Dispatchers.Main) { launcher.launch(input) }
-        return try {
-            wait.await()
-        } finally {
-            if (handoff === wait) handoff = null
+    /** Keep owning the launcher until Android returns, even if the turn awaiting it ends. */
+    private suspend fun <I> handOff(kind: PhoneActivityResultKind, launcher: ActivityResultLauncher<I>, input: I): Any? =
+        withContext(Dispatchers.Main.immediate) {
+            val operation = activityResults.begin(kind) ?: throw PhoneActivityBusy()
+            try {
+                launcher.launch(input)
+            } catch (e: Exception) {
+                activityResults.launchFailed(operation)
+                throw e
+            }
+            try {
+                operation.answer.await()
+            } finally {
+                operation.answer.cancel()
+            }
         }
-    }
 
     // --- Lifecycle -----------------------------------------------------------------------------
 
@@ -147,6 +157,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
     fun onDestroy() {
         val h = host ?: return
         runCatching { activity.unregisterReceiver(screenReceiver) }
+        activityResults.cancelWaiting()
         releaseAll()
         h.setResumed(false)
         // The activity's scope is ending, so tell the Core directly.
@@ -192,7 +203,13 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
         val a = request.args
         val egress = request.egress
         if (request.tool in VALUE_TOOLS && egress == null) return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
-        return when (request.tool) {
+        return try { runTool(request, ui, a, egress) } catch (_: PhoneActivityBusy) {
+            PhoneCompletion.of(PhoneOutcome.BUSY)
+        }
+    }
+
+    private suspend fun runTool(request: PhoneToolRequest, ui: PhoneUi, a: JsonObject, egress: PhoneEgress?): PhoneCompletion =
+        when (request.tool) {
             "phone.battery.get" -> battery()
             "phone.network.get" -> network()
             "phone.device.get" -> device()
@@ -212,7 +229,6 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             "phone.tts.speak" -> speak(a.str("text").orEmpty(), a.str("locale"), ui)
             else -> PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
         }
-    }
 
     // --- Coarse state --------------------------------------------------------------------------
 
@@ -289,7 +305,11 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             fine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
             else -> return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
         }
-        val fix = withTimeoutOrNull(timeoutMs) { currentFix(lm, provider) } ?: return PhoneCompletion.of(PhoneOutcome.TIMEOUT)
+        val fix = when (val attempt = awaitPhoneLocationFix(timeoutMs) { currentFix(lm, provider) }) {
+            is PhoneLocationFix.Available -> attempt.fix
+            PhoneLocationFix.Unavailable -> return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
+            PhoneLocationFix.TimedOut -> return PhoneCompletion.of(PhoneOutcome.TIMEOUT)
+        }
         if (!foreground()) return PhoneCompletion.of(PhoneOutcome.CANCELLED)
         val shown = shownLocation(fix.latitude, fix.longitude, fix.accuracy.toDouble(), precise && fine)
         val ageMs = ((android.os.SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000).coerceAtLeast(0)
@@ -345,13 +365,13 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
 
     private suspend fun pickPhotos(maxItems: Int, ui: PhoneUi, egress: PhoneEgress): PhoneCompletion {
         val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        val launcher = when (maxItems) {
-            1 -> pickOne
-            2 -> pickTwo
-            else -> pickThree
+        val selection = when (maxItems) {
+            1 -> handOff(PhoneActivityResultKind.OnePhoto, pickOne, req)
+            2 -> handOff(PhoneActivityResultKind.TwoPhotos, pickTwo, req)
+            else -> handOff(PhoneActivityResultKind.ThreePhotos, pickThree, req)
         }
         @Suppress("UNCHECKED_CAST")
-        val uris = (handOff(launcher, req) as? List<Uri>).orEmpty().take(maxItems)
+        val uris = (selection as? List<Uri>).orEmpty().take(maxItems)
         if (uris.isEmpty()) return PhoneCompletion.of(PhoneOutcome.CANCELLED)
         val images = withContext(Dispatchers.IO) {
             uris.mapNotNull { uri -> runCatching { app.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
@@ -367,7 +387,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
         return try {
             val uri = FileProvider.getUriForFile(app, app.packageName + ".files", file)
             val taken = try {
-                handOff(takePicture, uri) == true
+                handOff(PhoneActivityResultKind.Camera, takePicture, uri) == true
             } catch (_: ActivityNotFoundException) {
                 return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
             }
@@ -386,7 +406,7 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
             else -> Triple(ContactsContract.Contacts.CONTENT_URI, ContactsContract.Contacts.DISPLAY_NAME, "Contact")
         }
         val picked = try {
-            handOff(pickContact, Intent(Intent.ACTION_PICK, contentUri)) as? Uri
+            handOff(PhoneActivityResultKind.Contact, pickContact, Intent(Intent.ACTION_PICK, contentUri)) as? Uri
         } catch (_: ActivityNotFoundException) {
             return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
         } ?: return PhoneCompletion.of(PhoneOutcome.CANCELLED)
@@ -524,6 +544,8 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
     }
 
     companion object {
+        // A restored result from earlier process state cannot enter a new Core session.
+        private val activityResultKey = UUID.randomUUID().toString()
         private const val AUTO_OFF_MS = 30_000L
         private const val SPEECH_EFFECT = "speech"
         // ClipDescription.EXTRA_IS_SENSITIVE (API 33); older versions read the same key.
@@ -545,6 +567,17 @@ class AndroidPhoneTools(private val activity: ComponentActivity) : PhonePlatform
         )
     }
 }
+
+/** Retains the old activity result slot through configuration changes. */
+internal class PhoneActivityResultsModel : ViewModel() {
+    val slot = PhoneActivityResultSlot()
+
+    override fun onCleared() {
+        slot.close()
+    }
+}
+
+private class PhoneActivityBusy : Exception()
 
 private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.longOrNull

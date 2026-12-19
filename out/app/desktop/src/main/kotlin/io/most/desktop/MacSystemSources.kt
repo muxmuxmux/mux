@@ -255,6 +255,7 @@ internal class MacSystemSources(
                 organizer = text("organizer"), zone = text("tz").ifBlank { zone },
                 cancelled = value["status"]?.jsonPrimitive?.intOrNull == 2, uid = text("uid"),
                 recurring = value["recurring"]?.jsonPrimitive?.booleanOrNull == true,
+                eventType = text("event_type"),
             )
         }
     }

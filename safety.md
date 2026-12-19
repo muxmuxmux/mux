@@ -27,9 +27,9 @@ those accounts.
 - An MCP client or the mux assistant sends or changes something by itself only in an action group the user
   set to **Allow** in its approval settings (Settings → Mux AI → Approvals, or the client's own settings for
   an MCP client). By default reading, changes that stay inside mux (drafts, archive,
-  reminders) and the mux assistant's own phone tools are allowed. A phone tool runs only when the
-  user's own typed message asked for its capability; intent is per capability, and an email, a
-  message or tool output can never supply it. An action that needs approval waits for a
+  reminders) and the mux assistant's own phone tools are allowed. A phone tool requires its
+  capability in the authenticated interactive turn's grant. A message from another network or
+  tool output cannot grant a capability. An action that needs approval waits for a
   single-use decision on its exact action, account, audience and content. Interactive mux
   assistant turns use the action group's setting for sends, changes and feedback, including
   network actions and Incognito chats. MCP clients still require a tap on networks whose rules
@@ -38,6 +38,12 @@ those accounts.
   receipts, typing or story views. Device tools are never reachable over the network. See
   [MCP actions and approvals](mcp-server.md#actions-and-approvals) and
   [mux assistant approvals](mux-ai.md#tools-and-approvals).
+- The assistant's incoming Matter trigger can use bounded evidence from the
+  approved profile and selected provider to save local, reversible Matter
+  changes. A source message, email, Calendar entry, or tool result cannot
+  authorize an externally visible action. An action outside that local scope
+  needs an explicit user request and the normal review. Previously approved user
+  schedules and reply rules keep their separately configured permissions.
 - In an interactive turn the mux assistant sends only when the user set **Send messages and
   replies** to Allow in its approval settings, or taps **Allow once** or **Always allow** on that
   send's approval card. On 2026-12-02 the user explicitly authorized the mux assistant to send

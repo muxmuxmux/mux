@@ -15,7 +15,7 @@ internal enum class ProviderDestinationDiagnostic {
 }
 
 internal enum class ProviderOriginFamily {
-    FacebookAccountsCenter, InstagramAccountsCenter, MetaFbcdn, MetaInstagramCdn, MetaFbsbx, IpAddress, Unknown,
+    FacebookAccountsCenter, InstagramAccountsCenter, MetaFbcdn, MetaInstagramCdn, MetaFbsbx, LinkedInBare, IpAddress, Unknown,
 }
 
 internal data class ProviderDestinationLabel(
@@ -81,7 +81,14 @@ private fun ProviderDestinationLabel.originField(): String = originFamily?.let {
 private val exportDiagnosticEvents = listOf(
     "browser destination rejected", "file destination rejected", "archive destination", "transfer response",
     "transfer body", "transfer result", "file selection", "ready import stopped",
+    "provider page detection",
 )
+
+internal enum class ProviderExportDetectorStage {
+    Account, List, Files, Create, Profile, Destination, Format, Dates, Information, Review, Receipt, Other,
+}
+
+internal enum class ProviderExportDetectorResult { Matched, NeedsReview, Activated, Rejected, Uncertain, Saved, SaveFailed }
 
 /** Splits a fixed-format export diagnostic into its event and key=value fields; a bare word is the result. */
 internal fun exportDiagnosticEvent(message: String): Pair<String, Map<String, String>>? {

@@ -1,48 +1,30 @@
 package io.most.shared
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -180,9 +162,6 @@ internal fun sharedAttachments(files: List<PickedFile>, media: MediaFeatures?): 
 }
 
 private sealed interface Pending {
-    data class File(val source: PickSource, val file: PickedFile, val kind: String) : Pending
-    /** [conversationId] is null for a chat not started yet, which starts on Send. */
-    data class Gallery(val conversationId: Long?, val files: List<GalleryAttachment>) : Pending
     data object Location : Pending
     data object Event : Pending
     data object Emoji : Pending
@@ -192,7 +171,7 @@ private sealed interface Pending {
  * The attachment, emoji and microphone buttons of a composer, with every sheet and dialog they open.
  * [media] is what to offer (see [composerMedia]); null leaves only the emoji button. A chat not
  * started yet has no [conversationId] but a [startConversation], which runs when the user taps Send
- * in a preview or dialog (views.md "Reply channel").
+ * in the composer or an action sheet (views.md "Reply channel").
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -205,8 +184,10 @@ fun ComposerMediaButtons(
     onSent: () -> Unit = {},
     onError: (String?) -> Unit,
     startConversation: (suspend () -> Long)? = null,
-    /** Puts a gallery selection's caption on its last file, as the mux assistant needs (mux-ai.md "Attachments"). */
-    captionLast: Boolean = false,
+    /** Mux AI receives the text after its files have been stored. */
+    textAfterFiles: Boolean = false,
+    supportsSeparateText: Boolean = false,
+    onAttachmentSent: ((String?, Boolean) -> Unit)? = null,
     /** For Talk mode: a group chat says who is speaking; the mux assistant's replies stream (talk-mode.md). */
     talkGroup: Boolean = false,
     talkMux: Boolean = false,
@@ -216,20 +197,66 @@ fun ComposerMediaButtons(
     mediaKnown: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
-    val profileId = LocalProfiles.current?.scopeId
+    val profiles = LocalProfiles.current
+    val profileId = profiles?.scopeId
+    val draftProfile = profiles?.active ?: GlobalProfileId
+    val attachmentDraft = LocalComposerAttachments.current
+    val currentDraft by rememberUpdatedState(attachmentDraft)
+    var pickerOwner by remember { mutableStateOf<ComposerAttachments?>(null) }
+    var awaitingGalleryBatch by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<Pending?>(null) }
+    var pending by remember(attachmentDraft) { mutableStateOf<Pending?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var galleryDestination by remember { mutableStateOf<Long?>(null) }
-    val currentDestination by rememberUpdatedState(conversationId)
     val canSend = conversationId != null || startConversation != null
     val canAttach = canSend && media != null && media.offersAny
     val offered = media
     @Suppress("NAME_SHADOWING") val media = media ?: MediaFeatures()
+    val currentMedia by rememberUpdatedState(offered?.takeIf { canAttach && mediaKnown })
+    val currentFileEnabled by rememberUpdatedState(attachmentDraft != null && canAttach && !sending)
+    val currentAccept by rememberUpdatedState(onAttachmentSent)
+    val currentSent by rememberUpdatedState(onSent)
 
-    LaunchedEffect(conversationId) {
-        val gallery = pending as? Pending.Gallery
-        if (gallery != null && gallery.conversationId != conversationId) pending = null
+    suspend fun submitFiles(files: List<ComposerAttachment>, text: String): ComposerAttachmentResult {
+        val draft = attachmentDraft ?: return ComposerAttachmentResult(error = "The selected chat changed.")
+        val verified = currentMedia ?: return ComposerAttachmentResult(error = "This chat’s attachment permissions aren’t ready.")
+        val entries = files.map { entry ->
+            val capabilities = verified.kinds[entry.kind]
+            if (capabilities == null || sendKind(entry.source, entry.file, verified) != entry.kind)
+                return ComposerAttachmentResult(error = "This chat doesn’t take ${entry.file.name}.")
+            entry to capabilities
+        }
+        if (text.isNotEmpty() && (textAfterFiles || entries.none { it.second.caption }) && !supportsSeparateText)
+            return ComposerAttachmentResult(error = "This chat doesn’t take accompanying messages. Remove the text or choose an attachment that takes a caption.")
+        fun current(): Boolean = draft.submit != null && currentDraft === draft && currentMedia == verified &&
+            (profiles?.active ?: GlobalProfileId) == draftProfile && profiles?.scopeId == profileId
+        if (!current()) return ComposerAttachmentResult(error = "The selected chat changed.")
+        val reply = replyTo()
+        val destination = conversationId ?: draft.startedConversationId ?: try {
+            val started = startConversation?.invoke() ?: return ComposerAttachmentResult(error = "This chat can’t be opened.")
+            if (started <= 0) return ComposerAttachmentResult(error = "This chat can’t be opened.")
+            draft.bindStartedConversation(started)
+            started
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            return ComposerAttachmentResult(error = e.message ?: "This chat couldn’t be opened.")
+        }
+        val result = submitComposerAttachments(destination, entries, text, reply, textAfterFiles, ::current,
+            sendFile = { entry, caption, quoted ->
+                val sendFile: suspend () -> Item = { api.sendMedia(destination, entry.kind, entry.file, caption, quoted, profileId) }
+                entry.clipboard?.send(sendFile) ?: sendFile()
+            },
+            sendText = { api.sendMessage(destination, it, profileId = profileId) },
+            onAccepted = { draft.remove(it.id) }, onUnconfirmed = { draft.markUnconfirmed(it.id) })
+        if (currentDraft === draft && result.accepted > 0) {
+            currentAccept?.invoke(reply, result.textItem != null) ?: currentSent()
+        }
+        return result
+    }
+    DisposableEffect(attachmentDraft) {
+        onDispose { attachmentDraft?.submit = null }
+    }
+    androidx.compose.runtime.SideEffect {
+        attachmentDraft?.submit = if (canAttach && mediaKnown) ::submitFiles else null
     }
 
     // The inline voice panel (views.md "Voice"). Switching the chat or the Send channel discards it.
@@ -250,7 +277,15 @@ fun ComposerMediaButtons(
         }
     }
     // Talk mode (talk-mode.md): the floating mux button can open a chat with it on.
+    val floating = LocalFloatingMuxAI.current
     var talk by remember { mutableStateOf(TalkLaunch.take(conversationId)) }
+    val floatingTalk = floating?.state?.talkRequest ?: 0
+    LaunchedEffect(floatingTalk) {
+        if (floatingTalk > 0 && talkMux && recorder.available && floating?.state?.takeTalk() == true) {
+            voice?.close()
+            talk = true
+        }
+    }
     var talkFor by remember { mutableStateOf(conversationId) }
     // Without a recorder (desktop) there is no talk area, so the composer stays as it is.
     LaunchedEffect(talk) { voiceHost?.talk?.value = talk && recorder.available }
@@ -271,48 +306,70 @@ fun ComposerMediaButtons(
         }
     }
 
-    fun showPickedFile(source: PickSource, file: PickedFile?) {
-        if (file != null) {
-            val kind = sendKind(source, file, media)
-            if (kind == null) onError("This chat does not take this kind of file")
-            else pending = Pending.File(source, file, kind)
+    fun addPicked(source: PickSource, files: List<PickedFile>) {
+        val owner = pickerOwner
+        pickerOwner = null
+        awaitingGalleryBatch = false
+        if (files.isEmpty()) return
+        if (owner == null || owner !== currentDraft || !currentFileEnabled || owner.busy) {
+            onError("The chat changed. Select the files again.")
+            return
         }
+        val route = currentMedia ?: offered
+        val picked = files.map { file -> file to route?.let { sendKind(source, file, it) } }
+        if (picked.any { it.second == null }) {
+            onError("This chat does not take one or more of these files")
+            return
+        }
+        for ((file, kind) in picked) owner.add(source, file, checkNotNull(kind))
+        owner.error = null
+        onError(null)
     }
     val pick = rememberPicker(
-        onPicked = ::showPickedFile,
-        onError = { onError(it) },
-        onGalleryPicked = conversationId?.let { destination ->
-            { files ->
-                val matches = galleryDestination == currentDestination && destination == currentDestination
-                galleryDestination = null
-                if (files.isNotEmpty()) {
-                    if (!matches) onError("The chat changed. Select the files again.")
-                    else if (files.size == 1) showPickedFile(PickSource.Gallery, files.single())
-                    else {
-                        val attachments = files.mapNotNull { file ->
-                            sendKind(PickSource.Gallery, file, media)?.let { kind ->
-                                GalleryAttachment(file, kind, media.kinds[kind]?.caption == true)
-                            }
-                        }
-                        if (attachments.size != files.size) onError("This chat does not take one or more of these files")
-                        else pending = Pending.Gallery(destination, attachments)
-                    }
-                }
-            }
-        },
+        onPicked = { source, file -> addPicked(source, listOfNotNull(file)) },
+        onError = { pickerOwner = null; awaitingGalleryBatch = false; onError(it) },
+        onGalleryPicked = if (conversationId != null || awaitingGalleryBatch) {
+            { files -> addPicked(PickSource.Gallery, files) }
+        } else null,
     )
-    // Files shared from another app open in the preview, once this chat's features are known.
-    LaunchedEffect(shareKey, mediaKnown, canSend, conversationId, ShareLaunch.revision) {
-        if (shareKey == null || !mediaKnown || !canSend) return@LaunchedEffect
-        val files = ShareLaunch.take(shareKey)
+    fun pickForComposer(source: PickSource) {
+        val owner = attachmentDraft ?: return
+        if (!currentFileEnabled || owner.busy || pickerOwner != null) return
+        pickerOwner = owner
+        awaitingGalleryBatch = source == PickSource.Gallery && conversationId != null
+        pick(source)
+    }
+
+    // Share targets enqueue paths for review only after this chat’s media capabilities arrive.
+    LaunchedEffect(shareKey, draftProfile, mediaKnown, canSend, attachmentDraft, attachmentDraft?.busy, ShareLaunch.revision) {
+        val draft = attachmentDraft ?: return@LaunchedEffect
+        if (shareKey == null || !mediaKnown || !canSend || draft.busy) return@LaunchedEffect
+        val files = ShareLaunch.take(shareKey, draftProfile)
         if (files.isEmpty()) return@LaunchedEffect
         val taken = sharedAttachments(files, offered)
         taken.error?.let { onError(it) }
-        val accepted = taken.attachments
-        pending = when {
-            accepted.isEmpty() -> null
-            accepted.size == 1 && files.size == 1 -> Pending.File(PickSource.Gallery, accepted.single().file, accepted.single().kind)
-            else -> Pending.Gallery(conversationId, accepted)
+        for (entry in taken.attachments) draft.add(PickSource.Gallery, entry.file, entry.kind)
+        draft.error = null
+    }
+    val pasteLimits = media.kinds.filterKeys { it in setOf("image", "gif", "file") }.values
+    val pasteImage = rememberComposerImagePaste(
+        enabled = attachmentDraft != null && !attachmentDraft.busy && canAttach && mediaKnown && !sending && !voiceOpen && !talk &&
+            pending == null && pasteLimits.isNotEmpty(),
+        maxBytes = if (pasteLimits.any { it.maxSize <= 0 }) Long.MAX_VALUE else pasteLimits.maxOfOrNull { it.maxSize } ?: 0,
+        onError = onError,
+    ) { file ->
+        val draft = attachmentDraft
+        val route = currentMedia
+        val kind = route?.let { sendKind(PickSource.Gallery, file.file, it) }
+        val maxSize = kind?.let { route?.kinds?.get(it)?.maxSize } ?: 0
+        if (draft == null || currentDraft !== draft || draft.busy || !currentFileEnabled) false
+        else if (kind == null || (maxSize > 0 && file.bytes > maxSize)) {
+            onError(if (kind == null) "This chat does not take this kind of image" else "The image is too large for this chat")
+            false
+        } else {
+            draft.add(PickSource.Gallery, file.file, kind, file)
+            draft.error = null
+            true
         }
     }
     val services = rememberDeviceServices()
@@ -337,17 +394,18 @@ fun ComposerMediaButtons(
     class Action(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val run: () -> Unit)
     val k = media.kinds
     val actions = if (!canAttach) emptyList() else buildList {
-        if (platformCapabilities.deviceSources && k.containsKey("image")) add(Action(Glyphs.Camera, "Camera") { pick(PickSource.Camera) })
-        if (k.containsKey("image") || k.containsKey("video")) add(Action(Glyphs.Gallery, "Gallery") {
-            galleryDestination = conversationId
-            pick(PickSource.Gallery)
-        })
-        if (k.containsKey("file")) add(Action(Glyphs.Attach, "File") { pick(PickSource.File) })
+        if (attachmentDraft != null && platformCapabilities.deviceSources && k.containsKey("image"))
+            add(Action(Glyphs.Camera, "Camera") { pickForComposer(PickSource.Camera) })
+        if (attachmentDraft != null && (k.containsKey("image") || k.containsKey("video")))
+            add(Action(Glyphs.Gallery, "Gallery") { pickForComposer(PickSource.Gallery) })
+        if (attachmentDraft != null && k.containsKey("file")) add(Action(Glyphs.Attach, "File") { pickForComposer(PickSource.File) })
         // One Location entry for a point and, where the network keeps it moving, a live location
         // (location-sharing.md "Sending"); none where the network takes neither.
         if (platformCapabilities.deviceSources && locationOptions(media).isNotEmpty()) add(Action(Glyphs.Place, "Location") { pending = Pending.Location })
-        if (platformCapabilities.deviceSources && k.containsKey("file")) add(Action(Glyphs.Contact, "Contact") { pick(PickSource.Contact) })
-        if (platformCapabilities.deviceSources && k.containsKey("file")) add(Action(Glyphs.Event, "Event") { pending = Pending.Event })
+        if (attachmentDraft != null && platformCapabilities.deviceSources && k.containsKey("file"))
+            add(Action(Glyphs.Contact, "Contact") { pickForComposer(PickSource.Contact) })
+        if (attachmentDraft != null && platformCapabilities.deviceSources && k.containsKey("file"))
+            add(Action(Glyphs.Event, "Event") { if (!attachmentDraft.busy) pending = Pending.Event })
     }
     // The microphone is in every composer that can send text (views.md "Voice").
     val mic = recorder.available && (voiceHost != null || canSend)
@@ -426,8 +484,12 @@ fun ComposerMediaButtons(
             voiceLimitMs = media?.kinds?.get("voice")?.maxDurationS?.takeIf { it > 0 }?.let { it * 1000 },
             sendVoice = { file -> runAction { api.sendMedia(conversationId ?: startConversation!!(), "voice", file, replyTo = replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
             // TalkSender bounds both sends with a timeout.
-            sendText = { text -> runAction { api.sendMessage(conversationId ?: startConversation!!(), text, replyTo(), profileId = profileId) }.also { if (it == null) onSent() } },
-            onExit = { talk = false },
+            sendText = { text -> runAction {
+                val target = conversationId ?: startConversation!!()
+                if (floating != null) floating.send(api, target, text)
+                else api.sendMessage(target, text, replyTo(), profileId = profileId)
+            }.also { if (it == null) onSent() } },
+            onExit = { talk = false; floating?.state?.stopTalk() },
             onSettings = { openTalkSettings?.invoke() })
         return
     }
@@ -455,8 +517,9 @@ fun ComposerMediaButtons(
         // Emoji and the microphone always stay; the rest fill what is left.
         val fixed = 1 + (if (mic) 2 else 0)
         val room = ((maxWidth / slot).toInt() - fixed).coerceAtLeast(0)
-        val inline = if (actions.size <= room) actions else actions.take((room - 1).coerceAtLeast(0))
-        val overflow = actions.drop(inline.size)
+        val pasteAction = pasteImage.takeIf { showAttachmentPasteImage }?.let { Action(MenuGlyphs.Copy, "Paste image", it) }
+        val inline = if (pasteAction == null && actions.size <= room) actions else actions.take((room - 1).coerceAtLeast(0))
+        val overflow = actions.drop(inline.size) + listOfNotNull(pasteAction)
         overflowHolder[0] = overflow
         Row(verticalAlignment = Alignment.CenterVertically) {
             @Composable
@@ -471,7 +534,7 @@ fun ComposerMediaButtons(
             tool(Glyphs.Smiley, "Emoji") { pending = Pending.Emoji }
             if (mic) tool(Glyphs.Talk, "Talk mode") {
                 voice?.close()
-                talk = true
+                if (floating != null) floating.talk() else talk = true
             }
             if (mic) tool(Glyphs.Mic, "Record voice") {
                 if (voice == null) {
@@ -507,34 +570,7 @@ fun ComposerMediaButtons(
 
     if (voiceModel) SpeechModelDialog(api.itemTextState, onDismiss = { voiceModel = false }, onInstalled = { voiceModel = false })
 
-    when (val p = pending) {
-        is Pending.File -> FilePreviewDialog(p, media.kinds[p.kind]?.caption == true, sending,
-            onSend = { caption -> send { api.sendMedia(it, p.kind, p.file, caption, replyTo(), profileId) } },
-            onDismiss = { pending = null })
-        is Pending.Gallery -> if (p.conversationId == conversationId) GalleryPreviewDialog(p.files, sending, onSend = { caption ->
-            if (!sending && p.conversationId == currentDestination) {
-                sending = true
-                val reply = replyTo()
-                scope.launch {
-                    try {
-                        // A shared selection for a chat not started yet starts it now, on the user's Send.
-                        var started: Long? = null
-                        val startError = if (p.conversationId == null) runAction { started = startConversation!!() } else null
-                        val destination = p.conversationId ?: started
-                        if (destination == null) {
-                            onError(startError)
-                            return@launch
-                        }
-                        val result = api.sendGallerySelection(destination, p.files, caption, reply, profileId, captionLast)
-                        if (pending === p) pending = null
-                        if (result.submitted > 0 && (p.conversationId == null || p.conversationId == currentDestination)) onSent()
-                        onError(result.error)
-                    } finally {
-                        sending = false
-                    }
-                }
-            }
-        }, onDismiss = { pending = null })
+    when (pending) {
         Pending.Location -> LocationSheet(services, locationOptions(media), sending,
             untilStopped = media?.liveLocationUntilStopped == true, incognito = IncognitoState.on,
             onSendPoint = { lat, lng, label -> send { api.sendLocation(it, lat, lng, label) } },
@@ -547,9 +583,13 @@ fun ComposerMediaButtons(
             },
             onError = { onError(it) }, onDismiss = { pending = null })
         Pending.Event -> EventPicker(services, onPicked = { ev ->
-            val name = ev.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "event" } + ".ics"
-            val path = services.writeTempFile(name, buildIcs(ev, "${nowMillis()}-${ev.startMs}@most"))
-            pending = Pending.File(PickSource.Event, PickedFile(path, "text/calendar", name), "file")
+            val draft = attachmentDraft
+            if (draft != null && currentDraft === draft && !draft.busy && currentMedia?.kinds?.containsKey("file") == true) {
+                val name = ev.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "event" } + ".ics"
+                val path = services.writeTempFile(name, buildIcs(ev, "${nowMillis()}-${ev.startMs}@most"))
+                draft.add(PickSource.Event, PickedFile(path, "text/calendar", name), "file")
+            }
+            pending = null
         }, onError = { onError(it) }, onDismiss = { pending = null })
         Pending.Emoji -> EmojiPickerDialog(api = api, allowed = emptyList(), onPick = { onInsertText(it) }, onDismiss = { pending = null },
             stickers = if (!canSend) null else StickerSource(api, media,
@@ -565,98 +605,9 @@ fun ComposerMediaButtons(
 }
 
 @Composable
-private fun GalleryPreviewDialog(
-    files: List<GalleryAttachment>,
-    sending: Boolean,
-    onSend: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var caption by remember { mutableStateOf("") }
-    val action = "Send ${files.size} ${if (files.all { it.kind == "image" }) "photos" else "files"}"
-    AlertDialog(
-        onDismissRequest = { if (!sending) onDismiss() },
-        title = { Text(action) },
-        text = {
-            Column {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 228.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(files) { attachment -> GalleryPreviewTile(attachment.file) }
-                }
-                if (files.any { it.captions }) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(caption, { caption = it }, enabled = !sending,
-                        placeholder = { Text("Add a caption") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = !sending, onClick = { onSend(caption) }) { Text(if (sending) "Sending…" else "Send") } },
-        dismissButton = { TextButton(enabled = !sending, onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun GalleryPreviewTile(file: PickedFile) {
-    val preview by produceState<ImageBitmap?>(null, file.path) {
-        value = when {
-            file.mime.startsWith("image/") -> decodeImageFile(file.path, 240)
-            file.mime.startsWith("video/") -> decodeVideoFrame(file.path, 240)
-            else -> null
-        }
-    }
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-        val image = preview
-        if (image != null) {
-            Image(image, contentDescription = file.name, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
-        } else {
-            Text(file.name, modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun FilePreviewDialog(p: Pending.File, captions: Boolean, sending: Boolean, onSend: (String) -> Unit, onDismiss: () -> Unit) {
-    var caption by remember { mutableStateOf("") }
-    val f = p.file
-    val preview by produceState<ImageBitmap?>(null, f.path) {
-        value = when {
-            f.mime.startsWith("image/") -> decodeImageFile(f.path, 720)
-            f.mime.startsWith("video/") -> decodeVideoFrame(f.path, 720)
-            else -> null
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(when (p.source) {
-            PickSource.Contact -> "Send contact card"
-            PickSource.Event -> "Send event"
-            else -> when (p.kind) { "image" -> "Send photo"; "video" -> "Send video"; "gif" -> "Send GIF"; else -> "Send file" }
-        }) },
-        text = {
-            Column {
-                val img = preview
-                if (img != null) {
-                    Image(img, contentDescription = f.name, contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
-                    Spacer(Modifier.height(8.dp))
-                }
-                val event = if (p.source == PickSource.Event) rememberDeviceServices().readText(f.path)?.let { parseIcs(it) } else null
-                if (event != null) EventCardContent(event)
-                else if (img == null || p.kind == "file") Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (f.durationMs > 0) Text(formatDuration(f.durationMs.toLong()), style = MaterialTheme.typography.labelMedium)
-                if (captions) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(caption, { caption = it }, placeholder = { Text("Add a caption") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = !sending, onClick = { onSend(caption) }) { Text(if (sending) "Sending…" else "Send") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+internal fun rememberPickedPreview(file: PickedFile, maxSize: Int) = when {
+    file.mime.startsWith("image/") -> rememberContentLoad(file.path, file.mime, maxSize) { decodeImageFile(file.path, maxSize) }.value
+    file.mime.startsWith("video/") -> rememberContentLoad(file.path, file.mime, maxSize) { decodeVideoFrame(file.path, maxSize) }.value
+    else -> ContentLoad.Unavailable
 }
 

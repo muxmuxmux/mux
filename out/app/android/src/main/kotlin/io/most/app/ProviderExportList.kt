@@ -35,6 +35,7 @@ internal data class ProviderExportListing(
     val issue: String? = null,
     /** Value-free page structure for diagnostics: fixed labels and counts only, never page text. */
     val diagnostic: String = "",
+    val facebookExportActivity: Boolean = false,
 )
 
 @Serializable
@@ -127,7 +128,7 @@ internal fun linkedInReplacementRequestKey(page: PageSnapshot): String? =
  * does not describe an HTML form's submission type.
  */
 internal fun metaNewExportRequest(page: PageSnapshot): PageControl? {
-    if (page.facebookProfileChooser) return null
+    if (isFacebookExportProfileChooser(page)) return null
     if (listOf(AccountExportGuide.Facebook, AccountExportGuide.Instagram).none { exportPolicy(it).acceptsSetup(page.url) }) return null
     val lines = page.text.exportLines()
     if (lines.count { it == "Export your information" } != 1 ||
@@ -181,7 +182,10 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
 
 // Account, session and control-integrity failures never fall back to a request.
 private val noFallbackIssues = setOf("page", "changed_account", "confirmation", "duplicate_controls",
-    "duplicate_card_controls", "unsupported_version", "page_limit")
+    "duplicate_card_controls", "unsupported_version", "page_limit", "unverified_dialog", "profile_chooser",
+    "activity_loading", "past_activity", "observer_error", "observer_issue")
+private val observerIssues = setOf("ambiguous", "changed_account", "confirmation", "page_limit", "unrecognized_export",
+    "unrecognized_page", "unverified_dialog", "profile_chooser", "activity_loading", "observer_error")
 private val metaFormLines = setOf("Confirm your export", "Choose a profile", "Choose where to export", "Format", "Date range",
     "Choose specific info to export", "Confirm your password", "Security check", "Security check required")
 
@@ -198,20 +202,30 @@ internal fun providerFallbackRequest(guide: AccountExportGuide, page: PageSnapsh
         if (lines.none { it in linkedInExportHeadings }) null
         else clickable.singleOrNull { it.label.exportLine() in setOf("Request archive", "Request new archive") }
     } else {
-        if (page.facebookProfileChooser || "Export your information" !in lines || lines.any { it in metaFormLines }) null
+        if (isFacebookExportProfileChooser(page) || "Export your information" !in lines || lines.any { it in metaFormLines }) null
         else clickable.singleOrNull { it.checked == null && it.label.exportLine() == "Create export" }
     }
 }
 
-private fun providerPageShape(guide: AccountExportGuide, page: PageSnapshot): String {
+private fun providerPageShape(guide: AccountExportGuide, document: ProviderExportDocument): String {
+    val page = document.page
     val lines = page.text.exportLines()
     fun count(vararg labels: String) = page.controls.count { it.label.exportLine() in labels }
-    fun tab(label: String) = page.controls.filter { it.label.exportLine() == label }.joinToString("") {
-        "${it.role.take(3)}:${when (it.checked) { true -> "y"; false -> "n"; null -> "-" }}"
-    }.ifEmpty { "none" }
+    fun tab(label: String): String {
+        val matches = page.controls.filter { it.label.exportLine() == label }
+        return when {
+            matches.isEmpty() -> "absent"
+            matches.size > 1 -> "ambiguous"
+            matches.single().checked == true -> "selected"
+            matches.single().checked == false -> "unselected"
+            else -> "unmarked"
+        }
+    }
     val roots = if (guide == AccountExportGuide.LinkedIn) lines.count { it in linkedInExportHeadings }
         else lines.count { it == "Export your information" }
-    return "roots=$roots current=${tab("Current activity")} past=${tab("Past activity")} " +
+    val scope = if (page.facebookExportActivity) "activity_dialog" else if (page.dialogOpen) "other_dialog" else "document"
+    return "scope=$scope roots=$roots controls=${page.controls.size} cards=${document.cards.size} " +
+        "current=${tab("Current activity")} past=${tab("Past activity")} " +
         "current_text=${"Current activity" in lines} past_text=${"Past activity" in lines} " +
         "create=${count("Create export")} request=${count("Request archive", "Request new archive")} " +
         "download=${count("Download", "Download archive")} empty_text=${lines.any { it in emptyMarkers }} " +
@@ -220,7 +234,8 @@ private fun providerPageShape(guide: AccountExportGuide, page: PageSnapshot): St
 
 internal fun scanProviderExports(guide: AccountExportGuide, accountName: String, document: ProviderExportDocument): ProviderExportListing {
     val listing = scanProviderExportsStrict(guide, accountName, document)
-    val shaped = listing.copy(diagnostic = providerPageShape(guide, document.page))
+    val shaped = listing.copy(diagnostic = providerPageShape(guide, document),
+        facebookExportActivity = document.page.facebookExportActivity)
     if (listing.state !in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous) ||
         listing.issue in noFallbackIssues || accountName.isBlank() ||
         listing.entries.any { it.state == ProviderExportState.Ready }) return shaped
@@ -231,7 +246,7 @@ internal fun scanProviderExports(guide: AccountExportGuide, accountName: String,
 private fun scanProviderExportsStrict(guide: AccountExportGuide, accountName: String, document: ProviderExportDocument): ProviderExportListing {
     val page = document.page
     if (document.version != 1) return unknown("unsupported_version")
-    if (document.issue.isNotEmpty()) return unknown(document.issue,
+    if (document.issue.isNotEmpty()) return unknown(document.issue.takeIf { it in observerIssues } ?: "observer_issue",
         if (document.issue == "ambiguous") ProviderExportState.Ambiguous else ProviderExportState.Unknown)
     if (!exportPolicy(guide).acceptsSetup(page.url) || accountName.isBlank()) return unknown("page")
     val lines = page.text.exportLines()
@@ -310,6 +325,8 @@ private fun scanProviderExportsStrict(guide: AccountExportGuide, accountName: St
     if (entries.any { it.state == ProviderExportState.Unknown }) return ProviderExportListing(ProviderExportState.Unknown,
         entries.map { it.copy(control = null) }, issue = "unrecognized_export")
     if (entries.isNotEmpty() && lines.any { it in emptyMarkers }) return unknown("conflicting_empty_state", ProviderExportState.Ambiguous)
+    if (page.facebookExportActivity && entries.isEmpty() &&
+        page.controls.any { it.label.exportLine() == "Past activity" && it.checked == true }) return unknown("past_activity")
     val knownEmpty = if (guide == AccountExportGuide.LinkedIn)
         linkedInRequestOption(page) != null || linkedInLargerArchiveSelection(page) != null
     else (lines.any { it in emptyMarkers } || metaCurrentActivityShown(page, lines)) && metaNewExportRequest(page) != null &&
@@ -355,20 +372,33 @@ var selector='button,a[href],input[type=checkbox],input[type=radio],select,[role
 var els=Array.from(document.querySelectorAll(selector)).filter(function(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0;});
 function name(e){var l=e.getAttribute('aria-label');if(l)return l;var by=e.getAttribute('aria-labelledby');if(by){var t=by.split(' ').map(function(id){var x=document.getElementById(id);return x?x.innerText:'';}).join(' ');if(t.trim())return t;}if(e.id){var lab=Array.from(e.labels||[])[0];if(lab)return lab.innerText;}var p=e.closest('label');if(p)return p.innerText;return e.innerText||e.value||'';}
 function role(e){var r=e.getAttribute('role');if(r)return r;var t=e.tagName.toLowerCase();if(t==='a')return 'link';if(t==='select')return 'select';if(t==='input')return e.type;return t;}
-function describe(e,i){var a=e.getAttribute('aria-checked')||e.getAttribute('aria-selected'),checked=a==='true'?true:a==='false'?false:(e.type==='checkbox'||e.type==='radio'?e.checked:null);return {i:i,role:role(e),label:line(name(e)).slice(0,160),checked:checked,disabled:e.disabled===true||e.getAttribute('aria-disabled')==='true'};}
+function describe(e,i){var label=line(name(e)).slice(0,160),a=e.getAttribute('aria-checked')||e.getAttribute('aria-selected');
+if(!a&&['Current activity','Past activity'].includes(label)){a=e.getAttribute('aria-pressed');var current=e.getAttribute('aria-current');if(!a&&current)a=current==='false'?'false':'true';}
+var checked=a==='true'?true:a==='false'?false:(e.type==='checkbox'||e.type==='radio'?e.checked:null);
+return {i:i,role:role(e),label:label,checked:checked,disabled:e.disabled===true||e.getAttribute('aria-disabled')==='true'};}
 function account(prefix){var a=Array.from(document.querySelectorAll('[aria-label]')).filter(function(e){return visible(e)&&line(e.getAttribute('aria-label')).toLowerCase().startsWith(prefix.toLowerCase());});return a.length===1?a[0].getAttribute('aria-label'):'';}
 function headings(e){return Array.from(e.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')).filter(visible).map(function(h){return line(h.innerText);});}
 function controls(e){return els.map(function(c,i){return e.contains(c)&&visible(c)?i:-1;}).filter(function(i){return i>=0;});}
-function section(e){for(var p=e;p&&p!==document.body.parentElement;p=p.parentElement){var h=headings(p).filter(function(s){return ['Available downloads','Requested','Past activity'].includes(s);});if(h.length===1)return {name:h[0],status:(p.innerText||'').split(/\r?\n/).map(line).includes('Your information is being prepared for export.')?'Your information is being prepared for export.':''};if(h.length>1)return {name:'',status:''};}return {name:'',status:''};}
+function section(e,activity){for(var p=e;p&&p!==document.body.parentElement;p=p.parentElement){var h=headings(p).filter(function(s){return ['Available downloads','Requested','Past activity'].includes(s);});if(h.length===1)return {name:h[0],status:(p.innerText||'').split(/\r?\n/).map(line).includes('Your information is being prepared for export.')?'Your information is being prepared for export.':''};if(h.length>1||p===activity)return {name:'',status:''};}return {name:'',status:''};}
 function semantic(card,network){if(network!=='linkedin')return card.text.split(/\r?\n/).map(line).filter(function(s){return s&&!['Download','Download archive','Cancel','Create export','Request archive','Request new archive'].includes(s);}).join('\n');var re=/Your request that was made at\s+([\s\S]+?)\s+is now available for download\.\s+By clicking the button below you will begin downloading the following items:/,m=re.exec(card.text);if(!m){var status=card.text.split(/\r?\n/).map(line).filter(function(s){return ['Request pending','Request in progress'].includes(s);});return status.length===1?'processing':status.join('\n');}return [line(m[1])].concat(card.text.slice(m.index+m[0].length).split('Download archive')[0].split(/,|\n/).map(function(s){return s.trim().replace(/^[•◦-]+/,'').trim().replace(/\.$/,'');}).filter(Boolean).sort()).join('\n');}
 function signature(doc,network){return JSON.stringify(doc.cards.map(function(card){var actions=card.control_indices.map(function(i){return doc.page.controls.find(function(c){return c.i===i;});}).filter(function(c){return c&&['Download','Download archive','Request pending','Request in progress'].includes(c.label);}).map(function(c){return c.role+':'+c.label+':'+c.disabled+':'+c.checked;}).sort();return JSON.stringify([card.section,card.status_text,semantic(card,network),actions]);}).sort());}
 ${ExportBrowser.facebookProfileChooserScript}
+${ExportBrowser.securityPromptScript}
 function capture(network,provider,expectedName,prefix){
-var page={url:location.href,account:account(prefix),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe),dialog_open:Array.from(document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')).some(visible)},cards=[],seen=[];
+var activity=provider==='Facebook'?facebookActivityDialog():null,root=activity||document;
+var page={url:location.href,account:account(prefix),text:facebookFormText(activity),controls:els.map(function(e,i){
+return (!activity||activity.contains(e))&&visible(e)?describe(e,i):null;}).filter(Boolean),
+dialog_open:facebookDialogs().length>0,facebook_export_activity:!!activity},cards=[],seen=[];
 var doc={version:1,page:page,cards:cards,issue:''};
-var roots=headings(document).filter(function(h){return network==='linkedin'?['Download my data','Download your data','Export your data'].includes(h):h==='Export your information';});if(roots.length!==1){doc.issue=roots.length>1?'ambiguous':'unrecognized_page';return doc;}
-if(Array.from(document.querySelectorAll('input[type=password]')).some(visible)){doc.issue='confirmation';return doc;}
-if(provider==='Facebook'&&facebookProfileChooser().open){doc.issue='unrecognized_page';return doc;}
+if(securityPrompt()){doc.issue='confirmation';return doc;}
+if(provider==='Facebook'){
+ if(facebookProfileChooser().open){doc.issue='profile_chooser';return doc;}
+ if(page.dialog_open&&!activity){doc.issue='unverified_dialog';return doc;}
+ if(activity&&(activity.getAttribute('aria-busy')==='true'||
+    Array.from(activity.querySelectorAll('[aria-busy=true],[role=progressbar]')).some(visible))){doc.issue='activity_loading';return doc;}
+}
+var titles=activity?profileChoiceLines(activity):headings(root);
+var roots=titles.filter(function(h){return network==='linkedin'?['Download my data','Download your data','Export your data'].includes(h):h==='Export your information';});if(roots.length!==1){doc.issue=roots.length>1?'ambiguous':'unrecognized_page';return doc;}
 function add(e,region){if(seen.includes(e))return;seen.push(e);cards.push({text:e.innerText||'',section:region.name,control_indices:controls(e),status_text:region.status});}
 if(network==='linkedin'){
  var actions=els.filter(function(e){return visible(e)&&['Download archive','Request pending','Request in progress'].includes(line(name(e)));});
@@ -388,12 +418,12 @@ if(network==='linkedin'){
   add(status,{name:'',status:''});
  }
 }else{
- var nodes=Array.from(document.querySelectorAll('body *'));if(nodes.length>12000){doc.issue='page_limit';return doc;}
+ var nodes=Array.from(root.querySelectorAll(activity?'*':'body *'));if(nodes.length>12000){doc.issue='page_limit';return doc;}
  var suffix=' ('+provider+')',profiles=nodes.filter(function(e){var raw=e.innerText||'',t=line(raw);return visible(e)&&t.endsWith(suffix)&&raw.split(/\r?\n/).map(line).filter(Boolean).length===1&&t.length<240&&!Array.from(e.children).some(function(c){return line(c.innerText)===t;});});
  for(var profile of profiles){var expected=line(profile.innerText);if(expected!==expectedName+suffix){doc.issue='changed_account';return doc;}
   var found=null;
-  for(var p=profile.parentElement;p&&p!==document.body.parentElement;p=p.parentElement){var lines=(p.innerText||'').split(/\r?\n/).map(line).filter(Boolean),formats=lines.filter(function(s){return s==='Export to Device · Once · JSON';}).length,expired=lines.some(function(s){return ['Unavailable','Expired','Download expired'].includes(s);});if(lines.filter(function(s){return s===expected;}).length!==1||formats>1||formats===0&&!expired)continue;
-   var region=section(p),ids=controls(p),downloads=ids.filter(function(i){return line(name(els[i]))==='Download';});
+  for(var p=profile.parentElement;p&&p!==document.body.parentElement&&(!activity||activity.contains(p));p=p.parentElement){var lines=(p.innerText||'').split(/\r?\n/).map(line).filter(Boolean),formats=lines.filter(function(s){return s==='Export to Device · Once · JSON';}).length,expired=lines.some(function(s){return ['Unavailable','Expired','Download expired'].includes(s);});if(lines.filter(function(s){return s===expected;}).length!==1||formats>1||formats===0&&!expired)continue;
+   var region=section(p,activity),ids=controls(p),downloads=ids.filter(function(i){return line(name(els[i]))==='Download';});
    if(region.name==='Available downloads'&&downloads.length===1&&(lines[lines.indexOf(expected)+1]!=='Available information'||lines[lines.indexOf(expected)+2]!=='Export to Device · Once · JSON')){doc.issue='unrecognized_export';return doc;}
    if(region.name==='Available downloads'&&downloads.length!==1){if(downloads.length>1){doc.issue='ambiguous';return doc;}continue;}
    if(downloads.length===1||region.name==='Requested'&&lines.some(function(s){return s.startsWith('Requested on ');})||lines.some(function(s){return ['Unavailable','Expired','Download expired'].includes(s);})){found={element:p,region:region};break;}
@@ -407,7 +437,7 @@ return doc;
 """
 
     fun snapshotScript(guide: AccountExportGuide, accountName: String): String =
-        """(function(){try{$observe return JSON.stringify(capture(${JsonPrimitive(guide.network)},${JsonPrimitive(guide.provider)},${JsonPrimitive(accountName.exportLine())},${JsonPrimitive(exportPolicy(guide).accountLabelPrefix)}));}catch(e){return '{}';}})()"""
+        """(function(){try{$observe return JSON.stringify(capture(${JsonPrimitive(guide.network)},${JsonPrimitive(guide.provider)},${JsonPrimitive(accountName.exportLine())},${JsonPrimitive(exportPolicy(guide).accountLabelPrefix)}));}catch(e){return '{"version":1,"page":{},"issue":"observer_error"}';}})()"""
 
     fun selectScript(guide: AccountExportGuide, accountName: String, entry: ProviderExportEntry): String {
         val control = entry.control?.takeIf { entry.state == ProviderExportState.Ready && !it.disabled } ?: return "false"

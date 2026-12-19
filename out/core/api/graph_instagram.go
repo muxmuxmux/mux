@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -23,182 +24,219 @@ import (
 
 const instagramTrayLimit = 100
 
+func (c *Core) instagramStoriesEnabled(ctx context.Context) bool {
+	return c.graph != nil && c.graph.State() == graph.StateOn && c.graph.SourceOn(ctx, graph.SourceInstagramStories)
+}
+
 func (c *Core) pollGraphInstagram(allowed bool) {
-	if c.graph == nil || c.graph.State() != graph.StateOn || !allowed || !c.graph.SourceOn(c.ctx, graph.SourceInstagramStories) {
-		return
+	if allowed {
+		c.requestInstagramStoryRefresh(graph.InstagramRefreshPoll)
 	}
-	if !c.graphInstagram.TryLock() {
+}
+
+func (c *Core) requestInstagramStoryRefresh(trigger graph.InstagramRefreshTrigger) {
+	if !c.instagramStoriesEnabled(c.ctx) || !c.graphInstagramRefresh.TryLock() {
 		return
 	}
 	c.sourcesWG.Add(1)
 	go func() {
 		defer c.sourcesWG.Done()
-		defer c.graphInstagram.Unlock()
-		if err := c.refreshInstagramStories(c.ctx, false); err != nil {
+		defer c.graphInstagramRefresh.Unlock()
+		if err := c.refreshInstagramAccounts(c.ctx, trigger); err != nil {
 			c.log.Debug().Msg("Instagram Stories refresh unavailable")
 		}
 	}()
 }
 
-// requestInstagramStoryRefresh is the user's pull: a manual, spaced tray read in the background.
-func (c *Core) requestInstagramStoryRefresh() {
-	if c.graph == nil || c.graph.State() != graph.StateOn || !c.graph.SourceOn(c.ctx, graph.SourceInstagramStories) {
-		return
-	}
-	c.sourcesWG.Add(1)
-	go func() {
-		defer c.sourcesWG.Done()
-		if err := c.refreshInstagramStories(c.ctx, true); err != nil {
-			c.log.Debug().Msg("Instagram Stories refresh unavailable")
-		}
-	}()
-}
-
-func (c *Core) refreshInstagramStories(ctx context.Context, manual bool) error {
-	if c.graph == nil || c.graph.State() != graph.StateOn || !c.graph.SourceOn(ctx, graph.SourceInstagramStories) {
+func (c *Core) refreshInstagramStories(ctx context.Context) error {
+	if !c.instagramStoriesEnabled(ctx) || !c.graphInstagramRefresh.TryLock() {
 		return nil
 	}
-	if manual {
-		if !c.graphInstagram.TryLock() {
-			// Another read holds the tray; run this request once the bridge next connects.
-			c.storyRefreshWait.hold("instagram")
-			return nil
-		}
-		defer c.graphInstagram.Unlock()
-	}
+	defer c.graphInstagramRefresh.Unlock()
+	return c.refreshInstagramAccounts(ctx, graph.InstagramRefreshManual)
+}
+
+func (c *Core) refreshInstagramAccounts(ctx context.Context, trigger graph.InstagramRefreshTrigger) error {
 	accounts, err := c.Store.ListAccountsByNetwork(ctx, "instagram")
 	if err != nil {
 		return err
 	}
 	var result error
 	for _, account := range accounts {
-		if c.graph.State() != graph.StateOn || !c.graph.SourceOn(ctx, graph.SourceInstagramStories) {
-			return result
+		if ctx.Err() != nil || !c.instagramStoriesEnabled(ctx) || (trigger == graph.InstagramRefreshForeground && !c.appVisible()) {
+			break
 		}
-		login, err := c.bridgeLogin(account)
-		if err != nil {
-			instagramTrayOutcome{stage: "preflight"}.log(c, err)
-			// Not ready yet (startup or reconnect): read the tray once the bridge connects.
-			c.storyRefreshWait.hold("instagram")
-			continue
-		}
-		ownID := networks.InstagramStoryOwnID(login)
-		if ownID == "" {
-			instagramTrayOutcome{stage: "preflight"}.log(c, networks.ErrInstagramStorySession)
-			// Not ready yet (startup or reconnect): read the tray once the bridge connects.
-			c.storyRefreshWait.hold("instagram")
-			continue
-		}
-		allowed, err := c.graph.InstagramRefreshStart(ctx, account.ID, manual)
-		if err != nil {
-			instagramTrayOutcome{stage: "preflight"}.log(c, err)
-			return err
-		}
-		if !allowed {
-			continue
-		}
-		tray, stage, status, err := networks.InstagramStoryTray(ctx, login)
-		outcome := instagramTrayOutcome{stage: stage, status: status, parseReason: tray.ParseReason, headerNames: tray.HeaderNames, contentType: tray.ContentType}
-		if err != nil {
-			outcome.log(c, err)
-
-			result = errors.Join(result, c.instagramStoryFailed(ctx, account.ID, err))
-			continue
-		}
-		identities := make(map[string]string)
-		complete := tray.Returned <= instagramTrayLimit && tray.Malformed == 0
-		stories := make([]graph.InstagramStory, 0, len(tray.Reels))
-		outcome.stage, outcome.trays = "project", tray.Returned
-		outcome.items, outcome.malformed = tray.Items, tray.Malformed
-		now := time.Now().UnixMilli()
-		for i, reel := range tray.Reels {
-			count := max(1, len(reel.Items))
-			if i >= instagramTrayLimit || (reel.ReelType != "" && reel.ReelType != "user_reel") {
-				outcome.ineligible += count
-				continue
-			}
-			author := instagramStoryAuthor(reel.User)
-			if author == "" {
-				outcome.unmapped += count
-				continue
-			}
-			identity := networks.InstagramStoryIdentity(ctx, login, author, instagramStoryID(reel.User.FbidV2))
-			if author == ownID || identity == account.LoginID {
-				outcome.ineligible += count
-				continue
-			}
-			identity = instagramTrayIdentity(author, identity)
-			identities[author] = identity
-			items := instagramReelStories(account.ID, author, &reel)
-			if len(reel.Items) == 0 {
-				id := instagramStoryID(fmt.Sprint(reel.ID))
-				if id != "" && reel.LatestReelMedia > 0 && reel.ExpiringAt > reel.LatestReelMedia {
-					items = append(items, instagramStory(account.ID, author, id, "", int64(reel.LatestReelMedia), int64(reel.ExpiringAt), reel.Seen))
-				}
-			}
-			outcome.malformed += min(count, instagramTrayLimit) - len(items)
-			outcome.ineligible += max(0, count-instagramTrayLimit)
-			start := len(stories)
-			for _, item := range items {
-				if item.Expire <= now {
-					outcome.expired++
-					continue
-				}
-				item.Identity = identity
-				stories = append(stories, item)
-			}
-			if len(stories) > start {
-				if err := c.ensureInstagramStoryAuthor(ctx, account.ID, identity, reel.User.FullName, reel.User.Username); err != nil {
-					outcome.log(c, err)
-					return err
-				}
-			}
-		}
-		if err = c.graph.SaveInstagramStories(ctx, account.ID, stories, complete && outcome.malformed == 0); err != nil {
-			outcome.log(c, err)
-			return err
-		}
-		outcome.stored = len(stories)
-		outcome.log(c, nil)
-		c.storiesChanged()
-		if c.graph.State() != graph.StateOn || !c.graph.SourceOn(ctx, graph.SourceInstagramStories) {
-			return result
-		}
-		notes, err := networks.InstagramNotes(ctx, login)
-		if err != nil {
-			result = errors.Join(result, c.instagramStoryFailed(ctx, account.ID, err))
-			continue
-		}
-		updates := make([]graph.InstagramStory, 0, len(notes))
-		for _, note := range notes[:min(len(notes), instagramTrayLimit)] {
-			author := instagramStoryID(note.Author)
-			id := instagramStoryID(note.ID)
-			if author == "" || id == "" || author == ownID || note.Expires <= time.Now().Unix() {
-				continue
-			}
-			fbid := identities[author]
-			if fbid == "" {
-				fbid = networks.InstagramStoryIdentity(ctx, login, author, "")
-			}
-			if fbid == "" || fbid == account.LoginID {
-				continue
-			}
-			if err := c.ensureInstagramStoryAuthor(ctx, account.ID, fbid, "", ""); err != nil {
-				return err
-			}
-			updates = append(updates, graph.InstagramStory{Author: author, Identity: fbid, Audience: note.Audience, Story: graph.Story{
-				Key: fmt.Sprintf("ig:%s:%s:note:%s", account.ID, author, id), Network: "instagram",
-				Kind: "text", Text: note.Text, TS: note.Created * 1000, Expire: note.Expires * 1000,
-			}})
-		}
-		if err = c.graph.SaveInstagramStories(ctx, account.ID, updates, false); err != nil {
-			return err
-		}
-		if len(updates) != 0 {
-			c.storiesChanged()
-		}
+		result = errors.Join(result, c.refreshInstagramAccount(ctx, account, trigger))
 	}
 	return result
+}
+
+func (c *Core) refreshInstagramAccount(ctx context.Context, account *store.Account, trigger graph.InstagramRefreshTrigger) error {
+	ctx, stop, enabled := c.storyAccountContext(ctx, account.ID)
+	if !enabled {
+		return nil
+	}
+	defer stop()
+	request, started := c.instagramStories.start(ctx, account.ID, "")
+	if !started {
+		return nil
+	}
+	defer c.instagramStories.finish(account.ID, request, nil)
+	ctx = request.run
+	if !c.graph.InstagramReadAllowed(ctx, account.ID) {
+		return nil
+	}
+	account, err := c.Store.GetAccount(ctx, account.ID)
+	if err != nil || account == nil {
+		return err
+	}
+	if account.LoggedOutLocally() {
+		return nil
+	}
+	if instagramStoryAuthenticationRejected(account) {
+		instagramTrayOutcome{stage: "preflight"}.log(c, networks.ErrInstagramStorySession)
+		c.holdInstagramStoryRefresh(trigger)
+		return nil
+	}
+	login, err := c.bridgeLogin(account)
+	if err != nil {
+		instagramTrayOutcome{stage: "preflight"}.log(c, err)
+		c.holdInstagramStoryRefresh(trigger)
+		return nil
+	}
+	ownID := networks.InstagramStoryOwnID(login)
+	if ownID == "" {
+		instagramTrayOutcome{stage: "preflight"}.log(c, networks.ErrInstagramStorySession)
+		c.holdInstagramStoryRefresh(trigger)
+		return nil
+	}
+	allowed, err := c.graph.InstagramRefreshStart(ctx, account.ID, trigger)
+	if err != nil {
+		instagramTrayOutcome{stage: "preflight"}.log(c, err)
+	}
+	if err != nil || !allowed {
+		return err
+	}
+	tray, stage, status, err := networks.InstagramStoryTray(ctx, login)
+	outcome := instagramTrayOutcome{stage: stage, status: status, parseReason: tray.ParseReason, headerNames: tray.HeaderNames, contentType: tray.ContentType}
+	if err != nil {
+		outcome.log(c, err)
+		return c.instagramStoryFailed(ctx, account.ID, err)
+	}
+	if ctx.Err() != nil || !c.instagramStoriesEnabled(ctx) {
+		return nil
+	}
+	identities := make(map[string]string)
+	complete := tray.Returned <= instagramTrayLimit && tray.Malformed == 0
+	stories := make([]graph.InstagramStory, 0, len(tray.Reels))
+	outcome.stage, outcome.trays = "project", tray.Returned
+	outcome.items, outcome.malformed = tray.Items, tray.Malformed
+	now := time.Now().UnixMilli()
+	for i, reel := range tray.Reels {
+		count := max(1, len(reel.Items))
+		if i >= instagramTrayLimit || (reel.ReelType != "" && reel.ReelType != "user_reel") {
+			outcome.ineligible += count
+			continue
+		}
+		author := instagramStoryAuthor(reel.User)
+		if author == "" {
+			outcome.unmapped += count
+			continue
+		}
+		identity := networks.InstagramStoryIdentity(ctx, login, author, instagramStoryID(reel.User.FbidV2))
+		if author == ownID || identity == account.LoginID {
+			outcome.ineligible += count
+			continue
+		}
+		identity = instagramTrayIdentity(author, identity)
+		identities[author] = identity
+		items := instagramReelStories(account.ID, author, &reel)
+		if len(reel.Items) == 0 {
+			id := instagramStoryID(fmt.Sprint(reel.ID))
+			if id != "" && reel.LatestReelMedia > 0 && reel.ExpiringAt > reel.LatestReelMedia {
+				items = append(items, instagramStory(account.ID, author, id, "", int64(reel.LatestReelMedia), int64(reel.ExpiringAt), reel.Seen))
+			}
+		}
+		outcome.malformed += min(count, instagramTrayLimit) - len(items)
+		outcome.ineligible += max(0, count-instagramTrayLimit)
+		start := len(stories)
+		for _, item := range items {
+			if item.Expire <= now {
+				outcome.expired++
+				continue
+			}
+			item.Identity = identity
+			stories = append(stories, item)
+		}
+		if len(stories) > start {
+			if err := c.ensureInstagramStoryAuthor(ctx, account.ID, identity, reel.User.FullName, reel.User.Username); err != nil {
+				outcome.log(c, err)
+				return err
+			}
+		}
+	}
+	if err = c.graph.SaveInstagramStories(ctx, account.ID, stories, complete && outcome.malformed == 0); err != nil {
+		outcome.log(c, err)
+		return err
+	}
+	outcome.stored = len(stories)
+	outcome.log(c, nil)
+	c.storiesChanged()
+	if ctx.Err() != nil || !c.instagramStoriesEnabled(ctx) || (trigger == graph.InstagramRefreshForeground && !c.appVisible()) {
+		return nil
+	}
+	allowed, err = c.graph.InstagramNotesStart(ctx, account.ID)
+	if err != nil || !allowed {
+		return err
+	}
+	notes, status, err := networks.InstagramNotes(ctx, login)
+	c.log.Info().Str("result", instagramStoryOutcome(err)).Str("http_class", instagramHTTPClass(status)).
+		Int("items_returned", len(notes)).Msg("Instagram story Notes outcome")
+	if err != nil {
+		return c.instagramStoryFailed(ctx, account.ID, err)
+	}
+	updates := make([]graph.InstagramStory, 0, len(notes))
+	for _, note := range notes[:min(len(notes), instagramTrayLimit)] {
+		author := instagramStoryID(note.Author)
+		id := instagramStoryID(note.ID)
+		if author == "" || id == "" || author == ownID || note.Expires <= time.Now().Unix() {
+			continue
+		}
+		fbid := identities[author]
+		if fbid == "" {
+			fbid = networks.InstagramStoryIdentity(ctx, login, author, "")
+		}
+		if fbid == "" || fbid == account.LoginID {
+			continue
+		}
+		if err := c.ensureInstagramStoryAuthor(ctx, account.ID, fbid, "", ""); err != nil {
+			return err
+		}
+		updates = append(updates, graph.InstagramStory{Author: author, Identity: fbid, Audience: note.Audience, Story: graph.Story{
+			Key: fmt.Sprintf("ig:%s:%s:note:%s", account.ID, author, id), Network: "instagram",
+			Kind: "text", Text: note.Text, TS: note.Created * 1000, Expire: note.Expires * 1000,
+		}})
+	}
+	if err = c.graph.SaveInstagramStories(ctx, account.ID, updates, false); err != nil {
+		return err
+	}
+	if len(updates) != 0 {
+		c.storiesChanged()
+	}
+	return nil
+}
+
+func (c *Core) holdInstagramStoryRefresh(trigger graph.InstagramRefreshTrigger) {
+	switch trigger {
+	case graph.InstagramRefreshManual:
+		c.storyRefreshWait.hold("instagram-manual")
+	case graph.InstagramRefreshForeground:
+		c.storyRefreshWait.hold("instagram")
+	}
+}
+
+func instagramStoryAuthenticationRejected(account *store.Account) bool {
+	return account.State == "BAD_CREDENTIALS" || account.State == "LOGGED_OUT"
 }
 
 type instagramTrayOutcome struct {
@@ -209,18 +247,24 @@ type instagramTrayOutcome struct {
 	contentType                                                            string
 }
 
-func (o instagramTrayOutcome) log(c *Core, err error) {
-	result := "success"
+func instagramStoryOutcome(err error) string {
 	switch {
 	case errors.Is(err, networks.ErrInstagramStoryRateLimit):
-		result = "rate_limited"
+		return "rate_limited"
 	case errors.As(err, new(networks.InstagramStoryDenied)):
-		result = "session_denied"
+		return "session_denied"
 	case errors.Is(err, networks.ErrInstagramStorySession):
-		result = "session_stopped"
+		return "session_stopped"
 	case err != nil:
-		result = "error"
-	case o.trays == 0:
+		return "error"
+	default:
+		return "success"
+	}
+}
+
+func (o instagramTrayOutcome) log(c *Core, err error) {
+	result := instagramStoryOutcome(err)
+	if err == nil && o.trays == 0 {
 		result = "empty"
 	}
 	status, parseReason, contentType := instagramHTTPClass(o.status), orNone(o.parseReason), orNone(o.contentType)
@@ -260,22 +304,11 @@ func orNone(value string) string {
 
 // logInstagramMedia records one story media load with classes and counts only.
 func (c *Core) logInstagramMedia(read networks.InstagramReelRead, stage string, items int, err error) {
-	result := "success"
-	switch {
-	case errors.Is(err, networks.ErrInstagramStoryRateLimit):
-		result = "rate_limited"
-	case errors.As(err, new(networks.InstagramStoryDenied)):
-		result = "session_denied"
-	case errors.Is(err, networks.ErrInstagramStorySession):
-		result = "session_stopped"
-	case err != nil:
-		result = "error"
-	}
 	if stage == "" {
 		stage = read.Stage
 	}
 	c.log.Info().Strs("header_names", read.HeaderNames).Str("content_type_class", orNone(read.ContentType)).
-		Str("parse_reason", orNone(read.ParseReason)).Str("stage", stage).Str("result", result).
+		Str("parse_reason", orNone(read.ParseReason)).Str("stage", stage).Str("result", instagramStoryOutcome(err)).
 		Str("http_class", instagramHTTPClass(read.Status)).Int("items_returned", items).Msg("Instagram story media outcome")
 }
 
@@ -375,37 +408,88 @@ func instagramReelStories(account, author string, reel *responses.ReelInfo) []gr
 	return out
 }
 
-func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key string, accounts map[string]bool) error {
-	if !c.graphInstagram.TryLock() {
-		return errors.New("Instagram is already refreshing")
+func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key, activeProfile string) (err error) {
+	if err := c.checkInstagramStoryViewer(ctx, activeProfile); err != nil {
+		return err
 	}
-	defer c.graphInstagram.Unlock()
-	accountID, target, err := c.graph.InstagramStoryForLoad(ctx, personID, key, accounts)
+	accounts, err := c.storyProfileAccounts(ctx, activeProfile)
 	if err != nil {
 		return err
 	}
+	accountID, target, err := c.graph.InstagramStoryForLoad(ctx, personID, key, accounts)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errInstagramStoryGone
+		}
+		return err
+	}
+	if !target.Stub {
+		return nil
+	}
+	ctx, stop, enabled := c.storyAccountContext(ctx, accountID)
+	if !enabled {
+		return errInstagramStoryGone
+	}
+	defer stop()
+	request, started, err := c.instagramStories.startCurrent(ctx, accountID, key)
+	if err != nil {
+		return err
+	}
+	if !started {
+		if err := request.wait(ctx); err != nil {
+			return err
+		}
+		return c.checkInstagramStoryViewer(ctx, activeProfile)
+	}
+	defer func() { c.instagramStories.finish(accountID, request, err) }()
+	ctx = request.run
+	if wait := c.graph.InstagramStoryMediaDelay(ctx, accountID); wait > 0 {
+		if wait > 3*time.Second {
+			return errInstagramStorySpaced
+		}
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	cached, err := c.checkInstagramStoryTarget(ctx, activeProfile, personID, accountID, target)
+	if err != nil || cached {
+		return err
+	}
 	if !c.graph.InstagramReadAllowed(ctx, accountID) {
-		return errors.New("Instagram Stories is paused for this account")
+		return errInstagramStoryPaused
 	}
 	account, err := c.Store.GetAccount(ctx, accountID)
 	if err != nil {
 		return err
 	}
+	if account == nil || account.Network != "instagram" || instagramStoryAuthenticationRejected(account) {
+		return networks.ErrInstagramStorySession
+	}
 	login, err := c.bridgeLogin(account)
 	if err != nil {
 		return err
 	}
-	allowed, err := c.graph.InstagramMediaReadStart(ctx, accountID)
+	if networks.InstagramStoryOwnID(login) == "" {
+		return networks.ErrInstagramStorySession
+	}
+	allowed, err := c.graph.InstagramMediaReadStart(ctx, accountID, target.Key)
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return errors.New("Instagram story requests are spaced. Try again in a moment.")
+		return errInstagramStorySpaced
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	reel, read, err := networks.InstagramStoryReel(ctx, login, target.Reel, target.Media)
 	if err != nil {
 		c.logInstagramMedia(read, "", 0, err)
-		return c.instagramStoryFailed(ctx, accountID, err)
+		return c.instagramStoryFailed(c.ctx, accountID, err)
 	}
 	if instagramStoryAuthor(reel.User) != target.Author {
 		c.logInstagramMedia(read, "author_mismatch", len(reel.Items), networks.ErrInstagramStoryResponse)
@@ -424,16 +508,24 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 		c.logInstagramMedia(read, "no_active_item", len(reel.Items), networks.ErrInstagramStoryResponse)
 		return networks.ErrInstagramStoryResponse
 	}
-	// Fill one item per tap. Other items keep their own Load story action.
+	// Resolve only the active item.
 	chosen := &updates[len(updates)-1]
 	for _, item := range reel.Items {
 		if item == nil || (item.Pk.String() != chosen.Media && strings.SplitN(item.ID, "_", 2)[0] != chosen.Media) {
 			continue
 		}
+		cached, err := c.checkInstagramStoryTarget(ctx, activeProfile, personID, accountID, target)
+		if err != nil || cached {
+			return err
+		}
 		data, kind, mime, err := downloadInstagramStoryRendition(ctx, item, nil)
 		if err != nil {
 			c.logInstagramMedia(read, "download_"+orNone(kind), len(reel.Items), err)
-			return c.instagramStoryFailed(ctx, accountID, err)
+			return c.instagramStoryFailed(c.ctx, accountID, err)
+		}
+		cached, err = c.checkInstagramStoryTarget(ctx, activeProfile, personID, accountID, target)
+		if err != nil || cached {
+			return err
 		}
 		chosen.BlobRef, err = c.blobs.Put(data)
 		if err != nil {
@@ -457,6 +549,41 @@ func (c *Core) loadInstagramStory(ctx context.Context, personID int64, key strin
 	c.logInstagramMedia(read, "stored", len(reel.Items), nil)
 	c.storiesChanged()
 	return nil
+}
+
+func (c *Core) checkInstagramStoryViewer(ctx context.Context, activeProfile string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !c.appVisible() || !c.instagramStoriesEnabled(ctx) {
+		return errors.New("Instagram Stories is paused outside the active viewer")
+	}
+	return c.checkCompareProfile(ctx, activeProfile)
+}
+
+func (c *Core) checkInstagramStoryTarget(ctx context.Context, activeProfile string, personID int64, account string, expected graph.InstagramStory) (cached bool, err error) {
+	if err := c.checkInstagramStoryViewer(ctx, activeProfile); err != nil {
+		return false, err
+	}
+	accounts, err := c.storyProfileAccounts(ctx, activeProfile)
+	if err != nil {
+		return false, err
+	}
+	currentAccount, current, err := c.graph.InstagramStoryForLoad(ctx, personID, expected.Key, accounts)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, errInstagramStoryGone
+		}
+		return false, err
+	}
+	if currentAccount != account || current.Author != expected.Author || current.Identity != expected.Identity ||
+		current.Reel != expected.Reel || current.Media != expected.Media || current.TS != expected.TS {
+		return false, networks.ErrInstagramStoryResponse
+	}
+	if current.Stub && current.Expire != expected.Expire {
+		return false, networks.ErrInstagramStoryResponse
+	}
+	return !current.Stub, nil
 }
 
 func downloadInstagramStoryRendition(ctx context.Context, item *responses.ReelItem, transport http.RoundTripper) ([]byte, string, string, error) {
@@ -515,8 +642,9 @@ func downloadInstagramStoryMedia(ctx context.Context, client *http.Client, rawUR
 	}
 	defer response.Body.Close()
 	const limit = 20 << 20
-	if response.StatusCode == http.StatusTooManyRequests {
-		return nil, "", networks.ErrInstagramStoryRateLimit
+	wait := networks.InstagramRetryAfter(response.Header.Get("Retry-After"), time.Now())
+	if response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusServiceUnavailable && wait > 0) {
+		return nil, "", networks.InstagramStoryBackoff{Wait: wait}
 	}
 	if response.StatusCode != http.StatusOK || response.ContentLength > limit {
 		return nil, "", networks.ErrInstagramStoryResponse
@@ -529,13 +657,29 @@ func downloadInstagramStoryMedia(ctx context.Context, client *http.Client, rawUR
 	return data, mime, nil
 }
 
-func (c *Core) markInstagramStorySeen(target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
-	c.graphInstagram.Lock()
-	defer c.graphInstagram.Unlock()
-	if !c.graph.InstagramReadAllowed(c.ctx, target.AccountID) {
+func (c *Core) markInstagramStorySeen(ctx context.Context, target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+	var request *instagramStoryRequest
+	for {
+		if ctx.Err() != nil {
+			return networks.WhatsAppReceiptUnavailable
+		}
+		active, started := c.instagramStories.start(ctx, target.AccountID, "")
+		if started {
+			request = active
+			break
+		}
+		// Keep existing per-item receipt checks and claiming after the session becomes idle.
+		select {
+		case <-ctx.Done():
+			return networks.WhatsAppReceiptUnavailable
+		case <-active.done:
+		}
+	}
+	defer c.instagramStories.finish(target.AccountID, request, nil)
+	if !c.graph.InstagramReadAllowed(ctx, target.AccountID) {
 		return networks.WhatsAppReceiptUnavailable
 	}
-	account, err := c.Store.GetAccount(c.ctx, target.AccountID)
+	account, err := c.Store.GetAccount(ctx, target.AccountID)
 	if err != nil || account == nil || account.Network != "instagram" {
 		return networks.WhatsAppReceiptUnavailable
 	}
@@ -543,7 +687,7 @@ func (c *Core) markInstagramStorySeen(target *graph.SeenTarget, permit networks.
 	if err != nil {
 		return networks.WhatsAppReceiptDisconnected
 	}
-	outcome, err := networks.InstagramMarkStorySeen(c.ctx, login, target.InstagramOwner,
+	outcome, err := networks.InstagramMarkStorySeen(request.run, login, target.InstagramOwner,
 		target.InstagramReel, target.ItemNativeID, time.UnixMilli(target.InstagramTaken), permit)
 	if err != nil {
 		_ = c.instagramStoryFailed(c.ctx, target.AccountID, err)

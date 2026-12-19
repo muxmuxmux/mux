@@ -28,6 +28,10 @@ object PhoneContactsHook {
     /** Asks for READ_CONTACTS and, once granted, syncs. Called only from a "Use phone contacts" tap. */
     var request: (() -> Unit)? = null
 
+    /** An exact address-book read; it never requests permission or starts a full import. */
+    var calendarContactLookup: (suspend (String) -> CalendarNativeContact?)? = null
+    var calendarContactAccess: (() -> Boolean)? = null
+
     /** Reads the full address book when the user requests it or Graph is turned on. */
     var resync: (() -> Unit)? = null
     val syncing = MutableStateFlow(false)
@@ -57,6 +61,9 @@ object PhoneContactsHook {
     /** The current given and family name on one exact writable entry. */
     var currentName: (suspend (target: PhoneContactTarget) -> Pair<String, String>)? = null
 }
+
+/** The minimum native card evidence Calendar can pass to Core. */
+data class CalendarNativeContact(val key: String, val name: String, val email: String, val photo: String? = null)
 
 internal fun Account.isPhoneContactsAccount(): Boolean = network == "androidcontacts" && id == "androidcontacts:device"
 

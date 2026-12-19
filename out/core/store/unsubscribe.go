@@ -59,7 +59,7 @@ func (s *Store) EmailSenderMuted(ctx context.Context, it *Item) (bool, error) {
 		return false, nil
 	}
 	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity i JOIN most_unsubscribe u ON u.address = i.native_id
+	err := s.queryer().QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity i JOIN most_unsubscribe u ON u.address = i.native_id
 		WHERE i.id = ? AND u.muted = 1`, *it.SenderIdentityID).Scan(&n)
 	return n > 0, err
 }

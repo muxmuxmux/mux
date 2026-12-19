@@ -33,14 +33,20 @@ user actions.
 - It ships as a c-shared library: `libmost.so` on Android and `libmost.dylib` on macOS.
 - The UI talks to it only through the C ABI described in [core-api.md](core-api.md).
 - Build tags can drop individual connectors from the binary to reduce its size.
-- All bridge connectors in one build share one mautrix-go version. `deps.lock` pins one upstream
-  monthly release set of the bridges, and a bump script rebuilds every connector together against it.
+- All bridge connectors in one build share one mautrix-go version. `deps.lock` records the upstream
+  monthly baseline and any compatible connector commits picked from a later development branch. A
+  bump rebuilds every connector against the shared version, including forks that supply Mux-specific
+  behavior.
 - A connector with no release that suits the set, such as Discord's bridgev2 port, X's
   mautrix-twitter (whose last release lags its X Chat fixes), Beeper's LINE connector (which has
   no Go module tags) or the community Google Chat connector, is pinned to one
   commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch). It must
   build unmodified against the release set's shared libraries. The bump script keeps that commit, or
   moves it only when given a new one, and rebuilds and tests it with the rest.
+- The regular Core dependency test requires a review of the upstream bridge releases at least every
+  45 days. Compare the published release tags and branch pins with `out/deps.lock`, including the
+  upstream bases of Mux forks. Record the UTC review date in `out/deps.lock` after checking which
+  updates the build can adopt. The test reads the date locally and needs no network connection.
 
 ### Components
 

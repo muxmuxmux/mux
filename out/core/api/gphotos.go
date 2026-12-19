@@ -325,7 +325,7 @@ func openImport(fd int, path, name string) (*os.File, error) {
 // again; a folder part is read again from the start at the next look. Reading again is idempotent.
 func (c *Core) recoverGPhotos() {
 	// An index read before the Accounts entry existed gets its account now.
-	if s, err := gphotos.IndexStats(c.ctx, c.Store); err == nil && s.Photos > 0 {
+	if hasPhotos, err := gphotos.HasIndexedPhotos(c.ctx, c.Store); err == nil && hasPhotos {
 		if gphotos.EnsureAccount(c.ctx, c.Store) == nil {
 			c.publishAccount(gphotos.AccountID)
 		}

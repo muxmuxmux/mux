@@ -233,6 +233,18 @@ name and then account name. Disconnected accounts stay in the list with their st
 actions are available. Networks with no saved accounts appear in the add picker. **Global settings**
 opens the default chat history and GitHub inbox sync controls.
 
+A verified paired copy of the same provider account appears as a history source below its local
+account. The local row opens its settings. Each history source opens that device's saved history
+status and Device Sync settings. A history source with a recognized provider and no verified local
+match has its own read-only row in that provider's category. **Paired device history** lists
+sources with unrecognized providers. A matching name, email address or phone contact alone cannot
+combine the rows.
+For Google Chat, Instagram and LinkedIn, a uniquely matching imported setup row can also
+list that paired history source. The setup row still shows **Needs sign-in** and the source
+still opens its read-only history status.
+Back or Close from account settings or paired history returns to the same Accounts list position.
+This applies to the standalone page and the Accounts section of wide Settings.
+
 The **Imports** section holds supported provider imports, earlier standalone file imports, Google
 Photos Takeout and **Import from Mux**. Each provider import opens the importer for its owning
 account and identifies that account when several rows share a provider. The importer offers guided
@@ -247,6 +259,9 @@ archive restore.
   sign-in, the optional import shortcut opens Accounts.
 - Tapping an account opens its account settings, including a **Network settings** section for
   settings that apply to all accounts on the network. Google Photos opens its own settings page.
+- A supported account has a **Stories** switch in its account settings. It starts off, including
+  for existing accounts. The switch affects that account’s Stories, Status and tray Notes. Graph
+  and the relevant Graph source must also be on. See [Stories and statuses](graph.md#stories-and-statuses).
 - An account that needs attention keeps its existing recovery action. For Google Photos,
   **Sign in again** opens the Takeout browser and a successful sign-in resumes its export.
 - Startup errors and failed phone background checks can appear above the list. Diagnostic logs
@@ -359,8 +374,12 @@ Each account has a settings screen with:
 - **Actions**, each something the core can do safely:
   - **Reconnect:** connects the account again with a fresh client, which also catches up on
     chats. A second tap while it runs does nothing more.
+  - **Log out:** clears the remaining connector credentials for the selected stopped Instagram
+    sign-in on this device after its primary session has ended. The account, its saved chats,
+    contacts, and local media stay available. The user confirms the action in account settings.
+    Other devices and separately opened browser sessions keep their own sign-ins.
   - **Log in again:** opens the sign-in methods. Signing in to the same account reuses this
-    account's chats and data.
+    account's chats and data. From a retained Instagram account, use the same Instagram identity.
     On Android, reconnecting Messenger puts the Messenger or Facebook browser method that already
     has the linked account first and marks it **Already signed in**. Open that site and confirm the
     linked account. The browser uses the sign-in already available inside mux. If the site asks for
@@ -408,9 +427,13 @@ An account **needs attention** when the user has to act for it to work again. Th
 one rule for every screen, and sends it with the account: a reason in a few words and a recovery
 action when available. The hub's "…" dot and its **Accounts** count (see
 [views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts.
-Open the account to reach the recovery action.
+Open the account to reach the recovery action. While Accounts or an account's settings stay open,
+account changes refresh their status from the current Core without navigating away. Subscribe before
+reading the initial status, and discard an older read when a newer account change arrives. An event
+is a reason to reread Core, not evidence that an account is connected.
 
-- **Logged out** or **logged out by the network**: fix **Log in again**.
+- **Logged out by the network**: fix **Log in again**. An account the user deliberately logged out
+  of stays listed with **Log in again** and does not add to the attention count.
 - **Error**: fix **Reconnect**, where the account can reconnect.
 - **Contact sync failed** for Phone Contacts: open the account and tap **Retry sync** to reread
   the phone's address book. A successful sync clears the warning in Accounts and the hub's More menu.
@@ -496,7 +519,7 @@ email account only after the user approves its card (see
   - **Recent logs**: the newest core, bridge and app log lines. On by default.
   - **Diagnostics snapshot**: the core's diagnostics snapshot (see
     [diagnostics.md](diagnostics.md)), when available. On by default.
-  - **App version**: version name, build number, the What's new build ID and the git commit.
+  - **App version**: version name, build number, the platform build ID when available, and the git commit.
     Always included.
   - **Device and OS**: maker, model and OS version. On by default.
   - **Network and account health**: for each network, the number of accounts and how many need
@@ -541,9 +564,8 @@ background turns never see it.
   a masked report when asked. To include personal data, set the group to Ask and review the
   report. The card names the recipient, from account, the user's text, included parts, log line
   count and time span, and attachment size. The report sent is exactly the one the card describes.
-- **Only when asked:** the user's own message must ask to send feedback, report a bug or a
-  problem, or send logs (see [mux-ai.md](mux-ai.md#prompt-injection-safety)). A message that only
-  mentions feedback, such as asking for feedback on a draft, does not.
+- **Request:** the assistant selects this tool for the user's request to file a report. The
+  authenticated turn's grants, approval policy, and exact report and from-account checks apply.
 - **Outcome:** the assistant reports what happened: sent or queued, with the message ID (queued is
   not delivered), declined, or not approved.
 

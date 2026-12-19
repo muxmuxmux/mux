@@ -207,6 +207,8 @@ func (f *fakeRegistry) List(_ context.Context, p Principal) ([]ToolDescriptor, e
 		{Name: "mux.send_email", Description: "Propose an email send.", Schema: obj, Class: ClassWrite, Action: "email.send"},
 		{Name: "mux.send_message", Description: "Propose a chat send.", Schema: obj, Class: ClassWrite, Action: "chat.send"},
 		{Name: "mux.propose_rule", Description: "Propose a rule.", Schema: obj, Class: ClassWrite, Action: "rule.create"},
+		{Name: "mux.calendar_create", Description: "Add an event.", Schema: obj, Class: ClassWrite, Action: "calendar.create"},
+		{Name: "mux.calendar_create_local", Description: "Create a calendar.", Schema: obj, Class: ClassWrite, Action: "calendar.create_local"},
 		{Name: "phone.current_location", Description: "Device location.", Schema: obj, Class: ClassRead, Device: true, Action: "phone.location"},
 	}, nil
 }
@@ -267,10 +269,10 @@ func assertRefusedWithNote(t *testing.T, s *memSession, res Result, sideEffects 
 	items, _ := s.Items(context.Background())
 	var refused, noted bool
 	for _, it := range items {
-		if it.Kind == KindToolResult && strings.Contains(string(it.Result), "approval_required") {
+		if it.Kind == KindToolResult && strings.Contains(string(it.Result), "request_not_recognized") {
 			refused = true
 		}
-		if it.Kind == KindCard && strings.Contains(it.Text, "Reply to ask for it") && strings.Contains(string(it.Result), `"unrequested"`) {
+		if it.Kind == KindCard && strings.Contains(it.Text, "No action was taken.") && strings.Contains(string(it.Result), `"unrequested"`) {
 			noted = true
 			if strings.Contains(it.Text, "mallory") || strings.Contains(it.Text, "INJECTED") {
 				t.Fatalf("note quotes the call: %q", it.Text)

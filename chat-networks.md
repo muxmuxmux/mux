@@ -43,8 +43,10 @@ and forward sync policy.
 Extra history is currently available for Matrix and Reddit chats whose exact login is connected
 and already has a history anchor. The provider controls retention, visibility and decryption.
 Each request is for one page, up to 25 messages. A provider cursor is kept for the next page.
-Older pages do not create unread counts or arrival notifications. Other providers keep their
-existing behavior. Messenger's encrypted chats have their own restore, described below.
+Older pages do not create unread counts or arrival notifications. Opening a merged person
+chat uses the same page for that person's existing Matrix and Reddit one-to-one chats on
+connected accounts in the active profile. Other providers keep their existing behavior.
+Messenger's encrypted chats have their own restore, described below.
 
 ### Messenger encrypted history
 
@@ -211,6 +213,32 @@ Inbound, `localmx` keeps what the connectors report:
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout (see [Typing indicators](#typing-indicators)).
 
+### Channel threads
+
+Native message-root threads keep the parent message and replies in one conversation, with the
+provider's root relation separate from a quoted reply. Mux opens the root and the replies already
+synced to this device in a focused view. Opening a thread reads local history without requesting
+provider history, marking the channel read, or sending a typing indicator. Thread replies also
+remain in the channel timeline and search so previously visible messages stay reachable.
+
+| Network | Mux thread support |
+|---|---|
+| Slack | The pinned bridge uses the parent message timestamp for replies in channels and DMs. **Reply in thread** starts or continues the native thread. |
+| Discord | The pinned bridge maps a guild's thread channel to the parent message. Mux opens synced message-root threads and sends to that exact thread. The first reply can start a native thread where the guild permits it. Ordinary **Reply** still quotes the message in the channel. Discord DMs have no thread action. |
+| Google Chat | The pinned bridge exposes threading according to the space or DM's features. Mux uses the root's native topic for an in-thread reply. |
+| Matrix | Mux reads and sends the room's standard `m.thread` relation, including in encrypted rooms. |
+| WhatsApp | Community Announcement Groups expose native replies to an announcement. Their connector encrypts and binds each reply to the original announcement. |
+| Messenger | A community chat can expose an existing subthread. Mux sends only when its saved mapping ties the exact parent message to a native subthread of that chat. |
+| Telegram | Forum topics are separate conversations in the pinned bridge. The **Topics** picker opens another synced topic in the same forum and account. Each topic keeps its own timeline and exact sending route. Telegram channel comments use a linked discussion group and are only exposed when the connector supplies a route for that group. |
+
+Other connectors offer their own quoted replies where supported. A quote alone does not create
+a Mux thread. This view does not provision new channels, browse remote thread directories, or add
+a general backfill policy. [Slack threads](https://docs.slack.dev/messaging/retrieving-messages) ·
+[Discord threads](https://discord.com/developers/docs/topics/threads) ·
+[Google Chat messages](https://developers.google.com/workspace/chat/create-messages) ·
+[Matrix specification](https://spec.matrix.org/latest/client-server-api/#threading) ·
+[Telegram topics](https://core.telegram.org/api/forum) · [WhatsApp community announcements](https://faq.whatsapp.com/582420703681043)
+
 ### Typing indicators
 
 Others' typing is shown wherever the network delivers it; the user's own typing goes out only
@@ -295,10 +323,28 @@ topic, Matrix rooms and XMPP group chats. None of the pinned connectors sends a 
 yet; their pins appear as pin notices in the timeline, and Chat info lists pins once a connector
 sends `m.room.pinned_events`.
 
+For a verified Telegram direct chat, Mux changes the native after-send history timer through the
+linked account and shows the confirmed setting. Other routes can show timer state reported by the
+network. The control stays disabled where Mux cannot verify that participants share the expiry.
+
 Group membership follows `m.room.member`: only a joined member is a participant of the
 conversation. Someone invited who has not joined, or who asked to join (`knock`), is not; one who
 leaves, is removed or is banned stops being one. A non-join membership event removes an existing
 participant without creating a new identity.
+
+#### Message encryption
+
+Chat info can confirm end-to-end encryption for ordinary linked Signal and WhatsApp direct and
+group chats, a Messenger thread designated for the connector's encrypted transport, and a Matrix
+room whose saved encryption state specifies Megolm. Mux uses those networks' native encryption.
+The read uses the exact signed-in account and chat. Missing evidence shows encryption as
+unconfirmed on supported networks. Archived and mirrored history cannot prove that a local
+provider route is encrypted. X and LINE keep their existing provider behavior and have no
+confirmed chat status here.
+
+The status describes the provider route for message content. It does not describe older messages,
+identify verified recipient devices, or extend provider encryption to stored copies, archives or
+Device Sync.
 
 #### Block and report spam
 
@@ -625,11 +671,13 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   type the participant minimum and maximum and whether a name is required). The UI hides or
   explains anything unsupported.
 
-At the pinned release, all seven P1 connectors of the monthly release set implement both
-interfaces. Their group limits differ: Messenger and Google Messages groups need at least 2 other
-people, Telegram groups need a name, Signal groups need a name of at most 32 characters, LinkedIn
-groups need both a name and at least 2 other people, and Slack groups are group DMs with 2 to 8 other
-people. `mux` never creates Slack channels. Reddit starts no chats or groups in `mux` (see
+LinkedIn opens existing chats and sends composed messages in mux. Start new LinkedIn direct chats
+and groups in LinkedIn, because the pinned connector creates them by posting a preset message.
+
+Group limits differ by connector. Messenger and Google Messages groups need at least 2 other
+people, Telegram groups need a name, Signal groups need a name of at most 32 characters, and Slack
+groups are group DMs with 2 to 8 other people. `mux` never creates Slack channels.
+Reddit starts no chats or groups in `mux` (see
 [Reddit](#reddit-p1)). Discord starts 1:1 chats only with the user's Discord friends and creates no
 groups (see [Discord](#discord-p1)). LINE groups need a name of 1 to 50 characters and at least one
 other person (see [LINE](#line-p1)).
@@ -995,10 +1043,8 @@ app and no workspace admin.
   person; group DMs and channels are groups. The workspace itself becomes a bridgev2 space, which
   `mux` does not show. Channels start muted, the way Slack notifies by default only for DMs and
   mentions; DMs and group DMs notify. Mute is per device for Slack.
-- **Threads:** Slack thread replies appear in their channel's timeline in time order, each as a
-  reply quoting the thread's first message. Replying to any message in a thread posts the reply in
-  that thread. Replying to a message outside a thread starts a thread under it, because Slack has
-  no quoted replies; bridgev2 turns every reply into a thread reply.
+- **Threads:** [Channel threads](#channel-threads) use Slack's native thread timestamps. Slack
+  has no standalone quoted reply action.
 - **Identities** are Slack users, keyed by workspace and user ID. Their names are their real name,
   else their display name, else their username, without a network suffix; bots end in "(bot)".
   The connector reports only Slack's internal user ID as an identifier, not the profile email, so
@@ -1252,8 +1298,8 @@ and [Signal Desktop receiver](https://github.com/signalapp/Signal-Desktop/blob/m
   backoff, but its ping doesn't run while the phone sleeps. So Signal has a wake check: after a
   wake-up the core sends one keepalive request (`GET /v1/keepalive`, the request Signal's own
   clients send on the websocket) and waits up to 8 seconds. The check runs when the phone's network
-  changes, when it leaves Doze, when the screen turns on, and beside other networks' scheduled
-  keepalives; Signal schedules none of its own, so it adds no wake-ups. When the keepalive goes
+  changes, when it leaves Doze, and when the screen turns on. Signal takes no periodic Core
+  keepalive slots, so it adds no wake-ups. When the keepalive goes
   unanswered, the core makes it reconnect its websockets. If the user
   removes the device in Signal > Linked devices, or the phone stays offline long enough for Signal to
   unlink it, the account turns red with "log in again".
@@ -1297,8 +1343,10 @@ unofficial client breaks Discord's terms (see [safety.md](safety.md)).
     phone (Settings → Scan QR Code) and confirms the sign-in there. On the phone that runs `mux`,
     where the code cannot be scanned, the step also offers **Open in Discord on this device**,
     which opens the link in the Discord app; whether the app accepts the link this way is
-    **[unverified]**. If Discord asks for a CAPTCHA when the login is redeemed, it runs as a
-    cookie step in the webview.
+    **[unverified]**. If Discord asks for a CAPTCHA when redeeming the login, Mux explains that
+    Discord needs verification and shows the challenge in its temporary webview. The user
+    completes the challenge there and submits the answer for that QR attempt. When the attempt
+    ends before sign-in completes, the user can request a new QR code.
   - **Browser**, a cookie step in the embedded webview on `discord.com/login`, with the same desktop
     Chrome user agent the connector uses for its own requests, so Discord sees one browser. The
     user signs in there, including two-factor sign-in or a CAPTCHA. Once the web client loads
@@ -1332,10 +1380,8 @@ unofficial client breaks Discord's terms (see [safety.md](safety.md)).
   local and never sent to Discord. After a conversation is created, its mute follows `mux`: muting
   or unmuting it in `mux` mutes or unmutes the channel in Discord, and later changes made in the
   Discord app are not followed (bridgev2's mute-only-on-create).
-- **Threads** work like Slack's: thread messages appear in their channel's timeline in time order,
-  each quoting the thread's first message, and replying to a message in a thread posts the reply in
-  that thread. Discord has real quoted replies, so replying to a message outside a thread is a
-  quoted reply in the channel. Threads exist only in guild channels.
+- **Threads** in guild channels use [Channel threads](#channel-threads). Discord threads are
+  child channels on the network. Ordinary quoted replies still work separately.
 - **Identities** are Discord users, keyed by their user ID, named by their display name else their
   username. Discord exposes no phones or emails of other users, so Discord identities carry no keys
   and join persons only by a name suggestion or a manual merge (see
@@ -1372,14 +1418,11 @@ Chat, X's end-to-end-encrypted chats. X's official DM API is paid and delivers t
 server, so it is not used. Using a personal account through an unofficial client is outside X's
 terms (see [safety.md](safety.md)).
 
-- **The pin.** mautrix-twitter's last release, v0.2609.0 (2026-09-16), builds against the release
-  set's mautrix-go, but lags 94 commits of X Chat fixes on `main`: the GraphQL operation IDs X's web
-  client now uses, catch-up and gap repair, files, voice notes and edits, and no longer logging key
-  and plaintext bytes. So `deps.lock` pins one commit of `main`, as a branch-commit pin beside the
-  monthly release set, like Discord's. The pinned commit (`e388dd1`, 2026-11-20) is the last one
-  that builds on the release set's mautrix-go v0.33.0; the next commit asks for a newer mautrix-go
-  pseudo-version, which would move every connector off the release set. A release-set bump keeps the
-  pinned commit; moving it is a separate, deliberate step (see [architecture.md](architecture.md)).
+- **The pin.** `deps.lock` pins the Mux fork based on `e388dd1` (2026-11-20). This base includes
+  updated X Chat GraphQL operation IDs, catch-up and gap repair, files, voice notes and edits, and
+  removes logging of keys and plaintext bytes. The fork adds profile fields and incoming call
+  states. Moving to a newer upstream release requires a compatible fork that carries those changes
+  and a shared mautrix-go version supported by all the connectors (see [architecture.md](architecture.md)).
 - **Login** offers one flow, **Browser** (recommended), the connector's cookie flow in the embedded
   webview (see [login-and-health.md](login-and-health.md#login-flows)):
   - the webview opens `x.com/i/flow/login` with the same desktop Chrome user agent the connector
@@ -1686,10 +1729,9 @@ is outside LINE's terms (see [safety.md](safety.md)).
 
 The connector's releases (`1.2.0`, 2026-05-17) are not Go module tags and lag six months of fixes,
 so `deps.lock` pins the `muxmuxmux/line` profile status branch beside the monthly release set (see
-[architecture.md](architecture.md)). The upstream base (`1941271`, 2026-11-19) is the last
-one that builds on the release set's mautrix-go v0.33.0; the next commit asks for a newer
-mautrix-go pseudo-version, which would move every connector off the release set. The pinned commit
-lacks three later fixes, which arrive when the release set moves past v0.33.0:
+[architecture.md](architecture.md)). The upstream base is `1941271` (2026-11-19). Updating it
+requires a compatible fork that retains contact status messages. The pinned commit lacks three
+later upstream fixes:
 
 - when a token refresh fails, it signs in again with the stored email and password, which makes
   LINE ask for a PIN on the phone (fixed in `d94e2b4`). A QR login stores no password, so this

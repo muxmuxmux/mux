@@ -21,6 +21,13 @@ type AttachmentSource struct {
 	UIDValidity uint32 `json:"uid_validity"`
 }
 
+// AppendedAfter compares the original provider positions from the same mailbox
+// generation. IMAP server UIDs increase in append order (RFC 9051 section 2.3.1.1).
+func (a *AttachmentSource) AppendedAfter(previous *AttachmentSource) bool {
+	return a != nil && previous != nil && a.Mailbox != "" && a.Mailbox == previous.Mailbox &&
+		a.UIDValidity != 0 && a.UIDValidity == previous.UIDValidity && previous.UID != 0 && a.UID > previous.UID
+}
+
 // FetchStoredPart uses the attachment's saved mailbox, independent of the Inbox UID used by
 // thread actions. Only old rows may use the historical All Mail/Inbox route.
 func (a *Account) FetchStoredPart(ctx context.Context, payload *Payload, part string, w io.Writer, limit int64) error {

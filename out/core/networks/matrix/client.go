@@ -170,6 +170,7 @@ func (c *MatrixClient) GetCapabilities(ctx context.Context, portal *bridgev2.Por
 			event.FmtCodeBlock: event.CapLevelFullySupported, event.FmtInlineLink: event.CapLevelFullySupported,
 		},
 		Reply:               event.CapLevelFullySupported,
+		Thread:              event.CapLevelFullySupported,
 		Edit:                event.CapLevelFullySupported,
 		Reaction:            event.CapLevelFullySupported,
 		Delete:              event.CapLevelFullySupported,

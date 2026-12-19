@@ -268,8 +268,9 @@ internal fun DictationControl(api: Api, host: ComposerVoiceHost, voiceReason: St
     var binding by remember { mutableStateOf<VoiceDraft?>(null) }
     var model by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { session?.close() } }
+    androidx.compose.runtime.DisposableEffect(host) { onDispose { session?.close(); host.active.value = false } }
     val open = session?.takeIf { it.phase != VoicePhase.Closed }
+    androidx.compose.runtime.SideEffect { host.active.value = open != null }
     val b = binding
     if (open == null || b == null) {
         session?.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }

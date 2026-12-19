@@ -1,0 +1,29 @@
+{
+  "description": "Sends one message to every member of a saved Blast, at the Blast's expected_revision. Every member must be inside this client's access. Sends are throttled with the usual ban-safety limits. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "blast_id": {
+        "type": "string"
+      },
+      "expected_revision": {
+        "type": "integer"
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1
+      },
+      "request_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "blast_id",
+      "expected_revision",
+      "body"
+    ]
+  }
+}

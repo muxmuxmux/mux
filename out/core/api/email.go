@@ -688,6 +688,14 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		out, err := c.scopedPersonEmailAddresses(c.ctx, person, p.ProfileID)
 		return out, true, err
 
+	case "email.remote_images_thread":
+		p, err := parse[remoteImagesThreadParams](params)
+		if err != nil {
+			return nil, true, err
+		}
+		always, err := c.remoteImagesThread(p)
+		return map[string]bool{"always_remote": always}, true, err
+
 	case "email.remote_images":
 		// Validate the entire selection before changing the one sender's preference.
 		p, err := parse[struct {

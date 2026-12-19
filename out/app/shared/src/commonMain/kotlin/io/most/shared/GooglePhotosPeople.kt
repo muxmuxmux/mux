@@ -141,7 +141,9 @@ fun photosTitle(firstName: String, total: Int, together: Boolean): String = when
 
 /** "Photos with <name>" on the profile, or the photos two people share with [other]. Nothing when there are none. */
 @Composable
-fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0, showSummary: Boolean = false) {
+fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0, showSummary: Boolean = false,
+    showInlineAll: Boolean = true,
+) {
     var showAll by remember(personId, other) { mutableStateOf(false) }
     val data by produceState<GPhotosPersonPhotos?>(null, personId, other, showAll) {
         value = runCatching { api.gphotosPersonPhotos(personId, other, if (showAll) 1000 else 60) }.getOrNull()
@@ -172,7 +174,7 @@ fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0, 
                 MediaViewerState.openList(gallery, index)
             }
         }
-        if (!showAll && d.total > d.photos.size) TextButton(onClick = { showAll = true }) { Text("Show all ${d.total}") }
+        if (showInlineAll && !showAll && d.total > d.photos.size) TextButton(onClick = { showAll = true }) { Text("Show all ${d.total}") }
     }
 }
 

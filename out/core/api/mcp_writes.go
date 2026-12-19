@@ -1,7 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/mail"
@@ -10,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"most/core/prompts"
 	"most/core/sources/gmail"
 	"most/core/store"
 	tb "most/core/toolbroker"
@@ -22,37 +26,35 @@ import (
 const mcpMessageMax = 4000
 
 // mcpSend is the composer's send path; tests replace it.
-func (c *Core) mcpSend(convID int64, profileID, text, replyTo string) (*store.Item, error) {
+func (c *Core) mcpSend(conv *store.Conversation, profileID, text, replyTo string) (*store.Item, error) {
 	c.mcp.mu.Lock()
 	f := c.mcp.sendText
 	c.mcp.mu.Unlock()
 	if f != nil {
-		return f(convID, profileID, text, replyTo)
+		return f(conv.ID, profileID, text, replyTo)
 	}
-	return c.sendDirectText(convID, profileID, text, replyTo)
+	return c.sendComposerTextOnRoute(conv.ID, profileID, text, replyTo, true, "", conv)
 }
 
 func (c *Core) registerMuxWriteTools(b *tb.Broker) {
+	sendMessagePrompt := prompts.MustTool("mux__send_message")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.send_message", Group: tb.GroupSend, Title: "Send a message",
-		Description: "Sends one message on an exact route (route_ref from mux_list_routes or a chat) and returns the " +
-			"send status, message ID and network. Use it whenever the user asks to send a message." +
-			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done. Pass a stable request_id; never resend after an unknown outcome.",
+		Description: sendMessagePrompt.Description,
 		Scopes:      []tb.Scope{tb.ScopeChats, tb.ScopeChatSend},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},
-		Input: schema(pProfile+`,"route_ref":{"type":"string"},"body":{"type":"string","minLength":1,"maxLength":4000},`+
-			`"reply_to_id":{"type":"string","description":"Message ID in the same chat to reply to."},`+
-			`"request_id":{"type":"string","description":"Stable ID; repeating the same request returns the same operation."}`,
-			"profile_id", "route_ref", "body"),
-		Prepare: c.prepareSendMessage,
-		Execute: c.executeSendMessage,
+		Input:       sendMessagePrompt.Input,
+		Prepare:     c.prepareSendMessage,
+		Execute:     c.executeSendMessage,
 	})
 }
 
 type sendMessageArgs struct {
 	ProfileID string `json:"profile_id"`
 	RouteRef  string `json:"route_ref"`
+	PersonID  string `json:"person_id"`
+	AccountID string `json:"account_id"`
 	Body      string `json:"body"`
 	ReplyToID string `json:"reply_to_id"`
 	RequestID string `json:"request_id"`
@@ -70,6 +72,7 @@ type sendMessageDetail struct {
 	ReplyTo   string `json:"reply_to,omitempty"` // excerpt of the replied message
 	// replyNative is the provider event ID, resolved again on execution.
 	replyNative string
+	binding     string
 }
 
 func (c *Core) resolveSendMessage(ctx context.Context, call *tb.Call) (*sendMessageDetail, *store.Conversation, error) {
@@ -79,25 +82,37 @@ func (c *Core) resolveSendMessage(ctx context.Context, call *tb.Call) (*sendMess
 	}
 	body := strings.TrimSpace(in.Body)
 	if body == "" || !utf8.ValidString(body) || len([]rune(body)) > mcpMessageMax {
-		return nil, nil, tb.Errorf(tb.ErrInvalidArgument, "body must be 1 to %d characters", mcpMessageMax)
+		return nil, nil, mcpToolFailure("mux__send_message", tb.ErrInvalidArgument, "body_length", map[string]any{"limit": mcpMessageMax})
 	}
-	chat, ok := strings.CutPrefix(in.RouteRef, "chat:")
-	if !ok {
-		return nil, nil, tb.Errorf(tb.ErrInvalidArgument, "route_ref must come from a chat or mux_list_routes")
+	if (in.RouteRef == "") == (in.PersonID == "") || (in.PersonID == "" && in.AccountID != "") {
+		return nil, nil, contactRouteFailure(tb.ErrInvalidArgument, "choose_one_message_destination")
 	}
 	s, err := c.mcpScopeFor(ctx, call)
 	if err != nil {
 		return nil, nil, err
 	}
-	conv, err := c.scopedConv(ctx, s, chat, tb.ScopeChats)
+	var conv *store.Conversation
+	var peer string
+	if in.PersonID != "" {
+		if call.Source != tb.SourceMCPClient {
+			return nil, nil, contactRouteFailure(tb.ErrInvalidArgument, "exact_route_required")
+		}
+		conv, peer, err = c.mcpContactSendChat(ctx, s, in.PersonID, in.AccountID)
+	} else {
+		chat, ok := strings.CutPrefix(in.RouteRef, "chat:")
+		if !ok {
+			return nil, nil, contactRouteFailure(tb.ErrInvalidArgument, "invalid_route_reference")
+		}
+		conv, err = c.scopedConv(ctx, s, chat, tb.ScopeChats)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	if conv.Request {
-		return nil, nil, tb.Errorf(tb.ErrUnsupported, "this chat is a pending request; accept it in Mux first")
+		return nil, nil, mcpToolFailure("mux__send_message", tb.ErrUnsupported, "chat_is_a_pending_request", nil)
 	}
 	if err := c.chatSendAccess(conv, chatSendProfile(call.Profile)); err != nil {
-		return nil, nil, tb.Errorf(tb.ErrUnsupported, "Mux cannot send to this chat now")
+		return nil, nil, mcpToolFailure("mux__send_message", tb.ErrUnsupported, "mux_cannot_send_to_this", nil)
 	}
 	label := conv.AccountID
 	if a, err := c.reads.GetAccount(ctx, conv.AccountID); err == nil && a != nil {
@@ -116,15 +131,17 @@ func (c *Core) resolveSendMessage(ctx context.Context, call *tb.Call) (*sendMess
 		}
 		it, err := c.reads.GetItem(ctx, id)
 		if err != nil || it == nil || it.ConversationID != conv.ID || it.NativeID == "" {
-			return nil, nil, tb.Errorf(tb.ErrNotFound, "no such message")
+			return nil, nil, mcpToolFailure("mux__send_message", tb.ErrNotFound, "no_such_message", nil)
 		}
 		rec, ok := c.itemRecord(ctx, conv, it, call.Profile)
 		if !ok {
-			return nil, nil, tb.Errorf(tb.ErrNotFound, "no such message")
+			return nil, nil, mcpToolFailure("mux__send_message", tb.ErrNotFound, "no_such_message", nil)
 		}
 		d.ReplyToID, d.replyNative = idStr(it.ID), it.NativeID
 		d.ReplyTo, _ = clip(rec.Body, 140)
 	}
+	routeHash := sha256.Sum256([]byte(conv.NativeID + "\x00" + peer + "\x00" + d.replyNative))
+	d.binding = hex.EncodeToString(routeHash[:])
 	return d, conv, nil
 }
 
@@ -134,35 +151,36 @@ func (c *Core) prepareSendMessage(ctx context.Context, call *tb.Call) (*tb.Revie
 		return nil, err
 	}
 	raw, _ := json.Marshal(d)
-	where := conv.Title
-	if where == "" {
-		where = "this chat"
-	}
-	return &tb.Review{Summary: "Send a message to " + where + " on " + networkTitle(conv.Network), Detail: raw,
-		ResultClass: "send_status", TTL: 10 * time.Minute,
+	summary := mcpToolReview("mux__send_message", map[string]any{
+		"has_chat": conv.Title != "", "chat": conv.Title, "network": networkTitle(conv.Network)})
+	return &tb.Review{Summary: summary, Detail: raw,
+		ResultClass: "send_status", TTL: 10 * time.Minute, Binding: d.binding,
 		Networks: []string{conv.Network}, Conversations: []string{idStr(conv.ID)}}, nil
 }
 
-func (c *Core) executeSendMessage(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
+func (c *Core) executeSendMessage(ctx context.Context, call *tb.Call, review *tb.Review) (*tb.Result, error) {
 	if !call.Approved {
-		return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+		return nil, mcpToolFailure("mux__send_message", tb.ErrApprovalRequired, "approval_required", nil)
 	}
 	d, conv, err := c.resolveSendMessage(ctx, call)
 	if err != nil {
 		return nil, err
 	}
-	item, err := c.mcpSend(conv.ID, call.Profile, d.Body, d.replyNative)
+	raw, _ := json.Marshal(d)
+	if review == nil || d.binding != review.Binding || !bytes.Equal(raw, review.Detail) {
+		return nil, contactRouteFailure(tb.ErrStaleReview, "message_destination_changed")
+	}
+	item, err := c.mcpSend(conv, call.Profile, d.Body, d.replyNative)
 	r := &tb.Result{}
 	if err != nil {
 		// The send path reported a failure before handing the message to the network.
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the message was not sent")
+		return nil, mcpToolFailure("mux__send_message", tb.ErrTemporarilyUnavailable, "message_was_not_sent", nil)
 	}
 	status := "queued"
 	if item != nil && item.SendStatus != "" {
 		status = item.SendStatus
 	}
-	data := map[string]any{"status": status, "chat_id": idStr(conv.ID), "network": conv.Network,
-		"note": "Queued is not delivered. Check mux_get_operation or the chat for the provider's result."}
+	data := map[string]any{"status": status, "chat_id": idStr(conv.ID), "network": conv.Network, "account_id": conv.AccountID}
 	if item != nil {
 		data["message_id"] = idStr(item.ID)
 	}
@@ -170,7 +188,36 @@ func (c *Core) executeSendMessage(ctx context.Context, call *tb.Call, _ *tb.Revi
 	if feat, err := c.mcpFeatures(conv.ID); err == nil && feat != nil {
 		data["can_delete"] = feat.Delete
 	}
-	return r, r.SetData(data)
+	r.ReceiptSources = c.muxAIActionSources(ctx, call, conv.ID, item)
+	return r, mcpToolData(r, "mux__send_message", "success", data)
+}
+
+// muxAIActionSources uses the exact visible chat and, when already indexed, the action's item.
+// The record has no message body, and the receiving client must resolve its signed link again.
+func (c *Core) muxAIActionSources(ctx context.Context, call *tb.Call, chatID int64, item *store.Item) []tb.Record {
+	if call.Source != tb.SourceMuxAI {
+		return nil
+	}
+	scope, err := c.mcpScopeFor(ctx, call)
+	if err != nil {
+		return nil
+	}
+	conv, err := c.scopedConv(ctx, scope, idStr(chatID), tb.ScopeChats, tb.ScopeEmail)
+	if err != nil {
+		return nil
+	}
+	if item != nil && item.ID > 0 && (item.Kind == "message" || item.Kind == "email") {
+		indexed, err := c.reads.GetItem(ctx, item.ID)
+		if err == nil && muxAILinkItemMatches(conv, indexed, item.Kind) && indexed.NativeID == item.NativeID {
+			return []tb.Record{c.muxAIItemLink(ctx, call, tb.Record{Trust: tb.TrustUntrusted, Kind: item.Kind,
+				NetworkID: conv.Network, ProfileID: call.Profile, ItemID: idStr(item.ID), Subject: conv.Title}, conv, indexed)}
+		}
+	}
+	if chatDomain(conv) == tb.ScopeChats {
+		return []tb.Record{c.muxAILinkRecord(ctx, call, tb.Record{Trust: tb.TrustUntrusted, Kind: "chat",
+			NetworkID: conv.Network, ProfileID: call.Profile, Subject: conv.Title}, conv)}
+	}
+	return nil
 }
 
 // networkTitle is the network's display name for review text.
@@ -182,16 +229,13 @@ func networkTitle(network string) string {
 }
 
 func (c *Core) registerMuxChatActionTools(b *tb.Broker) {
+	chatActionPrompt := prompts.MustTool("mux__chat_action")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.chat_action", Group: tb.GroupLocal, Title: "Archive or remind",
-		Description: "Archives, unarchives or sets a reminder on a chat in Mux. These are Mux's own chat states, " +
-			"not provider actions." +
-			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
-		Scopes:   []tb.Scope{tb.ScopeChats},
-		Approval: tb.ApprovalAlways,
-		Input: schema(pProfile+`,`+pChat+`,"action":{"type":"string","enum":["archive","unarchive","remind"]},`+
-			`"remind_at":{"type":"string","format":"date-time","description":"RFC 3339 time for action remind."},`+
-			`"request_id":{"type":"string"}`, "profile_id", "chat_id", "action"),
+		Description: chatActionPrompt.Description,
+		Scopes:      []tb.Scope{tb.ScopeChats},
+		Approval:    tb.ApprovalAlways,
+		Input:       chatActionPrompt.Input,
 		ActionScopes: func(call *tb.Call) []tb.Scope {
 			var in struct {
 				Action string `json:"action"`
@@ -231,10 +275,10 @@ func (c *Core) resolveChatAction(ctx context.Context, call *tb.Call) (*chatActio
 	}
 	need := map[string]tb.Scope{"archive": tb.ScopeChatArchive, "unarchive": tb.ScopeChatArchive, "remind": tb.ScopeChatReminder}[in.Action]
 	if need == "" {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "action must be archive, unarchive or remind")
+		return nil, mcpToolFailure("mux__chat_action", tb.ErrInvalidArgument, "action_must_be_archive_unarchive", nil)
 	}
 	if !call.Grant.HasScope(need) {
-		return nil, tb.Errorf(tb.ErrNotFound, "no such tool action")
+		return nil, mcpToolFailure("mux__chat_action", tb.ErrNotFound, "no_such_tool_action", nil)
 	}
 	s, err := c.mcpScopeFor(ctx, call)
 	if err != nil {
@@ -250,21 +294,21 @@ func (c *Core) resolveChatAction(ctx context.Context, call *tb.Call) (*chatActio
 	case kind == 'p':
 		convs, _, err := c.reads.PersonConversations(ctx, id)
 		if err != nil {
-			return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "chat is unavailable")
+			return nil, mcpToolFailure("mux__chat_action", tb.ErrTemporarilyUnavailable, "chat_is_unavailable", nil)
 		}
 		for _, cv := range convs {
 			if !s.conv(cv) {
-				return nil, tb.Errorf(tb.ErrUnsupported, "this chat is merged with chats outside the client's access")
+				return nil, mcpToolFailure("mux__chat_action", tb.ErrUnsupported, "inaccessible_merged_chat", nil)
 			}
 		}
 	case id != conv.ID:
-		return nil, tb.Errorf(tb.ErrUnsupported, "this chat is merged with other chats")
+		return nil, mcpToolFailure("mux__chat_action", tb.ErrUnsupported, "merged_chat", nil)
 	}
 	a := &chatAction{args: in, threadID: tid, conv: conv}
 	if in.Action == "remind" {
 		t, err := time.Parse(time.RFC3339, in.RemindAt)
 		if err != nil || !t.After(c.now()) {
-			return nil, tb.Errorf(tb.ErrInvalidArgument, "remind_at must be a future RFC 3339 time")
+			return nil, mcpToolFailure("mux__chat_action", tb.ErrInvalidArgument, "invalid_reminder_time", nil)
 		}
 		a.dueMS = t.UnixMilli()
 	}
@@ -278,13 +322,14 @@ func (c *Core) prepareChatAction(ctx context.Context, call *tb.Call) (*tb.Review
 	}
 	d, _ := json.Marshal(map[string]any{"action": a.args.Action, "chat_id": idStr(a.conv.ID), "chat": a.conv.Title,
 		"network": a.conv.Network, "account_id": a.conv.AccountID, "remind_at": a.args.RemindAt})
-	verb := map[string]string{"archive": "Archive", "unarchive": "Unarchive", "remind": "Set a reminder on"}[a.args.Action]
-	return &tb.Review{Summary: verb + " " + strings.TrimSpace(a.conv.Title+" in Mux"), Detail: d}, nil
+	summary := mcpToolReview("mux__chat_action", map[string]any{
+		a.args.Action: true, "destination": strings.TrimSpace(a.conv.Title + " in Mux")})
+	return &tb.Review{Summary: summary, Detail: d}, nil
 }
 
 func (c *Core) executeChatAction(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 	if !call.Approved {
-		return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+		return nil, mcpToolFailure("mux__chat_action", tb.ErrApprovalRequired, "approval_required", nil)
 	}
 	a, err := c.resolveChatAction(ctx, call)
 	if err != nil {
@@ -307,11 +352,11 @@ func (c *Core) executeChatAction(ctx context.Context, call *tb.Call, _ *tb.Revie
 		}
 	}
 	if err != nil {
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the change was not saved")
+		return nil, mcpToolFailure("mux__chat_action", tb.ErrTemporarilyUnavailable, "change_was_not_saved", nil)
 	}
 	c.publishHubChanged()
-	r := &tb.Result{}
-	return r, r.SetData(map[string]any{"status": "done", "action": a.args.Action, "chat_id": idStr(a.conv.ID)})
+	r := &tb.Result{ReceiptSources: c.muxAIActionSources(ctx, call, a.conv.ID, nil)}
+	return r, mcpToolData(r, "mux__chat_action", "success", map[string]any{"action": a.args.Action, "chat_id": idStr(a.conv.ID)})
 }
 
 // ---- email ----
@@ -369,31 +414,27 @@ type emailDetail struct {
 }
 
 func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
+	sendEmailPrompt := prompts.MustTool("mux__send_email")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.send_email", Group: tb.GroupSend, Title: "Send an email",
-		Description: "Sends an email from one of the user's verified sending accounts. For a reply, pass reply_to_id " +
-			"and omit to, cc, bcc and subject: it replies to the sender of that email." +
-			" If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
+		Description: sendEmailPrompt.Description,
 		Scopes:      []tb.Scope{tb.ScopeEmailSend},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},
-		Input: schema(pProfile+`,"account_id":{"type":"string"},"to":{"type":"array","items":{"type":"string"}},`+
-			`"cc":{"type":"array","items":{"type":"string"}},"bcc":{"type":"array","items":{"type":"string"}},`+
-			`"subject":{"type":"string"},"body":{"type":"string","minLength":1},"reply_to_id":{"type":"string"},"request_id":{"type":"string"}`,
-			"profile_id", "account_id", "body"),
+		Input:       sendEmailPrompt.Input,
 		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
 			e, err := c.resolveEmail(ctx, call)
 			if err != nil {
 				return nil, err
 			}
 			raw, _ := json.Marshal(e)
-			sum := "Send an email from " + e.From
-			if e.replyItem != 0 {
-				sum = "Reply from " + e.From + " to " + e.ReplyTo
-			} else {
-				sum += " to " + strings.Join(e.To, ", ")
+			to := strings.Join(e.To, ", ")
+			reply := e.replyItem != 0
+			if reply {
+				to = e.ReplyTo
 			}
-			rv := &tb.Review{Summary: sum, Detail: raw, ResultClass: "send_status"}
+			summary := mcpToolReview("mux__send_email", map[string]any{"reply": reply, "from": e.From, "to": to})
+			rv := &tb.Review{Summary: summary, Detail: raw, ResultClass: "send_status"}
 			if a, err := c.reads.GetAccount(ctx, e.AccountID); err == nil && a != nil {
 				rv.Networks = []string{a.Network}
 			}
@@ -406,7 +447,7 @@ func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			if !call.Approved {
-				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+				return nil, mcpToolFailure("mux__send_email", tb.ErrApprovalRequired, "approval_required", nil)
 			}
 			e, err := c.resolveEmail(ctx, call)
 			if err != nil {
@@ -414,9 +455,9 @@ func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 			}
 			it, err := c.mcpSendEmail(store.WithNativeSendProfile(c.ctx, chatSendProfile(call.Profile)), e)
 			if err != nil {
-				return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the email was not sent")
+				return nil, mcpToolFailure("mux__send_email", tb.ErrTemporarilyUnavailable, "email_was_not_sent", nil)
 			}
-			data := map[string]any{"status": "queued", "note": "Queued is not delivered.", "can_delete": false}
+			data := map[string]any{"status": "queued"}
 			if a, err := c.reads.GetAccount(ctx, e.AccountID); err == nil && a != nil {
 				data["network"] = a.Network
 			}
@@ -428,7 +469,10 @@ func (c *Core) registerMuxEmailWriteTools(b *tb.Broker) {
 				}
 			}
 			r := &tb.Result{}
-			return r, r.SetData(data)
+			if it != nil {
+				r.ReceiptSources = c.muxAIActionSources(ctx, call, it.ConversationID, it)
+			}
+			return r, mcpToolData(r, "mux__send_email", "success", data)
 		},
 	})
 }
@@ -438,7 +482,7 @@ func cleanAddresses(list []string) ([]string, error) {
 	for _, a := range list {
 		addr, err := mail.ParseAddress(strings.TrimSpace(a))
 		if err != nil || strings.ContainsAny(addr.Address, "\r\n") {
-			return nil, tb.Errorf(tb.ErrInvalidArgument, "invalid email address")
+			return nil, mcpToolFailure("mux__send_email", tb.ErrInvalidArgument, "invalid_email_address", nil)
 		}
 		out = append(out, strings.ToLower(addr.Address))
 	}
@@ -462,15 +506,15 @@ func (c *Core) resolveEmail(ctx context.Context, call *tb.Call) (*emailDetail, e
 	}
 	body := strings.TrimSpace(in.Body)
 	if body == "" || !utf8.ValidString(body) || len([]rune(body)) > mcpDraftMax {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "body must be 1 to %d characters", mcpDraftMax)
+		return nil, mcpToolFailure("mux__send_email", tb.ErrInvalidArgument, "body_length", map[string]any{"limit": mcpDraftMax})
 	}
 	a, err := c.reads.GetAccount(ctx, in.AccountID)
 	if err != nil || a == nil || !call.AccountAllowed(a.Network, a.ID) {
-		return nil, tb.Errorf(tb.ErrNotFound, "no such account")
+		return nil, mcpToolFailure("mux__send_email", tb.ErrNotFound, "no_such_account", nil)
 	}
 	senders, err := c.mcpEmailSenders(chatSendProfile(call.Profile))
 	if err != nil {
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "email accounts are unavailable")
+		return nil, mcpToolFailure("mux__send_email", tb.ErrTemporarilyUnavailable, "email_accounts_are_unavailable", nil)
 	}
 	from := ""
 	for _, s := range senders {
@@ -479,12 +523,12 @@ func (c *Core) resolveEmail(ctx context.Context, call *tb.Call) (*emailDetail, e
 		}
 	}
 	if from == "" {
-		return nil, tb.Errorf(tb.ErrUnsupported, "this account cannot send email in this profile")
+		return nil, mcpToolFailure("mux__send_email", tb.ErrUnsupported, "account_cannot_send", nil)
 	}
 	e := &emailDetail{Action: "send_email", AccountID: a.ID, From: from, Body: body}
 	if in.ReplyToID != "" {
 		if len(in.To)+len(in.Cc)+len(in.Bcc) > 0 || in.Subject != "" {
-			return nil, tb.Errorf(tb.ErrInvalidArgument, "a reply takes only reply_to_id and body")
+			return nil, mcpToolFailure("mux__send_email", tb.ErrInvalidArgument, "reply_takes_only_reply_to", nil)
 		}
 		id, err := parseID(in.ReplyToID, "email")
 		if err != nil {
@@ -492,7 +536,7 @@ func (c *Core) resolveEmail(ctx context.Context, call *tb.Call) (*emailDetail, e
 		}
 		it, err := c.reads.GetItem(ctx, id)
 		if err != nil || it == nil || it.Kind != "email" || it.AccountID != a.ID {
-			return nil, tb.Errorf(tb.ErrNotFound, "no such email")
+			return nil, mcpToolFailure("mux__send_email", tb.ErrNotFound, "no_such_email", nil)
 		}
 		s, err := c.mcpScopeFor(ctx, call)
 		if err != nil {
@@ -500,20 +544,20 @@ func (c *Core) resolveEmail(ctx context.Context, call *tb.Call) (*emailDetail, e
 		}
 		cv, err := c.reads.GetConversation(ctx, it.ConversationID)
 		if err != nil || cv == nil || !s.conv(cv, tb.ScopeEmail) {
-			return nil, tb.Errorf(tb.ErrNotFound, "no such email")
+			return nil, mcpToolFailure("mux__send_email", tb.ErrNotFound, "no_such_email", nil)
 		}
 		p, err := gmail.DecodePayload(it.Payload)
 		if err != nil || p.From.Addr == "" {
-			return nil, tb.Errorf(tb.ErrUnsupported, "that email has no sender to reply to")
+			return nil, mcpToolFailure("mux__send_email", tb.ErrUnsupported, "email_has_no_sender_to", nil)
 		}
 		e.ReplyToID, e.replyItem, e.ReplyTo = idStr(it.ID), it.ID, strings.ToLower(p.From.Addr)
 		return e, nil
 	}
 	if len(in.To) == 0 {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "add a recipient")
+		return nil, mcpToolFailure("mux__send_email", tb.ErrInvalidArgument, "add_a_recipient", nil)
 	}
 	if len(in.To)+len(in.Cc)+len(in.Bcc) > mcpMaxRecipients {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "at most %d recipients", mcpMaxRecipients)
+		return nil, mcpToolFailure("mux__send_email", tb.ErrInvalidArgument, "recipient_limit", map[string]any{"limit": mcpMaxRecipients})
 	}
 	if e.To, err = cleanAddresses(in.To); err != nil {
 		return nil, err
@@ -526,7 +570,7 @@ func (c *Core) resolveEmail(ctx context.Context, call *tb.Call) (*emailDetail, e
 	}
 	e.Subject = strings.TrimSpace(in.Subject)
 	if strings.ContainsAny(e.Subject, "\r\n") || len([]rune(e.Subject)) > 300 {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "invalid subject")
+		return nil, mcpToolFailure("mux__send_email", tb.ErrInvalidArgument, "invalid_subject", nil)
 	}
 	return e, nil
 }
@@ -567,6 +611,7 @@ func (c *Core) mcpFeatures(convID int64) (*Features, error) {
 var messageActionScope = map[string]tb.Scope{"react": tb.ScopeChatReact, "edit": tb.ScopeChatEdit, "delete": tb.ScopeChatDelete}
 
 func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
+	messageActionPrompt := prompts.MustTool("mux__message_action")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.message_action", Group: tb.GroupOrganize, OtherGroups: []tb.Group{tb.GroupDelete},
 		Title: "React, edit or delete a message",
@@ -581,15 +626,11 @@ func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 			}
 			return tb.GroupOrganize
 		},
-		Description: "Carries out one provider action on a message: a reaction, an edit of the user's own message, or " +
-			"deleting the user's own message for everyone, where the network supports it. If the user's approval settings " +
-			"ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
+		Description: messageActionPrompt.Description,
 		Scopes:      []tb.Scope{tb.ScopeChats},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true, Destructive: true},
-		Input: schema(pProfile+`,`+pChat+`,"message_id":{"type":"string"},"action":{"type":"string","enum":["react","edit","delete"]},`+
-			`"emoji":{"type":"string"},"replacement_body":{"type":"string"},"request_id":{"type":"string"}`,
-			"profile_id", "chat_id", "message_id", "action"),
+		Input:       messageActionPrompt.Input,
 		ActionScopes: func(call *tb.Call) []tb.Scope {
 			var in struct {
 				Action string `json:"action"`
@@ -606,13 +647,14 @@ func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 				return nil, err
 			}
 			raw, _ := json.Marshal(a)
-			verb := map[string]string{"react": "React " + a.Emoji + " to", "edit": "Edit", "delete": "Delete for everyone"}[a.Action]
-			return &tb.Review{Summary: verb + " a message in " + strings.TrimSpace(a.Chat+" on "+networkTitle(a.Network)), Detail: raw,
+			summary := mcpToolReview("mux__message_action", map[string]any{a.Action: true, "emoji": a.Emoji,
+				"destination": strings.TrimSpace(a.Chat + " on " + networkTitle(a.Network))})
+			return &tb.Review{Summary: summary, Detail: raw,
 				Networks: []string{a.Network}, Conversations: []string{a.ChatID}}, nil
 		},
 		Execute: func(ctx context.Context, call *tb.Call, _ *tb.Review) (*tb.Result, error) {
 			if !call.Approved {
-				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+				return nil, mcpToolFailure("mux__message_action", tb.ErrApprovalRequired, "approval_required", nil)
 			}
 			a, err := c.resolveMessageAction(ctx, call)
 			if err != nil {
@@ -623,11 +665,10 @@ func (c *Core) registerMuxMessageActionTools(b *tb.Broker) {
 				value = a.Replacement
 			}
 			if err := c.mcpMessageAction(a.Action, a.convID, a.nativeID, value); err != nil {
-				return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the network did not accept the action")
+				return nil, mcpToolFailure("mux__message_action", tb.ErrTemporarilyUnavailable, "provider_action_rejected", nil)
 			}
-			r := &tb.Result{}
-			return r, r.SetData(map[string]any{"status": "requested", "action": a.Action,
-				"note": "The network confirms the change separately; check the chat."})
+			r := &tb.Result{ReceiptSources: c.muxAIActionSources(ctx, call, a.convID, nil)}
+			return r, mcpToolData(r, "mux__message_action", "success", map[string]any{"action": a.Action})
 		},
 	})
 }
@@ -660,7 +701,7 @@ func (c *Core) resolveMessageAction(ctx context.Context, call *tb.Call) (*messag
 		return nil, err
 	}
 	if _, ok := messageActionScope[in.Action]; !ok {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "action must be react, edit or delete")
+		return nil, mcpToolFailure("mux__message_action", tb.ErrInvalidArgument, "action_must_be_react_edit", nil)
 	}
 	s, err := c.mcpScopeFor(ctx, call)
 	if err != nil {
@@ -676,15 +717,15 @@ func (c *Core) resolveMessageAction(ctx context.Context, call *tb.Call) (*messag
 	}
 	it, err := c.reads.GetItem(ctx, id)
 	if err != nil || it == nil || it.ConversationID != conv.ID || it.NativeID == "" || it.RelationType != "" {
-		return nil, tb.Errorf(tb.ErrNotFound, "no such message")
+		return nil, mcpToolFailure("mux__message_action", tb.ErrNotFound, "no_such_message", nil)
 	}
 	rec, ok := c.itemRecord(ctx, conv, it, call.Profile)
 	if !ok {
-		return nil, tb.Errorf(tb.ErrNotFound, "no such message")
+		return nil, mcpToolFailure("mux__message_action", tb.ErrNotFound, "no_such_message", nil)
 	}
 	feat, err := c.mcpFeatures(conv.ID)
 	if err != nil {
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "chat is unavailable")
+		return nil, mcpToolFailure("mux__message_action", tb.ErrTemporarilyUnavailable, "chat_is_unavailable", nil)
 	}
 	a := &messageAction{Action: in.Action, Network: conv.Network, AccountID: conv.AccountID, ChatID: idStr(conv.ID),
 		Chat: conv.Title, MessageID: idStr(it.ID), convID: conv.ID, nativeID: it.NativeID}
@@ -694,25 +735,25 @@ func (c *Core) resolveMessageAction(ctx context.Context, call *tb.Call) (*messag
 	case "react":
 		e := strings.TrimSpace(in.Emoji)
 		if !feat.React || e == "" || utf8.RuneCountInString(e) > 16 {
-			return nil, tb.Errorf(tb.ErrUnsupported, "reactions are not available here")
+			return nil, mcpToolFailure("mux__message_action", tb.ErrUnsupported, "reactions_unavailable", nil)
 		}
 		if len(feat.AllowedReactions) > 0 && !slices.Contains(feat.AllowedReactions, e) {
-			return nil, tb.Errorf(tb.ErrUnsupported, "the network does not allow that reaction")
+			return nil, mcpToolFailure("mux__message_action", tb.ErrUnsupported, "reaction_rejected", nil)
 		}
 		a.Emoji = e
 	case "edit":
 		body := strings.TrimSpace(in.ReplacementBody)
 		if !it.FromMe || !feat.Edit || (feat.EditMaxAgeMS > 0 && age > feat.EditMaxAgeMS) ||
 			(feat.EditMaxCount > 0 && it.EditCount >= feat.EditMaxCount) {
-			return nil, tb.Errorf(tb.ErrUnsupported, "this message cannot be edited")
+			return nil, mcpToolFailure("mux__message_action", tb.ErrUnsupported, "message_cannot_be_edited", nil)
 		}
 		if body == "" || len([]rune(body)) > mcpMessageMax {
-			return nil, tb.Errorf(tb.ErrInvalidArgument, "replacement_body must be 1 to %d characters", mcpMessageMax)
+			return nil, mcpToolFailure("mux__message_action", tb.ErrInvalidArgument, "replacement_length", map[string]any{"limit": mcpMessageMax})
 		}
 		a.Replacement = body
 	case "delete":
 		if !it.FromMe || !feat.Delete || (feat.DeleteMaxAgeMS > 0 && age > feat.DeleteMaxAgeMS) {
-			return nil, tb.Errorf(tb.ErrUnsupported, "this message cannot be deleted for everyone")
+			return nil, mcpToolFailure("mux__message_action", tb.ErrUnsupported, "delete_everyone_unavailable", nil)
 		}
 	}
 	return a, nil

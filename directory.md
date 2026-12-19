@@ -200,6 +200,11 @@ a subject or an attachment. It never creates a chat, an inbox item or a notifica
   these reads must never open a chat. Email becomes
   correspondents and co-recipients (see [data-model.md](data-model.md#email-correspondents)). Bulk
   mail and messages with more than 20 addresses are counted for no one.
+  Gmail's history pass skips numeric `@unknown.email` aliases when counting correspondents.
+  Existing history-only aliases stay in local history and are omitted from Contacts, people search
+  and merge suggestions while they have no retained message, saved identity, or user edits.
+  An exact address in a retained message or saved contact uses the normal mail rules. Phone identities
+  come from the phone or chat provider's number fields, including paired Google Messages.
 - **Calendar co-attendees.** A device calendar event counts the other attendees for the user and for
   each other in the same tables as email (see [data-model.md](data-model.md#email-correspondents)),
   keyed by the calendar account. An event that was cancelled, that the user declined, or that has
@@ -247,7 +252,9 @@ by the network's minimum interval and daily budget:
 - opening a contact profile, which refreshes the person's chat identities through the specific
   connected accounts that know them and belong to the active profile. An explicitly selected
   account limits the refresh to that account. Each account and identity has its own seven-day
-  cooldown, including failed attempts. An out-of-scope or disconnected account is skipped;
+  cooldown, including failed attempts. An out-of-scope or disconnected account is skipped.
+  Incognito keeps these checks local. The profile shows one progress indicator for the
+  account-scoped refresh and any existing exact LinkedIn profile check;
 - a new login, once its chat sync has settled.
 
 ## Scheduler
@@ -277,6 +284,15 @@ identities. Identities known only through a cached search or lookup do not quali
 - Persons and identities are searched instantly through the full-text index: person names, identity
   names and handles (usernames, email addresses, LinkedIn profile names), and phone digits when the
   query has at least 3 digits.
+- A phone-only query ignores separators such as parentheses, spaces, and hyphens. Full numbers
+  written with `+` or `00` use the international number. A full national number can match its
+  normalized phone key when the configured phone region is available. Partial digit matches are
+  search suggestions and do not identify a unique person or choose a calling route.
+- When a local address-book card keeps a number as written because its country is unclear,
+  searching for all of those digits can find the card in the profile that includes its address
+  book. Every matching person stays separate. The literal lookup creates no phone key and changes
+  no call or contact link. New syncs update the lookup immediately. Existing cards join the lookup
+  in bounded passes after Core is ready.
 - Local people pickers also match display names with a typing error. Exact names and name prefixes
   rank ahead of typo matches. Typo matching applies to names. Email addresses, phone numbers and
   provider account identifiers keep their existing literal lookup and exact routing.
@@ -298,7 +314,8 @@ accounts; for Global, the accounts no custom profile claims; every account for E
   [Signal contact discovery](#signal-contact-discovery)), a Telegram `@username` or `t.me/` link, or
   an email address (Slack). Google Messages only resolves phone numbers.
 - Each request obeys its network's minimum length, debounce, per-minute cap and daily budget. A
-  request whose query changed before it answered is cancelled. LinkedIn searches each settled query
+  request whose query changed before it answered is cancelled. Changing or closing a search
+  also prevents its pending local query from starting live requests later. LinkedIn searches each settled query
   within its budget and reuses responses for an identical query for up to five minutes. Its typeahead
   can return different results for a full name than for either word. Other networks with prefix
   reuse can filter the cached results of an earlier query for up to five minutes.

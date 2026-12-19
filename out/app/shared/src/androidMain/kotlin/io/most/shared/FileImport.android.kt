@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal actual fun rememberExportPicker(onPick: suspend (Int) -> Unit, onError: (String) -> Unit): () -> Unit {
+internal actual fun rememberProviderExportPicker(onPick: suspend (PickedExport) -> Unit, onError: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pick = rememberUpdatedState(onPick)
@@ -19,9 +19,13 @@ internal actual fun rememberExportPicker(onPick: suspend (Int) -> Unit, onError:
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
-                val file = withContext(Dispatchers.IO) { context.contentResolver.openFileDescriptor(uri, "r") }
-                if (file == null) error.value("This file couldn't be opened")
-                else file.use { pick.value(it.fd) }
+                pick.value(object : PickedExport {
+                    override suspend fun <T> withDescriptor(read: suspend (Int) -> T): T {
+                        val file = withContext(Dispatchers.IO) { context.contentResolver.openFileDescriptor(uri, "r") }
+                            ?: throw CoreError("This file couldn't be opened")
+                        return file.use { read(it.fd) }
+                    }
+                })
             } catch (e: CoreError) {
                 error.value(e.message ?: "This export couldn't be imported")
             } catch (e: Exception) {

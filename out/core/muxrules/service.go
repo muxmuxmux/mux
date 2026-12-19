@@ -195,7 +195,7 @@ type AccountAllowed func(network, account string) bool
 // effect. allowed, when set, limits the accounts to the caller's grant.
 func (s *Service) ReviewProposal(ctx context.Context, profile string, p RuleProposal, allowed AccountAllowed) (Review, error) {
 	if profile == "" {
-		return Review{}, invalid("profile is required")
+		return Review{}, invalid("profile_required", nil)
 	}
 	spec := p.Spec
 	spec.Normalize()
@@ -204,19 +204,19 @@ func (s *Service) ReviewProposal(ctx context.Context, profile string, p RuleProp
 	}
 	now := s.o.Now()
 	if spec.ExpiresAt != nil && (!spec.ExpiresAt.After(now) || spec.ExpiresAt.Sub(now) > maxExpiry) {
-		return Review{}, invalid("expires_at: must be in the future and within a year")
+		return Review{}, invalid("expiry_range", nil)
 	}
 	check := func(id string) error {
 		network := ""
 		if s.o.Accounts != nil {
 			n, ok := s.o.Accounts(ctx, profile, id)
 			if !ok {
-				return invalid("accounts: unknown account")
+				return invalid("unknown_account", nil)
 			}
 			network = n
 		}
 		if allowed != nil && !allowed(network, id) {
-			return invalid("accounts: account is outside this session's grant")
+			return invalid("account_outside_scope", nil)
 		}
 		return nil
 	}
@@ -236,7 +236,7 @@ func (s *Service) ReviewProposal(ctx context.Context, profile string, p RuleProp
 	if p.RuleID != "" {
 		cur, err := s.o.Store.Rule(ctx, p.RuleID)
 		if err != nil || cur.Profile != profile {
-			return Review{}, invalid("rule_id: no such rule")
+			return Review{}, invalid("unknown_rule", nil)
 		}
 		rev = cur.Revision + 1
 	}
@@ -371,10 +371,10 @@ func (s *Service) SetAutoSend(ctx context.Context, id string, on bool) (Rule, er
 	}
 	t := cur.Spec.Turn()
 	if t == nil {
-		return Rule{}, invalid("auto_send: this rule runs no background turn")
+		return Rule{}, invalid("auto_send_no_turn", nil)
 	}
 	if on && !t.MaySend() {
-		return Rule{}, invalid("auto_send: the request that asked for this rule does not ask mux to send")
+		return Rule{}, invalid("auto_send_not_requested", nil)
 	}
 	if t.AutoSend == on {
 		return cur, nil

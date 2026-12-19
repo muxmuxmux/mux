@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import io.most.shared.AccountExportGuide
 import java.net.HttpURLConnection
@@ -143,33 +144,53 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
             isAccessible = true; get(activity) as WebView
         } }
         until { evaluate(web, "window.__muxUnifiedFixture==='synthetic-unified-export-v1'&&typeof showFiles==='function'&&(typeof window.__muxArchiveGestureToken==='string'||typeof window.__muxExportListGestureToken==='string')") == "true" }
-        if (evaluate(web, "typeof window.__muxExportListGestureToken==='string'") == "true") {
+        val nativeList = evaluate(web, "typeof window.__muxExportListGestureToken==='string'") == "true"
+        val start = if (nativeList) {
+            var activatedAt = 0L
             val info = uiAutomation.serviceInfo
             info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             uiAutomation.serviceInfo = info
             until {
                 uiAutomation.clearCache()
-                fun ready(node: android.view.accessibility.AccessibilityNodeInfo): Boolean {
-                    val bounds = android.graphics.Rect()
-                    node.getBoundsInScreen(bounds)
-                    val ingest = node.viewIdResourceName?.contains("provider-export-ingest-") == true ||
-                        node.text?.toString() == "Ingest" || node.contentDescription?.toString() == "Ingest"
-                    return (ingest && node.isEnabled && node.isVisibleToUser && !bounds.isEmpty) ||
-                        (0 until node.childCount).any { node.getChild(it)?.let(::ready) == true }
-                }
-                uiAutomation.rootInActiveWindow?.let(::ready) == true
+                activatedAt = SystemClock.elapsedRealtime()
+                uiAutomation.rootInActiveWindow?.let(::clickNativeImport) == true
             }
+            activatedAt
+        } else {
+            val tappedAt = SystemClock.elapsedRealtime()
+            tap(web, "#download-archive")
+            tappedAt
         }
-        val start = SystemClock.elapsedRealtime()
-        tap(web, "#download-archive")
         checkpoint = "verified-seven-file-descendant"
         until { evaluate(web, "document.querySelectorAll('#files li').length===7&&getComputedStyle(document.getElementById('files')).display!=='none'") == "true" }
         if (mode == "disabled-first") {
-            until { onMain { run().phase != ExportRunPhase.Saving } }
+            checkpoint = "disabled-first-file-awaits-exact-control"
+            until(8) { onMain {
+                val entry = pending(web)
+                run().phase == ExportRunPhase.Saving && entry.collection?.page?.parts?.firstOrNull()?.control?.disabled == true &&
+                    entry.selectedPart == null && entry.fileSelection == null
+            } }
             require(collections().all { it.int("completed_parts") == 0 && it.long("imported_at") == 0L })
-            require(count(stats(), "range") == 0 && count(stats(), "create") == 0)
-            require(onMain { run().status.isNotBlank() && !run().status.contains("No exports", true) })
-            checkpoint = "disabled-file-explicit-limitation-no-success"
+            require(count(stats(), "selection") == 0 && count(stats(), "range") == 0 && count(stats(), "create") == 0)
+            if (action == "timeout") {
+                until(32) { onMain { run().lastImportIssue == "archive_file_controls" && run().status.contains("file 1") } }
+                require(count(stats(), "selection") == 0 && count(stats(), "range") == 0 && count(stats(), "create") == 0)
+                checkpoint = "disabled-first-file-expires-without-clicking"
+                return
+            }
+            val prior = onMain { requireNotNull(pending(web).collection).page }
+            require(evaluate(web, """(function(){
+if(window.__muxUnifiedFixture!=='synthetic-unified-export-v1')return false;
+var e=document.querySelector('#files li:nth-child(1) button');if(!e||!e.disabled&&e.getAttribute('aria-disabled')!=='true')return false;
+window.__muxFixtureFirstFileClicks=0;e.addEventListener('click',function(){window.__muxFixtureFirstFileClicks++;},true);
+e.disabled=false;e.removeAttribute('aria-disabled');return true;
+})()""") == "true")
+            until(8) { evaluate(web, "window.__muxFixtureFirstFileClicks") == "1" }
+            require(onMain { prior.sameCollection(requireNotNull(pending(web).collection).page) })
+            delay(800)
+            require(evaluate(web, "window.__muxFixtureFirstFileClicks") == "1")
+            require(count(stats(), "create") == 0)
+            checkpoint = "enabled-first-file-started-exactly-once"
             return
         }
         until { count(stats(), "programmatic-ignored", 1) >= 1 }
@@ -396,6 +417,12 @@ class ProviderFileGestureInstrumentation : Instrumentation() {
             if (it.getString("kind") == kind && (part == null || it.getInt("part") == part)) it.getInt("count") else 0
         } }
     }
+    private fun clickNativeImport(node: AccessibilityNodeInfo): Boolean {
+        val target = node.viewIdResourceName?.contains("provider-export-ingest-") == true
+        if (target && node.isEnabled && node.isVisibleToUser && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        return (0 until node.childCount).any { node.getChild(it)?.let(::clickNativeImport) == true }
+    }
+
     private suspend fun tap(web: WebView, selector: String) {
         require(selector in setOf("#download-archive", "#files li:nth-child(1) button", "#files li:nth-child(2) button", "#files li:nth-child(3) button"))
         val raw = evaluate(web, """(function(){if(window.__muxUnifiedFixture!=='synthetic-unified-export-v1')return null;

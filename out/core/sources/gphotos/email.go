@@ -146,13 +146,27 @@ var tagRe = regexp.MustCompile(`<[^>]*>`)
 
 func stripTags(s string) string { return html.UnescapeString(tagRe.ReplaceAllString(s, " ")) }
 
+const (
+	exportReady    = "data is ready"
+	exportTakeout  = "takeout"
+	exportDownload = "ready to download"
+)
+
+// MayContainExport reports whether a stored summary matches Exports' candidate wording.
+// The full notice parser and mailbox authentication still decide whether an export can run.
+func MayContainExport(summary string) bool {
+	summary = strings.ToLower(summary)
+	return strings.Contains(summary, exportReady) || strings.Contains(summary, exportTakeout) ||
+		strings.Contains(summary, exportDownload)
+}
+
 // Exports lists the export emails of the last 45 days, newest first, with how many of their parts
 // are read. blobs, when set, reads a stored message for its HTML.
 func Exports(ctx context.Context, st *store.Store, now time.Time, blobs func(ref string) ([]byte, error)) ([]Export, error) {
 	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, ts, payload, blob_ref, account_id FROM most_item
 		WHERE kind = 'email' AND NOT from_me AND ts >= ?
-		AND (summary LIKE '%data is ready%' OR summary LIKE '%Takeout%' OR summary LIKE '%ready to download%') ORDER BY ts DESC LIMIT 50`,
-		now.Add(-exportWindow).UnixMilli())
+		AND (summary LIKE ? OR summary LIKE ? OR summary LIKE ?) ORDER BY ts DESC LIMIT 50`,
+		now.Add(-exportWindow).UnixMilli(), "%"+exportReady+"%", "%"+exportTakeout+"%", "%"+exportDownload+"%")
 	if err != nil {
 		return nil, err
 	}

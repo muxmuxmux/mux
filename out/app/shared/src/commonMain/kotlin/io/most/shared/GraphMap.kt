@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -197,6 +198,7 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
     onBlank: () -> Unit = {}, focusedPhotos: Boolean = false, selectedPhotoKeys: Set<String> = emptySet(),
     placePins: List<PersonMapPlace> = emptyList(), allowExactAddresses: Boolean = true,
     peopleReadPending: Boolean = false, onContactPass: ((Boolean, Boolean) -> Unit)? = null,
+    onHoverPerson: ((GraphMapPerson, Boolean) -> Unit)? = null,
 ) {
     val services = rememberDeviceServices()
     val faces = remember(api) { mutableStateMapOf<String, ImageBitmap?>() }
@@ -376,7 +378,10 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
             val person = hitMapPerson(people, tap, maxOf(face / 2f + 6f * density.density, 13f * density.density), ::scaleOf, ::personAt)
             if (person != null) onPerson(person) else onBlank()
         })
-        Canvas(Modifier.fillMaxSize()
+        val hover = if (onHoverPerson == null) Modifier else Modifier.mapMouseHover(PointerEventType.Move) { point ->
+            hitMapPerson(people, point, face / 2, ::scaleOf, ::personAt)?.let { onHoverPerson(it, exact) }
+        }
+        Canvas(Modifier.fillMaxSize().then(hover)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = if (!interactive) null else { at ->
@@ -544,6 +549,9 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         })
     }
     var selection by remember { mutableStateOf<MapCardSelection?>(null) }
+    var hoveredPerson by remember(mapProfile, camera) { mutableStateOf<GraphMapPerson?>(null) }
+    var hoveredExact by remember(mapProfile, camera) { mutableStateOf(false) }
+    var hoveredPlace by remember(mapProfile, selectedPerson, camera) { mutableStateOf<String?>(null) }
     val placeSelection = selection as? MapCardSelection.Place
     val photoSelection = selection as? MapCardSelection.Photos
     var focusedPhotoChoice by rememberSaveable(selectedPerson) { mutableStateOf<Boolean?>(null) }
@@ -940,7 +948,9 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             val loaded = data
             val cam = visibleCamera
             when {
-                loaded != null && loaded.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
+                loaded != null && loaded.state != "on" -> {
+                    Text("Graph is off.", modifier = Modifier.padding(16.dp))
+                }
                 else -> {
                     val showExact = loaded?.geocode?.enabled == true
                     val exactShown = showExact && cam.zoom >= ExactAddressZoom
@@ -975,7 +985,16 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             layersLoading = opening || refreshing || focusLoading || photosLoading,
                             exactHomes = !shareState.framing, onPhotos = ::openPhotos, matchingPeople = prominence,
                             quietPhotos = matches.isNotEmpty() && selectedPerson == 0L,
-                            onBlank = { dismissDetail() },
+                            onBlank = {
+                                hoveredPerson = null
+                                hoveredPlace = null
+                                dismissDetail()
+                            },
+                            onHoverPerson = if (pickFor != 0L || shareState.framing) null else { person, exact ->
+                                hoveredPerson = person
+                                hoveredExact = exact
+                                hoveredPlace = null
+                            },
                             focusedPhotos = !shareState.framing && selectedPerson > 0,
                             selectedPhotoKeys = photoSelection?.keys.orEmpty(),
                             placePins = if (shareState.framing) emptyList() else focused?.markerPlaces.orEmpty(),
@@ -986,6 +1005,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                     if (!shareState.framing) focused?.let { focus ->
                         PersonMapPins(focus.markerPlaces, cam, placeSelection?.id,
                             onSelect = { selectDetail(MapCardSelection.Place(it.id)) },
+                            onHover = if (pickFor != 0L) null else { place -> hoveredPlace = place.id },
                             modifier = Modifier.matchParentSize(),
                             onVisiblePinDrawn = if (contactFramePassed) null else {
                                 { initialPhotos.reportContactPass(visibleContact = true, peoplePending = false) }
@@ -1086,6 +1106,23 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                     } ?: fallback
                     val cardVisible = !shareState.framing && !searchOpen && (profile != null || selection != null)
                     if (!shareState.framing) {
+                        val personAllowed = known?.archived != true && focused?.archived != true
+                        val selectedPlace = focused?.markerPlaces?.firstOrNull {
+                            personAllowed && it.id == (placeSelection?.id ?: hoveredPlace)
+                        }
+                        val visiblePerson = profile?.takeIf { personAllowed }
+                            ?: hoveredPerson?.takeIf { d.people[it.id.toString()] == it && !it.archived }
+                                ?.let { homeMarkerCard(it, exactShown && hoveredExact) }
+                        val selectedLocation = (selection as? MapCardSelection.Location)?.detail
+                            ?: selectedPlace?.detail()
+                            ?: photoSelection?.photos?.singleOrNull()?.mapLocationDetail()
+                        val location = selectedLocation?.target ?: fallback?.target?.takeIf { personAllowed && it.mapPoint() != null }
+                            ?: visiblePerson?.target?.takeIf { it.mapPoint() != null }
+                        val assistantPage = if (pickFor != 0L || searchOpen) null else muxAIMapPage(
+                            visiblePerson?.personId, visiblePerson?.name.orEmpty(), selectedPlace?.id, location,
+                            selectedLocation?.title.orEmpty(),
+                        )
+                        ReportMuxPageSelection(assistantPage)
                         MapBottomChrome(Modifier.fillMaxSize(), pickingLocation = pickFor != 0L,
                             card = {
                                 if (cardVisible) {
@@ -1252,7 +1289,7 @@ private fun MapLayerToggle(label: String, checked: Boolean, loading: Boolean = f
 /** The map's floating controls, top to bottom: search, share, location, plus, minus. */
 @Composable
 fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit,
-    onShare: (() -> Unit)? = null, locating: Boolean = false) {
+    onShare: (() -> Unit)? = null, locating: Boolean = false, extra: @Composable () -> Unit = {}) {
     val state = zoomControls(zoom)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         MapControlButton("Find a person or place", enabled = true, onClick = onSearch) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
@@ -1264,6 +1301,7 @@ fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLoca
         }
         MapControlButton("Zoom in", enabled = state.canZoomIn, onClick = { onZoom(1) }) { Text("+", fontSize = 22.sp) }
         MapControlButton("Zoom out", enabled = state.canZoomOut, onClick = { onZoom(-1) }) { Text("−", fontSize = 22.sp) }
+        extra()
     }
 }
 

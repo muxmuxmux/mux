@@ -12,12 +12,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 internal class ChatSearch {
     val field = SearchSession()
@@ -68,6 +74,8 @@ internal fun ChatSearchPanel(
     networks: List<String>,
     initialNetworks: List<String> = emptyList(),
     accountIds: List<String> = emptyList(),
+    conversationIds: Set<Long>? = null,
+    blastId: Long? = null,
     modifier: Modifier,
     fetch: suspend (TimelineQuery) -> List<TimelineEntry>,
     onPick: (TimelineEntry) -> Unit,
@@ -97,29 +105,29 @@ internal fun ChatSearchPanel(
         search = true,
         limit = 100,
     )
-    var results by remember(query) { mutableStateOf(emptyList<TimelineEntry>()) }
-    var loading by remember(query) { mutableStateOf(true) }
-    var error by remember(query) { mutableStateOf(false) }
-    var revision by remember { mutableStateOf(0) }
-    LaunchedEffect(api, query) {
-        api.client.events.collect {
-            if (it.type() in setOf("item.added", "item.changed", "hub.changed", "blast.changed")) {
-                results = emptyList()
-                revision++
+    val profile = LocalProfiles.current?.scopeId
+    val incognito = IncognitoState.on
+    val fetchCurrent by rememberUpdatedState(fetch)
+    var results by remember(api, query, profile, incognito, conversationIds, blastId) { mutableStateOf(emptyList<TimelineEntry>()) }
+    var loading by remember(api, query, profile, incognito, conversationIds, blastId) { mutableStateOf(true) }
+    var error by remember(api, query, profile, incognito, conversationIds, blastId) { mutableStateOf(false) }
+    LaunchedEffect(api, query, profile, incognito, conversationIds, blastId) {
+        refreshTimelineSearch(api.client.events, conversationIds, blastId, onInvalidate = {
+            results = emptyList()
+            loading = true
+            error = false
+        }) { stillCurrent ->
+            loading = true
+            error = false
+            try {
+                val hits = fetchCurrent(query).filter { it.item?.redacted != true }
+                if (stillCurrent()) results = hits
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (stillCurrent()) error = true
+            } finally {
+                if (stillCurrent()) loading = false
             }
-        }
-    }
-    LaunchedEffect(api, query, revision) {
-        loading = true
-        error = false
-        delay(200)
-        try {
-            results = fetch(query).filter { it.item?.redacted != true }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            error = true
-        } finally {
-            loading = false
         }
     }
     TimelineSearchResults(api, isVisualSearchType(query.types.singleOrNull()), results, loading, modifier, error) {
@@ -127,6 +135,56 @@ internal fun ChatSearchPanel(
         onPick(it)
     }
     return true
+}
+
+private enum class TimelineSearchUpdate { Ignore, Refresh, Invalidate }
+
+private fun JsonObject.searchUpdate(conversationIds: Set<Long>?, blastId: Long?): TimelineSearchUpdate {
+    val conversation = long("conversation_id") ?: (get("conversation") as? JsonObject)?.long("id")
+    val inScope = conversation == null || conversationIds == null || conversation in conversationIds
+    return when (type()) {
+        "item.added", "conversation.changed" -> if (inScope) TimelineSearchUpdate.Refresh else TimelineSearchUpdate.Ignore
+        "item.changed", "conversation.deleted", "conversation.removed" ->
+            if (inScope) TimelineSearchUpdate.Invalidate else TimelineSearchUpdate.Ignore
+        "blast.changed" -> if (blastId != null && long("id").let { it == null || it == blastId }) TimelineSearchUpdate.Refresh
+            else TimelineSearchUpdate.Ignore
+        "hub.changed", "calendar.changed" -> TimelineSearchUpdate.Refresh
+        "profiles.changed", "people.marks_changed", "account.removed", "archive.current.changed", "core.ready" ->
+            TimelineSearchUpdate.Invalidate
+        else -> TimelineSearchUpdate.Ignore
+    }
+}
+
+/** Each settled query gets one reader. Changes during a read queue at most one follow-up. */
+internal suspend fun refreshTimelineSearch(
+    events: Flow<JsonObject>,
+    conversationIds: Set<Long>?,
+    blastId: Long?,
+    onInvalidate: () -> Unit,
+    load: suspend (() -> Boolean) -> Unit,
+) = coroutineScope {
+    val refresh = Channel<Unit>(Channel.CONFLATED)
+    var revision = 0
+    launch {
+        events.collect { event ->
+            when (event.searchUpdate(conversationIds, blastId)) {
+                TimelineSearchUpdate.Ignore -> Unit
+                TimelineSearchUpdate.Refresh -> refresh.trySend(Unit)
+                TimelineSearchUpdate.Invalidate -> {
+                    revision++
+                    onInvalidate()
+                    refresh.trySend(Unit)
+                }
+            }
+        }
+    }
+    while (true) {
+        delay(200)
+        refresh.tryReceive()
+        val requestedRevision = revision
+        load { revision == requestedRevision }
+        refresh.receive()
+    }
 }
 
 @Composable

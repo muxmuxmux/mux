@@ -29,6 +29,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,8 @@ SIGNING_ITEMS = {
     "Contents/MacOS/mux-host": "mux-host",
     "Contents/MacOS/mux-auth": "mux-auth",
 }
+PROTECTED_RECEIPT = "protected-install.json"
+CDHASH = re.compile(r"[0-9a-f]{40}")
 
 
 def command(*argv, cwd=None, capture=True, check=True, log=None, env=None):
@@ -255,6 +258,75 @@ def read_json(path):
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def private_json(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
+                or info.st_nlink != 1 or info.st_size > 64 * 1024):
+            raise RuntimeError(f"Untrusted protected release record: {path.name}")
+        record = json.loads(stream.read())
+    if not isinstance(record, dict):
+        raise RuntimeError(f"Unrecognized protected release record: {path.name}")
+    return record
+
+
+def protected_identity(ref, cdhash):
+    if not isinstance(ref, str) or not SHA.fullmatch(ref) or not isinstance(cdhash, str) or not CDHASH.fullmatch(cdhash):
+        raise RuntimeError("Protected bundle needs an exact Git revision and CDHash")
+    return ref, cdhash
+
+
+def protected_schema(schema, binding):
+    if not isinstance(schema, dict) or not isinstance(schema.get("databases"), dict):
+        raise RuntimeError("Missing verified rollback schema")
+    for file, version in (("most.db", "store"), ("graph.db", "graph")):
+        db = schema["databases"].get(file)
+        if (not isinstance(db, dict) or db.get("version") != str(binding[version])
+                or not isinstance(db.get("digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", db["digest"])):
+            raise RuntimeError("Rollback schema fingerprint differs from its protected baseline")
+    if not isinstance(schema.get("sqlite"), list) or not schema["sqlite"]:
+        raise RuntimeError("Missing verified rollback SQLite dependencies")
+    return schema
+
+
+def checked_bundle(path, identity, repo, signing):
+    ref, expected = identity
+    signed(ref, repo)
+    if verified_release(path, ref) != expected:
+        raise RuntimeError(f"Protected bundle differs from its verified receipt: {path.name}")
+    require_signing(path, signing)
+
+
+def path_exists(path):
+    return os.path.lexists(path)
+
+
+def bundle_location(path, device):
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_dev != device:
+        raise RuntimeError(f"Untrusted protected bundle location: {path.name}")
+    return [info.st_dev, info.st_ino]
+
+
+def require_bundle_idle(path, device):
+    def invalid_walk(error):
+        raise error
+
+    for directory, children, files in os.walk(path, followlinks=False, onerror=invalid_walk):
+        for name in children + files:
+            info = (pathlib.Path(directory) / name).lstat()
+            if info.st_dev != device or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)
+                                              or stat.S_ISLNK(info.st_mode)):
+                raise RuntimeError("Protected bundle contains an unexpected mount or special file")
+    probe = subprocess.run(["/usr/sbin/lsof", "-Fp", "+D", path], check=False, capture_output=True, text=True, timeout=20)
+    if probe.returncode != 1 or probe.stdout or probe.stderr:
+        raise RuntimeError("Could not confirm the protected bundle is idle")
+
+
 def running():
     for name in ("mux", "mux-host"):
         result = command("/usr/bin/pgrep", "-x", name, check=False)
@@ -270,6 +342,7 @@ class Updater:
         self.state = state
         self.app = app
         self.slots = app.parent / ".mux-local-update"
+        self.protected_slots = self.slots
         self.rollback = self.slots / "rollback.app"
         self.receipt = state / "installed.json"
         self.pending = state / "request"
@@ -278,6 +351,41 @@ class Updater:
         self.transaction = state / "transaction.json"
         self.staged = state / "staged.json"
         self.log = state / "update.log"
+        self._update_lock = None
+
+    @classmethod
+    def for_coordinated_install(cls, state, app, primary_repo):
+        if (not primary_repo.is_absolute() or primary_repo.resolve() != primary_repo or
+                not (primary_repo / ".git").is_dir() or (primary_repo / ".git").is_symlink() or
+                pathlib.Path(command("git", "-C", primary_repo, "rev-parse", "--show-toplevel").stdout.strip()) != primary_repo):
+            raise RuntimeError("Protected storage requires the canonical primary Git checkout")
+        coordinator = primary_repo / "out/build/mux-coordinator"
+        root = coordinator / "recovery/macos-protected"
+        if root.resolve() != root:
+            raise RuntimeError("Protected storage cannot pass through a symlink")
+        ignored = command("git", "-C", primary_repo, "check-ignore", "--quiet", "--", root, check=False)
+        if ignored.returncode != 0:
+            raise RuntimeError("Protected storage must be ignored by Git")
+        ancestor = next(path for path in (root, *root.parents) if path.exists())
+        if ancestor.stat().st_dev != app.parent.stat().st_dev:
+            raise RuntimeError("Protected storage must share the application volume")
+        for path in (coordinator, root.parent, root):
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            cls.require_private(path)
+        updater = cls(state, app)
+        updater.protected_slots = root
+        updater.protected_device()
+        return updater
+
+    def protected_device(self):
+        root = self.protected_slots
+        self.require_private(root)
+        info = root.stat()
+        if not stat.S_ISDIR(info.st_mode):
+            raise RuntimeError("Protected storage must be a directory")
+        if root != self.slots and (root.resolve() != root or info.st_dev != self.app.parent.stat().st_dev):
+            raise RuntimeError("Protected storage changed location or volume")
+        return info.st_dev
 
     @contextlib.contextmanager
     def locked(self):
@@ -285,7 +393,11 @@ class Updater:
         self.require_private(self.state)
         with (self.state / "update.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            yield
+            self._update_lock = lock.fileno()
+            try:
+                yield
+            finally:
+                self._update_lock = None
 
     @staticmethod
     def require_private(path):
@@ -296,6 +408,165 @@ class Updater:
     def record(self, message):
         with self.log.open("a") as log:
             print(datetime.now().astimezone().isoformat(timespec="seconds"), message, file=log)
+
+    def protected_slot(self, slot):
+        if slot.parent != self.protected_slots or not slot.name.startswith("protected-"):
+            raise RuntimeError("Protected pair must be a direct child of the protected storage root")
+        self.require_private(slot)
+        device = self.protected_device()
+        bundle_location(slot, device)
+        cold = slot / "cold-store"
+        custody = {"cold-store": bundle_location(cold, device)}
+        for name in ("most.db", "graph.db"):
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                path = cold / (name + suffix)
+                if suffix and not path_exists(path):
+                    continue
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_dev != device or (not suffix and not info.st_size):
+                    raise RuntimeError("Protected pair is missing a regular cold database")
+                custody[path.name] = [info.st_ino, info.st_size, info.st_mtime_ns]
+        binding = private_json(slot / "rollback-binding.json")
+        if not binding or type(binding.get("cold_files_verified")) is not int or binding["cold_files_verified"] < 2:
+            raise RuntimeError("Protected pair has no cold snapshot verification")
+        return binding, custody
+
+    def finalize_protected_install(self, repo, receipt_path, receipt, *, prior_schema, older_rollback=None):
+        """Publish proof after a successful coordinated cutover, with its release lease still held."""
+        if self._update_lock is None or any(path_exists(path) for path in (self.transaction, self.staged)):
+            raise RuntimeError("Protected finalization needs the updater lock and no ordinary swap in progress")
+        lock = (self.state / "update.lock").lstat()
+        if not stat.S_ISREG(lock.st_mode) or not os.path.samestat(lock, os.fstat(self._update_lock)):
+            raise RuntimeError("Protected finalization requires the actual updater lock")
+        if not all(receipt.get(key) is True for key in (
+            "core_ready", "account_identity_fingerprint_matched", "archive_receipts_preserved",
+        )):
+            raise RuntimeError("Protected cutover has not passed its terminal verification")
+        slot = pathlib.Path(receipt["protected_pair"])
+        binding, custody = self.protected_slot(slot)
+        candidate = protected_identity(receipt.get("ref"), receipt.get("cdhash"))
+        prior = protected_identity(binding.get("prior_ref"), binding.get("prior_cdhash"))
+        if candidate != (binding.get("candidate_ref"), binding.get("candidate_cdhash")):
+            raise RuntimeError("Protected cutover receipt and candidate binding differ")
+        if not all(type(values.get(key)) is int and values[key] > 0 for values in (binding, receipt)
+                   for key in ("store", "graph")):
+            raise RuntimeError("Protected cutover requires the verified Store and Graph versions")
+        schema = protected_schema(prior_schema, binding)
+        signing = developer_id_profile(self.app)
+        checked_bundle(self.app, candidate, repo, signing)
+        bundle_location(slot / "previous.app", self.protected_device())
+        checked_bundle(slot / "previous.app", prior, repo, signing)
+        if older_rollback is not None:
+            older_rollback = list(protected_identity(*older_rollback))
+        previous_receipt = private_json(receipt_path)
+        if previous_receipt is not None and previous_receipt != receipt:
+            raise RuntimeError("Protected cutover would replace a different terminal receipt")
+        if previous_receipt is None:
+            write_json(receipt_path, receipt)
+
+        record = {"version": 1, "binding": binding, "cold_custody": custody,
+                  "prior_schema": schema, "older_rollback": older_rollback}
+        try:
+            completion = slot / PROTECTED_RECEIPT
+            previous_record = private_json(completion)
+            if previous_record is not None and previous_record != record:
+                raise RuntimeError("Protected pair already has a different completion record")
+            if previous_record is None:
+                write_json(completion, record)
+            before = shutil.disk_usage(self.protected_slots).free
+            self.retain_protected_bundles(repo, slot, record, signing)
+            self.record(f"Protected retention free-byte samples: {before} before, {shutil.disk_usage(self.protected_slots).free} after")
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+            self.record(f"Protected retention held: {error}")
+
+    def retain_protected_bundles(self, repo, current, current_record, signing):
+        # Follow the exact verified predecessor chain. A directory's name and time carry no authority.
+        device = self.protected_device()
+        by_candidate = {}
+        for slot in self.protected_slots.glob("protected-*"):
+            if slot == current:
+                continue
+            try:
+                self.require_private(slot)
+                record = private_json(slot / PROTECTED_RECEIPT)
+                if not record or type(record.get("version")) is not int or record["version"] != 1:
+                    continue
+                binding, custody = self.protected_slot(slot)
+                if binding != record.get("binding") or custody != record.get("cold_custody"):
+                    continue
+                candidate = protected_identity(binding.get("candidate_ref"), binding.get("candidate_cdhash"))
+                by_candidate.setdefault(candidate, []).append((slot, record))
+            except (OSError, RuntimeError, ValueError):
+                continue
+        entry = (current, current_record)
+        seen = set()
+        keep = {}
+        baseline = current_record["prior_schema"]
+        installed = tuple(current_record["binding"][key] for key in ("candidate_ref", "candidate_cdhash"))
+        while entry is not None:
+            slot, record = entry
+            if slot in seen:
+                break
+            seen.add(slot)
+            binding = record["binding"]
+            prior = protected_identity(binding.get("prior_ref"), binding.get("prior_cdhash"))
+            candidates = by_candidate.get(prior, [])
+            entry = candidates[0] if len(candidates) == 1 else None
+            previous = slot / "previous.app"
+            same_baseline = baseline == record.get("prior_schema")
+            try:
+                if slot == current or (len(keep) < 2 and same_baseline and path_exists(previous)):
+                    bundle_location(previous, device)
+                    checked_bundle(previous, prior, repo, signing)
+                    if prior != installed:
+                        keep[prior] = str(previous.relative_to(self.protected_slots))
+                    self.retire_protected_bundle(slot, "swap.app", prior, repo, signing, device,
+                                                 [str(previous.relative_to(self.protected_slots))])
+                elif len(keep) == 2 and same_baseline:
+                    for leaf in ("swap.app", "previous.app"):
+                        self.retire_protected_bundle(slot, leaf, prior, repo, signing, device, list(keep.values()))
+                older = record.get("older_rollback")
+                if (isinstance(older, list) and len(older) == 2 and path_exists(self.rollback)
+                        and (path_exists(slot / "older-rollback.app") or path_exists(slot / "retiring-older-rollback.app"))):
+                    canonical = protected_identity(*older)
+                    if bundle_hash(self.rollback) == canonical[1]:
+                        checked_bundle(self.rollback, canonical, repo, signing)
+                        self.retire_protected_bundle(slot, "older-rollback.app", canonical, repo, signing, device,
+                                                     [self.rollback.name])
+            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+                self.record(f"Protected retention held for {slot.name}: {error}")
+
+    def retire_protected_bundle(self, slot, leaf, identity, repo, signing, device, keepers):
+        bundle = slot / leaf
+        retiring = slot / f"retiring-{leaf}"
+        marker = slot / f"retirement-{leaf}.json"
+        prior = private_json(marker)
+        if path_exists(retiring):
+            location = bundle_location(retiring, device)
+            if path_exists(bundle):
+                raise RuntimeError(f"Cannot resume retirement of unrecognized bundle: {leaf}")
+            require_bundle_idle(retiring, device)
+        elif path_exists(bundle):
+            location = bundle_location(bundle, device)
+            checked_bundle(bundle, identity, repo, signing)
+            require_bundle_idle(bundle, device)
+        else:
+            return
+        pinned = {"bundle": list(identity), "location": location}
+        if prior is not None and any(prior.get(key) != value for key, value in pinned.items()):
+            raise RuntimeError(f"Unable to retire a replaced bundle: {leaf}")
+        if not shutil.rmtree.avoids_symlink_attacks:
+            raise RuntimeError("Safe protected directory removal is unavailable")
+        if path_exists(bundle):
+            if prior is None:
+                write_json(marker, {**pinned, "keepers": keepers})
+            bundle.rename(retiring)
+        elif prior is None:
+            raise RuntimeError(f"Missing retirement record for {leaf}")
+        if location != bundle_location(retiring, device):
+            raise RuntimeError(f"Cannot safely remove protected bundle: {leaf}")
+        shutil.rmtree(retiring)
+        self.record(f"Retired protected bundle {slot.name}/{leaf}")
 
     def stage_path(self, ref):
         if not SHA.fullmatch(ref):

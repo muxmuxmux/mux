@@ -297,6 +297,9 @@ func (c *Core) setPrivacy(p privacyParams) error {
 		}
 	}
 	if p.Incognito != nil {
+		if *p.Incognito {
+			c.cancelAnalyzerOpportunity("incognito")
+		}
 		c.ownPresenceChanged("")
 	}
 	c.publish(map[string]any{"type": "settings.changed", "settings": c.settingsView()})

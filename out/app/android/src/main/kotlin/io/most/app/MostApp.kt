@@ -53,7 +53,9 @@ class MostApp : Application() {
         io.most.shared.OneTimeCodeNotices.withdraw = { itemId -> CodeNotifications.cancel(this, CodeNotifications.notificationId(itemId)) }
         // On-device transcription (apps.md "On-device language tools").
         io.most.shared.LanguageTools.speech = io.most.shared.AndroidSpeechEngine(this)
-        io.most.shared.installAndroidTranslation(this)
+        io.most.shared.installAndroidTranslation(this) { from, to, text ->
+            MostNative.nanoTranslationPrompt(from, to, text)
+        }
         // Friends' voices (talk-mode.md "Friends' voices"); none in the F-Droid edition.
         io.most.shared.installAndroidVoiceClone(this)
         // Talk mode's own voices, downloaded only on the user's tap (talk-mode.md "mux voices").

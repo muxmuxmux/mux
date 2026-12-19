@@ -96,6 +96,7 @@ actual fun EmailWebView(
     val owner = LocalMacEmailWindow.current
     val covered = LocalEmailWebViewCovered.current
     val overlayCoversEmail by rememberUpdatedState(covered)
+    val assistantFootprint by rememberUpdatedState(LocalFloatingMuxAIFootprint.current)
     var live by remember(document, allowRemote, zoom, size, owner) { mutableStateOf(false) }
     var contentHeight by remember(document) { mutableIntStateOf(0) }
     var scroll by remember(document) { mutableFloatStateOf(0f) }
@@ -135,8 +136,11 @@ actual fun EmailWebView(
                 if (!attached && owner?.isDisplayable == true) {
                     attached = MacEmailNative.attach(handle, owner, MacEmailNative.jawt)
                 }
+                // The same Compose snapshot used under menus stays interactive for scroll and links.
+                // Only views crossing the assistant's clipped footprint need to leave the native layer.
                 val wantsLive = attached && !overlayCoversEmail && image != null && geometry?.fullyVisible == true &&
-                    owner != null && !geometry.overlapsPopup(owner, density)
+                    owner != null && assistantFootprint?.overlaps(geometry.visibleBounds) != true &&
+                    !geometry.overlapsPopup(owner, density)
                 if (live && !wantsLive) {
                     MacEmailNative.place(handle, 0, 0, 0, 0, false)
                     live = false

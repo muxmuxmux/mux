@@ -17,7 +17,7 @@ func TestStoryPrefetchKeepsAnExactReadWhenItBecomesCurrent(t *testing.T) {
 		t.Fatal("duplicate exact read started")
 	}
 	next := p
-	next.Key, next.CurrentKey = "ig:account-a:story-b", p.Key
+	next.Key, next.CurrentKey = "fb:account-a:story-b", p.Key
 	if duplicate, _ := f.update(context.Background(), next); duplicate != nil || ctx.Err() != nil {
 		t.Fatal("advance interrupted the read for the story becoming current")
 	}
@@ -45,7 +45,7 @@ func TestStoryPrefetchKeepsAnExactReadWhenItBecomesCurrent(t *testing.T) {
 }
 
 func TestStoryPrefetchOnlyStartsKnownMediaReadRoutes(t *testing.T) {
-	for _, key := range []string{"", "tg:account:story", "wa:account:status", "sg:account:story"} {
+	for _, key := range []string{"", "ig:account:story", "tg:account:story", "wa:account:status", "sg:account:story"} {
 		var f storyPrefetch
 		if job, _ := f.update(context.Background(), storyPrefetchRequest{Viewer: "viewer", PersonID: 2, Key: key}); job != nil {
 			job.cancel()

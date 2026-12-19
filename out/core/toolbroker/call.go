@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"most/core/prompts"
 )
 
 const (
@@ -23,24 +25,27 @@ type Call struct {
 	Tool      string
 	Source    Source
 	SessionID string
-	Grant     Grant // a copy of the live grant
-	Profile   string
-	Args      json.RawMessage
+	// SessionStartedAt is the host's stable start time for relative requests that need review.
+	SessionStartedAt time.Time
+	Grant            Grant // a copy of the live grant
+	Profile          string
+	Args             json.RawMessage
 	// Approved is set when a valid single-use approval ref for exactly this call was consumed, or
 	// the call's group is allowed by the user's settings (then AutoApproved is set too).
 	Approved bool
 	// AutoApproved is set when the user's settings allowed the action, so no card was shown: a
 	// device tool skips its own consent card then (phone-tools.md).
 	AutoApproved bool
-	// RequestID is the client's stable request ID for proposal idempotency, when given.
+	// RequestID is the client's stable request ID for operation idempotency, when given.
 	RequestID string
 	// OperationID correlates an approved execution with its proposal.
 	OperationID string
 
-	b     *Broker
-	epoch uint64
-	key   string
-	now   time.Time
+	b            *Broker
+	epoch        uint64
+	key          string
+	now          time.Time
+	intentScopes []Scope
 	// gate is why the safety gate sent an allowed action to a card, for the card to show.
 	gate string
 }
@@ -53,7 +58,9 @@ func (c *Call) Decode(v any) error {
 	d := json.NewDecoder(bytes.NewReader(c.Args))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return Errorf(ErrInvalidArgument, "invalid arguments: %s", strings.TrimPrefix(err.Error(), "json: "))
+		detail := strings.TrimPrefix(err.Error(), "json: ")
+		message := prompts.MustRender("tool-runtime/responses/validation/arguments/failure.mustache", map[string]any{"detail": detail})
+		return Errorf(ErrInvalidArgument, "%s", message)
 	}
 	return nil
 }
@@ -151,7 +158,9 @@ func (c *Call) OpenCursor(cursor string, v any) error {
 func canonicalDigest(args json.RawMessage, extra ...[]byte) string {
 	var v any
 	if len(args) > 0 {
-		_ = json.Unmarshal(args, &v)
+		d := json.NewDecoder(bytes.NewReader(args))
+		d.UseNumber()
+		_ = d.Decode(&v)
 	}
 	if m, ok := v.(map[string]any); ok {
 		delete(m, "request_id")

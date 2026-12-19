@@ -552,7 +552,7 @@ func (s *Store) scopedPersonTimeline(ctx context.Context, personID int64, profil
 		return nil, err
 	}
 	for _, item := range items {
-		out = append(out, &TimelineEntry{Type: "item", TS: item.TS, Network: networks[item.AccountID], Item: item, CursorID: item.ID})
+		out = append(out, &TimelineEntry{Type: "item", TS: item.timelineTS(), Network: networks[item.AccountID], Item: item, CursorID: item.ID})
 	}
 	if !project {
 		return out, nil

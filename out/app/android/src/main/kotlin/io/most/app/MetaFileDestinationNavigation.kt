@@ -2,34 +2,46 @@ package io.most.app
 
 /** One foreground navigation from an already-verified file selection. */
 internal class MetaFileDestinationNavigation {
-    private data class Armed(
-        val selection: Any, val navigation: Int, val started: Long, val appDriven: Boolean, val redirectOnly: Boolean = false,
-    )
+    data class Match(val selection: Any, val source: String, val started: Long, val redirect: Boolean)
+
+    private data class Armed(val match: Match, val navigation: Int, val appDriven: Boolean, val admittedUrl: String? = null)
     private var armed: Armed? = null
 
-    fun arm(selection: Any, navigation: Int, now: Long, appDriven: Boolean = false) {
-        armed = Armed(selection, navigation, now, appDriven)
+    fun arm(selection: Any, navigation: Int, source: String, now: Long, appDriven: Boolean = false) {
+        armed = Armed(Match(selection, source, now, redirect = false), navigation, appDriven)
     }
 
-    /**
-     * Keeps a consumed selection for the server redirects of the same admitted navigation, such as
-     * Facebook's front-host download link redirecting to its file host. Only a redirect within
-     * [REDIRECT_WINDOW_MS] can take it, once; any input or lifecycle change still clears it.
-     */
-    fun carry(selection: Any, now: Long) {
-        armed = Armed(selection, -1, now, appDriven = true, redirectOnly = true)
+    /** Only a redirect from an admitted GET may use the selection after its provisional start. */
+    fun carry(match: Match, url: String) {
+        armed = Armed(match.copy(redirect = true), -1, appDriven = true, admittedUrl = url)
     }
 
     fun clear() { armed = null }
 
-    /** Even an admitted navigation consumes the arm; later redirects are not a new file tap. */
-    fun consume(navigation: Int, now: Long, hasGesture: Boolean, redirect: Boolean): Any? {
+    fun pageStarted(url: String, now: Long): Boolean {
+        val admitted = armed
+        if (admitted?.admittedUrl == url && now - admitted.match.started in 0L..REDIRECT_WINDOW_MS) return true
+        clear()
+        return false
+    }
+
+    fun pageCommitted(url: String): Boolean {
+        if (armed?.admittedUrl != url) return false
+        clear()
+        return true
+    }
+
+    fun consume(navigation: Int, now: Long, hasGesture: Boolean, redirect: Boolean): Match? {
         val selected = armed ?: return null
-        armed = null
-        if (selected.redirectOnly) return selected.selection.takeIf { redirect && now - selected.started in 0L..REDIRECT_WINDOW_MS }
-        return selected.selection.takeIf {
-            selected.navigation == navigation && now - selected.started in 0L..2_000L &&
-                (selected.appDriven || hasGesture) && !redirect
+        clear()
+        val age = now - selected.match.started
+        return if (selected.admittedUrl != null) {
+            selected.match.takeIf { redirect && age in 0L..REDIRECT_WINDOW_MS }
+        } else {
+            selected.match.takeIf {
+                selected.navigation == navigation && age in 0L..2_000L &&
+                    (selected.appDriven || hasGesture) && !redirect
+            }
         }
     }
 

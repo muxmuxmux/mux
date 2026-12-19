@@ -12,9 +12,9 @@ import (
 
 func (f *mcpFixture) openAssistant(t *testing.T) tb.Principal {
 	t.Helper()
-	p, err := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-" + t.Name(),
+	p, err := f.c.openAssistantToolSession(tb.Session{Source: tb.SourceMuxAI, ID: "turn-" + t.Name(),
 		Grant: tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true,
-			Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}, Policy: f.c.AssistantApprovalPolicy()},
+			Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}},
 		Limits: tb.Limits{ReadsPerMinute: 1000, ReadBurst: 1000}})
 	if err != nil {
 		t.Fatal(err)
@@ -97,5 +97,30 @@ func TestStoredPolicyKeepsValidChoicesPastAnUnknownGroup(t *testing.T) {
 	if pol.Decide(tb.GroupSend) != tb.DecisionAllow || pol.Decide(tb.GroupOrganize) != tb.DecisionAllow ||
 		pol.Decide(tb.GroupDelete) != tb.DecisionAsk || len(pol) != 2 {
 		t.Fatalf("policy = %v", pol)
+	}
+}
+
+func TestAssistantPolicySaveReachesAlreadyOpenToolSessions(t *testing.T) {
+	f := newMCPFixture(t)
+	sent := f.fakeSend()
+	p := f.openAssistant(t)
+	mcp := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true,
+		Scopes: []tb.Scope{tb.ScopeChats, tb.ScopeChatSend}, Policy: tb.Policy{tb.GroupSend: tb.DecisionNever}})
+	pending := f.proposeSend(p, f.signal)
+	if pending.Proposal == nil || sent.calls != 0 {
+		t.Fatalf("default Ask = %+v, sends %d", pending, sent.calls)
+	}
+	_, _, err := f.c.handleApprovalPolicy("approval.policy.set", json.RawMessage(`{"group":"send","decision":"allow"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := f.c.broker.Proposal(pending.Proposal.ID); p.State != tb.OpPending || sent.calls != 0 {
+		t.Fatalf("configuration change dispatched an existing card: %+v", p)
+	}
+	if r := f.proposeSend(mcp, f.signal); r.Error == nil || sent.calls != 0 {
+		t.Fatalf("assistant setting changed an external client policy: %+v", r)
+	}
+	if r := f.proposeSend(p, f.signal); r.Error != nil || r.Proposal != nil || sent.calls != 1 {
+		t.Fatalf("existing session did not get Allow: %+v, sends %d", r, sent.calls)
 	}
 }

@@ -270,7 +270,8 @@ private fun ArchiveImportDialog(
                                 chosen = if (selected) chosen + id else chosen - id
                             }
                         }
-                        proof.counts["contact_decisions"]?.takeIf { it > 0 }?.let { Text("Contact merge and split decisions · $it") }
+                        proof.counts["contact_pins"]?.takeIf { it > 0 }?.let { Text("Contact pin records · $it") }
+                        proof.counts["contact_decisions"]?.takeIf { it > 0 }?.let { Text("Contact review decisions · $it") }
                         proof.counts["contact_decision_conflicts"]?.takeIf { it > 0 }?.let {
                             Text("Decisions that differ from existing contacts · $it. Your existing contacts keep their grouping.")
                         }
@@ -317,7 +318,8 @@ private fun ArchiveImportDialog(
 private fun archiveCategoryName(category: String): String =
     archiveCategories[category] ?: when (category) {
         "accounts" -> "Account descriptors"
-        "contact_decisions" -> "Contact merge and split decisions"
+        "contact_decisions" -> "Contact review decisions"
+        "contact_pins" -> "Contact pin records"
         else -> archiveLabel(category)
     }
 

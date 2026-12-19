@@ -6,7 +6,6 @@ import pathlib
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import uuid
 
 sys.dont_write_bytecode = True
@@ -26,7 +25,7 @@ def helper(root, identifier, method, **fields):
     return json.loads(proc.stdout) if proc.returncode == 0 else {"ok": False}
 
 
-with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
+with fixture.fixture_directory() as directory:
     root = pathlib.Path(directory)
     for name, contents, expected in [
         ("empty.age", b"", "archive is empty (0 bytes)"),

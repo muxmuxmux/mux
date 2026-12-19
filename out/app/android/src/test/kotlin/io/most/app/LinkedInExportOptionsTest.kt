@@ -90,4 +90,33 @@ class LinkedInExportOptionsTest {
             "https://alice@www.linkedin.com/dms/archive.zip",
         )) assertNull(verifiedLinkedInDownloadUrl(url, pageUrl))
     }
+    @Test
+    fun aSetupNavigationCannotPoisonTheLaterDownloadResult() {
+        val handoff = LinkedInArchiveHandoff()
+        val archiveEndpoint = "https://www.linkedin.com/mysettings-api/settingsApiArchivedMemberDataDownload?token=synthetic"
+        handoff.recordBlockedNavigation("GET", redirect = true)
+        assertNull(handoff.httpIssue(archiveEndpoint, "GET", 500))
+        handoff.beginSelection()
+        assertEquals("link_timeout", handoff.missingCallbackIssue())
+        assertEquals("provider_error", handoff.httpIssue(archiveEndpoint, "GET", 500))
+        assertNull(handoff.httpIssue(archiveEndpoint, "POST", 500))
+        assertNull(handoff.httpIssue("https://www.linkedin.com/settings", "GET", 500))
+        handoff.recordBlockedNavigation("POST", redirect = true)
+        handoff.recordBlockedNavigation("GET", redirect = false)
+        assertEquals("link_timeout", handoff.missingCallbackIssue())
+        handoff.recordBlockedNavigation("GET", redirect = true)
+        assertEquals("link_origin", handoff.missingCallbackIssue())
+    }
+
+    @Test
+    fun rejectedCallbackDiagnosticsContainOnlyFixedClasses() {
+        val bare = "https://linkedin.com/mysettings-api/settingsApiArchivedMemberDataDownload?token=synthetic"
+        assertNull(verifiedLinkedInDownloadUrl(bare, pageUrl))
+        assertEquals("file destination rejected class=HttpsOrigin origin=LinkedInBare", rejectedLinkedInArchiveCallback(bare))
+        assertEquals("file destination rejected class=Blob",
+            rejectedLinkedInArchiveCallback("blob:https://www.linkedin.com/synthetic"))
+        assertEquals("file destination rejected class=HttpsOrigin origin=Unknown",
+            rejectedLinkedInArchiveCallback("https://linkedin.com.example.org/archive?token=synthetic"))
+    }
+
 }

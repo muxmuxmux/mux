@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"most/core/muxai"
 	"most/core/muxfollowup"
 	"most/core/muxrules"
+	"most/core/prompts"
 	"most/core/store"
 	"most/core/toolbroker"
 )
@@ -100,15 +102,9 @@ func (c *Core) muxAITurnText(turnID string) (string, bool) {
 // app and the platform's alarm.
 func (c *Core) muxAIFollowupChanged(ctx context.Context, ev muxfollowup.Event) {
 	f := ev.Followup
-	var text string
-	switch ev.Kind {
-	case "created":
-		text = fmt.Sprintf("Follow-up set for %s: %q", muxfollowup.Describe(f), f.Instruction)
-	case "edited":
-		text = fmt.Sprintf("Follow-up changed, now %s: %q", muxfollowup.Describe(f), f.Instruction)
-	case "cancelled":
-		text = fmt.Sprintf("Follow-up cancelled: %q", f.Instruction)
-	}
+	text := prompts.MustRender("muxai/scheduled/responses/cards/followup-changed.mustache", map[string]any{
+		ev.Kind: true, "when": muxfollowup.Describe(f), "instruction": strconv.Quote(f.Instruction),
+	})
 	if text != "" {
 		card := muxai.Item{ID: "fu_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard, Text: text}
 		card.Result, _ = json.Marshal(map[string]any{"card": "followup", "followup_id": f.ID, "event": ev.Kind,
@@ -164,10 +160,9 @@ func (c *Core) fireMuxAIFollowups() {
 	}
 }
 
-// muxAIFollowupInstructions adds what a scheduled run may do to the mux assistant's instructions.
-const muxAIFollowupInstructions = muxAIInstructions + `
-
-This turn is a scheduled follow-up the user set earlier; they are not in the chat right now. The user's message is their own instruction, saved when they asked. Do what it asks with the tools you have and report the result briefly. You cannot ask the user anything in this turn. When the instruction asks you to send or reply and you have mux.send_message or mux.send_email, call it directly; do not ask first and do not just write the text here. Report only the outcome the tool returned: never say something was sent unless the result says so, and never send again after a failed or unclear result. If the tool says the send needs the user's tap (a network or an Incognito chat that always needs one), or the instruction needs an action you have no tool for here, such as sending, drafting or changing something, call mux.needs_tap with the kind of action and say in one sentence what you would do; the user can then ask for it.`
+func renderMuxAIFollowupInstructions() (string, error) {
+	return prompts.Render("muxai/scheduled/request.mustache", map[string]any{"separator": "\n\n"})
+}
 
 // runMuxAIFollowup runs one claimed follow-up as a background turn and posts its cards.
 func (c *Core) runMuxAIFollowup(run muxfollowup.Run) {
@@ -183,39 +178,42 @@ func (c *Core) runMuxAIFollowup(run muxfollowup.Run) {
 		c.postMuxAIFollowupOff(ctx, h, f)
 		return
 	}
-	due := muxai.Item{ID: "fud_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
-		Text: fmt.Sprintf("Scheduled follow-up: %q", f.Instruction)}
+	values := map[string]any{"instruction": strconv.Quote(f.Instruction)}
 	if run.Late {
-		due.Text += "\n" + muxfollowup.LateLabel(run)
+		values["late"] = muxfollowup.LateLabel(run)
 	}
+	due := muxai.Item{ID: "fud_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
+		Text: prompts.MustRender("muxai/scheduled/responses/cards/followup-due.mustache", values)}
 	due.Result, _ = json.Marshal(map[string]any{"card": "followup_due", "followup_id": f.ID,
 		"scheduled_ts": run.Scheduled.UnixMilli(), "ran_ts": run.RanAt.UnixMilli(), "late": run.Late})
 	_ = h.Append(ctx, due)
 
 	skip := func(reason string) {
 		card := muxai.Item{ID: "fus_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
-			Text: fmt.Sprintf("Scheduled follow-up skipped: %s. %q", reason, f.Instruction)}
+			Text: prompts.MustRender("muxai/scheduled/responses/cards/followup-skipped.mustache", map[string]any{
+				"reason": reason, "instruction": strconv.Quote(f.Instruction),
+			})}
 		card.Result, _ = json.Marshal(map[string]any{"card": "followup_skipped", "followup_id": f.ID})
 		_ = h.AppendNotify(ctx, card)
 	}
 	prov, provider, model, err := c.muxAISelected()
 	if err != nil {
-		skip("no mux assistant account is ready")
+		skip(prompts.MustRender("muxai/scheduled/responses/cards/followup-skip-reason.mustache", map[string]any{"account_not_ready": true}))
 		return
 	}
 	if c.muxAIProviderHealth(ctx, prov.ID) != muxrules.HealthOK {
-		skip("the mux assistant account needs you to sign in again")
+		skip(prompts.MustRender("muxai/scheduled/responses/cards/followup-skip-reason.mustache", map[string]any{"sign_in": true}))
 		return
 	}
 	rules, err := c.muxAIRules()
 	if err != nil {
-		skip("the background budget is unavailable")
+		skip(prompts.MustRender("muxai/scheduled/responses/cards/followup-skip-reason.mustache", map[string]any{"budget_unavailable": true}))
 		return
 	}
 	bg := rules.Background(ctx)
 	res, err := rules.ReserveRun(ctx, "followup", f.ID, prov.ID)
 	if err != nil {
-		skip("the background budget is unavailable")
+		skip(prompts.MustRender("muxai/scheduled/responses/cards/followup-skip-reason.mustache", map[string]any{"budget_unavailable": true}))
 		return
 	}
 	switch res.Reason {
@@ -224,10 +222,10 @@ func (c *Core) runMuxAIFollowup(run muxfollowup.Run) {
 		c.postMuxAIFollowupOff(ctx, h, f)
 		return
 	case "followup_daily_runs":
-		skip(fmt.Sprintf("it already ran %d times today", bg.Limits.DailyRuns))
+		skip(prompts.MustRender("muxai/scheduled/responses/cards/followup-skip-reason.mustache", map[string]any{"daily_runs": true, "limit": bg.Limits.DailyRuns}))
 		return
 	default:
-		skip("the account's daily background budget is used up")
+		skip(prompts.MustRender("muxai/scheduled/responses/cards/followup-skip-reason.mustache", map[string]any{"budget_used": true}))
 		return
 	}
 	// Stopping Core stops the turn; the cards are still written.
@@ -240,7 +238,7 @@ func (c *Core) runMuxAIFollowup(run muxfollowup.Run) {
 // Off. It does not notify.
 func (c *Core) postMuxAIFollowupOff(ctx context.Context, h *muxai.History, f muxfollowup.Followup) {
 	card := muxai.Item{ID: "fus_" + newMuxAIRandom(), Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
-		Text: fmt.Sprintf("Skipped: background AI is off. Scheduled follow-up: %q", f.Instruction)}
+		Text: prompts.MustRender("muxai/scheduled/responses/cards/followup-off.mustache", map[string]any{"instruction": strconv.Quote(f.Instruction)})}
 	card.Result, _ = json.Marshal(map[string]any{"card": "followup_skipped", "followup_id": f.ID, "reason": muxrules.ReasonOff})
 	_ = h.Append(ctx, card)
 }
@@ -274,10 +272,9 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 		return followupTurn{status: muxai.StatusFailed, err: err}
 	}
 	b := c.muxAIBroker()
-	bp, err := b.Open(toolbroker.Session{Source: toolbroker.SourceMuxAIBackground, ID: turnID,
+	bp, err := c.openAssistantToolSession(toolbroker.Session{Source: toolbroker.SourceMuxAIBackground, ID: turnID,
 		Grant: toolbroker.Grant{Profiles: []string{f.Profile}, AllAccounts: true,
-			Scopes: append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...),
-			Policy: c.BackgroundApprovalPolicy()}})
+			Scopes: append(slices.Clone(toolbroker.ReadScopes), toolbroker.ActionScopes...)}})
 	if err != nil {
 		return followupTurn{status: muxai.StatusFailed, err: err}
 	}
@@ -289,16 +286,20 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 	ctxData, _ := json.Marshal(map[string]any{"followup_id": f.ID, "context": f.Context,
 		"scheduled_for_local": f.Local, "zone": f.Zone, "now": c.now().In(c.muxAIZone()).Format(time.RFC3339)})
 	sess.items = []muxai.Item{
-		{ID: "fuc_" + turnID, Kind: muxai.KindCard, Trust: muxai.TrustHostCard, Text: "scheduled follow-up", Result: ctxData},
+		{ID: "fuc_" + turnID, Kind: muxai.KindCard, Trust: muxai.TrustHostCard, Text: prompts.MustRender("muxai/scheduled/includes/run-label.mustache", nil), Result: ctxData},
 		// The user's own words, saved from their message when they asked (muxfollowup.BindInstruction).
 		{ID: "u_" + turnID, Kind: muxai.KindUser, Trust: muxai.TrustUserInstruction, Text: f.Instruction},
 	}
 	tap := &muxfollowup.TapRegistry{}
 	sendLog := &bgSendLog{c: c, h: h, source: "followup", sourceID: f.ID,
 		inner: &muxai.BrokerRegistry{Broker: b, Principal: bp, Intent: intent.BrokerScopes(), Profile: f.Profile, Zone: c.muxAIZone}}
+	instructions, err := renderMuxAIFollowupInstructions()
+	if err != nil {
+		return followupTurn{status: muxai.StatusFailed, err: err}
+	}
 	turn := &muxai.Turn{
 		Principal: muxai.Principal{Profile: f.Profile, Account: account, TurnID: turnID, Epoch: 1, Background: true, Intent: intent},
-		Provider:  provider, Model: model, Instructions: muxAIFollowupInstructions,
+		Provider:  provider, Model: model, Instructions: instructions,
 		Registries: muxai.Registries{sendLog, tap},
 		Session:    sess, MaxCalls: run.Calls, MaxTokens: run.Tokens, Now: c.now, Zone: c.muxAIZone,
 	}
@@ -327,7 +328,8 @@ func (c *Core) runMuxAIFollowupTurn(ctx context.Context, f muxfollowup.Followup,
 			var r struct {
 				Status string `json:"status"`
 			}
-			if json.Unmarshal(it.Result, &r) == nil && (r.Status == "approval_required" || r.Status == "not_permitted") &&
+			if json.Unmarshal(it.Result, &r) == nil &&
+				(r.Status == "approval_required" || r.Status == "not_permitted" || r.Status == "request_not_recognized") &&
 				!slices.Contains(out.wanted, "other_change") {
 				out.wanted = append(out.wanted, "other_change")
 			}
@@ -358,7 +360,7 @@ func (c *Core) postMuxAIFollowupResult(ctx context.Context, h *muxai.History, f 
 	}
 	if out.status != muxai.StatusCompleted && out.text == "" {
 		card := muxAIErrorCard(out.err)
-		card.Text = "Scheduled follow-up did not finish. " + card.Text
+		card.Text = prompts.MustRender("muxai/scheduled/responses/cards/followup-unfinished.mustache", map[string]any{"error": card.Text})
 		_ = h.AppendNotify(ctx, card)
 	}
 	c.publish(map[string]any{"type": "muxai.turn", "conversation_id": h.ConvID, "status": out.status,

@@ -7,6 +7,7 @@
 # Output: out/app/android/build/outputs/apk/debug/android-debug.apk
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+python3 "$ROOT/scripts/sync-prompts.py" --check
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 
 "$ROOT/scripts/go-cache-guard.sh"

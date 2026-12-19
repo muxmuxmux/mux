@@ -21,7 +21,7 @@ type Entry struct {
 	ID         int64           `json:"id"`
 	ClientID   string          `json:"client_id"`
 	Time       time.Time       `json:"time"`
-	Kind       string          `json:"kind"` // connected, disconnected, request, response, proposal, status
+	Kind       string          `json:"kind"` // request, response or proposal
 	CallID     string          `json:"call_id,omitempty"`
 	Tool       string          `json:"tool,omitempty"`
 	Args       json.RawMessage `json:"args,omitempty"`
@@ -150,7 +150,9 @@ func (d *DB) pruneActivity(ctx context.Context, clientID string, now time.Time) 
 	return err
 }
 
-// Entries pages a client's activity, newest first, before the given entry ID (0 = newest).
+// Entries pages a client's tool activity, newest first, before the given entry ID (0 = newest).
+// Older stores may also contain connection or protocol status rows. Leave those out before
+// limiting the results so they cannot hide recent calls or become an Inbox preview.
 func (d *DB) Entries(ctx context.Context, clientID string, before int64, limit int) ([]*Entry, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -159,6 +161,7 @@ func (d *DB) Entries(ctx context.Context, clientID string, before int64, limit i
 		before = 1<<62 - 1
 	}
 	rows, err := d.sql.QueryContext(ctx, `SELECT id, entry_json FROM mcp_activity WHERE client_id = ? AND id < ?
+		AND CASE WHEN json_valid(entry_json) THEN json_extract(entry_json, '$.kind') END IN ('request', 'response', 'proposal')
 		ORDER BY id DESC LIMIT ?`, clientID, before, limit)
 	if err != nil {
 		return nil, err

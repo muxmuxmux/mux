@@ -29,7 +29,7 @@ class HubButtonsOffscreenTest {
         val scene = ImageComposeScene(width, 760, Density(1f)) {
             MaterialTheme {
                 Scaffold(floatingActionButton = {
-                    HubButtonStack(buttons, visible = true, onClick = {}, mux = {}, onPlaced = { b, r -> placed[b] = r })
+                    HubButtonStack(buttons, visible = true, onClick = {}, onPlaced = { b, r -> placed[b] = r })
                 }) { Box(Modifier.fillMaxSize()) }
             }
         }
@@ -44,8 +44,8 @@ class HubButtonsOffscreenTest {
 
     @Test
     fun stackRisesFromTheCornerInOrderWithEqualSizesAndNoOverlap() {
-        val all = hubButtons(canDial = true, floating = FloatingMux.Chat)
-        assertEquals(listOf(HubButton.Search, HubButton.New, HubButton.DialPad, HubButton.Mux), all)
+        val all = hubButtons(canDial = true)
+        assertEquals(listOf(HubButton.Search, HubButton.New, HubButton.DialPad), all)
         for (width in listOf(360, 412)) {
             val placed = place(width, all)
             assertEquals(all.toSet(), placed.keys, "every button is placed at $width dp")
@@ -65,11 +65,9 @@ class HubButtonsOffscreenTest {
 
     @Test
     fun absentButtonsCollapseTheStack() {
-        assertEquals(listOf(HubButton.Search, HubButton.New), hubButtons(canDial = false, floating = FloatingMux.Off))
-        assertEquals(listOf(HubButton.Search, HubButton.New, HubButton.Mux), hubButtons(canDial = false, floating = FloatingMux.Talk))
-        val placed = place(360, listOf(HubButton.Search, HubButton.New, HubButton.Mux))
-        assertEquals(HubButtonGap.value, placed.getValue(HubButton.New).top - placed.getValue(HubButton.Mux).bottom,
-            "the mux button sits right above + with no gap for the dial pad")
+        assertEquals(listOf(HubButton.Search, HubButton.New), hubButtons(canDial = false))
+        val placed = place(360, hubButtons(canDial = false))
+        assertEquals(HubButtonGap.value, placed.getValue(HubButton.Search).top - placed.getValue(HubButton.New).bottom)
     }
 
     @Test
@@ -86,9 +84,9 @@ class HubButtonsOffscreenTest {
         val scene = ImageComposeScene(360, 760, Density(1f)) {
             MaterialTheme {
                 Scaffold(floatingActionButton = {
-                    HubButtonStack(hubButtons(canDial = true, floating = FloatingMux.Chat),
+                    HubButtonStack(hubButtons(canDial = true),
                         visible = hubButtonsShown(available = true, searching = true, scrolledUp = true),
-                        onClick = {}, mux = {}, onPlaced = { b, r -> placed[b] = r })
+                        onClick = {}, onPlaced = { b, r -> placed[b] = r })
                 }) { Box(Modifier.fillMaxSize()) }
             }
         }
@@ -102,16 +100,9 @@ class HubButtonsOffscreenTest {
     }
 
     @Test
-    fun floatingMuxSettingGatesTheMuxButton() {
-        assertFalse(HubButton.Mux in hubButtons(canDial = true, floating = FloatingMux.Off))
-        assertTrue(HubButton.Mux in hubButtons(canDial = true, floating = FloatingMux.Chat))
-        assertTrue(HubButton.Mux in hubButtons(canDial = true, floating = FloatingMux.Talk))
-    }
-
-    @Test
     fun listKeepsRoomForTheWholeStack() {
         assertEquals(0f, hubButtonsClearance(0).value)
-        assertEquals(56f * 4 + 12f * 3 + 16f * 2, hubButtonsClearance(4).value)
+        assertEquals(56f * 3 + 12f * 2 + 16f * 2, hubButtonsClearance(3).value)
     }
 
     @Test

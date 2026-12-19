@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +97,11 @@ data class CallUi(
     val photo: ImageBitmap? = null,
 )
 
+/** Last cellular call and its close deadline, on the host's monotonic clock. */
+data class EndedCallUi(val caller: CallUi, val closeAtMs: Long) {
+    fun remainingMs(nowMs: Long): Long = (closeAtMs - nowMs).coerceAtLeast(0L)
+}
+
 /** Everything the in-call screen shows. */
 data class InCallUi(
     /** The call in front: the active, dialing or (alone) ringing call. */
@@ -108,7 +114,16 @@ data class InCallUi(
     val speakerReturnTo: String? = null,
     val canMerge: Boolean = false,
     val canSwap: Boolean = false,
+    val ended: EndedCallUi? = null,
 )
+
+/** Retain only the last call, without extending its deadline on later callback updates. */
+fun InCallUi.retainEndedCall(previous: InCallUi, nowMs: Long): InCallUi {
+    if (primary != null) return this
+    val endedCall = previous.primary?.let { EndedCallUi(it, nowMs + 3_000) }
+        ?: previous.ended?.takeIf { it.remainingMs(nowMs) > 0 }
+    return copy(ended = endedCall)
+}
 
 /** What the in-call screen's buttons do; the platform acts on the real calls, only from taps. */
 interface InCallActions {
@@ -342,6 +357,43 @@ private fun RoundToggle(button: CallButton, on: Boolean, onClick: () -> Unit, mo
         Spacer(Modifier.height(6.dp))
         Text(button.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun EndedCallScreen(call: CallUi, secondsRemaining: Int, actions: InCallActions, onClose: () -> Unit) {
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(32.dp))
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Avatar(callTitle(call), "", size = 112, preview = call.photo)
+                Spacer(Modifier.height(16.dp))
+                Text(callTitle(call), style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                callSubtitle(call).takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Call ended", style = MaterialTheme.typography.titleMedium)
+                if (call.number.isNotBlank()) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { actions.message(call.number) }) { Text("Message") }
+                        TextButton(onClick = { actions.contactInfo(call.number) }) { Text("Contact info") }
+                    }
+                }
+            }
+            Button(onClick = onClose, modifier = Modifier.padding(vertical = 20.dp)) {
+                Text("Close ($secondsRemaining)")
+            }
+        }
     }
 }
 

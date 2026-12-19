@@ -7,7 +7,6 @@ import pathlib
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 
@@ -77,7 +76,7 @@ def verify_window(root, archive_id):
         print(f"Packaged imported conversation: {screenshot}")
 
 
-with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
+with fixture.fixture_directory() as directory:
     root = pathlib.Path(directory)
     source = start_empty(root)
     fixture.seed(source)

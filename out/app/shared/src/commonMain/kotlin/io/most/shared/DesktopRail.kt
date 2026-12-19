@@ -1,23 +1,40 @@
 package io.most.shared
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-internal val DesktopExpandedRailWidth = 176.dp
+internal val DesktopExpandedRailWidth = 152.dp
 internal val DesktopMinimumInboxWidth = 200.dp
 
 // The former icon rail was 56 dp and visible labels reached full opacity at 120 dp.
@@ -39,5 +56,43 @@ internal fun DesktopRailToggle(expanded: Boolean, onToggle: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+internal fun DesktopWorkspaceRail(
+    expanded: Boolean,
+    editing: Boolean,
+    onToggle: () -> Unit,
+    rail: @Composable () -> Unit,
+    previousPage: (() -> Unit)? = null,
+    nextPage: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val shortcuts = if (editing || previousPage == null && nextPage == null) Modifier else {
+        Modifier.onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || !event.isAltPressed) return@onPreviewKeyEvent false
+            val action = when (event.key) {
+                Key.DirectionLeft -> if (rtl) nextPage else previousPage
+                Key.DirectionRight -> if (rtl) previousPage else nextPage
+                else -> null
+            }
+            action?.invoke()
+            action != null
+        }.focusable()
+    }
+    Row(Modifier.fillMaxSize().then(shortcuts)) {
+        Column(Modifier.width(desktopRailWidth(expanded || editing)).fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surfaceContainer)) {
+            if (!editing) DesktopRailToggle(expanded, onToggle)
+            Box(Modifier.weight(1f)) {
+                CompositionLocalProvider(LocalHomeSidebarLabels provides if (expanded || editing) 1f else 0f) {
+                    rail()
+                }
+            }
+        }
+        VerticalDivider()
+        Box(Modifier.weight(1f).fillMaxHeight()) { content() }
     }
 }

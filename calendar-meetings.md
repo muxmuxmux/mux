@@ -19,8 +19,11 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - **Access.** `mux` reads the calendar only once `READ_CALENDAR` is granted. The permission is
   asked for after the user taps **Use phone calendar** in setup under **Accounts → Calendar → + Add**
   or in Graph's [Add more sources](graph.md#add-more-sources), or restores access for an existing Calendar account. It may already be granted for the
-  attachment event picker. When access is turned off, the
-  calendar accounts say "Calendar access off" and nothing is read.
+  attachment event picker. An approved [Mux AI](mux-ai.md) request to create a calendar on this
+  phone asks for any missing calendar read and edit permissions in Android before attempting the
+  write. The request must still be pending in the active profile before the prompt and before the
+  write. If Android denies access, Mux reports whether calendar read or edit access is missing.
+  When access is turned off, the calendar accounts say "Calendar access off" and nothing is read.
 - **Accounts.** Each phone account that has calendars `mux` reads is one `mux` account of kind
   `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,
   "My calendar"). Its health line says "Synced N events". Profiles take calendar accounts as
@@ -46,8 +49,8 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 
 ### Calendar view
 
-- Choose **Schedule**, **Day**, **3 days**, **Week** or **Month**. Tap the date heading to jump to a
-  date. Tap the year in the month picker to jump to that month in a different year. Choose a
+- The **Calendar** heading row has a **⋯** menu for **Schedule**, **Day**, **3 days**, **Week**
+  and **Month**, plus **Choose date** and calendar management. Choose a date to jump to it. Tap the year in the month picker to jump to that month in a different year. Choose a
   day to apply the jump. The month picker marks dates with events. A floating bar at the bottom centre groups
   **Previous**, **Today** and **Next**. The arrows move by the current view's period.
   Calendar opens in the last view used on this device, across profiles and app restarts.
@@ -108,12 +111,25 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   available when the phone calendar account and event permit it and keeps the original calendar.
 - Chat and contact timelines show a compact card with the same title, occurrence time and
   calendar marker. It opens the full event details page. Birthday, anniversary and travel events
-  with a known occasion use bundled Mux artwork in the page and a thumbnail in the card.
-- People have an avatar or initials and show their role and response when available. A participant
-  opens the existing merged chat when their verified email uniquely matches a person with a chat in
-  the active profile. Other participants have no chat action. **Copy email** remains available when
-  an unmatched participant has a valid address. **Back** returns to the same event occurrence. A location can open the device's Maps app on tap. Joining an online meeting is a
-  separate action.
+  with a known occasion can show bundled Mux artwork on the event page.
+- People shows contact cards for the organizer and guests, with their avatar or initials, role and
+  response. A card opens the contact profile when the event address uniquely matches an existing
+  contact visible in the current profile. The match works even if there is no chat, and is checked
+  again when the card is tapped. **Back** returns to the same event occurrence. Unmatched and
+  ambiguous addresses keep the event's original label and can be copied. Resources do not open
+  contact profiles. Names alone never link an event attendee to a contact.
+- Opening the event resolves the participant addresses against the local contact graph and
+  prioritizes missing pictures for already-known identities through each eligible connected account's
+  existing avatar lookup. Lookup follows directory settings and pacing and remains local in
+  Incognito. On Android, an unresolved guest of a saved occurrence opened from the timeline can
+  also use the exact address in Phone contacts where Contacts access is already granted. Mux reads
+  one unambiguous local card and its thumbnail. The occurrence and guest must still be visible
+  in the active profile when Mux stores the result. A new device card uses its normal source
+  identity and preserves existing address-book cards. Guests without an eligible match keep their
+  event label or initials. People updates refresh the open event's cards and picture.
+- Event pictures combine up to four distinct people, including the organizer and guests. An event's
+  own picture or calendar icon is used when there are no people to show. A location can open the
+  device's Maps app on tap. Joining an online meeting is a separate action.
 - Android's **Edit event** offers the scopes the phone provider can apply. **This event**
   preserves the original recurrence link. **Entire series** changes details, guests or alerts
   and keeps the schedule. **This and future events** changes details and alerts on supported
@@ -267,20 +283,18 @@ automatically. When the sent mailbox supplies the same message ID, mux reconcile
 
 ### Surfacing
 
-- A timed event instance **surfaces** (enters the inbox) at its earliest alert time, the same
-  moment its first reminder fires: with alerts at 10 and 5 minutes it surfaces 10 minutes before it
-  starts. An instance with no alerts surfaces when it starts. Every instance of a recurring series,
-  daily or not, follows the same rule. An all-day event surfaces at the midnight its day starts, in
-  the phone's time zone. The alert times come from the event, whether or not its calendar's
-  reminders are on.
-- Before it surfaces, an instance is absent from the hub and messaging timelines. It remains visible in Calendar.
-- An event conversation's hub time is the start of its latest surfaced instance, so the thread
-  rises to the top of the inbox when it surfaces and stays there, sorted by that start time, while
-  newer activity is older than the start. Each later alert of the instance posts its reminder
-  while the row is still at its start time. The core's shared timer wakes at the next surface time
-  and re-sorts the hub.
-- When the Inbox preview is an event, its time label shows the surfaced occurrence’s start in
-  the device’s time zone, or **All day**. Other previews show their usual activity time.
+- A timed event instance **surfaces** (enters the Inbox and messaging timelines) at its first
+  scheduled alert, or at its start if it has no alerts. Each later alert and the start make the same
+  occurrence fresh activity again. An alert at the start coincides with that single update.
+- The Inbox and messaging timelines order an occurrence by its latest alert or start that has
+  already happened. A message received after that moment moves ahead of the occurrence, until its
+  next scheduled update. The occurrence still has one history item, and its card and Inbox
+  preview retain its actual calendar start. Calendar continues to show the full schedule.
+- An all-day occurrence surfaces once, at the beginning of its first day in the calendar source's
+  local time zone. Its configured reminders still deliver according to the calendar's settings.
+  Reminder delivery settings also apply independently to timed events.
+- After an absence, the Inbox and timeline use the latest reached scheduled time, including for
+  backfilled events. The shared timer wakes at the next scheduled activity time.
 - Events never count as unread and never notify as messages.
 - Each item stores the instance's title, start, end, all-day flag, time zone, location, description
   (up to 2,000 characters), organizer, attendees with their RSVP, the user's own RSVP, the
@@ -317,9 +331,17 @@ saved event occurrence.
 
 The person view, group or merged group, All activity, and channel view show compact event cards.
 A card shows the title (struck through when cancelled), the date and time or **All day**, the
-calendar name and colour, and **Join** when a current meeting has a link. Occasion artwork is
-shown with the title when the event has a recognized occasion. The Inbox row keeps the event
-participant picture.
+calendar name and colour, and **Join** when a current meeting has a link. The small picture on
+event cards, Schedule rows, and event details uses a locally stored image explicitly attached to
+the event when available. Otherwise it uses the first cached contact photo that can be matched
+by an exact organizer or attendee address in the active profile. Organizer matches come first.
+Ambiguous addresses and room resources are skipped. Mux never identifies a person from an event
+title or fetches a picture for an event.
+
+When there is no local picture, a themed icon distinguishes birthdays, anniversaries, holidays,
+and travel. EventKit's birthday calendar identifies birthdays directly. Title-based styles use
+explicit phrases, and holiday title matches require an all-day event. Other events show the
+calendar icon. Existing birthday, anniversary, and travel banners remain on event details.
 
 Tap the card to open the shared event page, including participants, location, alerts, related
 activity and any matching invitation response. Access to the original occurrence in the active
@@ -335,6 +357,10 @@ profile determines edit permissions and recurrence options from either entry poi
 - When a calendar reminds, `mux` posts a reminder at each of the event's alert times ("Team sync ·
   In 10 min"), with **Join** when the event has a link; tapping the notification opens the event's
   conversation.
+- On Android, the notification's large icon uses the calendar event avatar with the owning
+  profile's access. An available local picture takes precedence over the themed event icon.
+  An unavailable or slow picture uses the themed icon on the first and only post. The small
+  system attribution icon stays the same. Artwork never requires a network request.
 - Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
   [views.md](views.md#reminders-and-snooze)). A reminder missed while the phone was off fires on the
   next start if the event has not ended. A due reminder remains in the core until the Android

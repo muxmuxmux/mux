@@ -83,6 +83,10 @@ func (e *Engine) UndoOps(ctx context.Context, ids []string) (*Change, error) {
 		if kind != OpMerge && kind != OpDismiss {
 			return nil, errors.New("this change can no longer be undone")
 		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO most_contact_review_undo(op_id,kind,args)
+			SELECT op_id,kind,args FROM most_merge_op WHERE op_id=?`, id); err != nil {
+			return nil, err
+		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM most_merge_op WHERE op_id = ?`, id); err != nil {
 			return nil, err
 		}
@@ -352,7 +356,7 @@ func (e *Engine) Accept(ctx context.Context, suggestionID string, personIDs, ide
 		if e.DiscoveryExcluded != nil {
 			excluded = e.DiscoveryExcluded(ctx)
 		}
-		proposals, err := e.viewSuggestions(ctx, excluded)
+		proposals, err := e.viewSuggestionsLocked(ctx, excluded)
 		if err != nil {
 			e.mu.Unlock()
 			return 0, nil, err
@@ -392,6 +396,10 @@ func (e *Engine) Accept(ctx context.Context, suggestionID string, personIDs, ide
 func (e *Engine) Suggestions(exclusions ...map[int64]bool) []*Suggestion {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.suggestionsLocked(exclusions...)
+}
+
+func (e *Engine) suggestionsLocked(exclusions ...map[int64]bool) []*Suggestion {
 	if len(exclusions) == 0 || len(exclusions[0]) == 0 {
 		return append([]*Suggestion(nil), e.suggestions...)
 	}

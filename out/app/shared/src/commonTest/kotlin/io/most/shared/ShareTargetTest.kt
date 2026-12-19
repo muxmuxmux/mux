@@ -212,10 +212,11 @@ class ShareTargetTest {
     @Test
     fun sharedFilesGoOnlyToTheirDestinationOnce() {
         val files = listOf(PickedFile("/c/a", "image/jpeg", "a.jpg"))
-        ShareLaunch.offer(ShareDestination.Chat(4), files)
-        assertTrue(ShareLaunch.take("c:5").isEmpty())
-        assertEquals(files, ShareLaunch.take("c:4"))
-        assertTrue(ShareLaunch.take("c:4").isEmpty())
+        ShareLaunch.offer(ShareDestination.Chat(4), files, "fixture-profile")
+        assertTrue(ShareLaunch.take("c:5", "fixture-profile").isEmpty())
+        assertTrue(ShareLaunch.take("c:4", "another-profile").isEmpty())
+        assertEquals(files, ShareLaunch.take("c:4", "fixture-profile"))
+        assertTrue(ShareLaunch.take("c:4", "fixture-profile").isEmpty())
     }
 
     @Test

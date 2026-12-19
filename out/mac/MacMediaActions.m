@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <ImageIO/ImageIO.h>
 #import <jni.h>
 
 extern CALayer *MuxAWTWindowLayer(JNIEnv *env, jobject window, jstring library);
@@ -16,6 +17,72 @@ static NSString *localPath(JNIEnv *env, jstring path) {
     NSString *file = [NSString stringWithCharacters:chars length:(NSUInteger)(*env)->GetStringLength(env, path)];
     (*env)->ReleaseStringChars(env, path, chars);
     return file;
+}
+
+static NSData *heifPreview(NSString *file, jint maxSize) {
+    if (file.length == 0 || maxSize <= 0) return nil;
+    NSURL *url = [NSURL fileURLWithPath:file];
+    NSDictionary *resources = [url resourceValuesForKeys:@[NSURLIsRegularFileKey, NSURLFileSizeKey] error:NULL];
+    unsigned long long bytes = [resources[NSURLFileSizeKey] unsignedLongLongValue];
+    if (![resources[NSURLIsRegularFileKey] boolValue] || bytes == 0 || bytes > 128ULL * 1024 * 1024) return nil;
+
+    NSDictionary *sourceOptions = @{ (__bridge NSString *)kCGImageSourceShouldCache: @NO };
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, (__bridge CFDictionaryRef)sourceOptions);
+    if (!source) return nil;
+    NSString *type = (__bridge NSString *)CGImageSourceGetType(source);
+    if (![type isEqualToString:@"public.heic"] && ![type isEqualToString:@"public.heif"] &&
+        ![type isEqualToString:@"public.heics"] && ![type isEqualToString:@"public.heifs"]) {
+        CFRelease(source);
+        return nil;
+    }
+
+    size_t index = CGImageSourceGetPrimaryImageIndex(source);
+    NSDictionary *properties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, index, NULL));
+    unsigned long long width = [properties[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedLongLongValue];
+    unsigned long long height = [properties[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedLongLongValue];
+    if (width == 0 || height == 0 || width > (64ULL * 1024 * 1024) / height) {
+        CFRelease(source);
+        return nil;
+    }
+    size_t limit = (size_t)MIN(maxSize, 4096);
+    NSDictionary *options = @{
+        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(limit),
+    };
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source, index, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumbnail) return nil;
+    if (CGImageGetWidth(thumbnail) > limit || CGImageGetHeight(thumbnail) > limit) {
+        CGImageRelease(thumbnail);
+        return nil;
+    }
+
+    NSMutableData *preview = [NSMutableData data];
+    CGImageDestinationRef destination = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)preview,
+                                                                        CFSTR("public.png"), 1, NULL);
+    if (!destination) {
+        CGImageRelease(thumbnail);
+        return nil;
+    }
+    CGImageDestinationAddImage(destination, thumbnail, NULL);
+    BOOL encoded = CGImageDestinationFinalize(destination);
+    CFRelease(destination);
+    CGImageRelease(thumbnail);
+    return encoded ? preview : nil;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_io_most_shared_MacMediaActions_heifPreview(
+    JNIEnv *env, jobject receiver, jstring path, jint maxSize) {
+    if (!path) return NULL;
+    @autoreleasepool {
+        NSData *preview = heifPreview(localPath(env, path), maxSize);
+        if (preview.length == 0 || preview.length > 72U * 1024 * 1024) return NULL;
+        jsize length = (jsize)preview.length;
+        jbyteArray result = (*env)->NewByteArray(env, length);
+        if (result) (*env)->SetByteArrayRegion(env, result, 0, length, (const jbyte *)preview.bytes);
+        return result;
+    }
 }
 
 JNIEXPORT jboolean JNICALL Java_io_most_shared_MacMediaActions_share(

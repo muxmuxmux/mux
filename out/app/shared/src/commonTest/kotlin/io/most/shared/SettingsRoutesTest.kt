@@ -42,6 +42,29 @@ class SettingsRoutesTest {
     }
 
     @Test
+    fun muxAIConfigurationHasDirectSearchableSubpages() {
+        val children = mapOf(
+            "mux-ai-accounts" to "Accounts and models",
+            "mux-ai-approvals" to "Approvals",
+            "mux-ai-rules" to "Rules",
+            "mux-ai-scheduled" to "Scheduled",
+            "mux-ai-background" to "Background AI",
+            "mux-ai-device-tools" to "Phone and Mac tools",
+            "mux-ai-analyzer" to "Background processing",
+        )
+        assertEquals(children.keys.toList(), MuxAISettingsSections.map { it.key })
+        for ((key, title) in children) {
+            val section = assertNotNull(SettingsSection.byKey(key))
+            assertEquals(SettingsSection.MuxAI, section.parentSection)
+            assertEquals("Mux AI › $title", section.path)
+            assertEquals(Screen.SettingsPage(section), settingsRouteScreen(key))
+            assertEquals(section.target, settingsItem(key).destination())
+            assertEquals(key, searchSettings("mux ai $title").first().key)
+        }
+        assertEquals(Screen.SettingsPage(SettingsSection.MuxAI), settingsRouteScreen("mux-ai"))
+    }
+
+    @Test
     fun developerKeepsLogsReachableAndDoesNotAdvertiseExperimentalSwitches() {
         assertTrue(SettingsSection.Developer in SettingsGroups)
         assertTrue(SettingsSection.Logs !in SettingsGroups)
@@ -51,6 +74,7 @@ class SettingsRoutesTest {
         assertEquals(Screen.Logs, settingsRouteScreen("diagnostics"))
         assertEquals("Developer › Logs", settingsPath(settingsItem("logs")))
         assertTrue(searchSettings("what's new").isEmpty())
+        assertTrue(searchSettings("build checks").isEmpty())
         assertNull(settingsRoute("developer.whats_new"))
     }
 

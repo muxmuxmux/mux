@@ -22,10 +22,10 @@ type InstagramNote struct {
 
 // InstagramNotes reads the inbox tray with the existing cookie transport.
 // The private inbox endpoint may refuse the web session.
-func InstagramNotes(ctx context.Context, login *bridgev2.UserLogin) ([]InstagramNote, error) {
+func InstagramNotes(ctx context.Context, login *bridgev2.UserLogin) ([]InstagramNote, int, error) {
 	client, err := instagramStoryClient(login)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	const doc = "26838444193647008103482058049"
 	const name = "InboxTrayRequest"
@@ -41,7 +41,7 @@ func InstagramNotes(ctx context.Context, login *bridgev2.UserLogin) ([]Instagram
 	headers := http.Header{"X-Fb-Friendly-Name": {name}, "X-Client-Doc-Id": {doc}, "X-Root-Field-Name": {root}}
 	status, body, err := instagramReadOnce(ctx, client, http.MethodPost, "https://i.instagram.com/graphql/query", form, headers, nil, nil)
 	if err != nil {
-		return nil, err
+		return nil, status, err
 	}
 	// A bare authorization rejection can mean only that Notes is unavailable to this client.
 	errorStatus := status
@@ -49,12 +49,13 @@ func InstagramNotes(ctx context.Context, login *bridgev2.UserLogin) ([]Instagram
 		errorStatus = http.StatusOK
 	}
 	if err := instagramResponseError(errorStatus, body); err != nil {
-		return nil, err
+		return nil, status, err
 	}
 	if status != http.StatusOK {
-		return nil, ErrInstagramStoryResponse
+		return nil, status, ErrInstagramStoryResponse
 	}
-	return parseInstagramNotes(body)
+	notes, err := parseInstagramNotes(body)
+	return notes, status, err
 }
 
 func parseInstagramNotes(body []byte) ([]InstagramNote, error) {

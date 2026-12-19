@@ -67,6 +67,13 @@ internal fun accountHealthSummary(accounts: List<Account>): JsonObject = buildJs
     })
 }
 
+/** Sourced from the installed package, independent of any UI or release-note catalog. */
+internal fun feedbackBuildIdentity(platform: String, build: AppBuildInfo): String? =
+    build.versionCode.takeIf { platform == "android" && it > 0 }?.let { code ->
+        val revision = build.commit?.takeIf { it.isNotBlank() }
+        if (revision == null) "android-$code" else "android-$code-$revision"
+    }
+
 private val prettyJson = kotlinx.serialization.json.Json { prettyPrint = true }
 
 /** The files the report holds for [choices], each text file passed through the redactor. */

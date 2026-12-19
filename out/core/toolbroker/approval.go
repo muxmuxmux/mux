@@ -46,10 +46,12 @@ type Proposal struct {
 	// an AlwaysCard tool's CardReason. Such a card offers no Always allow.
 	Reason string `json:"reason,omitempty"`
 
-	key        string
-	epoch      uint64
-	argsDigest string
-	digest     string
+	key         string
+	epoch       uint64
+	argsDigest  string
+	digest      string
+	automatic   bool
+	policyBlock uint64
 }
 
 // ProposalRef is what the caller learns about a proposal.
@@ -92,51 +94,79 @@ func isReadScope(s Scope) bool {
 	return s == ScopeDiscovery || slices.Contains(ReadScopes, s)
 }
 
-func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wait bool) (*Result, string) {
-	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
-	argsDigest := canonicalDigest(c.Args)
+type requestBinding struct{ tool, argsDigest string }
 
-	if e := b.checkIntent(t, c, ss); e != nil {
-		return fail(e)
+// claimRequest serializes preparation for one request ID in a broker session.
+// The retained operation takes over once that request has a pending review or dispatch.
+func (b *Broker) claimRequest(c *Call, ss *session, wait bool) (*Result, string, func()) {
+	binding := requestBinding{tool: c.Tool, argsDigest: canonicalDigest(c.Args)}
+	mismatch := func() *Result {
+		return &Result{Tool: c.Tool, Error: Errorf(ErrInvalidArgument, "request_id was already used for a different request")}
+	}
+	busy := func() *Result {
+		return &Result{Tool: c.Tool, Error: Errorf(ErrBusy, "this request is already in progress")}
 	}
 	b.mu.Lock()
-	if c.RequestID != "" {
-		if id, ok := ss.requests[c.RequestID]; ok {
-			if p := b.proposals[id]; p != nil {
-				if p.argsDigest != argsDigest || p.Tool != t.Name {
-					b.mu.Unlock()
-					return fail(Errorf(ErrInvalidArgument, "request_id was already used for a different request"))
-				}
-				if wait {
-					// A repeated request learns the original operation's outcome, or waits for it.
-					switch p.State {
-					case OpPending:
-						if b.waiters[p.ID] != nil {
-							b.mu.Unlock()
-							return fail(Errorf(ErrApprovalRequired, "this request is already waiting for the user's decision"))
-						}
-						b.waiters[p.ID] = make(chan decision, 1)
-					case OpExecuted, OpFailed, OpStale:
-						out := p.Outcome
-						b.mu.Unlock()
-						if out == nil {
-							out = &Result{}
-						}
-						cp := *out
-						cp.Tool = t.Name
-						return &cp, p.ID
-					default:
-						st := p.State
-						b.mu.Unlock()
-						return fail(Errorf(ErrDenied, "this request already ended (%s); nothing more was done", st))
-					}
-				}
-				r := &Result{Tool: t.Name, Proposal: p.ref()}
-				b.mu.Unlock()
-				return r, p.ID
+	defer b.mu.Unlock()
+	if _, e := b.lookupLocked(Principal{key: c.key, epoch: c.epoch}); e != nil {
+		return &Result{Tool: c.Tool, Error: e}, "", nil
+	}
+	if p := b.proposals[ss.requests[c.RequestID]]; p != nil {
+		if p.epoch != c.epoch {
+			return &Result{Tool: c.Tool, Error: Errorf(ErrUnauthorized, "access changed since this request")}, "", nil
+		}
+		if p.argsDigest != binding.argsDigest || p.Tool != binding.tool {
+			return mismatch(), "", nil
+		}
+		b.expireLocked(p, b.opts.Now())
+		if !p.automatic && !wait {
+			return &Result{Tool: c.Tool, Proposal: p.ref()}, p.ID, nil
+		}
+		switch p.State {
+		case OpPending:
+			if b.waiters[p.ID] != nil {
+				return &Result{Tool: c.Tool, Error: Errorf(ErrApprovalRequired, "this request is already waiting for the user's decision")}, p.ID, nil
 			}
+			b.waiters[p.ID] = make(chan decision, 1)
+			return &Result{Tool: c.Tool, Proposal: p.ref()}, p.ID, nil
+		case OpExecuted, OpFailed, OpStale:
+			if p.Outcome == nil {
+				return &Result{Tool: c.Tool}, p.ID, nil
+			}
+			out := *p.Outcome
+			out.Tool = c.Tool
+			return &out, p.ID, nil
+		case OpExecuting:
+			return busy(), p.ID, nil
+		default:
+			return &Result{Tool: c.Tool, Error: Errorf(ErrDenied, "this request already ended (%s); nothing more was done", p.State)}, p.ID, nil
 		}
 	}
+	if current, ok := ss.preparing[c.RequestID]; ok {
+		if current != binding {
+			return mismatch(), "", nil
+		}
+		return busy(), "", nil
+	}
+	if ss.preparing == nil {
+		ss.preparing = make(map[string]requestBinding)
+	}
+	ss.preparing[c.RequestID] = binding
+	return nil, "", func() {
+		b.mu.Lock()
+		delete(ss.preparing, c.RequestID)
+		b.mu.Unlock()
+	}
+}
+
+func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wait bool) (*Result, string) {
+	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
+	if ss.matterThread {
+		return fail(Errorf(ErrReviewOutsideMatter, MatterReviewElsewhereMessage))
+	}
+	argsDigest := canonicalDigest(c.Args)
+
+	b.mu.Lock()
 	pending := 0
 	now := b.opts.Now()
 	for _, p := range b.proposals {
@@ -177,9 +207,9 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wai
 	}
 
 	b.mu.Lock()
-	if cur := b.sessions[c.key]; cur == nil || cur.epoch != c.epoch {
+	if _, err := b.lookupLocked(Principal{key: c.key, epoch: c.epoch}); err != nil {
 		b.mu.Unlock()
-		return fail(Errorf(ErrUnauthorized, "access was revoked or changed; reconnect"))
+		return fail(err)
 	}
 	b.proposals[p.ID] = p
 	if c.RequestID != "" {
@@ -298,21 +328,30 @@ func (b *Broker) checkIntent(t *Tool, c *Call, ss *session) *Error {
 		}
 		needed = append(needed, extra...)
 	}
+	c.intentScopes = needed
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return checkIntentLocked(c, ss)
+}
+
+func checkIntentLocked(c *Call, ss *session) *Error {
 	if ss.src != SourceMuxAI {
 		return nil
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, sc := range needed {
+	for _, sc := range c.intentScopes {
 		if !isReadScope(sc) && !slices.Contains(ss.intent, sc) {
-			return Errorf(ErrApprovalRequired, "this turn has no user request for that action; ask the user in the mux chat")
+			return &Error{Class: ErrApprovalRequired, Message: "this turn has no user request for that action; ask the user in the mux chat", MissingIntent: sc}
 		}
 	}
 	return nil
 }
 
 func reviewDigest(args json.RawMessage, rv *Review) string {
-	return canonicalDigest(args, []byte(rv.Summary), rv.Detail, []byte(rv.ResultClass))
+	parts := [][]byte{[]byte(rv.Summary), rv.Detail, []byte(rv.ResultClass)}
+	if rv.Binding != "" {
+		parts = append(parts, []byte(rv.Binding))
+	}
+	return canonicalDigest(args, parts...)
 }
 
 func safePrepare(ctx context.Context, t *Tool, c *Call) (rv *Review, err error) {
@@ -398,8 +437,8 @@ func (b *Broker) Approve(proposalID string) (string, error) {
 		b.mu.Unlock()
 		return "", Errorf(ErrStaleReview, "proposal is %s", p.State)
 	}
-	if ss := b.sessions[p.key]; ss == nil || ss.epoch != p.epoch ||
-		(ss.src == SourceMCPClient && ss.policy.Decide(p.Group) == DecisionNever) {
+	ss, accessErr := b.lookupLocked(Principal{key: p.key, epoch: p.epoch})
+	if accessErr != nil || ss.policy.Decide(p.Group) == DecisionNever {
 		p.State, p.Updated = OpCancelled, now
 		b.signalLocked(p.ID, decision{state: OpCancelled})
 		snap := p.snapshot()
@@ -410,6 +449,7 @@ func (b *Broker) Approve(proposalID string) (string, error) {
 	ref := "ar_" + randomID(24)
 	b.refs[ref] = p.ID
 	p.State, p.Updated = OpApproved, now
+	p.policyBlock = ss.policyBlocks[p.Group]
 	waiting := b.waiters[p.ID] != nil
 	b.signalLocked(p.ID, decision{ref: ref})
 	snap := p.snapshot()
@@ -517,12 +557,41 @@ func (b *Broker) executeRef(ctx context.Context, t *Tool, c *Call, ref string) (
 	if reviewDigest(c.Args, rv) != p.digest {
 		return finish(OpStale, &Result{Tool: t.Name, Error: Errorf(ErrStaleReview, "the action changed since review; propose it again")})
 	}
+	if e := b.checkDispatchProfile(ctx, c); e != nil {
+		return finish(OpCancelled, &Result{Tool: t.Name, Error: e})
+	}
+	b.mu.Lock()
+	live, e := b.lookupLocked(Principal{key: c.key, epoch: c.epoch})
+	if e == nil && (live.policy.Decide(p.Group) == DecisionNever || live.policyBlocks[p.Group] != p.policyBlock) {
+		e = Errorf(ErrDenied, "approval settings changed before dispatch; nothing was done")
+	}
+	if e == nil && ctx.Err() != nil {
+		e = cancelledDispatch()
+	}
+	b.mu.Unlock()
+	if e != nil {
+		return finish(OpCancelled, &Result{Tool: t.Name, Error: e})
+	}
 	r, err := safeExecute(ctx, t, c, rv)
 	if err != nil {
 		return finish(OpFailed, &Result{Tool: t.Name, Error: AsError(err)})
 	}
 	r.Tool = t.Name
 	return finish(OpExecuted, r)
+}
+
+func cancelledDispatch() *Error {
+	return Errorf(ErrCancelled, "the request was cancelled before dispatch; nothing was done")
+}
+
+func (b *Broker) checkDispatchProfile(ctx context.Context, c *Call) *Error {
+	if ctx.Err() != nil {
+		return cancelledDispatch()
+	}
+	if c.Profile != "" && b.opts.ProfileGate != nil {
+		return AsError(b.opts.ProfileGate(c.Profile))
+	}
+	return nil
 }
 
 func safeExecute(ctx context.Context, t *Tool, c *Call, rv *Review) (r *Result, err error) {
@@ -546,11 +615,12 @@ func safeExecute(ctx context.Context, t *Tool, c *Call, rv *Review) (r *Result, 
 func (b *Broker) Operation(p Principal, id string) (*Proposal, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, err := b.lookupLocked(p); err != nil {
+	ss, err := b.lookupLocked(p)
+	if err != nil {
 		return nil, err
 	}
 	op := b.proposals[id]
-	if op == nil || op.key != p.key {
+	if op == nil || op.key != p.key || (op.automatic && op.epoch != ss.epoch) {
 		return nil, Errorf(ErrNotFound, "no such operation")
 	}
 	b.expireLocked(op, b.opts.Now())

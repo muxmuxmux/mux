@@ -55,6 +55,11 @@ The core records when the screen went off and the last unlock itself, from the r
 reasons. After a core start, the screen-off time counts from the start and the last unlock is
 unknown until the next one.
 
+Each Android device report reads the package's notification channels once and
+uses that snapshot for both Do Not Disturb bypass and muted channel IDs. If
+Android cannot supply the channels, the report has no bypass and no muted
+channel IDs.
+
 ## Settings
 
 They are kept in the `battery` preference scope (keys `level`, `max_minutes`, `night` and
@@ -102,8 +107,9 @@ of rules, applied in this order.
   min, capped to 10 min.
 - **Per network:** an account whose network is muted (see Inputs) is not kept alive between
   checks: its own interval is the cap ("All Telegram chats muted → Telegram checked every 10 min").
-  Rules 1 to 4 still apply to it. The phone wakes at the shortest interval of the accounts that need
-  a check; each check reaches every connection.
+  Rules 1 to 4 still apply to it. The next account due determines the connection-check wake.
+  A scheduled check probes eligible accounts on their own cadence. A screen or network wake
+  still checks every connection for recovery.
 - **Idle timeouts:** a network whose server closes an idle connection after about two minutes
   (Telegram, about 115 s) is never checked between 100 s and 5 minutes apart. An interval in that
   band, stretched or the muted cap, becomes 100 s for its accounts ("Telegram closes idle
@@ -151,7 +157,12 @@ reminders are among them.
   wakes once rather than twice.
 - The core announces its next wake-up after every change, so several announcements come at once
   around a start. The app sets the alarm only when the time or exactness differs from the alarm it
-  holds (or after it fired), so the phone holds one alarm.
+  holds (or after it fired), so the phone holds one alarm. Android serializes
+  setting or cancelling that alarm with updating its recorded state. If the
+  platform write fails, a subsequent report can retry it.
+- A device recovery check or an already-awake Core timer pass that claims a connection check
+  updates Android's alarm from the new deadline. The alarm still uses any earlier exact reminder
+  or scheduled action.
 - The core logs the policy's outcome at info ("Wake policy": level, interval, exactness, poll mode,
   active signals, muted account count and the reasons) each time it changes, and "Device state"
   carries every signal above, the muted channels only as a count.
@@ -226,6 +237,17 @@ that reads the phone's position repeatedly, and only while the user has a share 
   location and wake lock time, compared with an hour without a share.
 - Receiving live locations costs nothing extra: Telegram's updates arrive on the connection that is
   already open, and the Map and chat cards redraw only while on screen.
+
+### Background avatar backfill
+
+On Android, while Mux is out of the foreground and the device is on battery, an
+avatar backfill round with no recovered or newly resolved picture sets one
+in-process timer for the retry a minute later. Mux still checks one account per step and keeps its
+place in each account. A productive round keeps the usual cadence. Opening Mux
+or plugging in restores that cadence, and pictures requested by an open view
+or a selected search result are handled immediately. Backfill still checks
+for locally stored pictures and uses the existing permissions and cooldowns
+for provider lookups. Its timer runs only while Core is awake.
 
 ## Settings → Battery & background
 

@@ -37,7 +37,52 @@ func (c *Core) chatSendAccess(conv *store.Conversation, profileID string) error 
 	return nil
 }
 
-func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*store.Item, error) {
+func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string, muxAIReadOnly bool) (*store.Item, error) {
+	return c.sendComposerText(convID, profileID, text, replyTo, muxAIReadOnly, "")
+}
+
+// composerChatAccess lets the open-channel composer address its exact live bridge chat.
+func (c *Core) composerChatAccess(conv *store.Conversation, profileID, openedAccountID string) error {
+	if openedAccountID != "" {
+		if conv == nil || conv.AccountID != openedAccountID {
+			return errors.New("the opened chat account changed")
+		}
+		if conv.ArchiveReadOnly {
+			return errors.New("Imported conversation is read-only")
+		}
+		if !conv.Request && (conv.Kind == "dm" || conv.Kind == "group") && exactBridgeChat(conv, id.RoomID(conv.NativeID)) {
+			return nil
+		}
+	}
+	return c.chatSendAccess(conv, profileID)
+}
+
+func exactBridgeChat(conv *store.Conversation, roomID id.RoomID) bool {
+	bridgeID, key, valid := localmx.ParseRoomID(roomID)
+	loginID := localmx.LoginOfAccount(bridgeID, conv.AccountID)
+	return valid && roomID == id.RoomID(conv.NativeID) && key.ID != "" && bridgeID == conv.Network &&
+		loginID != "" && (key.Receiver == "" || key.Receiver == loginID)
+}
+
+func (c *Core) checkChatReply(conv *store.Conversation, nativeID string) error {
+	if nativeID == "" {
+		return nil
+	}
+	item, err := c.Store.ItemByNativeID(c.ctx, nativeID)
+	if err != nil {
+		return err
+	}
+	if item == nil || item.ConversationID != conv.ID || item.AccountID != conv.AccountID {
+		return errors.New("the reply does not belong to the opened chat")
+	}
+	return nil
+}
+
+func (c *Core) sendComposerText(convID int64, profileID, text, replyTo string, muxAIReadOnly bool, openedAccountID string) (*store.Item, error) {
+	return c.sendComposerTextOnRoute(convID, profileID, text, replyTo, muxAIReadOnly, openedAccountID, nil)
+}
+
+func (c *Core) sendComposerTextOnRoute(convID int64, profileID, text, replyTo string, muxAIReadOnly bool, openedAccountID string, expected *store.Conversation) (*store.Item, error) {
 	if text == "" {
 		return nil, errors.New("empty message")
 	}
@@ -45,14 +90,24 @@ func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*s
 	if err != nil {
 		return nil, err
 	}
+	if expected != nil && (conv == nil || conv.NativeID != expected.NativeID || conv.AccountID != expected.AccountID ||
+		conv.Network != expected.Network || conv.Request || conv.ArchiveReadOnly) {
+		return nil, errors.New("the reviewed chat route changed")
+	}
+	if muxAIConversation(conv) {
+		return c.muxAISubmit(conv, profileID, text, muxAIReadOnly)
+	}
 	profileID = chatSendProfile(profileID)
-	if err = c.chatSendAccess(conv, profileID); err != nil {
+	if err = c.composerChatAccess(conv, profileID, openedAccountID); err != nil {
 		return nil, err
 	}
 	var item *store.Item
 	switch {
-	case muxAIConversation(conv):
-		return c.muxAISubmit(conv, profileID, text)
+	case muxChatConversation(conv):
+		if replyTo != "" {
+			return nil, errors.New("quoted replies are unavailable in Mux chats")
+		}
+		item, err = c.queueMuxChat(conv, text, nil)
 	case kdeconnectConversation(conv):
 		item, err = c.sendDirectKDEText(conv, profileID, text)
 	case bitchatConversation(conv):
@@ -75,8 +130,13 @@ func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*s
 		if _, _, valid := localmx.ParseRoomID(id.RoomID(conv.NativeID)); !valid {
 			return c.sendText(convID, text, replyTo)
 		}
+		if openedAccountID != "" {
+			if err = c.checkChatReply(conv, replyTo); err != nil {
+				return nil, err
+			}
+		}
 		evt := localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo))
-		item, err = c.sendDirectBridgeEvent(conv, profileID, evt)
+		item, err = c.sendExactBridgeEvent(conv, profileID, evt)
 	default:
 		return c.sendText(convID, text, replyTo)
 	}
@@ -87,15 +147,22 @@ func (c *Core) sendDirectText(convID int64, profileID, text, replyTo string) (*s
 }
 
 func (c *Core) sendDirectBridgeEvent(conv *store.Conversation, profileID string, evt *event.Event) (*store.Item, error) {
-	bridgeID, key, valid := localmx.ParseRoomID(evt.RoomID)
-	loginID := localmx.LoginOfAccount(bridgeID, conv.AccountID)
-	if !valid || key.ID == "" || bridgeID != conv.Network || loginID == "" || (key.Receiver != "" && key.Receiver != loginID) {
-		return nil, errors.New("this conversation has no exact chat route")
-	}
 	profileID = chatSendProfile(profileID)
 	if err := c.chatSendAccess(conv, profileID); err != nil {
 		return nil, err
 	}
+	return c.sendExactBridgeEvent(conv, profileID, evt)
+}
+
+func (c *Core) sendExactBridgeEvent(conv *store.Conversation, profileID string, evt *event.Event) (*store.Item, error) {
+	if !exactBridgeChat(conv, evt.RoomID) {
+		return nil, errors.New("this conversation has no exact chat route")
+	}
+	room, routeErr := c.directBridgeRoute(conv)
+	return c.queueExactBridgeEvent(conv, profileID, evt, room, routeErr)
+}
+
+func (c *Core) queueExactBridgeEvent(conv *store.Conversation, profileID string, evt *event.Event, room *chatRoom, routeErr error) (*store.Item, error) {
 	raw, err := json.Marshal(&evt.Content)
 	if err != nil {
 		return nil, err
@@ -106,7 +173,6 @@ func (c *Core) sendDirectBridgeEvent(conv *store.Conversation, profileID string,
 		EventType: evt.Type.Type, FromMe: true, TS: evt.Timestamp, Summary: mapped.Summary, Payload: raw,
 		BlobRef: localmx.BlobHash(mapped.MediaURL), SendStatus: "pending",
 	}
-	room, routeErr := c.directBridgeRoute(conv)
 	if routeErr != nil {
 		item.SendStatus, item.SendError = "failed", routeErr.Error()
 	}
@@ -182,6 +248,10 @@ func (c *Core) claimChatSendRetry(item *store.Item, nextNativeID string) (bool, 
 }
 
 func (c *Core) retryChatSend(convID, itemID int64, profileID string, nativeAttempt int64) (*store.Item, error) {
+	return c.retryComposerChatSend(convID, itemID, profileID, nativeAttempt, "")
+}
+
+func (c *Core) retryComposerChatSend(convID, itemID int64, profileID string, nativeAttempt int64, openedAccountID string) (*store.Item, error) {
 	item, err := c.Store.GetItem(c.ctx, itemID)
 	if err != nil {
 		return nil, err
@@ -194,7 +264,12 @@ func (c *Core) retryChatSend(convID, itemID int64, profileID string, nativeAttem
 		return nil, err
 	}
 	profileID = chatSendProfile(profileID)
-	if err = c.chatSendAccess(conv, profileID); err != nil {
+	var content event.MessageEventContent
+	if openedAccountID != "" && (item.Kind != "message" || item.EventType != event.EventMessage.Type ||
+		json.Unmarshal(item.Payload, &content) != nil || content.MsgType != event.MsgText) {
+		openedAccountID = ""
+	}
+	if err = c.composerChatAccess(conv, profileID, openedAccountID); err != nil {
 		return nil, err
 	}
 	if item.Kind == "email" || item.Kind == "github" {
@@ -227,6 +302,11 @@ func (c *Core) retryChatSend(convID, itemID int64, profileID string, nativeAttem
 	if !item.CanRetrySend {
 		return item, nil
 	}
+	if openedAccountID != "" {
+		if err = c.checkChatReply(conv, string(content.GetRelatesTo().GetReplyTo())); err != nil {
+			return nil, err
+		}
+	}
 	switch {
 	case kdeconnectConversation(conv):
 		err = c.retryDirectKDESend(conv, item, route.TargetKey)
@@ -252,6 +332,19 @@ func (c *Core) retryDirectBridgeSend(conv *store.Conversation, item *store.Item)
 	var content event.MessageEventContent
 	if err = json.Unmarshal(item.Payload, &content); err != nil {
 		return fmt.Errorf("the saved chat message could not be read: %w", err)
+	}
+	if root := content.GetRelatesTo().GetThreadParent(); root != "" {
+		if err = c.channelThreadAccess(c.ctx, conv, item.ChatSendProfileID); err != nil {
+			return err
+		}
+		parent, err := c.channelThreadParent(c.ctx, conv, string(root))
+		if err != nil {
+			return err
+		}
+		room, err = c.channelThreadSendRoute(c.ctx, conv, parent)
+		if err != nil {
+			return err
+		}
 	}
 	if item.BlobRef != "" {
 		if _, err = c.blobs.PathFor(c.blobs.URI(item.BlobRef)); err != nil {

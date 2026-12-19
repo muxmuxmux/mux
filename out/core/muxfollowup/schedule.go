@@ -86,42 +86,42 @@ func (r Repeat) Validate() error {
 	switch r.Freq {
 	case FreqDaily, FreqWeekly:
 	default:
-		return invalid("repeat.freq must be daily or weekly")
+		return invalid("frequency", nil)
 	}
 	for _, d := range r.ByDay {
 		if !slices.Contains(weekOrder, d) {
-			return invalid("repeat.by_day: %q is not a weekday code (MO to SU)", d)
+			return invalid("weekday_code", map[string]any{"day": strconv.Quote(string(d))})
 		}
 	}
 	if r.Freq == FreqWeekly && len(r.ByDay) == 0 {
-		return invalid("repeat.by_day: a weekly follow-up needs at least one day")
+		return invalid("weekday_required", nil)
 	}
 	if len(r.ByHour) == 0 {
-		return invalid("repeat: give a time of day (time, or by_hour and by_minute)")
+		return invalid("repeat_time_required", nil)
 	}
 	for _, h := range r.ByHour {
 		if h < 0 || h > 23 {
-			return invalid("repeat.by_hour: %d is not an hour (0 to 23)", h)
+			return invalid("hour_range", map[string]any{"hour": h})
 		}
 	}
 	for _, m := range r.ByMinute {
 		if m < 0 || m > 59 {
-			return invalid("repeat.by_minute: %d is not a minute (0 to 59)", m)
+			return invalid("minute_range", map[string]any{"minute": m})
 		}
 	}
 	if r.Until != "" && r.Count != 0 {
-		return invalid("repeat: give until or count, not both")
+		return invalid("repeat_end_conflict", nil)
 	}
 	if r.Count < 0 || r.Count > maxCount {
-		return invalid("repeat.count must be 1 to %d", maxCount)
+		return invalid("repeat_count", map[string]any{"limit": maxCount})
 	}
 	if r.Until != "" {
 		if _, err := time.Parse(time.DateOnly, r.Until); err != nil {
-			return invalid("repeat.until must be a date, YYYY-MM-DD")
+			return invalid("repeat_end_date", nil)
 		}
 	}
 	if gap := r.minGap(); gap < MinInterval {
-		return invalid("repeat: times must be at least %d minutes apart", int(MinInterval.Minutes()))
+		return invalid("interval_minimum", map[string]any{"minutes": int(MinInterval.Minutes())})
 	}
 	return nil
 }
@@ -265,7 +265,7 @@ func exactWall(year int, month time.Month, day, hour, minute int, loc *time.Loca
 func ParseClock(s string) (hour, minute int, err error) {
 	t, perr := time.Parse("15:04", strings.TrimSpace(s))
 	if perr != nil {
-		return 0, 0, invalid("time must be HH:MM, 24-hour")
+		return 0, 0, invalid("clock_time", nil)
 	}
 	return t.Hour(), t.Minute(), nil
 }

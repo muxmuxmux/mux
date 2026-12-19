@@ -68,9 +68,9 @@ class PersonMapTest {
     }
 
     @Test
-    fun mapSectionFollowsConnectionsAndOnlyExistsForKnownPoints() {
+    fun mapPreviewEnablesThePlacesCardWhenGraphHasKnownPoints() {
         val places = ProfileContent(graphOn = true, hasMap = true)
-        assertEquals(listOf(ProfileSection.Connections, ProfileSection.Map, ProfileSection.About), profileSections(places))
+        assertEquals(listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Places), profileSections(places))
         assertEquals(emptyList(), profileSections(places.copy(graphOn = false)))
     }
 

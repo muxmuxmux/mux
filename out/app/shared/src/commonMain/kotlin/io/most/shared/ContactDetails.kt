@@ -60,8 +60,8 @@ internal val profileIdentifierKinds = setOf("phone", "email", "website", "profil
 
 internal fun detailSection(kind: String): ProfileSection = when (kind) {
     "phone", "email", "website" -> ProfileSection.Contact
-    "username", "im", "profile_url", "company", "title", "department", "occupation", "workspace", "office_location",
-    "connection_since", "following_since", "follows_since" -> ProfileSection.Work
+    "company", "title", "department", "occupation", "workspace", "office_location" -> ProfileSection.Work
+    "username", "im", "profile_url", "connection_since", "following_since", "follows_since" -> ProfileSection.Channels
     "postal", "city", "timezone" -> ProfileSection.Places
     else -> ProfileSection.About
 }
@@ -94,6 +94,11 @@ private data class ContactDetailsData(
     val rows: List<ContactField> = emptyList(), val phoneCards: List<DetailsPhoneCard> = emptyList(),
     val canAddLocal: Boolean = false, val hasPhotos: Boolean = false, val combinedSourcesVisible: Boolean = false,
 )
+
+internal suspend fun Api.exactNativeContactKey(personId: Long, profileId: String): String? =
+    contactFields(personId, profileId).phoneCards.asSequence()
+        .filter { it.network == PhoneContactsHook.cardNetwork && it.key.isNotBlank() }
+        .map { it.key }.distinct().toList().singleOrNull()
 
 private data class ContactFieldDraft(
     val kind: String = "phone", val value: String = "", val label: String = "", val local: DetailSource? = null,
@@ -158,6 +163,7 @@ internal data class ContactDetailsView(
     val combinedSourcesVisible: Boolean,
     val error: String?,
     val onEdit: () -> Unit,
+    val onOpenSavedContact: suspend () -> Boolean,
     val onSource: (ContactField) -> Unit,
 )
 
@@ -167,7 +173,12 @@ internal data class ProfileFieldActions(
     val city: ((String) -> Unit)?,
     val map: PersonMapFocus?,
     val address: (PersonMapFocus, PersonMapPlace) -> Unit,
+    val discordProfile: (String) -> Unit,
 )
+
+private val discordProfileUrl = Regex("^(?:https://)?(?:www\\.)?discord\\.com/users/([1-9][0-9]*)/?$", RegexOption.IGNORE_CASE)
+
+internal fun discordProfileId(value: String): String? = discordProfileUrl.matchEntire(value.trim())?.groupValues?.get(1)
 
 @Composable
 internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection, routes: ProfileFieldActions) {
@@ -205,7 +216,9 @@ internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection,
                         if (row.kind == "website" || row.kind == "profile_url") {
                             ProfileValueAction(MenuGlyphs.Copy, "Copy ${row.value}") { clipboard.setText(AnnotatedString(row.value)) }
                             ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value}") {
-                                Links.tap(if ("://" in row.value) row.value else "https://" + row.value)
+                                val discord = discordProfileId(row.value)
+                                if (discord != null) routes.discordProfile(discord)
+                                else Links.tap(if ("://" in row.value) row.value else "https://" + row.value)
                             }
                         }
                         if (date != null) ProfileValueAction(Glyphs.Event, "Open ${row.value} in Calendar") { routes.calendar(date) }
@@ -232,6 +245,7 @@ internal fun ContactDetailsPresentation(
     var editor by remember(personId, profileId) { mutableStateOf<ContactFieldDraft?>(null) }
     var storage by remember(personId, profileId) { mutableStateOf<ContactField?>(null) }
     var removing by remember(personId, profileId) { mutableStateOf<ContactFieldDraft?>(null) }
+    var savedContact by remember(personId, profileId) { mutableStateOf<Pair<DetailsPhoneCard, List<ContactField>>?>(null) }
     var error by remember(personId, profileId) { mutableStateOf<String?>(null) }
     var busy by remember(personId, profileId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -252,7 +266,32 @@ internal fun ContactDetailsPresentation(
                 (event.type() == "contact.details_changed" && event.long("person_id") == personId)) refresh()
         }
     }
-    content(ContactDetailsView(details.rows, details.canAddLocal, details.hasPhotos, details.combinedSourcesVisible, error, { editing = true }, { storage = it }))
+    suspend fun openSavedContact(): Boolean {
+        val fresh = api.contactFields(personId, profileId)
+        val cards = fresh.phoneCards.distinctBy { it.network to it.key }
+        val card = cards.filter { it.network == PhoneContactsHook.cardNetwork }.ifEmpty { cards }.singleOrNull() ?: return false
+        val fields = fresh.rows.filter { field -> field.sources.any { it.identityId == card.identityId && it.network == card.network } }
+        savedContact = card to fields
+        return true
+    }
+    content(ContactDetailsView(details.rows, details.canAddLocal, details.hasPhotos, details.combinedSourcesVisible,
+        error, { editing = true }, ::openSavedContact, { storage = it }))
+    savedContact?.let { (card, fields) ->
+        AlertDialog(onDismissRequest = { savedContact = null }, title = { Text(card.name.ifBlank { "Saved contact" }) },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(detailNetworkName(card.network), style = MaterialTheme.typography.labelMedium)
+                    for (field in fields.filter { it.kind != "name" || it.value != card.name }) {
+                        Column {
+                            Text(field.title, style = MaterialTheme.typography.labelMedium)
+                            Text(field.value)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { savedContact = null }) { Text("Done") } })
+    }
     if (editing && storage == null && editor == null && removing == null) {
         AlertDialog(
             onDismissRequest = { editing = false }, title = { Text("Edit contact fields") },

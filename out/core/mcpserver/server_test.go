@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -215,7 +216,7 @@ func TestBearerClientLifecycle(t *testing.T) {
 	for _, en := range entries {
 		kinds[en.Kind] = true
 	}
-	if !kinds["connected"] || !kinds["request"] || !kinds["response"] {
+	if kinds["connected"] || !kinds["request"] || !kinds["response"] {
 		t.Fatalf("activity kinds = %v", kinds)
 	}
 
@@ -237,6 +238,91 @@ func TestBearerClientLifecycle(t *testing.T) {
 	}
 	if w := e.do("POST", "/mcp", cred2, rpc(1, "ping", nil)); w.Code != 401 {
 		t.Fatalf("revoked = %d", w.Code)
+	}
+}
+
+func TestMCPClientChatOnlyTracksToolActivity(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Millisecond)
+	e.s.now = func() time.Time { return now }
+	grant := readGrant
+	grant.Policy = tb.Policy{tb.GroupSend: tb.DecisionAllow}
+	c, cred := e.addClient(grant)
+	var emitted, operational []string
+	e.s.opts.Emit = func(kind string, _ any) { emitted = append(emitted, kind) }
+	e.s.opts.Logf = func(format string, _ ...any) { operational = append(operational, format) }
+	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
+	e.rpcOK(cred, sid, "ping", nil)
+	e.rpcOK(cred, sid, "tools/list", nil)
+	if got := e.do("POST", "/mcp", cred, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, "Mcp-Session-Id", sid).Code; got != http.StatusAccepted {
+		t.Fatalf("initialized notification = %d", got)
+	}
+	if got := e.do("POST", "/mcp", cred, `invalid`).Code; got != http.StatusBadRequest {
+		t.Fatalf("bad protocol response = %d", got)
+	}
+	if got := e.do("POST", "/mcp", cred, strings.Repeat("x", maxBody+1)).Code; got != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized protocol response = %d", got)
+	}
+	if entries, err := e.s.Activity(ctx, c.ID, 0, 1); err != nil || len(entries) != 0 {
+		t.Fatalf("protocol traffic appears in chat: %v, %v", entries, err)
+	}
+	if rows, err := e.s.ClientSummaries(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("connection appears in Inbox: %v, %v", rows, err)
+	}
+	cs, err := e.s.Clients(ctx)
+	if err != nil || len(cs) != 1 || !cs[0].Connected || !cs[0].LastUsed.Equal(now) ||
+		!slices.Contains(emitted, ClientConnectionEvent) || len(operational) != 3 {
+		t.Fatalf("connection health or logging was lost: %v, %v; events %v, logs %v", cs, err, emitted, operational)
+	}
+
+	emitted = nil
+	e.rpcOK(cred, sid, "tools/call", map[string]any{"name": "mux_search_chats", "arguments": map[string]any{"profile_id": "global"}})
+	entries, err := e.s.Activity(ctx, c.ID, 0, 10)
+	if err != nil || len(entries) != 2 || entries[0].Kind != "response" || entries[1].Kind != "request" ||
+		!slices.Contains(emitted, "mcp.activity") {
+		t.Fatalf("tool activity was not recorded: %v, %v; events %v", entries, err, emitted)
+	}
+	before, err := e.s.ClientSummaries(ctx)
+	if err != nil || len(before) != 1 || before[0].ID != c.ID || before[0].Preview != "Used mux_search_chats" || before[0].Pending != 0 {
+		t.Fatalf("tool did not surface the client: %v, %v", before, err)
+	}
+
+	// Existing stores can still contain protocol rows newer than the last real call.
+	now = now.Add(time.Minute)
+	for _, kind := range []string{"connected", "disconnected", "status"} {
+		if err := e.s.db.addEntry(ctx, &Entry{ClientID: c.ID, Time: now, Kind: kind}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	emitted = nil
+	_, newSID := e.rpcOK(cred, "", "initialize", map[string]any{})
+	e.rpcOK(cred, newSID, "tools/list", nil)
+	if visible, err := e.s.Activity(ctx, c.ID, 0, 1); err != nil || len(visible) != 1 || visible[0].ID != entries[0].ID {
+		t.Fatalf("legacy or reconnect entry displaced the last call: %v, %v", visible, err)
+	}
+	if page, err := e.s.Activity(ctx, c.ID, entries[0].ID, 1); err != nil || len(page) != 1 || page[0].ID != entries[1].ID {
+		t.Fatalf("argument page changed: %v, %v", page, err)
+	}
+	if after, err := e.s.ClientSummaries(ctx); err != nil || !slices.Equal(before, after) || slices.Contains(emitted, "mcp.activity") {
+		t.Fatalf("reconnect changed Inbox activity: %v, %v; events %v", after, err, emitted)
+	}
+
+	principal, err := e.s.principal(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := e.b.Propose(ctx, principal, "mux.send_message", json.RawMessage(`{"profile_id":"global","body":"restricted"}`))
+	proposals := e.s.clientProposals(c.ID)
+	if result.Error != nil || len(proposals) != 1 || proposals[0].State != tb.OpPending {
+		t.Fatalf("could not stage approval: %v; proposals %v", result.Error, proposals)
+	}
+	if err := e.s.ClearActivity(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := e.s.ClientSummaries(ctx); err != nil || len(rows) != 1 || rows[0].Pending != 1 ||
+		rows[0].Preview != "Waiting for your review" || !rows[0].Last.Equal(proposals[0].Created) {
+		t.Fatalf("a pending operation was lost after clearing tool history: %v, %v", rows, err)
 	}
 }
 

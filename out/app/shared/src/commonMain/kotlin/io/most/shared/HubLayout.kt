@@ -187,6 +187,13 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     val rail = SnapReveal()
     val search = SnapReveal(stiffness = Spring.StiffnessMedium)
     var filter by mutableStateOf(HubFilter())
+    private var chatPaging: Pair<HubFilter, HubThreadPaging>? = null
+
+    internal fun pagesFor(filter: HubFilter): HubThreadPaging {
+        val current = chatPaging
+        if (current != null && current.first == filter) return current.second
+        return HubThreadPaging().also { chatPaging = filter to it }
+    }
     /** Search mode, the query and the type chip (views.md "Search and filters"). */
     val searchSession = SearchSession()
     var channel by mutableStateOf<RailChannel?>(null)
@@ -234,12 +241,12 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         railLabels.animateTo(scope, false)
     }
 
-    internal suspend fun load() {
+    internal suspend fun load(restoreSelection: Boolean = true) {
         try {
             val p = api.prefs()
             rail.snapTo(p[RAIL_OPEN] == "1")
             railLabels.snapTo(p[RAIL_LABELS] == "1")
-            pendingChannel = p[CHANNEL]?.ifBlank { null }?.let(::migrateRailKey)
+            if (restoreSelection) pendingChannel = p[CHANNEL]?.ifBlank { null }?.let(::migrateRailKey)
             railLayout = RailLayout.decode(p[RAIL_LAYOUT])
             railExpanded = decodeRailExpanded(p[RAIL_EXPANDED])
             calendarView = CalendarView.fromSetting(p[CALENDAR_VIEW])
@@ -336,53 +343,19 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
 
 /** The hub's state, held by the app so it survives navigating away from the hub. */
 @Composable
-fun rememberHubChrome(api: Api): HubChrome {
+fun rememberHubChrome(api: Api, restoreSelection: Boolean = true): HubChrome {
     val scope = rememberCoroutineScope()
     val chrome = remember(api) { HubChrome(api, scope) }
     LaunchedEffect(chrome) {
         launch(start = CoroutineStart.UNDISPATCHED) { api.client.events.collect(chrome::applyExchangedPreferences) }
-        chrome.load()
+        chrome.load(restoreSelection)
     }
     return chrome
 }
 
-/** How far a swipe left must pull the hub, past the closed rail, to switch profile. */
-val ProfileSwipeDistance = 96.dp
-
-/**
- * The hook for switching profile by swiping left with the rail closed (views.md "Channel rail").
- * [onSwitch] gets +1 for the next profile. [indicator] fills the strip the hub uncovers on the right
- * while the finger pulls, with the pull's progress from 0 to 1 (1 = released here switches).
- */
-class ProfileSwipe(
-    val onSwitch: (direction: Int) -> Unit,
-    val indicator: @Composable (progress: Float) -> Unit = { DefaultProfileIndicator(it) },
-)
-
-/** A round arrow that grows and darkens as the pull approaches the switch point. */
-@Composable
-fun DefaultProfileIndicator(progress: Float) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val done = progress >= 1f
-        Box(
-            Modifier.size(40.dp).graphicsLayer {
-                val s = 0.6f + 0.4f * progress.coerceIn(0f, 1f)
-                scaleX = s; scaleY = s; alpha = progress.coerceIn(0f, 1f)
-            }.clip(CircleShape)
-                .background(if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Glyphs.Back, contentDescription = "Next profile",
-                tint = if (done) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = 180f })
-        }
-    }
-}
-
 /**
  * The hub page with the channel rail as a left column (views.md "Channel rail"). The rail slides in
- * with the finger and narrows [content] to the space beside it; [permanent] shows it always. With the
- * rail closed (or permanent), a swipe left pulls the hub aside for [profileSwipe] when there is one.
+ * with the finger and narrows [content] to the space beside it; [permanent] shows it always.
  */
 @Composable
 fun HubRailLayout(
@@ -390,7 +363,6 @@ fun HubRailLayout(
     permanent: Boolean,
     railWidth: Dp,
     rail: @Composable () -> Unit,
-    profileSwipe: ProfileSwipe? = null,
     /** [PointerEventPass.Initial] claims horizontal swipes before children with their own (the timeline). */
     pass: PointerEventPass = PointerEventPass.Main,
     /** False keeps the rail from being swiped open (closing still works). */
@@ -411,17 +383,13 @@ fun HubRailLayout(
     val density = LocalDensity.current
     val widthPx = with(density) { railWidth.toPx() }
     val flickPx = with(density) { SnapVelocity.toPx() }
-    val peekPx = with(density) { ProfileSwipeDistance.toPx() }
-    // The profile pull: 0 at rest, 1 when the hub is pulled the full switch distance to the left.
-    val peek = remember { SnapReveal() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // The drawer never covers the whole window: the last rail's width of the hub stays in view.
     val fullPx = with(density) { labelsWidth.coerceAtMost(maxWidth - railWidth).toPx() }
     val extraPx = (fullPx - widthPx).coerceAtLeast(0f)
     val drawer = labels?.takeIf { extraPx > 0f }
     val editingRail = onDismissRailEditor != null
-    SideEffect { state.extent = widthPx; peek.extent = peekPx; labels?.extent = extraPx }
-    val profile by rememberUpdatedState(profileSwipe)
+    SideEffect { state.extent = widthPx; labels?.extent = extraPx }
     // The two stages as one revealed width: the icon rail slides in, then the drawer widens.
     fun position(): Float = (if (permanent) 1f else state.fraction) * widthPx + (drawer?.fraction ?: 0f) * extraPx
     fun dragDrawer(d: Float) {
@@ -458,11 +426,7 @@ fun HubRailLayout(
                     if (t != null) {
                         tracker.addPosition(change.uptimeMillis, change.position)
                         val v = tracker.calculateVelocity().x
-                        if (t === peek) {
-                            // Released at the switch point or flicked left: switch, then the hub springs back.
-                            if (peek.fraction >= 1f || (v < -flickPx && peek.fraction > 0.3f)) profile?.onSwitch?.invoke(1)
-                            peek.animateTo(scope, false, -v)
-                        } else if (t === drawer) {
+                        if (t === drawer) {
                             settleDrawer(v)
                         } else {
                             t.settle(scope, v, flickPx)
@@ -484,7 +448,6 @@ fun HubRailLayout(
                         drawer != null && dx < 0f && (drawer.fraction > 0f || (!permanent && state.fraction > 0f)) -> drawer
                         !permanent && swipeEnabled && dx > 0f && state.fraction < 1f -> state
                         !permanent && dx < 0f && state.fraction > 0f -> state
-                        dx < 0f && (permanent || state.fraction == 0f) && profile != null -> peek
                         else -> null
                     }
                     if (target == null) break
@@ -493,12 +456,11 @@ fun HubRailLayout(
                     val d = change.positionChange().x
                     change.consume()
                     tracker.addPosition(change.uptimeMillis, change.position)
-                    if (target === peek) peek.dragBy(-d) else if (target === drawer) dragDrawer(d) else state.dragBy(d)
+                    if (target === drawer) dragDrawer(d) else state.dragBy(d)
                 }
             }
         }
     }
-    val indicator: @Composable () -> Unit = { profileSwipe?.indicator?.invoke(peek.fraction) }
     // At labels the uncovered hub is dimmed; tapping it closes the drawer fully (views.md "Channel rail").
     val scrim: @Composable () -> Unit = {
         val f = if (editingRail) 1f else drawer?.fraction ?: 0f
@@ -523,15 +485,14 @@ fun HubRailLayout(
             })
     }
     Layout(
-        contents = listOf(rail, content, indicator, scrim),
+        contents = listOf(rail, content, scrim),
         modifier = gestures.clipToBounds(),
     ) { measurables, constraints ->
-        val (railMeasurables, contentMeasurables, indicatorMeasurables, scrimMeasurables) = measurables
+        val (railMeasurables, contentMeasurables, scrimMeasurables) = measurables
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         val railPx = widthPx.roundToInt().coerceAtMost(w)
         val offset = if (permanent) railPx else (state.fraction * railPx).roundToInt()
-        val pull = (peek.fraction * peekPx).roundToInt()
         val fixedH = if (constraints.hasBoundedHeight) Constraints.fixedHeight(h) else Constraints()
         // The drawer's width: the icon rail plus the share of the second stage revealed.
         val labelFraction = if (editingRail) 1f else drawer?.fraction ?: 0f
@@ -546,13 +507,8 @@ fun HubRailLayout(
         val contentPlaceables = contentMeasurables.map {
             it.measure(Constraints(contentW, contentW, fixedH.minHeight, fixedH.maxHeight))
         }
-        val indicatorPlaceables = if (pull > 0) indicatorMeasurables.map {
-            it.measure(Constraints(pull, pull, fixedH.minHeight, fixedH.maxHeight))
-        } else emptyList()
         layout(w, h) {
-            // The profile pull slides the hub (not the rail) left without re-measuring it.
-            contentPlaceables.forEach { it.placeRelative(offset - pull, 0) }
-            indicatorPlaceables.forEach { it.placeRelative(w - pull, 0) }
+            contentPlaceables.forEach { it.placeRelative(offset, 0) }
             scrimPlaceables.forEach { it.placeRelative(offset, 0) }
             // Drawn last: at labels the drawer slides over the hub.
             railPlaceables.forEach { it.placeRelative(offset - railPx, 0) }

@@ -121,6 +121,18 @@ Java_io_most_app_MostNative_nativeCall(JNIEnv *env, jclass cls, jbyteArray reque
 }
 
 JNIEXPORT jbyteArray JNICALL
+Java_io_most_app_MostNative_nativeNanoTranslationPrompt(JNIEnv *env, jclass cls, jbyteArray request) {
+    (void) cls;
+    char *req = copy_bytes(env, request);
+    if (req == NULL) return NULL;
+    char *res = most_nano_translation_prompt(req);
+    free(req);
+    jbyteArray out = to_bytes(env, res);
+    free(res);
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL
 Java_io_most_app_MostNative_nativeBackup(JNIEnv *env, jclass cls, jbyteArray request) {
     (void) cls;
     char *req = copy_bytes(env, request);
@@ -138,4 +150,33 @@ Java_io_most_app_MostNative_nativeShutdown(JNIEnv *env, jclass cls) {
     (void) env;
     (void) cls;
     most_shutdown();
+}
+
+JNIEXPORT jboolean JNICALL Java_io_most_app_MostNative_nativeAnalyzerReady(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return most_analyzer_background_ready() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_io_most_app_MostNative_nativeAnalyzerSample(JNIEnv *env, jclass cls, jint flags) {
+    (void)env; (void)cls;
+    most_analyzer_host_sample((unsigned int) flags);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_io_most_app_MostNative_nativeAnalyzerModelDescriptor(JNIEnv *env, jclass cls) {
+    (void)cls;
+    char *descriptor = most_analyzer_model_descriptor();
+    if (descriptor == NULL) return NULL;
+    jbyteArray out = to_bytes(env, descriptor);
+    free(descriptor);
+    return out;
+}
+
+JNIEXPORT jboolean JNICALL Java_io_most_app_MostNative_nativeProvisionAnalyzer(JNIEnv *env, jclass cls, jint fd) {
+    (void)env; (void)cls;
+    return most_provision_analyzer_llama((int)fd) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_io_most_app_MostNative_nativeUnloadAnalyzer(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    most_unload_analyzer_llama();
 }

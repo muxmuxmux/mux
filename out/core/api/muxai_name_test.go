@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"most/core/prompts"
+
 	_ "github.com/mattn/go-sqlite3"
 
 	"most/core/muxai"
@@ -16,6 +18,8 @@ import (
 )
 
 // The assistant's visible name is "mux" (mux-ai.md "Name").
+
+var muxAIInstructions = prompts.MustRender("includes/muxai/base.mustache", nil)
 
 func muxAIHostNames(t *testing.T, c *Core) (account, conversation string) {
 	t.Helper()

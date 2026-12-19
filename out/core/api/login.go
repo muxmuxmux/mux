@@ -247,6 +247,10 @@ func (c *Core) loginSubmit(loginID, stepID string, input map[string]string) (*Lo
 	if s.step == nil || (stepID != "" && s.step.StepID != stepID) {
 		return nil, errors.New("this login step is not current anymore")
 	}
+	if s.network == "instagram" {
+		c.instagramSessionMu.Lock()
+		defer c.instagramSessionMu.Unlock()
+	}
 	prev := s.step
 	resp, err := c.submitStep(s, input)
 	if err == nil && resp != nil && !resp.Done && resp.Step != nil && prev != nil && resp.Step.StepID == prev.StepID {
@@ -441,6 +445,12 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 			}
 			c.upsertLoginAccount(s.network, step.CompleteParams.UserLoginID, name)
 			resp.AccountID = localmx.AccountID(s.network, step.CompleteParams.UserLoginID)
+			if s.network == "instagram" {
+				if err := c.finishInstagramRelogin(step.CompleteParams.UserLogin, resp.AccountID); err != nil {
+					c.endLogin(s, true)
+					return nil, err
+				}
+			}
 			zerolog.Ctx(s.ctx).Info().Str("user_login_id", string(step.CompleteParams.UserLoginID)).Msg("Logged in")
 		}
 		s.done = resp

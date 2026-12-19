@@ -4,7 +4,7 @@ package io.most.shared
 // persons or groups that look alike, the tick state of a card, and the cards that stay after a merge.
 
 /** One suggestion card: members that look like the same person or group, anchor first. */
-data class SuggestionCard<M>(val key: String, val members: List<M>, val leftover: Boolean = false)
+data class SuggestionCard<M>(val key: String, val members: List<M>)
 
 /**
  * Groups pair suggestions into clusters, the connected components of the pairs. Each cluster lists
@@ -121,42 +121,50 @@ data class CardSelection(val members: List<Long>, val ticked: Set<Long> = member
     }
 }
 
-/** The key of a card that stays with the given members after a merge. */
-fun leftoverKey(prefix: String, ids: List<Long>): String = prefix + "left:" + ids.sorted().joinToString(",")
+/** The reviewed card's presentation for this visit. It records no decisions about unchecked people. */
+internal data class PersonCardContinuation(
+    val key: String,
+    val removed: Set<Long>,
+    val residual: List<PersonSummary>,
+    val canonicalId: Long,
+    val overflow: Set<Long>,
+    val limit: Int,
+)
 
-/**
- * The card that stays after merging the [chosen] members of [card]: the unticked members, while at
- * least two remain; null when the card goes away.
- */
-fun <M> leftoverAfterMerge(card: SuggestionCard<M>, chosen: Collection<Long>, key: (M) -> Long, prefix: String): SuggestionCard<M>? {
-    val rest = card.members.filter { key(it) !in chosen }
-    return if (rest.size >= 2) SuggestionCard(leftoverKey(prefix, rest.map(key)), rest, leftover = true) else null
-}
-
-/** The leftover cards the core does not already show: a core card that holds all of a leftover's members covers it. */
-fun <M> pruneLeftovers(core: List<SuggestionCard<M>>, leftovers: List<SuggestionCard<M>>, key: (M) -> Long): List<SuggestionCard<M>> {
-    val coreSets = core.map { c -> c.members.mapTo(HashSet(), key) }
-    return leftovers.filter { l -> l.members.size >= 2 && coreSets.none { s -> l.members.all { key(it) in s } } }
-}
-
-/**
- * The cards to show: the leftover cards the core does not cover come first, as the user is working
- * on them, and their members are taken out of the core cards; then the core cards that still have
- * two or more members. Skipped cards are left out.
- */
-fun <M> arrangeCards(
-    core: List<SuggestionCard<M>>,
-    leftovers: List<SuggestionCard<M>>,
-    key: (M) -> Long,
-    skipped: Set<String> = emptySet(),
-): List<SuggestionCard<M>> {
-    val left = pruneLeftovers(core, leftovers, key).filter { it.key !in skipped }
-    val claimed = left.flatMapTo(HashSet()) { l -> l.members.map(key) }
-    val rest = core.filter { it.key !in skipped }.mapNotNull { c ->
-        val kept = c.members.filter { key(it) !in claimed }
-        if (kept.size < 2) null else if (kept.size == c.members.size) c else c.copy(members = kept)
+internal fun continuePersonCards(
+    clusters: List<ClusterView>,
+    continuations: List<PersonCardContinuation>,
+    pendingRemoval: Set<String>,
+): List<SuggestionCard<PersonSummary>> {
+    val currentPeople = clusters.flatMap { it.persons }.associateBy { it.id }
+    val currentPairs = clusters.flatMap { it.pairs }
+    val claimed = HashSet<Long>()
+    val removed = continuations.flatMapTo(HashSet()) { it.removed }
+    val continuationCards = continuations.asReversed().mapNotNull { previous ->
+        val remaining = previous.residual.map { currentPeople[it.id] ?: it }.filterNot { it.id in claimed || it.id in removed }
+        val canonical = currentPeople[previous.canonicalId]?.takeUnless { it.id in claimed }
+        val available = if (canonical == null) emptyList() else currentPairs.mapNotNull { pair ->
+            if (canonical.id in pair) pair.singleOrNull { it != canonical.id } else null
+        }.filter { it in previous.overflow && it !in claimed }.distinct().mapNotNull(currentPeople::get)
+        val candidates = if (canonical != null && available.isNotEmpty())
+            (remaining + canonical + available).distinctBy { it.id }.take(previous.limit)
+        else remaining
+        if (candidates.size < 2) return@mapNotNull null
+        claimed += candidates.map { it.id }
+        if (previous.key in pendingRemoval) null else SuggestionCard(previous.key, candidates)
+    }.asReversed()
+    val unfinished = continuations.filter { it.residual.isNotEmpty() || it.overflow.isNotEmpty() }
+    unfinished.forEach { previous ->
+        claimed += previous.removed
+        claimed += previous.canonicalId
     }
-    return left + rest
+    val continuationKeys = continuations.mapTo(HashSet()) { it.key }
+    return continuationCards + personCards(clusters).filterNot {
+        it.key in pendingRemoval || it.key in continuationKeys
+    }.mapNotNull { card ->
+        val remaining = card.members.filterNot { it.id in claimed }
+        if (remaining.size < 2) null else card.copy(members = remaining)
+    }
 }
 
 /** "Tesla · 4 possible matches" (people.md "Suggestions"). */

@@ -49,7 +49,6 @@ private object DesktopDeviceServices : DeviceServices {
         { number -> runCatching { Desktop.getDesktop().browse(URI("tel:" + number)) }; Unit }
     } else null
 @Composable actual fun rememberOpenNotificationChannel(): (String) -> Unit = {}
-@Composable actual fun NotificationPermissionRows() {}
 @Composable actual fun LivePromotionRow() {}
 @Composable actual fun BackgroundHealthCard() {}
 @Composable actual fun BackgroundIssues(title: String?) {}
@@ -194,7 +193,7 @@ private class MacSayOutput : SpeechOutput {
 @Composable actual fun rememberQrSharer(onError: (String) -> Unit): (QrSharePayload) -> Unit =
     { onError(Unavailable) }
 
-@Composable internal actual fun rememberExportPicker(onPick: suspend (Int) -> Unit, onError: (String) -> Unit): () -> Unit =
+@Composable internal actual fun rememberProviderExportPicker(onPick: suspend (PickedExport) -> Unit, onError: (String) -> Unit): () -> Unit =
     { onError(Unavailable) }
 
 @Composable internal actual fun ExportFolderControls(
@@ -202,8 +201,12 @@ private class MacSayOutput : SpeechOutput {
 ): suspend () -> Unit = {}
 
 @Composable internal actual fun exportFolderConfigured(accountId: String): Boolean? = null
-internal actual suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int, incremental: Boolean): FileImportStatus =
+internal actual suspend fun importDirectoryFile(
+    api: Api, accountId: String, fd: Int, incremental: Boolean, ownerProfileDigest: String?,
+): FileImportStatus =
     throw CoreError(Unavailable)
 
 /** The desktop has no phone address book to add to (people.md "Connect and add"). */
 @Composable actual fun rememberAddToPhoneContacts(): ((name: String, phones: List<String>, emails: List<String>) -> Unit)? = null
+
+@Composable internal actual fun rememberOpenNativeContact(): (suspend (key: String) -> Boolean)? = null

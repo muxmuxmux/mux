@@ -35,6 +35,11 @@ temp=$(mktemp -d "${TMPDIR:-/tmp}/mux-release.XXXXXXXX")
 trap 'rm -rf "$temp"' EXIT
 app="$temp/mux.app"
 ditto "$built_app" "$app"
+bundled_weights=$(find "$app" -iname '*.gguf' -print -quit)
+if [[ -n "$bundled_weights" ]]; then
+    echo "Mac release must not bundle GGUF model weights." >&2
+    exit 1
+fi
 "$root/scripts/sign-macos-developer-id.sh" "$app"
 notary=(--keychain-profile "$MUX_MACOS_NOTARY_PROFILE")
 if [[ -n ${MUX_MACOS_SIGNING_KEYCHAIN:-} ]]; then

@@ -163,7 +163,66 @@ returns to it.
 - On a wide window, Settings shows its sections beside its tabs within its own screen; a screen
   opened from a section slides in over Settings.
 
+### Desktop workspace
+
+At 900 dp and wider, the Mac Inbox uses three panes: the existing channel sidebar, the
+current Inbox or channel list, and its open conversation, contact, Matter or email. The sidebar
+is available while reading and keeps its profile control and collapse preference. The list stays
+scrollable and searchable. Picking another row replaces the current detail and its nested pages.
+Back closes a nested page before returning to its conversation or list. The conversation and
+list keep their selection and scroll when the window is resized. With focus in the Home list or
+sidebar, Option+Left and Option+Right move between configured Home pages.
+
+Settings keeps its own sidebar across the full window. Dedicated destinations such as a map,
+account setup and editors use the full window and Back returns to the same workspace. Below
+900 dp the Mac uses the existing Home strip and screen stack. Android uses the existing layout
+at every width.
+
 ## Hub list
+
+<a id="follow-ups"></a>
+### Matters
+
+A Matter opens in the regular chat layout with the same message list, bubbles
+and composer. The toolbar shows its title and avatar. The details card holds
+the ongoing goal, short summary, next action, history and connections, including
+messages, chats, contacts, calendar events and [tracked deliveries and flights](tracking.md#connections-on-follow-ups).
+The same conversation can hold several Matters. A Matter can span several
+conversations, and one item can be relevant to more than one Matter.
+The shared Inbox rail shows active Matters and a Past divider. Rows show the
+next action, or a one-line preview of the latest authorized thread entry while
+unread. Inbox rows and threads share the same avatar: an explicit choice, then
+a relevant calendar event (including birthdays), then a linked contact photo,
+then the Matter glyph. A check badge marks a currently resolved Matter in
+its thread header and Inbox row. The inset details card shows its current status
+and next action and expands to show the summary, notes and connections.
+Reading the thread marks through its last displayed entry. The thread labels
+requested actions and recorded outcomes in plain language. The first saved
+creation appears as a timeline entry with its original details and connections
+when those sources are still accessible. An actual resolution
+gets a checkmarked history entry. Reopening clears the avatar badge and preserves
+the earlier resolution in history. Dismissal has its own status.
+Use the existing composer for manual corrections.
+
+Create Matters through Mux AI, by hand, or through enabled background processing
+of incoming evidence. The regular Mux AI chat shows the background turn with its
+expandable input, actual tool outcomes and links to any saved Matter. Approval
+requests from ordinary Mux AI turns remain in that chat. An eligible local update
+made from a Matter reply appears in the timeline after it is saved. Actions
+that need review stop before running. The timeline explains where to continue
+with the action. Earlier requests show their recorded outcome when available.
+See [Matters and incoming processing](mux-ai.md#matters).
+The Inbox plus button opens **New chat**. Active Matters appear once among the usual
+Inbox rows, ordered by meaningful activity.
+The **Matters** sidebar filter shows one list, with active Matters first and
+completed or dismissed Matters below **Past**. Search covers both sections
+within the current scope. The wide detail pane and narrow Back
+navigation preserve the Inbox position.
+
+Detail shows the current status, progress, dates, exact permitted sources and
+history. **Dismiss** is the only disposition button. Typed commands and dictation
+use the same local composer. Dictation inserts reviewable text before Apply.
+
 
 The hub list is the first screen.
 
@@ -209,13 +268,18 @@ The hub list is the first screen.
   next to its unread count (see [chat-networks.md](chat-networks.md#message-features)). A muted row
   with an unread mention sorts among the unmuted rows, not behind the **Muted (N)** divider, and
   keeps its muted mark. Reading the chat clears the badge, and the row returns to the muted block.
-- An event or meeting enters the hub when it surfaces, at its first reminder or, with no alerts,
-  when it starts (an all-day event at the midnight of its day). It sorts by its start time (see
-  [calendar-meetings.md](calendar-meetings.md#surfacing)). The sidebar's Calendar shows the full schedule.
+- A timed calendar event enters the hub at its first alert, or at its start with no alerts. Its
+  latest reached alert or start sets its activity order, so any later message moves ahead of it.
+  An all-day occurrence enters once at the beginning of its first local day. The sidebar's Calendar
+  shows the full schedule. See [Calendar surfacing](calendar-meetings.md#surfacing).
 - Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest
   item with the unread count. There is no line listing the row's networks or accounts. While the hub
   is filtered to a network or account, a row's preview, unread count and time come only from that
-  network's or account's conversations.
+  network's or account's conversations. The unread and mention badges fit on one line and keep
+  the row height steady as counts appear, change or clear. Opening a chat or choosing **Mark read**
+  or **Mark unread** updates its row immediately, including when returning to the list. Only the
+  affected conversations contribute changed counts to a combined row. The list reconciles with
+  the saved state, so messages arriving after a read can make the chat unread again.
 - A fresh incoming reaction to your message can be that latest activity: the row shows who
   reacted and the kind of item, for example “Alice liked your photo”. It stays the preview until
   later activity replaces it or the target or reaction is removed. A draft still takes precedence.
@@ -270,6 +334,8 @@ The hub list is the first screen.
   "69877" has fewer than 7 digits and keeps its first character. Every letter avatar follows this
   rule: hub rows, pins, chat and person headers, map faces, Android notification avatars (see
   [apps.md](apps.md#android-notifications)) and the initial tiles of an email thread's mosaic.
+  Incoming mail refreshes mosaics in the affected threads after a burst of arrivals. Changes to
+  shared sender names, pictures or groupings can refresh mosaics across threads.
 - Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
   person view's and channel view's headers and in the contact profile, ellipsized only when the
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
@@ -297,15 +363,11 @@ Everything the hub shows is stored on the device, so opening the app never waits
   and in one file in its private storage for a cold start. It keeps only the first screen (40
   rows) of the unfiltered hub (the remembered channel and profile apply, the filter chips do not),
   and replaces it as the hub refreshes, writing the file at most every few seconds.
-- The [pin strip](#pinning) also draws at once. The app keeps the strip it last showed per mux
-  profile, in memory and in one file in its private storage: the story and status tiles with each
-  person's name, cached avatar reference, network badges, ring state and the preview or status
-  text the strip shows. It keeps no story media and no online tier. When the core answers, the
-  live stories, statuses and online people replace the snapshot, and the file is rewritten.
-  - A launch shows only the snapshot of the remembered profile, never another profile's.
-  - Before drawing it drops every story past its stored expiry, or older than 24 hours when it
-    has none. A status past its expiry shows its stored after-expiry text, if any. Steam game
-    activity from a snapshot older than 15 minutes is dropped.
+- The [pin strip](#pinning) draws cached statuses and Steam activity at once, using the snapshot of
+  the remembered profile. Stories appear after local Core has checked the account preferences, even
+  on startup. That check uses local data and needs no network.
+  - A status past its expiry shows its stored after-expiry text, if any. Steam game activity from
+    a snapshot older than 15 minutes is dropped.
   - Online people are never cached: the online tier appears only from live presence.
   - Hiding a person from Graph removes them from every profile's snapshot at once. A live answer
     reflects every other change to who may appear.
@@ -316,8 +378,11 @@ Everything the hub shows is stored on the device, so opening the app never waits
 - While the app is in the background, the hub, the rail's counts, profiles, the pin strip's
   online, Steam and nearby tiles, and Graph do not read the core. Changes that arrive meanwhile
   are read once when the app shows again.
-- The first request after opening asks for that first screen only; the full list follows at once.
-  The app decodes the hub's rows off the main thread.
+- The first request after opening asks for that first screen only. Inbox and filtered chat
+  lists load the next bounded page as the user approaches the end. Pages retain the selected
+  profile, channel and filters, and extend the existing list without resetting its scroll position.
+  The app decodes rows off the main thread. A live refresh replaces the head and keeps the loaded
+  history available as the user scrolls.
 - The core answers the hub from the store as soon as the store is open, without waiting for any
   network to start, connect or catch up (see
   [architecture.md](architecture.md#the-uis-reads)).
@@ -338,10 +403,11 @@ Everything the hub shows is stored on the device, so opening the app never waits
   **Me** in the Inbox. Search opens from the hub's floating buttons (see [Hub buttons](#hub-buttons)).
   Tapping the wordmark or channel name opens or closes the channel rail. The active profile is
   marked in the rail's [profile switcher](#switching-profile).
-- Each MCP client that has connected has its own chat row in the Inbox's main list (see
-  [mcp-server.md](mcp-server.md#client-activity-chats)).
+- MCP clients with tool or operation activity have chat rows in the Inbox's main list (see
+  [mcp-server.md](mcp-server.md#client-activity-chats)). Connections by themselves do not add a row
+  or move it.
 - The overflow menu is short and holds only quick, frequent actions, in this order:
-  - **What's new**, while enabled in Developer and there are [new updates](apps.md#whats-new-on-android);
+  - **Changelog**, the offline [version history](apps.md#changelog) with a **NEW** divider when entries were added since the last visit;
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
   - **Incognito**, a toggle (below);
@@ -358,14 +424,10 @@ Everything the hub shows is stored on the device, so opening the app never waits
     [Accounts page](login-and-health.md#accounts-page) directly, the same screen as Settings →
     Accounts. While any account is [failing](#failing-accounts), it shows a red badge after its name
     with the number of failing accounts;
-  - **Diagnostics**, always. It opens one page with **Logs**, **Send feedback** and the
-    performance and battery diagnostics (see
-    [login-and-health.md](login-and-health.md#diagnostics));
   - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot: red (the error colour) while any account is
   [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
-  or visible What's new updates are present. The overflow button shows one dot. Inside the menu,
-  Accounts, Merge suggestions and What's new show their own counts.
+  are present. Accounts and Merge suggestions show their own counts when applicable.
 
 #### Failing accounts
 
@@ -410,36 +472,43 @@ IP address and that you got the link. Incognito and Bitchat chats do not fetch p
 
 ### Channel rail
 
-On desktop, use the button at the top of the sidebar to switch between its full width and
-icon-only width. The current account, profile and filter stay selected. Phone touch gestures
-continue to open and close the rail.
+The sidebar and Home pages share a horizontal strip on Android and on a Mac window narrower
+than 900 dp. Its default
+order is **Sidebar · Inbox · Calendar · Sidebar**. Both ends show the same
+sidebar at its established platform width. At either end, the adjacent full-width
+page remains visible beside the sidebar. It translates by the sidebar width
+and clips at the window edge. Inbox and Calendar may both be moved or removed from Home. Calendar
+requires availability. If no eligible Home pages remain, the app uses Inbox.
 
-The **channel rail** is a compact column on the left of the hub with one icon per channel. It is
-part of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and
-list) is narrowed to the space beside it.
+Home pages fill the available width. A horizontal drag moves the already laid-out
+adjacent pages with the pointer. Each page keeps its full layout width. In a compact Mac window,
+horizontal trackpad scrolling follows the same strip and settles at most one page
+per scroll gesture. Mostly vertical gestures and gestures already claimed by content
+stay with that content. The selected page stays active through the drag and settling.
+A canceled drag keeps its route, scroll position, and active readers. A completed
+drag activates the new page once it settles. Sidebar buttons, keyboard navigation,
+and accessibility actions reach the same pages. Neighboring pages can draw cached
+content while the strip moves. Chat-list reads and refresh work follow the selected
+page. The Home strip and its mounted pages share one subscription for the current
+profile's sidebar counts. Profile or Incognito changes refresh those counts.
+Returning to a Home chat list reuses its loaded rows and paging cursor when the
+list has received no changes. Updates while the page is away are picked up when
+it settles. Returning to the app after it was in the background refreshes the list.
 
-- The Android rail is a **two-stage drawer** with three stops: **closed**, **icons** (the compact rail
-  described here) and **labels**, a wider drawer that adapts from 168 to 208 dp and leaves at least
-  the last 64 dp of the hub visible. Each entry shows its name beside its icon, with the same quiet
-  count on the tile. Captions beneath the icons belong to the compact stop. A group's members are
-  listed with their names inside the group's container.
-- Swiping right anywhere on the hub slides the rail in to icons; swiping right again (or further in
-  the same swipe) widens it to labels. Swiping left steps down: labels to icons, icons to closed.
-  The drawer follows the finger and, on release, snaps to the nearest stop; a quick flick goes on to
-  the next stop in its direction instead. The user can stop at either open stage.
-- At icons the rail is part of the page and narrows the hub beside it, as below. At labels the extra
-  width slides over the hub, which stays narrowed by the icon rail only, and the uncovered part of
-  the hub is dimmed by a scrim: tapping it closes the drawer fully. The width grows and shrinks
-  smoothly with the finger or the snap, and the names fade in as it widens past the icon rail.
-- Edit mode (below) can start from either open stage and temporarily widens the rail to fit its controls.
-- A swipe only counts as horizontal once the finger has moved a small distance (the touch slop)
-  mostly sideways. A mostly vertical move scrolls the list instead, and a horizontal swipe that wins
-  cancels a pending long-press, so the rail never fights the list's scrolling or the row long-press
-  menu. Horizontally scrolling content, such as the filter chips, keeps its own swipes.
-- While the user has profiles, a swipe left with the rail closed (or on a wide window) switches to
-  the next profile: the hub follows the finger left up to a short distance, uncovering an indicator on
-  the right that fills as the pull nears the switch point. Released there (or flicked left), the hub
-  switches profile; either way it springs back into place.
+The sidebar marks **Home pages** above a divider. Reorder pages there, or move
+eligible special views, account views and groups across the divider to add or
+remove them. A collapsed group is one page. Ungrouping keeps its saved slot for
+regrouping and lets its exposed members be configured independently. Hidden or
+unavailable items keep their saved placements and reappear when eligible.
+
+Swiping moves between the permanent Home pages and the two sidebar stops. Opening a
+destination from a sidebar row, a chat, Settings or a Home button pushes it over
+the strip with the regular screen animation from the trailing edge. The strip is
+covered while the destination is open. Back takes each screen off that stack
+and reveals the same Home page or sidebar stop, with its scroll and filters
+preserved. Horizontal navigation does not change profiles. Tap the profile control
+to cycle profiles or hold it to pick one.
+
 - The rail's top section holds the hub's own views, in this order:
   1. **Inbox**: the whole active profile (see [Profiles](#profiles)), no channel filter.
   2. **Drafts**, while any draft exists, with a count badge: filters the hub to the threads with a
@@ -485,7 +554,11 @@ list) is narrowed to the space beside it.
   [Search and filters](#search-and-filters)). Map opens its own screen and leaves the hub's filter as it was.
 - Below the top section, under a thin divider, come the channels in **groups**, in this default
   order:
-  1. **Phone**: the phone's call history while it is in use (see [phone.md](phone.md#in-the-hub)).
+  1. **Phone**: the centered floating dial pad on devices with a dialer. Use the field above it to
+     enter or edit the dialed number. Recent numbers and matching contacts scroll behind the pad
+     and remain visible above and beside it. The gap below the floating pad matches the sides
+     where space permits. **Call history** opens the filtered call list (see
+     [phone.md](phone.md#in-the-hub)).
   2. **Chats**: the messaging networks, WhatsApp, Messenger, Telegram, Signal, Google Messages (SMS
      and RCS), Slack, Discord, Matrix, IRC, XMPP, LINE, Google Chat and any other chat network. Google Messages
      is here, not under Phone: its SMS and RCS threads are conversations with people, read and
@@ -587,32 +660,17 @@ list) is narrowed to the space beside it.
   tile, to tell the accounts apart: an email address's local part ("smotana"), a phone number's last
   four digits ("…0980"), or otherwise the start of the account's name (such as a workspace name). A
   label entry has its name's first 8 characters as its tag, since a dot alone does not identify it.
-- Tapping an entry filters the hub to it: a group to all its members, a network to that network,
-  an account to that account, a label to that label. The rail stays open. The top bar then shows
-  the channel's glyph and name in place of the wordmark. Search follows the selection: under a
-  group it covers the whole group, under a member that member (see
-  [Search and filters](#search-and-filters)).
-- Changing the rail selection starts the Hub list and any open search results at the top. A data
-  refresh or another tap on the current selection preserves the scroll position.
-- Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
-  filter.
-- **System Back** on the hub goes, in order: leave the rail's edit mode (below), leave search (one
-  Back clears and closes it and hides the keyboard), then from a group's member back to that group, then from any
-  rail selection other than Inbox (a group, network, account, label, Drafts, Snoozed, Archived,
-  Muted, Requests and so on) back to **Inbox**. Each step is remembered as the selected channel like
-  a tap. On Inbox, Back leaves the app. While the drawer is at **labels**, Back first closes it
-  fully (right after leaving edit mode), like tapping the scrim. Otherwise Back never opens, closes
-  or collapses the rail: at icons it stays as it was, and only its own controls (the swipe, the
-  wordmark or channel name) open and close it, so Back from a selected network returns to Inbox
-  rather than closing the rail.
+- A group page uses all its eligible members. An individual account or label page uses its
+  exact channel filter. Search follows the page scope. Selecting the same page keeps its position.
+- Back leaves selection, editing and search before leaving the current page.
 - At the very end of the list, a plain **Edit** button (a pencil, drawn on the rail's background
   without a tile) puts the rail in **edit mode**. Long-pressing any tile does the same, as on a
   phone's home screen. In edit mode:
   - The tiles wiggle gently (they stay still with reduced motion) and taps no longer filter.
   - Drag a row by its three-line grip to reorder it. The grip also offers **Move up** and
     **Move down** accessibility actions. Vertical gestures elsewhere scroll the rail. Reorder top
-    entries among themselves, network group headers and ungrouped members together, labels among
-    themselves, and members within an expanded group. A group header tap still folds or expands it
+    entries in one sidebar order. Moving a row across the Home divider changes whether it has a
+    permanent page. Reorder members separately within an expanded group. A group header tap still folds or expands it
     in edit mode, leaving the filter as it was.
   - A right-side eye toggles **Show** or **Hide** for each optional entry. Hidden views, networks,
     groups and labels stay in their saved positions, dimmed in the edit list. The eye on each row
@@ -641,21 +699,11 @@ list) is narrowed to the space beside it.
   entry is kept as it was.
 - Only the **profile switcher** stays in place, at the very bottom left of the rail under a divider,
   while the list above it scrolls. It shows the active profile (see [Profiles](#profiles)).
-- The rail's stage is remembered: if the user leaves it open, at icons or at labels, it is open at
-  that stage again after the app is closed and reopened, and when coming back to the hub from another screen. The selected
-  channel (a group, a member, a label or a top entry) is remembered the same way; if it no longer
-  exists (account removed, label deleted), the hub opens on Inbox. Both are global preferences (see
-  [data-model.md](data-model.md#preferences)).
-- On wide Android windows the rail is always shown at least at icons. The swipe moves it between
-  icons and labels. On the Mac, the wide sidebar opens with labels and has a button to switch between
-  the full and icon-only widths. A saved compact or hidden desktop width restores as icon-only.
-  A saved width closer to the old labels stage restores as full. The sidebar does not disappear
-  when collapsed. Navigation glyphs have larger targets on both platforms.
 - The channel filter combines with the other filters (see [Search and filters](#search-and-filters)).
 
 ### Calendar
 
-The sidebar's **Calendar** icon opens Calendar in the existing content area. The date title opens a
+The sidebar's **Calendar** item focuses its Home page when configured there. The date title opens a
 month picker. The bottom-centre date controls go to the previous period, today, or the next
 period. **Search** opens the app's search field for calendar events. Back closes search and returns to the same Calendar view and date. Calendar
 supports Schedule, Day, 3 days, Week and Month. **Calendars** provides profile-specific visibility
@@ -749,31 +797,32 @@ scrolling page.
     ("Search people, chats and messages"). On Android, while `mux` is the phone app (see
     [phone.md](phone.md#default-phone-app)), the **Dial pad** floating button opens the empty All
     search with the **dial pad** there instead:
-    - The search opens without the keyboard. The digits typed on the pad go into the search
-      field. Each digit narrows a list of the phone's contacts above the pad (it needs contacts
-      access). A contact matches when one of its phone numbers contains the digits, or when a
-      word of its name starts with letters on those keys (T9: 2 = ABC, … 9 = WXYZ). Number
-      matches come first. Accented letters match their base letter.
+    - The search opens without the keyboard and shows recent distinct numbers from saved call
+      history, newest first, when call history access is on. A tap fills the number.
+    - Digits from the pad and text from the keyboard search only saved contacts with a dialable
+      number in the active profile. A contact matches a name word prefix, digits within a
+      number, or the letters on the keys (T9: 2 = ABC, … 9 = WXYZ). Number matches come first.
+      Accented letters match their base letter. Phone contacts need contacts access.
+      A name search gives the results the keypad's space until a number is chosen or the query is cleared.
     - Each match shows its name, the matching number and **Call** and **Message**. Tapping the
       row puts the number in the field. **Call** places the call as the pad's Call does.
       **Message** hides the pad and searches for the number, so the person and their
       conversations show as usual.
-    - The pad spans the full width of the screen. The typed number shows large at the top of the
-      pad. The matching contacts sit between the number and the keys. The 12 keys form a 3 × 4 grid of equal,
-      large keys, each at least 64 dp tall, with the letters under each digit. Holding 0 types +.
+    - The pad spans the full width of the screen. The search field is the dial entry, and matching
+      contacts sit between it and the keys. The 12 keys form a 3 × 4 grid of equal, large keys,
+      each at least 64 dp tall, with the letters under each digit. Holding 0 types +.
     - Below the keys, one row holds the contact button on the left, a large green **Call** in the
       centre, which places a call to the typed number as on the dial pad, and ⌫ on the right,
       which deletes a digit (holding it clears them) (see [phone.md](phone.md#placing-a-call)).
-      **Text**, beside the typed number, hides the pad and searches for the number, as a match's
-      **Message** does.
+      **Text**, above the matching contacts, hides the pad and searches for the number, as a
+      match's **Message** does.
     - With **Dial pad style** set to **Rotary** (the Phone account's settings; Keypad by default,
       see [phone.md](phone.md#rotary-dial)), a drawn rotary phone replaces the keys and the green
       **Call**. The number, the matches, **Text**, the contact button and ⌫ stay where they are. Digits are dialled
       on the wheel, and lifting the handset places the call.
-    - Typing letters on the keyboard switches to the normal search. Clearing the field shows the
-      pad again. **Regular dial pad** below the rotary pad switches to Keypad for that opening and keeps the
-      typed number and matches. Reopening uses the saved style. The regular pad has no style button. A search that finds nothing says **No results for
-    "<query>"** with a hint to check the spelling or try another type.
+    - Clearing the field shows recent numbers again. A search with no matches says **No matching
+      contacts**. **Regular dial pad** below the rotary pad switches to Keypad for that opening
+      and keeps the typed number and matches. Reopening uses the saved style.
   - Entering and leaving search fade the hub list and the results into each other.
 - **System Back** (gesture or button) in search mode dismisses search in one step, whether the
   field has focus or not: it clears the query and the type, hides the keyboard and closes the area.
@@ -797,16 +846,13 @@ scrolling page.
   3. **Dial pad** opens `mux`'s dial pad in search while `mux` is the phone app (see
      [phone.md](phone.md#default-phone-app)). Otherwise on Android it opens the phone's dialer with
      no number. It is absent where nothing can dial, such as the Mac.
-  4. **mux**, the mux assistant's avatar at the same size, follows Settings → Talk mode →
-     **Floating mux button**: Off hides it, Chat opens the mux chat, and Talk opens that chat in Talk
-     mode (see [talk-mode.md](talk-mode.md#entering-and-leaving)). Without a mux assistant account it
-     opens Accounts.
+- **Floating Mux AI** is a separate app-root handle, enabled under **Settings → Mux AI**.
 - An absent button leaves no gap. The stack hides while the list scrolls down and returns when it
   scrolls up. The list has room below its last row, so the buttons never cover it. The stack is
   hidden while rows are selected and in Photos, Calendar and Scheduled.
 - Tapping a button hides the whole stack while the surface it opened is showing. Search and the
   dial pad open in the hub, so the stack stays away until they close, and it never covers the dial
-  pad, its Call button or a sheet. **+** and **mux** open their own screen, and the stack is back
+  pad, its Call button or a sheet. **+** opens its own screen, and the stack is back
   when the user returns to the hub.
 - Pulling the hub list down from its top is a standard pull-to-refresh: its spinner shows while
   `mux` runs the checks in [What refresh does](#what-refresh-does), then the hub reloads.
@@ -1111,7 +1157,9 @@ The user pins the chats and groups they care about to the top of the hub.
        status message. Newest update comes first, and Steam game activity follows.
     4. **Online**: people a connected account currently reports as online. Only *online* counts.
        Idle, away, busy, do not disturb, invisible and offline people do not appear, on any network.
-       Each tile shows a green dot and **Online**. Tapping it opens the contact profile.
+       Each tile shows a green dot at the start of its avatar, **Online** below, and badges at
+       the end of the avatar for the networks that report the person online. Tapping it opens the
+       contact profile.
     5. **Nearby**: available local peers and devices (below).
     6. **Viewed stories**: unpinned people whose current stories are all viewed on this device,
        interleaved the same way as new stories. They sit behind every other tile, nearby ones
@@ -1126,8 +1174,12 @@ The user pins the chats and groups they care about to the top of the hub.
     absent during selection, searching or filtering. With no pins, the row appears when any later
     tier qualifies.
   - Nearby endpoints come from the live rosters of enabled Bitchat, LocalSend, Bonjour chat, and
-    paired, connected KDE Connect devices in the active profile. The endpoint's name and network
-    identify its tile. The exact conversation already represented by a pin has no second tile.
+    paired, connected KDE Connect devices in the active profile. Paired Mux devices with a
+    direct-message grant appear here with the same start-side green dot and **Online**, and the
+    Mux badge at the end, while their authenticated connection is fresh. Their tile opens the
+    exact Mux chat. Incognito hides the Mux devices.
+    The endpoint's name and network identify its tile. The exact conversation already represented
+    by a pin has no second tile.
     Tapping a tile rechecks availability and opens that exact conversation. Pairing, sending and
     discovery settings stay in their existing flows. Endpoints leave the row when the connector
     stops or no longer reports them. The row adds no network scans, and past Quick Share arrivals
@@ -1169,7 +1221,9 @@ Text typed in any composer is kept as a draft until it is sent.
   app leaves the screen or shuts down, so it survives closing the app, Android stopping it in the
   background, or the phone restarting. Reopening the conversation or thread restores the text.
 - The hub row of a thread with a draft shows "Draft: <text>" as its preview. When a thread has
-  several drafts (its person view and one of its channel views), the newest is shown.
+  several drafts, the newest from its thread composer or a conversation in the filtered row is
+  shown. When the preview comes from a child channel with its own draft, opening the row opens
+  that channel's composer.
 - Sending clears the draft. If the send fails, the text returns to the composer and stays a draft.
 - Clearing the text in the composer deletes the draft.
 - Email drafts also sync with Gmail (see [email.md](email.md)): a reply draft of an email thread
@@ -1376,21 +1430,16 @@ Membership is decided per conversation:
 
 ### Switching profile
 
-- At the bottom of the expanded [channel rail](#channel-rail), the **profile switcher** shows
-  **All** at the left, followed by Global and the saved profiles in their order. The tiles wrap
-  into left-aligned rows of up to four. Each tile shows its name and icon. The selected tile is
-  highlighted. Touch and hold a profile to open its editor, or hold **All** to edit and reorder
-  profiles.
-- The compact rail shows the active profile's icon and name. Tapping it opens the existing list
-  with unread counts and **Edit profiles…**. Tapping a profile or **All** makes it active and
-  clears the rail's channel selection.
-- **Swiping left** on the hub while the rail is closed (or on a wide window) switches to the next
-  profile, as described under [Channel rail](#channel-rail). The cycle is Global, then the custom
-  profiles in order, then back to Global. From **All**, the next profile is Global. Without a
-  custom profile the swipe does nothing.
-- Switching profile, from the switcher or with a swipe, scrolls the hub list, its search results,
-  the pins and stories strip and an open People directory back to the top. Loading the remembered
-  profile at start keeps the restored scroll position.
+- The [channel rail](#channel-rail) shows the active profile's icon and name. Tap it to
+  move to the next profile in the saved order, from Global through the custom profiles and
+  back to Global. From **All**, the next profile is Global. With only Global selected and
+  no custom profiles, a tap leaves the selection alone.
+- Hold the control to open the profile menu with unread counts, **All** and **Edit profiles…**.
+  With keyboard focus on the control, use normal activation to cycle and Shift+F10 or the
+  Menu key to open the menu. Choosing a profile uses the same selection path as a tap.
+- Switching profile scrolls the hub list, its search results, the pins and stories strip and
+  an open People directory back to the top. Loading the remembered profile at start keeps
+  the restored scroll position.
 - The active profile is remembered across restarts and per device (see
   [data-model.md](data-model.md#preferences)). If it was deleted, Global is active.
 
@@ -1412,8 +1461,8 @@ Membership is decided per conversation:
 ### Profile editor
 
 **Edit profiles…** opens the list of profiles: Global first, then the custom profiles, which can be
-reordered by **Move up** and **Move down**, and **New profile**. Long-pressing the switcher opens the
-active profile's editor directly (the list under **All**). A custom profile's editor holds:
+reordered by **Move up** and **Move down**, and **New profile**. Open this list through the
+profile switcher menu. A custom profile's editor holds:
 
 - its name, icon and colour;
 - **Accounts:** every account, each with a switch that makes it a member;
@@ -1506,6 +1555,35 @@ into one chat.
   failure to load it keeps the view open with the error and a **Retry** action.
 - While the person is typing in any of their 1:1 chats, the view shows the same typing bubble as
   the [channel view](#channel-view).
+
+### Earlier messages
+
+Opening a chat shows one bounded page of saved history. A merged person chat can
+make one bounded initial check for a linked source with no cached messages and no
+previous check. It remembers empty checks and provider-proven exhaustion across
+openings. Sources with saved messages do not fetch older history on open.
+
+The current chat shows a thin horizontal bar above its timeline while loading that
+page or refreshing it on return, including in merged and read-only history views.
+Messages already shown remain usable while the read runs. A chat with no saved
+messages shows its empty state when the read and any initial check finish. A
+failed read offers a retry.
+
+Reaching the oldest edge while scrolling toward earlier messages, or choosing
+**Load earlier messages**, shows at most one earlier page. The list keeps its
+visible position as older rows arrive. A continued drag or re-layout does not
+request a second page. Once the saved timeline is exhausted, a demand can check
+the person's exact eligible linked sources whose local frontier has been reached.
+Coverage belongs to the current profile, account and linked source independently
+of the display filter. Failed requests can be retried explicitly. Loading stops in
+Incognito. It never starts a provider chat, joins a room, matches on a name or
+brings group messages into this timeline.
+
+Matrix and Reddit use the existing exact-chat older-history page for connected logins
+with older history enabled. An existing exact room without a saved message
+uses the same provider page from its saved cursor or the latest edge. The [email lookback](email.md#earlier-mail-in-a-person-chat)
+is scoped to that person. Providers without a supported targeted route keep their existing
+sync and history behavior.
 
 ### Opening a person
 
@@ -1736,7 +1814,7 @@ eligible in-app account such as paired Google Messages.
   2. otherwise the contact's **default send channel**, if the user set one;
   3. otherwise the 1:1 channel the user last sent on, and when the user never sent to the person,
      the most recently active 1:1 channel.
-- In **Channels and identities**, an eligible exact destination's ⋮ offers **Make default**.
+- In **Profiles & chats**, an eligible exact destination's ⋮ offers **Make default**.
   The selected recipient and sending account show **Default** and offer **Clear default** in
   that row's menu. A saved choice applies only while the exact route is eligible in the current
   profile. The composer otherwise uses its normal route rules. A network name alone never
@@ -1787,17 +1865,21 @@ The same composer serves the channel view, the person view and the merged group 
 - **Send.** The Send button sits to the right of the field and shows a send icon (a paper plane), no
   text. It carries a compact channel control: just the chosen channel's network icon, with no
   chevron, which opens the dropdown on tap. Its content description names the channel ("Send via
-  WhatsApp, change"). The dropdown starts with **Send later…** and **Translate…**, then a divider,
-  then the channels, then the other features' entries. A chat with one channel still has the
-  dropdown when it offers those.
+  WhatsApp, change"). The dropdown starts with the available **Send later…**, **Translate…** and
+  **Expiring messages…** actions, then a divider, the channels and the other features. A chat
+  with one channel still has the dropdown when it offers any of these actions.
+- **Expiring messages.** The Send dropdown and [Chat info](#chat-info) use the network's timer
+  for the selected conversation and account. The action is greyed out until Mux can verify that
+  the network supports setting expiry for everyone in that chat. The dialog names the route and
+  closes when the route or profile changes. A draft is optional. Translation and Send later stay
+  independent. The network applies its timer to a scheduled message when that message is sent.
 - **Matching corners.** The field and the Send button share one shape: every corner of both,
   outer and inner, has the same radius (half the one-line height), with a small gap between them,
   so nothing looks nested. A multi-line field keeps the same corner radius as it grows, and the
   Send button stays anchored at the bottom. This holds in the light and the dark theme.
-- **Mode badges.** The send icon stays a paper plane in every mode. Translate mode adds a small
-  translate badge ("文A") at its top corner; send-later mode adds a small clock badge at its bottom
-  corner; with both on, both badges show. The content description says what Send does: "Send",
-  "Send translation", "Schedule" or "Schedule translation".
+- **Mode badges.** The send icon stays a paper plane. Translate and Send later keep their badges.
+  An active, confirmed expiry timer adds a small badge at the opposite top corner for the selected
+  conversation. The Send control's accessible label includes the active duration.
 - **Space above the composer.** The timeline keeps about 10 dp of space between the last message
   and the composer, in the channel, person and group views.
 - **Send later mode.** Send later… turns the mode on at once with a default time that is never in
@@ -1832,13 +1914,14 @@ The same composer serves the channel view, the person view and the merged group 
   Drafts keep the subject too.
 - **Context bar.** Replying to a message or email, or editing one, shows a bar above the toolbar
   that names it, with a close button.
-- **Suggested replies.** When learned suggestions are on for chats and the last message in the
+- **Suggested replies.** When suggestions are on for chats and the last message in the
   target chat is someone else's, a row of small chips sits above the toolbar, one per suggestion
   (see [suggested-replies.md](suggested-replies.md#where-learned-suggestions-appear)). In the
   channel view the target chat is the channel; in the person and merged group views it is the chat
   the Send dropdown targets, and only that chat's messages count. Tapping a chip immediately sends
   that exact text to the selected existing conversation/account route, using the normal validated
-  send path. Long-press deliberately edits it in an empty composer. A chip shows its whole text, never
+  send path. When Mux AI prepared a current suggestion for this exact chat, its chip comes first.
+  Long-press copies a suggestion into an empty composer for editing. A chip shows its whole text, never
   shortened, and the row scrolls sideways. Generation never sends.
   Revalidate the active profile, route and incoming turn at activation; never choose a fallback
   route or transmit stale reply/edit/attachment context. Keep unsent custom drafts and show send
@@ -1870,6 +1953,12 @@ and a short, fixed list of titled sections.
 It closes when the person was merged into another one or no longer exists. Any other failure to load
 it, from the core or the connection to it, keeps the page open with the error and a **Retry** action.
 
+Saved details appear while the app checks linked networks through the active profile's
+exact connected accounts. Use one shared progress indicator for this work. Apply only
+fields that the connector provides through its existing profile route. A missing result
+leaves the saved fields in place. The imported LinkedIn exact-profile check is part of
+this same progress when it applies.
+
 ### Header
 
 - **Picture.** The person's picture, with a story ring while they have a status or story (see
@@ -1881,11 +1970,8 @@ it, from the core or the connection to it, keeps the page open with the error an
 - **Status and stories.** Under the name, show any known provider About and the current story
   strip. A story carries its own text or caption, with the source shown once. Opening a contact
   makes no automatic provider profile lookup.
-- **Summary**: one line of what is known, joined with " · ": when the user has known them ("Known
-  since Mar 2015", from their first photo), how many photos they are in ("34 photos"), and the city
-  they live in or probably live in ("Vienna"). Parts that are unknown are left out; with none of
-  them, the line names the person's networks instead ("WhatsApp · Telegram · Email"). The user's
-  own profile says "You · Settings › People & contacts › My addresses".
+- The user's own profile says "You · Settings › People & contacts › My addresses". Other profiles
+  show photo history, locations and network identities in their sections.
 - **Actions**: round tonal icon buttons with a word under each, only the ones used mux:
   - **Message** opens the person view with its normal reply channel selection, including the
     person's default send channel. A person with no chat yet but a network where one can be
@@ -1894,15 +1980,14 @@ it, from the core or the connection to it, keeps the page open with the error an
   - **Call** (see [Call](#call)), when there is a way to call them.
   - **Star** or **Starred**, when Graph offers Keep in touch for this person. Tapping toggles the
     same star used by Graph's Keep in touch.
-- **Connect row**: under the actions, one small outlined button per network where the person can be
-  added (see [people.md](people.md#connect-and-add)), each with the network's glyph and its words
-  ("Add friend", "Add to Telegram contacts", "Start chat", "Add to phone contacts", "Open in
-  LinkedIn"). The row scrolls sideways when it does not fit. Where the network already reports the
-  person as connected, the button is a quiet label with the state instead ("Friends", "Request
-  sent", "In roster", "Connected") and does nothing. Tapping a button opens a confirmation naming
-  the network, the account and what happens there ("Send Alice a friend request on Discord? They
-  see it in Discord."); Open in … and Add to phone contacts open at once, since they change nothing
-  by themselves. The user's own profile has no Connect row.
+- **Connect row**: below the actions, an external-open glyph leads a scrollable row of network
+  icons. Each icon has an accessible action or state label. Actions that add someone or start a
+  chat confirm the exact network and account. Opening an existing provider profile, verified
+  Discord chat, or exact Android contact card takes one tap. If the platform cannot open the card,
+  Mux shows the verified saved address-book source and its fields. When a destination cannot be
+  verified, the relevant icon explains this on tap. The user's own profile has no Connect row.
+- **Edit details** opens one editor for contact fields, including adding, editing, and correcting
+  sourced values. A section title expands or collapses the section.
 - The connections graph appears below the header actions when it has connections to show.
 
 ### Profile menu
@@ -1982,27 +2067,21 @@ while the app runs. A section with nothing to show is not there at all.
 
 1. **Connections**: the connections graph (see [graph.md](graph.md#connections)), directly after
    the header actions. **Open Graph** at the lower right opens the main Graph focused on this
-   person.
-2. **Map**: a still preview of the person's known locations and linked geotagged photos. It
-   centers a single point and fits multiple points. **Open Map** opens the interactive Map focused
-   on this person. Opening the profile reads only cached map tiles and the local location data.
-3. **About**: names, dates, bio, status, language, notes and custom fields. A fact shows its
+   person. The graph's connections and avatar reads stay with the open profile across scrolling
+   and collapsing. Changes to contacts, Graph or source access refresh the connections, and
+   a changed avatar refreshes its picture.
+2. **About**: other names, dates, bio, status, language, notes and custom fields. A fact shows its
    type on the left, with its values stacked on the right and source icons at the end of each value.
    Tapping the icons explains the sources. The section keeps review actions and
-   shows **Life events** and **Keep in touch** when available. **Edit** opens the contact fields
-   from all sections and supports adding a custom type. If the details cannot load, the section
-   says "Couldn’t load details." and never shows a raw error.
-4. **Contact info**: phones, email addresses and websites from the visible sources.
-5. **Work & profiles**: work, professional profiles and handles with the accounts that supply
-   them. Existing profile-link actions and the GitHub section stay here.
-6. **Places**: reported addresses and cities and places together, with source or inference,
-   dates and photo counts where available, and actions for the map and Directions.
-7. **In your photos**: the number of photos and most recent photo, thumbnail strip,
-   eligible **May be in this photo** suggestions and **See all**.
-8. **Channels and identities**:
+   shows **Life events** and **Keep in touch** when available. If the details cannot load,
+   the section says "Couldn’t load details."
+3. **Contact info**: phones, email addresses and websites from the visible sources.
+4. **Work**: employers, titles, workspace and professional activity. The GitHub section stays here.
+5. **Profiles & chats**: profile links and handles, connected-since dates, identities, and send routes.
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
-     number, an email address, or the network's user name or ID) with why it belongs to the person
-     and how it is known in small type. Identities on one network that share a phone number are one
+     number, an email address, or the network's user name or ID) when that identity's handle has no
+     sourced entry above it. The row keeps why it belongs to the person and how it is known.
+     Identities on one network that share a phone number are one
      row; a WhatsApp phone number and the LID WhatsApp pairs with it are the same account, so they
      show once. When the person has more than one identity, a row can explain an automatic link,
      in plain language: "Linked automatically (same phone
@@ -2018,6 +2097,11 @@ while the app runs. A section with nothing to show is not there at all.
    - the networks where the person is known but has no conversation yet, each with **Message** (see
      [directory.md](directory.md));
    **All activity** is available in the contact menu.
+6. **Photos**: known photo history with source, a thumbnail strip, separate potential matches and
+   one **See all** link.
+7. **Recent places together**: saved addresses and cities, inferred locations, and places from
+   photos with their dates, counts and evidence. Its map preview uses cached tiles and local
+   data. **Open Map** opens the interactive Map focused on this person.
 
 ### Layout
 
@@ -2095,8 +2179,12 @@ circumference. In a crowded circle, finer details can give way to a colour for e
 - **Choose from gallery…** opens the system photo picker (no storage permission is needed), then a
   simple crop screen: the photo with a square frame and a circle preview, dragged to move and
   pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
-  local media file and never uploaded.
-- **Take photo** takes one with the camera, then the same crop screen.
+  local media file and never uploaded. On Mac, the native file chooser opens a local image for the
+  same crop and save flow.
+- **Take photo** takes one with the camera where the app supports capture, then opens the same crop
+  screen. Cancel keeps the current photo. If a selected image cannot be opened, show an error with
+  a way back to choose another image. If the crop cannot be saved, keep the preview available to
+  retry or cancel.
 - **A Google Photos photo** opens the same crop screen after on-device face detection:
   - for a photo where the person is the only one tagged, the crop starts framed on the largest
     face found;
@@ -2241,7 +2329,8 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - Conversation timelines in the channel, person and merged group views use the Inbox day
   divider’s label and rule. A heading starts each loaded local calendar day, including Today.
   Yesterday and earlier dates use the same wording as Inbox. Screen readers get the full date.
-  An album stays together under the day of its first message.
+  An album stays together under the day of its first message. Incoming turns in the Mux AI chat
+  share the message timeline’s day headings and show their dispatch time in the same swipe gutter.
 - Consecutive chat bubbles form a run when the sender and exact network, account, conversation,
   and delivery state agree. Neighbours must be no more than two minutes apart and on the same
   local day. Unread dividers, timeline moments, and other rows such as media albums start a new
@@ -2268,9 +2357,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - When a chat opens with unread messages, a divider labelled "New messages" (or "3 unread") marks
   where they start. The chat opens scrolled so the divider is at the top of the screen with the
   first unread message right below it, or as far up as the messages allow; with nothing unread it
-  opens at the newest message. If the first unread message is older than the first page, older
-  pages load until it is there. The position holds while pictures and emails take their size, until
-  the user scrolls. The divider stays where it is while the chat stays open, even as the messages
+  opens at the newest message. If the first unread message is older than the first page, the
+  divider marks the unread boundary available on that page. Older pages load on demand.
+  The position holds while pictures and emails take their size, until the user scrolls. The divider stays where it is while the chat stays open, even as the messages
   are marked read.
 - The person view and merged groups open the same way, with the divider above the oldest unread
   message of any of their conversations.
@@ -2295,6 +2384,23 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - If receipts are suppressed and the Incognito bar is enabled, the composer offers
   **Send receipts now**. The action applies to the eligible Incognito conversations in view.
   While sending it reads "Sending…", and reports the result.
+
+### Channel threads
+
+On a chat with native [channel threads](chat-networks.md#channel-threads), a parent message with
+synced replies shows **View thread** with the number saved here. A reply opens the same thread.
+**Reply in thread** in a supported message's menu can open a thread before it has any replies.
+
+The thread view shows the parent first and its own replies in order. More saved replies load above
+the newest page. When the parent has not synced, the view shows that it is unavailable and still
+shows replies already saved here. A removed parent shows its tombstone and cannot be used to start
+a send. The thread's text composer is scoped to the original account, conversation and native root.
+The main composer and its draft are separate. Connection or route failures appear in the thread.
+Closing the thread returns to the same spot in the channel.
+
+A Telegram forum topic shows **Topics** when other topics from that forum have synced in the same
+profile. The picker marks the current topic and opens a selected topic as its own channel.
+
 
 ### Message actions
 
@@ -2367,13 +2473,23 @@ The composer has an attachment button and an emoji button in channel, group and 
 - The attachment button opens a sheet with **Camera**, **Gallery**, **File**, **Location**,
   **Contact** and **Event**. An entry appears only when the conversation's network takes that kind
   (see [chat-networks.md](chat-networks.md#sending-media)).
-- A picked photo, video, GIF or file shows a preview with a caption field (where the network takes
-  captions) and **Send**. Nothing is sent before Send.
-- **Gallery** in an existing chat can select several photos or videos. The preview lists the whole
-  selection. One **Send** submits each item to the selected conversation in preview order. The
-  first caption-capable item carries the caption, and the first item carries the reply when there
-  is one. If a submission fails, the composer reports how many were submitted and does not retry
-  any item automatically.
+- On Android, the composer's **Paste** action and hardware Control+V insert text from a text-only
+  clipboard or add an attachment when the clipboard contains an image. Android keyboards
+  can also insert images through their image action. On Mac, Command+V pastes an image-only clip,
+  and **Paste image** in the context menu or attachment controls can pick the image from a mixed
+  clipboard. Paste does not send or start a chat.
+- Picked photos, videos, GIFs and files appear above the existing message field, with a preview or
+  filename and a removal button for each item. The message field holds their caption or accompanying
+  text. Picking, pasting, reviewing and removing an attachment do not send it.
+- **Gallery** in an existing chat can select several photos or videos. The composer keeps the
+  selected order and appends more picks to that draft. Its existing **Send** submits each item to
+  the selected conversation. The first caption-capable item carries the text and the first item
+  carries the reply. Mux AI gets the text after the files so it can use them before replying.
+  If the destination takes messages but the attachments take no caption, the text is sent
+  separately to the same conversation after the files. A definite rejection keeps the
+  rejected item in the composer and reports the failure. Accepted items leave the inline draft.
+  The composer never retries an unconfirmed submission. Files stay bound to their selected chat and
+  profile. A picker result for a previous destination is discarded.
 - **Location** is one entry, shown where the network takes a location or a live location, and
   hidden where it takes neither. It opens one full-screen sheet (see
   [chat-networks.md](chat-networks.md#maps)) that asks for the location permission the first time
@@ -2391,11 +2507,10 @@ The composer has an attachment button and an emoji button in channel, group and 
     screen, above the keyboard and the navigation bar. The primary button is **Send** for a point
     and **Share for 1 h** (the picked duration, **Share until I stop** for no end) for live. Nothing is sent before it; the sheet
     closes once it has sent.
-- **Contact** picks one phone contact and sends it as a contact card.
+- **Contact** adds one phone contact as a card in the composer.
 - **Event** lists the user's upcoming events from the device calendar (asking for the calendar
   permission the first time), and offers **New event**: a form with title, start, end and
-  location. Picking an event or saving the form shows the event before Send, which sends it as an
-  `.ics` file.
+  location. Picking an event or saving the form adds it to the composer as an `.ics` file.
 - **Voice.** A microphone button sits at the end of the toolbar of every composer that can send
   text: chats on every network, SMS, email threads and email bodies, GitHub threads, nearby
   devices and the mux assistant. Tapping it opens no dialog: the toolbar and Send turn into an
@@ -2453,11 +2568,17 @@ The composer has an attachment button and an emoji button in channel, group and 
   emoji the network allows. Search and Recently used offer only reactions the selected chat accepts.
 - Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
   video opens the media viewer. A received GIF shows its first frame until tapped.
+- Received HEIC and HEIF photos can show a picture preview even when the sender shares them as
+  files. The original file stays available to open or share. Preview decoding uses system image
+  support and leaves the saved attachment untouched.
 - Tapping a picture, video, GIF or sticker opens the **media viewer** (below), in the channel view, the
   person view and merged groups, and from an email's image attachment. Long-pressing a chat photo
   directly opens that message's actions. A photo without a caption fills the bubble down to its
   bottom edge. Edits, delivery status and reader avatars sit below the bubble. A swipe reveals
   the message time.
+- While media or a preview is loading, its visual placeholder shows progress. Keep captions and
+  file names available. When media is unavailable, show that state instead of continuing to
+  show progress. Keep the reserved frame for a picture with known proportions.
 - Files show a preview by type, in chat bubbles and as email attachments:
   - **PDF:** the first page as a thumbnail, with the name, the page count and the size. Tapping it
     opens the **PDF viewer**: its pages in a scrolling list, zoomable, with **Share**, **Save** (to
@@ -2612,20 +2733,28 @@ spam](chat-networks.md#block-and-report-spam).
 ### Chat info
 
 Chat networks keep some state about a chat that is not a message: its topic or description, its
-pinned messages, its disappearing-message timer and whether only admins can send. When a chat
-conversation has any of these, its header "…" menu offers **Chat info**, which opens a dialog with
-them. The core reads them from the chat's stored room state (see
+pinned messages, its disappearing-message timer and whether only admins can send. A chat with
+network room state or an available network expiry control offers **Chat info** in its header "…" menu.
+The core reads network values from stored room state (see
 [chat-networks.md](chat-networks.md#chat-state)).
 
 - **Topic** (or description): the full text, selectable; links in it open as in messages.
-- **Disappearing messages**: "Off", or the timer ("1 week") and whether it counts from sending or
-  from reading.
+- **Expiring messages** shows the network's timer and whether it counts from sending or reading.
+  Mux can change it for verified, connected Telegram direct chats between people. It shows the
+  new timer once Telegram confirms it. Use the network's app when its timer is available there.
 - **Only admins can send**: shown when the network reports it; the composer stays as it is, and a
   send the network refuses fails as usual.
 - **Pinned messages**: one row each, newest pin first, with the sender and the first line of the
   text, or "Message not loaded" when it is not on this device.
-- The dialog only reads: changing a topic, pins, the timer or admin mode stays in the network's
-  own app.
+
+Telegram expires applicable messages for the participants after sending. Previously exported copies
+remain separate. Mux stops running older device-only timers, keeps messages still present, and
+retains the existing replay fence for messages those timers already removed.
+
+**Message encryption** appears in Chat info on networks where Mux can check the linked route.
+It shows whether Mux can confirm native end-to-end encryption for messages in this chat. The
+status holds for that account and chat, even when the same person is reachable through other
+accounts. See [Message encryption](chat-networks.md#message-encryption).
 
 ### Typing and read receipts
 
@@ -2892,12 +3021,27 @@ native titles visible in the current account and profile scope, then ranks and l
 Digits in a title can match literally. Phone numbers, addresses and provider identifiers keep
 their literal lookup.
 
+When a search is open in a conversation or merged conversation, writes outside its known
+source conversations do not refresh its results. Related writes are grouped into serialized
+refreshes. New arrivals leave valid results visible while the search catches up. Edits and
+removals invalidate affected results, and a scope change clears results from the old scope.
+Each search still applies its current profile, account, network and type filters.
+
 ### Hub search
 
 The account and network rail scopes which search results appear. A person result opens their full timeline within the active profile. A result for a specific message or conversation opens that message or conversation. A contact with no conversation or messaging option opens its profile.
 A complete email address can find a local person by the exact address observed in synced mail or
 saved contact data within the search scope, even when there is no one-to-one thread. Separate
 people with the same address remain separate. This lookup uses the device's stored evidence.
+
+For a typed **All** search, eligible saved contacts, indexed messages, and matching chat titles
+appear as each local lookup finishes. Saved contacts stay first in **Your contacts**, while
+available messages can appear before a slower contact lookup finishes. The selected profile and
+rail constrain these results from the first row.
+The list shows that searching is still in progress until the ranked local response arrives. That
+response incorporates people, Graph and other ranked matches, may reorder the initial rows and
+shows each result once. Changing or closing the search discards pending results for the old
+criteria. Network results keep their existing eligibility and search policy.
 
 
 With **All**, the result list has small headings for the sections that have results.
@@ -2941,7 +3085,8 @@ Content-specific searches keep their own layout.
   the same profile as the top bar. Tapping the result opens the profile directly.
 - **Chats** are group and other threads whose title matches; a 1:1 chat whose person is already in
   the list is not listed again. Tapping one opens it.
-- **Messages** show the sender, the conversation and the snippet with the match. Tapping one opens
+- **Messages** show the sender, the conversation and the snippet with matching words in bold.
+  The original punctuation and brackets stay visible. Tapping one opens
   its conversation. Other content shows as itself, with the existing bubble components:
   - **Photos and videos** are thumbnails. With no type chosen, the matching photos and videos sit together
     in one compact horizontal strip of thumbnails, at the place of the best of them in the list;
@@ -3067,14 +3212,20 @@ The groups, in order, and what each page holds:
   The **Mux** row directly below Global settings opens [Mux archives](data-exports.md#mux-archives)
   with **Import** and **Export** sections. It shows the white Mux mark on its teal tile in light
   and dark themes. LinkedIn, Facebook and Instagram import rows in **Imports** open the
-  exact owning account’s importer. On Android the first visit opens sign-in in the provider
-  browser. The import view shows the last successful import and the provider's dated export
-  activity. It offers one primary action for the current state, checking for ready exports
-  before requesting another. When Facebook asks for a password during download, the existing
-  export stays ready and its action returns to Facebook for confirmation. Manual files, watched
-  folders and removal are available under import options.
-- **Mux AI:** accounts, models, approvals, rules, follow-ups, Background AI and device-tool details.
+  exact owning account’s importer. On Android the row and a matched export-email shortcut
+  go straight to the embedded provider browser. The bottom bar shows the live step, an
+  **Import** button for each verified ready export, and one persistent **Export** button.
+  Each enabled button starts its exact action after account and provider evidence are checked.
+  Wait states advance automatically. Provider sign-in, password and security prompts remain
+  visible, with recovery controls when needed. Platforms without the embedded provider browser
+  keep manual files and watched folders.
+- **Mux AI:** a [configuration menu](mux-ai.md#settings) with separate pages for **Accounts and
+  models**, **Approvals**, **Rules**, **Scheduled**, **Background AI**, and **Phone and Mac tools**.
+  In wide Settings, the menu and its pages use the right pane.
 - **MCP server:** availability, access grants, clients, authorization requests and the activity log.
+- **Device Sync:** [paired-device history and account sync](sync.md), marked with a two-arrow sync icon.
+  Pairing review, QR scanning, and removal confirmations open within the Device Sync page's
+  viewport. Each combined pairing shows background processing ownership inline.
 - **Import:** Google Photos Takeout setup and mux archive restore. See
   [Data exports](data-exports.md).
 - **Notifications:** the [notification settings](#notification-settings) page: everything that
@@ -3159,6 +3310,13 @@ The groups, in order, and what each page holds:
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
 
 ### Storage settings
+
+On Android and Mac, **Search index** shows whether the local index is ready or being checked.
+While a check runs, it shows the number of entries checked from the saved checkpoint. **Repair
+search index** starts a background check that repairs missing entries and removes stale entries
+from the index. At launch, the check waits for the initial chat network startup attempts to
+finish. Repair requests made during startup stay queued. Saved messages stay available, and new
+and edited messages are indexed during startup and repair.
 
 Storage reports file counts and measured file lengths for app-private data and cache roots, using
 a coloured segmented bar and labelled rows with the total. SQLite database, WAL and SHM files
@@ -3298,6 +3456,9 @@ Settings → **Notifications** holds every setting that decides what notifies:
   permission; and, only while Android does not allow `mux` exact alarms, **Exact alarms**, Off
   ("Snoozes, send later, reminders and mux follow-ups may come late"), which opens Android's alarms permission
   (see [apps.md](apps.md#reminders-and-alarms-android)). All are read again on return.
+- **This Mac:** **macOS notification settings** shows authorization and banner status. Request
+  permission here when macOS has yet to decide, or open System Settings if permission is denied
+  or banners are off. Mux reads the status again when its window regains focus.
 - **Live updates** (Android; see [tracking.md](tracking.md#android-live-updates)): ongoing
   notifications for a delivery on its day, a flight around its departure and a scheduled ride.
   - **Live updates**, the master switch, on by default.
@@ -3340,9 +3501,10 @@ Settings → **Notifications** holds every setting that decides what notifies:
 
 The About page says what `mux` is and meets the AGPL's offer of source. It shows:
 
-- **mux**, the one-line description, and the version: the version name, the build number
-  (versionCode) and the git commit the APK was built from, when the build knows it
-  ("0.1.0 (build 1, 802c6d9)").
+- **mux**, the one-line description, and the version. Android shows the version name, Android
+  build number (versionCode) and the Git commit when available ("0.1.0 (build 1, 802c6d9)").
+  The packaged Mac app shows the visible release version configured for its bundle. The updater
+  uses its own internal bundle version.
 - **Licence:** "mux is free software under the GNU AGPL-3.0". Tapping it shows the full licence text
   in the app.
 - **Website** opens https://getmux.app in the browser.
@@ -3447,10 +3609,16 @@ all people** opens the People directory.
 ## Merge suggestions page
 
 Settings → People & contacts → **Merge suggestions** opens the **Merge suggestions** page.
+The page can show the recent suggestions already read for that profile’s badge while it refreshes.
+People and group cards load independently. A change to profile access, accounts or the local
+contacts invalidates the saved read. The card order and confirmation checks still apply to the
+current selections. A person card includes only contacts whose identities and direct conversations
+are fully available in the current profile. The merge checks the same scope before saving. When a
+contact moves outside that scope, the page refreshes the card in the current profile.
 
 - The top bar's **More** menu has **Force recalculate**, **Show dismissed**,
   **Suggestion settings**, and **How it works**. **Show dismissed** opens suggestion cards for
-  recorded person and group pairs, most recent first. The cards offer **Merge** and **Skip**.
+  recorded person and group pairs, most recent first. The cards offer **Merge**.
   A group merge still requires review and follows the active profile. Merged pairs leave the list. **Force recalculate** uses local data, shows
   progress during the refresh, and reloads
   both the person and group cards when complete. A failure is shown on the page and can be retried.
@@ -3468,10 +3636,24 @@ Settings → People & contacts → **Merge suggestions** opens the **Merge sugge
   ("3 suggested merges").
 - At most 4 cards show at once, in their usual order (group cards first, then person cards by
   rank). Under them a line counts the rest ("6 more suggestions"); there is no show-all control.
-  When the user merges, dismisses or skips a card, the next one moves up, so up to 4 stay visible.
+  When the user merges or dismisses a card, the next one moves up, so up to 4 stay visible.
   This only limits what is shown: the suggestions themselves and the header's count are unchanged.
+- **Merge** is on the left of each open suggestion card and **Dismiss** is on the right.
 - **Merge** and **Dismiss** take the card away at once and the next one moves up while mux saves.
-  If saving fails, the card returns to its place with a short error.
+  If saving fails, the card returns to its place with a short error. If the selected contacts have
+  already changed, mux refreshes the suggestions without restoring the stale card.
+- While a merge is saving, a refreshed card omits the same selected people even if the card's
+  membership changes. After a successful merge, those stale selections stay hidden until Mux
+  receives a successful People read that started after the merge completed. Other candidates stay
+  available.
+- When a selected pair was dismissed or marked reviewed by an imported archive, **Merge** first
+  names the selected contacts and asks the user to confirm linking them across profiles. Only the
+  exact, fully visible contacts in the active profile can be confirmed. A contact pair the user
+  previously split on this device stays separate in Suggestions. Its message points to **Merge
+  with…** in the contact profile to manage those links deliberately.
+- If every selected identity already belongs to one contact, mux refreshes the list and offers to
+  open it when the whole contact is visible in the active profile. The contact can include other
+  identities that were linked after the card appeared. This writes no new merge or Undo entry.
 - Whenever the shown cards change (one leaves, arrives or moves), the cards' buttons ignore taps for
   half a second, so a tap meant for one card never lands on the card that moved under it.
 - After a person card's **Merge** or **Dismiss**, a bar above the bottom of the page offers
@@ -3537,7 +3719,17 @@ Each chat account's settings page has a **Contacts sync** section (see
 
 #### Provider export browser
 
-The Android in-app export browser for LinkedIn, Facebook and Instagram keeps the provider page
+On Android, opening a Facebook import or export shows the Mux-owned **Facebook exports** list.
+Verified available exports have their own **Import** buttons. **New export** is a separate row
+with **Export**, including when the list is empty, loading, or needs a retry. The list offers
+**Sign in** when Facebook needs the linked account.
+
+Import and Export each open a separate Mux wizard. The wizard shows a **Continue** action with
+its purpose, then progress and any provider control the user needs to use. **Cancel** at the top
+and the system back gesture return to the list at every step. The top menu also opens import
+history, setup guidance and local diagnostics.
+
+The Android in-app export browser for LinkedIn and Instagram keeps the provider page
 between a slim top bar and the automation guide:
 
 - **Top bar:** a back arrow at the left closes the browser, the title names the provider import,
@@ -3611,8 +3803,8 @@ type). Sharing never sends anything. It fills a composer, and the user reviews a
     ("This chat doesn't take files", or the network's own send reason). When only files are shared,
     such a row cannot be selected.
   - With one row selected, **Open** opens that chat or person view with the composer filled in:
-    shared text is added to the composer (after any draft already there), and shared files open in
-    the composer's attachment preview, where the user can add a caption and tap **Send**. A file
+    shared text is added to the composer (after any draft already there), and shared files appear
+    in the same composer for review and **Send**. A file
     the route cannot take is not attached, and the composer says why.
   - With several rows selected, **Next** opens **Share to <n> chats**, a review in the style of a
     Blast. Each chosen chat is listed with its exact route: the network, the account and, for a

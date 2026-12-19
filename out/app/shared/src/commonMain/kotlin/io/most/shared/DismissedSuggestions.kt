@@ -153,7 +153,6 @@ internal fun DismissedSuggestionsScreen(api: Api, onBack: () -> Unit, onOpenPers
                         }
                     },
                     onDismiss = null,
-                    onSkip = { hidden += row.id },
                     canMerge = { it.canMerge && row.canMerge },
                     review = row.group,
                     merging = merging == row.id,

@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"most/core/muxai"
 	"most/core/secrets"
 	"most/core/sources/devicecalendar"
 	"most/core/store"
@@ -394,7 +395,9 @@ func TestMCPDraftsAreClientOwned(t *testing.T) {
 		t.Fatal(x.Error)
 	}
 	// Draft writes by the mux assistant need the user's approval in its chat.
-	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-9", Grant: g})
+	aiGrant := g
+	aiGrant.Scopes = append(append([]tb.Scope(nil), g.Scopes...), muxai.ScopeAssistantDraftSave)
+	ai, _ := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "turn-9", Grant: aiGrant})
 	raw, _ = json.Marshal(map[string]any{"profile_id": store.GlobalProfile, "kind": "message", "body": "hi"})
 	if x := f.c.broker.Propose(context.Background(), ai, "mux.save_draft", raw); x.Error == nil || x.Error.Class != tb.ErrApprovalRequired {
 		t.Fatalf("mux assistant saved without approval: %+v", x)
@@ -687,6 +690,13 @@ func TestMCPStoryReadsAreLocalAndScoped(t *testing.T) {
 		TS: time.Now().Add(-72 * time.Hour).UnixMilli(), Summary: "old"}
 	_, _ = f.s.InsertItem(ctx, old, false)
 	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, AllAccounts: true, Scopes: []tb.Scope{tb.ScopeStories}})
+	if disabled := f.call(t, p, "mux.list_stories", map[string]any{"profile_id": store.GlobalProfile}); disabled.Error != nil || len(disabled.Records) != 0 {
+		t.Fatalf("default-off account exposed stories: %+v", disabled)
+	}
+	if disabled := f.call(t, p, "mux.get_story", map[string]any{"profile_id": store.GlobalProfile, "account_id": "signal:me", "story_id": idStr(st.ID)}); disabled.Error == nil {
+		t.Fatal("default-off account exposed an exact story")
+	}
+	call(t, f.c, "account.set_prefs", map[string]any{"account_id": "signal:me", "stories_enabled": true})
 	r := f.call(t, p, "mux.list_stories", map[string]any{"profile_id": store.GlobalProfile})
 	if r.Error != nil || len(r.Records) != 1 || r.Records[0].Body != "Sunset at the crag" || r.Records[0].Kind != "story" {
 		t.Fatalf("stories = %+v %v", r.Records, r.Error)
@@ -812,7 +822,7 @@ func TestMCPCalendarWriteRoundTrip(t *testing.T) {
 		}
 	}
 	f.c.emit.Store(&fn)
-	done, err := f.c.mcpCalendarWrite(context.Background(), calendarWrite{OperationID: "op_x", Title: "t"})
+	done, err := f.c.mcpCalendarWrite(context.Background(), tb.SourceMCPClient, calendarWrite{OperationID: "op_x", Title: "t"})
 	if err != nil || !done.OK || done.EventID != "42" {
 		t.Fatalf("round trip = %+v %v", done, err)
 	}
@@ -820,6 +830,213 @@ func TestMCPCalendarWriteRoundTrip(t *testing.T) {
 	res, _, _ := f.c.handleMCP("mcp.calendar.write_done", raw)
 	if b, _ := json.Marshal(res); !strings.Contains(string(b), `"delivered":false`) {
 		t.Fatalf("stray answer = %s", b)
+	}
+}
+
+func TestMuxAICalendarAllowAllWritesExactEmptyCalendar(t *testing.T) {
+	f := newMCPFixture(t)
+	f.c.cfg.AndroidHost = true
+	f.c.broker = f.c.newBroker()
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Hour)
+	network := devicecalendar.NetworkAndroid
+	synced := []devicecalendar.Calendar{
+		{ID: "7", AccountName: "alice@example.com", AccountType: "com.google", Name: "Work", Access: 700, Visible: true},
+		{ID: "8", AccountName: "bob@example.com", AccountType: "com.google", Name: "Other", Access: 700, Visible: true},
+	}
+	if _, err := devicecalendar.Sync(ctx, f.s, &devicecalendar.Request{Network: network, Calendars: synced,
+		WindowStart: now.Add(-48 * time.Hour).UnixMilli(), WindowEnd: now.Add(30 * 24 * time.Hour).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetSourceStateJSON(ctx, network, "calendars", synced); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := f.s.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := devicecalendar.AccountID(network, synced[0].AccountType, synced[0].AccountName)
+	other := devicecalendar.AccountID(network, synced[1].AccountType, synced[1].AccountName)
+	if err := f.s.SetAccountMember(ctx, profile.ID, account, true); err != nil {
+		t.Fatal(err)
+	}
+	policy := tb.Policy{}
+	for _, group := range tb.Groups {
+		policy[group] = tb.DecisionAllow
+	}
+	policyArgs, _ := json.Marshal(map[string]any{"policy": policy})
+	if _, _, err := f.c.handleApprovalPolicy("approval.policy.set", policyArgs); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.c.broker.Open(tb.Session{Source: tb.SourceMuxAI, ID: "calendar-turn",
+		Grant: tb.Grant{Profiles: []string{profile.ID}, AllAccounts: true,
+			Scopes: []tb.Scope{tb.ScopeCalendar, tb.ScopeCalendarCreate}, Policy: f.c.AssistantApprovalPolicy()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.c.broker.SetIntent(p, []tb.Scope{tb.ScopeCalendarCreate}); err != nil {
+		t.Fatal(err)
+	}
+	ref := calendarRef(account, "7")
+	l := f.call(t, p, "mux.list_calendars", map[string]any{"profile_id": profile.ID})
+	if l.Error != nil || len(l.Records) != 1 || l.Records[0].ItemID != ref || l.Records[0].Subject != "Work" ||
+		!strings.Contains(string(l.Data), `"events_in_window":0`) || !strings.Contains(string(l.Data), `"writable":true`) {
+		t.Fatalf("empty calendar discovery = %+v %s", l.Error, l.Data)
+	}
+	ev := f.call(t, p, "mux.list_calendar_events", map[string]any{"profile_id": profile.ID, "calendar_ref": ref, "when": "today"})
+	if ev.Error != nil || len(ev.Records) != 0 {
+		t.Fatalf("empty calendar event list = %+v %s", ev.Error, ev.Data)
+	}
+	var writes []calendarWrite
+	providerEventID := "991"
+	fn := func(b []byte) {
+		var e struct {
+			Type string        `json:"type"`
+			Data calendarWrite `json:"data"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Type == "muxai.calendar.write" {
+			raw, _ := json.Marshal(map[string]string{"operation_id": e.Data.OperationID})
+			claim, _, err := f.c.handleMCP("mcp.calendar.claim_write", raw)
+			if err != nil || claim.(map[string]bool)["claimed"] != true {
+				t.Fatalf("trusted calendar host claim = %+v %v", claim, err)
+			}
+			writes = append(writes, e.Data)
+			f.c.mcpCalendarWriteDone(calendarWriteDone{OperationID: e.Data.OperationID, OK: true, EventID: providerEventID})
+		}
+	}
+	f.c.emit.Store(&fn)
+	start := now.Add(2 * time.Hour)
+	args := map[string]any{"profile_id": profile.ID, "title": "Planning", "start": start.Format(time.RFC3339),
+		"end": start.Add(time.Hour).Format(time.RFC3339), "timezone": "Europe/Bratislava"}
+	args["calendar_ref"] = ref
+	inactive := f.call(t, p, "mux.calendar_create", args)
+	if inactive.Error == nil || inactive.Error.Class != tb.ErrStaleReview || len(writes) != 0 {
+		t.Fatalf("inactive profile = %+v, writes = %d", inactive.Error, len(writes))
+	}
+	if err := f.s.SetPref(ctx, "", "profile.active", profile.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{calendarRef(account, "8"), calendarRef(other, "8")} {
+		args["calendar_ref"] = invalid
+		r := f.call(t, p, "mux.calendar_create", args)
+		if r.Error == nil || r.Error.Class != tb.ErrNotFound || len(writes) != 0 {
+			t.Fatalf("wrong calendar = %+v, writes = %d", r.Error, len(writes))
+		}
+	}
+	args["calendar_ref"] = ref
+	r := f.call(t, p, "mux.calendar_create", args)
+	if r.Error != nil || r.Proposal != nil || len(writes) != 1 || writes[0].OperationID == "" ||
+		writes[0].ExpiresAt <= now.UnixMilli() || writes[0].CalendarID != "7" || writes[0].AccountName != synced[0].AccountName ||
+		!strings.Contains(string(r.Data), `"provider_event_id":"991"`) {
+		t.Fatalf("Allow all = %+v %s, writes=%+v", r.Error, r.Data, writes)
+	}
+	if receipt := r.CalendarEvent; receipt == nil || receipt.ProfileID != profile.ID || receipt.AccountID != account ||
+		receipt.CalendarID != "7" || receipt.EventID != "991" || receipt.Title != "Planning" || receipt.Start != start.UnixMilli() {
+		t.Fatalf("wrong event receipt: %+v", receipt)
+	}
+	wire, err := json.Marshal(r)
+	if err != nil || strings.Contains(string(wire), "Planning") {
+		t.Fatalf("Calendar receipt leaked into broker JSON: %s, %v", wire, err)
+	}
+	providerEventID = ""
+	r = f.call(t, p, "mux.calendar_create", args)
+	if r.Error != nil || r.CalendarEvent != nil || !strings.Contains(string(r.Data), `"status":"unknown"`) {
+		t.Fatalf("unconfirmed outcome produced a receipt: %+v", r)
+	}
+}
+
+func TestLocalCalendarAccessPromptChecksExactUnclaimedOperation(t *testing.T) {
+	f := newMCPFixture(t)
+	ctx, cancel := context.WithCancel(f.c.ctx)
+	defer cancel()
+	profile := store.GlobalProfile
+	w := &calendarWriteWaiter{
+		ctx: ctx, expires: time.Now().Add(time.Minute), internal: true,
+		action: "create_local_calendar", profile: profile,
+	}
+	f.c.mcp.calendarWaits = map[string]*calendarWriteWaiter{"op": w}
+	pending := func(operation, profile string) bool {
+		t.Helper()
+		p, _ := json.Marshal(map[string]string{"operation_id": operation, "profile_id": profile})
+		r, handled, err := f.c.handleMCP("mcp.calendar.check_local_access", p)
+		if err != nil || !handled {
+			t.Fatalf("trusted host calendar permission status: handled=%t err=%v", handled, err)
+		}
+		return r.(map[string]bool)["pending"]
+	}
+	if pending("other", profile) || pending("op", "other") || !pending("op", profile) || w.claimed {
+		t.Fatal("permission probe did not preserve the exact unclaimed operation")
+	}
+	w.internal = false
+	if pending("op", profile) {
+		t.Fatal("external operation can prompt for Android calendar access")
+	}
+	w.internal = true
+	w.action = ""
+	if pending("op", profile) {
+		t.Fatal("event write can prompt for local calendar collection access")
+	}
+	w.action = "create_local_calendar"
+	if err := f.s.SetPref(ctx, "", "profile.active", store.EverythingProfile); err != nil {
+		t.Fatal(err)
+	}
+	if pending("op", profile) {
+		t.Fatal("inactive profile can prompt for calendar access")
+	}
+	if err := f.s.SetPref(ctx, "", "profile.active", profile); err != nil {
+		t.Fatal(err)
+	}
+	w.expires = time.Now().Add(-time.Second)
+	if pending("op", profile) {
+		t.Fatal("expired operation can prompt for calendar access")
+	}
+	w.expires = time.Now().Add(time.Minute)
+	if !f.c.claimMuxAICalendarWrite("op") || pending("op", profile) {
+		t.Fatal("claim did not consume native operation")
+	}
+	w.claimed = false
+	cancel()
+	if pending("op", profile) || f.c.claimMuxAICalendarWrite("op") {
+		t.Fatal("cancelled operation can prompt for access or write")
+	}
+}
+
+func TestMuxAICalendarClaimOnlyDispatchesLiveOperation(t *testing.T) {
+	f := newMCPFixture(t)
+	for _, nativeStarted := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(context.Background())
+		id := "op-before-or-after-claim"
+		fn := func(b []byte) {
+			var e struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(b, &e) != nil || e.Type != "muxai.calendar.write" {
+				return
+			}
+			if f.c.mcpCalendarWriteDone(calendarWriteDone{OperationID: id, OK: true, EventID: "42"}) {
+				t.Error("accepted a successful result before native dispatch")
+			}
+			if nativeStarted && !f.c.claimMuxAICalendarWrite(id) {
+				t.Error("pending operation did not grant its first native claim")
+			}
+			if nativeStarted && f.c.claimMuxAICalendarWrite(id) {
+				t.Error("granted a duplicate native claim")
+			}
+			cancel()
+			if f.c.claimMuxAICalendarWrite(id) {
+				t.Error("granted a native claim after turn stopped")
+			}
+		}
+		f.c.emit.Store(&fn)
+		done, err := f.c.mcpCalendarWrite(ctx, tb.SourceMuxAI, calendarWrite{OperationID: id})
+		cancel()
+		if nativeStarted {
+			if err != context.Canceled || done.Error != "" {
+				t.Fatalf("already dispatched write has uncertain result: %+v %v", done, err)
+			}
+		} else if err != nil || done.Error != "cancelled" {
+			t.Fatalf("write stopped before dispatch = %+v %v", done, err)
+		}
 	}
 }
 

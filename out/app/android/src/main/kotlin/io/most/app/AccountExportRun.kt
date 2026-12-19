@@ -2,6 +2,7 @@ package io.most.app
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.WebView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,17 +14,21 @@ import io.most.shared.MostJson
 import io.most.shared.PageSnapshot
 import io.most.shared.providerImportProblem
 import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
-internal enum class ImportOutcome { Imported, Failed, Stopped }
+internal enum class ImportOutcome { Imported, Queued, Failed, Stopped }
 
 internal enum class ExportRunPhase { SignIn, Ready, Running, Review, ImportReady, AwaitDownload, Waiting, AcceptRequest, Reconnect, Saving }
 
@@ -35,10 +40,10 @@ internal class AccountExportRun(
     private val web: WebView,
     private val canReadPage: () -> Boolean,
     private val pageNavigation: () -> Int,
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val claimRequest: suspend (String) -> Boolean,
     private val saveAcceptance: suspend (PageSnapshot, Boolean?) -> Unit,
-    private val saveReady: suspend (PageSnapshot, Boolean) -> Unit,
+    private val saveReady: suspend (PageSnapshot, Boolean) -> ImportOutcome,
     private val authorizeDownload: () -> Unit,
     private val saveConnection: suspend (PageSnapshot) -> Unit,
     private val canReconnect: () -> Boolean,
@@ -51,24 +56,43 @@ internal class AccountExportRun(
     private val verifyRequestAccount: suspend () -> Boolean = { false },
     private val beforeImport: suspend () -> Unit = {},
     private val onImportFinished: () -> Unit = {},
+    private val diagnose: (ProviderExportDetectorStage, ProviderExportDetectorResult) -> Unit = { _, _ -> },
+    private val providerPrompt: () -> ProviderActionPrompt = { ProviderActionPrompt.None },
 ) {
+    private val work = SupervisorJob(scope.coroutineContext[Job])
+    private val wizardScope = CoroutineScope(scope.coroutineContext + work)
     private val main = Handler(Looper.getMainLooper())
     private val poll = Runnable { read() }
     private val chosen = mutableSetOf<String>()
     private val submitted = mutableSetOf<String>()
     private var run = 0
-    private var replacementRequest: String? = null
     private var allowAllInformation = false
     /** Set only by Create export in the verified No export ready state, for this one request. */
     private var acceptWhenConfirmed = false
     private var submittedMetaScope: Boolean? = null
-    private var unchanged = 0
+    private var phaseWait: ProviderExportPhaseWait? = null
+    private var waitingStage = ProviderExportDetectorStage.Create
+    private var readingRun: Int? = null
+    private var applying = false
     private var awaitingReadySnapshot = false
     private val downloadNeeded = "${guide.provider} didn’t deliver the selected archive file."
     private var requestAuthorized by mutableStateOf(false)
-    val requestInProgress: Boolean get() = requestAuthorized
+    private var requestUncertain by mutableStateOf(false)
+    val requestInProgress: Boolean get() = requestAuthorized || requestUncertain
     private var requestReceiptConfirmed = false
+    private data class ReceiptSaveRetry(val navigation: Int, val page: PageSnapshot)
+    private var receiptSaveRetry by mutableStateOf<ReceiptSaveRetry?>(null)
+    val canRetryConfirmedRequestSave: Boolean
+        get() = phase == ExportRunPhase.AcceptRequest &&
+            receiptSaveRetry?.navigation == pageNavigation() && accountVerified()
     private var requestStartArchiveKey: String? = null
+    private var linkedInReplacementActivated = false
+    private var requestStartMetaReceipt: LocalDate? = null
+    private var rejectedNavigation: Pair<String, PageSnapshot>? = null
+    private var resumableStep by mutableStateOf(false)
+    var profileChoiceVisible by mutableStateOf(false)
+        private set
+    val canContinueRequest: Boolean get() = requestAuthorized && phase == ExportRunPhase.Ready && resumableStep
     private var recoveryMessage: String? = null
     var lastImportIssue by mutableStateOf<String?>(null)
         private set
@@ -104,38 +128,66 @@ internal class AccountExportRun(
     fun requestNewExport(includeAllInformation: Boolean = false, createExport: Boolean = false) {
         outcome = null
         if (!canReadPage() || !accountVerified() || phase in setOf(ExportRunPhase.Saving, ExportRunPhase.Running)) return
+        if (submissionMayExist() && !requestReceiptConfirmed) {
+            review("Check the provider’s existing exports for the outstanding request.")
+            return
+        }
         run++
-        acceptWhenConfirmed = createExport
+        acceptWhenConfirmed = createExport || guide == AccountExportGuide.Facebook
         val expectedRun = run
         recoveryMessage = null
+        requestUncertain = false
         phase = ExportRunPhase.Saving
         status = "Verifying the account before requesting an export…"
-        scope.launch {
+        wizardScope.launch {
             val verified = try { verifyRequestAccount() }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { false }
             if (closed || expectedRun != run) return@launch
             android.util.Log.i("MuxProviderExport", "${guide.network} request account " + if (verified && accountVerified()) "verified" else "rejected")
             if (!verified || !accountVerified()) {
+                diagnose(ProviderExportDetectorStage.Account, ProviderExportDetectorResult.Rejected)
                 requestAuthorized = false
                 review("Log in with the exact linked provider account before requesting an export.")
                 return@launch
             }
+            diagnose(ProviderExportDetectorStage.Account, ProviderExportDetectorResult.Matched)
             if (requestReceiptConfirmed) {
                 submitted.clear()
-                replacementRequest = null
                 submittedMetaScope = null
                 requestReceiptConfirmed = false
             }
+            val sourceNavigation = pageNavigation()
             val source = decodeAccountExportPage(web.evaluateProviderPage(ExportBrowser.snapshotScript(policy)))
-            requestStartArchiveKey = source?.let { scanProviderExports(guide, accountName, it).requestKey }
+            if (closed || expectedRun != run) return@launch
+            if (!accountVerified()) {
+                review("The provider account changed. Sign in with the linked account before exporting.")
+                return@launch
+            }
+            if (source == null || !valid(expectedRun, sourceNavigation) ||
+                source.url != web.url || !policy.acceptsSetup(source.url)) {
+                review("Return to exports and wait for the provider page to load before requesting an export.")
+                return@launch
+            }
+            requestStartArchiveKey = if (guide == AccountExportGuide.LinkedIn) {
+                when (val current = linkedInArchiveAction(source, Instant.now())) {
+                    is LinkedInArchiveAction.Ready -> current.archiveKey
+                    is LinkedInArchiveAction.RequestNew -> current.archiveKey
+                    else -> null
+                }
+            } else null
+            linkedInReplacementActivated = false
+            if (guide != AccountExportGuide.LinkedIn) requestStartMetaReceipt = metaRequestedDate(guide, accountName, source)
+            rejectedNavigation = null
+            resumableStep = false
             requestAuthorized = true
             android.util.Log.i("MuxProviderExport", "${guide.network} explicit request authorized")
             chosen.clear()
             allowAllInformation = includeAllInformation
-            unchanged = 0
+            phaseWait = ProviderExportPhaseWait(SystemClock.elapsedRealtime())
+            waitingStage = ProviderExportDetectorStage.Create
             phase = ExportRunPhase.Running
-            status = "Opening the provider’s new export request…"
+            status = providerExportWaitingText(guide, waitingStage)
             observe()
         }
     }
@@ -152,11 +204,31 @@ internal class AccountExportRun(
 
     fun stop() {
         if (phase != ExportRunPhase.Running) return
+        cancel()
+        observe()
+    }
+
+    fun cancel() {
+        requestUncertain = requestUncertain || submissionMayExist() && !requestReceiptConfirmed
         requestAuthorized = false
         acceptWhenConfirmed = false
+        receiptSaveRetry = null
         run++
+        readingRun = null
+        applying = false
+        awaitingReadySnapshot = false
+        work.cancelChildren()
+        main.removeCallbacks(poll)
         outcome = ImportOutcome.Stopped
-        review("Automation stopped. Continue on the provider page.")
+        review("Export setup stopped. Check the provider’s existing exports before starting again.")
+    }
+
+    fun continueRequest() {
+        if (!canContinueRequest || !canReadPage() || !accountVerified()) return
+        resumableStep = false
+        rejectedNavigation = null
+        phase = ExportRunPhase.Running
+        status = "Checking the next export step…"
         observe()
     }
 
@@ -192,7 +264,7 @@ internal class AccountExportRun(
         if (boundPage != null) {
             awaitingReadySnapshot = false
             saveVerified(boundPage, manual = false)
-        } else if (manualPage != null) verified(manualPage) else snapshot(::verified)
+        } else if (manualPage != null) verified(manualPage) else snapshot(onPage = ::verified)
     }
 
     /** The coarse step a ready import reached, for diagnostics: account, then import. */
@@ -202,14 +274,14 @@ internal class AccountExportRun(
         lastImportIssue = null
         outcome = null
         authorizeDownload()
-        scope.launch {
+        wizardScope.launch {
             try {
                 importStage = "account"
                 if (!accountVerified()) throw ReadyArchiveFailure("account")
                 beforeImport()
                 if (!accountVerified()) throw ReadyArchiveFailure("account")
                 importStage = "import"
-                if (selectionScript == null) saveReady(page, manual)
+                val result = if (selectionScript == null) saveReady(page, manual)
                 else coroutineScope {
                     val importing = async(start = CoroutineStart.UNDISPATCHED) { saveReady(page, true) }
                     val selection = web.evaluateProviderPage(selectionScript)
@@ -222,10 +294,14 @@ internal class AccountExportRun(
                 phase = ExportRunPhase.Waiting
                 uncertainHandoff = false
                 recoveryMessage = null
-                status = "The selected export was imported."
-                outcome = ImportOutcome.Imported
-                onImported()
-                observe()
+                status = if (result == ImportOutcome.Queued) {
+                    "All remaining archive files are queued. You can close this browser while mux imports them."
+                } else "The selected export was imported."
+                outcome = result
+                if (result == ImportOutcome.Imported) {
+                    onImported()
+                    observe()
+                }
             } catch (error: CancellationException) { throw error }
             catch (failure: ReadyArchiveFailure) {
                 lastImportIssue = failure.issue
@@ -253,7 +329,11 @@ internal class AccountExportRun(
     }
 
     fun acceptRequest() {
-        if (!requestAuthorized || submitted.isEmpty() || !canReadPage() || phase != ExportRunPhase.AcceptRequest) return
+        val retry = receiptSaveRetry
+        if ((!requestAuthorized && !canRetryConfirmedRequestSave) || !submissionMayExist() || !canReadPage() ||
+            !accountVerified() || providerPrompt() != ProviderActionPrompt.None || phase != ExportRunPhase.AcceptRequest) return
+        receiptSaveRetry = null
+        val expectedNavigation = pageNavigation()
         run++
         phase = ExportRunPhase.Saving
         status = "Saving export setup…"
@@ -262,17 +342,23 @@ internal class AccountExportRun(
             val freshReady = if (page != null && guide == AccountExportGuide.LinkedIn)
                 (linkedInArchiveAction(page, Instant.now()) as? LinkedInArchiveAction.Ready)?.archiveKey
                     ?.let { it != requestStartArchiveKey } == true else false
-            if (page == null || step == null || step.ready && !freshReady) {
-                review("Check the export status on the provider page.")
+            if (page == null || !accountVerified() || step == null || step.ready && !freshReady ||
+                !freshReceipt(page, freshReady) || retry != null && retry.page != page) {
+                diagnose(ProviderExportDetectorStage.Receipt, ProviderExportDetectorResult.Rejected)
+                requestAuthorized = false
+                requestUncertain = true
+                recoveryMessage = "Check the existing exports for this request. Mux couldn’t verify the receipt again."
+                review(requireNotNull(recoveryMessage))
                 observe()
                 return@snapshot
             }
-            scope.launch {
+            wizardScope.launch {
                 try {
                     saveAcceptance(page, submittedMetaScope)
                     requestAuthorized = false
                     requestReceiptConfirmed = true
-                    android.util.Log.i("MuxProviderExport", "${guide.network} request receipt saved")
+                    requestUncertain = false
+                    diagnose(ProviderExportDetectorStage.Receipt, ProviderExportDetectorResult.Saved)
                     phase = ExportRunPhase.Waiting
                     status = "${guide.provider} is preparing your export. Mux will check back."
                     onAccepted()
@@ -280,9 +366,19 @@ internal class AccountExportRun(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
-                    android.util.Log.i("MuxProviderExport", "${guide.network} request receipt save_failed")
-                    phase = ExportRunPhase.AcceptRequest
-                    status = "Couldn’t save the confirmed request. Try again."
+                    diagnose(ProviderExportDetectorStage.Receipt, ProviderExportDetectorResult.SaveFailed)
+                    requestAuthorized = false
+                    requestUncertain = true
+                    if (accountVerified() && expectedNavigation == pageNavigation()) {
+                        receiptSaveRetry = ReceiptSaveRetry(expectedNavigation, page)
+                        phase = ExportRunPhase.AcceptRequest
+                        status = "The provider confirmed the request. Retry saving its receipt."
+                        recoveryMessage = status
+                    } else {
+                        recoveryMessage = "The provider confirmed the request, but Mux couldn’t save it. Check the existing exports."
+                        review(requireNotNull(recoveryMessage))
+                    }
+                    observe()
                 }
             }
         }
@@ -300,7 +396,7 @@ internal class AccountExportRun(
                 observe()
                 return@snapshot
             }
-            scope.launch {
+            wizardScope.launch {
                 try {
                     saveConnection(page)
                     onAccepted()
@@ -319,7 +415,7 @@ internal class AccountExportRun(
         run++
         phase = ExportRunPhase.Saving
         status = "Reconnecting monthly exports…"
-        scope.launch {
+        wizardScope.launch {
             try {
                 saveReconnect()
                 onAccepted()
@@ -338,14 +434,39 @@ internal class AccountExportRun(
     }
 
     private fun read() {
-        if (closed || phase == ExportRunPhase.Saving || !canReadPage()) return
+        if (closed || phase == ExportRunPhase.Saving || readingRun == run || applying) return
+        val prompt = if (requestAuthorized) providerPrompt() else ProviderActionPrompt.None
+        phaseWait?.observeProviderPrompt(SystemClock.elapsedRealtime(), prompt != ProviderActionPrompt.None)
+        if (prompt != ProviderActionPrompt.None) {
+            waitForChange()
+            if (requestAuthorized) status = when (prompt) {
+                ProviderActionPrompt.Password -> "Complete the password prompt on the provider page."
+                ProviderActionPrompt.Security -> "Complete the security check on the provider page."
+                ProviderActionPrompt.None -> status
+            }
+            schedule()
+            return
+        }
+        if (!canReadPage()) {
+            if (requestAuthorized) {
+                waitForChange()
+                schedule()
+            }
+            return
+        }
+        if (requestAuthorized && phaseWait?.expired(SystemClock.elapsedRealtime()) == true) {
+            waitForChange()
+            return
+        }
         if (requestAuthorized && !accountVerified()) {
-            requestAuthorized = false
-            review("The provider account changed. Log in with the linked account before continuing.")
+            // A page transition or cookie refresh can temporarily invalidate the browser's proof.
+            // Its account verifier must confirm the same linked account again before any click.
+            waitForChange(ProviderExportDetectorStage.Account)
             schedule()
             return
         }
         if (!policy.acceptsSetup(web.url.orEmpty())) {
+            profileChoiceVisible = false
             if (phase == ExportRunPhase.Running) waitForChange()
             else {
                 phase = ExportRunPhase.SignIn
@@ -354,91 +475,77 @@ internal class AccountExportRun(
             schedule()
             return
         }
-        snapshot { page ->
+        val expectedRun = run
+        readingRun = expectedRun
+        snapshot(onDone = {
+            if (readingRun == expectedRun) readingRun = null
+            if (expectedRun == run) schedule()
+        }) { page ->
             if (page == null) {
-                requestAuthorized = false
-                if (recoveryMessage != null) status = recoveryMessage!!
-                else review("The provider page couldn’t be verified. Check existing exports before continuing.")
+                profileChoiceVisible = false
+                if (requestAuthorized && phase == ExportRunPhase.Running) waitForChange()
                 schedule()
                 return@snapshot
             }
-            val maySelectProfile = if (page.facebookProfileChooser) {
-                phase != ExportRunPhase.Running && outcome != ImportOutcome.Stopped
-            } else !requestAuthorized
+            profileChoiceVisible = guide == AccountExportGuide.Facebook && isFacebookExportProfileChooser(page)
+            val maySelectProfile = !requestAuthorized && outcome != ImportOutcome.Stopped && !requestUncertain
             if (maySelectProfile && guide != AccountExportGuide.LinkedIn && accountVerified()) {
                 metaVerifiedProfileSelection(guide, accountName, page)?.let { selectProfile(page, it) }
             }
             if (!requestAuthorized) {
                 if (recoveryMessage != null) status = recoveryMessage!!
                 else {
-                    val step = page?.let(::providerStep)
+                    val step = providerStep(page)
                     phase = if ((step as? GuidedExportStep.AwaitArchive)?.ready == true) ExportRunPhase.ImportReady else ExportRunPhase.Review
                     status = when {
                         step is GuidedExportStep.AwaitArchive && !step.ready -> "The provider is preparing an export."
                         step is GuidedExportStep.AwaitArchive -> "Choose Ingest for the exact export in the list."
-                        page.facebookProfileChooser -> FACEBOOK_PROFILE_SELECTION_GUIDANCE
-                        else -> "Review the export list. Only Request new export creates an export."
+                        profileChoiceVisible -> FACEBOOK_PROFILE_SELECTION_GUIDANCE
+                        else -> "Choose an existing export to import, or open Create export to start a new request."
                     }
                 }
                 schedule()
                 return@snapshot
             }
-            val ready = page?.let { metaReadyArchive(guide, accountName, it) } != null
-            if (!ready && !page.facebookProfileChooser && phase != ExportRunPhase.Running &&
+            val ready = metaReadyArchive(guide, accountName, page) != null
+            if (!ready && !profileChoiceVisible && phase != ExportRunPhase.Running &&
                 submittedMetaScope == null && canReconnect()) {
                 phase = ExportRunPhase.Reconnect
                 status = "Use this sign-in to reconnect monthly exports."
                 schedule()
                 return@snapshot
             }
-            val step = page?.let(::providerStep) ?: GuidedExportStep.SignIn
+            val step = providerStep(page)
             when (step) {
                 GuidedExportStep.SignIn -> if (phase == ExportRunPhase.Running) waitForChange() else {
                     phase = ExportRunPhase.SignIn
                     status = "Waiting for sign-in"
                 }
                 is GuidedExportStep.Review -> {
-                    if (requestAuthorized && step.canApproveAllInformation && phase != ExportRunPhase.Running && "meta-submit" !in submitted) {
-                        phase = ExportRunPhase.Ready
-                        status = step.message
-                    } else review(step.message)
+                    val stage = if (submissionMayExist()) ProviderExportDetectorStage.Receipt
+                        else reviewStage(page).takeUnless { it == ProviderExportDetectorStage.Other } ?: waitingStage
+                    if (step.canApproveAllInformation) {
+                        requestAuthorized = false
+                        review("Return to exports to choose the information you want to export.")
+                    } else waitForChange(stage)
                 }
-                is GuidedExportStep.SetDates -> review("Choose the custom dates on the provider page.")
+                is GuidedExportStep.SetDates -> waitForChange(ProviderExportDetectorStage.Dates)
                 is GuidedExportStep.AwaitArchive -> {
-                    val freshReady = if (guide == AccountExportGuide.LinkedIn)
-                        (page?.let { linkedInArchiveAction(it, Instant.now()) } as? LinkedInArchiveAction.Ready)
-                            ?.archiveKey?.let { it != requestStartArchiveKey } == true else false
-                    phase = when {
-                        requestAuthorized && submitted.isNotEmpty() && (!step.ready || freshReady) -> ExportRunPhase.AcceptRequest
-                        requestAuthorized && submitted.isNotEmpty() -> ExportRunPhase.Review
-                        step.ready && phase == ExportRunPhase.AwaitDownload -> ExportRunPhase.AwaitDownload
-                        step.ready -> ExportRunPhase.ImportReady
-                        else -> ExportRunPhase.Waiting
-                    }
-                    status = when (phase) {
-                        ExportRunPhase.AwaitDownload -> downloadNeeded
-                        ExportRunPhase.Review -> "The provider hasn’t confirmed the new request. Mux won’t repeat it automatically."
-                        else -> step.message
-                    }
-                    if (phase == ExportRunPhase.AcceptRequest && acceptWhenConfirmed) {
-                        // One automatic attempt; a failed save leaves Save confirmed request to the user.
-                        acceptWhenConfirmed = false
-                        acceptRequest()
-                        return@snapshot
-                    }
+                    val freshReady = guide == AccountExportGuide.LinkedIn &&
+                        (page.let { linkedInArchiveAction(it, Instant.now()) } as? LinkedInArchiveAction.Ready)
+                            ?.archiveKey?.let { it != requestStartArchiveKey } == true
+                    if (submissionMayExist() && (!step.ready || freshReady) && freshReceipt(page, freshReady)) {
+                        phase = ExportRunPhase.AcceptRequest
+                        if (acceptWhenConfirmed) {
+                            diagnose(ProviderExportDetectorStage.Receipt, ProviderExportDetectorResult.Matched)
+                            acceptWhenConfirmed = false
+                            acceptRequest()
+                            return@snapshot
+                        }
+                    } else waitForChange(if (submissionMayExist()) ProviderExportDetectorStage.Receipt else waitingStage)
                 }
                 is GuidedExportStep.Click -> {
-                    if (phase == ExportRunPhase.Running) {
-                        apply(page ?: return@snapshot, step)
-                    } else if (step.key in submitted) {
-                        review("Waiting for the provider to confirm the request.")
-                    } else {
-                        if (phase != ExportRunPhase.Ready) phase = ExportRunPhase.Ready
-                        if (!status.startsWith("Automation stopped")) status =
-                            if (page.facebookProfileChooser) FACEBOOK_PROFILE_SELECTION_GUIDANCE
-                            else if (requestAuthorized) "The provider offers a new export request."
-                            else "No ready archive is visible. Check the signed-in provider account."
-                    }
+                    if (phase == ExportRunPhase.Running) apply(page, step)
                 }
             }
             schedule()
@@ -447,8 +554,10 @@ internal class AccountExportRun(
 
     private fun providerStep(page: PageSnapshot): GuidedExportStep {
         if (guide == AccountExportGuide.LinkedIn) return linkedInStep(page)
-        if (page.facebookProfileChooser) return metaGuidedExportStep(guide, accountName, page, allowAllInformation)
-        if (requestAuthorized && submitted.isEmpty()) (metaNewExportRequest(page) ?: providerFallbackRequest(guide, page))?.let { control ->
+        if (guide == AccountExportGuide.Facebook && isFacebookExportProfileChooser(page)) {
+            return metaGuidedExportStep(guide, accountName, page, allowAllInformation)
+        }
+        if (requestAuthorized && !submissionMayExist()) (metaNewExportRequest(page) ?: providerFallbackRequest(guide, page))?.let { control ->
             return GuidedExportStep.Click("meta-open-new-request", "Opening the provider’s new export form",
                 AccountExportOption(control, setOf("Export your information")))
         }
@@ -459,9 +568,19 @@ internal class AccountExportRun(
         else metaGuidedExportStep(guide, accountName, page, allowAllInformation)
     }
 
+    private fun submissionMayExist(): Boolean = if (guide == AccountExportGuide.LinkedIn) submitted.isNotEmpty()
+        else "meta-submit" in submitted
+
+    private fun freshReceipt(page: PageSnapshot, freshReady: Boolean): Boolean = when (guide) {
+        AccountExportGuide.Facebook -> isNewFacebookExportReceipt(accountName, page, requestStartMetaReceipt)
+        AccountExportGuide.Instagram -> metaRequestedDate(guide, accountName, page)
+            ?.let { receipt -> requestStartMetaReceipt?.let { receipt.isAfter(it) } ?: true } == true
+        AccountExportGuide.LinkedIn -> freshReady || linkedInArchiveAction(page, Instant.now()) == LinkedInArchiveAction.Pending
+    }
+
     private fun linkedInStep(page: PageSnapshot): GuidedExportStep {
         if (!hasLinkedInBrowserSession()) return GuidedExportStep.SignIn
-        if (requestAuthorized && replacementRequest == null && submitted.none { it.endsWith(":submit") }) linkedInReplacementRequest(page)?.let { control ->
+        if (requestAuthorized && !submissionMayExist()) linkedInReplacementRequest(page)?.let { control ->
             val listing = scanProviderExports(guide, accountName, page)
             val key = listing.requestKey ?: return GuidedExportStep.Review("The replacement export couldn’t be identified. Check the provider page.")
             return GuidedExportStep.Click("linkedin-replace:$key", "Opening a replacement export request",
@@ -481,148 +600,241 @@ internal class AccountExportRun(
             LinkedInArchiveAction.Unverified -> Unit
         }
         linkedInLargerArchiveSelection(page)?.let {
-            return GuidedExportStep.Click("linkedin-larger", "Selecting the larger archive", it)
+            val key = if (linkedInReplacementActivated) "linkedin-replacement-larger" else "linkedin-larger"
+            return GuidedExportStep.Click(key, "Selecting the larger archive", it)
         }
         linkedInRequestOption(page)?.let {
-            if (accountName.isNotBlank()) return GuidedExportStep.Click(
-                "${replacementRequest ?: "linkedin-first"}:submit", "Requesting the archive", it, submit = true,
-            )
-        }
-        // An unrecognized layout still has LinkedIn's own request control; it is pressed at most once.
-        if (requestAuthorized && accountName.isNotBlank() && submitted.none { it.endsWith(":submit") }) providerFallbackRequest(guide, page)?.let {
-            return GuidedExportStep.Click("linkedin-fallback:submit", "Requesting the archive", AccountExportOption(it, emptySet()), submit = true)
+            val key = if (linkedInReplacementActivated) "linkedin-replacement:${requestStartArchiveKey}:submit"
+                else "linkedin-first:submit"
+            if (accountName.isNotBlank()) return GuidedExportStep.Click(key, "Requesting the archive", it, submit = true)
         }
         return GuidedExportStep.Review("Review and complete the archive request on LinkedIn.")
     }
 
-    private fun snapshot(onPage: (PageSnapshot?) -> Unit) {
+    private fun snapshot(onDone: () -> Unit = {}, onPage: (PageSnapshot?) -> Unit) {
         val expectedRun = run
         val expectedNavigation = pageNavigation()
-        scope.launch {
-            val raw = try { web.evaluateProviderPage(ExportBrowser.snapshotScript(policy)) }
-            catch (error: CancellationException) { throw error }
-            catch (_: Exception) { "null" }
-            if (!valid(expectedRun, expectedNavigation)) {
-                if (!closed && expectedRun == run && phase == ExportRunPhase.Saving) onPage(null)
-                return@launch
+        wizardScope.launch {
+            try {
+                val raw = try { web.evaluateProviderPage(ExportBrowser.snapshotScript(policy)) }
+                catch (error: CancellationException) { throw error }
+                catch (_: Exception) { "null" }
+                if (!valid(expectedRun, expectedNavigation)) {
+                    if (!closed && expectedRun == run && phase == ExportRunPhase.Saving) onPage(null)
+                    return@launch
+                }
+                onPage(decodeAccountExportPage(raw))
+            } finally {
+                onDone()
             }
-            onPage(decodeAccountExportPage(raw))
         }
     }
 
     private var profileSelectedAt: Int? = null
+    private var profileSelectingAt: Int? = null
+    private var rejectedProfilePage: PageSnapshot? = null
 
     /** Selects the verified profile once per page navigation. Never submits. */
     private fun selectProfile(page: PageSnapshot, step: GuidedExportStep.Click) {
         val navigation = pageNavigation()
         val expectedRun = run
-        if (profileSelectedAt == navigation) return
-        profileSelectedAt = navigation
+        if (profileSelectedAt == navigation || profileSelectingAt == navigation || rejectedProfilePage == page) return
+        profileSelectingAt = navigation
         val script = ExportBrowser.clickScript(policy, page, step.option.control, step.option.requiredLines, allowSubmit = false)
-        scope.launch {
-            if (!valid(expectedRun, navigation) || !accountVerified()) return@launch
-            val result = web.evaluateProviderPage(script)
-            android.util.Log.i("MuxProviderExport", "${guide.network} verified profile " + if (result == "true") "selected" else "not_selected")
+        wizardScope.launch {
+            try {
+                if (!valid(expectedRun, navigation) || !accountVerified()) return@launch
+                val result = web.evaluateProviderPage(script)
+                if (!valid(expectedRun, navigation)) return@launch
+                diagnose(ProviderExportDetectorStage.Profile, detectorActionResult(result))
+                if (result == "true" || result == "null") profileSelectedAt = navigation
+                else rejectedProfilePage = page
+                android.util.Log.i("MuxProviderExport", "${guide.network} verified profile " + if (result == "true") "selected" else "not_selected")
+            } finally {
+                if (profileSelectingAt == navigation) profileSelectingAt = null
+            }
         }
     }
 
     private fun apply(page: PageSnapshot, step: GuidedExportStep.Click) {
-        if (!requestAuthorized) return
+        if (!requestAuthorized || applying) return
+        val exactLinkedInReplacementForm = linkedInReplacementActivated && !requestUncertain &&
+            submitted.size == 1 && (step.key == "linkedin-replacement-larger" ||
+                step.key == "linkedin-replacement:${requestStartArchiveKey}:submit")
+        if (submissionMayExist() && !exactLinkedInReplacementForm) {
+            waitForChange(ProviderExportDetectorStage.Receipt)
+            return
+        }
         val seen = if (step.submit) submitted else chosen
-        if (!seen.add(step.key)) {
+        val detector = detectorStage(step.key)
+        if (rejectedNavigation == (step.key to page) || step.key in seen) {
             waitForChange()
             return
         }
-        unchanged = 0
-        status = step.label
         val expectedRun = run
         val expectedNavigation = pageNavigation()
         val option = step.option
-        fun click() {
-            if (!requestAuthorized || !accountVerified()) {
-                seen.remove(step.key)
-                requestAuthorized = false
-                review("The linked account could not be verified. Check the provider sign-in before continuing.")
-                return
-            }
-            if (step.metaAllInformation != null) submittedMetaScope = step.metaAllInformation
-            val script = if (step.submit && guide == AccountExportGuide.LinkedIn) {
-                linkedInExactPageClickScript(page, option.control, allowSubmit = true, requiredControl = option.requiredControl)
-            } else {
-                ExportBrowser.clickScript(policy, page, option.control, option.requiredLines,
-                    allowSubmit = step.submit, requireNoDialog = step.requireNoDialog, requiredControl = option.requiredControl,
-                    exactPage = step.submit || option.exactPage, requiredDates = option.requiredDates)
-            }
-            scope.launch {
-                val result = web.evaluateProviderPage(script)
-                if (step.submit) android.util.Log.i("MuxProviderExport", "${guide.network} request submit control " + when (result) { "true" -> "activated"; "null" -> "unknown"; else -> "rejected" })
-                if (!valid(expectedRun, expectedNavigation) || phase != ExportRunPhase.Running) return@launch
-                if (result != "true") {
-                    if (result != "null" && step.metaAllInformation != null) submittedMetaScope = null
-                    if (result == "null") {
-                        requestAuthorized = false
-                        review("The provider didn’t confirm the action. Check existing exports before continuing; Mux won’t repeat it.")
-                    } else review("The provider page changed. Continue on the provider page.")
-                }
-                schedule()
-            }
-        }
-        if (step.submit) scope.launch {
-            val sameAccount = try { verifyRequestAccount() }
-            catch (error: CancellationException) { throw error }
-            catch (_: Exception) { false }
-            if (!sameAccount || !accountVerified()) {
-                seen.remove(step.key)
-                requestAuthorized = false
-                review("The provider account changed. Log in with the linked account.")
-                return@launch
-            }
-            if (guide != AccountExportGuide.LinkedIn) {
-                if (valid(expectedRun, expectedNavigation) && phase == ExportRunPhase.Running) click()
-                return@launch
-            }
-            if (!valid(expectedRun, expectedNavigation) || phase != ExportRunPhase.Running) {
-                seen.remove(step.key)
-                return@launch
-            }
+        fun mayClick() = valid(expectedRun, expectedNavigation) && phase == ExportRunPhase.Running &&
+            requestAuthorized && accountVerified() && providerPrompt() == ProviderActionPrompt.None &&
+            phaseWait?.expired(SystemClock.elapsedRealtime()) == false
 
-            val claimed = try {
-                claimRequest(step.key)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                false
+        applying = true
+        status = step.label
+        diagnose(detector, ProviderExportDetectorResult.Matched)
+        wizardScope.launch {
+            try {
+                if (!mayClick()) return@launch
+                if (step.submit) {
+                    val sameAccount = try { verifyRequestAccount() }
+                    catch (error: CancellationException) { throw error }
+                    catch (_: Exception) { false }
+                    if (!sameAccount || !accountVerified()) {
+                        if (expectedRun == run) {
+                            requestAuthorized = false
+                            review("The provider account changed. Sign in with the linked account before exporting.")
+                        }
+                        return@launch
+                    }
+                    if (!mayClick()) return@launch
+                    if (guide == AccountExportGuide.LinkedIn) {
+                        val claimed = try { claimRequest(step.key) }
+                        catch (error: CancellationException) { throw error }
+                        catch (_: Exception) { false }
+                        if (!valid(expectedRun, expectedNavigation)) return@launch
+                        if (!claimed) {
+                            requestAuthorized = false
+                            review("Check LinkedIn for the existing request before trying again.")
+                            return@launch
+                        }
+                    }
+                }
+                if (!mayClick() || !seen.add(step.key)) return@launch
+                if (step.metaAllInformation != null) submittedMetaScope = step.metaAllInformation
+                val script = if (step.submit && guide == AccountExportGuide.LinkedIn) {
+                    linkedInExactPageClickScript(page, option.control, allowSubmit = true, requiredControl = option.requiredControl)
+                } else ExportBrowser.clickScript(policy, page, option.control, option.requiredLines,
+                    allowSubmit = step.submit, requireNoDialog = step.requireNoDialog, requiredControl = option.requiredControl,
+                    exactPage = step.submit || option.exactPage, requiredDates = option.requiredDates,
+                    requiredChoices = option.requiredChoices)
+                val result = web.evaluateProviderPage(script)
+                if (closed || expectedRun != run) return@launch
+                diagnose(detector, detectorActionResult(result))
+                when (result) {
+                    "true" -> {
+                        if (step.key.startsWith("linkedin-replace:") && requestStartArchiveKey != null) {
+                            linkedInReplacementActivated = true
+                        }
+                        phaseWait?.activated(SystemClock.elapsedRealtime())
+                        waitingStage = when {
+                            step.submit -> ProviderExportDetectorStage.Receipt
+                            guide != AccountExportGuide.LinkedIn && detector == ProviderExportDetectorStage.Create ->
+                                ProviderExportDetectorStage.Profile
+                            detector == ProviderExportDetectorStage.Profile -> ProviderExportDetectorStage.Destination
+                            else -> detector
+                        }
+                    }
+                    "null" -> {
+                        // An uncertain activation can advance only by evidence from the next page.
+                        // In either case the same click key remains consumed.
+                        if (step.submit) requestUncertain = true
+                        waitForChange(if (step.submit) ProviderExportDetectorStage.Receipt else detector)
+                    }
+                    else -> if (step.submit) {
+                        requestUncertain = true
+                        requestAuthorized = false
+                        val guidance = "Mux couldn’t confirm the request. Check the provider’s existing exports."
+                        recoveryMessage = guidance
+                        review(guidance)
+                    } else {
+                        seen.remove(step.key)
+                        rejectedNavigation = step.key to page
+                        waitForChange(detector)
+                    }
+                }
+            } finally {
+                if (expectedRun == run) {
+                    applying = false
+                    schedule()
+                }
             }
-            if (!valid(expectedRun, expectedNavigation) || phase != ExportRunPhase.Running) return@launch
-            if (!claimed) {
-                review("Check LinkedIn for an existing request before trying again.")
-                return@launch
-            }
-            if (step.key.startsWith("linkedin-replace:")) replacementRequest = step.key
-            click()
-        } else {
-            click()
         }
     }
 
     private fun valid(expectedRun: Int, expectedNavigation: Int): Boolean =
         !closed && canReadPage() && expectedRun == run && expectedNavigation == pageNavigation()
 
-    private fun waitForChange() {
-        if (++unchanged >= 30) review("The provider did not confirm the next step. Continue on the provider page.")
+    private fun waitForChange(stage: ProviderExportDetectorStage = waitingStage) {
+        waitingStage = stage
+        val elapsed = SystemClock.elapsedRealtime()
+        if (phaseWait?.expired(elapsed) == true) {
+            requestUncertain = requestUncertain || submissionMayExist()
+            requestAuthorized = false
+            diagnose(stage, ProviderExportDetectorResult.NeedsReview)
+            val guidance = when {
+                requestUncertain -> "Mux couldn’t confirm the export. Check the provider’s existing exports."
+                profileChoiceVisible -> FACEBOOK_PROFILE_SELECTION_GUIDANCE
+                else -> "The provider didn’t show the verified export step. Return to exports to check the page."
+            }
+            recoveryMessage = guidance
+            review(guidance)
+        } else status = providerExportWaitingText(guide, stage)
     }
 
     private fun review(message: String) {
+        resumableStep = false
         phase = ExportRunPhase.Review
         status = message
     }
 
     fun close() {
         closed = true
+        work.cancel()
         busy?.release()
         busy = null
         run++
         main.removeCallbacks(poll)
+    }
+}
+
+internal fun pausedExportInstruction(step: GuidedExportStep.Click): String = when {
+    step.key == "meta-profile" -> "Choose Continue export to select the verified profile."
+    step.key == "meta-device" -> "Choose Continue export to select Export to device."
+    step.submit -> "Choose Continue export to request the export with the verified settings."
+    else -> "Choose Continue export to resume setup."
+}
+
+private fun detectorStage(key: String): ProviderExportDetectorStage {
+    val step = key.substringBefore(':')
+    return when (step) {
+        "meta-create", "meta-open-new-request" -> ProviderExportDetectorStage.Create
+        "meta-profile" -> ProviderExportDetectorStage.Profile
+        "meta-device" -> ProviderExportDetectorStage.Destination
+        "meta-open-format", "meta-json", "meta-save-json" -> ProviderExportDetectorStage.Format
+        "meta-open-date", "meta-date", "meta-save-date", "meta-custom-date", "meta-edit-custom-date",
+        "meta-save-custom-date", "meta-save-date-editor" -> ProviderExportDetectorStage.Dates
+        "meta-open-information", "meta-select-information", "meta-save-information", "meta-clear-information" ->
+            ProviderExportDetectorStage.Information
+        "meta-submit" -> ProviderExportDetectorStage.Review
+        else -> ProviderExportDetectorStage.Other
+    }
+}
+
+private fun detectorActionResult(raw: String?): ProviderExportDetectorResult = when (raw) {
+    "true" -> ProviderExportDetectorResult.Activated
+    "null", null -> ProviderExportDetectorResult.Uncertain
+    else -> ProviderExportDetectorResult.Rejected
+}
+
+private fun reviewStage(page: PageSnapshot): ProviderExportDetectorStage {
+    val headings = page.text.lineSequence().map(String::trim).toSet()
+    return when {
+        isFacebookExportProfileChooser(page) || "Choose a profile" in headings -> ProviderExportDetectorStage.Profile
+        "Choose where to export" in headings -> ProviderExportDetectorStage.Destination
+        "Choose specific info to export" in headings -> ProviderExportDetectorStage.Information
+        "Format" in headings -> ProviderExportDetectorStage.Format
+        "Date range" in headings -> ProviderExportDetectorStage.Dates
+        "Confirm your export" in headings -> ProviderExportDetectorStage.Review
+        else -> ProviderExportDetectorStage.Other
     }
 }
 

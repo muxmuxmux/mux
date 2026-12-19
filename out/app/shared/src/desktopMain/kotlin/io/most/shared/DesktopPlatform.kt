@@ -19,6 +19,8 @@ import java.nio.file.Files
 import java.text.Normalizer
 import java.util.Locale
 import javax.imageio.ImageIO
+import javax.imageio.stream.ImageInputStream
+import javax.imageio.stream.MemoryCacheImageInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -55,7 +57,17 @@ actual fun normalizeNfkc(text: String): String = Normalizer.normalize(text, Norm
 actual fun platformLanguageName(code: String): String =
     Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
 @Composable actual fun rememberReducedMotion(): Boolean = false
-@Composable actual fun rememberAppBuildInfo(): AppBuildInfo = AppBuildInfo("1.0.0", 1, null)
+
+internal fun desktopAppBuildInfo(launcherPath: String?, packagedVersion: String?): AppBuildInfo =
+    if (!launcherPath.isNullOrBlank() && !packagedVersion.isNullOrBlank()) {
+        AppBuildInfo(packagedVersion, 0, null)
+    } else {
+        AppBuildInfo("1.0.0", 1, null)
+    }
+
+@Composable actual fun rememberAppBuildInfo(): AppBuildInfo = remember {
+    desktopAppBuildInfo(System.getProperty("jpackage.app-path"), System.getProperty("io.most.desktop.packageVersion"))
+}
 actual fun readBundledLicences(): String? = null
 
 private fun openFile(path: String): String? =
@@ -84,6 +96,7 @@ private fun browse(url: String): String? = runCatching {
     { path, _ -> openFile(path)?.let(onError) }
 
 @Composable actual fun rememberPicker(
+    imagesOnly: Boolean,
     onPicked: (PickSource, PickedFile?) -> Unit,
     onError: (String) -> Unit,
     onGalleryPicked: ((List<PickedFile>) -> Unit)?,
@@ -108,22 +121,41 @@ private fun browse(url: String): String? = runCatching {
 actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
     runCatching { ImageIO.read(bytes.inputStream())?.toComposeImageBitmap() }.getOrNull()
 
-actual fun loadImageFile(path: String, maxSize: Int): ImageBitmap? = runCatching {
-    ImageIO.createImageInputStream(File(path)).use { input ->
-        val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
-        try {
-            reader.input = input
-            val sample = (maxOf(reader.getWidth(0), reader.getHeight(0)) / maxSize.coerceAtLeast(1)).coerceAtLeast(1)
-            val options = reader.defaultReadParam.apply { setSourceSubsampling(sample, sample, 0, 0) }
-            reader.read(0, options).toComposeImageBitmap()
-        } finally {
-            reader.dispose()
-        }
+actual fun loadImageFile(path: String, maxSize: Int): ImageBitmap? {
+    val file = File(path)
+    val sampled = runCatching {
+        ImageIO.createImageInputStream(file)?.use { readSampledDesktopImage(it, maxSize) }
+    }.getOrNull()
+    return sampled ?: loadMacHeifPreview(file, maxSize)
+}
+
+private fun readSampledDesktopImage(input: ImageInputStream, maxSize: Int): ImageBitmap? {
+    val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
+    try {
+        reader.input = input
+        val sample = (maxOf(reader.getWidth(0), reader.getHeight(0)) / maxSize.coerceAtLeast(1)).coerceAtLeast(1)
+        val options = reader.defaultReadParam.apply { setSourceSubsampling(sample, sample, 0, 0) }
+        return reader.read(0, options).toComposeImageBitmap()
+    } finally {
+        reader.dispose()
     }
+}
+
+private fun loadMacHeifPreview(file: File, maxSize: Int): ImageBitmap? = runCatching {
+    // Stored chat attachments are addressed by hash. Read their header to detect HEIF.
+    val format = localMediaFormat("", "", file::inputStream) ?: return null
+    if (!isHeifMime(format.mime) || !MacEmailNative.available) return null
+    val preview = MacMediaActions.heifPreview(file.path, maxSize) ?: return null
+    MemoryCacheImageInputStream(preview.inputStream()).use { readSampledDesktopImage(it, maxSize) }
 }.getOrNull()
 
-actual fun loadImageUpright(path: String, maxSize: Int): ImageBitmap? = loadImageFile(path, maxSize)
-actual fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, height: Float, outPx: Int): String? = null
+actual fun loadImageUpright(path: String, maxSize: Int): ImageBitmap? =
+    readDesktopPhoto(path, maxSize, upright = true)?.toComposeImageBitmap()
+
+internal actual val profileCameraAvailable = false
+
+actual fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, height: Float, outPx: Int): String? =
+    writeDesktopPhotoCrop(path, CropRect(left, top, width, height), outPx)
 actual suspend fun findFace(path: String): FaceBox? = null
 actual suspend fun findFaces(path: String): List<FaceBox> = emptyList()
 actual fun copyContentPhoto(uri: String): String? = null
@@ -171,6 +203,7 @@ private val macAttachmentShares by lazy {
 }
 
 internal object MacMediaActions {
+    external fun heifPreview(path: String, maxSize: Int): ByteArray?
     external fun share(owner: java.awt.Window, jawt: String, path: String): Boolean
     external fun openVideo(owner: java.awt.Window, jawt: String, path: String, loop: Boolean): Long
     external fun placeVideo(handle: Long, x: Int, y: Int, width: Int, height: Int)

@@ -47,6 +47,8 @@ type Review struct {
 	Detail json.RawMessage `json:"detail,omitempty"`
 	// ResultClass is the class of result the approval permits (e.g. "receipt", "coarse").
 	ResultClass string `json:"result_class,omitempty"`
+	// Binding is an optional host-only identity digest rechecked when the user approves.
+	Binding string `json:"-"`
 	// TTL overrides the default approval expiry.
 	TTL time.Duration `json:"-"`
 	// Networks and Conversations name the provider destinations the action reaches, so the host
@@ -71,6 +73,16 @@ type Tool struct {
 	// Interactive tools need a foreground interactive session (device handlers); background
 	// sources never see them.
 	Interactive bool
+	// Matter restricts the tool to Mux AI chat and incoming turns with the Matter grant.
+	Matter bool
+	// ExplicitMatterInstruction verifies a live composer request for this exact local Matter effect.
+	// The broker still requires the ordinary scope, intent, policy and dispatch checks.
+	ExplicitMatterInstruction func(*Call) bool
+	// ExternalOnly keeps a legacy MCP capability out of the model's catalog on unsupported hosts.
+	ExternalOnly bool
+	// ShowWhenBlocked keeps an interactive assistant capability discoverable under Never.
+	// Its call still goes through the broker's normal policy check.
+	ShowWhenBlocked bool
 	// AlwaysCard shows the approval card even in a group the user set to Allow; Allow and
 	// "Always allow" never skip it (mux-ai.md "Tools and approvals": feedback reports).
 	AlwaysCard bool
@@ -119,8 +131,9 @@ type Descriptor struct {
 	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
 	Annotations  Annotations     `json:"annotations"`
 	Scopes       []Scope         `json:"scopes,omitempty"`
-	// NeedsApproval says a call creates a proposal the user must approve in Mux.
+	// NeedsApproval says at least one of the tool's action groups calls for a Mux approval.
 	NeedsApproval bool `json:"needsApproval,omitempty"`
+	PolicyBlocked bool `json:"-"`
 	// Group is the tool's action group.
 	Group Group `json:"group"`
 }

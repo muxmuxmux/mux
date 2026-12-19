@@ -4,21 +4,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -32,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,10 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,32 +81,6 @@ private fun ownsChannel(profileId: String, c: RailChannel, accounts: List<Accoun
     else (custom.firstOrNull { p -> p.id == profileId }?.accountIds ?: emptyList()).let { own -> ids.any { it in own } }
 }
 
-/** The swipe hook for H's hub layout: none until there is a custom profile. */
-fun ProfileState.swipe(): ProfileSwipe? =
-    if (custom.isEmpty()) null
-    else ProfileSwipe(onSwitch = { cycle(it) }, indicator = { progress -> ProfileSwipeIndicator(this, progress) })
-
-/** The strip the hub uncovers while pulled left: the next profile, filling in its colour. */
-@Composable
-fun ProfileSwipeIndicator(state: ProfileState, progress: Float) {
-    val next = state.peek(1)
-    val p = progress.coerceIn(0f, 1f)
-    val color = profileColor(next)
-    Box(Modifier.fillMaxSize().background(lerp(MaterialTheme.colorScheme.surface, color, 0.18f * p)), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.graphicsLayer {
-            val s = 0.6f + 0.4f * p
-            scaleX = s; scaleY = s; alpha = p
-        }) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(if (p >= 1f) color else MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center) {
-                ProfileGlyph(next, 22, if (p >= 1f) MaterialTheme.colorScheme.surface else color)
-            }
-            Text(next.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center, modifier = Modifier.width(88.dp).padding(top = 4.dp))
-        }
-    }
-}
-
 /** The switcher list: Global and the custom profiles, then All and Edit profiles…. */
 @Composable
 private fun ProfileMenu(state: ProfileState, expanded: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
@@ -140,77 +109,45 @@ private fun UnreadBadge(n: Int) {
     }
 }
 
-/** The rail's bottom slot presents the profiles directly when it widens. */
-@Composable
-fun ProfileSwitcher(state: ProfileState, onSelect: (String) -> Unit) {
-    if (LocalRailLabels.current >= 0.85f) ExpandedProfileSwitcher(state, onSelect)
-    else CompactProfileSwitcher(state, onSelect)
-}
-
+/** The same profile control sits at the bottom of either rail width. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CompactProfileSwitcher(state: ProfileState, onSelect: (String) -> Unit) {
+fun ProfileSwitcher(state: ProfileState, onSelect: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val p = state.activeProfile
+    val next = state.nextSidebarProfileId()
     Box {
         Column(
-            Modifier.fillMaxWidth().combinedClickable(
-                onClick = { open = true },
-                onLongClick = { state.onEditProfiles(if (p.id == EverythingProfileId) null else p.id) },
-            ).padding(vertical = 6.dp),
+            Modifier.fillMaxWidth()
+                .onPreviewKeyEvent { event ->
+                    val menuKey = event.key == Key.Menu || event.key == Key.F10 && event.isShiftPressed
+                    if (state.loaded && menuKey && event.type == KeyEventType.KeyDown) {
+                        open = true
+                        true
+                    } else false
+                }
+                .combinedClickable(
+                    enabled = state.loaded,
+                    role = Role.Button,
+                    onClickLabel = next?.let { "Switch to " + (state.profile(it) ?: state.global).name },
+                    onClick = { state.nextSidebarProfileId()?.let(onSelect) },
+                    onLongClickLabel = "Open profile menu",
+                    onLongClick = { open = true },
+                ).padding(vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box {
                 Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center) { ProfileGlyph(p, 22) }
-                val others = state.profiles.filter { it.id != state.active }.sumOf { it.unreadThreads }
+                    contentAlignment = Alignment.Center) { ProfileGlyph(p, 22, description = null) }
                 // A dot when another profile has unread chats, so they are not missed.
-                if (others > 0) Box(Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                if (state.profiles.any { it.id != state.active && it.unreadThreads > 0 }) {
+                    Box(Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                }
             }
-            Text(p.name.take(8), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         }
         ProfileMenu(state, open, onSelect) { open = false }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ExpandedProfileSwitcher(state: ProfileState, onSelect: (String) -> Unit) {
-    val tileWidth = 64.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
-    val profiles = listOf(state.everything) + state.profiles.ifEmpty { listOf(state.global) }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        FlowRow(
-            Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.45f)
-                .verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            maxItemsInEachRow = 4,
-        ) {
-            for (p in profiles) key(p.id) {
-                val active = p.id == state.active
-                Column(
-                    Modifier.widthIn(min = 48.dp, max = tileWidth).heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .combinedClickable(
-                            role = Role.Tab,
-                            onClick = { onSelect(p.id) },
-                            onLongClickLabel = if (p.id == EverythingProfileId) "Edit profiles" else "Edit profile",
-                            onLongClick = { state.onEditProfiles(p.id.takeUnless { it == EverythingProfileId }) },
-                        ).semantics { selected = active }
-                        .padding(horizontal = 2.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(Modifier.size(32.dp)
-                        .background(if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                            RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                        ProfileGlyph(p, 20, description = null)
-                    }
-                    Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (active) FontWeight.SemiBold else null, textAlign = TextAlign.Center)
-                }
-            }
-        }
     }
 }
 

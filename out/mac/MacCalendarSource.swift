@@ -130,6 +130,7 @@ struct MacCalendarRecord {
     let title: String
     let color: Int64
     let defaultIncluded: Bool
+    let birthday: Bool
 
     var id: String { MacCalendarSnapshot.id("mac", identifier) }
 
@@ -140,6 +141,7 @@ struct MacCalendarRecord {
         self.sourceLabel = sourceLabel
         self.title = title
         self.color = color
+        self.birthday = birthday
         defaultIncluded = modifiable && !subscribed && !birthday && !delegated
     }
 
@@ -394,6 +396,7 @@ struct MacCalendarSnapshot {
         ]
         if event.recurring { instance["series_id"] = item }
         if !historyOnly {
+            if calendar.birthday { instance["event_type"] = "birthday" }
             let alerts = Set(event.alarms.compactMap { alarm -> Int? in
                 guard alarm.structuredLocation == nil, alarm.proximity == .none,
                       alarm.type == .display || alarm.type == .audio else { return nil }

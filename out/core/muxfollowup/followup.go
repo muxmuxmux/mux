@@ -7,11 +7,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"most/core/prompts"
 )
 
 // Limits (mux-ai.md "Limits and storage").
@@ -57,11 +58,11 @@ const (
 func (c Context) validate() error {
 	for _, l := range [][]string{c.ConversationIDs, c.ItemIDs, c.ThreadIDs} {
 		if len(l) > maxRefs {
-			return invalid("context: at most %d IDs of each kind", maxRefs)
+			return invalid("context_limit", map[string]any{"limit": maxRefs})
 		}
 		for _, id := range l {
 			if id == "" || len(id) > maxRefLen || strings.ContainsFunc(id, unicode.IsSpace) {
-				return invalid("context holds IDs only")
+				return invalid("context_requires_ids", nil)
 			}
 		}
 	}
@@ -136,15 +137,18 @@ type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return e.Msg }
 
-func invalid(format string, a ...any) error { return &ValidationError{Msg: fmt.Sprintf(format, a...)} }
+func invalid(reason string, data map[string]any) error {
+	if data == nil {
+		data = map[string]any{}
+	}
+	data[reason] = true
+	return &ValidationError{Msg: prompts.MustRender("muxai/scheduled/responses/validation.mustache", data)}
+}
 
-var errTooMany = invalid("There are already %d active follow-ups. Cancel one first.", MaxActive)
+var errTooMany = invalid("active_limit", map[string]any{"limit": MaxActive})
 
 // ErrNotUserWords is an instruction that is not an excerpt of the user's message.
-var ErrNotUserWords = invalid("The instruction must quote your message: pass an exact excerpt of what you typed, or leave it out to use the whole message.")
-
-// ErrNoScheduleAsked is a schedule call from a message that asks for no later or repeated run.
-var ErrNoScheduleAsked = invalid("Your message did not ask for a later or repeated run, so nothing was scheduled.")
+var ErrNotUserWords = invalid("quote_user", nil)
 
 // Event is a change the host shows as a card and publishes.
 type Event struct {
@@ -205,12 +209,6 @@ func newID() string {
 	return "fu_" + hex.EncodeToString(b)
 }
 
-// scheduleCue is a message asking for a later or repeated run (mux-ai.md "The user's own words").
-var scheduleCue = regexp.MustCompile(`(?i)\b(remind|later|again|follow[- ]?up|schedul\w*|tomorrow|tonight|every|each|daily|weekly|weekdays?|weekends?|(mon|tues|wednes|thurs|fri|satur|sun)days?|noon|midnight|o'clock|next (week|month|morning|evening))\b|\bin (an?|\d+|a few|a couple of|half an) ?(m|min|mins|minutes?|h|hr|hrs|hours?|days?|weeks?)\b|\bat \d{1,2}\b|\b\d{1,2}:\d{2}\b|\b\d{1,2} ?(am|pm)\b`)
-
-// AsksForSchedule reports whether the user's message asks for a later or repeated run.
-func AsksForSchedule(userText string) bool { return scheduleCue.MatchString(userText) }
-
 // BindInstruction returns the instruction to store for a requested one: an exact excerpt of the
 // user's message, in the user's own characters. Whitespace runs count as one space and letter
 // case may differ; surrounding quotes the model added are ignored. An empty request stores the
@@ -229,10 +227,10 @@ func BindInstruction(userText, requested string) (string, error) {
 		out = string(user[at : at+len(req)])
 	}
 	if strings.TrimSpace(out) == "" {
-		return "", invalid("The instruction is empty.")
+		return "", invalid("instruction_empty", nil)
 	}
 	if utf8.RuneCountInString(out) > MaxInstruction {
-		return "", invalid("The instruction is longer than %d characters.", MaxInstruction)
+		return "", invalid("instruction_limit", map[string]any{"limit": MaxInstruction})
 	}
 	return out, nil
 }
@@ -265,10 +263,10 @@ func equalFold(a, b rune) bool {
 func checkText(text string) (string, error) {
 	t := strings.TrimSpace(text)
 	if t == "" {
-		return "", invalid("The instruction is empty.")
+		return "", invalid("instruction_empty", nil)
 	}
 	if utf8.RuneCountInString(t) > MaxInstruction {
-		return "", invalid("The instruction is longer than %d characters.", MaxInstruction)
+		return "", invalid("instruction_limit", map[string]any{"limit": MaxInstruction})
 	}
 	return t, nil
 }
@@ -293,7 +291,7 @@ func parseDate(s string, now time.Time, loc *time.Location) (y int, m time.Month
 	}
 	t, perr := time.Parse(time.DateOnly, strings.TrimSpace(s))
 	if perr != nil {
-		return 0, 0, 0, invalid("date must be today, tomorrow or YYYY-MM-DD")
+		return 0, 0, 0, invalid("invalid_date", nil)
 	}
 	return t.Year(), t.Month(), t.Day(), nil
 }
@@ -310,17 +308,17 @@ func resolve(w When, now time.Time, loc *time.Location) (timing, error) {
 		n++
 	}
 	if n != 1 {
-		return timing{}, invalid("give exactly one of in_minutes, time (with an optional date) or repeat")
+		return timing{}, invalid("choose_time_mode", nil)
 	}
 	var t timing
 	switch {
 	case w.InMinutes != nil:
 		m := *w.InMinutes
 		if m < 1 {
-			return timing{}, invalid("in_minutes must be at least 1")
+			return timing{}, invalid("minutes_positive", nil)
 		}
 		if time.Duration(m)*time.Minute > MaxAhead {
-			return timing{}, invalid("a follow-up must run within a year")
+			return timing{}, invalid("within_year", nil)
 		}
 		t.due = now.Add(time.Duration(m) * time.Minute).Truncate(time.Second)
 		t.local, t.anchor = t.due.In(loc).Format(WallLayout), AnchorInstant
@@ -329,7 +327,7 @@ func resolve(w When, now time.Time, loc *time.Location) (timing, error) {
 		r.ByDay, r.ByHour, r.ByMinute = append([]string(nil), r.ByDay...), append([]int(nil), r.ByHour...), append([]int(nil), r.ByMinute...)
 		if w.Time != "" {
 			if len(r.ByHour) > 0 {
-				return timing{}, invalid("give time or repeat.by_hour, not both")
+				return timing{}, invalid("conflicting_hour", nil)
 			}
 			h, m, err := ParseClock(w.Time)
 			if err != nil {
@@ -353,12 +351,12 @@ func resolve(w When, now time.Time, loc *time.Location) (timing, error) {
 		}
 		t.due = r.Next(after, loc)
 		if t.due.IsZero() {
-			return timing{}, invalid("the recurrence has no run left before its until date")
+			return timing{}, invalid("recurrence_ended", nil)
 		}
 		t.local, t.anchor, t.repeat = t.due.In(loc).Format(WallLayout), AnchorWall, &r
 	default:
 		if w.Time == "" {
-			return timing{}, invalid("give a time (HH:MM) with the date")
+			return timing{}, invalid("date_time_required", nil)
 		}
 		h, m, err := ParseClock(w.Time)
 		if err != nil {
@@ -375,7 +373,7 @@ func resolve(w When, now time.Time, loc *time.Location) (timing, error) {
 		t.due = ResolveWall(y, mo, d, h, m, loc)
 		if !t.due.After(now) {
 			if w.Date != "" {
-				return timing{}, invalid("that time has already passed")
+				return timing{}, invalid("past_time", nil)
 			}
 			// No date: the next time that clock time comes.
 			next := time.Date(y, mo, d+1, 0, 0, 0, 0, time.UTC)
@@ -386,18 +384,23 @@ func resolve(w When, now time.Time, loc *time.Location) (timing, error) {
 		t.anchor = AnchorWall
 	}
 	if t.due.Sub(now) > MaxAhead {
-		return timing{}, invalid("a follow-up must run within a year")
+		return timing{}, invalid("within_year", nil)
 	}
 	return t, nil
 }
 
-// Create saves a follow-up the user asked for in their message userText, during turnID.
+// Create saves a host-authorized follow-up.
 func (s *Service) Create(ctx context.Context, profile, turnID, userText string, req Request) (Followup, error) {
-	if profile == "" {
-		return Followup{}, invalid("profile is required")
+	f, err := s.prepareCreate(profile, turnID, userText, req, s.o.Now())
+	if err != nil {
+		return Followup{}, err
 	}
-	if !AsksForSchedule(userText) {
-		return Followup{}, ErrNoScheduleAsked
+	return s.saveNew(ctx, f)
+}
+
+func (s *Service) prepareCreate(profile, turnID, userText string, req Request, at time.Time) (Followup, error) {
+	if profile == "" {
+		return Followup{}, invalid("profile_required", nil)
 	}
 	instruction, err := BindInstruction(userText, req.Instruction)
 	if err != nil {
@@ -410,15 +413,22 @@ func (s *Service) Create(ctx context.Context, profile, turnID, userText string, 
 			return Followup{}, err
 		}
 	}
-	now := s.o.Now()
 	zone, loc := s.Zone()
-	t, err := resolve(req.When, now, loc)
+	t, err := resolve(req.When, at, loc)
 	if err != nil {
 		return Followup{}, err
 	}
-	f := Followup{ID: newID(), Profile: profile, Instruction: instruction, DueTS: t.due.UnixMilli(), Zone: zone,
+	return Followup{Profile: profile, Instruction: instruction, DueTS: t.due.UnixMilli(), Zone: zone,
 		Local: t.local, Anchor: t.anchor, Repeat: t.repeat, Context: refs, CreatedTurn: turnID,
-		CreatedTS: now.UnixMilli(), UpdatedTS: now.UnixMilli(), State: StateActive}
+		State: StateActive}, nil
+}
+
+func (s *Service) saveNew(ctx context.Context, f Followup) (Followup, error) {
+	now := s.o.Now().UnixMilli()
+	if f.DueTS <= now {
+		return Followup{}, invalid("reviewed_time_elapsed", nil)
+	}
+	f.ID, f.CreatedTS, f.UpdatedTS = newID(), now, now
 	if err := s.store.insert(ctx, f, MaxActive); err != nil {
 		return Followup{}, err
 	}
@@ -455,19 +465,6 @@ type Edit struct {
 	When        When
 }
 
-// EditFromChat applies an edit the user asked for in their message userText: a new instruction
-// must be an excerpt of it, like a new follow-up's.
-func (s *Service) EditFromChat(ctx context.Context, profile, id, userText string, e Edit) (Followup, error) {
-	if e.Instruction != nil {
-		text, err := BindInstruction(userText, *e.Instruction)
-		if err != nil {
-			return Followup{}, err
-		}
-		e.Instruction = &text
-	}
-	return s.edit(ctx, profile, id, e)
-}
-
 // EditFromProfile applies the user's edit from the mux profile's Scheduled section: the text is
 // what they typed there.
 func (s *Service) EditFromProfile(ctx context.Context, profile, id string, e Edit) (Followup, error) {
@@ -486,8 +483,16 @@ func (s *Service) edit(ctx context.Context, profile, id string, e Edit) (Followu
 	if err != nil {
 		return Followup{}, err
 	}
+	next, err := prepareEdit(cur, e, s.o.Now())
+	if err != nil {
+		return Followup{}, err
+	}
+	return s.saveChange(ctx, cur, next, "edited")
+}
+
+func prepareEdit(cur Followup, e Edit, at time.Time) (Followup, error) {
 	if cur.State != StateActive {
-		return Followup{}, invalid("This follow-up is %s.", cur.State)
+		return Followup{}, invalid("inactive", map[string]any{"state": cur.State})
 	}
 	next := cur
 	if e.Instruction != nil {
@@ -500,17 +505,16 @@ func (s *Service) edit(ctx context.Context, profile, id string, e Edit) (Followu
 			return Followup{}, err
 		}
 		w := e.When
-		now := s.o.Now()
 		if cur.Repeat != nil && w.Repeat == nil {
 			if w.Date != "" || w.InMinutes != nil {
-				return Followup{}, invalid("a recurring follow-up has no date; change its repeat, or cancel it and schedule a new one")
+				return Followup{}, invalid("recurrence_date", nil)
 			}
 			// A new time of day for the same days.
 			r := *cur.Repeat
 			r.ByHour, r.ByMinute = nil, nil
 			w.Repeat = &r
 		}
-		t, err := resolve(w, now, loc)
+		t, err := resolve(w, at, loc)
 		if err != nil {
 			return Followup{}, err
 		}
@@ -519,11 +523,15 @@ func (s *Service) edit(ctx context.Context, profile, id string, e Edit) (Followu
 			next.Runs = 0
 		}
 	}
+	return next, nil
+}
+
+func (s *Service) saveChange(ctx context.Context, before, next Followup, kind string) (Followup, error) {
 	next.UpdatedTS = s.o.Now().UnixMilli()
-	if err := s.store.update(ctx, next, cur.DueTS, cur.Runs); err != nil {
+	if err := s.store.update(ctx, next, before); err != nil {
 		return Followup{}, err
 	}
-	s.changed(ctx, "edited", next)
+	s.changed(ctx, kind, next)
 	return next, nil
 }
 
@@ -534,15 +542,11 @@ func (s *Service) Cancel(ctx context.Context, profile, id string) (Followup, err
 		return Followup{}, err
 	}
 	if cur.State != StateActive {
-		return Followup{}, invalid("This follow-up is %s.", cur.State)
+		return Followup{}, invalid("inactive", map[string]any{"state": cur.State})
 	}
 	next := cur
-	next.State, next.UpdatedTS = StateCancelled, s.o.Now().UnixMilli()
-	if err := s.store.update(ctx, next, cur.DueTS, cur.Runs); err != nil {
-		return Followup{}, err
-	}
-	s.changed(ctx, "cancelled", next)
-	return next, nil
+	next.State = StateCancelled
+	return s.saveChange(ctx, cur, next, "cancelled")
 }
 
 // NextDue is the earliest active follow-up's due time, 0 for none.
@@ -581,7 +585,7 @@ func (s *Service) Claim(ctx context.Context) ([]Run, error) {
 				}
 			}
 		}
-		if err := s.store.update(ctx, after, f.DueTS, f.Runs); errors.Is(err, ErrConflict) {
+		if err := s.store.update(ctx, after, f); errors.Is(err, ErrConflict) {
 			continue // another wake-up claimed it, or the user changed it
 		} else if err != nil {
 			return out, err

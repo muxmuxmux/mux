@@ -3,11 +3,12 @@ package muxai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 )
 
-// ChatCompletions streams from an OpenAI-compatible `POST /chat/completions` endpoint. Host
-// instructions are the one system message; data reaches the model only in tool messages.
+// ChatCompletions streams from an OpenAI-compatible `POST /chat/completions` endpoint.
+// Host instructions use the system role. Standalone evidence uses one quoted input.
 type ChatCompletions struct {
 	Label    string
 	Endpoint Endpoint
@@ -15,12 +16,12 @@ type ChatCompletions struct {
 
 func (p *ChatCompletions) Name() string { return p.Label }
 
-func chatMessages(instructions string, items []Item, omitSystem bool) []map[string]any {
+func chatMessages(req Request, omitSystem bool) []map[string]any {
 	var msgs []map[string]any
-	if instructions != "" && !omitSystem {
-		msgs = append(msgs, map[string]any{"role": "system", "content": instructions})
+	if req.Instructions != "" && !omitSystem {
+		msgs = append(msgs, map[string]any{"role": "system", "content": req.Instructions})
 	}
-	wire := buildWire(items)
+	wire := req.wireMessages()
 	for i := 0; i < len(wire); i++ {
 		m := wire[i]
 		switch m.role {
@@ -53,7 +54,7 @@ func chatMessages(instructions string, items []Item, omitSystem bool) []map[stri
 func (p *ChatCompletions) body(req Request) map[string]any {
 	body := map[string]any{
 		"model":          req.Model,
-		"messages":       chatMessages(req.Instructions, req.Items, p.Endpoint.OmitSystemRole),
+		"messages":       chatMessages(req, p.Endpoint.OmitSystemRole),
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 	}
@@ -75,6 +76,20 @@ func (p *ChatCompletions) body(req Request) map[string]any {
 }
 
 func (p *ChatCompletions) Stream(ctx context.Context, req Request, emit func(Event)) error {
+	return p.stream(ctx, req, emit, false)
+}
+
+var ErrIncompleteTextResponse = errors.New("request did not finish with a single complete text answer")
+
+// StreamStrictText requires a single complete assistant text answer on a tool-free request.
+func (p *ChatCompletions) StreamStrictText(ctx context.Context, req Request, emit func(Event)) error {
+	return p.stream(ctx, req, emit, true)
+}
+
+func (p *ChatCompletions) stream(ctx context.Context, req Request, emit func(Event), strictText bool) error {
+	if err := req.validateStandaloneEvidence(); err != nil {
+		return err
+	}
 	resp, err := p.Endpoint.post(ctx, "/chat/completions", p.body(req))
 	if err != nil {
 		return err
@@ -93,8 +108,10 @@ func (p *ChatCompletions) Stream(ctx context.Context, req Request, emit func(Eve
 		var chunk struct {
 			Model   string `json:"model"`
 			Choices []struct {
+				Index int `json:"index"`
 				Delta struct {
 					Content   string `json:"content"`
+					Refusal   string `json:"refusal"`
 					ToolCalls []struct {
 						Index    int    `json:"index"`
 						ID       string `json:"id"`
@@ -123,6 +140,10 @@ func (p *ChatCompletions) Stream(ctx context.Context, req Request, emit func(Eve
 			} `json:"error"`
 		}
 		if json.Unmarshal([]byte(data), &chunk) != nil {
+			if strictText {
+				streamErr = ErrIncompleteTextResponse
+				return false
+			}
 			return true
 		}
 		if chunk.Error != nil {
@@ -144,6 +165,11 @@ func (p *ChatCompletions) Stream(ctx context.Context, req Request, emit func(Eve
 			}
 		}
 		for _, c := range chunk.Choices {
+			if strictText && (len(chunk.Choices) != 1 || c.Index != 0 || finished || c.Delta.Refusal != "" ||
+				len(c.Delta.ToolCalls) != 0 || c.FinishReason != nil && *c.FinishReason != "stop") {
+				streamErr = ErrIncompleteTextResponse
+				return false
+			}
 			if c.Delta.Content != "" {
 				emit(Event{Type: EventTextDelta, Text: c.Delta.Content})
 			}

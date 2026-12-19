@@ -21,23 +21,36 @@ internal class MetaArchiveCollection(
     fun matches(candidate: MetaArchivePartsPage, profile: String): Boolean =
         manifest == metaArchiveManifest(candidate, profile)
 
-    suspend fun refresh(owner: String) {
+    suspend fun refresh(owner: String) = readReceipts(owner, readOnly = true)
+
+    /** Called only after the browser has verified a file handoff for this live collection. */
+    suspend fun prepareBackground(owner: String) {
+        if (recordedHandoff) return
+        readReceipts(owner, readOnly = false)
+        observeProviderArchive(owner, key, "ready", requested)
+        recordedHandoff = true
+    }
+
+    private suspend fun readReceipts(owner: String, readOnly: Boolean) {
         val result = try { AndroidCore.call("directory.archive_collection", buildJsonObject {
             put("account_id", owner)
-            put("read_only", true)
+            put("read_only", readOnly)
             put("archive_key", key)
             put("manifest_digest", manifest)
             put("part_count", page.parts.size)
         }).jsonObject } catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (_: Exception) { throw ReadyArchiveFailure("collection") }
-        if (result["manifest_digest"]?.jsonPrimitive?.content != manifest ||
+        if (result["key"]?.jsonPrimitive?.content != key ||
+            result["manifest_digest"]?.jsonPrimitive?.content != manifest ||
             result["part_count"]?.jsonPrimitive?.content?.toIntOrNull() != page.parts.size)
             throw ReadyArchiveFailure("collection")
         val durable = (result["parts"] as? JsonArray).orEmpty().mapNotNull { part ->
             val row = part.jsonObject
             val index = row["index"]?.jsonPrimitive?.content?.toIntOrNull()
             index?.takeIf { it in 1..page.parts.size &&
-                row["state"]?.jsonPrimitive?.content in setOf("imported", "checked") }
+                row["state"]?.jsonPrimitive?.content in setOf("imported", "checked") &&
+                (row["imported_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0) > 0 &&
+                row["content_digest"]?.jsonPrimitive?.content?.matches(Regex("[0-9a-f]{64}")) == true }
         }.toSet()
         attempt.refresh(durable)
     }

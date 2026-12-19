@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,19 +50,19 @@ func TestInstagramRefreshWaitAndStop(t *testing.T) {
 	f := newFixture(t)
 	f.on()
 	const account = "instagram:3001"
-	if due, err := f.g.InstagramRefreshStart(f.ctx, account, false); err != nil || due {
+	if due, err := f.g.InstagramRefreshStart(f.ctx, account, InstagramRefreshPoll); err != nil || due {
 		t.Fatalf("periodic refresh started on first sight: %v %v", due, err)
 	}
-	if due, err := f.g.InstagramRefreshStart(f.ctx, "instagram:3002", true); err != nil || !due {
+	if due, err := f.g.InstagramRefreshStart(f.ctx, "instagram:3002", InstagramRefreshManual); err != nil || !due {
 		t.Fatalf("manual refresh should start: %v %v", due, err)
 	}
-	if due, err := f.g.InstagramRefreshStart(f.ctx, "instagram:3002", true); err != nil || due {
+	if due, err := f.g.InstagramRefreshStart(f.ctx, "instagram:3002", InstagramRefreshManual); err != nil || due {
 		t.Fatalf("manual refresh was not spaced: %v %v", due, err)
 	}
-	if due, err := f.g.InstagramMediaReadStart(f.ctx, account); err != nil || !due {
+	if due, err := f.g.InstagramMediaReadStart(f.ctx, account, "ig:story-a"); err != nil || !due {
 		t.Fatalf("first media read should start: %v %v", due, err)
 	}
-	if due, err := f.g.InstagramMediaReadStart(f.ctx, account); err != nil || due {
+	if due, err := f.g.InstagramMediaReadStart(f.ctx, account, "ig:story-a"); err != nil || due {
 		t.Fatalf("media reads were not spaced: %v %v", due, err)
 	}
 	if err := f.g.InstagramStop(f.ctx, account, time.Hour); err != nil {
@@ -70,10 +71,101 @@ func TestInstagramRefreshWaitAndStop(t *testing.T) {
 	if f.g.InstagramReadAllowed(f.ctx, account) {
 		t.Fatal("lazy load ignored provider backoff")
 	}
-	for _, manual := range []bool{false, true} {
-		if due, err := f.g.InstagramRefreshStart(f.ctx, account, manual); err != nil || due {
-			t.Fatalf("refresh ignored backoff, manual %v: %v %v", manual, due, err)
+	for _, trigger := range []InstagramRefreshTrigger{InstagramRefreshPoll, InstagramRefreshForeground, InstagramRefreshManual} {
+		if due, err := f.g.InstagramRefreshStart(f.ctx, account, trigger); err != nil || due {
+			t.Fatalf("refresh ignored backoff, trigger %v: %v %v", trigger, due, err)
 		}
+	}
+	if due, err := f.g.InstagramNotesStart(f.ctx, account); err != nil || due {
+		t.Fatalf("Notes ignored provider backoff: %v %v", due, err)
+	}
+}
+
+func TestInstagramRefreshTriggersShareAnAttemptAndNotesHaveTheirOwnBudget(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	start := f.now
+	const account = "instagram:3001"
+	checkTray := func(after time.Duration, account string, trigger InstagramRefreshTrigger, want bool) {
+		t.Helper()
+		f.g.Now = func() time.Time { return start.Add(after) }
+		if got, err := f.g.InstagramRefreshStart(f.ctx, account, trigger); err != nil || got != want {
+			t.Fatalf("tray at %v, trigger %v, got %v want %v: %v", after, trigger, got, want, err)
+		}
+	}
+	checkNotes := func(after time.Duration, account string, want bool) {
+		t.Helper()
+		f.g.Now = func() time.Time { return start.Add(after) }
+		if got, err := f.g.InstagramNotesStart(f.ctx, account); err != nil || got != want {
+			t.Fatalf("Notes at %v, got %v want %v: %v", after, got, want, err)
+		}
+	}
+	checkTray(0, account, InstagramRefreshForeground, true)
+	checkNotes(0, account, true)
+	checkTray(0, "instagram:3002", InstagramRefreshForeground, true)
+	checkNotes(0, "instagram:3002", true)
+	checkTray(4*time.Minute, account, InstagramRefreshManual, false)
+	checkTray(5*time.Minute, account, InstagramRefreshManual, true)
+	checkNotes(5*time.Minute, account, false)
+	checkTray(34*time.Minute, account, InstagramRefreshForeground, false)
+	checkTray(35*time.Minute, account, InstagramRefreshForeground, true)
+	checkNotes(35*time.Minute, account, false)
+	checkTray(time.Hour, account, InstagramRefreshPoll, false)
+	checkNotes(time.Hour, account, true)
+}
+
+func TestInstagramMediaPacesEachAccountAndRepeatedItem(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	start := f.now
+	const account = "instagram:3001"
+	check := func(after time.Duration, account, key string, want bool) {
+		t.Helper()
+		f.g.Now = func() time.Time { return start.Add(after) }
+		if got, err := f.g.InstagramMediaReadStart(f.ctx, account, key); err != nil || got != want {
+			t.Fatalf("at %v, got %v want %v: %v", after, got, want, err)
+		}
+	}
+	check(0, account, "ig:a", true)
+	check(0, "instagram:3002", "ig:a", true)
+	check(time.Second, account, "ig:b", false)
+	check(3*time.Second, account, "ig:b", true)
+	check(6*time.Second, account, "ig:a", false)
+	check(6*time.Second, account, "ig:c", true)
+	check(29*time.Second, account, "ig:a", false)
+	check(30*time.Second, account, "ig:a", true)
+	if err := f.g.InstagramStop(f.ctx, account, 48*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.g.InstagramStop(f.ctx, account, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	check(time.Hour+time.Minute, account, "ig:c", false)
+}
+
+func TestInstagramForgetClearsDigestedItemPacingButKeepsProviderStop(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	const account, key = "instagram:3001", "ig:fixture-story"
+	if started, err := f.g.InstagramMediaReadStart(f.ctx, account, key); err != nil || !started {
+		t.Fatalf("media attempt: %v %v", started, err)
+	}
+	db, err := f.g.conn(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := "ig/media_routes/" + account
+	if stored, err := metaGet(f.ctx, db, meta); err != nil || stored == "" || strings.Contains(stored, key) {
+		t.Fatal("item pacing must keep a digest rather than a raw story key", err)
+	}
+	if err := f.g.InstagramStop(f.ctx, account, 24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.g.Forget(f.ctx, SourceInstagramStories); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := metaGet(f.ctx, db, meta); err != nil || stored != "" || f.g.InstagramReadAllowed(f.ctx, account) {
+		t.Fatal("forgetting Stories removed the wrong pacing state", err)
 	}
 }
 
@@ -81,19 +173,19 @@ func TestInstagramFirstRefreshKeepsNormalSpacing(t *testing.T) {
 	f := newFixture(t)
 	start := f.now
 	const account = "instagram:3001"
-	check := func(after time.Duration, manual, want bool) {
+	check := func(after time.Duration, trigger InstagramRefreshTrigger, want bool) {
 		t.Helper()
 		f.g.Now = func() time.Time { return start.Add(after) }
-		if due, err := f.g.InstagramRefreshStart(f.ctx, account, manual); err != nil || due != want {
-			t.Fatalf("at %v, manual %v: due %v, want %v, err %v", after, manual, due, want, err)
+		if due, err := f.g.InstagramRefreshStart(f.ctx, account, trigger); err != nil || due != want {
+			t.Fatalf("at %v, trigger %v: due %v, want %v, err %v", after, trigger, due, want, err)
 		}
 	}
-	check(0, false, false)
-	check(59*time.Second, false, false)
-	check(time.Minute, false, true)
-	check(2*time.Minute, false, false)
-	check(time.Hour, false, false)
-	check(time.Hour+time.Minute, false, true)
+	check(0, InstagramRefreshPoll, false)
+	check(59*time.Second, InstagramRefreshPoll, false)
+	check(time.Minute, InstagramRefreshPoll, true)
+	check(2*time.Minute, InstagramRefreshPoll, false)
+	check(time.Hour, InstagramRefreshPoll, false)
+	check(time.Hour+time.Minute, InstagramRefreshPoll, true)
 }
 
 func TestStorySourceDefaultsPreserveExplicitOff(t *testing.T) {
@@ -134,7 +226,7 @@ func TestInstagramLegacyMarkerAllowsOneEarlyRefresh(t *testing.T) {
 	check := func(after time.Duration, want bool) {
 		t.Helper()
 		f.g.Now = func() time.Time { return start.Add(after) }
-		if got, err := f.g.InstagramRefreshStart(f.ctx, account, false); err != nil || got != want {
+		if got, err := f.g.InstagramRefreshStart(f.ctx, account, InstagramRefreshPoll); err != nil || got != want {
 			t.Fatalf("at %v: due %v, want %v, err %v", after, got, want, err)
 		}
 	}
@@ -149,11 +241,11 @@ func TestInstagramManualFirstRefreshPreventsEarlyBackgroundRetry(t *testing.T) {
 	f := newFixture(t)
 	start := f.now
 	const account = "instagram:3001"
-	if due, err := f.g.InstagramRefreshStart(f.ctx, account, true); err != nil || !due {
+	if due, err := f.g.InstagramRefreshStart(f.ctx, account, InstagramRefreshManual); err != nil || !due {
 		t.Fatalf("manual attempt: %v %v", due, err)
 	}
 	f.g.Now = func() time.Time { return start.Add(6 * time.Minute) }
-	if due, err := f.g.InstagramRefreshStart(f.ctx, account, false); err != nil || due {
+	if due, err := f.g.InstagramRefreshStart(f.ctx, account, InstagramRefreshPoll); err != nil || due {
 		t.Fatalf("premature background attempt: %v %v", due, err)
 	}
 }

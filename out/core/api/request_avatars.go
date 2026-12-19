@@ -135,14 +135,18 @@ func requesterKey(r *store.StoredRequest) string {
 // notifications", Avatars): the person's, which honours a chosen or contact photo, else the
 // identity's own network picture. An email sender's also falls back to their sender logo.
 func (c *Core) identityNotificationAvatar(ctx context.Context, identityID int64, email bool) string {
-	got := c.Store.PersonAvatarOfIdentity
+	return identityNotificationAvatarIn(ctx, c.Store, identityID, email)
+}
+
+func identityNotificationAvatarIn(ctx context.Context, st *store.Store, identityID int64, email bool) string {
+	got := st.PersonAvatarOfIdentity
 	if email {
-		got = c.Store.EmailSenderAvatarOfIdentity
+		got = st.EmailSenderAvatarOfIdentity
 	}
 	if avatar, err := got(ctx, identityID); err == nil && avatar != "" {
 		return avatar
 	}
-	if ident, err := c.Store.GetIdentity(ctx, identityID); err == nil && ident != nil && ident.Avatar != "" {
+	if ident, err := st.GetIdentity(ctx, identityID); err == nil && ident != nil && ident.Avatar != "" {
 		return ident.Avatar
 	}
 	return ""

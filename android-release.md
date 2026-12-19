@@ -31,8 +31,13 @@ python3 out/scripts/mux-apk.py build \
 ```
 
 The tool builds from the reviewed ZIP in an isolated directory. It runs the
-full project checks before assembling an unsigned release APK. Use the
-approved external signing process to produce a separate signed APK. When
+full project checks before assembling an unsigned release APK. APK staging
+rejects bundled GGUF model weights. Builds with the pinned local runtime
+can offer Granite through Mux AI's provider list. Choosing Granite and
+downloading its model are explicit user actions. An existing verified
+download can be reused after selection.
+
+Use the approved external signing process to produce a separate signed APK. When
 signing locally, align before signing and keep signing credentials in the
 external signer. Use the app signing certificate fingerprint for verification
 when Play performs signing. Android updates require a compatible signing
@@ -142,7 +147,7 @@ self-updates (see [Direct Android updates](apps.md#direct-android-updates)). A d
 the floor still installs, but Android asks the user to confirm each update. The F-Droid check
 rejects both `REQUEST_INSTALL_PACKAGES` and `UPDATE_PACKAGES_WITHOUT_USER_ACTION`.
 
-## Coordinated release dispatch
+## Coordinated GitHub releases
 
 Run **Release Mux** from the `muxmuxmux/mux` main branch (repository ID `1468176263`). Choose a full
 GitHub-verified signed commit at the dispatched main tip, one release version and Android
@@ -172,6 +177,45 @@ reused only when its complete verified assets and notes match. Public tags
 for new releases point to the verified source-only commit. Existing release tags
 and assets keep their existing targets and contents.
 
+### Daily GitHub release
+
+On the public default branch, **Release Mux** checks once a day at 08:27 UTC.
+The daily check uses the public main tip and the version and Android code in
+`out/app/android/release-version.properties`. The release owner assigns one
+version and a code above previous Direct and Play allocations. The scheduled
+job independently checks the public release records for advancing versions and
+codes. It skips an unchanged Corresponding Source ZIP that is already public.
+
+Publish a reviewed, signed public candidate through the existing reviewed
+source transfer. Set `MUX_DAILY_RELEASE_APPROVAL` on the public repository to
+one JSON object with `revision`, `source_sha256`, and `release_notes` for
+that candidate. The digest must match the sanitized ZIP and the signed,
+parentless `source-v<version>` tag must contain exactly the ZIP's file paths,
+contents and executable modes. Notes are the reviewed 1–500 character public
+release notes. Enable the daily lane with `MUX_DAILY_GITHUB_RELEASE_ENABLED=true`
+in addition to `MUX_RELEASE_PUBLICATION_ENABLED=true`.
+
+The schedule handles selection, builds, signing, draft verification and GitHub
+publication for eligible candidates. The configured signing and publication
+Environments still require their reviewers and must allow main. GitHub can
+delay scheduled runs and disables schedules after 60 days of repository
+inactivity. The daily job builds the direct APK and notarized Mac bundle in GitHub Actions
+and downloads only that run’s artifacts. When Mac notarization is unavailable,
+an authorized Android-only release can add `"platforms": "android"` to the exact
+reviewed approval object. That candidate builds and publishes the signed direct
+APK and Corresponding Source without a Mac job. It requires protected
+`android-release-signing` and `release-publish` Environments. A paired candidate
+also requires `macos-release`. The daily job has no Play build, credentials,
+upload or publication. The daily and manual jobs share one release queue.
+Review a new candidate when the exact public source advances.
+
+### Manual Play Internal publication
+
+Select both **Publish** and **Publish to Play Internal** on a manual dispatch
+to publish to Play as part of the coordinated release. A manual dispatch with
+only **Publish** uses the GitHub-only path.
+
+
 The publish job checks the authenticated Internal testing track for
 `app.getmux` and the advancing version code. It creates or resumes a GitHub
 draft, verifies every attached digest and proves the release writer can edit
@@ -195,13 +239,14 @@ Configure the following prerequisites before enabling publication.
   the release environments to main and configure their intended reviewers.
 - Set the Developer ID and notarization inputs in `macos-release` as listed in
   [Public Mac downloads](apps.md#public-mac-downloads).
-- In `android-release-signing`, supply the two PKCS#12 stores and passwords as
-  `MUX_DIRECT_KEYSTORE`, `MUX_DIRECT_KEYSTORE_PASSWORD`,
-  `MUX_PLAY_UPLOAD_KEYSTORE`, and `MUX_PLAY_UPLOAD_PASSWORD`. Set
-  `MUX_DIRECT_KEY_ALIAS`, `MUX_PLAY_UPLOAD_ALIAS`, `MUX_DIRECT_CERT_SHA256`,
-  and `MUX_PLAY_UPLOAD_CERT_SHA256` to the verified signing identities.
+- In `android-release-signing`, set the direct PKCS#12 store and password as
+  `MUX_DIRECT_KEYSTORE` and `MUX_DIRECT_KEYSTORE_PASSWORD`. Set
+  `MUX_DIRECT_KEY_ALIAS` and `MUX_DIRECT_CERT_SHA256` to the verified identity.
+  For manual Play publication, also supply `MUX_PLAY_UPLOAD_KEYSTORE`,
+  `MUX_PLAY_UPLOAD_PASSWORD`, `MUX_PLAY_UPLOAD_ALIAS`, and
+  `MUX_PLAY_UPLOAD_CERT_SHA256`.
 - The protected `release-publish` job uses its same-repository GitHub Actions token
-  with Contents write. Supply the existing Play service account
+  with Contents write. For manual Play publication, supply the existing Play service account
   with authority to release to the test track as `MUX_PLAY_SERVICE_ACCOUNT`.
   Set `MUX_PLAY_INTERNAL_TRACK` to the authenticated track identifier for the
   existing Internal testing track. Keep the existing tester list.

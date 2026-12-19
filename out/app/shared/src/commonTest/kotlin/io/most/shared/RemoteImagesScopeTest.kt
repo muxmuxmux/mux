@@ -50,4 +50,35 @@ class RemoteImagesScopeTest {
         assertTrue(s.blockedItems.isEmpty())
         assertEquals(before + 1, s.version)
     }
+
+    @Test
+    fun threadChoiceStartsBlockedAndCoversOnlyMatchingCurrentAndFutureEmails() {
+        val thread = RemoteImagesThread(15, "mail:fixture", "profile:fixture")
+        val scope = RemoteImagesScope("conv:15", thread)
+        val current = Item(1, accountId = thread.accountId, conversationId = thread.conversationId, kind = "email")
+        assertFalse(scope.loadsInThread(current))
+        assertFalse(scope.canChangeThreadChoice)
+
+        scope.applyThreadChoice(false)
+        assertFalse(scope.loadsInThread(current))
+        assertTrue(scope.canChangeThreadChoice)
+
+        scope.applyThreadChoice(true)
+        assertTrue(scope.loadsInThread(current))
+        assertTrue(scope.loadsInThread(current.copy(id = 2)))
+        assertFalse(scope.loadsInThread(current.copy(conversationId = 16)))
+        assertFalse(scope.loadsInThread(current.copy(accountId = "mail:other")))
+        assertFalse(scope.loadsInThread(current.copy(archiveReadOnly = true)))
+        assertFalse(RemoteImagesScope("conv:15", thread.copy(profileId = "profile:other")).loadsInThread(current))
+        assertFalse(RemoteImagesScope("person:15").loadsInThread(current))
+
+        scope.applyThreadChoice(false)
+        assertFalse(scope.loadsInThread(current))
+        assertTrue(scope.canChangeThreadChoice)
+
+        scope.applyThreadChoice(true)
+        scope.applyThreadChoice(null)
+        assertFalse(scope.canChangeThreadChoice)
+        assertFalse(scope.loadsInThread(current))
+    }
 }

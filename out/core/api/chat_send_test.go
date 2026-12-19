@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,102 @@ func (chatSendTestClient) GetCapabilities(context.Context, *bridgev2.Portal) *ev
 	return &event.RoomFeatures{File: map[event.CapabilityMsgType]*event.FileFeatures{
 		event.MsgFile: {MimeTypes: map[string]event.CapabilitySupportLevel{"text/plain": event.CapLevelFullySupported}},
 	}}
+}
+
+func TestOpenedChatTextSendsThroughTheExactAccountAcrossProfiles(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	network, err := networks.Get("slack")
+	if err != nil {
+		t.Skip("Slack unavailable in this test build")
+	}
+	loginID := networkid.UserLoginID("fixture-opened-chat")
+	account := localmx.AccountID("slack", loginID)
+	otherAccount := localmx.AccountID("slack", "fixture-personal")
+	for _, accountID := range []string{account, otherAccount} {
+		if err = c.Store.UpsertAccount(ctx, &store.Account{ID: accountID, Kind: "chat", Network: "slack"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profile, err := c.Store.CreateProfile(ctx, "Personal fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.SetAccountMember(ctx, profile.ID, otherAccount, true); err != nil {
+		t.Fatal(err)
+	}
+	portalKey := networkid.PortalKey{ID: "fixture-work-room", Receiver: loginID}
+	room := localmx.RoomIDFor("slack", portalKey)
+	convID, _, err := c.Store.EnsureConversation(ctx, room.String(), account, "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]any{"conversation_id": convID, "profile_id": profile.ID, "text": "An opened chat note"}
+	if msg := callErr(c, "channel.send", params); !strings.Contains(msg, "outside the active profile") {
+		t.Fatalf("scoped send returned %q", msg)
+	}
+	params["opened_account_id"] = otherAccount
+	if msg := callErr(c, "channel.send", params); !strings.Contains(msg, "opened chat account changed") {
+		t.Fatalf("substituted account returned %q", msg)
+	}
+	params["opened_account_id"] = account
+	params["reply_to"] = "$not-in-opened-chat"
+	if msg := callErr(c, "channel.send", params); !strings.Contains(msg, "reply does not belong") {
+		t.Fatalf("invalid reply returned %q", msg)
+	}
+	delete(params, "reply_to")
+	failed := chatSendItem(t, c, "channel.send", params)
+	if failed.SendStatus != "failed" || !failed.CanRetrySend || failed.AccountID != account {
+		t.Fatalf("offline send was not retained on its original route: %+v", failed)
+	}
+	c.mu.Lock()
+	c.bridges["slack"] = &bridgeHandle{net: network}
+	c.mu.Unlock()
+	if err = c.startBridge("slack"); err != nil {
+		t.Fatal(err)
+	}
+	h, err := c.bridge("slack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := h.br.GetUserByMXID(ctx, localmx.OwnerMXID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(chan *event.MessageEventContent, 1)
+	if _, err = owner.NewLogin(ctx, &database.UserLogin{ID: loginID}, &bridgev2.NewLoginParams{
+		LoadUserLogin: func(_ context.Context, login *bridgev2.UserLogin) error {
+			login.Client = chatSendTestClient{mentionTestClient{sent: out}}
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	portal, err := h.br.GetPortalByKey(ctx, portalKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	portal.MXID = room
+	if err = portal.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	retry := map[string]any{"conversation_id": convID, "item_id": failed.ID, "profile_id": store.EverythingProfile, "opened_account_id": account}
+	if msg := callErr(c, "channel.retry_send", retry); !strings.Contains(msg, "original chat route is unavailable in this profile") {
+		t.Fatalf("retry from a different submission profile returned %q", msg)
+	}
+	retry["profile_id"] = profile.ID
+	item := chatSendItem(t, c, "channel.retry_send", retry)
+	if item.ID != failed.ID || item.AccountID != account || item.NativeID == failed.NativeID {
+		t.Fatalf("retry left the original route or timeline row: %+v", item)
+	}
+	select {
+	case msg := <-out:
+		if msg.Body != "An opened chat note" {
+			t.Fatalf("unexpected retried text: %q", msg.Body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("opened-chat retry did not reach the original adapter")
+	}
 }
 
 func TestChatSendRestartsAndRetriesTheExactOriginalBridgeRoute(t *testing.T) {

@@ -263,8 +263,25 @@ func (c *Core) saveCalendarSubscription(id, profile string, sub calendarSubscrip
 		}
 		events = append(events, store.CalendarFeedEvent{ID: e.ID, Series: e.Series, Title: e.Title, Start: e.Start, Payload: b})
 	}
+	previous := sub.RefreshedAt
 	sub.RefreshedAt, sub.AttemptedAt, sub.Status = now.UnixMilli(), now.UnixMilli(), "ready"
-	return c.Store.ReplaceCalendarFeed(c.ctx, id, sub.Name, profile, sub, events, now.UnixMilli())
+	changed, err := c.Store.ReplaceCalendarFeed(c.ctx, id, sub.Name, profile, sub, events, now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	if previous > 0 {
+		_, previousEnd := calendarfeed.SnapshotWindow(time.UnixMilli(previous).In(loc))
+		for _, itemID := range changed {
+			it, err := c.reads.GetItem(c.ctx, itemID)
+			if err != nil {
+				continue
+			}
+			if event, ok := eventPayload(it); ok && event.Start < previousEnd.UnixMilli() && max(event.Start, event.End) >= now.UnixMilli() {
+				c.enqueueAnalyzerEvent(c.ctx, itemID)
+			}
+		}
+	}
+	return nil
 }
 
 type calendarSubscriptionItem struct {

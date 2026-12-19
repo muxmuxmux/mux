@@ -16,14 +16,28 @@ class CalendarDetailsTest {
     }
 
     @Test
-    fun participantChatBackKeepsTheExactOccurrence() {
+    fun participantContactBackKeepsTheExactOccurrence() {
         val detail = Screen.CalendarEventDetails("fixture-profile", CalendarEventReference.Occurrence(
             CalendarOccurrence("repeating-event", "calendar", 1000L, 2000L), "fixture-account", "UTC",
         ))
         val stack = BackStack(Screen.Hub, detail)
-        stack.push(Screen.Person(42))
+        applyNavRequest(stack, NavRequest.Profile(42))
+        assertEquals(Screen.Profile(42), stack.top.screen)
         assertTrue(stack.pop())
         assertEquals(detail, stack.top.screen)
+    }
+
+    @Test
+    fun participantFacesUseDistinctContactsAndKeepUnmatchedGuests() {
+        val alice = EventPerson("Original organizer", " ALICE@example.com ", role = "organizer")
+        val alias = EventPerson("Alice alias", "alias@example.com")
+        val bob = EventPerson("Bob", "bob@example.com")
+        val room = EventPerson("Meeting room", "room@example.com", role = "resource")
+        val contact = AvatarMember(11L, "Alice contact", "mxc://most.local/photo")
+        val members = calendarParticipantFaces(listOf(alice, alias, bob, room),
+            mapOf("alice@example.com" to contact, "alias@example.com" to contact))
+        assertEquals(listOf(contact, AvatarMember(-3L, "Bob")), members)
+        assertNull(room.calendarContactEmail())
     }
 
     @Test

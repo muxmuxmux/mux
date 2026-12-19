@@ -21,18 +21,32 @@ import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import io.most.shared.App
+import io.most.shared.AppNavigation
+import io.most.shared.ReleaseHistoryProgress
 import io.most.shared.DesktopBackActions
+import io.most.shared.DeviceConnectivityNotice
+import io.most.shared.FloatingMuxAIPage
 import io.most.shared.LocalMacEmailWindow
 import io.most.shared.MostTheme
 import io.most.shared.Screen
 import io.most.shared.ArchiveTransferHook
 import io.most.shared.rethrowCancellation
+import io.most.shared.matterNotificationRequest
 import io.most.shared.type
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import java.awt.EventQueue
+import java.awt.KeyboardFocusManager
+import java.awt.Window as AwtWindow
+import java.beans.PropertyChangeListener
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.prefs.Preferences
@@ -70,6 +84,18 @@ fun main(args: Array<String>) {
     val executable = System.getenv("MUX_HOST_EXECUTABLE")?.let(Path::of) ?: launcher?.resolveSibling("mux-host")
 
     MacLifecycle.install(client, synthetic != null)
+    val reopenForMatter = Channel<Unit>(Channel.CONFLATED)
+    if (synthetic == null && java.awt.Desktop.isDesktopSupported()) {
+        val desktop = java.awt.Desktop.getDesktop()
+        if (desktop.isSupported(java.awt.Desktop.Action.APP_OPEN_URI)) {
+            desktop.setOpenURIHandler { event ->
+                matterNotificationRequest(event.uri.toString())?.let {
+                    AppNavigation.request(it)
+                    reopenForMatter.trySend(Unit)
+                }
+            }
+        }
+    }
     // Hide mux from screen sharing (safety.md "Screen sharing"), before the first window opens.
     if (prefs != null) MacWindowSharing.install(prefs)
 
@@ -81,28 +107,39 @@ fun main(args: Array<String>) {
         // Closing the window hides it; mux keeps running, with its Dock icon, until it quits. The
         // Dock icon or opening mux again shows the window (apps.md "macOS app").
         var shown by remember { mutableStateOf(true) }
+        var windowOwner by remember { mutableStateOf<AwtWindow?>(null) }
+        val muxForeground = remember { mutableStateOf(false) }
         if (synthetic == null) {
+            LaunchedEffect(reopenForMatter) {
+                reopenForMatter.receiveAsFlow().collect { shown = true }
+            }
             DisposableEffect(Unit) {
                 val reopen = java.awt.desktop.AppReopenedListener { shown = true }
                 if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().addAppEventListener(reopen)
                 onDispose { if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().removeAppEventListener(reopen) }
             }
-            // Core's "While Mux is open" follows the window, not the process.
-            suspend fun tellVisible(visible: Boolean) {
-                runCatching { client.call("app.visible", kotlinx.serialization.json.buildJsonObject {
-                    put("visible", kotlinx.serialization.json.JsonPrimitive(visible)) }) }
-            }
-            LaunchedEffect(shown) { tellVisible(shown) }
-            // A host that starts again marks the app visible when the window subscribes; correct it.
-            val current by rememberUpdatedState(shown)
-            LaunchedEffect(Unit) {
-                client.events.collect { if (it.type() == "desktop.connected" && !current) tellVisible(false) }
+            LaunchedEffect(client, muxForeground) {
+                merge(
+                    snapshotFlow { muxForeground.value },
+                    client.events.filter { it.type() == "desktop.connected" }.map { muxForeground.value },
+                ).collect {
+                    try {
+                        client.call("app.visible", buildJsonObject { put("visible", muxForeground.value) })
+                    } catch (error: Exception) {
+                        error.rethrowCancellation()
+                    }
+                }
             }
         }
+        MacPageActivity(windowOwner, shown, muxForeground)
         Window(
             onCloseRequest = { if (synthetic == null) shown = false else MacLifecycle.quit(client, true, ::exitApplication) },
             visible = shown, title = "mux", state = state,
         ) {
+            DisposableEffect(window) {
+                windowOwner = window
+                onDispose { windowOwner = null }
+            }
             window.minimumSize = if (synthetic == null) java.awt.Dimension(660, 480) else java.awt.Dimension(350, 320)
             LaunchedEffect(state.size) {
                 delay(250)
@@ -119,6 +156,28 @@ fun main(args: Array<String>) {
 }
 
 @Composable
+private fun MacPageActivity(main: AwtWindow?, shown: Boolean, foreground: MutableState<Boolean>) {
+    DisposableEffect(main, shown) {
+        val focus = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        var observing = true
+        fun refresh() {
+            if (!observing) return
+            val visible = shown && main?.isVisible == true &&
+                generateSequence(focus.activeWindow) { it.owner }.any { it === main }
+            FloatingMuxAIPage.setMuxForeground(visible)
+            foreground.value = visible
+        }
+        val listener = PropertyChangeListener { EventQueue.invokeLater(::refresh) }
+        focus.addPropertyChangeListener("activeWindow", listener)
+        refresh()
+        onDispose {
+            observing = false
+            focus.removePropertyChangeListener("activeWindow", listener)
+        }
+    }
+}
+
+@Composable
 private fun FrameWindowScope.CoreWindow(
     client: HostClient, executable: Path?, prefs: Preferences?, startScreen: Screen?,
 ) {
@@ -128,6 +187,12 @@ private fun FrameWindowScope.CoreWindow(
     }
     val systemSources = remember(client, prefs) {
         if (prefs != null) MacSystemSources(client, prefs, scope) else null
+    }
+    val releaseHistoryProgress = remember(prefs) {
+        prefs?.let { local ->
+            ReleaseHistoryProgress(read = { local.get(ReleaseHistoryProgress.PreferenceKey, null) },
+                save = { local.put(ReleaseHistoryProgress.PreferenceKey, it) })
+        }
     }
     val archiveTransfer = remember(client, window) { MacArchiveTransfer(client, window) }
     val archiveSchedules = remember(client, prefs, window, scope) {
@@ -295,7 +360,6 @@ private fun FrameWindowScope.CoreWindow(
             Item("Refresh", shortcut = KeyShortcut(Key.R, meta = true)) { io.most.shared.HubRefreshRequests.request() }
         }
         Menu("Sync") {
-            Item("Allow Notifications", enabled = connected) { action("desktop.notifications") }
             Item(if (background) "Disable Launch at Login" else "Enable Launch at Login", enabled = connected) {
                 action(if (background) "desktop.background.disable" else "desktop.background.enable") {
                     background = client.call("desktop.background.status").toString() == "true"
@@ -320,7 +384,17 @@ private fun FrameWindowScope.CoreWindow(
             onStartFresh = { keyRecovery("desktop.secrets.start_fresh", confirmed = true) },
         )
     }
-    else if (started) App(client, startScreen = startScreen)
+    else if (started) {
+        val connectivity by client.connectivity.collectAsState()
+        DeviceConnectivityNotice(connectivity) {
+            App(
+                client,
+                startScreen = startScreen,
+                floatingMuxAIPreviouslyEnabled = prefs?.getBoolean("floatingMuxAI", false) ?: false,
+                releaseHistoryProgress = releaseHistoryProgress,
+            )
+        }
+    }
     else MostTheme {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(message) }
     }

@@ -25,6 +25,16 @@ func (c *Core) calllogNotify() bool {
 func (c *Core) handleCallLog(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ok = true
 	switch method {
+	case "calllog.recent_dial_numbers":
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		rows, err := c.reads.RecentDialNumbers(c.ctx, p.ProfileID, 20)
+		return rows, ok, err
+
 	case "calllog.state":
 		last, err := calllog.LastID(c.ctx, c.Store)
 		if err != nil {

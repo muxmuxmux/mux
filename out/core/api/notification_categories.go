@@ -44,7 +44,11 @@ func (ns notificationCategorySettings) earliest(category string, to int64) int64
 }
 
 func (c *Core) notificationCategories(ctx context.Context) (notificationCategorySettings, error) {
-	prefs, err := c.Store.Prefs(ctx, noticeScope)
+	return notificationCategoriesIn(ctx, c.Store)
+}
+
+func notificationCategoriesIn(ctx context.Context, st *store.Store) (notificationCategorySettings, error) {
+	prefs, err := st.Prefs(ctx, noticeScope)
 	out := notificationCategorySettings{Categories: make(map[string]categoryNoticeSetting, len(noticeCategories))}
 	if err != nil {
 		return out, err

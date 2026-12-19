@@ -196,10 +196,13 @@ internal suspend fun importLinkedInReadyInBrowser(
     context: Context, accountId: String, web: WebView, page: PageSnapshot,
     downloads: Channel<ArchiveDownloadSignal>, manual: Boolean, onStatus: (String) -> Unit,
     reimport: Boolean = false,
+    navigationCurrent: () -> Int? = { null },
+    canAcquire: () -> Boolean = { false },
 ) {
     val ready = linkedInArchiveAction(page, Instant.now()) as? LinkedInArchiveAction.Ready
         ?: throw ReadyArchiveFailure("page")
     val key = ready.archiveKey ?: throw ReadyArchiveFailure("page")
+    val selectedGeneration = navigationCurrent()
     try {
         acceptLinkedInExport(context, accountId, web.settings.userAgentString, connectedOnly = true)
     } catch (failure: CancellationException) {
@@ -223,13 +226,23 @@ internal suspend fun importLinkedInReadyInBrowser(
         downloads.receive()
     } ?: throw ReadyArchiveFailure("link_timeout")
     download.issue?.let { throw ReadyArchiveFailure(it) }
-    val url = verifiedLinkedInDownloadUrl(download.url, page.url) ?: throw ReadyArchiveFailure("link_origin")
-    val cookies = CookieManager.getInstance().getCookie(url.toString())
-    if (linkedInSession(cookies) != session || cookies == null) throw ReadyArchiveFailure("sign_in")
+    val blob = download.url.startsWith("blob:")
+    if (blob && !linkedInBlobCallbackMatches(download, page.url, selectedGeneration, navigationCurrent())) {
+        providerExportLog("linkedin", rejectedLinkedInArchiveCallback(download.url))
+        throw ReadyArchiveFailure("link_origin")
+    }
+    val url = if (blob) null else requireVerifiedLinkedInDownloadUrl(download.url, page.url)
     onStatus("Reading the LinkedIn archive…")
     if (ready.partial) setProviderExportPhase(accountId, "waiting")
     setProviderExportPhase(accountId, "reading", detail = "reading", key = key)
-    downloadLinkedInArchive(context, accountId, key, url, cookies, download.userAgent, ready.partial, reimport = reimport)
+    if (url == null) {
+        importLinkedInBrowserBlob(context, web, accountId, key, ready.partial, page.url, download, selectedGeneration,
+            navigationCurrent, bindingCurrent = { canAcquire() && currentLinkedInSession() == session })
+    } else {
+        val cookies = CookieManager.getInstance().getCookie(url.toString())
+        if (linkedInSession(cookies) != session || cookies == null) throw ReadyArchiveFailure("sign_in")
+        downloadLinkedInArchive(context, accountId, key, url, cookies, download.userAgent, ready.partial, reimport = reimport)
+    }
     if (!ready.partial) setProviderExportPhase(accountId, "complete", key = key)
 }
 
@@ -240,7 +253,7 @@ private suspend fun probeLinkedInArchive(
 ): LinkedInDownloadCheck {
     var pageFailed = false
     var transportFailed = false
-    var downloadDestinationRejected = false
+    val archiveHandoff = LinkedInArchiveHandoff()
     val response = Channel<LinkedInDownloadResponse>(1)
     val web = WebView(context)
     try {
@@ -257,7 +270,13 @@ private suspend fun probeLinkedInArchive(
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 (request.isForMainFrame && !policy.allows(request.url.toString())).also { blocked ->
-                    if (blocked) downloadDestinationRejected = true
+                    if (blocked) {
+                        val duringHandoff = archiveHandoff.recordBlockedNavigation(request.method, request.isRedirect)
+                        providerExportLog("linkedin", providerRejectedNavigationDiagnostic(
+                            if (duringHandoff) ProviderNavigationDiagnosticScope.Root else ProviderNavigationDiagnosticScope.Other,
+                            providerDestinationDiagnostic(request.url.toString(), policy),
+                            request.hasGesture(), request.isRedirect))
+                    }
                 }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -268,13 +287,13 @@ private suspend fun probeLinkedInArchive(
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                archiveHandoff.httpIssue(request.url.toString(), request.method, error.statusCode)?.let {
+                    response.trySend(LinkedInDownloadResponse("", "", it))
+                    return
+                }
                 if (request.isForMainFrame) {
                     pageFailed = true
                     transportFailed = error.statusCode >= 500
-                } else if (request.method == "GET") {
-                    linkedInArchiveHttpIssue(request.url.toString(), error.statusCode)?.let {
-                        response.trySend(LinkedInDownloadResponse("", "", it))
-                    }
                 }
             }
         }
@@ -317,16 +336,17 @@ private suspend fun probeLinkedInArchive(
         web.setDownloadListener { url, userAgent, _, _, _ ->
             if (url != null && userAgent != null) response.trySend(LinkedInDownloadResponse(url, userAgent))
         }
+        archiveHandoff.beginSelection()
         val clicked = web.evaluateLinkedIn(
             linkedInExactPageClickScript(page, ready.control, allowSubmit = false),
         ) == "true"
         if (!clicked) return LinkedInDownloadCheck.Failure("page")
         android.util.Log.i("MuxProviderExport", "linkedin ready download selected")
         val download = withTimeoutOrNull(PROBE_TIMEOUT_MS) { response.receive() }
-            ?: return LinkedInDownloadCheck.Failure(if (downloadDestinationRejected) "link_origin" else "link_timeout")
+            ?: return LinkedInDownloadCheck.Failure(archiveHandoff.missingCallbackIssue())
         download.issue?.let { return LinkedInDownloadCheck.Failure(it) }
         android.util.Log.i("MuxProviderExport", "linkedin browser reported download")
-        val url = verifiedLinkedInDownloadUrl(download.url, page.url) ?: return LinkedInDownloadCheck.Failure("link_origin")
+        val url = requireVerifiedLinkedInDownloadUrl(download.url, page.url)
         val cookies = CookieManager.getInstance().getCookie(url.toString())
         if (cookies == null || linkedInSession(cookies) != expectedSession) return LinkedInDownloadCheck.SignIn
         observeProviderArchive(accountId, archiveKey, "ready", ready.requestTime)

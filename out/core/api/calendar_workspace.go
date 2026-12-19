@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 
@@ -91,6 +92,7 @@ func (c *Core) calendarWorkspace(profileID string) (*calendarWorkspace, error) {
 	}
 	out := &calendarWorkspace{Calendars: []workspaceCalendar{}}
 	for _, cal := range calendars {
+		cal.AccountLabel = cal.DisplayAccountLabel(network)
 		accountID := devicecalendar.AccountID(network, cal.AccountType, cal.AccountName)
 		if !all && !accounts[accountID] {
 			continue
@@ -126,6 +128,42 @@ func (c *Core) calendarWorkspace(profileID string) (*calendarWorkspace, error) {
 			Status: sub.Status, RefreshedAt: sub.RefreshedAt})
 	}
 	return out, nil
+}
+
+func (c *Core) calendarTimelineOccurrence(params json.RawMessage) (*store.Item, error) {
+	p, err := parse[struct {
+		ProfileID string `json:"profile_id"`
+		store.CalendarOccurrenceRef
+	}](params)
+	if err != nil {
+		return nil, err
+	}
+	if p.ConversationID <= 0 || p.ItemID <= 0 {
+		return nil, nil
+	}
+	ctx := c.ctx
+	if err := c.checkCalendarReadProfile(ctx, p.ProfileID); err != nil {
+		return nil, err
+	}
+	item, err := c.reads.ScopedSurfacedCalendarItem(ctx, p.ProfileID, p.CalendarOccurrenceRef, c.now().UnixMilli())
+	if err != nil || item == nil {
+		return nil, err
+	}
+	if err := c.checkCalendarReadProfile(ctx, p.ProfileID); err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
+func (c *Core) checkCalendarReadProfile(ctx context.Context, expected string) error {
+	active, err := c.reads.ActiveCalendarProfile(ctx)
+	if err != nil {
+		return err
+	}
+	if active != expected {
+		return errCompareProfile
+	}
+	return nil
 }
 
 func (c *Core) calendarActivitySources(params json.RawMessage) ([]store.ActivitySource, error) {

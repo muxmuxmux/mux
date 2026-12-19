@@ -22,7 +22,7 @@ internal class TimerWakeRequests {
     var generation = 0L
         private set
 
-    private var completed = false
+    private var pendingInThisProcess = false
 
     fun request() {
         generation++
@@ -30,14 +30,23 @@ internal class TimerWakeRequests {
 
     fun changedSince(observed: Long): Boolean = generation != observed
 
-    fun needsRegistration(hasPendingJob: Boolean): Boolean = !hasPendingJob || completed
+    suspend fun drain(tick: suspend () -> Boolean): Boolean {
+        var completedTick: Boolean
+        do {
+            val observed = generation
+            completedTick = tick()
+        } while (changedSince(observed))
+        return completedTick
+    }
+
+    fun needsRegistration(hasPendingJob: Boolean): Boolean = !hasPendingJob || !pendingInThisProcess
 
     fun registered() {
-        completed = false
+        pendingInThisProcess = true
     }
 
     fun finished() {
-        completed = true
+        pendingInThisProcess = false
     }
 }
 
@@ -51,10 +60,7 @@ class TimerTickJob : JobService() {
         task = scope.launch {
             var retry = false
             try {
-                do {
-                    val observed = requests.generation
-                    withContext(Dispatchers.IO) { Alarms.tick(applicationContext) }
-                } while (requests.changedSince(observed))
+                retry = !requests.drain { withContext(Dispatchers.IO) { Alarms.tick(applicationContext) } }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -63,7 +69,8 @@ class TimerTickJob : JobService() {
             } finally {
                 if (task == coroutineContext[Job]) {
                     task = null
-                    if (!retry) requests.finished()
+                    // A fresh alarm may replace a backed-off job after this pass is finished.
+                    requests.finished()
                     jobFinished(params, retry)
                 }
             }
@@ -74,11 +81,15 @@ class TimerTickJob : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         val running = task
         task = null
-        running?.cancel()
+        if (running != null) {
+            running.cancel()
+            requests.finished()
+        }
         return true
     }
 
     override fun onDestroy() {
+        if (task != null) requests.finished()
         task = null
         scope.cancel()
         super.onDestroy()

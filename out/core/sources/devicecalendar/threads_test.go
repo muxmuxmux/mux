@@ -144,7 +144,7 @@ func TestAttendeeSetThreads(t *testing.T) {
 }
 
 // A timed event surfaces at its earliest alert, or at its start without one, whether it repeats
-// daily or not; an all-day event at the midnight its day starts. The hub sorts it by its start
+// daily or not; an all-day event at the midnight its day starts. The hub sorts it by reached activity
 // (calendar-meetings.md "Surfacing").
 func TestSurfacing(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Bratislava")
@@ -173,7 +173,7 @@ func TestSurfacing(t *testing.T) {
 		}
 	}
 
-	// In the store: an instance enters the hub at its first alert with its start as the hub time, and
+	// In the store: an instance enters the hub at its first alert with that alert as the hub time, and
 	// unsurfaced instances stay out of timelines.
 	ctx := context.Background()
 	s := openStore(t)
@@ -191,8 +191,8 @@ func TestSurfacing(t *testing.T) {
 		t.Fatal(err)
 	}
 	soon, later := convByTitle(t, s, "Soon"), convByTitle(t, s, "Later")
-	if soon.LastActivityTS != now+30*60_000 {
-		t.Errorf("an event 30 min away, past its 45-minute alert, sorts by its start: %d", soon.LastActivityTS)
+	if soon.LastActivityTS != now-15*60_000 {
+		t.Errorf("an event 30 min away, past its 45-minute alert, sorts by its reached alert: %d", soon.LastActivityTS)
 	}
 	if later.LastActivityTS != 0 {
 		t.Errorf("an event 2 h away is not in the inbox yet: %d", later.LastActivityTS)
@@ -203,10 +203,10 @@ func TestSurfacing(t *testing.T) {
 	if items, _ := s.ListItems(ctx, soon.ID, 0, 10); len(items) != 1 {
 		t.Errorf("a surfaced event is in its timeline: %d", len(items))
 	}
-	if next, _ := s.NextEventSurface(ctx, now); next != now+hour {
-		t.Errorf("the timer wakes when the next event surfaces: %d, want %d", next, now+hour)
+	if next, _ := s.NextEventSurface(ctx, now); next != now+20*60_000 {
+		t.Errorf("the timer wakes when the next event surfaces: %d, want %d", next, now+20*60_000)
 	}
-	if n, _ := s.RefreshEventActivity(ctx, now+hour); n != 1 {
-		t.Errorf("at its surface time the later event enters the inbox: %d", n)
+	if n, _ := s.RefreshEventActivity(ctx, now+hour); n != 2 {
+		t.Errorf("the first event reaches its start and the later event enters the inbox: %d", n)
 	}
 }

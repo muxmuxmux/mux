@@ -93,6 +93,7 @@ func TestMuxAIFollowupFromChatRunsUnderTheApprovalPolicy(t *testing.T) {
 	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, testTool("mux.test_save_draft", toolbroker.GroupOrganize, toolbroker.ScopeDraftsWrite))
 	c.muxAIBroker().MustRegister(toolbroker.RegistryMux, testTool("mux.test_send_note", toolbroker.GroupSend, toolbroker.ScopeChatSend))
 	call(t, c, "approval.policy.set", map[string]string{"group": "organize", "decision": "allow"})
+	call(t, c, "approval.policy.set", map[string]string{"group": "settings", "decision": "allow"})
 
 	var opened struct {
 		ConversationID int64 `json:"conversation_id"`

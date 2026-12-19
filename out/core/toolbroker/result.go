@@ -14,6 +14,7 @@ const (
 	ErrNotFound               ErrorClass = "not_found" // also for out-of-scope IDs and tools
 	ErrUnsupported            ErrorClass = "unsupported"
 	ErrApprovalRequired       ErrorClass = "approval_required"
+	ErrReviewOutsideMatter    ErrorClass = "review_outside_matter"
 	ErrStaleReview            ErrorClass = "stale_review"
 	ErrRateLimited            ErrorClass = "rate_limited"
 	ErrTemporarilyUnavailable ErrorClass = "temporarily_unavailable"
@@ -29,11 +30,16 @@ const (
 	ErrTimeout            ErrorClass = "timeout"
 )
 
+// MatterReviewElsewhereMessage describes a policy refusal without private details.
+const MatterReviewElsewhereMessage = "This action needs approval. Open Mux AI or use the relevant editor to review it."
+
 // Error is a typed tool failure. Message is safe to show to the client and must not echo
 // private data.
 type Error struct {
-	Class   ErrorClass `json:"class"`
-	Message string     `json:"message"`
+	Class         ErrorClass `json:"class"`
+	Message       string     `json:"message"`
+	MissingIntent Scope      `json:"-"`
+	PolicyBlocked bool       `json:"-"`
 }
 
 func (e *Error) Error() string { return string(e.Class) + ": " + e.Message }
@@ -93,6 +99,21 @@ type Record struct {
 	Fields          json.RawMessage `json:"fields,omitempty"` // further projected metadata
 }
 
+// CalendarEventReceipt is local UI metadata for an event the native Calendar provider confirmed.
+// It is kept separate from model-facing data and does not itself grant access to the event.
+type CalendarEventReceipt struct {
+	ProfileID  string `json:"profile_id"`
+	AccountID  string `json:"account_id"`
+	CalendarID string `json:"calendar_id"`
+	EventID    string `json:"event_id"`
+	Calendar   string `json:"calendar"`
+	Title      string `json:"title"`
+	Start      int64  `json:"start"`
+	End        int64  `json:"end"`
+	Zone       string `json:"zone"`
+	AllDay     bool   `json:"all_day,omitempty"`
+}
+
 // Result is the outcome of one Invoke. Data is host-built structured output (IDs, counts,
 // status); content written by other people lives only in Records.
 type Result struct {
@@ -107,13 +128,21 @@ type Result struct {
 	// Sensitive marks a result whose values (location, clipboard text, a picked contact field)
 	// may go only to the calling turn. The broker strips Data and Records from the activity it
 	// emits and from a stored proposal outcome; hosts must keep it out of history and logs.
-	Sensitive bool `json:"sensitive,omitempty"`
+	Sensitive      bool                  `json:"sensitive,omitempty"`
+	CalendarEvent  *CalendarEventReceipt `json:"-"`
+	ReceiptSources []Record              `json:"-"`
 }
 
 // redacted is the copy of a sensitive result that observers and stored outcomes see.
 func (r *Result) redacted() *Result {
-	if r == nil || !r.Sensitive {
-		return r
+	if r == nil {
+		return nil
+	}
+	if !r.Sensitive {
+		cp := *r
+		cp.CalendarEvent = nil
+		cp.ReceiptSources = nil
+		return &cp
 	}
 	return &Result{Tool: r.Tool, Proposal: r.Proposal, Error: r.Error, Sensitive: true, Truncated: r.Truncated}
 }

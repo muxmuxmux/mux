@@ -339,11 +339,9 @@ func TestEveryModelCallGetsTheCurrentDate(t *testing.T) {
 	s.user("what's today")
 	now := time.Date(2026, 12, 3, 13, 0, 0, 0, time.UTC)
 	turn := newTurn(adapters(m)["responses"], s, &fakeRegistry{t: t}, "what's today")
-	// Each model call reads the clock again; here a day passes between them.
-	calls := 0
+	// A day passes after each request reaches the provider.
 	turn.Now = func() time.Time {
-		calls++
-		return now.Add(time.Duration(calls-1) * 24 * time.Hour)
+		return now.AddDate(0, 0, len(m.requests()))
 	}
 	turn.Zone = func() *time.Location { return toronto }
 	if res := turn.Run(context.Background()); res.Status != StatusCompleted {
@@ -355,7 +353,7 @@ func TestEveryModelCallGetsTheCurrentDate(t *testing.T) {
 	}
 	first, second := reqs[0]["instructions"].(string), reqs[1]["instructions"].(string)
 	if !strings.HasPrefix(first, "You are mux.") || !strings.Contains(first, "Thursday, 2026-12-03 08:00 (America/Toronto, UTC-05:00)") ||
-		!strings.Contains(second, "Friday, 2026-12-04 08:00") {
+		!strings.Contains(second, "Friday, 2026-12-04 08:00 (America/Toronto, UTC-05:00)") {
 		t.Fatalf("instructions %q / %q", first, second)
 	}
 	// The date is never stored in history or sent as a user item.
@@ -365,8 +363,10 @@ func TestEveryModelCallGetsTheCurrentDate(t *testing.T) {
 			t.Fatalf("date stored in history: %+v", it)
 		}
 	}
-	if strings.Contains(mustJSON(reqs[1]["input"]), "Now:") {
-		t.Fatal("date line sent as input")
+	for i, req := range reqs {
+		if strings.Contains(mustJSON(req["input"]), "Now:") {
+			t.Fatalf("date line sent as input in request %d", i+1)
+		}
 	}
 }
 

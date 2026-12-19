@@ -1,9 +1,13 @@
 package api
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
@@ -98,41 +102,63 @@ func TestBlastPreviewsExactSavedRoutesAndFreezesSend(t *testing.T) {
 	}
 }
 
-func TestBlastRoutesOneNoticeAndLeavesSourceUnread(t *testing.T) {
-	c, events := newBareCore(t)
-	convID := groupConversation(t, c, "!book-club:most.local", "Book club")
-	conv, err := c.Store.GetConversation(c.ctx, convID)
+// seedBlastNoticeSource creates an acknowledged synthetic send before the Core starts its runner.
+func seedBlastNoticeSource(t *testing.T, dir string) (*store.Conversation, int64, int64) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3-fk-wal", filepath.Join(dir, "most.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	groupID, err := c.Store.SaveBlastGroup(c.ctx, 0, 0, "Friday", nil)
+	defer db.Close()
+	st := store.New(db)
+	if err := st.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	convID := groupConversation(t, &Core{Store: st, ctx: ctx}, "!book-club:most.local", "Book club")
+	conv, err := st.GetConversation(ctx, convID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dispatchID, err := c.Store.CreateSavedBlast(c.ctx, "Hello", []*store.BroadcastRecipient{
+	groupID, err := st.SaveBlastGroup(ctx, 0, 0, "Friday", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatchID, err := st.CreateSavedBlast(ctx, "Hello", []*store.BroadcastRecipient{
 		{ConversationID: convID, Network: conv.Network, Text: "Hello", FrozenAccountID: conv.AccountID,
 			FrozenConversationNativeID: conv.NativeID},
 	}, groupID, 1, "review")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dispatch, err := c.Store.GetBroadcast(c.ctx, dispatchID)
+	dispatch, err := st.GetBroadcast(ctx, dispatchID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	recipientID := dispatch.Recipients[0].ID
-	if started, err := c.Store.MarkRecipientSending(c.ctx, recipientID); err != nil || !started {
+	if started, err := st.MarkRecipientSending(ctx, recipientID); err != nil || !started {
 		t.Fatalf("mark sending: %v, %v", started, err)
 	}
-	clock := c.now().UnixMilli()
+	clock := time.Now().UnixMilli()
 	source := &store.Item{AccountID: conv.AccountID, ConversationID: convID, NativeID: "$blast-hello", Kind: "message",
 		FromMe: true, TS: clock, SendStatus: "pending", Summary: "Hello"}
-	if _, err := c.Store.InsertItem(store.WithBlastRecipient(c.ctx, recipientID), source, false); err != nil {
+	if _, err := st.InsertItem(store.WithBlastRecipient(ctx, recipientID), source, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Store.SetItemSendStatus(c.ctx, source.NativeID, "sent", ""); err != nil {
+	if _, err := st.SetItemSendStatus(ctx, source.NativeID, "sent", ""); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.FinishSavedRecipient(ctx, recipientID, nil); err != nil {
+		t.Fatal(err)
+	}
+	return conv, groupID, clock
+}
+
+func TestBlastRoutesOneNoticeAndLeavesSourceUnread(t *testing.T) {
+	dir := t.TempDir()
+	conv, groupID, clock := seedBlastNoticeSource(t, dir)
+	c, events := newBareCoreAt(t, dir, nil, nil)
+	convID := conv.ID
 	in := &store.Item{AccountID: conv.AccountID, ConversationID: convID, NativeID: "$blast-reply", Kind: "message",
 		TS: clock + 1, Summary: "Thanks", Payload: json.RawMessage(`{"msgtype":"m.image"}`)}
 	if _, err := c.Store.InsertItem(c.ctx, in, true); err != nil {

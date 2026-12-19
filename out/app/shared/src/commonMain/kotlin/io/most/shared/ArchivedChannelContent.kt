@@ -35,26 +35,34 @@ import kotlinx.serialization.json.booleanOrNull
 @Composable
 internal fun ArchivedChannelContent(api: Api, conversation: Conversation, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var rows by remember(conversation.id) { mutableStateOf(emptyList<Item>()) }
-    var hasOlder by remember(conversation.id) { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf(false) }
-    LaunchedEffect(api, conversation.id) {
+    val active = LocalScreenActive.current
+    val profileId = LocalProfiles.current?.scopeId
+    var rows by remember(api, conversation.id, profileId) { mutableStateOf(emptyList<Item>()) }
+    var hasOlder by remember(api, conversation.id, profileId) { mutableStateOf(false) }
+    var loadingLatest by remember(api, conversation.id, profileId) { mutableStateOf(true) }
+    var latestFailed by remember(api, conversation.id, profileId) { mutableStateOf(false) }
+    var latestRetry by remember(api, conversation.id, profileId) { mutableStateOf(0) }
+    var busy by remember(api, conversation.id, profileId) { mutableStateOf(false) }
+    var olderFailed by remember(api, conversation.id, profileId) { mutableStateOf(false) }
+    LaunchedEffect(api, conversation.id, profileId, active, latestRetry) {
+        if (!active) return@LaunchedEffect
         suspend fun refresh() {
+            loadingLatest = true
             try {
                 val latest = api.items(conversation.id)
                 if (rows.isEmpty()) hasOlder = latest.size >= 50
                 rows = (rows + latest).associateBy { it.id }.values.sortedBy { it.ts }
+                latestFailed = false
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                error = true
+                latestFailed = true
             } finally {
-                busy = false
+                loadingLatest = false
             }
         }
         refresh()
         api.client.events.collect { event ->
-            if (event.type() == "archive.current.changed") refresh()
+            if (event.type() == "archive.current.changed" || event.type() == "core.ready") refresh()
         }
     }
     Scaffold(topBar = {
@@ -65,25 +73,34 @@ internal fun ArchivedChannelContent(api: Api, conversation: Conversation, onBack
             }
         }, navigationIcon = { if (LocalConversationBackVisible.current) BackIconButton(onBack) })
     }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), reverseLayout = true) {
-            items(rows.asReversed(), key = { it.id }) { row -> ArchivedChannelRow(api, row) }
-            if (hasOlder || error) item {
-                TextButton(enabled = !busy, onClick = {
-                    busy = true
-                    error = false
-                    scope.launch {
-                        try {
-                            val older = api.items(conversation.id, rows.firstOrNull()?.ts ?: 0)
-                            rows = (older + rows).distinctBy { it.id }
-                            hasOlder = older.size >= 50
-                        } catch (e: Exception) {
-                            e.rethrowCancellation()
-                            error = true
-                        } finally {
-                            busy = false
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            if (active && loadingLatest) ChatHistoryProgress()
+            if (latestFailed && !loadingLatest) {
+                TextButton(onClick = { loadingLatest = true; latestRetry++ }) { Text("Could not load history. Retry") }
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true) {
+                items(rows.asReversed(), key = { it.id }) { row -> ArchivedChannelRow(api, row) }
+                if (rows.isEmpty() && !loadingLatest && !busy && !latestFailed) {
+                    item { Text("No messages yet.", modifier = Modifier.padding(16.dp)) }
+                }
+                if (hasOlder) item {
+                    TextButton(enabled = !busy && !loadingLatest, onClick = {
+                        busy = true
+                        olderFailed = false
+                        scope.launch {
+                            try {
+                                val older = api.items(conversation.id, rows.firstOrNull()?.ts ?: 0)
+                                rows = (older + rows).distinctBy { it.id }
+                                hasOlder = older.size >= 50
+                            } catch (e: Exception) {
+                                e.rethrowCancellation()
+                                olderFailed = true
+                            } finally {
+                                busy = false
+                            }
                         }
-                    }
-                }) { Text(if (error) "Could not load history. Retry" else "Load older messages") }
+                    }) { Text(if (olderFailed) "Retry earlier messages" else "Load older messages") }
+                }
             }
         }
     }

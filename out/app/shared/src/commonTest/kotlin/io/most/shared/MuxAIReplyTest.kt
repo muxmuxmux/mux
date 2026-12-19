@@ -27,6 +27,29 @@ class MuxAIReplyTest {
     }
 
     @Test
+    fun providerReasoningUsesOneStableRowAndClearsDiscardedSnapshots() {
+        val id = "msg_fixture_reasoning"
+        fun snapshot(text: String, conversation: Long = 5) = obj(
+            """{"type":"muxai.reasoning","conversation_id":$conversation,"item_id":"$id","text":${JsonPrimitive(text)}}""",
+        )
+        val initial = MuxAIStream().after(snapshot("Checked"), 5)
+        val complete = initial.after(snapshot("Checked the sources"), 5)
+        assertEquals("Checked the sources", complete.reasoning.single().text)
+        assertEquals("msg_fixture", complete.reasoning.single().replyId)
+        assertEquals(complete, complete.after(snapshot("Wrong conversation", 6), 5))
+        assertEquals(emptyList(), complete.after(snapshot(""), 5).reasoning)
+        assertEquals(emptyList(), complete.replies)
+        val stored = Item(37, kind = MuxAICardKind, payload = obj(
+            """{"muxai":{"kind":"reasoning_summary","id":"$id","text":"Checked the sources"}}""",
+        ))
+        val cached = MuxAIReplyCache().of(listOf(stored))
+        assertEquals(stored.channelRowKey(), complete.reasoning.single().key)
+        assertEquals(complete.reasoning.single(), cached.reasoning[stored.id])
+        assertEquals(emptyList(), complete.settled(cached.stored, cached.storedReasoning).reasoning)
+        assertNull(stored.copy(redacted = true).muxAIReasoning())
+    }
+
+    @Test
     fun blockElements() {
         val blocks = md(
             """

@@ -26,6 +26,28 @@ macOS. Every screen is built once:
 The UI renders what the core returns over the C ABI and forwards user actions to it (see
 [core-api.md](core-api.md)).
 
+### Opening on Android
+
+Inbox can paint while the local Core opens. The main screen refreshes its display of the
+default phone app and available SIMs after entering the foreground or returning from a role
+or permission prompt. These reads run off the UI thread. Only the latest read for the still-open
+screen can update the display. Dialing uses Android's current role, permissions and call
+accounts when the user places a call.
+
+### Device connection notice
+
+Show a small, non-blocking notice over the main app while the device is offline, including
+when it opens already offline. Remove it automatically on recovery. Allow a short network
+handover before showing it. The notice uses the platform's network state and sends no
+probes, requests, or notifications of its own. Local views and actions remain usable.
+
+Android checks whether the default network has Android-validated internet. With no
+validated connection, show **Airplane mode · No internet** when airplane mode is on,
+and **No internet connection** otherwise. A validated Wi-Fi connection still clears the
+notice in airplane mode. On Mac, the native network path can establish that the device
+has no usable network path, so show **No network connection** in that case. Individual
+account outages and loss of the local Mac helper have their existing separate statuses.
+
 ## macOS app
 
 - The Go core runs in a login-item helper. Closing the window only hides it: mux keeps running
@@ -39,7 +61,10 @@ The UI renders what the core returns over the C ABI and forwards user actions to
   disappears without quitting.
 - A small Swift helper provides iMessage, Contacts.framework, the menu bar and the login item.
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
-- Notifications go through the Swift helper.
+- **Settings → Mux AI → Floating Mux AI** opts in to a control inside the main Mux window.
+  The panel uses the active Mux page as context and closes when the window loses focus.
+- The Swift helper applies notification policy. The running window process submits eligible
+  notifications under Mux’s macOS authorization.
 - Finder, the Dock and the app switcher show the white mux launcher mark on a teal tile with transparent padding.
 
 ### Desktop preview
@@ -47,10 +72,10 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 The Mac hosts the same Compose App, Hub, search, account setup, thread and composer used
 on Android. The desktop shell owns the resizable window, native menus and helper controls.
 The shared layout keeps the channel rail and Hub visible beside the selected destination when
-the window has room for both panes. The Mac opens its sidebar with labels and offers a button to
-switch to icon-only view. A thin line separates the inbox from the destination. On the Mac, the
-empty destination pane shows the mux mark and a prompt to select a conversation. The desktop
-breakpoint leaves room for the full sidebar, inbox and conversation in either sidebar mode.
+the window has room for both panes. The Mac opens its 152 dp sidebar with labels and offers a
+button to switch to the 64 dp icon-only view. A thin line separates the inbox from the destination.
+On the Mac, the empty destination pane shows the mux mark and a prompt to select a conversation.
+The desktop breakpoint leaves room for the full sidebar, inbox and conversation in either sidebar mode.
 Wide Android windows, including phone landscape, keep the swipe drawer. Narrow windows keep
 the existing single-screen navigation.
 Platform adapters provide operating-system services. Android-only controls are hidden
@@ -62,9 +87,15 @@ socket. The host checks the peer user, keeps the socket in a private directory a
 an exclusive store lock. The login Keychain holds the secret store's data key (see [data-model.md](data-model.md#secrets)). A fresh Mac preview
 store uses an independent data directory. The user may enable launch at login from the app.
 
+The Mac app consumes Core events in order through a bounded queue. The reader waits for space
+when the app falls behind. On reconnect, the app reports the current window focus to Core.
+
 The Mac offers the Core sign-in flows its host can complete. The shared Accounts screen
 and the Core's login gate use the same per-flow policy. Telegram, WhatsApp, Signal,
 Discord, LINE, Matrix, XMPP and IRC use their supported QR, phone or interactive fields.
+If Discord asks for verification after QR approval, Mux opens its challenge in the attached
+temporary browser. The answer continues that QR attempt. The user can request a new QR code
+if the attempt ends.
 Gmail uses an app password, generic IMAP and POP3 support optional verified SMTP, and
 Outlook and Matrix SSO accept the exact return URL from the system browser. GitHub uses
 its token or device flow. Google Chat offers the existing explicit paste flow on Mac.
@@ -95,27 +126,62 @@ sign-in. Native editing shortcuts and WebKit sign-in controls are available in t
 The sheet shows when sign-in is ready and enables Continue only when the connector’s
 existing inputs are available for the current provider page. It checks them again on
 Continue. Back returns to the previous browser page when available. Cancel or closing
-the sheet returns to mux without linking an account. Slack displays a failure if the provider reports that the browser
+the sheet returns to mux without linking an account. The main Mac sign-in screen has one Cancel
+action in its header. Slack displays a failure if the provider reports that the browser
 is unsupported.
 A Mac sign-in creates its own session. Add Meta sessions individually.
 
 Steam needs a Mac transport. Google Messages pairing is unavailable on Mac. Accounts shows
 that limitation in the add-account picker and on imported Google Messages accounts that need
-sign-in. The Android phone remains the supported place to use Google Messages. Phone SMS
-reads texts from Android. The picker and imported Phone SMS rows explain that Mac has no
+sign-in. The Android phone remains the supported place to pair and send with Google Messages.
+Synced Google Messages copies appear as read-only history in **Accounts → Chats** and open their
+source device's history settings.
+Phone SMS reads texts from Android. The picker and imported Phone SMS rows explain that Mac has no
 Phone SMS source. Slack external SSO and Slack email CAPTCHA need their provider-specific
 authentication adapters. Mac Contacts, Calendar and iMessage are separate opt-in sources
 under Accounts.
 Mux refreshes active Mac sources while the app is open. Android device source permissions are separate. A listed flow is not proof that a provider has accepted a live
 sign-in on this Mac.
 
-The shared composer uses the exact route selected in the App. Native notifications use a generic message and
-open the inbox. A new request is the exception: its notification names the requester and the
-network and attaches the requester's picture (see [requests.md](requests.md#notifications)). Additional native adapters follow in the macOS phase.
+The shared composer uses the exact route selected in the app. Eligible chat, email, reaction,
+Tracking and GitHub notifications open Inbox. The alert can name the sender or chat and show a
+short preview authorized by Core for the current delivering profile immediately before native
+submission. Email previews use the exact message's sender and available subject or unquoted text.
+An email with only attachments can show its sender and an attachment label. Attachments and
+reactions use plain labels. An authenticated Tracking alert shows
+its kind and verified status or reminder. A GitHub alert shows its thread title and the type of
+activity without quoting the item body. When All is selected, the profile that owns
+delivery still controls eligibility. If another profile owns delivery, the scope has changed,
+or Core cannot confirm the preview, the alert stays generic when delivery allows it. Incognito
+and helper-only alerts are also generic. macOS controls when the preview is shown, including on
+the lock screen. When macOS Show Previews is set to Always, an authorized message, email or
+reaction preview can include the exact sender's saved picture. The alert still carries Mux's
+app icon. macOS decides where it presents the picture. With other preview settings or no usable
+saved picture, the alert follows the usual preview rules. A new request still names the requester
+and network and attaches their picture
+(see [requests.md](requests.md#notifications)).
 
-Native notifications use the enclosing mux application's bundle identifier. Core stays available
-when the notification center cannot initialize. Contacts and Calendar usage descriptions belong in
-the application bundle's Info.plist.
+Settings → Notifications shows the window process’s native permission and banner status.
+**Allow Notifications** requests authorization only when macOS has yet to decide. When permission
+is denied or banners are off, the page offers to open macOS Notifications settings. Core stays
+available if the notification center cannot initialize. Contacts and Calendar usage descriptions
+belong in the application bundle's Info.plist.
+
+The helper routes each eligible alert once over the running window’s existing local connection.
+If that connection breaks during routing, Mux does not replay the alert. When the helper runs
+alone, native submission requires that macOS authorize the helper itself.
+
+Local diagnostics report the helper’s incoming policy decisions and handoffs separately from the
+native submissions and results in whichever process submits them. The native counters include
+foreground presentation requests and recent accepted submissions still listed in Notification
+Center. A retained entry proves delivery to Notification Center. A foreground presentation
+request records what Mux asked macOS to show. The counters reset when their process restarts and
+contain no message text or identifiers. A failed permission request records only an allowlisted
+system error domain and code when macOS supplies them. Window diagnostics distinguish a missing
+preview grant, unavailable preview redemption, previews disabled by macOS, and a preview
+submitted to Notification Center. As notifications arrive, the window also records a bounded
+summary of those outcomes in the macOS unified log. Each record contains only an email-or-other
+class, a fixed outcome and an occurrence count. Diagnosis is available without opening Settings.
 
 Adding Mac Contacts or Calendar shows setup status immediately in Accounts. The Mac app and its helper
 carry the hardened-runtime privacy entitlements. Accounts distinguishes a declined grant, a restricted grant,
@@ -136,6 +202,10 @@ existing index. Browsing requires full Photos access. Removing the account remov
 On Apple Silicon, run `out/scripts/build-macos.sh` for a local app bundle and
 `out/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
 Add `--window` to exercise the packaged shared UI in a logged-in graphical session.
+For coordinated smoke and archive checks, set `MUX_MACOS_FIXTURE_SCRATCH` to the canonical,
+owner-private `out/build/mux-coordinator/scratch` under the primary checkout in your home
+directory. The host accepts only a direct, private `mux-test.*` child in that Git-ignored scratch
+folder or the legacy `/private/tmp` fixture location for older packages and standalone builds.
 Separate source setup, wake recovery and signed distribution are verified before widening
 the preview.
 
@@ -148,7 +218,11 @@ Applications. Each release includes SHA-256 checksums for the download and its c
 Build from the clean, reviewed source revision with `MUX_MACOS_VERSION` set to the public
 version. The [release packaging script](out/scripts/package-macos-release.sh) copies the
 finished app to a staging directory. It signs the app, bundled runtime and helpers with Developer
-ID, uses Apple notarization, staples the app, and rechecks the extracted public ZIP. Run the
+ID, uses Apple notarization, staples the app, and rechecks the extracted public ZIP. The Mac
+bundle includes the complete pinned Mustache license under Contents/Resources/licenses. The
+signing check verifies the bundled bytes. Public Mac packaging rejects bundled GGUF model
+weights. Mux AI local providers use explicit selection and downloads, and can reuse an
+existing verified model after selection. Run the
 offline packaged-host smoke test and verify first launch in a clean graphical session before
 publishing. The local updater continues following its reviewed local source ref.
 
@@ -191,6 +265,19 @@ to macOS and the user.
 A change to the Store or Graph migration definitions, the fresh offline schema, or the
 packaged SQLite dependency requires the manual release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
 on a copy and verifies the resulting schema before adopting the new baseline.
+
+The coordinated protected cutover calls `Updater.finalize_protected_install` after verifying the
+installed signature and Core revision, startup, and the live Store and Graph. The call writes the
+terminal installation receipt and records the completed rollback pair while the release lease and
+updater lock are held. The coordinated release stores new protected pairs under the primary
+checkout's ignored `out/build/mux-coordinator/recovery/macos-protected/`. That directory must be
+owner-private and on the application volume for the atomic exchange. The existing ordinary and
+historical rollback paths remain available for their existing receipts. The finalizer keeps the immediate previous bundle and a second independently verified
+bundle with matching Store and Graph schema fingerprints and SQLite dependencies. It may retire
+older managed bundles of that baseline or exact copies of retained bundles. It leaves the ordinary
+rollback slot, databases and sidecars, cold snapshots, updater files, and release evidence in place.
+The updater logs the before and after free-space readings. Slots without completion evidence and
+bundles whose identity, containment, or use is uncertain require operator review.
 
 The installer verifies that the installed bundle matches a signed source release before
 enabling updates. See [the operator commands](out/scripts/update-macos.py). The
@@ -240,6 +327,18 @@ disclaimer.
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
   persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
   a `NotificationListenerService` that ignores every other app's notifications.
+
+### Device-local calendar creation
+
+An explicitly approved local calendar creation uses Android's Calendar Provider with the existing
+calendar read and write permissions. Mux creates a writable, visible calendar in its own `LOCAL`
+account for the active profile. This calendar belongs to this phone. The action creates no calendar
+on a connected Google, iCloud, or other remote account.
+
+Mux gives each reviewed operation a stable provider name and checks the recorded ID, account, owner,
+title, access, and visibility before reporting success. The normal phone Calendar sync must also
+confirm the new source. If that verification is incomplete, Mux reports the uncertainty. A retry of
+the same approved operation can verify the existing row without creating another calendar.
 
 ### F-Droid Android build
 
@@ -337,45 +436,37 @@ through F-Droid; neither has the checker, the install permission or any of its U
   (`https://api.github.com/repos/muxmuxmux/mux/releases/tags/v<version>`) when it can be read, and
   otherwise a link to the release page.
 
-### What's new on Android
+### Changelog
 
-**What's new** is off by default on every distribution. Enable it under **Settings → Developer**
-on the current installation to show it in **More** on the hub and Calendar while updates are
-pending. More shows a dot and announces the number of new updates. Turning the feature off hides
-the page and its indicators and keeps pending updates and dismissals. Experimental switches are
-stored in the local library. Dismissing the last update clears both indicators and hides the entry. Calendar hides More when it has no entries. The newest updates
-appear first, with a brief description of each change and a link to its relevant page. The dismiss
-button removes the update from this device's list. Updates and dismissals survive restarts and APK
-upgrades. The list works offline. Its links open pages and leave any further actions to the user.
-An upgrade drops persisted test assignments from the earlier QA checklist.
+**More → Changelog** opens the same offline release history on Android and Mac. Releases appear
+newest first, with short notes and a calendar date beside each version when the date is known.
+Archived entries show their recorded build date and the archived-build label. When a recorded release
+lacks reliable detail, its entry says that notes are unavailable.
 
-Set a fresh `buildId` for each delivered APK in
-`out/app/android/src/main/assets/most-qa.json`. Android package versioning is independent of
-this release stamp. The normal Android build packages this file:
+One **NEW** divider separates releases added since the last visit from older ones. The divider stays
+in place during that visit. On the first visit, or when caught up, the changelog shows releases
+without a divider. After the newest release is visible, save its version for this installation.
+Older builds and an unavailable catalog cannot move that version backward. The marker survives
+restarts, upgrades and profile switches on this installation.
 
-```json
-{
-  "schemaVersion": 1,
-  "buildId": "2026-11-26-01",
-  "items": [
-    {
-      "id": "calendar-period-controls",
-      "description": "Change Calendar periods with clearer controls",
-      "destination": "calendar"
-    }
-  ]
-}
-```
-
-Give each user-visible change a stable, unique item ID and a short, standalone description of
-what changed, like a git commit subject. Keep test steps in verification notes. Use
-`inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa` for the
-destination. Keep personal data out of the entries. An absent, empty or unreadable manifest adds
-no updates.
+When preparing a release, prepend one version entry to the shared
+[`MuxReleaseNotes.kt`](out/app/shared/src/commonMain/kotlin/io/most/shared/MuxReleaseNotes.kt) catalog.
+Use the same app version as the two-platform release, its verified calendar date as `YYYY-MM-DD`,
+and one to three short descriptions of changes people can see or use. Put verification steps in the
+release evidence.
 
 ### Background connection (Android)
 
 - The foreground service starts with the app, after the phone boots and after the app is updated.
+  It posts its notification immediately and opens or waits for Core on a worker. The Inbox and
+  Android input stay responsive while startup prepares the local Store.
+- Its ongoing notification summarizes configured connections on this phone. Expand it for network
+  and provider totals, including multiple accounts for one provider. It distinguishes connected,
+  connecting, offline, needs attention, and unavailable status. On-device sources report when they
+  are available. It shows a startup status until Core can answer and excludes imported and paired
+  history. The public lock screen version and the Incognito version show generic service text.
+  No account names or message content appear. The notification follows existing connection
+  changes, with no polling, and keeps the background MCP stop action when available.
 - When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends
   a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat,
   Signal's `/v1/keepalive` (see [chat-networks.md](chat-networks.md#signal-p1)) and Telegram's plain
@@ -573,9 +664,13 @@ no updates.
   see [battery.md](battery.md) and [chat-networks.md](chat-networks.md#telegram-keepalive)) or other due work. Polls never count (see
   [architecture.md](architecture.md#timers-and-wake-ups)). The app sets an exact alarm
   for it with `AlarmManager.setExactAndAllowWhileIdle`. The receiver hands the timer pass to
-  Android's JobScheduler and returns promptly. It also requests the existing foreground service
-  for notifications and connections. The timer job asks Core to fire due work and re-arms the
-  next wake. Android may defer the job under resource or quota limits. When the core marks the wake-up not exact (a stretched
+  Android's JobScheduler and returns promptly. It starts the foreground service for notifications
+  and connections if the service is not already running with Core open. The timer job asks Core
+  to fire due work and re-arms the next wake. An overdue exact wake during Core startup stays
+  with the persisted job for Android to retry with backoff. When Core becomes ready, its timer
+  loop processes due work and publishes the next wake. A fresh alarm or clock change can request
+  a new tick without waiting for the backed-off job. Android may defer the job under resource or
+  quota limits. When the core marks the wake-up not exact (a stretched
   connection check; see [battery.md](battery.md#alarms-on-android)), the app sets an inexact
   `setAndAllowWhileIdle` alarm instead.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
@@ -733,6 +828,8 @@ native code. Their data is downloaded on the user's tap into the app's private f
   an object with exactly that method.
 
 ### Translation: three engines, routed per language pair
+
+The [Gemini Nano translation instruction](prompts/translation/gemini-nano/request.mustache) is rendered by Core before Android passes it to the on-device Prompt API. Source language, target language and message text are inserted verbatim.
 
 Translation uses up to three on-device engines. For each source and target pair the first one that
 can do it is used:

@@ -55,3 +55,22 @@ actual fictional renderer changes. A changed file manifest invalidates the old
 pickup; a visible password challenge pauses it. Both must prevent native reads,
 even when URL/session metadata still matches. The unavailable-probe contrast
 separately permits a validated current callback after a bounded probe timeout.
+
+# Browser-first provider export checks
+
+Run `node --test out/app/android/src/androidTest/fixtures/provider_export_dom.test.mjs`
+from the checkout. These tests evaluate the production renderer templates in a bounded
+fake DOM with no dependencies, network, accounts, or Android device. They cover late
+controls on the same document, delayed Facebook profile and activity dialogs, ambiguous
+controls, changed origin/account/review evidence, manual security prompts, and stale
+activation after the form disappears. They do not establish Activity polling, WebView
+behavior, archive import, or persistence across app restart.
+
+The opt-in `UnifiedExportBrowserInstrumentation` checks those runtime boundaries with
+the existing fixture server and isolated account seed. Its `request` action taps the one
+native Export control and observes exactly one fixture request even after reloading the
+provider page. `observe` and `retry` assert zero request mutations. `ingest`, `manual`, and
+`dedup` exercise the linked ready archive, import the independently recorded receipt, and
+assert zero request mutations. Include `spa-password`, `empty`, `changed_account`,
+`ambiguous`, and LinkedIn `fetch500` / `request-after-failure` in a qualification run.
+Use the runner only on its independently verified no-egress disposable AVD.

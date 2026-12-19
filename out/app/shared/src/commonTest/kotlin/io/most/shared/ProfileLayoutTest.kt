@@ -38,7 +38,7 @@ class ProfileLayoutTest {
     fun sectionsComeInTheirFixedOrder() {
         assertEquals(
             listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Contact, ProfileSection.Work,
-                ProfileSection.Places, ProfileSection.Photos, ProfileSection.Channels),
+                ProfileSection.Channels, ProfileSection.Photos, ProfileSection.Places),
             profileSections(everything),
         )
     }
@@ -136,31 +136,29 @@ class ProfileLayoutTest {
     }
 
     @Test
-    fun summaryJoinsWhatIsKnown() {
-        val facts = listOf(
-            GraphFact(predicate = "born_on", label = "Birthday", text = "4 July 1990 (36)"),
-            GraphFact(predicate = "known_since", label = "Known since", text = "Mar 2015 (photos)"),
-            GraphFact(predicate = "photos", label = "In your photos", text = "34 photos · last Aug 2026"),
-            GraphFact(predicate = "photo_home", label = "Probably lives in", text = "Vienna"),
-            GraphFact(predicate = "photo_place", label = "Places together", text = "Vienna · 14 photos · Aug 2026"),
-        )
-        assertEquals("Known since Mar 2015 · 34 photos · Vienna", profileSummary(facts, listOf("WhatsApp")))
+    fun sourcedFactsAndFieldsHaveOneSection() {
+        assertEquals(ProfileSection.About, profileFactSection("born_on"))
+        assertEquals(ProfileSection.Photos, profileFactSection("known_since"))
+        assertEquals(ProfileSection.Photos, profileFactSection("photos"))
+        assertEquals(ProfileSection.Places, profileFactSection("photo_home"))
+        assertEquals(ProfileSection.Places, profileFactSection("photo_place"))
+        assertEquals(ProfileSection.Work, profileFactSection("works_at"))
+        assertEquals(ProfileSection.Channels, profileFactSection("connected_since"))
+        assertEquals(ProfileSection.Channels, detailSection("profile_url"))
+        assertEquals(ProfileSection.Work, detailSection("company"))
+        assertEquals(ProfileSection.Contact, detailSection("email"))
     }
 
     @Test
-    fun summaryPrefersTheirOwnCityAndLeavesOutWhatIsUnknown() {
-        val facts = listOf(
-            GraphFact(predicate = "photo_home", text = "Graz"),
-            GraphFact(predicate = "lives_in", text = "Vienna"),
+    fun identityKeepsUniqueHandlesAndRemovesOnlyItsAlreadySourcedDetail() {
+        val row = IdentityRow("whatsapp", listOf(IdentityInfo(7, network = "whatsapp",
+            phones = listOf("+1 613 555 0101"), emails = listOf("alice@example.org"))))
+        val details = listOf(
+            ContactField("phone", "+16135550101", listOf(DetailSource("whatsapp", 7, "+16135550101"))),
+            ContactField("email", "alice@example.org", listOf(DetailSource("gmail", 8, "alice@example.org"))),
         )
-        assertEquals("Vienna", profileSummary(facts, emptyList()))
-        assertEquals("1 photo", profileSummary(listOf(GraphFact(predicate = "photos", text = "1 photo · last Jan 2020")), emptyList()))
-    }
-
-    @Test
-    fun summaryFallsBackToNetworks() {
-        assertEquals("WhatsApp · Telegram · Email", profileSummary(emptyList(), listOf("WhatsApp", "Telegram", "WhatsApp", "Email", "Signal")))
-        assertEquals("", profileSummary(emptyList(), emptyList()))
+        assertEquals(listOf("alice@example.org"), profileIdentityHandles(row, details))
+        assertEquals(listOf("+1 613 555 0101", "alice@example.org"), row.handles)
     }
 
     @Test

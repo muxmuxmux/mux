@@ -16,13 +16,22 @@ import (
 // after a 401 and retries the request once. It refuses to send a request to any other host, so
 // the token never leaves the API origin.
 func (a *Account) HTTPClient() *http.Client {
+	return a.httpClient(a.Token)
+}
+
+// HTTPClientForGrant verifies the same explicit grant on the first attempt and the 401 retry.
+func (a *Account) HTTPClientForGrant(grant string) *http.Client {
+	return a.httpClient(func(ctx context.Context) (string, error) { return a.TokenForGrant(ctx, grant) })
+}
+
+func (a *Account) httpClient(token func(context.Context) (string, error)) *http.Client {
 	base := a.cfg.HTTPClient.Transport
 	if base == nil {
 		base = http.DefaultTransport
 	}
 	u, _ := url.Parse(a.cfg.APIBase)
 	return &http.Client{
-		Transport: &bearer{a: a, base: base, scheme: u.Scheme, host: u.Host},
+		Transport: &bearer{a: a, token: token, base: base, scheme: u.Scheme, host: u.Host},
 		// A redirect would re-send the request to wherever it points; the API never redirects.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -30,6 +39,7 @@ func (a *Account) HTTPClient() *http.Client {
 
 type bearer struct {
 	a      *Account
+	token  func(context.Context) (string, error)
 	base   http.RoundTripper
 	scheme string
 	host   string
@@ -42,7 +52,7 @@ func (b *bearer) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, fmt.Errorf("refusing to send ChatGPT credentials to %s", req.URL.Host)
 	}
-	tok, err := b.a.Token(req.Context())
+	tok, err := b.token(req.Context())
 	if err != nil {
 		if req.Body != nil {
 			_ = req.Body.Close()
@@ -60,7 +70,7 @@ func (b *bearer) RoundTrip(req *http.Request) (*http.Response, error) {
 		return resp, nil
 	}
 	b.a.invalidate(tok)
-	tok2, terr := b.a.Token(req.Context())
+	tok2, terr := b.token(req.Context())
 	if terr != nil {
 		return resp, nil // the caller sees the 401; Status shows Sign in again when permanent
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mattn/go-sqlite3"
+	"most/core/store"
 )
 
 // A tiny fictional static model in the Hugging Face layout, served by a test server in place of
@@ -185,6 +189,49 @@ func TestReplyLanguageModelRejectsAWrongFile(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Join(c.cfg.DataDir, "models"))
 	if len(entries) != 0 {
 		t.Fatalf("partial files kept: %v", entries)
+	}
+}
+
+// A real SQLite preference read must be covered by the same lock as the model state it changes.
+func TestReplyLanguageModelSynchronizesPreferencesWithState(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err = db.ExecContext(ctx, `CREATE TABLE most_pref (scope TEXT, key TEXT, value TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	c := &Core{cfg: Config{DataDir: t.TempDir()}, ctx: ctx, Store: store.New(db)}
+	var read, unlocked bool
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = conn.Raw(func(raw any) error {
+		raw.(*sqlite3.SQLiteConn).RegisterAuthorizer(func(op int, table, _, _ string) int {
+			if op == sqlite3.SQLITE_READ && table == "most_pref" {
+				read = true
+				if c.lm.mu.TryLock() {
+					unlocked = true
+					c.lm.mu.Unlock()
+				}
+			}
+			return sqlite3.SQLITE_OK
+		})
+		return nil
+	})
+	if closeErr := conn.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.syncLanguageModel()
+	if !read || unlocked {
+		t.Fatalf("preference read observed=%t, model state unlocked during read=%t", read, unlocked)
 	}
 }
 

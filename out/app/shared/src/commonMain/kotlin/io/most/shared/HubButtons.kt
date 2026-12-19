@@ -40,7 +40,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** One of the hub's floating buttons. */
 internal enum class HubButton(val label: String) {
-    Search("Search"), New("New conversation"), DialPad("Dial pad"), Mux("mux"),
+    Search("Search"), New("New conversation"), DialPad("Dial pad"),
 }
 
 /** The standard floating button size every hub button uses. */
@@ -53,14 +53,12 @@ internal val HubButtonGap = 12.dp
 internal val HubButtonMargin = 16.dp
 
 /**
- * The hub's buttons from the bottom up: Search, +, the dial pad where something can dial, and the
- * mux button unless Settings → Talk mode → Floating mux button is Off. An absent button leaves no gap.
+ * The hub's buttons from the bottom up: Search, + and the dial pad where something can dial.
  */
-internal fun hubButtons(canDial: Boolean, floating: FloatingMux): List<HubButton> = buildList {
+internal fun hubButtons(canDial: Boolean): List<HubButton> = buildList {
     add(HubButton.Search)
     add(HubButton.New)
     if (canDial) add(HubButton.DialPad)
-    if (floating != FloatingMux.Off) add(HubButton.Mux)
 }
 
 /**
@@ -75,8 +73,7 @@ internal fun hubButtonsClearance(count: Int): Dp =
     if (count == 0) 0.dp else HubButtonSize * count + HubButtonGap * (count - 1) + HubButtonMargin * 2
 
 /**
- * The stack, bottom-up in [buttons] order. [mux] draws the mux button's face, at the button's size.
- * It slides away while [visible] is false.
+ * The stack, bottom-up in [buttons] order. It slides away while [visible] is false.
  */
 @Composable
 internal fun HubButtonStack(
@@ -84,7 +81,6 @@ internal fun HubButtonStack(
     visible: Boolean,
     onClick: (HubButton) -> Unit,
     modifier: Modifier = Modifier,
-    mux: @Composable () -> Unit = { NetworkIcon(MuxAINetwork, 28) },
     onPlaced: ((HubButton, Rect) -> Unit)? = null,
 ) {
     AnimatedVisibility(visible, modifier, enter = slideInVertically { it / 2 } + fadeIn(),
@@ -97,7 +93,6 @@ internal fun HubButtonStack(
                         HubButton.Search -> Icon(Glyphs.Search, contentDescription = button.label, modifier = Modifier.size(24.dp))
                         HubButton.New -> Icon(Glyphs.Add, contentDescription = button.label, modifier = Modifier.size(24.dp))
                         HubButton.DialPad -> Icon(Glyphs.DialPad, contentDescription = button.label, modifier = Modifier.size(24.dp))
-                        HubButton.Mux -> mux()
                     }
                 }
             }

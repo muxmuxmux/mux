@@ -1,6 +1,7 @@
 package io.most.app
 
 import android.content.Context
+import io.most.shared.AccountExportGuide
 import io.most.shared.CoreError
 import java.io.File
 import java.net.URI
@@ -15,9 +16,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.coroutines.coroutineContext
 
-private const val MAX_ARCHIVE_BYTES = 512L * 1024 * 1024
+internal const val LINKED_IN_ARCHIVE_MAX_BYTES = 512L * 1024 * 1024
 private const val DOWNLOAD_TIMEOUT_MS = 20_000
-private const val ARCHIVE_SPACE_RESERVE = 96L * 1024 * 1024
+internal const val LINKED_IN_ARCHIVE_SPACE_RESERVE = 96L * 1024 * 1024
 
 internal class ReadyArchiveFailure(val issue: String, val guidance: String? = null) : Exception()
 
@@ -57,6 +58,24 @@ internal fun verifiedLinkedInDownloadUrl(url: String, pageUrl: String): URI? = r
     }
 }.getOrNull()
 
+/** The browser's raw URL and headers never enter diagnostics. */
+internal fun rejectedLinkedInArchiveCallback(url: String): String {
+    val label = providerDestinationDiagnostic(url, exportPolicy(AccountExportGuide.LinkedIn))
+    if (label.classification == ProviderDestinationDiagnostic.Allowed &&
+        runCatching { URI(url).host.equals("linkedin.com", ignoreCase = true) }.getOrDefault(false)
+    ) {
+        return providerRejectedFileDestinationDiagnostic(
+            ProviderDestinationLabel(ProviderDestinationDiagnostic.HttpsOrigin, ProviderOriginFamily.LinkedInBare))
+    }
+    return providerRejectedFileDestinationDiagnostic(label)
+}
+
+internal fun requireVerifiedLinkedInDownloadUrl(url: String, pageUrl: String): URI =
+    verifiedLinkedInDownloadUrl(url, pageUrl) ?: run {
+        providerExportLog("linkedin", rejectedLinkedInArchiveCallback(url))
+        throw ReadyArchiveFailure("link_origin")
+    }
+
 internal suspend fun linkedInArchiveImported(accountId: String, archiveKey: String): Boolean =
     AndroidCore.call("directory.linkedin_archive_imported", buildJsonObject {
         put("account_id", accountId)
@@ -92,8 +111,8 @@ internal suspend fun downloadLinkedInArchive(
         if (connection.contentType.orEmpty().startsWith("text/html", ignoreCase = true)) throw ReadyArchiveFailure("link_response")
         // A chunked response has no declared length; the stream stays bounded by the same limits.
         val length = connection.contentLengthLong
-        val limit = if (length < 0) MAX_ARCHIVE_BYTES else length
-        if (length >= 0 && length < 4 || limit > MAX_ARCHIVE_BYTES || limit + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
+        val limit = if (length < 0) LINKED_IN_ARCHIVE_MAX_BYTES else length
+        if (length >= 0 && length < 4 || limit > LINKED_IN_ARCHIVE_MAX_BYTES || limit + LINKED_IN_ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
             throw ReadyArchiveFailure("storage")
         }
         connection.inputStream.buffered().use { input ->
@@ -104,7 +123,7 @@ internal suspend fun downloadLinkedInArchive(
                 if (read <= 0) throw ReadyArchiveFailure("download")
                 filled += read
             }
-            if (!signature.contentEquals(byteArrayOf(0x50, 0x4b, 0x03, 0x04))) throw ReadyArchiveFailure("archive_not_zip")
+            if (!validLinkedInArchivePrefix(signature)) throw ReadyArchiveFailure("archive_not_zip")
             staging.outputStream().buffered().use { output ->
                 output.write(signature)
                 val buffer = ByteArray(64 * 1024)
@@ -114,7 +133,7 @@ internal suspend fun downloadLinkedInArchive(
                     val read = input.read(buffer)
                     if (read < 0) break
                     written += read
-                    if (written > limit || read + ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
+                    if (written > limit || read + LINKED_IN_ARCHIVE_SPACE_RESERVE > context.cacheDir.usableSpace) {
                         throw ReadyArchiveFailure("storage")
                     }
                     output.write(buffer, 0, read)
@@ -122,20 +141,24 @@ internal suspend fun downloadLinkedInArchive(
                 if (length >= 0 && written != length) throw ReadyArchiveFailure("download")
             }
         }
-        try {
-            AndroidCore.call("directory.import", buildJsonObject {
-                put("account_id", accountId)
-                put("archive_key", archiveKey)
-                put("keep_waiting", partial)
-                put("path", staging.absolutePath)
-            })
-        } catch (error: CoreError) {
-            // Core reports parser failures with fixed messages that name the unreadable part.
-            android.util.Log.i("MuxProviderExport", "linkedin local archive import stopped")
-            throw ReadyArchiveFailure("archive", error.message)
-        }
+        importLinkedInStagedArchive(accountId, archiveKey, partial, staging)
     } finally {
         connection.disconnect()
         staging.delete()
+    }
+}
+
+internal suspend fun importLinkedInStagedArchive(accountId: String, archiveKey: String, partial: Boolean, file: File) {
+    try {
+        AndroidCore.call("directory.import", buildJsonObject {
+            put("account_id", accountId)
+            put("archive_key", archiveKey)
+            put("keep_waiting", partial)
+            put("path", file.absolutePath)
+        })
+    } catch (error: CoreError) {
+        // Core reports parser failures with fixed messages that name the unreadable part.
+        android.util.Log.i("MuxProviderExport", "linkedin local archive import stopped")
+        throw ReadyArchiveFailure("archive", error.message)
     }
 }

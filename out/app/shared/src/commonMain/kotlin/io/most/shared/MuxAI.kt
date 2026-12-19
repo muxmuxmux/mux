@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -16,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,10 +36,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,8 +53,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -79,13 +84,16 @@ const val MuxAICardKind = "muxai_card"
 @Serializable
 data class MuxAIProvider(
     val id: String = "",
-    /** chatgpt or endpoint. */
+    /** chatgpt, endpoint or granite. */
     val kind: String = "",
     val label: String = "",
     val baseUrl: String = "",
     val model: String = "",
     val ready: Boolean = false,
     val createdTs: Long = 0,
+    val localState: String = "",
+    val localError: String = "",
+    val downloadSize: Long = 0,
 )
 
 @Serializable
@@ -107,11 +115,50 @@ private data class MuxAINewId(val id: String = "")
 
 suspend fun Api.muxAIOpen(): Long = client.request<MuxAIOpened>("muxai.open").conversationId
 suspend fun Api.muxAIProviders(): MuxAIProviders = client.request("muxai.providers")
+private suspend fun Api.muxAIGraniteDownload() { client.call("muxai.granite.download") }
+private suspend fun Api.muxAIGraniteCancel() { client.call("muxai.granite.cancel") }
 suspend fun Api.muxAINewChatGpt(): String = client.request<MuxAINewId>("muxai.new_chatgpt").id
 suspend fun Api.muxAIAddEndpoint(label: String, baseUrl: String, model: String, key: String): MuxAIProvider =
+    muxAIAddEndpoint(label, baseUrl, model, key, null)
+
+internal suspend fun Api.muxAIAddEndpoint(
+    label: String, baseUrl: String, model: String, key: String, certificate: MuxAIEndpointCertificate?,
+): MuxAIProvider =
     client.request("muxai.add_endpoint", buildJsonObject {
         put("label", label); put("base_url", baseUrl); put("model", model); put("key", key)
+        putEndpointCertificate(certificate)
     })
+internal enum class MuxAIEndpointKeyAction(val title: String, val id: String) {
+    Keep("Keep API key", "keep"), Replace("Replace API key", "replace"), Remove("Remove API key", "remove"),
+}
+
+internal suspend fun Api.muxAIUpdateEndpoint(
+    id: String,
+    label: String,
+    baseUrl: String,
+    model: String,
+    keyAction: MuxAIEndpointKeyAction,
+    key: String,
+): MuxAIProvider = muxAIUpdateEndpoint(id, label, baseUrl, model, keyAction, key, null)
+
+internal suspend fun Api.muxAIUpdateEndpoint(
+    id: String,
+    label: String,
+    baseUrl: String,
+    model: String,
+    keyAction: MuxAIEndpointKeyAction,
+    key: String,
+    certificate: MuxAIEndpointCertificate?,
+): MuxAIProvider = client.request("muxai.update_endpoint", buildJsonObject {
+    put("id", id)
+    put("label", label)
+    put("base_url", baseUrl)
+    put("model", model)
+    put("key_action", keyAction.id)
+    if (keyAction == MuxAIEndpointKeyAction.Replace) put("key", key)
+    putEndpointCertificate(certificate)
+})
+
 suspend fun Api.muxAIRemove(id: String) { client.call("muxai.remove", buildJsonObject { put("id", id) }) }
 suspend fun Api.muxAISelect(id: String, model: String) {
     client.call("muxai.select", buildJsonObject { put("id", id); put("model", model) })
@@ -147,6 +194,9 @@ data class MuxAIItem(
     val usage: MuxAIUsage? = null,
     /** A file, photo or location the user attached (mux-ai.md "Attachments"). */
     val attachment: MuxAIAttachment? = null,
+    val reason: String = "",
+    val calendarEvent: MuxAICalendarEventReceipt? = null,
+    val receiptSources: JsonArray? = null,
 )
 
 /** Token use one model call reported. Cached and reasoning tokens are 0 when not reported. */
@@ -217,6 +267,12 @@ data class MuxAICardResult(
     val canDelete: Boolean = false,
     /** The background send's network ID. */
     val network: String = "",
+    @SerialName("turn_id") val incomingTurnId: String = "",
+    @SerialName("profile_id") val incomingProfile: String = "",
+    @SerialName("input_count") val incomingInputCount: Int = 0,
+    @SerialName("status") val incomingStatus: String = "",
+    @SerialName("reason") val incomingReason: String = "",
+    @SerialName("provider_status") val incomingProviderStatus: Int = 0,
 )
 
 /** The mux assistant history item of a stored item, or null for an item without one. */
@@ -268,18 +324,76 @@ fun muxAIInfoLines(it: MuxAIItem, providers: List<MuxAIProvider> = emptyList()):
 
 /** What a card shows, decided from its stored item alone. */
 sealed interface MuxAICardView {
-    data class ToolCall(val tool: String, val callId: String, val args: List<Pair<String, String>>) : MuxAICardView
+    data class ToolCall(
+        val tool: String, val callId: String, val args: List<Pair<String, String>>, val reason: String = "",
+    ) : MuxAICardView
     /** A result shown on its own, when its call is not in view. */
-    data class ToolResult(val tool: String, val callId: String, val failed: Boolean, val sources: List<String>) : MuxAICardView
+    data class ToolResult(
+        val tool: String, val callId: String, val failed: Boolean, val sources: List<MuxAIToolSource>,
+        val notice: MuxAIToolNotice?, val calendarEvent: MuxAICalendarEventReceipt? = null,
+        val status: String = "",
+        val followUp: MuxAIToolSource? = null,
+        val tracking: MuxAIToolSource? = null,
+    ) : MuxAICardView {
+        val line: String get() = when {
+            notice?.unconfirmed == true -> "Outcome unconfirmed · $tool"
+            failed -> "Tool failed · $tool"
+            calendarEvent != null -> "Calendar event created"
+            followUp != null -> if (tool == "mux.create_matter") "Matter created" else "Matter updated"
+            tracking != null -> "Tracking updated"
+            else -> muxAIToolLine(tool)
+        }
+    }
     data object Compaction : MuxAICardView
     data class Approval(val state: String, val approval: MuxAIApproval, val text: String) : MuxAICardView {
         val summary: String get() = approval.proposal?.summary?.ifBlank { null } ?: approval.action.ifBlank { approval.tool }
-        val detail: List<Pair<String, String>> get() = inertLines(approval.proposal?.detail ?: approval.args)
+        val detail: List<Pair<String, String>> get() = personalInstructionReviewLines(approval.tool, approval.proposal?.detail)
+            ?: inertLines(approval.proposal?.detail ?: approval.args)
     }
     /** error, usage, sign_in or not_eligible. */
     data class Notice(val card: String, val text: String) : MuxAICardView
     /** A background run's result: a rule's, or a scheduled follow-up's under its own [title]. */
     data class RuleRun(val text: String, val attribution: String, val title: String = "Rule run") : MuxAICardView
+    data class IncomingBatch(
+        val turnId: String, val profile: String, val inputCount: Int, val text: String, val matters: List<MuxAIToolSource>,
+        val status: String = "",
+        val reason: String = "",
+        val providerStatus: Int = 0,
+    ) : MuxAICardView {
+        val statusLabel: String get() = when (status) {
+            "capped" -> "Reached the turn limit"
+            "failed" -> "Couldn't finish processing"
+            "cancelled" -> "Processing cancelled"
+            "awaiting_approval" -> "Waiting for approval"
+            else -> ""
+        }
+
+        val reasonLabel: String get() = when (reason) {
+            "provider_auth" -> "Sign in to the selected provider again."
+            "provider_usage_limit" -> "The selected provider reached its usage limit."
+            "context_limit" -> "The batch exceeded the selected provider’s context limit."
+            "provider_not_eligible" -> "The selected account can’t use this provider."
+            "provider_rejected_request" -> "The selected provider rejected the request."
+            "provider_model_unavailable" -> "The selected model is unavailable. Check the model in Mux AI settings."
+            "provider_rejected_model" -> "The provider rejected the selected model. Check the model in Mux AI settings."
+            "provider_rejected_tools" -> "The provider rejected the tool definitions for this run."
+            "provider_rejected_input" -> "The provider rejected the input format for this run."
+            "provider_rejected_option" -> "The provider rejected a request option for this run."
+            "provider_rejected_stream" -> "The provider rejected the run after opening the response."
+            "provider_incomplete_response" -> "The selected provider returned an incomplete response."
+            "provider_unavailable" -> "The selected provider couldn’t complete the response."
+            "output_limit" -> "The response exceeded the processing limit."
+            "inference_deadline" -> "The response took too long."
+            "provider_changed", "provider_read_blocked" -> "Provider approval or access changed during processing."
+            "analyzer_access_changed", "active_profile_changed" -> "Access changed during processing."
+            "incognito" -> "Incognito stopped this turn."
+            "background_off" -> "Background processing was turned off during this turn."
+            "provider_or_scope_stopped" -> "This run did not record a specific cause."
+            else -> ""
+        }.let { label ->
+            if (label.isNotBlank() && providerStatus in 400..499) "$label (HTTP $providerStatus)" else label
+        }
+    }
     /** The note under an attachment the model cannot read. */
     data class AttachmentNote(val text: String) : MuxAICardView
     /**
@@ -297,8 +411,8 @@ sealed interface MuxAICardView {
 }
 
 fun muxAICardView(it: MuxAIItem): MuxAICardView = when (it.kind) {
-    "tool_call" -> MuxAICardView.ToolCall(it.tool, it.callId, inertLines(it.args))
-    "tool_result" -> MuxAICardView.ToolResult(it.tool, it.callId, it.isError, toolResultSources(it.result))
+    "tool_call" -> MuxAICardView.ToolCall(muxAIToolDisplayName(it.tool), it.callId, inertLines(it.args), it.reason)
+    "tool_result" -> muxAIToolResultView(it)
     "compaction" -> MuxAICardView.Compaction
     else -> {
         val r = it.cardResult()
@@ -307,6 +421,12 @@ fun muxAICardView(it: MuxAIItem): MuxAICardView = when (it.kind) {
             "error", "usage", "sign_in", "not_eligible" -> MuxAICardView.Notice(r.card, it.text)
             "rule_run" -> MuxAICardView.RuleRun(it.text, muxAIAttribution(it))
             "followup_run" -> MuxAICardView.RuleRun(it.text, muxAIAttribution(it), title = "Scheduled follow-up")
+            "incoming_batch" -> MuxAICardView.IncomingBatch(
+                r.incomingTurnId, r.incomingProfile, r.incomingInputCount, it.text,
+                if (it.isError || it.synthetic) emptyList() else
+                    it.receiptSources.orEmpty().mapNotNull { record -> matterReceiptSource(record, r.incomingProfile) }.distinctBy { it.link },
+                r.incomingStatus, r.incomingReason, r.incomingProviderStatus,
+            )
             "attachment_note" -> MuxAICardView.AttachmentNote(it.text)
             "auto_sent", "auto_not_sent", "auto_uncertain", "auto_needs_tap" -> muxAIAutoSendView(r, it.text)
             else -> MuxAICardView.Other(it.text)
@@ -336,6 +456,118 @@ fun muxAIAutoSendView(r: MuxAICardResult, text: String): MuxAICardView.AutoSend 
 }
 
 /** A tool card's one collapsed line. */
+data class MuxAIToolNotice(val text: String, val unconfirmed: Boolean = false)
+
+data class MuxAIToolSource(val label: String, val link: String = "", val profile: String = "")
+
+private fun receiptSource(value: JsonElement, kind: String, label: String, expectedProfile: String? = null): MuxAIToolSource? {
+    val record = value as? JsonObject ?: return null
+    if (record["kind"] != JsonPrimitive(kind)) return null
+    val link = (record["local_link"] as? JsonPrimitive)?.content.orEmpty()
+    val profile = (record["profile_id"] as? JsonPrimitive)?.content.orEmpty()
+    if (!isMuxLocalLink(link) || profile.isBlank() || expectedProfile != null && profile != expectedProfile) return null
+    return MuxAIToolSource(label, link, profile)
+}
+
+private fun matterReceiptSource(value: JsonElement, expectedProfile: String? = null): MuxAIToolSource? =
+    receiptSource(value, "followup", "Open Matter", expectedProfile)
+
+private val matterTools = setOf("mux.create_matter", "mux.update_matter", "mux.update_followup")
+
+private fun muxAIToolResultView(it: MuxAIItem): MuxAICardView.ToolResult {
+    val notice = muxAIToolNotice(it)
+    val confirmed = notice == null && !it.isError && !it.synthetic
+    val event = if (confirmed && it.tool == "mux.calendar_create") it.calendarEvent else null
+    val (followUpReceipts, otherReceipts) = it.receiptSources.orEmpty().partition { (it as? JsonObject)?.get("kind") == JsonPrimitive("followup") }
+    val followUp = if (confirmed && it.tool in matterTools) {
+        followUpReceipts.singleOrNull()?.let { matterReceiptSource(it) }
+    } else null
+    val trackingTool = it.tool == "mux.update_matter_tracking"
+    val tracking = if (confirmed && trackingTool) otherReceipts.mapNotNull { receiptSource(it, "tracking", "Open Tracking") }.singleOrNull() else null
+    val sources = if (notice == null && it.tool !in matterTools && !trackingTool)
+        toolResultSources(it.result, JsonArray(otherReceipts)) else emptyList()
+    return MuxAICardView.ToolResult(muxAIToolDisplayName(it.tool), it.callId, it.isError,
+        sources, notice, event,
+        if (notice == null && event == null && followUp == null && tracking == null && !it.isError) toolResultStatus(it) else "",
+        followUp, tracking)
+}
+
+private fun toolResultStatus(it: MuxAIItem): String {
+    val result = (it.result as? JsonObject) ?: return ""
+    if (result["sensitive"] == JsonPrimitive(true)) return "Completed. Private result."
+    val data = result["data"] as? JsonObject ?: return ""
+    if (!it.tool.startsWith("mux.") && !it.tool.startsWith("phone.")) return ""
+    val operationResult = if (it.tool == "mux.get_operation") data["result"] as? JsonObject else null
+    val status = operationResult?.get("status") ?: data["status"] ?: if (it.tool == "mux.get_operation") data["state"] else null
+    return when ((status as? JsonPrimitive)?.content) {
+        "queued" -> "Queued for delivery"
+        "sent" -> "Sent"
+        "delivered" -> "Delivered"
+        "read" -> "Read"
+        "created" -> "Created"
+        "saved" -> "Saved"
+        "done", "completed" -> "Completed"
+        "requested" -> "Requested. Waiting for the provider to confirm."
+        "pending", "waiting_for_user" -> "Waiting for review"
+        "running" -> "In progress"
+        "executed" -> "Dispatched"
+        "declined" -> "Declined"
+        "expired" -> "Expired"
+        "stale" -> "The reviewed action changed."
+        "skipped" -> "Skipped"
+        "deleted" -> "Deleted"
+        "cancelled" -> "Cancelled"
+        "failed" -> "The action failed."
+        else -> when {
+            data["deleted"] == JsonPrimitive(true) -> "Deleted"
+            data["updated"] == JsonPrimitive(true) -> "Updated"
+            it.tool == "mux.save_draft" && data["draft_id"] is JsonPrimitive -> "Draft saved"
+            else -> ""
+        }
+    }
+}
+
+private fun muxAIToolDisplayName(storedTool: String): String = when (storedTool) {
+    "mux.calendar_create" -> "mux.calendar_event_create"
+    "mux.calendar_create_local" -> "mux.calendar_create"
+    else -> storedTool
+}
+
+private fun muxAIToolNotice(it: MuxAIItem): MuxAIToolNotice? {
+    val result = it.result as? JsonObject
+    fun JsonObject?.status() = (this?.get("status") as? JsonPrimitive)?.takeIf { it.isString }?.content
+    val status = result.status()
+    if ((result?.get("data") as? JsonObject).status() in setOf("unknown", "unconfirmed")) {
+        val guidance = if (it.tool in setOf("mux.calendar_create", "mux.calendar_create_local"))
+            "Check Calendar before trying again." else "Check the destination before trying again."
+        return MuxAIToolNotice(guidance, unconfirmed = true)
+    }
+    if (!it.isError || status == "request_not_recognized") return null
+    if (status == "unknown_outcome") return MuxAIToolNotice("The tool did not confirm what happened.", unconfirmed = true)
+    val text = when (status) {
+        "invalid_argument" -> "The tool rejected the arguments."
+        "not_found" -> "The requested item isn’t available."
+        "unsupported" -> "This action isn’t supported for the selected destination or device."
+        "permission_missing" -> when (it.tool) {
+            "mux.calendar_create" -> "Allow Calendar editing in Android before asking to add the event again."
+            "mux.calendar_create_local" -> "Enable the phone calendar in Mux and allow Calendar editing in Android before asking again."
+            else -> "The tool needs a device permission."
+        }
+        "foreground_required" -> "Open Mux to use this tool."
+        "approval_required", "not_permitted", "unauthorized" -> "The tool didn’t have permission for this action."
+        "denied" -> if (result?.get("reason") == JsonPrimitive("approval_policy"))
+            "The approval setting for this action is Never." else "The action was denied."
+        "declined" -> "The action was declined."
+        "stale_review" -> "The reviewed action changed or expired. Review it again."
+        "cancelled" -> "The tool call was cancelled."
+        "rate_limited", "busy" -> "The tool is busy."
+        "timeout" -> "The tool did not respond in time."
+        "unavailable", "temporarily_unavailable" -> "The tool is currently unavailable."
+        else -> "The tool reported an error."
+    }
+    return MuxAIToolNotice(text)
+}
+
 fun muxAIToolLine(tool: String, failed: Boolean = false): String = if (failed) "$tool did not run" else "Used $tool"
 
 /**
@@ -357,18 +589,20 @@ private fun inertValue(v: JsonElement): String = when (v) {
  * Where a tool's result came from: one line per record (kind, network, sender, subject), else the
  * result's status or error. The record body is never shown here.
  */
-fun toolResultSources(result: JsonElement?): List<String> {
-    val obj = result as? JsonObject ?: return emptyList()
+fun toolResultSources(result: JsonElement?, receiptSources: JsonArray? = null): List<MuxAIToolSource> {
+    val obj = result as? JsonObject ?: JsonObject(emptyMap())
     fun JsonObject.s(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-    val records = obj["records"] as? JsonArray
-    if (records != null && records.isNotEmpty()) return records.mapNotNull { r ->
+    val records = (obj["records"] as? JsonArray).orEmpty() + receiptSources.orEmpty()
+    if (records.isNotEmpty()) return records.mapNotNull { r ->
         val rec = r as? JsonObject ?: return@mapNotNull null
         val sender = (rec["sender"] as? JsonObject)?.let { it.s("name").ifBlank { it.s("address") } }.orEmpty()
-        listOf(rec.s("kind"), rec.s("network_id").let { if (it.isBlank()) "" else accountNetworkLabel(it) }, sender, rec.s("subject"))
-            .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null }
+        val label = listOf(rec.s("kind"), rec.s("network_id").let { if (it.isBlank()) "" else accountNetworkLabel(it) }, sender, rec.s("subject"))
+            .filter { it.isNotBlank() }.joinToString(" · ")
+        if (label.isBlank()) null else MuxAIToolSource(label,
+            rec.s("local_link").takeIf(::isMuxLocalLink).orEmpty(), rec.s("profile_id"))
     }
-    (obj["error"] as? JsonObject)?.let { e -> return listOf(e.s("message").ifBlank { e.s("code") }.ifBlank { "Error" }) }
-    obj.s("status").takeIf { it.isNotBlank() }?.let { return listOf("Status: $it") }
+    (obj["error"] as? JsonObject)?.let { e -> return listOf(MuxAIToolSource(e.s("message").ifBlank { e.s("code") }.ifBlank { "Error" })) }
+    obj.s("status").takeIf { it.isNotBlank() }?.let { return listOf(MuxAIToolSource("Status: $it")) }
     return emptyList()
 }
 
@@ -420,20 +654,74 @@ fun MuxAIInfoLines(item: Item) {
  * tool call shows its result's sources and a result whose call is shown draws nothing.
  */
 @Composable
-fun MuxAICard(api: Api, item: Item, items: List<Item>, chat: MuxAIChatState?, onSettings: () -> Unit) {
+fun MuxAICard(
+    api: Api, item: Item, items: List<Item>, chat: MuxAIChatState?, onSettings: () -> Unit, onOpenResult: () -> Unit = {},
+) {
     val mi = item.muxAI() ?: return
+    val openSource = LocalOpenMuxAIToolSource.current
+    val profiles = LocalProfiles.current
+    val active = LocalScreenActive.current
+    val profileNow by rememberUpdatedState(profiles?.active)
+    val activeNow by rememberUpdatedState(active)
+    val scope = rememberCoroutineScope()
+    var sourceError by remember(item.id, profileNow) { mutableStateOf(false) }
+    fun open(source: MuxAIToolSource, accepts: (MuxAILinkDestination) -> Boolean = { true }) {
+        val state = profiles ?: return
+        val profile = state.active
+        val currentScope = state.scopeId ?: EverythingProfileId
+        val targetProfile = source.profile.ifBlank { currentScope }
+        if (openSource == null || !active) return
+        if (targetProfile != profile && targetProfile != currentScope) {
+            sourceError = true
+            return
+        }
+        scope.launch {
+            val destination = try { api.resolveMuxAILink(source.link, targetProfile).takeIf(accepts) }
+            catch (e: Exception) { e.rethrowCancellation(); null }
+            if (!activeNow || profileNow != profile || (destination?.followUpId ?: 0) > 0 && IncognitoState.on) return@launch
+            sourceError = destination == null
+            if (destination != null) {
+                onOpenResult()
+                openSource(source.link, destination, targetProfile)
+            }
+        }
+    }
+    val openLink: ((MuxAIToolSource) -> Unit)? = if (openSource != null && active) ({ source -> open(source) }) else null
+    @Composable
+    fun ExactWriteLinks(result: MuxAICardView.ToolResult?) {
+        if (openLink == null || IncognitoState.on) return
+        result?.followUp?.takeIf { it.profile == profileNow }?.let { source ->
+            TextButton(onClick = { open(source) { it.followUpId > 0 && it.personId == 0L } }) { Text(source.label) }
+        }
+        result?.tracking?.takeIf { it.profile == profileNow }?.let { source ->
+            TextButton(onClick = { open(source) { !IncognitoState.on && it.trackingSourceId > 0 && it.conversationId > 0 && it.item == null } }) {
+                Text(source.label)
+            }
+        }
+    }
     when (val v = muxAICardView(mi)) {
         is MuxAICardView.ToolCall -> {
             val result = remember(items, v.callId) {
                 items.firstNotNullOfOrNull { other -> other.muxAI()?.takeIf { it.kind == "tool_result" && it.callId == v.callId } }
+                    ?.let(::muxAIToolResultView)
             }
-            ToolCard(muxAIToolLine(v.tool, result?.isError == true), v.args, result?.let { toolResultSources(it.result) })
+            ToolCard(result?.line ?: muxAIToolLine(v.tool), v.args, result?.sources, v.reason, result?.notice,
+                detailToolName = v.tool.takeIf { it != mi.tool }, status = result?.status.orEmpty(), onOpenSource = openLink)
+            result?.calendarEvent?.let { MuxAICalendarReceiptCard(api, it, onOpenResult, showHeading = false) }
+            ExactWriteLinks(result)
         }
         is MuxAICardView.ToolResult -> {
             val shown = items.any { other -> other.muxAI()?.let { it.kind == "tool_call" && it.callId == v.callId } == true }
-            if (!shown) ToolCard(muxAIToolLine(v.tool, v.failed), emptyList(), v.sources)
+            if (!shown) {
+                ToolCard(v.line, emptyList(), v.sources, notice = v.notice, detailToolName = v.tool.takeIf { it != mi.tool },
+                    status = v.status, onOpenSource = openLink)
+                v.calendarEvent?.let { MuxAICalendarReceiptCard(api, it, onOpenResult, showHeading = false) }
+                ExactWriteLinks(v)
+            }
         }
-        MuxAICardView.Compaction -> CompactionDivider()
+        MuxAICardView.Compaction -> CompactionDivider(mi.id) {
+            api.client.request<String?>("muxai.compaction_summary", buildJsonObject { put("id", mi.id) })
+        }
         is MuxAICardView.Approval -> ApprovalCard(api, v, chat)
         is MuxAICardView.Notice -> NoticeCard(v, onSettings)
         is MuxAICardView.RuleRun -> CardBox {
@@ -442,6 +730,27 @@ fun MuxAICard(api: Api, item: Item, items: List<Item>, chat: MuxAIChatState?, on
             if (v.attribution.isNotBlank()) Text(v.attribution, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        is MuxAICardView.IncomingBatch -> if (active && canReadIncomingBatch(profiles?.takeIf { it.loaded }?.active, v.profile, IncognitoState.on)) {
+            val input = rememberIncomingBatchInput(api, v)
+            val verified = input?.takeIf { it.available }
+            CardBox {
+                Text("Incoming messages", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                if (v.text.isNotBlank() && (v.statusLabel.isBlank() || v.text != "Incoming processing did not finish")) Text(v.text)
+                if (v.statusLabel.isNotBlank()) Text(v.statusLabel, style = MaterialTheme.typography.bodySmall)
+                if (v.reasonLabel.isNotBlank()) Text(v.reasonLabel, style = MaterialTheme.typography.bodySmall)
+                IncomingBatchSources(v, input, onSource = { source ->
+                    open(MuxAIToolSource("Open source", source.link, v.profile)) {
+                        !IncognitoState.on && it.conversationId == source.conversationId && it.item?.id == source.itemId
+                    }
+                }, enabled = openSource != null)
+                if (openSource != null && verified != null) for ((index, matter) in v.matters.withIndex()) {
+                    TextButton(onClick = { open(matter) { it.followUpId > 0 && it.personId == 0L } }) {
+                        Text(if (v.matters.size == 1) matter.label else "${matter.label} ${index + 1}")
+                    }
+                }
+            }
+            if (verified != null) IncomingBatchTranscript(v.turnId, verified.activity)
+        }
         is MuxAICardView.AttachmentNote -> Text(v.text, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
@@ -449,6 +758,7 @@ fun MuxAICard(api: Api, item: Item, items: List<Item>, chat: MuxAIChatState?, on
         is MuxAICardView.AutoSend -> AutoSendCard(api, v)
         is MuxAICardView.Other -> if (v.text.isNotBlank()) CardBox { Text(v.text) }
     }
+    if (sourceError) Text(MuxAILinkUnavailable, style = MaterialTheme.typography.bodySmall)
 }
 
 /** A background send's log card, with Delete for everyone where the chat supports it. */
@@ -509,39 +819,80 @@ private fun InertLines(lines: List<Pair<String, String>>) {
 }
 
 @Composable
-private fun ToolCard(line: String, args: List<Pair<String, String>>, sources: List<String>?) {
+internal fun ToolCard(
+    line: String, args: List<Pair<String, String>>, sources: List<MuxAIToolSource>?, reason: String = "",
+    notice: MuxAIToolNotice? = null, detailToolName: String? = null, status: String = "",
+    onOpenSource: ((MuxAIToolSource) -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text((if (open) "▾ " else "▸ ") + line, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clickable(onClickLabel = if (open) "Collapse" else "Show details") { open = !open }
                 .padding(horizontal = 8.dp, vertical = 4.dp))
+        if (reason.isNotBlank()) Text(reason, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 20.dp, end = 8.dp, bottom = 4.dp))
+        if (notice != null) Text(notice.text, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 8.dp, bottom = 4.dp))
+        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 8.dp, bottom = 4.dp))
         if (open) Column(Modifier.padding(start = 20.dp, end = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (detailToolName != null) InertLines(listOf("Tool" to detailToolName))
             if (args.isNotEmpty()) {
                 Text("Arguments", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                 InertLines(args)
             }
-            if (sources != null) {
+            if (sources != null && (notice == null || sources.isNotEmpty())) {
                 Text("Sources", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                 if (sources.isEmpty()) Text("None", style = MaterialTheme.typography.bodySmall)
-                for (s in sources) Text(s, style = MaterialTheme.typography.bodySmall)
+                for (source in sources) {
+                    if (source.link.isNotBlank() && onOpenSource != null) {
+                        Text(source.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable(onClickLabel = "Open source") { onOpenSource(source) })
+                    } else Text(source.label, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CompactionDivider() {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun CompactionDivider(id: String, loadSummary: suspend () -> String?) {
+    var open by remember(id) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Read context summary", role = Role.Button) { open = true }
+        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f))
         Text("Earlier messages summarized for the model", style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
         HorizontalDivider(Modifier.weight(1f))
     }
+    if (open) {
+        val summary by produceState<Result<String?>?>(null, id) {
+            value = try {
+                Result.success(loadSummary())
+            } catch (error: Exception) {
+                error.rethrowCancellation()
+                Result.failure(error)
+            }
+        }
+        AlertDialog(onDismissRequest = { open = false }, title = { Text("Context summary") }, text = {
+            when {
+                summary == null -> ContentLoadingIndicator("Loading context summary")
+                summary?.getOrNull() == null -> Text("This summary is unavailable")
+                else -> SelectionContainer {
+                    Text(summary?.getOrNull().orEmpty(), Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } })
+    }
 }
 
 @Composable
-private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatState?) {
+internal fun ApprovalCard(
+    api: Api, v: MuxAICardView.Approval, chat: MuxAIChatState?, allowPersistent: Boolean = true,
+) {
     val scope = rememberCoroutineScope()
     var busy by remember(v.approval.id, v.state) { mutableStateOf(false) }
     var error by remember(v.approval.id) { mutableStateOf<String?>(null) }
@@ -570,7 +921,7 @@ private fun ApprovalCard(api: Api, v: MuxAICardView.Approval, chat: MuxAIChatSta
                 OutlinedButton(enabled = !busy, onClick = { decide(false) }) { Text("Decline") }
             }
             val group = v.approval.proposal?.group.orEmpty()
-            proposalAlwaysAllowLabel(v.approval.proposal)?.let { label ->
+            proposalAlwaysAllowLabel(v.approval.proposal)?.takeIf { allowPersistent }?.let { label ->
                 TextButton(enabled = !busy, onClick = { decide(true, alwaysGroup = group) }) { Text(label) }
             }
         } else {
@@ -622,6 +973,7 @@ fun muxAIAccountName(p: MuxAIProvider): String = p.label.ifBlank { muxAIKindLabe
 fun muxAIKindLabel(kind: String): String = when (kind) {
     "chatgpt" -> "ChatGPT"
     "endpoint" -> "OpenAI-compatible endpoint"
+    "granite" -> "On-device"
     else -> kind
 }
 
@@ -629,7 +981,7 @@ fun muxAIKindLabel(kind: String): String = when (kind) {
 @Composable
 fun MuxAINoAccount(onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Button(onClick = onAdd) { Text("Add a mux assistant account") }
+        Button(onClick = onAdd) { Text("Choose a Mux AI provider") }
     }
 }
 
@@ -661,6 +1013,17 @@ fun MuxAISetup(api: Api, onAdded: (Long) -> Unit) {
     var step by remember { mutableStateOf(MuxAISetupStep.Choose) }
     var chatgptId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var providers by remember(api) { mutableStateOf<MuxAIProviders?>(null) }
+    suspend fun refresh() {
+        try { providers = api.muxAIProviders() }
+        catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+    }
+    LaunchedEffect(api, step) {
+        if (step == MuxAISetupStep.Choose) {
+            refresh()
+            api.client.events.collect { if (it.type() == "network.changed") refresh() }
+        }
+    }
     fun opened() = scope.launch {
         try { onAdded(api.muxAIOpen()) } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
     }
@@ -680,8 +1043,18 @@ fun MuxAISetup(api: Api, onAdded: (Long) -> Unit) {
                     }
                 }
             })
-            SettingsRow("OpenAI-compatible endpoint", "A base URL and an API key, then pick a model.",
+            SettingsRow("OpenAI-compatible endpoint", "An HTTP or HTTPS base URL, an API key if needed, and a model.",
                 onClick = { step = MuxAISetupStep.Endpoint })
+            providers?.providers?.firstOrNull { it.kind == "granite" }?.let { p ->
+                MuxAIGraniteRow(p, selected = providers?.selected?.providerId == p.id) { action ->
+                    scope.launch {
+                        try {
+                            api.runGraniteAction(p, action)
+                            if (action == GraniteAction.Select) onAdded(api.muxAIOpen()) else refresh()
+                        } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                    }
+                }
+            }
         }
         MuxAISetupStep.ChatGpt -> chatgptId?.let { id ->
             ChatGPTSignIn(api, id, onDone = { ok -> if (ok) opened() })
@@ -692,10 +1065,101 @@ fun MuxAISetup(api: Api, onAdded: (Long) -> Unit) {
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }
 
-/**
- * The endpoint form (mux-ai.md "Choosing a model"): once the base URL and key settle, the
- * provider's models fill the dropdown. The base URL that answered is the one saved.
- */
+@Stable
+private class MuxAIEndpointDraftActions {
+    private var approved by mutableStateOf<MuxAIEndpointCertificate?>(null)
+    var challenge by mutableStateOf<MuxAIEndpointCertificate?>(null)
+        private set
+    private var retry: (() -> Unit)? = null
+    var tested by mutableStateOf<MuxAIModelList?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var testing by mutableStateOf(false)
+        private set
+    var saving by mutableStateOf(false)
+        private set
+    val busy: Boolean get() = testing || saving
+
+    fun test(scope: CoroutineScope, request: suspend (MuxAIEndpointCertificate?) -> MuxAIModelList, onListed: (MuxAIModelList) -> Unit) {
+        if (busy) return
+        tested = null
+        error = null
+        testing = true
+        scope.launch {
+            try {
+                val list = request(approved)
+                if (list.certificate != null) ask(list.certificate) { test(scope, request, onListed) }
+                else {
+                    tested = list
+                    onListed(list)
+                }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message ?: "Couldn't test the endpoint."
+            } finally {
+                testing = false
+            }
+        }
+    }
+
+    fun save(
+        scope: CoroutineScope,
+        check: suspend () -> MuxAIEndpointCertificate?,
+        write: suspend (MuxAIEndpointCertificate?) -> Unit,
+    ) {
+        if (busy) return
+        error = null
+        saving = true
+        scope.launch {
+            try {
+                val certificate = if (approved == null) check() else null
+                if (certificate != null) ask(certificate) { save(scope, check, write) }
+                else write(approved)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message ?: "Couldn't save the endpoint."
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    private fun ask(certificate: MuxAIEndpointCertificate, action: () -> Unit) {
+        challenge = certificate
+        retry = action
+    }
+
+    fun allow(certificate: MuxAIEndpointCertificate) {
+        if (certificate != challenge) return
+        approved = certificate
+        challenge = null
+        val action = retry
+        retry = null
+        action?.invoke()
+    }
+
+    fun decline() {
+        challenge = null
+        retry = null
+        error = "The HTTPS certificate wasn't allowed."
+    }
+}
+
+@Composable
+private fun MuxAIEndpointDraftStatus(actions: MuxAIEndpointDraftActions) {
+    actions.tested?.let { result ->
+        val count = result.models.size
+        val unit = if (count == 1) "model" else "models"
+        Text("Connection successful · $count $unit listed", style = MaterialTheme.typography.bodySmall)
+    }
+    actions.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    actions.challenge?.let { certificate ->
+        MuxAIEndpointCertificateDialog(certificate, { actions.allow(certificate) }, actions::decline)
+    }
+}
+
+/** When discovery succeeds, the base URL that answered is the one saved. */
 @Composable
 private fun EndpointForm(api: Api, onBack: () -> Unit, onAdded: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -704,58 +1168,109 @@ private fun EndpointForm(api: Api, onBack: () -> Unit, onAdded: () -> Unit) {
     var model by remember { mutableStateOf("") }
     var customModel by remember { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
-    var models by remember { mutableStateOf<MuxAIModelsState>(MuxAIModelsState.Idle) }
-    var listedBase by remember { mutableStateOf("") }
-    var tries by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(baseUrl, key, tries) {
-        listedBase = ""
-        if (!muxAIDiscoverable(baseUrl)) {
-            models = models.after(MuxAIModelsEvent.Cleared)
-            return@LaunchedEffect
-        }
-        delay(MuxAIDiscoverDebounceMs)
-        models = models.after(MuxAIModelsEvent.Started)
-        try {
-            val list = api.muxAIDiscoverModels(baseUrl.trim(), key.trim())
-            listedBase = list.baseUrl
-            models = models.after(MuxAIModelsEvent.Listed(list.models))
-            model = muxAIPickAfterList(models.listed, model, customModel)
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            models = models.after(MuxAIModelsEvent.Failed(e.message))
-        }
+    val actions = remember(api, baseUrl, key) { MuxAIEndpointDraftActions() }
+    val models = if (actions.testing) MuxAIModelsState.Loading
+    else actions.tested?.let { MuxAIModelsState.Loaded(it.models) } ?: MuxAIModelsState.Idle
+    fun test() = actions.test(scope, { certificate ->
+        api.muxAIDiscoverModels(baseUrl.trim(), key.trim(), certificate = certificate)
+    }) { list ->
+        model = muxAIPickAfterList(list.models, model, customModel)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(label, { label = it }, label = { Text("Label") }, singleLine = true,
+        OutlinedTextField(label, { label = it }, label = { Text("Label") }, singleLine = true, enabled = !actions.busy,
             supportingText = { Text("Optional. Shown under each reply.") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(baseUrl, { baseUrl = it.trim() }, label = { Text("Base URL") }, singleLine = true,
             placeholder = { Text("https://example.com/v1") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(key, { key = it }, label = { Text("API key") }, supportingText = { Text("Leave empty for a local server such as Ollama or LM Studio") }, singleLine = true,
+            supportingText = { Text("HTTP also works with a reachable IP address or host name.") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(), enabled = !actions.busy)
+        OutlinedTextField(key, { key = it }, label = { Text("API key") }, supportingText = { Text("Leave empty if your endpoint does not require a key.") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(), enabled = !actions.busy)
         MuxAIModelDropdown(models, model, modifier = Modifier.fillMaxWidth(),
-            idleHint = "Enter the base URL to list its models.",
+            idleHint = "Optional. You can choose a model after adding the endpoint.",
             onSelect = { m -> customModel = models.listed.none { it.id == m }; model = m },
-            onRetry = { tries++ })
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            onRetry = ::test, enabled = !actions.busy)
+        TextButton(onClick = ::test, enabled = !actions.busy && muxAIDiscoverable(baseUrl)) {
+            Text(if (actions.testing) "Testing…" else "Test")
+        }
+        MuxAIEndpointDraftStatus(actions)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            Button(enabled = !busy && baseUrl.isNotBlank() && model.isNotBlank(), onClick = {
-                busy = true
-                scope.launch {
-                    try {
-                        api.muxAIAddEndpoint(label.trim(), listedBase.ifBlank { baseUrl.trim() }, model.trim(), key.trim())
-                        key = ""; error = null
-                        onAdded()
-                    } catch (e: Exception) {
-                        e.rethrowCancellation(); error = e.message
-                    }
-                    busy = false
+            Button(enabled = !actions.busy && baseUrl.isNotBlank(), onClick = {
+                val base = actions.tested?.baseUrl?.ifBlank { null } ?: baseUrl.trim()
+                actions.save(scope, { api.muxAIEndpointCertificate(base, "") }) { certificate ->
+                    api.muxAIAddEndpoint(label.trim(), base, model.trim(), key.trim(), certificate)
+                    key = ""
+                    onAdded()
                 }
-            }) { Text(if (busy) "Adding…" else "Add") }
-            TextButton(onClick = onBack) { Text("Back") }
+            }) { Text(if (actions.saving) "Adding…" else "Add") }
+            TextButton(onClick = onBack, enabled = !actions.busy) { Text("Back") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EndpointEditor(api: Api, provider: MuxAIProvider, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var label by remember(provider.id) { mutableStateOf(provider.label) }
+    var baseUrl by remember(provider.id) { mutableStateOf(provider.baseUrl) }
+    var model by remember(provider.id) { mutableStateOf(provider.model) }
+    var keyAction by remember(provider.id) { mutableStateOf(MuxAIEndpointKeyAction.Keep) }
+    var key by remember(provider.id) { mutableStateOf("") }
+    val actions = remember(api, provider.id, baseUrl, keyAction, key) { MuxAIEndpointDraftActions() }
+    val hasKey = keyAction != MuxAIEndpointKeyAction.Replace || key.isNotBlank()
+    ModalBottomSheet(onDismissRequest = { if (!actions.busy) onDismiss() }) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Edit endpoint", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(label, { label = it }, label = { Text("Label") }, enabled = !actions.busy,
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Base URL") }, enabled = !actions.busy,
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(model, { model = it }, label = { Text("Model ID") }, enabled = !actions.busy,
+                supportingText = { Text("Optional. Leave blank to keep the saved model.") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("Keep applies the saved API key to the URL you save.",
+                style = MaterialTheme.typography.bodySmall)
+            for (action in MuxAIEndpointKeyAction.entries) {
+                val selected = action == keyAction
+                Row(
+                    Modifier.fillMaxWidth().selectable(selected = selected, enabled = !actions.busy,
+                        role = Role.RadioButton, onClick = { keyAction = action; key = "" }).padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = selected, onClick = null, enabled = !actions.busy)
+                    Spacer(Modifier.width(8.dp))
+                    Text(action.title)
+                }
+            }
+            if (keyAction == MuxAIEndpointKeyAction.Replace) {
+                OutlinedTextField(key, { key = it }, label = { Text("New API key") }, enabled = !actions.busy,
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth())
+            }
+            TextButton(enabled = !actions.busy && hasKey && muxAIDiscoverable(baseUrl), onClick = {
+                actions.test(scope, { certificate ->
+                    api.muxAIDiscoverModels(baseUrl.trim(), key.trim(), provider.id, keyAction, certificate)
+                }) {}
+            }) { Text(if (actions.testing) "Testing…" else "Test") }
+            MuxAIEndpointDraftStatus(actions)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !actions.busy && hasKey && baseUrl.isNotBlank(), onClick = {
+                    val base = actions.tested?.baseUrl?.ifBlank { null } ?: baseUrl.trim()
+                    actions.save(scope, { api.muxAIEndpointCertificate(base, provider.id) }) { certificate ->
+                        api.muxAIUpdateEndpoint(provider.id, label.trim(), base, model.trim(), keyAction, key.trim(), certificate)
+                        key = ""
+                        onSaved()
+                    }
+                }) { Text(if (actions.saving) "Saving…" else "Save") }
+                TextButton(onClick = onDismiss, enabled = !actions.busy) { Text("Cancel") }
+            }
         }
     }
 }
@@ -773,6 +1288,7 @@ fun MuxAISettingsSection(api: Api, onChanged: (MuxAIProviders) -> Unit = {}) {
     var adding by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<MuxAIProvider?>(null) }
+    var editing by remember(api) { mutableStateOf<MuxAIProvider?>(null) }
     LaunchedEffect(api) {
         suspend fun load() {
             try { ps = api.muxAIProviders(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
@@ -797,6 +1313,10 @@ fun MuxAISettingsSection(api: Api, onChanged: (MuxAIProviders) -> Unit = {}) {
         if (ps != null && list.isEmpty()) Text("No mux assistant accounts yet.", modifier = Modifier.padding(16.dp))
         for (p in list) {
             val selected = p.id == ps?.selected?.providerId
+            if (p.kind == "granite") {
+                MuxAIGraniteRow(p, selected) { action -> act { api.runGraniteAction(p, action) } }
+                continue
+            }
             Row(Modifier.fillMaxWidth().selectable(selected = selected, enabled = p.ready, role = Role.RadioButton,
                 onClick = { act { api.muxAISelect(p.id, "") } }).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -805,19 +1325,31 @@ fun MuxAISettingsSection(api: Api, onChanged: (MuxAIProviders) -> Unit = {}) {
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.label.ifBlank { muxAIKindLabel(p.kind) })
-                    Text(listOf(muxAIKindLabel(p.kind), p.model, if (p.ready) "Ready" else "Sign in again")
+                    val status = when {
+                        !p.ready -> "Sign in again"
+                        p.kind == "endpoint" && p.model.isBlank() -> "Choose a model"
+                        else -> "Ready"
+                    }
+                    Text(listOf(muxAIKindLabel(p.kind), p.model, status)
                         .filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                         color = if (p.ready) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
                 }
                 if (p.kind == "chatgpt" && !p.ready) TextButton(onClick = { signingIn = p.id }) { Text("Sign in again") }
+                if (p.kind == "endpoint") TextButton(onClick = { editing = p }) { Text("Edit") }
                 TextButton(onClick = { removing = p }) { Text("Remove") }
             }
-            if (p.ready) MuxAIProviderModelPicker(api, p, onChanged = { act { } }, onError = { error = it },
-                modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 8.dp))
+            if (p.ready) key(p.id, p.baseUrl) {
+                MuxAIProviderModelPicker(api, p, onChanged = { act { } }, onError = { error = it },
+                    eager = p.kind != "endpoint",
+                    modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 8.dp))
+            }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 16.dp)) }
         SettingsRow("Add another account", "Sign in with ChatGPT or an OpenAI-compatible endpoint", onClick = { adding = true })
+    }
+    editing?.let { p ->
+        EndpointEditor(api, p, onDismiss = { editing = null }, onSaved = { editing = null; act { } })
     }
     if (adding) MuxAISetupSheet(api, onDismiss = { adding = false }, onAdded = { adding = false; act { } })
     signingIn?.let { id ->
@@ -837,5 +1369,50 @@ fun MuxAISettingsSection(api: Api, onChanged: (MuxAIProviders) -> Unit = {}) {
             },
             confirmButton = { TextButton(onClick = { removing = null; act { api.muxAIRemove(p.id) } }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
+    }
+}
+
+internal enum class GraniteAction(val label: String) { Download("Download"), Cancel("Cancel"), Select("Select") }
+
+internal fun graniteActions(provider: MuxAIProvider, selected: Boolean): List<GraniteAction> = when (provider.localState) {
+    "needs_download" -> listOf(GraniteAction.Download)
+    "downloading" -> listOf(GraniteAction.Cancel)
+    "downloaded", "ready" -> buildList {
+        if (!selected && provider.ready) add(GraniteAction.Select)
+        if (provider.localError.isNotBlank()) add(GraniteAction.Download)
+    }
+    else -> emptyList()
+}
+
+private suspend fun Api.runGraniteAction(provider: MuxAIProvider, action: GraniteAction) {
+    when (action) {
+        GraniteAction.Download -> muxAIGraniteDownload()
+        GraniteAction.Cancel -> muxAIGraniteCancel()
+        GraniteAction.Select -> muxAISelect(provider.id, "")
+    }
+}
+
+@Composable
+private fun MuxAIGraniteRow(provider: MuxAIProvider, selected: Boolean, onAction: (GraniteAction) -> Unit) {
+    val status = when (provider.localState) {
+        "needs_download" -> if (provider.downloadSize > 0) "1.55 GB download" else "Download required"
+        "downloading" -> "Downloading…"
+        "downloaded" -> if (selected) "Selected" else "Downloaded"
+        "ready" -> if (selected) "Selected · Ready" else "Ready"
+        else -> "Unavailable on this device"
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = null)
+        NetworkIcon(MuxAINetwork, 20)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(muxAIAccountName(provider))
+            Text("On-device text · $status", style = MaterialTheme.typography.bodySmall)
+            if (provider.localError.isNotBlank()) Text(provider.localError, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+        }
+        for (action in graniteActions(provider, selected)) {
+            TextButton(onClick = { onAction(action) }) { Text(action.label) }
+        }
     }
 }

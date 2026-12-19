@@ -1,7 +1,15 @@
 package io.most.shared
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -111,6 +119,40 @@ class AccountsLayoutTest {
     }
 
     @Test
+    fun proofGroupsPairedHistoryOnlyWithItsExactLocalAccount() {
+        val local = account("matrix:local", "matrix", name = "Same label")
+        val different = account("matrix:other", "matrix", name = "Same label")
+        val archived = account("archive:linkedin", "linkedin", name = "Same label").copy(importedPlaceholder = true)
+        val android = account("history:android", "matrix", name = "Same label").copy(
+            peerDeviceId = "android", peerDeviceName = "Android phone", sameProviderAccountId = local.id)
+        val tablet = android.copy(id = "history:tablet", state = "DISCONNECTED", peerDeviceId = "tablet", peerDeviceName = "Tablet")
+        val differentPeer = android.copy(id = "history:other", sameProviderAccountId = "")
+        val unverifiedLinkedIn = android.copy(id = "history:linkedin", network = "linkedin", sameProviderAccountId = archived.id)
+        val importedLinkedIn = unverifiedLinkedIn.copy(id = "history:imported-linkedin", sameProviderAccountId = "",
+            sameImportedAccountId = archived.id)
+        val wrongImportProvider = importedLinkedIn.copy(id = "history:wrong-import-provider", network = "instagram")
+        val wrongImportKind = android.copy(id = "history:wrong-import-kind", sameProviderAccountId = "",
+            sameImportedAccountId = local.id)
+        val archivedMessages = archived.copy(id = "archive:gmessages", network = "gmessages")
+        val phoneMessages = android.copy(id = "history:gmessages", network = "gmessages", sameProviderAccountId = "")
+        val archiveSummary = phoneMessages.copy(id = "history:archive", remoteName = "Imported archive history")
+        val wrongProvider = android.copy(id = "history:gchat", network = "googlechat")
+        val unknownProvider = android.copy(id = "history:unknown", network = "unknown-fixture")
+        val accounts = listOf(local, different, archived, android, tablet, differentPeer, unverifiedLinkedIn,
+            archivedMessages, phoneMessages, archiveSummary, wrongProvider, unknownProvider, importedLinkedIn,
+            wrongImportProvider, wrongImportKind)
+        val layout = accountsLayout(accounts)
+
+        assertEquals(setOf(local, different, archived, archivedMessages, differentPeer, unverifiedLinkedIn,
+            phoneMessages, archiveSummary, wrongProvider, wrongImportProvider, wrongImportKind), layout.groups[AccountGroup.Chats]?.toSet())
+        assertEquals(setOf(android, tablet), layout.pairedHistoryByAccount[local.id]?.toSet())
+        assertEquals(listOf(importedLinkedIn), layout.pairedHistoryByAccount[archived.id])
+        assertEquals(setOf(local.id, archived.id), layout.pairedHistoryByAccount.keys)
+        assertEquals(listOf(unknownProvider), layout.groups[AccountGroup.PairedHistory])
+        assertEquals(layout, accountsLayout(accounts.reversed()))
+    }
+
+    @Test
     fun aWatchedFolderCountsAsSetupBeforeTheFirstImport() {
         val empty = FileImportStatus()
         assertEquals("LinkedIn Import" to "Watching export folder", accountImportLabels("LinkedIn", empty, watching = true, legacy = false))
@@ -165,6 +207,82 @@ class AccountsLayoutTest {
         assertEquals("Logged out by the network", accountHealth(signedOut).label)
         assertTrue(showsAccountRelogin(account("bridge:fixture", "telegram").copy(bridgeId = "telegram")))
         assertTrue(showsAccountRelogin(account("gmail:fixture", "gmail")))
+    }
+
+    @Test
+    fun localLogoutKeepsTheAccountVisibleWithoutAnAttentionBadge() {
+        val active = MostJson.decodeFromString<Account>(
+            """{"id":"instagram:fixture","network":"instagram","state":"CONNECTED","can_logout":true}""",
+        )
+        val loggedOut = MostJson.decodeFromString<Account>(
+            """{"id":"instagram:fixture","network":"instagram","state":"LOGGED_OUT","logged_out_locally":true}""",
+        )
+        assertTrue(active.canLogout)
+        assertFalse(active.loggedOutLocally)
+        assertFalse(loggedOut.canLogout)
+        assertTrue(loggedOut.loggedOutLocally)
+        assertEquals(listOf(active.id), accountsInDisplayOrder(listOf(loggedOut)).map(Account::id))
+        assertEquals(HealthLevel.Unknown, accountHealth(loggedOut).level)
+        assertEquals("Logged out", accountHealth(loggedOut).label)
+        assertTrue(showsAccountRelogin(loggedOut))
+    }
+
+    @Test
+    fun logoutFailurePropagatesAndSendsOnlyTheAccountScopedRequest() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val core = object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                calls += method to params
+                throw CoreError("Couldn't stop this account.")
+            }
+        }
+        val failure = assertFailsWith<CoreError> { Api(core).logoutAccount("instagram:fixture") }
+        assertEquals("Couldn't stop this account.", failure.message)
+        assertEquals(listOf("account.logout" to buildJsonObject { put("account_id", "instagram:fixture") }), calls)
+    }
+
+    @Test
+    fun absentStoriesPreferenceIsOffAndUnsupportedAccountsHaveNoCapability() {
+        val supported = MostJson.decodeFromString<Account>(
+            """{"id":"instagram:alice","can_use_stories":true,"prefs":{"muted":true}}""",
+        )
+        assertTrue(supported.canUseStories)
+        assertFalse(supported.prefs.storiesEnabled)
+        assertTrue(supported.prefs.muted)
+        assertFalse(Account("mail:alice").canUseStories)
+        assertFalse(Account("instagram:bob").prefs.storiesEnabled)
+    }
+
+    @Test
+    fun storyToggleSendsOneExactAccountAndSurfacesFailures() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val core = object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                calls += method to params
+                if (params["stories_enabled"] == JsonPrimitive(false)) throw CoreError("Couldn’t save choices.")
+                return buildJsonObject {
+                    put("id", "instagram:bob")
+                    put("can_use_stories", true)
+                    put("prefs", buildJsonObject { put("stories_enabled", true) })
+                }
+            }
+        }
+        val api = Api(core)
+        val saved = api.setAccountStoriesEnabled("instagram:bob", true)
+        assertEquals("instagram:bob", saved.id)
+        assertTrue(saved.prefs.storiesEnabled)
+        val failure = assertFailsWith<CoreError> { api.setAccountStoriesEnabled("instagram:bob", false) }
+        assertEquals("Couldn’t save choices.", failure.message)
+        assertEquals(listOf(true, false).map { enabled ->
+            "account.set_prefs" to buildJsonObject {
+                put("account_id", "instagram:bob")
+                put("stories_enabled", enabled)
+            }
+        }, calls)
     }
 
     @Test

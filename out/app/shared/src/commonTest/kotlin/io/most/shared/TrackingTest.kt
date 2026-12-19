@@ -19,6 +19,14 @@ import kotlin.test.assertTrue
 
 /** Tracking in the shared UI (tracking.md), with a recording fake core. */
 class TrackingTest {
+    @Test
+    fun followupConnectionOpensItsExactSourceAfterTrackingChatsMerge() {
+        val source = FollowUpLink(kind = "tracking", id = 12, conversationId = 40)
+        assertTrue(source.matches(MuxAILinkDestination(conversationId = 41, trackingSourceId = 12)))
+        assertFalse(source.matches(MuxAILinkDestination(conversationId = 40, trackingSourceId = 21)))
+        assertFalse(source.matches(MuxAILinkDestination(conversationId = 40)))
+    }
+
     /** Answers every call with [answers] by method and records what was asked. */
     private class RecordingCore(val answers: Map<String, JsonElement>) : CoreClient {
         val calls = mutableListOf<Pair<String, JsonObject>>()
