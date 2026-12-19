@@ -24,7 +24,7 @@ func incognitoKey(c *Conversation) string {
 
 func (s *Store) ShowInIncognito(ctx context.Context, c *Conversation) (bool, error) {
 	var exists bool
-	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_pref WHERE scope = ? AND key = ? AND value = '1')`,
+	err := s.queryer().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_pref WHERE scope = ? AND key = ? AND value = '1')`,
 		incognitoScope, incognitoKey(c)).Scan(&exists)
 	return exists, err
 }

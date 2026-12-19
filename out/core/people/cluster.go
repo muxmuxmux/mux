@@ -119,6 +119,7 @@ type ClusterView struct {
 	Title   string           `json:"title"`
 	Reasons []string         `json:"reasons"`
 	Persons []*PersonSummary `json:"persons"`
+	Pairs   [][2]int64       `json:"pairs"`
 	// Details holds what identifies each member beyond its identities, in the order of Persons.
 	Details []*MemberDetail `json:"details"`
 }
@@ -141,7 +142,9 @@ type IdentityAccount struct {
 // the higher tier, then the one in the most pairs, then the more recently active one; the rest
 // follow in the same order (people.md "Suggestions").
 func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) ([]*ClusterView, error) {
-	suggestions, err := e.viewSuggestions(ctx, excluded...)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	suggestions, err := e.viewSuggestionsLocked(ctx, excluded...)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +163,7 @@ func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) (
 	}
 	projected := map[int64]*PersonSummary{}
 	for _, c := range clusters {
-		v := &ClusterView{ID: c.ID, Reasons: c.Reasons, Persons: []*PersonSummary{}}
+		v := &ClusterView{ID: c.ID, Reasons: c.Reasons, Persons: []*PersonSummary{}, Pairs: [][2]int64{}}
 		for _, id := range c.PersonIDs {
 			p, err := e.NearbyContact(ctx, ps[id])
 			if err != nil {
@@ -173,6 +176,11 @@ func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) (
 		}
 		if len(v.Persons) < 2 {
 			continue
+		}
+		for _, pair := range c.Pairs {
+			if projected[pair.PersonIDs[0]] != nil && projected[pair.PersonIDs[1]] != nil {
+				v.Pairs = append(v.Pairs, pair.PersonIDs)
+			}
 		}
 		orderMembers(v.Persons, c.degree)
 		v.Title = v.Persons[0].DisplayName

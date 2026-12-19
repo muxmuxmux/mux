@@ -21,6 +21,16 @@ class SuggestedRepliesTest {
     private val mine = theirs + Item(id = 3, summary = "Yes", fromMe = true)
 
     @Test
+    fun currentIncomingSuggestionLeadsAndDeduplicatesWithoutRerankingLearnedSuggestions() {
+        val learned = listOf(ReplySuggestion("Thanks!"), ReplySuggestion("Sure"), ReplySuggestion("Okay!", hidden = true))
+        val shown = orderedReplyChips(learned, "sure")
+        assertEquals(listOf("sure", "Thanks!"), shown.map { it.text })
+        assertTrue(shown.first().incomingAi)
+        assertEquals(learned[0], shown[1])
+        assertEquals(learned.take(2), orderedReplyChips(learned, null))
+    }
+
+    @Test
     fun languageModelLineFollowsItsState() {
         assertEquals(null, languageModelLine(LanguageModelStatus()))
         assertEquals("Waiting for Wi-Fi", languageModelLine(LanguageModelStatus(state = "waiting_wifi")))

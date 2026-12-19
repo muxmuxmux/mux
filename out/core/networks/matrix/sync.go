@@ -472,6 +472,9 @@ func (c *MatrixClient) observePublicReadPosition(ctx context.Context, room *brid
 // FetchMessages backfills a room: the bundled timeline of the sync that found it, the messages after
 // an anchor (catch-up), or older history before a cursor or anchor.
 func (c *MatrixClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
+	if !localmx.OlderHistoryAllowed(ctx) {
+		return nil, context.Canceled
+	}
 	roomID := id.RoomID(p.Portal.ID)
 	count := p.Count
 	if count <= 0 || count > 100 {
@@ -514,7 +517,14 @@ func (c *MatrixClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessag
 		}
 		evts = reversed(msgs.Chunk)
 		resp.Cursor = networkid.PaginationCursor(msgs.End)
-		resp.HasMore = len(msgs.Chunk) > 0 && msgs.End != ""
+		// A page may contain no visible messages while the source still has a frontier.
+		if msgs.End != "" && msgs.End == from {
+			return nil, errors.New("history provider did not advance its cursor")
+		}
+		resp.HasMore = msgs.End != ""
+	}
+	if !localmx.OlderHistoryAllowed(ctx) {
+		return nil, context.Canceled
 	}
 	var after time.Time
 	if p.Forward && p.AnchorMessage != nil {

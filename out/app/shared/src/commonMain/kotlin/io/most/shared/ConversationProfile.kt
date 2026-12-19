@@ -36,9 +36,10 @@ internal fun ConversationProfilePage(
     onBack: () -> Unit,
     status: String?,
     actions: List<ConversationProfileAction> = emptyList(),
+    floatingActionButton: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    Scaffold(topBar = {
+    Scaffold(floatingActionButton = floatingActionButton, topBar = {
         TopAppBar(
             title = { Text("Conversation profile") },
             navigationIcon = { BackIconButton(onBack) },

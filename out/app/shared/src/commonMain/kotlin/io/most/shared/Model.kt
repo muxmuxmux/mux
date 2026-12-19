@@ -73,6 +73,7 @@ data class Item(
     val hasDeletedContent: Boolean = false,
     val reactions: List<Reaction> = emptyList(),
     val reply: ReplyPreview? = null,
+    val channelThreadRoot: String = "",
     /** Where a gathered item comes from, in a tracking chat or trip (tracking.md "What is in a chat"). */
     val via: ItemVia? = null,
     /** A live location's start, with its newest point (location-sharing.md). */
@@ -81,7 +82,11 @@ data class Item(
     val mentionsMe: Boolean = false,
     /** A poll's question, options and the results that arrived (chat-networks.md "Message features"). */
     val poll: Poll? = null,
+    /** Reached Calendar activity time when it differs from the occurrence's scheduled start. */
+    val activityTs: Long = 0,
 )
+
+internal val Item.timelineTs: Long get() = activityTs.takeIf { it != 0L } ?: ts
 
 /** A poll and its live results; mux never votes (views.md "Bubbles"). */
 @Serializable
@@ -121,6 +126,13 @@ data class Account(
     /** Set while the account needs the user (login-and-health.md "Needs attention"). */
     val attention: AccountAttention? = null,
     val importedPlaceholder: Boolean = false,
+    val canLogout: Boolean = false,
+    val loggedOutLocally: Boolean = false,
+    val canUseStories: Boolean = false,
+    val peerDeviceId: String = "",
+    val peerDeviceName: String = "",
+    val sameProviderAccountId: String = "",
+    val sameImportedAccountId: String = "",
 )
 
 /** The user's settings for one account (login-and-health.md "Account settings"). */
@@ -131,6 +143,7 @@ data class AccountPrefs(
     val contactsSync: String = "",
     /** The account's incoming-call alerts are off; they are on by default (chat-networks.md "Incoming calls"). */
     val callAlertsOff: Boolean = false,
+    val storiesEnabled: Boolean = false,
 )
 
 @Serializable
@@ -206,9 +219,14 @@ data class CookiesParams(
     /** The network's ID and name, for the confirmation sheet and its warning. */
     val networkId: String = "",
     val networkLabel: String = "",
+    /** Set by the login screen to identify the connector's current cookie step. */
+    val stepId: String = "",
     /** The existing account selected for a Messenger browser reconnect. */
     val messengerReconnect: MessengerBrowserReconnect? = null,
 )
+
+internal fun isDiscordVerification(network: String, stepId: String?): Boolean =
+    network == "discord" && stepId == "fi.mau.discord.captcha"
 
 @Serializable
 data class MessengerBrowserReconnect(val userLoginId: String = "", val name: String = "")
@@ -271,7 +289,17 @@ data class DesktopPages(
 }
 
 @Serializable
-data class SearchHit(val kind: String, val ref: Long, val text: String = "", val snippet: String = "", val item: Item? = null)
+data class SearchHit(
+    val kind: String,
+    val ref: Long,
+    val text: String = "",
+    val snippet: String = "",
+    val item: Item? = null,
+    val snippetParts: List<SearchSnippetPart> = emptyList(),
+)
+
+@Serializable
+data class SearchSnippetPart(val text: String, val match: Boolean = false)
 
 /** The networks the email source runs (email.md): Gmail and Outlook. */
 val ReceiveOnlyEmailNetworks = setOf("imap", "pop3")

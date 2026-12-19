@@ -302,7 +302,7 @@ func (s *Store) BlockedIdentityIDs(ctx context.Context) (map[int64]bool, error) 
 // IdentityBlocked reports whether an identity's person is blocked in mux.
 func (s *Store) IdentityBlocked(ctx context.Context, identityID int64) (bool, error) {
 	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_person_identity pi
+	err := s.queryer().QueryRowContext(ctx, `SELECT COUNT(*) FROM most_person_identity pi
 		JOIN most_person_identity pi2 ON pi2.person_id = pi.person_id
 		JOIN most_identity i ON i.id = pi2.identity_id
 		JOIN most_person_mark m ON m.network = i.network AND m.native_id = i.native_id AND m.mark = 'blocked'

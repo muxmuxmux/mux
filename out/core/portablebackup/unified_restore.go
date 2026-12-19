@@ -103,10 +103,15 @@ func selectUnified(ctx context.Context, source, dest string, selection UnifiedSe
 	defer tx.Rollback()
 	networkFilter, args := selectionNetworks(selection)
 	for _, t := range unifiedSchemaTables(original.Schema) {
+		filter := networkFilter
 		if !includes(selection.Categories, t.category) {
-			continue
+			if original.Schema >= 8 || !includes(selection.Categories, "contacts") ||
+				(t.name != "pins" && t.name != "carried_pins") {
+				continue
+			}
+			filter += " AND thread_key LIKE 'person:%'"
 		}
-		query := "INSERT INTO " + t.name + " SELECT " + t.columnNames() + " FROM archive." + t.name + " WHERE " + networkFilter
+		query := "INSERT INTO " + t.name + " SELECT " + t.columnNames() + " FROM archive." + t.name + " WHERE " + filter
 		if _, err = tx.ExecContext(ctx, query, args...); err != nil {
 			return manifest{}, err
 		}
@@ -185,7 +190,7 @@ var mainMaterialization = []materialization{
    JOIN most_person a ON a.id=p.person_id JOIN most_identity b ON b.id=p.identity_id`},
 	{"contact_decisions", `INSERT INTO most_merge_op(op_id,ts,kind,args)
 		SELECT d.op_id,d.timestamp,d.kind,d.args FROM recovery.contact_decisions d
-		WHERE NOT EXISTS (
+		WHERE d.kind IN ('merge','split') AND NOT EXISTS (
 			SELECT 1 FROM json_each(d.args->'$.identities') r
 			WHERE NOT EXISTS (SELECT 1 FROM most_identity i WHERE i.network=r.value->>'$.network' AND i.native_id=r.value->>'$.native_id')
 			UNION ALL SELECT 1 FROM json_each(d.args->'$.off') r
@@ -270,9 +275,9 @@ func materializeRows(ctx context.Context, db *sql.DB, recovery string, statement
 	return tx.Commit()
 }
 
-func materializeStore(ctx context.Context, stage, recovery string, m manifest) error {
+func materializeStore(ctx context.Context, stage, recovery string, m manifest, original *manifest) error {
 	file := filepath.Join(stage, "most.db")
-	if err := migratePreparedDB(ctx, file); err != nil {
+	if err := migratePreparedDB(ctx, file, false); err != nil {
 		return err
 	}
 	options := url.Values{"_foreign_keys": {"on"}, "_journal_mode": {"delete"}}
@@ -284,6 +289,14 @@ func materializeStore(ctx context.Context, stage, recovery string, m manifest) e
 	defer db.Close()
 	if err = materializeRows(ctx, db, recovery, mainMaterialization); err != nil {
 		return err
+	}
+	if original != nil {
+		if err = materializeArchivedReviews(ctx, db, *original); err != nil {
+			return err
+		}
+		if err = materializeArchivedPins(ctx, db, recovery, *original); err != nil {
+			return err
+		}
 	}
 	// This account is a local index over already-ingested photos. It has no
 	// provider session and no import work.
@@ -398,7 +411,7 @@ func prepareUnifiedSnapshot(ctx context.Context, source, parent string, selectio
 	if err = validateUnified(ctx, recovery, selected); err != nil {
 		return UnifiedRestore{}, err
 	}
-	if err = materializeStore(ctx, stage, recovery, selected); err != nil {
+	if err = materializeStore(ctx, stage, recovery, selected, &original); err != nil {
 		return UnifiedRestore{}, err
 	}
 	dormant, err := foldCarried(ctx, recovery, stage, unifiedArchiveID(original), selected)

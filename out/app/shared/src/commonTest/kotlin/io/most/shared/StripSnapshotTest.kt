@@ -1,5 +1,12 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -47,6 +54,65 @@ class StripSnapshotTest {
         assertEquals(listOf(work), snapshotFor(saved, stripProfileKey("work"), now)!!.stories)
         assertEquals(listOf(home), snapshotFor(saved, stripProfileKey(null), now)!!.stories)
         assertNull(snapshotFor(saved, stripProfileKey("family"), now), "a profile without a snapshot shows none, not another's")
+    }
+
+    @Test
+    fun cachedStoriesWaitForCoreToCheckAccountOptIn() {
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject) = error("unexpected Core call: $method")
+        })
+        val profile = "fixture-story-account-opt-in"
+        val graph = GraphUiState(api, profile)
+        val shownAt = nowMillis()
+        val cachedStory = story(1, shownAt)
+        val cachedStatus = story(2, shownAt).copy(preview = GraphStoryPreview(
+            kind = "discord_status", text = "Reading", ts = shownAt, network = "discord", status = true,
+        ))
+        StripSnapshot.saveStories(profile, listOf(cachedStory, cachedStatus), shownAt)
+        graph.seedFromSnapshot()
+        assertEquals(listOf(cachedStatus), graph.storyPeople)
+        assertEquals(listOf(cachedStatus), GraphUiState(api, profile).storyPeople)
+    }
+
+    @Test
+    fun lateStoriesResponseCannotRestoreRingsAfterOptOut() = runTest {
+        val profile = "fixture-story-late-refresh"
+        val shownAt = nowMillis()
+        val optedOutStory = story(1, shownAt)
+        val independentStatus = story(2, shownAt).copy(preview = GraphStoryPreview(
+            kind = "discord_status", text = "Reading", ts = shownAt, network = "discord", status = true,
+        ))
+        val latest = listOf(independentStatus)
+        val olderStarted = CompletableDeferred<Unit>()
+        val finishOlder = CompletableDeferred<Unit>()
+        var calls = 0
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("graph.story_rings", method)
+                assertEquals(JsonPrimitive(profile), params["profile_id"])
+                val people = if (++calls == 1) {
+                    olderStarted.complete(Unit)
+                    finishOlder.await()
+                    listOf(optedOutStory, independentStatus)
+                } else latest
+                return MostJson.encodeToJsonElement(GraphStoryPeople.serializer(), GraphStoryPeople(people))
+            }
+        })
+        val graph = GraphUiState(api, profile).apply { state = "on" }
+        val older = launch { graph.refreshStories() }
+        olderStarted.await()
+
+        graph.refreshStories()
+        assertEquals(latest, graph.storyPeople)
+        finishOlder.complete(Unit)
+        older.join()
+
+        assertEquals(2, calls)
+        assertEquals(latest, graph.storyPeople)
+        assertEquals(latest, StripSnapshot.entry(profile, profilesLoaded = true, now = nowMillis())!!.stories)
     }
 
     @Test

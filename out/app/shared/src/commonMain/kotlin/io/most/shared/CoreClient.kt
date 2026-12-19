@@ -35,9 +35,12 @@ internal fun JsonObject.exchangedPreference(key: String): String? {
 
 /** Typed wrappers for the core API methods the UI uses. */
 class Api(val client: CoreClient) {
+    internal val suggestionReads = SuggestionReads()
     internal val recentEmoji by lazy { RecentEmoji(this) }
     /** Who is typing in which conversation; App runs it (views.md "Channel view"). */
     val typingStore = TypingStore()
+    internal val hubThreadUpdates = HubThreadUpdates()
+    internal val hubUnreadChanges = HubUnreadChanges(hubThreadUpdates::invalidate)
 
     suspend fun hub(limit: Int = 300): List<Conversation> =
         client.request("hub.list", buildJsonObject { put("limit", limit) })

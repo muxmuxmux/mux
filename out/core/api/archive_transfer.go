@@ -343,7 +343,7 @@ func (c *Core) previewArchiveTransfer(ctx context.Context, p archiveTransferPara
 func transferCounts(preview portablebackup.CurrentArchivePreview) map[string]int64 {
 	return map[string]int64{
 		"contacts": preview.Contacts, "history": preview.Items, "graph": preview.GraphRows,
-		"map": preview.MapRows, "accounts": preview.Accounts, "contact_decisions": preview.ContactDecisions,
+		"map": preview.MapRows, "accounts": preview.Accounts, "contact_decisions": preview.ContactDecisions, "contact_pins": preview.ContactPins,
 	}
 }
 
@@ -370,7 +370,7 @@ func (c *Core) applyArchiveTransfer(ctx context.Context, p archiveTransferParams
 		return nil, err
 	}
 	c.discardArchiveTransfer(p.Token)
-	added := map[string]int64{"contacts": result.ContactsAdded, "history": result.ItemsAdded, "graph": result.GraphRowsAdded, "accounts": result.AccountsAdded, "contact_decisions": result.ContactDecisionsAdded}
+	added := map[string]int64{"contacts": result.ContactsAdded, "history": result.ItemsAdded, "graph": result.GraphRowsAdded, "accounts": result.AccountsAdded, "contact_decisions": result.ContactDecisionsAdded, "contact_pins": result.ContactPinsAdded}
 	skipped := map[string]int64{}
 	for category, count := range added {
 		skipped[category] = max(0, r.preview.Counts[category]-count)

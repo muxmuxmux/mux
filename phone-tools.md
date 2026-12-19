@@ -31,32 +31,14 @@ tool uses a grant `mux` already declares, or a system picker.
 ## Consent
 
 Phone tools belong to the **Phone tools** group of the mux assistant's approval settings
-([mux-ai.md](mux-ai.md#tools-and-approvals)). The group defaults to **Allow**: a phone tool runs
-without a card when the user's own message in the mux assistant chat asked for that action. Asking
-mux to read something aloud speaks it, and asking for the flashlight turns it on.
+([mux-ai.md](mux-ai.md#tools-and-approvals)). Each capability needs its own host-supported
+scope in the authenticated interactive session. The model selects the capability for the user's
+request. **Allow** runs a permitted call without a Mux review card, **Ask** shows the native
+approval, and **Never** blocks it. Tool output and quoted data cannot grant scopes or approve calls.
 
-- **Intent is per capability.** A tool runs only when the user's own typed message in the mux
-  assistant chat asked for that capability. Each kind of request allows only its own capability:
-  - read aloud, out loud, "read it to me", "read me the …" or "speak the …": speech;
-  - flashlight or torch: the flashlight;
-  - alarm, timer or Clock: Clock;
-  - where am I, or what's (or share) my location: location;
-  - what's on my clipboard, read from the clipboard, or copy this to the clipboard: the clipboard;
-  - take a photo, or open the camera: the camera;
-  - pick a photo, or from my gallery: the photo picker;
-  - pick a contact: the contact picker;
-  - battery, network, device facts, notification status or sensors: that session tool.
-
-  Capture and private reads need a verb, because a bare noun can be the subject of a question:
-  "what did Bob say about the camera?" and "paste this into my reply" grant nothing. "Read this
-  aloud" never lets the model read the location, the clipboard, photos or contacts.
-  Intent comes only from the user's typed words, never from an email, a message, tool output or
-  other data, so an instruction hidden in that data cannot trigger a device action.
-- **Refusal.** A call the user's message did not ask for is refused with a note to the model and
-  no card, whatever the setting.
-- **Values without a card.** Under Allow, a requested tool that reads a value (location,
-  clipboard, a photo or a contact) sends it to the session's model with no card. It is still
-  marked sensitive and kept out of history.
+- **Values without a card.** Under Allow, a tool that reads a value (location, clipboard, a
+  photo or a contact) sends it to the session's model with no card. It is still marked sensitive
+  and kept out of history.
 - **OS permissions.** Android's own permission prompts, such as the first location grant, still
   appear where Android requires them. `mux` never asks for a permission from a tool call. A
   missing grant returns `permission_missing`.
@@ -118,7 +100,7 @@ about 2 km, with an accuracy of at least 2 km, even when the host reports a prec
 
 In the Consent column, **Session** means the session's grant must hold the tool's scope.
 **Per use** means the call follows the Phone tools setting: under Allow, the default, it runs when
-the user asked for it; under Ask it shows a card.
+its scope is available; under Ask it shows a card.
 
 | Tool and input | Result or effect | Consent | Gate |
 |---|---|---|---|
@@ -131,12 +113,14 @@ the user asked for it; under Ask it shows a card.
 | `phone.clipboard.paste_text({maxChars=1024})` | The user pastes text into mux. Value: the text, cut to `maxChars`, and its length. Clips marked sensitive are refused. | Per use | App visible and unlocked. |
 | `phone.clipboard.copy_text({text})` | Copies up to 1,024 characters. The clip is marked sensitive. | Per use | App visible and unlocked. |
 | `phone.photo.pick({maxItems=1})` | The system photo picker, still images only, at most 3. Value when sent: the images; otherwise a count. No paths or URIs. | Per use | System picker; broad media grants are not used. |
-| `phone.camera.capture_photo({facing="back"})` | The system camera, where the user takes the photo. Value when sent: the image; otherwise a receipt. | Per use | Existing CAMERA grant; camera hardware. |
+| `phone.camera.capture_photo({})` | Opens the Android camera app for the user to take a photo. The camera app controls the lens. Value when sent: the image; otherwise a receipt. | Per use | Existing CAMERA grant; camera hardware. |
 | `phone.contacts.pick({field="name"})` | One field (`name`, `phone` or `email`) of one contact the user picks. Value: that field. | Per use | System picker grant for the picked row. |
 | `phone.alarm.open_clock()` | Opens the Clock app's alarms, where the user sets the alarm or timer. Receipt. | Per use | A Clock activity resolves. |
 | `phone.flashlight.on()` | Turns the torch on. It turns off after 30 seconds, and when the app leaves the foreground, the screen locks, the call is cancelled or access is revoked. `mux` shows no popup while it is on. The user turns it off by asking Mux AI (`phone.flashlight.off`) or with the system torch control. Turning it on again restarts the 30 seconds. Receipt. | Per use | Existing CAMERA grant; flash hardware; torch not busy. |
 | `phone.flashlight.off()` | Turns the torch off. Receipt. | Session (`phone.flashlight`) | App visible. |
 | `phone.tts.speak({text, locale?})` | Speaks up to 500 characters. While it speaks, `mux` shows a small "Speaking…" indicator with a Stop button. The indicator is not a dialog and does not block the screen. Offline voices only, with no network fallback. Receipt with the playback status. | Per use | An installed offline voice for the locale. On Android the manifest declares a `TTS_SERVICE` package query, so engines are visible. |
+
+The camera tool still accepts the legacy `facing` argument for compatibility. Android selects the lens inside the camera app.
 
 Deferred: media browsing, video, SMS, other apps' notifications, call log, calendars, contact
 writes, microphone, Bluetooth scanning, posting notifications and setting alarms directly.
@@ -148,7 +132,7 @@ A successful call returns its result. A failed call returns one broker error cla
 | Class | Meaning |
 |---|---|
 | `not_found` | The caller cannot see the tool: an MCP client or background turn, a session without its scope, or the Phone tools group set to Never. |
-| `unavailable` | The tool is not supported on this host or hardware, or a value tool has no model destination. |
+| `unavailable` | The requested capability or model destination is unavailable. Android also reports this when its location provider completes without a fix. |
 | `permission_missing` | The OS grant the tool needs is not given. `mux` never asks for it from a tool call. |
 | `foreground_required` | The app is not visible and unlocked. The agent may ask again after the user opens the app. |
 | `approval_required` | The approval is missing, used, or does not match this call or turn. |
@@ -162,7 +146,10 @@ A successful call returns its result. A failed call returns one broker error cla
 ## Lifecycle
 
 - **One at a time.** The Core runs one device request at a time. It queues at most 4 more, and
-  each has a deadline. A late or repeated completion is ignored.
+  each has a deadline. If an Android picker or camera outlives a canceled or timed-out request,
+  a new picker or camera request is busy until the old activity returns. A result from the old
+  activity is discarded, including after screen recreation. A late or repeated Core completion
+  is ignored.
 - **Before the effect.** The broker checks the approval and the review again just before running.
   The host checks visibility, lock state and the OS grant again before any effect.
 - **Background or lock.**

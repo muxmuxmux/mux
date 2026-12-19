@@ -13,13 +13,17 @@ import (
 // LANStatus says whether any network wants the Wi-Fi link, and whether one wants it in the
 // background too.
 type LANStatus struct {
-	Want     bool     `json:"want"`
-	Always   bool     `json:"always"`
-	Networks []string `json:"networks"`
+	Want       bool     `json:"want"`
+	Always     bool     `json:"always"`
+	Networks   []string `json:"networks"`
+	DeviceSync bool     `json:"device_sync,omitempty"`
 }
 
 func (c *Core) lanStatus() *LANStatus {
 	st := &LANStatus{Networks: []string{}}
+	if c.deviceSync != nil {
+		st.DeviceSync = c.deviceSync.WantsRendezvous()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, id := range networks.IDs() {
@@ -69,16 +73,25 @@ func (c *Core) handleLAN(method string, params json.RawMessage) (any, bool, erro
 		return c.lanStatus(), true, nil
 	case "lan.link":
 		p, err := parse[struct {
-			Active bool `json:"active"`
+			Active             bool     `json:"active"`
+			BridgeActive       *bool    `json:"bridge_active"`
+			DeviceSyncPrefixes []string `json:"devicesync_ipv4_prefixes"`
 			networks.LANLink
 		}](params)
 		if err != nil {
 			return nil, true, err
 		}
 		var link *networks.LANLink
-		if p.Active {
+		if p.Active && (p.BridgeActive == nil || *p.BridgeActive) {
 			l := p.LANLink
 			link = &l
+		}
+		if c.deviceSync != nil {
+			if p.Active {
+				c.deviceSync.SetRendezvousLink(p.Index, p.DeviceSyncPrefixes)
+			} else {
+				c.deviceSync.SetRendezvousLink(0, nil)
+			}
 		}
 		n := c.setLANLink(link)
 		return map[string]any{"active": link != nil, "networks": n}, true, nil

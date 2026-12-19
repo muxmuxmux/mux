@@ -8,35 +8,77 @@ import (
 	"most/core/toolbroker"
 )
 
-// IntentScope is the set of action families a user's composer submit asked for. The host derives
-// it from the trusted instruction text alone, before any model call; model output, tool data and
-// compaction entries never add to it. A prompt with no action words is read-only: no draft or
-// write tool is offered, and none is invoked if the model asks for one anyway.
+// IntentScope is the host-held scope of actions for a turn. Model output and retrieved
+// data cannot add to it.
 type IntentScope struct {
 	Actions map[string]bool
 	// Denied are exact actions taken out of a family the words allow (WithoutSends).
 	Denied map[string]bool
 }
 
-// Action families. A tool's Action ("chat.send") matches its family prefix ("chat") or the exact
-// action.
+// Action families. A broker tool with several chat actions uses IntentChat as its coarse
+// descriptor and still needs the exact action scope for its arguments.
 const (
 	IntentDraft    = "drafts"
 	IntentChat     = "chat"
 	IntentEmail    = "email"
 	IntentCalendar = "calendar"
 	IntentRule     = "rule"
+	IntentFollowup = "followups"
 )
+
+func requestedAction(verbs string) *regexp.Regexp {
+	return regexp.MustCompile(`(?:^|[.!?,\n]\s*|\b(?:and|then)\s+)(?:please\s+)?` +
+		`(?:(?:can|could|would|will) you (?:please )?|i want you to )?(?:` + verbs + `)\b`)
+}
 
 var intentWords = []struct {
 	family string
 	re     *regexp.Regexp
 }{
 	{IntentDraft, regexp.MustCompile(`\b(draft|compose|write (a|an|the|my)? ?(reply|message|email|note|response)|prepare (a|an)? ?(reply|response|message|email))\b`)},
-	{IntentChat, regexp.MustCompile(`\b(send|reply|respond|forward|react|archive|remind me)\b`)},
-	{IntentEmail, regexp.MustCompile(`\b(send|reply|respond|forward)\b`)},
-	{IntentCalendar, regexp.MustCompile(`\b(schedule|book|reschedule|invite|add (it|this|that|an event|a meeting) to (my )?calendar|create (an |a )?(event|meeting))\b`)},
+	{string(toolbroker.ScopeChatArchive), requestedAction(`(?:un)?archive`)},
+	{string(toolbroker.ScopeChatReact), requestedAction(`react to`)},
+	{string(toolbroker.ScopeChatReminder), requestedAction(`remind me`)},
+	{string(toolbroker.ScopeCalendarCreate), requestedAction(
+		`(?:schedule|reschedule) (?:[a-z][a-z0-9'-]* ){0,3}(?:event|meeting|appointment|call|lunch|dinner|breakfast|checkup|interview|it|this|that)` +
+			`|book (?:a |an |the )?(?:event|meeting|appointment|call|lunch|dinner|breakfast)` +
+			`|invite [^.!?,\n]+ to (?:a |an |the |my )?(?:event|meeting|appointment|call|lunch|dinner|breakfast)` +
+			`|(?:add|put) (?:it|this|that|(?:[a-z][a-z0-9'-]* ){0,3}(?:event|meeting|appointment|call)) (?:to|on) (?:my |the )?calendar` +
+			`|(?:create|add|make) (?:an |a |the )?(?:new )?(?:calendar )?(?:event|meeting|appointment)`)},
+	{IntentFollowup, regexp.MustCompile(`\b(update|edit|change|rename|close|reopen|complete|mark) (my |the |this |that |a )?follow[- ]?up\b`)},
 	{IntentRule, regexp.MustCompile(`\b(whenever|every time|each time|from now on|(create|make|add|set up|change|edit|update|pause|delete|remove) (a |an |my |the |that )?rules?|notify me|alert me|group (my )?notifications|when [^?]* (arrives|comes in|emails me|messages me|writes))\b`)},
+}
+
+const messagePosition = `(?:my |this |that |the )?(?:(?:last|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,3}(?:st|nd|rd|th)) )?message`
+
+var (
+	editMessageRequest   = requestedAction("edit " + messagePosition)
+	deleteMessageRequest = requestedAction("(?:remove|delete) " + messagePosition)
+	messageActionQuote   = regexp.MustCompile(`"(?:[^"\\]|\\.)*(?:"|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|(?:^|[\s:\[({])'[^']*'` +
+		"|`[^`]*(?:`|$)")
+	messageActionReminder = regexp.MustCompile(`\bremind me(?:\s+[^.!?\n,]{0,48})?\s+(?:to|that i (?:should|need to))\b[^.!?\n]*`)
+)
+
+const (
+	ScopeCalendarCreateLocal  toolbroker.Scope = "calendar.create_local"
+	ScopeAssistantDraftSave   toolbroker.Scope = "drafts.save"
+	ScopeAssistantDraftDelete toolbroker.Scope = "drafts.delete"
+)
+
+const localCalendarCommand = `^(?:please )?(?:(?:can|could|would|will) you (?:please )?|i want you to )?(?:create|make|add) (?:(?:a|another|my|the) )?(?:new )?(?:(?:device[- ]local|local|on[- ]device|phone[- ]only|android[- ]local) )?calendar\b`
+
+var createCalendarWords = regexp.MustCompile(localCalendarCommand)
+var calendarEventWords = regexp.MustCompile(`^\s+(event|entry|meeting|appointment|reminder|invitation)\b`)
+var calendarProviderWords = regexp.MustCompile(`\b(on|in|using|under|for|with|to|via|through) ((my|the|a|an|our|work|personal) )*(google|gmail|icloud|apple|iphone|mac|outlook|microsoft|exchange|office ?365|yahoo|caldav|nextcloud|fastmail|proton|zoho|cloud|shared account|work account)\b`)
+
+func requestsDeviceLocalCalendar(text string) bool {
+	match := createCalendarWords.FindStringIndex(text)
+	if match == nil {
+		return false
+	}
+	destination := text[match[1]:]
+	return !calendarEventWords.MatchString(destination) && !calendarProviderWords.MatchString(destination)
 }
 
 // deviceWords map the user's own words to the one phone capability they ask for
@@ -82,10 +124,20 @@ var feedbackWords = []struct {
 func DeriveIntent(instruction string) IntentScope {
 	text := strings.ToLower(instruction)
 	s := IntentScope{Actions: map[string]bool{}}
+	if requestsDeviceLocalCalendar(strings.TrimSpace(text)) {
+		s.Actions[string(ScopeCalendarCreateLocal)] = true
+	}
 	for _, w := range intentWords {
 		if w.re.MatchString(text) {
 			s.Actions[w.family] = true
 		}
+	}
+	messageText := messageActionReminder.ReplaceAllString(messageActionQuote.ReplaceAllString(text, " "), " ")
+	if editMessageRequest.MatchString(messageText) {
+		s.Actions[string(toolbroker.ScopeChatEdit)] = true
+	}
+	if deleteMessageRequest.MatchString(messageText) {
+		s.Actions[string(toolbroker.ScopeChatDelete)] = true
 	}
 	for _, w := range deviceWords {
 		if w.re.MatchString(text) {
@@ -97,16 +149,33 @@ func DeriveIntent(instruction string) IntentScope {
 			s.Actions[string(w.scope)] = true
 		}
 	}
-	if s.Actions[IntentChat] || s.Actions[IntentEmail] {
+	if AsksToSend(text) {
+		s.Actions[string(toolbroker.ScopeChatSend)] = true
+		s.Actions[string(toolbroker.ScopeEmailSend)] = true
+		s.Actions[IntentDraft] = true
+	} else if remindToSend.MatchString(text) {
 		s.Actions[IntentDraft] = true
 	}
 	return s
+}
+
+// ForegroundIntent uses the authenticated turn's action grants.
+func ForegroundIntent(scopes []toolbroker.Scope) IntentScope {
+	actions := make(map[string]bool, len(scopes))
+	for _, scope := range scopes {
+		actions[string(scope)] = true
+	}
+	return IntentScope{Actions: actions}
 }
 
 // Allows reports whether an action ("chat.send", "drafts.write", "rule.create") is in scope.
 func (s IntentScope) Allows(action string) bool {
 	if action == "" || s.Actions == nil || s.Denied[action] {
 		return false
+	}
+	switch action {
+	case string(ScopeCalendarCreateLocal), string(ScopeAssistantDraftSave), string(ScopeAssistantDraftDelete):
+		return s.Actions[action]
 	}
 	family, rest, _ := strings.Cut(action, ".")
 	if family == "mac" {
@@ -122,31 +191,15 @@ func (s IntentScope) Allows(action string) bool {
 	if s.Actions[action] {
 		return true
 	}
+	if action == IntentChat {
+		for _, scope := range toolbroker.ActionScopes {
+			exact := string(scope)
+			if strings.HasPrefix(exact, "chat.") && s.Actions[exact] && !s.Denied[exact] {
+				return true
+			}
+		}
+	}
 	return s.Actions[family]
-}
-
-// DeviceScopes returns the phone capabilities the user's words asked for, for
-// toolbroker.SetIntent.
-func (s IntentScope) DeviceScopes() []toolbroker.Scope {
-	var out []toolbroker.Scope
-	for _, w := range deviceWords {
-		if s.Actions[w.scope] {
-			out = append(out, toolbroker.Scope(w.scope))
-		}
-	}
-	return out
-}
-
-// FeedbackScopes returns the feedback scope when the user's words asked to send feedback, for
-// toolbroker.SetIntent.
-func (s IntentScope) FeedbackScopes() []toolbroker.Scope {
-	var out []toolbroker.Scope
-	for _, w := range feedbackWords {
-		if s.Actions[string(w.scope)] {
-			out = append(out, w.scope)
-		}
-	}
-	return out
 }
 
 // Empty reports a read-only turn.
@@ -163,25 +216,77 @@ func (s IntentScope) BrokerScopes() []toolbroker.Scope {
 	if s.Allows(string(ScopeRuleCreate)) {
 		out = append(out, ScopeRuleCreate)
 	}
+	if s.Allows(string(ScopeFollowupUpdate)) {
+		out = append(out, ScopeFollowupUpdate)
+	}
+	for _, scope := range []toolbroker.Scope{ScopeCalendarCreateLocal, ScopeAssistantDraftSave, ScopeAssistantDraftDelete} {
+		if s.Allows(string(scope)) {
+			out = append(out, scope)
+		}
+	}
 	return out
 }
+
+const ScopeFollowupUpdate toolbroker.Scope = "followups.update"
+const ScopeScheduledFollowupWrite toolbroker.Scope = "scheduled_followups.write"
 
 // ScopeRuleCreate is the action scope of rule proposals (mux-ai.md "Rules").
 const ScopeRuleCreate toolbroker.Scope = "rule.create"
 
-// sendWords are the words that ask mux to send something itself. A request to be reminded to send
-// ("remind me to send Bob the report") asks the user to send, so it is taken out first.
+// Send operations are recognized in the user's instruction after skipping quotes and reminders.
+const timedSendPrefix = `^(?:(?:today|tomorrow)\s+)?at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm))?\s+`
+const blastSendCommand = `send (?:(?:a|the|my|this|that) )?(?:(?:new|saved) )?blast`
+
 var (
-	sendWords    = regexp.MustCompile(`\b(send|reply|respond|forward)\b`)
-	remindToSend = regexp.MustCompile(`\bremind me (to |that i should |that i need to )?(send|reply|respond|forward)\b`)
+	sendWords      = requestedAction(`send|reply|respond|forward`)
+	timedSend      = regexp.MustCompile(timedSendPrefix + `(?:send|reply|respond|forward)\b`)
+	remindToSend   = regexp.MustCompile(`\bremind me (to |that i should |that i need to )?(send|reply|respond|forward)\b`)
+	blastSendWords = requestedAction(blastSendCommand)
+	timedBlastSend = regexp.MustCompile(timedSendPrefix + blastSendCommand + `\b`)
 )
 
-// AsksToSend reports whether a trusted user text (a follow-up's stored instruction, or the user's
-// message that asked for a rule) asks mux itself to send or reply. Background turns may send
-// without a tap only when it does (mux-ai.md "Sending from background turns").
+func sendInstructionText(text string) string {
+	return messageActionReminder.ReplaceAllString(messageActionQuote.ReplaceAllString(strings.ToLower(text), " "), " ")
+}
+
+func blastCommandSpans(text string, command *regexp.Regexp) [][]int {
+	var spans [][]int
+	for _, span := range command.FindAllStringIndex(text, -1) {
+		rest := strings.TrimSpace(text[span[1]:])
+		if rest == "" || strings.ContainsRune(".,!?:", rune(rest[0])) {
+			spans = append(spans, span)
+			continue
+		}
+		word := strings.Fields(rest)[0]
+		switch strings.TrimRight(word, ".,!?:") {
+		case "named", "called", "to", "saying", "with", "now", "again", "and", "then":
+			spans = append(spans, span)
+		}
+	}
+	return spans
+}
+
+func withoutBlastCommand(text string, command *regexp.Regexp) string {
+	var result strings.Builder
+	var written int
+	for _, span := range blastCommandSpans(text, command) {
+		result.WriteString(text[written:span[0]])
+		result.WriteByte(' ')
+		written = span[1]
+	}
+	if written == 0 {
+		return text
+	}
+	result.WriteString(text[written:])
+	return result.String()
+}
+
+// AsksToSend reports whether trusted instructions ask mux itself to send or reply on an
+// ordinary route. Only interactive turns can derive a separate Blast action.
 func AsksToSend(text string) bool {
-	t := remindToSend.ReplaceAllString(strings.ToLower(text), "")
-	return sendWords.MatchString(t)
+	t := strings.TrimSpace(sendInstructionText(text))
+	t = withoutBlastCommand(withoutBlastCommand(t, timedBlastSend), blastSendWords)
+	return sendWords.MatchString(t) || timedSend.MatchString(t)
 }
 
 // WithoutSends is the intent with sending taken out; drafts and the other families stay.

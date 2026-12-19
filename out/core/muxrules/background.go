@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"most/core/muxai"
+	"most/core/prompts"
 )
 
 // Mode is the Background AI setting (mux-ai.md "Background AI setting").
@@ -64,7 +65,7 @@ func (b Background) Validate() error {
 	switch b.Mode {
 	case ModeOff, ModeLimited, ModeUnlimited:
 	default:
-		return invalid("mode: must be off, limited or unlimited")
+		return invalidBackground("mode", nil)
 	}
 	l, m := b.Limits, LimitMaximums
 	for _, f := range []struct {
@@ -78,7 +79,7 @@ func (b Background) Validate() error {
 		{"account_daily_tokens", l.AccountDailyTokens, m.AccountDailyTokens},
 	} {
 		if f.v < 1 || f.v > f.max {
-			return invalid("limits.%s: must be a whole number from 1 to %d", f.name, f.max)
+			return invalidBackground("limit_range", map[string]any{"field": f.name, "maximum": f.max})
 		}
 	}
 	return nil
@@ -94,7 +95,7 @@ func DecodeBackground(raw []byte, cur Background) (Background, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&in); err != nil {
-		return Background{}, invalid("background: expected mode and limits")
+		return Background{}, invalidBackground("decode_settings", nil)
 	}
 	b := Background{Mode: in.Mode, Limits: cur.Limits}
 	if len(in.Limits) > 0 && string(in.Limits) != "null" {
@@ -108,18 +109,26 @@ func DecodeBackground(raw []byte, cur Background) (Background, error) {
 		ld := json.NewDecoder(bytes.NewReader(in.Limits))
 		ld.DisallowUnknownFields()
 		if err := ld.Decode(&l); err != nil {
-			return Background{}, invalid("limits: every limit must be a whole number")
+			return Background{}, invalidBackground("decode_limits", nil)
 		}
 		for name, p := range map[string]*int{"run_calls": l.RunCalls, "run_tokens": l.RunTokens, "run_minutes": l.RunMinutes,
 			"daily_runs": l.DailyRuns, "account_daily_tokens": l.AccountDailyTokens} {
 			if p == nil {
-				return Background{}, invalid("limits.%s: required", name)
+				return Background{}, invalidBackground("required_limit", map[string]any{"field": name})
 			}
 		}
 		b.Limits = BackgroundLimits{RunCalls: *l.RunCalls, RunTokens: *l.RunTokens, RunMinutes: *l.RunMinutes,
 			DailyRuns: *l.DailyRuns, AccountDailyTokens: *l.AccountDailyTokens}
 	}
 	return b, b.Validate()
+}
+
+func invalidBackground(reason string, values map[string]any) error {
+	if values == nil {
+		values = map[string]any{}
+	}
+	values[reason] = true
+	return &ValidationError{Msg: prompts.MustRender("tool-runtime/responses/background-settings-validation.mustache", values)}
 }
 
 // ParseStoredBackground reads the stored setting. Nothing stored, or anything unreadable, is the

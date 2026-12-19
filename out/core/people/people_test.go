@@ -144,6 +144,29 @@ func TestNormalizePhone(t *testing.T) {
 	SetDefaultRegion("CA")
 }
 
+func TestPhoneSearchRequiresRegionForExactNationalNumber(t *testing.T) {
+	before := DefaultRegion()
+	t.Cleanup(func() { SetDefaultRegion(before) })
+	SetDefaultRegion("")
+	const number = "+12065550109"
+	if query := ParsePhoneSearch("(206) 555-0109"); query.Exact != "" || query.Match(number) != NameSubstring {
+		t.Fatalf("unknown region yielded exact national match: %+v", query)
+	}
+	if query := ParsePhoneSearch("00 1 (206) 555-0109"); query.Match(number) != NameExact || query.Match("+14255550109") != NameNoMatch {
+		t.Fatalf("explicit international form lost exact country and number: %+v", query)
+	}
+	if query := ParsePhoneSearch("Fixture 2065550109"); query.Digits != "" {
+		t.Fatalf("name query was interpreted as a phone number: %+v", query)
+	}
+	SetDefaultRegion("GB")
+	if query := ParsePhoneSearch("020 7946-0109"); query.Match("+442079460109") != NameExact {
+		t.Fatalf("national trunk prefix lost its canonical match: %+v", query)
+	}
+	if digits := NationalPhoneSearchDigits("+442079460109", "GB"); digits != "02079460109" || NationalPhoneSearchDigits(number, "GB") != "" {
+		t.Fatalf("wrong regional dial search key: %q", digits)
+	}
+}
+
 func TestEmailKeys(t *testing.T) {
 	cases := map[string]string{
 		"John.Doe+news@GoogleMail.com": "johndoe@gmail.com",

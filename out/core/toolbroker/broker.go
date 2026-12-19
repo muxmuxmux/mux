@@ -51,20 +51,24 @@ type Broker struct {
 }
 
 type session struct {
-	src     Source
-	id      string
-	grant   Grant
-	epoch   uint64
-	limits  Limits
-	reads   *bucket
-	props   *bucket
-	running chan struct{}
+	src          Source
+	id           string
+	grant        Grant
+	epoch        uint64
+	limits       Limits
+	reads        *bucket
+	props        *bucket
+	running      chan struct{}
+	readOnly     bool
+	matterThread bool
+	startedAt    time.Time
 	// intent is the host-verified write intent of the current mux assistant turn.
 	intent []Scope
 	// policy is the live approval settings; SetPolicy changes it without a new epoch.
-	policy Policy
-	// requests maps a client request ID to its proposal, for idempotent proposal creation.
-	requests map[string]string
+	policy       Policy
+	policyBlocks map[Group]uint64
+	requests     map[string]string // request ID to a retained operation
+	preparing    map[string]requestBinding
 }
 
 // New returns an empty broker.
@@ -148,7 +152,7 @@ func (b *Broker) Open(s Session) (Principal, error) {
 	ss := &session{src: s.Source, id: s.ID, grant: s.Grant.clone(), policy: s.Grant.Policy.Clone(), epoch: 1, limits: lim,
 		reads:   newBucket(lim.ReadsPerMinute, lim.ReadBurst),
 		props:   newBucket(lim.ProposalsPerMinute, lim.ProposalsPerMinute),
-		running: make(chan struct{}, lim.Concurrent), requests: map[string]string{}}
+		running: make(chan struct{}, lim.Concurrent), readOnly: s.ReadOnly, matterThread: s.Source == SourceMuxAI && s.MatterThread, startedAt: b.opts.Now(), requests: map[string]string{}}
 	key := randomID(16)
 	b.mu.Lock()
 	b.sessions[key] = ss
@@ -239,9 +243,8 @@ func (b *Broker) Close(p Principal) {
 	b.audit(AuditEntry{Event: AuditRevoked, Source: ss.src, SessionID: ss.id, Outcome: "ok"})
 }
 
-// SetIntent records the write intent the host verified for the current mux assistant turn. Approval tools
-// whose scopes are not all in the intent cannot create proposals for mux assistant sources. An empty
-// intent (a read-only prompt) makes every approval tool unavailable.
+// SetIntent records the action scopes the host allows for the current mux assistant turn.
+// Approval tools outside those scopes cannot create proposals.
 func (b *Broker) SetIntent(p Principal, scopes []Scope) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -274,8 +277,17 @@ func visible(reg Registry, t *Tool, ss *session) bool {
 	if t.Interactive && ss.src != SourceMuxAI {
 		return false
 	}
+	if t.Matter && ss.src != SourceMuxAI && !matterBackground(t, ss) {
+		return false
+	}
+	if t.ExternalOnly && ss.src != SourceMCPClient {
+		return false
+	}
+	if ss.readOnly && (reg == RegistryPhone || t.changes() || !t.Annotations.ReadOnly) {
+		return false
+	}
 	d := ss.policy.Decide(t.Group)
-	if t.GroupOf == nil && d == DecisionNever {
+	if t.GroupOf == nil && d == DecisionNever && !(t.ShowWhenBlocked && ss.src == SourceMuxAI) {
 		return false
 	}
 	if ss.src == SourceMCPClient && t.GroupOf != nil && len(t.OtherGroups) > 0 && d == DecisionNever {
@@ -284,7 +296,7 @@ func visible(reg Registry, t *Tool, ss *session) bool {
 		}
 	}
 	// Background turns cannot show cards: they see a change only in a group set to Allow.
-	if ss.src == SourceMuxAIBackground && (t.changes() || !t.Annotations.ReadOnly) &&
+	if ss.src == SourceMuxAIBackground && !localMatterBackground(t, ss) && (t.changes() || !t.Annotations.ReadOnly) &&
 		(t.GroupOf != nil || d != DecisionAllow || t.Group == GroupDelete || t.AlwaysCard) {
 		return false
 	}
@@ -297,6 +309,22 @@ func visible(reg Registry, t *Tool, ss *session) bool {
 		}
 	}
 	return true
+}
+
+func matterBackground(t *Tool, ss *session) bool {
+	return t.Matter && ss.src == SourceMuxAIBackground && ss.grant.HasScope(ScopeMatterBackground)
+}
+
+func localMatterBackground(t *Tool, ss *session) bool {
+	return t.Group == GroupLocal && t.GroupOf == nil && matterBackground(t, ss)
+}
+
+func actionDecision(t *Tool, ss *session, group Group) Decision {
+	decision := ss.policy.Decide(group)
+	if localMatterBackground(t, ss) && decision == DecisionAsk {
+		return DecisionAllow
+	}
+	return decision
 }
 
 // lookup returns the live session for p, or an unauthorized error.
@@ -328,7 +356,8 @@ func (b *Broker) List(ctx context.Context, p Principal) ([]Descriptor, error) {
 			out = append(out, Descriptor{Registry: reg, Name: t.Name, Title: t.Title,
 				Description: t.Description, InputSchema: t.Input, OutputSchema: t.Output,
 				Annotations: t.Annotations, Scopes: slices.Clone(t.Scopes), Group: t.Group,
-				NeedsApproval: t.listedNeedsCard(ss.policy)})
+				NeedsApproval: !localMatterBackground(t, ss) && t.listedNeedsCard(ss.policy),
+				PolicyBlocked: t.GroupOf == nil && ss.policy.Decide(t.Group) == DecisionNever})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -458,7 +487,7 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 		}
 	}
 
-	c := &Call{Tool: name, Source: ss.src, SessionID: ss.id, Grant: grant, Profile: profile,
+	c := &Call{Tool: name, Source: ss.src, SessionID: ss.id, SessionStartedAt: ss.startedAt, Grant: grant, Profile: profile,
 		Args: args, RequestID: hdr.RequestID, b: b, epoch: epoch, key: p.key, now: b.opts.Now()}
 
 	if ref != "" {
@@ -467,23 +496,41 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 	}
 	group := t.groupFor(c)
 	b.mu.Lock()
-	decision := ss.policy.Decide(group)
+	decision := actionDecision(t, ss, group)
+	backgroundMatter := localMatterBackground(t, ss)
+	policyBlock := ss.policyBlocks[group]
 	b.mu.Unlock()
 	// A background turn never deletes by itself, whatever the policy (mux-ai.md "Background AI turns").
 	if ss.src == SourceMuxAIBackground && group == GroupDelete && decision == DecisionAllow {
 		decision = DecisionAsk
 	}
+	explicitMatter := decision != DecisionNever && t.Matter && t.changes() && group == GroupLocal && ss.src == SourceMuxAI &&
+		t.ExplicitMatterInstruction != nil && t.ExplicitMatterInstruction(c)
+	card := !backgroundMatter && !explicitMatter && t.needsCard(group, decision)
+	if decision != DecisionNever && (card || t.changes()) {
+		if e := b.checkIntent(t, c, ss); e != nil {
+			return fail(e), ss, profile, "", nil
+		}
+		if c.RequestID != "" && !(card && ss.src == SourceMuxAIBackground) {
+			r, op, release := b.claimRequest(c, ss, wait)
+			if r != nil {
+				return r, ss, profile, op, waitFor(wait, r, t, c, op)
+			}
+			defer release()
+		}
+	}
 	switch {
 	case decision == DecisionNever:
-		return fail(Errorf(ErrDenied, "the user blocked %s actions in the approval settings", group)), ss, profile, "", nil
-	case t.needsCard(group, decision):
+		return fail(&Error{Class: ErrDenied, Message: fmt.Sprintf("the user blocked %s actions in the approval settings", group),
+			PolicyBlocked: true}), ss, profile, "", nil
+	case card:
 		if ss.src == SourceMuxAIBackground {
 			return fail(Errorf(ErrApprovalRequired, "this action needs the user's approval, which a background turn cannot ask for")), ss, profile, "", nil
 		}
 		r, op := b.propose(ctx, t, c, ss, wait)
 		return r, ss, profile, op, waitFor(wait, r, t, c, op)
 	case t.changes():
-		r, op := b.autoApprove(ctx, t, c, ss, group, wait)
+		r, op := b.autoApprove(ctx, t, c, ss, group, policyBlock, explicitMatter, wait)
 		return r, ss, profile, op, waitFor(wait, r, t, c, op)
 	}
 	if !ss.reads.take(c.now) {
@@ -496,13 +543,10 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 	return r, ss, profile, "", nil
 }
 
-// autoApprove runs a change in a group the user set to Allow: the same intent, grant and
-// revalidation checks as an approved proposal, without a card. It is audited as allowed by setting.
-func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session, group Group, wait bool) (*Result, string) {
+// autoApprove runs a change authorized for direct dispatch with the same intent, grant and
+// revalidation checks as an approved proposal.
+func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session, group Group, policyBlock uint64, explicitMatter, wait bool) (*Result, string) {
 	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
-	if e := b.checkIntent(t, c, ss); e != nil {
-		return fail(e)
-	}
 	rv, err := safePrepare(ctx, t, c)
 	if err != nil {
 		return fail(AsError(err))
@@ -530,15 +574,59 @@ func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session,
 	if !ss.props.take(c.now) {
 		return fail(Errorf(ErrRateLimited, "action rate limit reached; retry later"))
 	}
+	if e := b.checkDispatchProfile(ctx, c); e != nil {
+		return fail(e)
+	}
+	if explicitMatter && !t.ExplicitMatterInstruction(c) {
+		return fail(Errorf(ErrDenied, "the explicit Matter instruction is no longer active"))
+	}
 	op := "auto_" + randomID(12)
+	var digest string
+	if c.RequestID != "" {
+		digest = canonicalDigest(c.Args)
+	}
+	b.mu.Lock()
+	live, e := b.lookupLocked(Principal{key: c.key, epoch: c.epoch})
+	if e == nil {
+		decision := actionDecision(t, live, group)
+		if decision == DecisionNever || (!explicitMatter && decision != DecisionAllow) || live.policyBlocks[group] != policyBlock {
+			e = Errorf(ErrDenied, "approval settings changed before dispatch; nothing was done")
+		}
+	}
+	if e == nil {
+		e = checkIntentLocked(c, live)
+	}
+	if e == nil && ctx.Err() != nil {
+		e = cancelledDispatch()
+	}
+	if e != nil {
+		b.mu.Unlock()
+		return fail(e)
+	}
+	now := b.opts.Now()
+	var operation *Proposal
+	if c.RequestID != "" {
+		operation = &Proposal{ID: op, Source: c.Source, SessionID: c.SessionID, Tool: t.Name, Group: group,
+			Profile: c.Profile, State: OpExecuting, Created: now, Updated: now, RequestID: c.RequestID,
+			key: c.key, epoch: c.epoch, argsDigest: digest, automatic: true}
+		b.proposals[op], live.requests[c.RequestID] = operation, op
+	}
+	b.mu.Unlock()
 	c.Approved, c.AutoApproved, c.OperationID = true, true, op
 	r, err := safeExecute(ctx, t, c, rv)
-	outcome := "ok"
+	outcome, state := "ok", OpExecuted
 	if err != nil {
 		r = &Result{Error: AsError(err)}
-		outcome = string(r.Error.Class)
+	}
+	if r.Error != nil {
+		outcome, state = string(r.Error.Class), OpFailed
 	}
 	r.Tool = t.Name
+	if operation != nil {
+		b.mu.Lock()
+		operation.State, operation.Updated, operation.Outcome = state, b.opts.Now(), r.redacted()
+		b.mu.Unlock()
+	}
 	b.audit(AuditEntry{Event: AuditAutoApproved, Source: ss.src, SessionID: ss.id, Tool: t.Name,
 		Outcome: outcome, ProfileID: c.Profile, Operation: op})
 	return r, op
@@ -556,12 +644,41 @@ func (b *Broker) SetPolicy(p Principal, pol Policy) error {
 		b.mu.Unlock()
 		return Errorf(ErrUnauthorized, "session is closed")
 	}
-	ss.policy = pol.Clone()
-	ss.grant.Policy = pol.Clone()
+	setSessionPolicyLocked(ss, pol)
 	src, id := ss.src, ss.id
 	b.mu.Unlock()
 	b.audit(AuditEntry{Event: AuditGrantChange, Source: src, SessionID: id, Outcome: "policy"})
 	return nil
+}
+
+// SetAssistantPolicies refreshes the trusted host's interactive and background sessions.
+// Caller validates the policies. External clients keep their separately managed settings.
+func (b *Broker) SetAssistantPolicies(interactive, background Policy) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, ss := range b.sessions {
+		switch ss.src {
+		case SourceMuxAI:
+			setSessionPolicyLocked(ss, interactive)
+		case SourceMuxAIBackground:
+			setSessionPolicyLocked(ss, background)
+		}
+	}
+}
+
+func setSessionPolicyLocked(ss *session, pol Policy) {
+	if ss.src != SourceMCPClient {
+		for _, group := range Groups {
+			if ss.policy.Decide(group) != DecisionNever && pol.Decide(group) == DecisionNever {
+				if ss.policyBlocks == nil {
+					ss.policyBlocks = make(map[Group]uint64)
+				}
+				ss.policyBlocks[group]++
+			}
+		}
+	}
+	ss.policy = pol.Clone()
+	ss.grant.Policy = pol.Clone()
 }
 
 func safeRun(ctx context.Context, f func(context.Context, *Call) (*Result, error), c *Call) (r *Result, err error) {

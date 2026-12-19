@@ -346,7 +346,11 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 			c.recordWake(trigger, ran, started)
 		}
 		next, exact, err := c.nextWake()
-		return map[string]any{"due_ts": next, "exact": exact}, ok, err
+		result := map[string]any{"due_ts": next, "exact": exact}
+		if !ready && exact && next > 0 && next <= c.now().UnixMilli() {
+			result["startup_pending"] = true
+		}
+		return result, ok, err
 
 	case "timers.next":
 		next, exact, err := c.nextWake()
@@ -513,6 +517,9 @@ func (c *Core) nextLoopDue() (int64, error) {
 		}
 		dues = kept
 	}
+	if due := c.nextAnalyzerLoopDue(); due > 0 {
+		dues = append(dues, timerDue{owner: "analyzer", due: due})
+	}
 	next, _ := earliestDue(dues, false)
 	return next, nil
 }
@@ -522,6 +529,10 @@ func (c *Core) nextLoopDue() (int64, error) {
 func (c *Core) publishNextTimer() {
 	// Whatever moved the platform's alarm moves the timer loop's wait too.
 	c.wakeReminderLoop()
+	c.publishPlatformWake()
+}
+
+func (c *Core) publishPlatformWake() {
 	next, exact, err := c.nextWake()
 	if err != nil {
 		return
@@ -578,6 +589,7 @@ func (c *Core) runDue(reason string) []string {
 	c.fireCalendar()
 	c.fireMuxAIFollowups()
 	c.fireGraph(allowed)
+	c.offerAnalyzerOpportunity()
 	return ran
 }
 

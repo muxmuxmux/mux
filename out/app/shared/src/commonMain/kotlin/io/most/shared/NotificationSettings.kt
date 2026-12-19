@@ -10,11 +10,11 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 
 /**
- * The phone's own notification permission for most, and the full-screen permission calls need, each
- * with its state and a way to Android's page for it (views.md "Notification settings").
+ * The host's notification permissions, with the current state and available actions
+ * (views.md "Notification settings").
  */
 @Composable
-expect fun NotificationPermissionRows()
+expect fun NotificationPermissionRows(api: Api)
 
 /**
  * Whether Android lets most's Live Updates be promoted, with a way to Android's switch when it does
@@ -76,8 +76,7 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
         }
     }
 
-    SettingsHeader("This phone")
-    NotificationPermissionRows()
+    NotificationPermissionRows(api)
 
     // Live Updates for deliveries, flights and scheduled rides (tracking.md "Android Live Updates").
     SettingsHeader(settingsItem("live-updates").label)

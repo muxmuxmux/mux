@@ -68,6 +68,68 @@ func TestPeopleSearchFindsSavedIdentityHandle(t *testing.T) {
 	}
 }
 
+func TestFormattedPhoneInInboxAndPeopleSearchKeepsExactProfile(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	priorRegion := people.DefaultRegion()
+	t.Cleanup(func() { people.SetDefaultRegion(priorRegion) })
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed := func(network, name, native, phone string) int64 {
+		t.Helper()
+		person, _ := netPerson(t, c, network, name, native, "Fixture")
+		identity, _, err := c.Store.EnsureIdentity(ctx, network, native, "")
+		must(err)
+		must(c.Store.AddIdentityKey(ctx, identity, "phone", phone))
+		return person
+	}
+	seattle := seed("telegram", "Alice Fixture", "alice-seattle", "+12065550109")
+	otherArea := seed("whatsapp", "Bob Fixture", "bob-other-area", "+14255550109")
+	london := seed("whatsapp", "Carol Fixture", "carol-london", "+442079460109")
+	work, err := c.Store.CreateProfile(ctx, "Fixture work", "", "")
+	must(err)
+	must(c.Store.SetAccountMember(ctx, work.ID, "telegram:1", true))
+	check := func(query, profile string, personID int64) {
+		t.Helper()
+		params := map[string]any{"profile_id": profile, "query": query, "limit": 15}
+		var local []people.PersonSummary
+		must(json.Unmarshal(call(t, c, "people.search", params), &local))
+		params["scope"] = "hub"
+		var hub SearchResponse
+		must(json.Unmarshal(call(t, c, "search.query", params), &hub))
+		var ranked []int64
+		for _, row := range hub.Results {
+			if row.Person != nil {
+				ranked = append(ranked, row.Person.ID)
+			}
+		}
+		if personID == 0 {
+			if len(local) != 0 || len(ranked) != 0 {
+				t.Fatal("out-of-scope formatted number matched")
+			}
+			return
+		}
+		if len(local) != 1 || local[0].ID != personID || len(ranked) != 1 || ranked[0] != personID {
+			t.Fatalf("exact phone person %d not preserved in both search paths: local=%d ranked=%v", personID, len(local), ranked)
+		}
+	}
+	people.SetDefaultRegion("US")
+	for _, query := range []string{"(206) 555-0109", "+1 206 555-0109", "00 1 206 555-0109"} {
+		check(query, store.EverythingProfile, seattle)
+		check(query, work.ID, seattle)
+	}
+	check("555-0109", work.ID, seattle) // Same suffix elsewhere must stay scoped.
+	check("+1 425 555-0109", store.EverythingProfile, otherArea)
+	check("+1 425 555-0109", work.ID, 0)
+	people.SetDefaultRegion("GB")
+	check("020 7946-0109", store.EverythingProfile, london)
+	check("00 44 20 7946 0109", store.EverythingProfile, london)
+}
+
 func TestPeopleSearchRanksExactPrefixThenScopedNameTypo(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := c.ctx

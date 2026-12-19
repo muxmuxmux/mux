@@ -1,15 +1,11 @@
 package io.most.app
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,26 +17,38 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import io.most.shared.AccountExportGuide
-import java.time.Instant
-import java.time.ZoneId
 
 internal data class ProviderBrowserReceipt(
     val key: String, val state: String, val requested: String?, val importedAt: Long,
     val partCount: Int, val completedParts: Int,
 )
 
+internal fun ProviderExportListing.verifiedReadyArchives(): List<ProviderExportEntry> {
+    if (state in setOf(ProviderExportState.Unknown, ProviderExportState.Ambiguous)) return emptyList()
+    return entries.groupBy { it.key }.values.mapNotNull { rows ->
+        rows.singleOrNull()?.takeIf {
+            it.state == ProviderExportState.Ready && it.key.isNotBlank() && it.documentSignature.isNotBlank() &&
+                it.control?.let { control -> !control.disabled && control.role in setOf("button", "link") } == true
+        }
+    }
+}
+
+internal fun ProviderExportListing.currentImportSelection(selected: ProviderExportEntry): ProviderExportEntry? =
+    verifiedReadyArchives().singleOrNull { it.key == selected.key && it.documentSignature == selected.documentSignature }
+
+internal val ProviderExportListing.hasPendingRequest: Boolean get() =
+    state == ProviderExportState.Processing || entries.any { it.state == ProviderExportState.Processing }
+
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 internal fun ProviderExportRows(
     guide: AccountExportGuide, listing: ProviderExportListing, receipts: List<ProviderBrowserReceipt>,
     receiptBindings: Map<String, String>, completedKeys: Set<String>, context: ProviderActionContext,
-    scroll: ScrollState, onAction: (ProviderExportEntry, ProviderActionKind) -> Unit, onRequest: () -> Unit,
+    onAction: (ProviderExportEntry, ProviderActionKind) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 12.dp)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
         .semantics { testTagsAsResourceId = true }.testTag("provider-export-list")) {
-        if (listing.state == ProviderExportState.NoExports)
-            Text("No exports", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-        for (entry in listing.entries) {
+        for (entry in listing.verifiedReadyArchives()) {
             val key = providerExportReceiptKey(guide, entry.key, receiptBindings)
             val receipt = receipts.firstOrNull { it.key == key }
             val local = receipt?.let { ProviderActionReceipt(it.importedAt > 0, it.state == "partial", it.completedParts, it.partCount) }
@@ -61,36 +69,10 @@ internal fun ProviderExportRows(
                 shown.action?.takeIf { it.enabled }?.let { action ->
                     Box(Modifier.testTag("provider-export-row-action-${entry.key}")) {
                         TextButton(onClick = { onAction(entry, action.kind) },
-                            modifier = Modifier.testTag("provider-export-ingest-${entry.key}")) { Text(action.label) }
+                            modifier = Modifier.testTag("provider-export-ingest-${entry.key}")) { Text("Import") }
                     }
                 }
             }
-        }
-        val request = providerRequestPresentation(context, listing.requestAllowed)
-        if (request.enabled) {
-            HorizontalDivider()
-            TextButton(modifier = Modifier.fillMaxWidth().testTag("provider-export-request"), onClick = onRequest) {
-                Text(request.label)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ProviderSavedImports(receipts: List<ProviderBrowserReceipt>, issue: String?) {
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val saved = receipts.filter { it.importedAt > 0 || it.partCount > 0 }
-        if (issue != null) Text("Import history couldn’t be checked.")
-        else if (saved.isEmpty()) Text("No saved imports")
-        else for (receipt in saved) {
-            val state = when {
-                receipt.importedAt > 0 -> "Imported ${Instant.ofEpochMilli(receipt.importedAt).atZone(ZoneId.systemDefault()).toLocalDate()}"
-                receipt.state == "partial" && receipt.completedParts > 0 -> "Partial · ${receipt.completedParts} of ${receipt.partCount} files verified"
-                receipt.state == "partial" -> "Not yet imported"
-                receipt.state == "superseded" -> "Not imported · Replaced by a later attempt"
-                else -> receipt.state.replaceFirstChar(Char::uppercase)
-            }
-            Text("${receipt.requested ?: "Export date unavailable"} · $state", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

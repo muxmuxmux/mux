@@ -22,9 +22,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -135,6 +138,7 @@ private fun Context.contactCard(uri: Uri): PickedFile? {
 
 @Composable
 actual fun rememberPicker(
+    imagesOnly: Boolean,
     onPicked: (PickSource, PickedFile?) -> Unit,
     onError: (String) -> Unit,
     onGalleryPicked: ((List<PickedFile>) -> Unit)?,
@@ -153,13 +157,19 @@ actual fun rememberPicker(
         }
     }
     fun deliver(source: PickSource, work: () -> PickedFile?) = deliver({ onPicked(source, it) }) { work() }
-    val cameraFile = remember { arrayOfNulls<File>(1) }
-    val chatCamera = remember { booleanArrayOf(false) }
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var chatCamera by rememberSaveable { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val f = cameraFile[0]
-        if (!ok || f == null || f.length() == 0L) onPicked(PickSource.Camera, null)
-        else {
-            val normalize = chatCamera[0]
+        val f = cameraPath?.let(::File)
+        cameraPath = null
+        if (!ok) {
+            f?.delete()
+            onPicked(PickSource.Camera, null)
+        } else if (f == null || f.length() == 0L) {
+            f?.delete()
+            onError("Could not read the captured photo")
+        } else {
+            val normalize = chatCamera
             deliver(PickSource.Camera) {
                 if (normalize) normalizeOutgoingPhoto(f, "image/jpeg")
                 describe(f, "image/jpeg", "photo.jpg")
@@ -167,7 +177,9 @@ actual fun rememberPicker(
         }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) onPicked(PickSource.Gallery, null) else deliver(PickSource.Gallery) { context.copyPicked(uri) }
+        if (uri == null) onPicked(PickSource.Gallery, null) else deliver(PickSource.Gallery) {
+            context.copyPicked(uri) ?: throw IllegalStateException("Could not read the selected file")
+        }
     }
     val galleryBatch = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isEmpty()) latestGallery.value?.invoke(emptyList())
@@ -180,17 +192,34 @@ actual fun rememberPicker(
         val uri = res.data?.data
         if (uri == null) onPicked(PickSource.Contact, null) else deliver(PickSource.Contact) { context.contactCard(uri) }
     }
+    fun launchCamera() {
+        val f = File(context.pickDir(), "camera-${UUID.randomUUID()}.jpg")
+        cameraPath = f.path
+        chatCamera = onGalleryPicked != null
+        try {
+            camera.launch(FileProvider.getUriForFile(context, context.fileAuthority(), f))
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            cameraPath = null
+            f.delete()
+            onError(if (e is ActivityNotFoundException) "No camera app is available" else "Could not open the camera")
+        }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCamera() else onError("Camera permission is needed to take a photo")
+    }
     return { source ->
         try {
             when (source) {
                 PickSource.Camera -> {
-                    val f = File(context.pickDir(), "camera-${UUID.randomUUID()}.jpg")
-                    cameraFile[0] = f
-                    chatCamera[0] = onGalleryPicked != null
-                    camera.launch(FileProvider.getUriForFile(context, context.fileAuthority(), f))
+                    if (imagesOnly && context.checkSelfPermission(Manifest.permission.CAMERA) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) cameraPermission.launch(Manifest.permission.CAMERA) else launchCamera()
                 }
                 PickSource.Gallery -> {
-                    val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                    val media = if (imagesOnly) ActivityResultContracts.PickVisualMedia.ImageOnly
+                        else ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                    val request = PickVisualMediaRequest(media)
                     if (onGalleryPicked != null) galleryBatch.launch(request) else gallery.launch(request)
                 }
                 PickSource.File -> file.launch(arrayOf("*/*"))
@@ -198,8 +227,9 @@ actual fun rememberPicker(
                 PickSource.Event -> onPicked(PickSource.Event, null)
                 PickSource.Contact -> contact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
             }
-        } catch (e: ActivityNotFoundException) {
-            onError("No app on this phone can do that")
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            onError(if (e is ActivityNotFoundException) "No app on this phone can do that" else "Could not open the file picker")
         }
     }
 }

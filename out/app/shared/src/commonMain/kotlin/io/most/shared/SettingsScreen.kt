@@ -19,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -67,13 +68,18 @@ fun SettingsScreen(
     embed: @Composable (Screen) -> Unit,
     initial: SettingsSection = SettingsSection.Accounts,
 ) {
+    val active = LocalScreenActive.current
     val profiles = LocalProfiles.current
-    val profileId = profiles?.scopeId ?: EverythingProfileId
+    val suggestionScope = profiles.suggestionScope()
     val profileReady = profiles?.loaded != false
-    var suggestions by remember(api, profileId) { mutableStateOf(0) }
-    LaunchedEffect(api, profileId, profileReady) {
-        if (!profileReady) return@LaunchedEffect
-        suggestions = try { api.suggestionCardCount(profileId) } catch (e: Exception) { e.rethrowCancellation(); 0 }
+    var suggestions by remember(api, suggestionScope) { mutableStateOf(0) }
+    LaunchedEffect(api, suggestionScope, profileReady, active) {
+        if (!profileReady || !active) return@LaunchedEffect
+        suspend fun refreshSuggestions() {
+            suggestions = try { api.suggestionCardCount(suggestionScope) } catch (e: Exception) { e.rethrowCancellation(); 0 }
+        }
+        refreshSuggestions()
+        api.client.events.collect { if (it.type() == "archive.current.changed") refreshSuggestions() }
     }
     val availableGroups = if (platformCapabilities.deviceSources) SettingsGroups else SettingsGroups.filterNot {
         it in setOf(SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery)
@@ -136,7 +142,21 @@ fun SettingsScreen(
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     val screen = selected.screen
                     androidx.compose.runtime.key(selected) {
-                        if (screen != null) embed(screen) else SettingsPage(api, selected, nav, onBack = onBack, showBack = false)
+                        if (screen != null) {
+                            embed(screen)
+                        } else {
+                            val muxChild = selected.parentSection == SettingsSection.MuxAI
+                            val pageNav = if (selected == SettingsSection.MuxAI || muxChild) SettingsNav(
+                                open = { destination ->
+                                    val page = (destination as? Screen.SettingsPage)?.section
+                                    if (page?.parentSection == SettingsSection.MuxAI) selected = page else nav.open(destination)
+                                },
+                                openHubRail = nav.openHubRail,
+                            ) else nav
+                            SettingsPage(api, selected, pageNav,
+                                onBack = { if (muxChild) selected = SettingsSection.MuxAI else onBack() },
+                                showBack = muxChild)
+                        }
                     }
                 }
             }
@@ -280,16 +300,50 @@ internal fun SettingsLinkRow(key: String, nav: SettingsNav, summary: String = ""
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: () -> Unit, showBack: Boolean = true) {
-    Scaffold(topBar = {
+    val page = if (section == SettingsSection.DeviceSync) Screen.Settings else Screen.SettingsPage(section)
+    ReportMuxPageId(page.muxPageId())
+    val topBar: @Composable () -> Unit = {
         TopAppBar(title = { Text(section.title) }, navigationIcon = { if (showBack) BackButton(onBack) })
-    }) { padding ->
+    }
+    if (section == SettingsSection.DeviceSync) {
+        DeviceSyncSettings(api, topBar) { id, title -> nav.open(Screen.Channel(id, title)) }
+        return
+    }
+    Scaffold(topBar = topBar) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             when (section) {
                 SettingsSection.AccountsGlobal -> {
                     GitHubInboxSyncControls(api)
                     AccountHistoryControls(api)
                 }
-                SettingsSection.MuxAI -> MuxAIConfiguration(api)
+                SettingsSection.MuxAI -> {
+                    LocalFloatingMuxAIPreference.current?.let { preference ->
+                        SettingsSwitchRow("Floating Mux AI", "Show the assistant inside Mux",
+                            preference.enabled, enabled = preference.ready && !preference.saving,
+                            onChange = preference::updateEnabled)
+                        preference.error?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                            if (!preference.ready) TextButton(onClick = preference::retry) { Text("Retry") }
+                        }
+                    }
+                    for (page in MuxAISettingsSections) SettingsLinkRow(page.key, nav, page.summary)
+                }
+                SettingsSection.DeviceSync -> Unit
+                SettingsSection.MuxAIAccounts -> MuxAISettingsSection(api)
+                SettingsSection.MuxAIApprovals -> AssistantApprovalSettings(api)
+                SettingsSection.MuxAIRules -> MuxAIRulesPanel(api, LocalProfiles.current?.scopeId, titled = false)
+                SettingsSection.MuxAIScheduled -> MuxAIScheduledPanel(api, LocalProfiles.current?.scopeId)
+                SettingsSection.MuxAIBackground -> MuxAIBackgroundPanel(api)
+                SettingsSection.MuxAIDeviceTools -> {
+                    Text("Device tools are available in chat turns where you ask for a device action. " +
+                        "The Phone tools group in Approvals controls whether they ask.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    SettingsRow("Approvals", "Change the Phone tools permission",
+                        onClick = { nav.go(SettingsSection.MuxAIApprovals.target) },
+                        trailingIcon = SettingsGlyphs.Chevron)
+                }
+                SettingsSection.MuxAIAnalyzer -> AnalyzerSettings(api)
                 SettingsSection.Notifications -> NotificationsPage(api, nav)
                 // One-time codes (views.md "One-time codes").
                 SettingsSection.Codes -> OneTimeCodesPage(api)
@@ -305,9 +359,10 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 // The graph history pass (directory.md "History pass").
                 SettingsSection.GraphHistory -> GraphHistoryPage(api)
                 // Tracking's settings (tracking.md "What the user sees").
-                SettingsSection.Storage -> StorageSettings(
-                    onModels = { nav.open(Screen.VoiceSettings) },
-                )
+                SettingsSection.Storage -> {
+                    SearchIndexSettings(api)
+                    StorageSettings(onModels = { nav.open(Screen.VoiceSettings) })
+                }
                 SettingsSection.Tracking -> Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { TrackingSettingsSection(api) }
                 SettingsSection.Privacy -> PrivacyPage(api, nav)
                 SettingsSection.Battery -> BatteryPage(api, nav)
@@ -372,12 +427,16 @@ private fun MessagingPage(api: Api, nav: SettingsNav) {
 @Composable
 private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
     val profiles = LocalProfiles.current
-    val profileId = profiles?.scopeId ?: EverythingProfileId
+    val suggestionScope = profiles.suggestionScope()
     val profileReady = profiles?.loaded != false
-    var suggestions by remember(api, profileId) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(api, profileId, profileReady) {
+    var suggestions by remember(api, suggestionScope) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(api, suggestionScope, profileReady) {
         if (!profileReady) return@LaunchedEffect
-        suggestions = try { api.suggestionCardCount(profileId) } catch (e: Exception) { e.rethrowCancellation(); null }
+        suspend fun refreshSuggestions() {
+            suggestions = try { api.suggestionCardCount(suggestionScope) } catch (e: Exception) { e.rethrowCancellation(); null }
+        }
+        refreshSuggestions()
+        api.client.events.collect { if (it.type() == "archive.current.changed") refreshSuggestions() }
     }
     SettingsHeader("People")
     SettingsLinkRow("merge", nav, when (val n = suggestions) {

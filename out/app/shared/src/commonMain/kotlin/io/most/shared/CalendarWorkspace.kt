@@ -84,6 +84,8 @@ data class CalendarOccurrence(
     val recurring: Boolean = false,
     val recurrenceRule: String = "",
     val deliveryId: Long = 0,
+    val eventType: String = "",
+    val pictureUri: String = "",
 ) {
     val isDelivery get() = deliveryId > 0
     val key get() = "$calendarId/$eventId/$start"
@@ -225,6 +227,9 @@ data class CalendarSavedNoticeProof(
 }
 
 data class CalendarSaveResult(val eventId: String, val noticeProof: CalendarSavedNoticeProof? = null)
+
+data class CalendarCollectionDraft(val operationId: String, val title: String, val profileId: String)
+data class CalendarCollectionSaveResult(val calendarId: String, val accountId: String)
 
 data class CalendarDraft(
     val calendarId: String,

@@ -195,8 +195,8 @@ export download with no tap.
 - **Settings** shows "Signed in for exports until 24 Nov 2027", the account's address, and **Sign
   out**. Sign out deletes the session at once; new exports then wait until the next sign-in.
   **Forget Google Photos data** deletes it too. **Stop** stops the parts but keeps the session.
-- **A new export starts by itself.** When a new email arrives (and at start and every hour), each
-  export email that is not expired, not started and not older than the schedule is looked at once,
+- **A new export starts by itself.** When mail matching the export notice wording arrives (and at start
+  and every hour), each export email that is not expired, not started and not older than the schedule is looked at once,
   and logged ("Google Photos export email detected": its ID, the parts it lists, whether a stored
   sign-in exists; never a URL or an address). With no stored sign-in (signed out, or a sign-in made
   before it was kept), the export waits and the account shows "Sign in to download the new Google
@@ -516,6 +516,10 @@ picks up by itself, with no new sign-in:
   expire (the email's date, else 7 days after the hand-over). Expired ones are swept at start and
   every hour. This is the export's own copy; the
   [stored Google session](#the-stored-google-session) is kept for the schedule.
+- **Restoring the account row.** At start, Core checks for any indexed photo to determine
+  whether the Google Photos account row needs to be available. It computes full Photos counts
+  once if an account status needs refreshing. This check does not start or change the import
+  queue.
 - **Resuming.** At start (including after a reboot, through the boot receiver that starts the
   service) the core loads the stored queue and its cookies and continues the unfinished parts, one at
   a time, under the Wi-Fi only rule. A `.zip` part resumes with an HTTP `Range` request from the

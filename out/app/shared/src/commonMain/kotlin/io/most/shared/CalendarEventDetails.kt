@@ -30,23 +30,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal val LocalCalendarOpenParticipantChat = staticCompositionLocalOf<((Long) -> Unit)?> { null }
 internal val LocalCalendarOpenEvent = staticCompositionLocalOf<((CalendarEventReference) -> Unit)?> { null }
 internal val LocalCalendarOpenSource = staticCompositionLocalOf<((ActivitySource) -> Unit)?> { null }
 
@@ -79,6 +74,7 @@ internal data class CalendarEventDetail(
     val editOptions: List<CalendarEditOption> = emptyList(),
     val native: Boolean = false,
     val deleteOptions: List<CalendarDeleteOption> = emptyList(),
+    val avatarItem: Item? = null,
 )
 
 internal fun EventPayload.inboxOccurrence(timestamp: Long, zone: String): CalendarOccurrence {
@@ -88,7 +84,7 @@ internal fun EventPayload.inboxOccurrence(timestamp: Long, zone: String): Calend
         organizer?.email.orEmpty(), tz, cancelled, uid,
         providerStart = if (allDay) calendarDay(begin, zone) * CalendarDayMs else begin,
         providerEnd = if (allDay) calendarDay(finish, zone) * CalendarDayMs else finish,
-        recurring = recurring,
+        recurring = recurring, eventType = eventType, pictureUri = pictureUri,
     )
 }
 
@@ -98,20 +94,39 @@ internal fun inboxEventMatches(candidate: CalendarOccurrence, expected: Calendar
         (if (mac && expected.allDay) candidate.start == expected.start else candidate.providerStart == expected.providerStart) &&
         (expected.uid.isBlank() || candidate.uid == expected.uid)
 
+private suspend fun Api.readCalendarOccurrence(
+    expected: CalendarOccurrence, calendar: WorkspaceCalendar, zone: String, fromTimeline: Boolean, profile: String? = null,
+): CalendarOccurrence? {
+    val from = zoneMillis(calendarDay(expected.start, zone), 0, 0, zone)
+    val to = zoneMillis(calendarDay(expected.start, zone) + 1, 0, 0, zone)
+    val ids = setOf(calendar.id)
+    val events = if (calendar.subscription) calendarSubscriptionOccurrences(profile, ids, from, to, zone)
+    else CalendarHook.occurrences?.invoke(ids, from, to, zone).orEmpty()
+    return events.singleOrNull {
+        inboxEventMatches(it, expected, mac = fromTimeline && calendar.accountId.startsWith("maccalendar:"))
+    }
+}
+
+internal suspend fun Api.confirmCalendarReceipt(
+    receipt: MuxAICalendarEventReceipt, profile: String,
+): CalendarEventReference.Occurrence? {
+    if (receipt.profileId != profile || CalendarHook.access.value != CalendarAccess.On) return null
+    val calendar = calendarWorkspace(profile).shown.singleOrNull {
+        !it.subscription && it.id == receipt.calendarId && it.accountId == receipt.accountId
+    } ?: return null
+    val expected = receipt.occurrence()
+    val event = readCalendarOccurrence(expected, calendar, receipt.zone, fromTimeline = false)
+        ?.takeIf { !it.cancelled && it.providerEnd == expected.providerEnd } ?: return null
+    return CalendarEventReference.Occurrence(event, receipt.accountId, receipt.zone)
+}
+
 private suspend fun Api.resolveCalendarEvent(
-    reference: CalendarEventReference, profile: String?, access: CalendarAccess,
+    reference: CalendarEventReference, profile: String?, activeProfile: String, access: CalendarAccess,
 ): CalendarEventDetail? {
     suspend fun readNative(
         expected: CalendarOccurrence, calendar: WorkspaceCalendar, zone: String, fromTimeline: Boolean,
     ): CalendarOccurrence? {
-        val from = zoneMillis(calendarDay(expected.start, zone), 0, 0, zone)
-        val to = zoneMillis(calendarDay(expected.start, zone) + 1, 0, 0, zone)
-        val ids = setOf(calendar.id)
-        val events = if (calendar.subscription) calendarSubscriptionOccurrences(profile, ids, from, to, zone)
-        else CalendarHook.occurrences?.invoke(ids, from, to, zone).orEmpty()
-        return events.singleOrNull {
-            inboxEventMatches(it, expected, mac = fromTimeline && calendar.accountId.startsWith("maccalendar:"))
-        }
+        return readCalendarOccurrence(expected, calendar, zone, fromTimeline, profile)
     }
 
     suspend fun details(
@@ -152,6 +167,7 @@ private suspend fun Api.resolveCalendarEvent(
             editOptions = editable,
             native = native,
             deleteOptions = deletable,
+            avatarItem = fallback?.avatarItem,
         )
     }
 
@@ -166,12 +182,17 @@ private suspend fun Api.resolveCalendarEvent(
             details(event, reference.zone, calendar, settings)
         }
         is CalendarEventReference.Timeline -> {
-            val events = if (reference.itemId == 0L) items(reference.conversationId)
-            else channelTimeline(reference.conversationId,
-                TimelineQuery(afterTs = reference.timestamp, afterId = reference.itemId, limit = 1))
-            val item = events.lastOrNull {
-                it.kind == "event" && !it.redacted && it.conversationId == reference.conversationId &&
-                    (reference.itemId == 0L || it.id == reference.itemId)
+            val item = if (reference.itemId == 0L) {
+                items(reference.conversationId).lastOrNull {
+                    it.kind == "event" && !it.redacted && it.conversationId == reference.conversationId
+                }
+            } else {
+                client.request<Item?>("calendar.timeline_occurrence", buildJsonObject {
+                    put("profile_id", activeProfile)
+                    put("conversation_id", reference.conversationId)
+                    put("item_id", reference.itemId)
+                    put("start", reference.timestamp)
+                })
             } ?: return null
             val payload = item.eventPayload() ?: return null
             val zone = localZoneId()
@@ -184,7 +205,7 @@ private suspend fun Api.resolveCalendarEvent(
                 snapshot, zone, calendarName = payload.calendar, color = parseHexColor(payload.color),
                 details = CalendarOccurrenceDetails(payload.attendees, payload.reminders, payload.organizer,
                     selfStatus = payload.selfStatus.takeUnless { payload.organizedByMe }),
-                meetingUrl = payload.joinUrl, sources = sources,
+                meetingUrl = payload.joinUrl, sources = sources, avatarItem = item,
             )
             try {
                 if (item.accountId.isBlank() || access != CalendarAccess.On) return fallback
@@ -214,18 +235,20 @@ internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetai
     val editor = LocalCalendarEventEditor.current
     val access by CalendarHook.access.collectAsState()
     val version by CalendarHook.changed.collectAsState()
+    val activeProfile = profiles?.active ?: GlobalProfileId
     val profileReady = profiles?.loaded != false && profiles?.scopeId == route.profileId
     var retry by remember(route) { mutableIntStateOf(0) }
     var revision by remember(route) { mutableIntStateOf(0) }
     LaunchedEffect(api, route) {
         api.client.events.collect { event ->
-            if (event.type() in CalendarSettingsEvents) revision++
+            if (event.type() in CalendarSettingsEvents ||
+                (event.type() == "prefs.changed" && (event["key"] as? JsonPrimitive)?.content == ActiveProfilePref)) revision++
         }
     }
-    val result by produceState<Result<CalendarEventDetail?>?>(null, api, route, profileReady, access, version, retry, revision) {
+    val result by produceState<Result<CalendarEventDetail?>?>(null, api, route, profileReady, activeProfile, access, version, retry, revision) {
         value = null
         if (profileReady) value = try {
-            Result.success(api.resolveCalendarEvent(route.event, route.profileId, access))
+            Result.success(api.resolveCalendarEvent(route.event, route.profileId, activeProfile, access))
         } catch (e: Exception) {
             e.rethrowCancellation()
             Result.failure(e)
@@ -279,6 +302,14 @@ internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetai
         ))
     }
     Scaffold(
+        floatingActionButton = {
+            val shown = detail
+            if (shown != null && !deleting) {
+                val eventId = shown.avatarItem?.id ?: (route.event as? CalendarEventReference.Timeline)?.itemId
+                val occurrence = route.event as? CalendarEventReference.Occurrence
+                ReportMuxPageSelection(muxAICalendarPage(calendarDay(shown.event.start, shown.zone), shown.event.title, eventId, occurrence))
+            }
+        },
         topBar = {
             TopAppBar(title = { Text("Event details") }, navigationIcon = { BackIconButton(onBack) },
                 actions = {
@@ -344,120 +375,19 @@ internal fun CalendarDeleteConfirmation(option: CalendarDeleteOption, onDismiss:
 
 internal fun calendarParticipants(organizerAddress: String, details: CalendarOccurrenceDetails?): List<EventPerson> {
     val people = details?.attendees.orEmpty()
+    val organizerEmail = calendarGuestEmail(organizerAddress)?.lowercase()
     val organizer = details?.organizer ?: people.firstOrNull { it.role == "organizer" }
-        ?: people.firstOrNull { organizerAddress.isNotBlank() && it.email.equals(organizerAddress, ignoreCase = true) }
+        ?: people.firstOrNull { organizerEmail != null && it.calendarContactEmail() == organizerEmail }
         ?: organizerAddress.takeIf { it.isNotBlank() }?.let {
             if (calendarGuestEmail(it) != null) EventPerson(email = it) else EventPerson(name = it)
         }
-    return buildList {
+    val seenAddresses = mutableSetOf<String>()
+    return buildList<EventPerson> {
         if (organizer != null) add(organizer.copy(role = "organizer"))
-        addAll(people.filterNot { guest ->
-            guest.role == "organizer" || (organizer != null && organizer.email.isNotBlank() &&
-                guest.email.equals(organizer.email, ignoreCase = true))
-        })
-    }.filter { it.name.isNotBlank() || it.email.isNotBlank() }
-        .distinctBy { person -> person.email.trim().lowercase().ifBlank { "${person.role}/${person.name}" } }
-}
-
-@Serializable
-internal data class CalendarParticipantChat(val personId: Long, val name: String = "", val avatar: String = "")
-
-private fun EventPerson.chatAddress(): String? =
-    calendarGuestEmail(email)?.lowercase()?.takeUnless { role == "resource" }
-
-private suspend fun Api.calendarParticipantChats(
-    profileId: String, emails: List<String>,
-): Map<String, CalendarParticipantChat> =
-    client.request("calendar.participant_chats", buildJsonObject {
-        put("profile_id", profileId)
-        put("emails", JsonArray(emails.map(::JsonPrimitive)))
-    })
-
-@Composable
-internal fun CalendarParticipants(api: Api, organizer: String, details: CalendarOccurrenceDetails?) {
-    val people = remember(organizer, details) { calendarParticipants(organizer, details) }
-    if (people.isEmpty()) return
-    val profiles = LocalProfiles.current
-    val activeProfile = profiles?.takeIf { it.loaded }?.activeProfile?.id
-    val openChat = LocalCalendarOpenParticipantChat.current
-    val emails = people.mapNotNull(EventPerson::chatAddress).distinct()
-    val contacts by produceState<Pair<String?, Map<String, CalendarParticipantChat>>>(
-        null to emptyMap(), api, activeProfile, emails, openChat != null,
-    ) {
-        value = activeProfile to emptyMap()
-        if (activeProfile != null && openChat != null) for (batch in emails.chunked(100)) {
-            val result = try {
-                api.calendarParticipantChats(activeProfile, batch)
-            } catch (e: Exception) {
-                e.rethrowCancellation()
-                emptyMap()
-            }
-            value = activeProfile to (value.second + result)
-        }
-    }
-    val scope = rememberCoroutineScope()
-    val currentEmails by rememberUpdatedState(emails)
-    val screenActive by rememberUpdatedState(LocalScreenActive.current)
-    var opening by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        for (person in people) {
-            val email = person.chatAddress()
-            val match = contacts.second[email]?.takeIf { contacts.first == activeProfile && it.personId > 0 }
-            val title = match?.name.orEmpty().ifBlank { person.name.ifBlank { person.email } }
-            val role = when (person.role) {
-                "organizer" -> "Organizer"
-                "optional" -> "Optional guest"
-                "required" -> "Required guest"
-                "resource" -> "Resource"
-                else -> "Guest"
-            }
-            val response = when (person.status) {
-                "accepted" -> "Going"
-                "declined" -> "Declined"
-                "tentative" -> "Maybe"
-                "invited" -> "Invited"
-                else -> ""
-            }
-            val action = if (activeProfile != null && email != null && match != null && openChat != null) {
-                Modifier.clickable(onClickLabel = "Open chat") {
-                    if (!opening && screenActive && profiles?.activeProfile?.id == activeProfile) {
-                        opening = true
-                        scope.launch {
-                            try {
-                                val current = api.calendarParticipantChats(activeProfile, listOf(email))[email]
-                                if (current?.personId == match.personId && profiles.activeProfile.id == activeProfile &&
-                                    screenActive && email in currentEmails
-                                ) {
-                                    openChat(match.personId)
-                                }
-                            } catch (e: Exception) {
-                                e.rethrowCancellation()
-                            } finally {
-                                opening = false
-                            }
-                        }
-                    }
-                }
-            } else Modifier
-            Row(
-                Modifier.fillMaxWidth().then(action).padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Avatar(title, "", match?.avatar.orEmpty(), api, size = 32)
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.bodyMedium)
-                    Text(listOf(role, response).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (match != null && openChat != null) {
-                    Icon(Glyphs.Chat, contentDescription = null, modifier = Modifier.size(20.dp))
-                } else if (email != null) {
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(person.email.trim())) }) { Text("Copy email") }
-                }
-            }
-        }
+        addAll(people.filterNot { it.role == "organizer" })
+    }.filter { person ->
+        (person.name.isNotBlank() || person.email.isNotBlank()) &&
+            (calendarGuestEmail(person.email)?.lowercase()?.let(seenAddresses::add) ?: true)
     }
 }
 

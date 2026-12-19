@@ -26,6 +26,27 @@ CREATE TABLE IF NOT EXISTS most_archive_contact_superseded (
 );
 `
 
+const archiveContactReviewsSchema = `
+ALTER TABLE most_archive_contact_decision RENAME TO most_archive_contact_decision_v61;
+DROP INDEX most_archive_contact_decision_id_idx;
+CREATE TABLE most_archive_contact_decision (
+	archive_id TEXT NOT NULL REFERENCES most_current_archive(id) ON DELETE CASCADE,
+	op_id TEXT NOT NULL,
+	ts INTEGER NOT NULL,
+	kind TEXT NOT NULL CHECK (kind IN ('merge','split','dismiss')),
+	args TEXT NOT NULL,
+	PRIMARY KEY (archive_id, op_id)
+) WITHOUT ROWID;
+INSERT INTO most_archive_contact_decision SELECT * FROM most_archive_contact_decision_v61;
+DROP TABLE most_archive_contact_decision_v61;
+CREATE INDEX most_archive_contact_decision_id_idx ON most_archive_contact_decision(op_id);
+CREATE TABLE most_contact_review_undo (
+	op_id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL CHECK (kind IN ('merge','dismiss')),
+	args TEXT NOT NULL
+) WITHOUT ROWID;
+`
+
 type ArchiveContactDecision struct {
 	ID, Kind, Args string
 	TS             int64
@@ -47,6 +68,8 @@ func (d ArchiveContactDecision) Valid() bool {
 		Identities []archiveDecisionRef `json:"identities"`
 		Off        []archiveDecisionRef `json:"off"`
 		From       []archiveDecisionRef `json:"from"`
+		A          []archiveDecisionRef `json:"a"`
+		B          []archiveDecisionRef `json:"b"`
 	}
 	decoder := json.NewDecoder(bytes.NewBufferString(d.Args))
 	decoder.DisallowUnknownFields()
@@ -55,18 +78,22 @@ func (d ArchiveContactDecision) Valid() bool {
 	}
 	switch d.Kind {
 	case "merge":
-		if len(args.Identities) < 2 || len(args.Off)+len(args.From) != 0 {
+		if len(args.Identities) < 2 || len(args.Off)+len(args.From)+len(args.A)+len(args.B) != 0 {
 			return false
 		}
 	case "split":
-		if len(args.Identities) != 0 || len(args.Off) == 0 || len(args.From) == 0 {
+		if len(args.Identities)+len(args.A)+len(args.B) != 0 || len(args.Off) == 0 || len(args.From) == 0 {
+			return false
+		}
+	case "dismiss":
+		if len(args.Identities)+len(args.Off)+len(args.From) != 0 || len(args.A) == 0 || len(args.B) == 0 {
 			return false
 		}
 	default:
 		return false
 	}
 	seen := make(map[archiveDecisionRef]bool)
-	for _, group := range [][]archiveDecisionRef{args.Identities, args.Off, args.From} {
+	for _, group := range [][]archiveDecisionRef{args.Identities, args.Off, args.From, args.A, args.B} {
 		for _, ref := range group {
 			if seen[ref] || ref.Network == "" || ref.Network == "mux_archive" || len(ref.Network) > 64 ||
 				ref.NativeID == "" || len(ref.NativeID) > 4096 {
@@ -116,6 +143,7 @@ func applyArchiveContactDecisions(ctx context.Context, tx *sql.Tx, archive Curre
 			VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`, archive.ID, decision.ID, decision.TS, decision.Kind, decision.Args); err != nil {
 			return err
 		}
+		receipt.ContactDecisionsApplied++
 		if !exists {
 			receipt.ContactDecisionsAdded++
 		}
@@ -155,8 +183,8 @@ func supersedeArchiveContactGroups(ctx context.Context, tx *sql.Tx, archive Curr
 				JOIN most_current_archive_identity i ON i.contact_id=oldContact.id
 				JOIN json_each(d.args) groups
 				JOIN json_each(groups.value) ref
-				WHERE d.archive_id=newer.archive_id
-					AND d.ts>coalesce((SELECT max(ts) FROM most_archive_contact_decision prior WHERE prior.archive_id=oldOrigin.archive_id),0)
+				WHERE d.archive_id=newer.archive_id AND d.kind IN ('merge','split')
+					AND d.ts>coalesce((SELECT max(ts) FROM most_archive_contact_decision prior WHERE prior.archive_id=oldOrigin.archive_id AND prior.kind IN ('merge','split')),0)
 					AND ref.value->>'$.network'=i.network AND ref.value->>'$.native_id'=i.native_id
 			)
 		ORDER BY newer.archive_id
@@ -202,6 +230,9 @@ func archiveContactConflictCount(ctx context.Context, db readQueryer, input Curr
 }
 
 func archiveContactDecisionConflict(ctx context.Context, db readQueryer, d ArchiveContactDecision) (bool, error) {
+	if d.Kind == "dismiss" {
+		return false, nil
+	}
 	var conflict bool
 	err := db.QueryRowContext(ctx, `
 		WITH mapped AS MATERIALIZED (

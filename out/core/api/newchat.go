@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/provisionutil"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
 	"most/core/networks"
@@ -22,6 +23,9 @@ import (
 // Starting 1:1 chats and creating groups (chat-networks.md "Starting chats and groups",
 // views.md "New conversation" and "Reply channel"). Nothing here runs unless the UI asks, and the
 // UI asks only after an explicit tap.
+
+// The pinned LinkedIn connector creates a chat by posting a preset message.
+var errLinkedInChatCreation = errors.New("Start new LinkedIn chats and groups in LinkedIn")
 
 // NetworkChatCaps is what one network can do for new conversations.
 type NetworkChatCaps struct {
@@ -64,6 +68,8 @@ func networkDisplayName(network string) string {
 		return "GitHub"
 	case "bitchat":
 		return "Bitchat"
+	case muxChatNetwork:
+		return "Mux messages"
 	case "localsend":
 		return "LocalSend"
 	case "kdeconnect":
@@ -85,6 +91,13 @@ func networkDisplayName(network string) string {
 // chatLogin returns a logged-in bridgev2 login of a network: the one of accountID when given and
 // logged in, otherwise the first logged-in one by login ID.
 func (c *Core) chatLogin(network, accountID string) (*bridgeHandle, *bridgev2.UserLogin, error) {
+	if network == "instagram" && accountID != "" {
+		if acc, err := c.Store.GetAccount(c.ctx, accountID); err != nil {
+			return nil, nil, err
+		} else if acc != nil && acc.LoggedOutLocally() {
+			return nil, nil, errAccountLoggedOut
+		}
+	}
 	h, logins, err := c.chatLogins(network)
 	if err != nil {
 		return h, nil, err
@@ -129,9 +142,15 @@ func (c *Core) chatLogins(network string) (*bridgeHandle, []*bridgev2.UserLogin,
 	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
 	var logins []*bridgev2.UserLogin
 	for _, l := range all {
-		if l.Client != nil && l.Client.IsLoggedIn() {
-			logins = append(logins, l)
+		if l.Client == nil || !l.Client.IsLoggedIn() {
+			continue
 		}
+		if network == "instagram" {
+			if acc, err := c.Store.GetAccount(c.ctx, localmx.AccountID(network, l.ID)); err != nil || acc != nil && acc.LoggedOutLocally() {
+				continue
+			}
+		}
+		logins = append(logins, l)
 	}
 	if len(logins) == 0 {
 		return h, nil, fmt.Errorf("Not logged in to %s", name)
@@ -156,21 +175,26 @@ func (c *Core) chatCaps(network string) *NetworkChatCaps {
 		caps.StartReason, caps.GroupReason = err.Error(), err.Error()
 		return caps
 	}
+	canCreate := network != "linkedin"
 	prov := h.br.Network.GetCapabilities().Provisioning
 	groupType := providerGroupType(network)
 	group, hasGroup := prov.GroupCreation[groupType]
 	var accounts []AccountChatCaps
 	for _, l := range logins {
 		ac := AccountChatCaps{AccountID: localmx.AccountID(network, l.ID)}
-		if _, ok := l.Client.(bridgev2.IdentifierResolvingNetworkAPI); ok && prov.ResolveIdentifier.CreateDM {
+		if _, ok := l.Client.(bridgev2.IdentifierResolvingNetworkAPI); canCreate && ok && prov.ResolveIdentifier.CreateDM {
 			ac.StartChat = true
 		}
-		if _, ok := l.Client.(bridgev2.GroupCreatingNetworkAPI); ok && hasGroup {
+		if _, ok := l.Client.(bridgev2.GroupCreatingNetworkAPI); canCreate && ok && hasGroup {
 			ac.CreateGroup = true
 		}
 		accounts = append(accounts, ac)
 	}
 	mergeChatCaps(caps, accounts)
+	if !canCreate {
+		caps.StartReason, caps.GroupReason = errLinkedInChatCreation.Error(), errLinkedInChatCreation.Error()
+		return caps
+	}
 	if caps.CreateGroup {
 		caps.GroupType = groupType
 		caps.GroupMinMembers = max(group.Participants.MinLength, 1)
@@ -424,6 +448,9 @@ func (c *Core) openDM(network string, login *bridgev2.UserLogin, identifier stri
 }
 
 func (c *Core) openDMContext(ctx context.Context, network string, login *bridgev2.UserLogin, identifier string) (*store.Conversation, error) {
+	if network == "linkedin" {
+		return c.openExistingLinkedInDM(ctx, login, identifier)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	resp, err := provisionutil.ResolveIdentifier(ctx, login, identifier, true)
@@ -435,8 +462,34 @@ func (c *Core) openDMContext(ctx context.Context, network string, login *bridgev
 	return c.conversationForRoom(string(resp.DMRoomID), localmx.AccountID(network, login.ID), "dm")
 }
 
+func (c *Core) openExistingLinkedInDM(ctx context.Context, login *bridgev2.UserLogin, identifier string) (*store.Conversation, error) {
+	peer, ok := localmx.ParseGhostMXID("linkedin", id.UserID(identifier))
+	if !ok || peer == "" || login == nil || login.Bridge == nil {
+		return nil, errLinkedInChatCreation
+	}
+	portal, err := login.Bridge.DB.Portal.GetDM(ctx, login.ID, peer)
+	if err != nil {
+		return nil, err
+	}
+	if portal == nil || portal.MXID == "" {
+		return nil, errLinkedInChatCreation
+	}
+	accountID := localmx.AccountID("linkedin", login.ID)
+	conv, err := c.conversationForRoom(string(portal.MXID), accountID, "dm")
+	if err != nil {
+		return nil, err
+	}
+	if conv == nil || conv.AccountID != accountID || conv.Network != "linkedin" || conv.Kind != "dm" {
+		return nil, directUnavailable
+	}
+	return conv, nil
+}
+
 // createGroup creates a group with identities on one network and returns its conversation.
 func (c *Core) createGroup(network, accountID, name string, identityIDs []int64, phones []string) (*store.Conversation, error) {
+	if network == "linkedin" {
+		return nil, errLinkedInChatCreation
+	}
 	if len(identityIDs)+len(phones) == 0 {
 		return nil, errors.New("pick at least one contact")
 	}

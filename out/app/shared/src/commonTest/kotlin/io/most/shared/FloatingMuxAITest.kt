@@ -1,0 +1,202 @@
+package io.most.shared
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class FloatingMuxAITest {
+    @Test fun handleExpansionDoesNotFocusOrStartTalk() {
+        val state = FloatingMuxAIState()
+        state.open()
+        assertTrue(state.expanded)
+        assertFalse(state.chatOpen)
+        assertFalse(state.wantsFocus)
+        assertFalse(state.takeTalk())
+
+        state.requestFocus()
+        state.showChat()
+        assertTrue(state.wantsFocus)
+        assertTrue(state.chatOpen)
+        state.collapse()
+        assertFalse(state.expanded)
+        assertFalse(state.wantsFocus)
+        assertFalse(state.chatOpen)
+    }
+
+    @Test fun talkExpandsTheSamePanelAndIsConsumedOnlyOnce() {
+        val state = FloatingMuxAIState()
+        state.open()
+        state.resumeTalk()
+        assertFalse(state.showingTalk)
+        assertTrue(state.prepareTalk())
+        state.resumeTalk()
+        assertTrue(state.chatOpen)
+        assertTrue(state.takeTalk())
+        assertFalse(state.takeTalk())
+        state.resumeTalk()
+        state.collapse()
+        assertFalse(state.takeTalk())
+    }
+
+    @Test fun unavailableHandoffCannotResumeAndCanBeRetriedWithoutClosingThePanel() {
+        val state = FloatingMuxAIState()
+        state.open()
+        assertTrue(state.prepareTalk())
+        state.reportTalkUnavailable("Microphone permission required.")
+        state.resumeTalk()
+        assertTrue(state.expanded)
+        assertTrue(state.chatOpen)
+        assertFalse(state.showingTalk)
+        assertEquals("Microphone permission required.", state.talkStatus)
+
+        assertTrue(state.prepareTalk())
+        assertNull(state.talkStatus)
+        state.cancelTalkHandoff()
+        state.resumeTalk()
+        assertFalse(state.showingTalk)
+        assertFalse(state.takeTalk())
+    }
+
+    @Test fun foregroundAndRouteChangesDropPreviousSelection() {
+        val context = MuxPageContext("channel", "fixture", MuxAIPageContext(MuxAIPage.Chat, conversationId = 2))
+        val generic = MuxPageContext("accounts", "other", null)
+        try {
+            FloatingMuxAIPage.setMuxForeground(true)
+            FloatingMuxAIPage.publish(context, "fixture")
+            assertSame(context, FloatingMuxAIPage.current.value)
+            FloatingMuxAIPage.setMuxForeground(false)
+            assertNull(FloatingMuxAIPage.current.value)
+            FloatingMuxAIPage.publish(generic, "other")
+            assertNull(FloatingMuxAIPage.current.value)
+            FloatingMuxAIPage.setMuxForeground(true)
+            assertSame(generic, FloatingMuxAIPage.current.value)
+            assertNull(FloatingMuxAIPage.current.value?.selection)
+            assertEquals(MuxAIPageContext(MuxAIPage.Generic, pageId = "accounts"), generic.reference())
+            assertEquals(MuxAIPage.Chat, context.reference().page)
+            assertEquals("other", FloatingMuxAIPage.profile.value)
+        } finally {
+            FloatingMuxAIPage.setMuxForeground(false)
+            FloatingMuxAIPage.publish(null, null)
+        }
+    }
+    @Test fun onlyForegroundMuxCanSendAndUsesExactTypedOrGenericContext() = runTest {
+        val methods = mutableListOf<String>()
+        val payloads = mutableListOf<JsonObject>()
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonObject {
+                methods += method
+                payloads += params
+                return if (method == "muxai.ask_from_page") buildJsonObject {
+                    put("conversation_id", 42); put("turn_id", "fixture"); put("item_id", "fixture")
+                } else MostJson.encodeToJsonElement(Item(1, conversationId = 42)) as JsonObject
+            }
+        })
+        val state = FloatingMuxAIState()
+        val panel = FloatingMuxAIContent(state, "fixture")
+        try {
+            FloatingMuxAIPage.setMuxForeground(true)
+            FloatingMuxAIPage.publish(MuxPageContext("accounts", "fixture", null), "fixture")
+            panel.send(api, 42, "Help")
+            assertEquals(buildJsonObject { put("page", "generic"); put("page_id", "accounts") }, payloads.last()["context"])
+            FloatingMuxAIPage.publish(
+                MuxPageContext("channel", "fixture", MuxAIPageContext(MuxAIPage.Chat, conversationId = 84)), "fixture",
+            )
+            panel.send(api, 42, "Help")
+            assertEquals(buildJsonObject { put("page", "chat"); put("conversation_id", 84) }, payloads.last()["context"])
+            FloatingMuxAIPage.setMuxForeground(false)
+            assertFailsWith<IllegalStateException> { panel.send(api, 42, "Outside Mux") }
+            assertEquals(listOf("muxai.ask_from_page", "muxai.ask_from_page"), methods)
+            assertNull(FloatingMuxAIPage.current.value)
+            state.open()
+            panel.talk()
+            assertFalse(state.showingTalk)
+
+            FloatingMuxAIPage.setMuxForeground(true)
+            panel.talk()
+            assertTrue(state.showingTalk)
+            panel.send(api, 42, "New Talk started in Mux")
+            assertEquals("muxai.ask_from_page", methods.last())
+            assertEquals(buildJsonObject { put("page", "chat"); put("conversation_id", 84) }, payloads.last()["context"])
+
+            FloatingMuxAIPage.setMuxForeground(false)
+            assertFailsWith<IllegalStateException> { panel.send(api, 42, "Talk after leaving Mux") }
+            assertEquals(3, methods.size)
+        } finally {
+            FloatingMuxAIPage.setMuxForeground(false)
+            FloatingMuxAIPage.publish(null, null)
+        }
+    }
+    @Test fun legacyOptInOnlyAppliesWhenTheStoredKeyIsAbsent() {
+        val absent = JsonObject(emptyMap())
+        assertTrue(floatingMuxAIEnabled(absent, previouslyEnabled = true) == true)
+        assertEquals(false, floatingMuxAIEnabled(absent, previouslyEnabled = false))
+        assertEquals(false, floatingMuxAIEnabled(JsonObject(mapOf(FloatingMuxAIPrefKey to JsonPrimitive("false"))), true))
+        assertEquals(true, floatingMuxAIEnabled(JsonObject(mapOf(FloatingMuxAIPrefKey to JsonPrimitive("true"))), false))
+        assertNull(floatingMuxAIEnabled(JsonObject(mapOf(FloatingMuxAIPrefKey to JsonNull)), true))
+        assertNull(floatingMuxAIEnabled(JsonObject(mapOf(FloatingMuxAIPrefKey to JsonPrimitive("unknown"))), true))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun failedOrMalformedReadKeepsThePanelOffUntilRetryReadsTheSavedFalse() = runTest {
+        var reads = 0
+        var writes = 0
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonObject {
+                if (method == "prefs.set") {
+                    writes++
+                    return JsonObject(emptyMap())
+                }
+                assertEquals("prefs.get", method)
+                return when (++reads) {
+                    1 -> throw CoreError("Unavailable")
+                    2 -> JsonObject(mapOf(FloatingMuxAIPrefKey to JsonNull))
+                    else -> JsonObject(mapOf(FloatingMuxAIPrefKey to JsonPrimitive("false")))
+                }
+            }
+        })
+        val setting = FloatingMuxAIPreference(api, this, previouslyEnabled = true)
+        setting.load()
+        assertFalse(setting.enabled)
+        assertFalse(setting.ready)
+        assertTrue(setting.error != null)
+        setting.updateEnabled(true)
+        assertEquals(0, writes)
+
+        setting.retry()
+        runCurrent()
+        assertFalse(setting.enabled)
+        assertFalse(setting.ready)
+        assertTrue(setting.error != null)
+
+        setting.retry()
+        runCurrent()
+        assertFalse(setting.enabled)
+        assertTrue(setting.ready)
+        assertNull(setting.error)
+        assertEquals(3, reads)
+        assertEquals(0, writes)
+    }
+
+    @Test fun dockShowsHalfAHandleAndKeepsExpandedPanelInTheRootViewport() {
+        val right = FloatingMuxDock(right = true, height = 1f, tucked = true)
+        assertEquals(FloatingMuxFrame(374, 748, 52, 52), right.frame(400, 800, 56, 52, 360, 520, false))
+        assertEquals(FloatingMuxFrame(-26, 748, 52, 52), right.copy(right = false).frame(400, 800, 56, 52, 360, 520, false))
+        assertEquals(FloatingMuxFrame(0, 56, 250, 244), right.frame(250, 300, 56, 52, 360, 520, true))
+    }
+}

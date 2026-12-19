@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -19,9 +20,12 @@ data class MuxAILinkDestination(
     val title: String = "",
     val item: Item? = null,
     val personId: Long = 0,
+    val trackingSourceId: Long = 0,
+    @SerialName("followup_id") val followUpId: Long = 0,
 ) {
     internal fun toScreen(link: String, profileId: String?): Screen = when {
         personId > 0 -> Screen.Profile(personId)
+        followUpId > 0 -> Screen.FollowUpDetail(followUpId)
         item?.kind == "event" -> Screen.CalendarEventDetails(profileId, item.eventReference())
         else -> Screen.Channel(conversationId, title, muxLink = link)
     }

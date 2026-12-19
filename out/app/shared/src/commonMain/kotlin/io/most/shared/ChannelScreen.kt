@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +39,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,14 +69,23 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     /** Opens the mux profile, from the mux chat's header and its account prompts (mux-ai.md "Profile"). */
     onOpenMuxProfile: () -> Unit = {},
     onOpenMuxSettings: () -> Unit = onOpenMuxProfile,
+    muxLinkProfile: String? = null,
 ) {
-    var conv by remember { mutableStateOf<Conversation?>(null) }
-    var items by remember { mutableStateOf<List<Item>>(emptyList()) }
-    var hasOlder by remember { mutableStateOf(true) }
-    var loadingOlder by remember { mutableStateOf(false) }
-    val archived = conv?.takeIf { it.archiveReadOnly }
+    val floating = LocalFloatingMuxAI.current
+    val profileId = floating?.profileId ?: LocalProfiles.current?.scopeId
+    var conv by remember(api, conversationId, profileId, muxLink) { mutableStateOf<Conversation?>(null) }
+    var items by remember(api, conversationId, profileId, muxLink) { mutableStateOf<List<Item>>(emptyList()) }
+    var channelUnavailable by remember(conversationId, profileId, muxLink) { mutableStateOf(false) }
+    var loadingLatest by remember(api, conversationId, profileId, muxLink) { mutableStateOf(true) }
+    var latestLoadError by remember(api, conversationId, profileId, muxLink) { mutableStateOf<String?>(null) }
+    var hasOlder by remember(conversationId, profileId, muxLink) { mutableStateOf(true) }
+    var loadingOlder by remember(conversationId, profileId, muxLink) { mutableStateOf(false) }
+    var olderFailed by remember(conversationId, profileId, muxLink) { mutableStateOf(false) }
+    var requestedEarlier by remember(conversationId, profileId, muxLink) { mutableStateOf(false) }
+    val archived = conv?.takeIf { it.id == conversationId && it.archiveReadOnly }
     if (archived != null) {
-        ArchivedChannelContent(api, archived, onBack)
+        if (archived.isDeviceSyncHistory) DeviceSyncHistory(api, archived, profileId, onBack)
+        else ArchivedChannelContent(api, archived, onBack)
         return
     }
     val draftState = rememberDraft(api, conversationId = conversationId)
@@ -93,6 +99,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var searchHighlight by remember(conversationId) { mutableStateOf<Long?>(null) }
     // Message actions (views.md "Message actions"): the reply or edit in progress and what the network supports.
     var replyingTo by remember { mutableStateOf<Item?>(null) }
+    var nativeThreadRoot by rememberSaveable(conversationId, profileId) { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Item?>(null) }
     // An email bubble's Reply or Reply all puts the composer in reply mode (views.md "Reply channel").
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
@@ -120,8 +127,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val chatActions = rememberChatActions(api) { onBack() }
     val opener = rememberUnreadOpener(conversationId, scope)
     val reading = rememberReadOpening()
-    val active = LocalScreenActive.current
-    val profileId = LocalProfiles.current?.scopeId
+    val active = LocalScreenActive.current && (floating == null || floating.state.chatOpen)
+    val profiles = LocalProfiles.current
+    val activeProfile = profiles?.active
     val localSendProfile = profileId ?: EverythingProfileId
     val localSend = if (conv?.isLocalSendThread() == true) {
         rememberLocalSendChatState(api, conversationId, localSendProfile, active)
@@ -140,6 +148,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
     val profileNow by rememberUpdatedState(profileId)
     val activeNow by rememberUpdatedState(active)
+    fun openedAccountId(): String? = conv?.takeIf {
+        activeNow && profileNow == profileId && it.id == conversationId
+    }?.accountId
     val openMuxLinkNow by rememberUpdatedState(onOpenMuxLink)
     var linkJob by remember { mutableStateOf<Job?>(null) }
     fun openMuxLink(link: String) {
@@ -154,6 +165,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
     val unread = opener.mark
     val dirty = remember(conversationId) { Channel<Unit>(CONFLATED) }
+    var threadRevision by remember(conversationId) { mutableStateOf(0) }
+    val nativeThreadCounts = rememberChannelThreadCounts(api, conversationId, profileId, listState,
+        active && features.channelThreads && nativeThreadRoot == null) { threadRevision }
     LaunchedEffect(active) { if (active) dirty.trySend(Unit) }
     // A GitHub thread's state, CI and reason (github.md "Rendering").
     val githubThread = rememberGitHubThread(api, conv)
@@ -162,27 +176,42 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val trackingPill = remember(conversationId) { TrackingPillState() }
     PlatformBackHandler(enabled = trackingPill.expanded) { trackingPill.collapse() }
 
-    DisposableEffect(conversationId) {
+    if (floating == null) DisposableEffect(conversationId) {
         UiState.visibleConversationId = conversationId
         onDispose { if (UiState.visibleConversationId == conversationId) UiState.visibleConversationId = null }
     }
 
     suspend fun reloadLatest() {
         // Refresh the newest page and keep older pages already loaded.
-        val latest = api.items(conversationId, limit = 50)
-        val oldestLatest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
+        val page = api.items(conversationId, limit = ChannelHistoryPage + 1)
+        val latest = page.historyPage(ChannelHistoryPage)
+        channelUnavailable = muxLink == null && conv?.let {
+            it.kind == "email_thread" && it.lastActivityTs > 0 && latest.isEmpty()
+        } == true
+        if (channelUnavailable) {
+            items = emptyList()
+            return
+        }
+        val oldestLatest = latest.firstOrNull()?.timelineTs ?: Long.MAX_VALUE
         val latestIds = latest.mapTo(HashSet()) { it.id }
-        val older = items.filter { it.ts < oldestLatest && it.id !in latestIds }
-        items = older + latest
+        val older = items.filter { it.timelineTs < oldestLatest && it.id !in latestIds }
+        items = if (requestedEarlier) older + latest else latest
+        if (!requestedEarlier) hasOlder = page.size > ChannelHistoryPage
     }
+
+    suspend fun loadOlderPage(first: Item): List<Item> =
+        if (conv?.kind == "event") api.channelTimeline(conversationId,
+            TimelineQuery(beforeTs = first.timelineTs, beforeId = first.id, limit = ChannelHistoryPage + 1))
+        else api.olderChannelItems(conversationId, first, limit = ChannelHistoryPage + 1, profileId = profileId)
 
     suspend fun jumpToMessage(hit: Item, isCurrent: () -> Boolean = { true }): Boolean {
         val since = rowKeys.version
         val page = items.takeIf { rows -> rows.any { it.id == hit.id } } ?: jumpPage(hit, { q ->
-            api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.ts, item = it) }
+            api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.timelineTs, item = it) }
         }, emptyList()).mapNotNull { it.item }
         if (!isCurrent() || page.none { it.id == hit.id && !it.redacted }) return false
         items = page
+        requestedEarlier = true
         hasOlder = true
         val target = groupAlbums(page).visibleRowId(hit)
         searchHighlight = target
@@ -198,11 +227,17 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             api.openedChatLook(conversationId)
         } catch (e: Exception) { e.rethrowCancellation() }
     }
-    LaunchedEffect(conversationId, profileId) {
+    LaunchedEffect(api, conversationId, profileId, activeProfile, muxLink, muxLinkProfile) {
         launch {
             api.client.events.collect { evt ->
                 when (evt.type()) {
-                    "item.added", "item.changed" -> if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)
+                    "item.added", "item.changed" -> if (evt.long("conversation_id") == conversationId) {
+                        dirty.trySend(Unit)
+                        if (features.channelThreads) threadRevision++
+                    }
+                    "calendar.changed" -> if (conv?.kind == "event") dirty.trySend(Unit)
+                    "conversation.removed", "conversation.deleted" ->
+                        if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)
                     "conversation.changed" ->
                         if ((evt["conversation"] as? kotlinx.serialization.json.JsonObject)?.long("id") == conversationId) {
                             receiptRevision++
@@ -212,7 +247,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (conv?.let { it.kind == "email_thread" || it.isGitHubThread() } == true) dirty.trySend(Unit)
                     "account.changed", "core.ready" -> {
                         accountRevision++
-                        if (muxLink != null) dirty.trySend(Unit)
+                        if (evt.type() == "core.ready" || muxLink != null) dirty.trySend(Unit)
                     }
                     "profiles.changed" -> if (muxLink != null) dirty.trySend(Unit)
                     // The chat's customizations or its Use network theme choice (chat-networks.md "Chat customizations").
@@ -231,19 +266,23 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             conv = null
         }
         dirty.receiveAsFlow().collect {
+            loadingLatest = true
+            latestLoadError = null
             try {
-                val linked = muxLink?.let { api.resolveMuxAILink(it, profileId) }
+                if (muxLinkProfile != null && muxLinkProfile != activeProfile) throw CoreError(MuxAILinkUnavailable)
+                val linked = muxLink?.let { api.resolveMuxAILink(it, muxLinkProfile ?: profileId) }
                 if (linked != null && (linked.conversationId != conversationId || profileNow != profileId)) {
                     throw CoreError(MuxAILinkUnavailable)
                 }
                 conv = api.conversation(conversationId, profileId)
-                if (conv == null && muxLink != null) {
-                    error = MuxAILinkUnavailable
+                if (conv == null) {
+                    if (muxLink != null) error = MuxAILinkUnavailable else channelUnavailable = true
                     items = emptyList()
                     return@collect
                 }
                 if (conv?.archiveReadOnly == true) return@collect
                 reloadLatest()
+                if (channelUnavailable) return@collect
                 if (linked != null && !linkOpened) {
                     val anchor = linked.item
                     if (anchor != null && !jumpToMessage(anchor) { activeNow && profileNow == profileId }) {
@@ -255,20 +294,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     error = null
                     linkOpened = true
                 }
+                loadingLatest = false
                 if (muxLink != null) return@collect
-                if (!markedRead && scheduledId == null) {
+                if ((floating == null || activeNow) && !markedRead && scheduledId == null) {
                     // Open at the unread divider (views.md): rows are the typing line, then the
                     // messages newest first, with the divider right after the first unread one.
                     val counts = mapOf(conversationId to (conv?.unreadCount ?: 0))
                     opener.onLoaded(listState, counts, { items }, loadAnchors = { api.loadUnreadAnchors(counts) },
-                        loadOlder = {
-                            val older = if (items.isEmpty()) emptyList() else api.items(conversationId, beforeTs = items.first().ts, limit = 50)
-                            if (older.isEmpty()) hasOlder = false else items = withOlderPage(older, items)
-                            older.isNotEmpty()
-                        },
                         rowOf = { rowKeys.indexOf("unread") })
                 }
-                if (activeNow && (!markedRead || (conv?.unreadCount ?: 0) > 0)) {
+                if (activeNow && nativeThreadRoot == null && (!markedRead || (conv?.unreadCount ?: 0) > 0)) {
                     markedRead = true
                     // Opening, not the user's Mark as read: the receipt policy decides (Manual leaves it unread).
                     reading.read(api, conversationId) { activeNow }
@@ -280,23 +315,33 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     error = MuxAILinkUnavailable
                     return@collect
                 }
-                error = e.message
+                if (loadingLatest) latestLoadError = e.message?.takeIf { it.isNotBlank() } ?: "Could not load messages."
+                else error = e.message
+            } finally {
+                loadingLatest = false
             }
             delay(300)
         }
     }
 
-    // Load older items when the user scrolls to the top (the end of the reversed list).
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-            if (hasOlder && !loadingOlder && items.isNotEmpty() && last >= items.size - 5) {
-                loadingOlder = true
-                try {
-                    val older = api.items(conversationId, beforeTs = items.first().ts, limit = 50)
-                    if (older.isEmpty()) hasOlder = false else items = withOlderPage(older, items)
-                } catch (e: Exception) { e.rethrowCancellation();
-                    error = e.message
+    fun loadEarlier(manual: Boolean) {
+        val first = items.firstOrNull() ?: return
+        if (!activeNow || channelUnavailable || !hasOlder || loadingOlder || olderFailed && !manual) return
+        loadingOlder = true
+        requestedEarlier = true
+        scope.launch {
+            try {
+                val older = loadOlderPage(first)
+                if (activeNow && profileNow == profileId && !channelUnavailable && items.firstOrNull()?.id == first.id) {
+                    val combined = withOlderPage(older.historyPage(ChannelHistoryPage), items)
+                    hasOlder = older.size > ChannelHistoryPage && combined.size > items.size
+                    items = combined
+                    olderFailed = false
                 }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                olderFailed = true
+            } finally {
                 loadingOlder = false
             }
         }
@@ -390,7 +435,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
 
     Scaffold(topBar = {
-        TopAppBar(
+        if (floating == null) TopAppBar(
             title = {
                 val channel = conv
                 // The mux chat's header opens the mux profile, never a person's (mux-ai.md "Profile").
@@ -422,6 +467,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 size = 34, networks = listOf(channel.network))
                             calendarItem != null && calendarEvent != null -> CalendarEventPicture(
                                 rememberCalendarEventAvatars(api, calendarItem, calendarEvent), api, size = 34, networks = listOf(channel.network),
+                                title = calendarEvent.title, eventType = calendarEvent.eventType, allDay = calendarEvent.allDay,
+                                pictureUri = calendarEvent.pictureUri,
                             )
                             channel.kind == "group" -> {
                                 val members = remember(group?.members) { group?.members.orEmpty().map { it.avatarMember() } }
@@ -466,6 +513,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             },
             navigationIcon = { if (LocalConversationBackVisible.current) BackIconButton(onBack) },
             actions = {
+                if (channelUnavailable) return@TopAppBar
                 // A 1:1's Call button, next to the "…" menu (views.md "Call").
                 val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
                 val callee by produceState<PersonDetail?>(null, dmPerson) {
@@ -521,12 +569,35 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         )
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         CompositionLocalProvider(LocalAudioPlayer provides rememberAudioPlayer()) {
-        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+        ChatThreadBody(padding) {
+            if (floating != null) {
+                val talkAvailable = rememberVoiceRecorder().available
+                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = floating::talk,
+                        enabled = talkAvailable && conv != null && features.known && !features.incognito &&
+                            !floating.state.talkPending && !floating.state.showingTalk) {
+                        Text(if (talkAvailable) "Talk" else "Talk unavailable")
+                    }
+                    TextButton(onClick = onBack) { Text("Close") }
+                }
+                floating.state.talkStatus?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp))
+                }
+            }
+            if (channelUnavailable && !loadingLatest && latestLoadError == null) {
+                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("This conversation is no longer available.", style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = onBack) { Text("Back") }
+                }
+                return@ChatThreadBody
+            }
             if (chatSearch.open && ChatSearchPanel(
                     api, chatSearch, "Search this conversation", listOfNotNull(conv?.network),
+                    conversationIds = setOf(conversationId),
                     modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q ->
                         api.channelTimeline(conversationId, q).map {
-                            TimelineEntry("item", it.ts, conv?.network.orEmpty(), it)
+                            TimelineEntry("item", it.timelineTs, conv?.network.orEmpty(), it)
                         }
                     },
                 ) { result ->
@@ -537,11 +608,20 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             jumpToMessage(hit, isCurrent)
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
-                }) return@Column
+                }) return@ChatThreadBody
+            if (active && loadingLatest) ChatHistoryProgress()
+            val telegramTopic = conv?.takeIf { active && it.network == "telegram" && it.kind == "group" }
+            if (telegramTopic != null) TelegramForumTopics(api, telegramTopic, profileId, onOpenConversation)
+
             if (active && conv?.isLocalSendThread() == true) {
                 LocalSendChatControls(api, conversationId, localSendProfile, localSend, onError = { error = it })
             }
-            val emailImages = rememberRemoteImages("conv:$conversationId")
+            val emailImagesThread = conv?.takeIf { it.id == conversationId && it.kind == "email_thread" && it.accountId.isNotBlank() }
+                ?.let { channel ->
+                    activeProfile?.takeIf { profiles?.loaded == true }
+                        ?.let { RemoteImagesThread(conversationId, channel.accountId, it) }
+                }
+            val emailImages = rememberRemoteImages("conv:$conversationId", emailImagesThread, api)
             val emailParticipants = rememberEmailThreadParticipants(api, conv?.takeIf { it.kind == "email_thread" }?.id)
             EmailImagesBanner(api, emailImages)
             UnsubscribeBar(unsubscribe, onLeave = onBack)
@@ -564,6 +644,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             val actions = remember(features, conversationId, profileId, api) { MessageActions(
                 features = features,
                 onReply = { editing = null; replyingTo = it },
+                onReplyInThread = { nativeThreadRoot = it.channelThreadRoot.ifBlank { it.nativeId } },
                 onEdit = { replyingTo = null; editing = it; draft = it.editableText().orEmpty() },
                 onReact = { it, key -> scope.launch { error = toggleReaction(api, conversationId, it, key) } },
                 onDelete = { it -> scope.launch { error = runAction { api.deleteForEveryone(conversationId, it.nativeId) } } },
@@ -577,9 +658,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 onDeleteForMe = { it -> scope.launch { error = runAction {
                     api.deleteForMe(conversationId, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed")
                 } } },
-                retry = { api.retryChatSend(it, profileId); reloadLatest() },
+                retry = { api.retryChatSend(it, profileId, openedAccountId()); reloadLatest() },
                 onMarkUnread = { it ->
-                    reading.markUnread(conversationId, scope, { error = it }, opener::apply) {
+                    reading.markUnread(api, conversationId, scope, { error = it }, opener::apply) {
                         UnreadAction(it.id, api.markUnreadFrom(conversationId, it.nativeId))
                     }
                 },
@@ -587,9 +668,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             // The mux assistant's stored replies, read once per item list (mux-ai.md "Replies").
             val muxCache = remember(conversationId) { MuxAIReplyCache() }
             if (muxAI != null) {
-                val stored = muxCache.of(items).stored
-                // A streamed reply's text is let go once its stored item is in the list.
-                LaunchedEffect(stored) { muxAI.stream = muxAI.stream.settled(stored) }
+                val stored = muxCache.of(items)
+                LaunchedEffect(stored) { muxAI.stream = muxAI.stream.settled(stored.stored, stored.storedReasoning) }
             }
             // What a call row's tap and menu open (views.md "Bubbles"): the 1:1 person's call options
             // and this chat's Open in app link.
@@ -602,13 +682,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 CallRowContext(rowPerson?.let { callOptions(it.identities, conv?.network.orEmpty(), chatLinks = links) }.orEmpty(), links,
                     saved = phoneContactKeys(rowPerson?.identities.orEmpty()).isNotEmpty())
             }
-            Box(Modifier.weight(1f).fillMaxWidth().chatThemeBackground(features)) {
-            LazyColumn(
-                state = listState, reverseLayout = true,
-                // Space between the last message and the composer (views.md "Composer"), and under the pinned card.
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp, top = if (pinned != null) TrackingPillClearance else 0.dp),
-                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            val aiPage = muxAIChannelPage(conv, features)
+            ReportMuxPageSelection(aiPage)
+            if (floating == null || floating.state.chatOpen) Box(
+                Modifier.weight(1f).fillMaxWidth().chatThemeBackground(features),
+            ) {
+            ChatMessageTimeline(
+                state = listState, reveal = reveal, topClearance = if (pinned != null) TrackingPillClearance else 0.dp,
+                modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
             ) { keyedRows(rowKeys) {
                 val isGroup = conv?.kind != "dm"
                 // The label is read inside the row, so a typing change recomposes only this row.
@@ -621,8 +702,18 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val muxStatus = muxAI?.stream?.status
                 // The same item list as the rows below, so a reply is never both live and stored.
                 val muxReplies = if (muxAI != null) muxCache.of(items) else MuxAIReplyCache.None
-                muxAI?.stream?.liveRows(muxReplies.stored)?.asReversed()?.forEach { view ->
+                val liveReplies = muxAI?.stream?.liveRows(muxReplies.stored).orEmpty()
+                val liveReasoning = muxAI?.stream?.reasoning.orEmpty()
+                    .filterNot { it.itemId in muxReplies.storedReasoning }.associateBy { it.replyId }
+                liveReplies.asReversed().forEach { view ->
                     item(key = view.key, contentType = MuxAIReplyContentType) { MuxAIReplyRow(view, null, actions, ::openMuxLink) }
+                    liveReasoning[view.itemId]?.let { summary ->
+                        item(key = summary.key, contentType = "muxai_reasoning") { MuxAIReasoningRow(summary) }
+                    }
+                }
+                val liveReplyIds = liveReplies.mapTo(HashSet()) { it.itemId }
+                liveReasoning.values.toList().asReversed().filterNot { it.replyId in liveReplyIds }.forEach { summary ->
+                    item(key = summary.key, contentType = "muxai_reasoning") { MuxAIReasoningRow(summary) }
                 }
                 // Pending scheduled messages, after the newest message (views.md "Pending scheduled messages").
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -637,7 +728,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val readers = timeline.readers
                 items.asReversed().forEach { item ->
                     val muxReply = muxReplies.byItem[item.id]
-                    item(key = muxReply?.key ?: item.id, contentType = if (muxReply != null) MuxAIReplyContentType else item.kind) { Column(searchHighlightModifier(item.id == searchHighlight)) {
+                    val reasoning = muxReplies.reasoning[item.id]
+                    val contentType = when {
+                        reasoning != null -> "muxai_reasoning"
+                        muxReply != null -> MuxAIReplyContentType
+                        else -> item.kind
+                    }
+                    item(key = reasoning?.key ?: muxReply?.key ?: item.id, contentType = contentType) { Column(searchHighlightModifier(item.id == searchHighlight)) {
                         // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
                         val system = item.systemLine()
@@ -649,8 +746,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() },
                                 onMarkedUnread = opener::apply)
                         }
-                        else if (item.kind == "event") CalendarEventCard(item)
+                        else if (item.kind == "event") CalendarEventCard(api, item)
                         else if (item.kind == "call") CompositionLocalProvider(LocalCallRowContext provides callRowContext) { CallRow(item, conv?.network.orEmpty()) }
+                        else if (reasoning != null) MuxAIReasoningRow(reasoning)
                         else if (item.kind == MuxAICardKind) MuxAICard(api, item, items, muxAI, onSettings = onOpenMuxSettings)
                         // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
                         else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
@@ -670,11 +768,23 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             run = runs[item.id] ?: MessageRunPosition.Single,
                             deliveryItem = chatDeliveryItem(deliveryTail, item, albums),
                             readers = readers[item.id].orEmpty())
+                        if (features.channelThreads && !albums.hides(item)) {
+                            val alignment = if (item.fromMe) Alignment.End else Alignment.Start
+                            NativeThreadLink(item, nativeThreadCounts[item.nativeId] ?: 0,
+                                modifier = Modifier.align(alignment)) { nativeThreadRoot = it }
+                        }
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                     timeline.dayStarts[item.id]?.let { ts ->
                         item(key = "chat-day:${item.id}") { ChatDayDivider(ts) }
                     }
+                }
+                if (hasOlder && items.isNotEmpty()) item(key = "earlier-history") {
+                    EarlierMessagesButton(loadingOlder, olderFailed) { loadEarlier(manual = true) }
+                }
+                if (!loadingLatest && latestLoadError == null && conv != null && items.isEmpty() &&
+                    liveReplies.isEmpty() && pendingSends.list.isEmpty()) item(key = "empty-history") {
+                    Text("No messages yet.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } }
             pinned?.let { card ->
@@ -686,6 +796,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             }
             }
+            latestLoadError?.let {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f, fill = false))
+                    TextButton(onClick = { dirty.trySend(Unit) }) { Text("Retry") }
+                }
+            }
             (error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             ReceiptBanner(api, listOf(conversationId), { features })
             chatActions.Dialogs()
@@ -695,79 +811,97 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             // The conversation's "always translate and send" setting applies here too (views.md).
             val translateSend = rememberTranslateSend(api, conversationId, draft, { draft = it }) { text ->
                 val replyTo = replyingTo
-                api.sendMessage(conversationId, text, replyTo?.nativeId, profileId = profileId).also {
+                api.sendMessage(conversationId, text, replyTo?.nativeId, profileId = profileId,
+                    openedAccountId = openedAccountId()).also {
                     replyingTo = null
                     reloadLatest()
                     toNewest()
                 }
             }
             translateSend.Sheet()
-            val composeConversation = conv ?: return@Column
+            val composeConversation = conv ?: return@ChatThreadBody
             if (composeConversation.network == "imessage") {
                 SystemSourcesHook.openMessages?.let { open ->
                     TextButton(onClick = open) { Text("Open Messages") }
                 }
-                return@Column
+                return@ChatThreadBody
             }
             if (composeConversation.network == PhoneSmsNetwork || composeConversation.network == PhoneNetwork ||
                 composeConversation.network == "gmessages" && !hasMessagesAccount(LocalAccounts.current, composeConversation.accountId)
-            ) return@Column
+            ) return@ChatThreadBody
             // The shared composer (views.md "Composer"): toolbar above, rounded field, Send on the right.
             // A calendar event has nothing to send to (calendar-meetings.md).
-            if (conv?.kind == "event") return@Column
+            if (conv?.kind == "event") return@ChatThreadBody
             // Nor does a Quick Share device: most only watches arrivals (nearby-share.md).
-            if (conv?.network == ArrivalsNetwork) return@Column
+            if (conv?.network == ArrivalsNetwork) return@ChatThreadBody
             // Nor does a tracking chat: most only reads what it finds (tracking.md "What the user sees").
-            if (conv?.network == TrackingNetwork) return@Column
+            if (conv?.network == TrackingNetwork) return@ChatThreadBody
             if (conv?.network in ReceiveOnlyEmailNetworks &&
                 LocalAccounts.current.none { it.id == conv?.accountId && it.outgoingSmtp }
-            ) return@Column
-            // With no mux assistant account left, the composer offers to add one (mux-ai.md "Accounts and providers").
-            if (muxAI != null && muxAI.providers?.providers?.isEmpty() == true) {
+            ) return@ChatThreadBody
+            // The provider list also contains local models that have never been selected.
+            if (muxAI != null && muxAI.providers?.let { it.current?.ready != true } == true) {
                 MuxAINoAccount(onAdd = onOpenMuxSettings)
-                return@Column
+                return@ChatThreadBody
             }
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             // Suggested replies above the composer while the last message is theirs (views.md "Composer").
             val replySettings = rememberReplySettings(api)
             // Only where the composer's Send works now (the core's send flag), so a tap never fails on routing.
-            val chipsShown = replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null) && pendingSends.editing == null &&
-                emailReply == null && features.replySendBlock() == null
+            val composerCanSuggest = pendingSends.editing == null && emailReply == null && features.replySendBlock() == null
+            val chipsShown = composerCanSuggest && replyChipsShown(replySettings, conv, items, draft, replyingTo != null, editing != null)
+            val incomingShown = composerCanSuggest && !features.incognito &&
+                replyChipsShown(replySettings?.copy(learned = true), conv, items, draft, replyingTo != null, editing != null)
             val replyChips = rememberReplySuggestions(api, conversationId, items.lastOrNull()?.id, chipsShown, items.lastOrNull()?.replyTurnHash())
             ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), sending = false, onPick = {},
                 draft = draft, onDraft = { draft = it },
-                draftMentions = draftState.mentionContext, onMentionDraft = draftState::setComposerText,
+                draftMentions = draftState.mentionContext, onMentionDraft = { text, mentions ->
+                    if (text.isNotEmpty() && text != draft) floating?.state?.showChat()
+                    draftState.setComposerText(text, mentions)
+                },
                 allowMentions = editing == null,
                 emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                 // Send later… and Translate… sit in the Send dropdown as modes (views.md "Composer").
                 onSchedule = if (editing == null && emailReply == null && conv?.kind != "email_thread" && conv?.network != "steam" && muxAI == null) { text, due, original -> pendingSends.schedule(conversationId, text, due, original) } else null,
                 pending = pendingSends,
                 translate = translateSend.takeIf { editing == null && emailReply == null && conv?.kind != "email_thread" && muxAI == null },
+                messageExpiryAvailable = active,
                 api = api, onSentInMode = { toNewest(); scope.launch { reloadLatest() } },
                 contextBar = {
-                    if (muxAI != null) MuxAIComposerBar(api, muxAI)
+                    if (muxAI != null && (floating == null || floating.state.chatOpen)) MuxAIComposerBar(api, muxAI)
                     val turn = latestPersonReplyItem(items)
                     val activation = if (chipsShown && turn != null) ReplyChipActivation(channel, profileId, turn.id, turn.replyTurnHash()) else null
+                    val incomingActivation = if (incomingShown && turn != null)
+                        ReplyChipActivation(channel, profileId, turn.id, turn.replyTurnHash(), exactSource = true) else null
                     SendableReplyChips(api, replyChips, activation,
                         current = {
                             activeNow && profileNow == profileId && conv?.id == conversationId &&
                                 conv?.accountId == channel.accountId && conv?.network == channel.network &&
                                 draft.isBlank() && replyingTo == null && editing == null && emailReply == null && pendingSends.editing == null
-                        }, onEdit = { draft = it }, normalSend = { convId, text -> api.sendMessage(convId, text, profileId = profileId) },
-                        // Like typed text: in the mux assistant chat the reply starts the assistant's next turn.
+                        }, onEdit = { draft = it }, normalSend = { convId, text ->
+                            api.sendMessage(convId, text, profileId = profileId, muxAIReadOnly = true)
+                        },
+                        // A direct chip send can start a read-only assistant turn.
                         accepted = { error = null; muxAI?.started(); reloadLatest(); toNewest() }, onError = { error = it },
-                        ownerKey = listOf("channel", conversationId, profileId))
+                        ownerKey = listOf("channel", conversationId, profileId), incomingActivation = incomingActivation)
                     replyingTo?.let { r -> ComposeContextBar("Replying to ${if (r.fromMe) "yourself" else r.senderName.ifBlank { conv?.title.orEmpty() }}", r.summary) { replyingTo = null } }
                     editing?.let { e -> ComposeContextBar("Editing", e.summary) { editing = null; draft = "" } }
                 },
                 leading = {
-                    if (editing == null) {
+                    val showMedia = floating == null || floating.state.chatOpen
+                    if (editing == null && showMedia) {
                         val threadWithoutFiles = conv?.kind == "email_thread" || conv?.network == "github"
                         ComposerMediaButtons(api, conversationId, composerMedia(features).takeUnless { threadWithoutFiles },
                             onInsertText = { draft += it }, replyTo = { replyingTo?.nativeId },
                             onSent = { replyingTo = null; scope.launch { reloadLatest(); toNewest() } },
-                            onError = { error = it }, captionLast = muxAI != null,
+                            onError = { error = it }, textAfterFiles = muxAI != null,
+                            supportsSeparateText = features.known && (features.chat || muxAI != null || conv?.isNearbyDeviceThread() == true),
+                            onAttachmentSent = { quoted, withText ->
+                                if (replyingTo?.nativeId == quoted) replyingTo = null
+                                if (withText) muxAI?.started()
+                                scope.launch { reloadLatest(); toNewest() }
+                            },
                             talkGroup = conv?.kind == "group", talkMux = muxAI != null,
                             shareKey = ShareDestination.Chat(conversationId).key, mediaKnown = features.known || threadWithoutFiles)
                     }
@@ -777,13 +911,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     check(activeNow && profileNow == profileId && editing == null) { "The selected chat is no longer ready to send" }
                     val mail = emailReply
                     val item = if (mail != null) api.emailReply(mail.itemId, mail.all, text, profileId)
+                        else if (floating != null) floating.send(api, conversationId, text)
                         else api.sendMessage(conversationId, text, replyingTo?.nativeId, mentions, profileId)
                     replyingTo = null
                     emailReply = null
                     error = null
                     if (mail == null) muxAI?.started()
                     if (item != null && item.conversationId == conversationId && items.none { it.id == item.id }) {
-                        items = (items + item).sortedBy { it.ts }
+                        items = (items + item).sortedWith(compareBy(Item::timelineTs, Item::id))
                     }
                     dirty.trySend(Unit)
                     toNewest()
@@ -809,14 +944,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                         api.editMessage(conversationId, edit.nativeId, text)
                                         null
                                     }
-                                    else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions, profileId)
+                                    floating != null -> floating.send(api, conversationId, text)
+                                    else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions, profileId,
+                                        openedAccountId = openedAccountId().takeIf { mentions == null })
                                 }
                             },
                             onAccepted = { item ->
                                 error = null
                                 if (edit == null && mail == null) muxAI?.started()
                                 if (item != null && item.conversationId == conversationId && items.none { it.id == item.id }) {
-                                    items = (items + item).sortedBy { it.ts }
+                                    items = (items + item).sortedWith(compareBy(Item::timelineTs, Item::id))
                                 }
                                 dirty.trySend(Unit)
                                 toNewest()
@@ -832,6 +969,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     }
                 })
         }
+        }
+    }
+    val channelForThread = conv
+    val rootForThread = nativeThreadRoot
+    if (active && channelForThread != null && rootForThread != null) {
+        ChannelThreadPanel(api, channelForThread, rootForThread, profileId) {
+            nativeThreadRoot = null
+            dirty.trySend(Unit)
         }
     }
     emailReport?.let { target ->

@@ -9,8 +9,9 @@ import (
 
 // Evidence is one source's finding at its time, for folding.
 type Evidence struct {
-	TS      int64
-	Finding Finding
+	TS       int64
+	SourceID string
+	Finding  Finding
 }
 
 // Fold builds the status card from the authenticated evidence in time order (tracking.md "Status
@@ -22,10 +23,20 @@ func Fold(ev []Evidence) Details {
 	bestRank, bestTS := -1, int64(0)
 	var lastStatus string
 	var lastStatusTS int64
+	var reviewed []Evidence
+	var fieldSourceID string
+	var fieldSourceTS int64
 	for _, e := range ev {
+		if e.Finding.Method == MethodReviewed {
+			reviewed = append(reviewed, e)
+			continue
+		}
 		f := e.Finding.Details
 		if d.Kind == "" {
 			d.Kind = f.Kind
+		}
+		if f.Kind == d.Kind && HasReviewedField(f) {
+			fieldSourceID, fieldSourceTS = e.SourceID, e.TS
 		}
 		over := func(dst *string, v string) {
 			if v != "" {
@@ -156,6 +167,18 @@ func Fold(ev []Evidence) Details {
 	}
 	if d.Date == "" && d.Depart.Local != "" {
 		d.Date = datePart(d.Depart.Local)
+	}
+	for _, e := range reviewed {
+		if e.Finding.ReviewAfter == nil {
+			if FillReviewedFact(&d, e.Finding) {
+				fieldSourceID, fieldSourceTS = e.SourceID, e.TS
+			}
+			continue
+		}
+		base, ok := ReviewFieldVersion(d, fieldSourceID, fieldSourceTS)
+		if ok && ApplyReviewedCorrection(&d, e.Finding, base, e.TS) {
+			fieldSourceID, fieldSourceTS = e.SourceID, e.TS
+		}
 	}
 	return d
 }

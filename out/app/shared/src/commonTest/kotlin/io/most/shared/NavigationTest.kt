@@ -14,14 +14,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -55,16 +64,17 @@ class NavigationTest {
         assertFalse(desktopRailExpanded(56f))
         assertFalse(desktopRailExpanded(80f))
         assertTrue(desktopRailExpanded(120f))
+        assertTrue(desktopRailExpanded(176f))
         assertTrue(desktopRailExpanded(220f))
         assertEquals(64.dp, desktopRailWidth(expanded = false))
-        assertEquals(176.dp, desktopRailWidth(expanded = true))
+        assertEquals(152.dp, desktopRailWidth(expanded = true))
         assertTrue(desktopRailExpanded(DesktopExpandedRailWidth.value))
     }
 
     @Test
     fun desktopSplitFitsTheFullRailBeforeOpeningAConversationPane() {
-        assertNull(hubPaneWidth(735.dp, desktop = true))
-        assertEquals(376.dp, hubPaneWidth(736.dp, desktop = true))
+        assertNull(hubPaneWidth(711.dp, desktop = true))
+        assertEquals(352.dp, hubPaneWidth(712.dp, desktop = true))
         assertEquals(520.dp, hubPaneWidth(1600.dp, desktop = true))
     }
 
@@ -76,6 +86,25 @@ class NavigationTest {
         val landscape = hubPaneWidth(780.dp)!!
         assertTrue(landscape >= 300.dp && 780.dp - landscape >= 360.dp)
         assertEquals(520.dp, hubPaneWidth(1600.dp))
+    }
+
+    @Test
+    fun desktopWorkspaceKeepsTheFilteredSourceAndGivesSettingsTheWholeWindow() {
+        assertNull(workspacePaneWidth(899.dp))
+        assertEquals(432.dp, workspacePaneWidth(900.dp))
+        val stack = BackStack(Screen.Hub, Screen.HubChannel(CalendarChannel), Screen.Channel(7, "Chat"))
+        val source = stack.entries[1]
+        assertEquals(source, workspaceSource(stack.entries))
+        val detail = stack.top
+        stack.push(Screen.Profile(1))
+        stack.openWorkspaceDetail(source.id, detail.screen)
+        assertEquals(detail, stack.top)
+        assertEquals(source, stack.entries[1])
+        stack.push(Screen.Settings)
+        assertNull(workspaceSource(stack.entries))
+        assertTrue(stack.pop())
+        assertEquals(source, workspaceSource(stack.entries))
+        assertEquals(detail, stack.top)
     }
 
     @Test
@@ -101,6 +130,25 @@ class NavigationTest {
         back.push(Screen.Logs)
         assertTrue(back.top.id !in stack.entries.map { it.id })
         assertNull(BackStack.restore("not a stack"))
+    }
+
+    @Test
+    fun restoringTheRetiredBuildChecksEntryPreservesOtherScreens() {
+        val saved = BackStack(Screen.Hub, Screen.Accounts, Screen.Person(7)).save()
+        val legacy = saved.replace("io.most.shared.Screen.Accounts", "io.most.shared.Screen.Qa")
+        assertTrue(legacy != saved)
+        val restored = BackStack.restore(legacy)!!
+        assertEquals(listOf(Screen.Hub, Screen.Person(7)), restored.screens)
+        assertTrue("io.most.shared.Screen.Qa" !in restored.save())
+    }
+
+    @Test
+    fun restoresExistingScreensWithoutTheRetiredMuxActivityRoute() {
+        val saved = BackStack(Screen.Hub, Screen.Accounts, Screen.Person(7)).save()
+        val legacy = saved.replace("io.most.shared.Screen.Accounts", "io.most.shared.Screen.MuxAIActivity")
+        assertTrue(legacy != saved)
+        val restored = BackStack.restore(legacy)!!
+        assertEquals(listOf(Screen.Hub, Screen.Person(7)), restored.entries.map { it.screen })
     }
 
     @Test
@@ -255,6 +303,159 @@ class NavigationTest {
         shown = composedEntries(stack.entries, null)
         frame()
         assertNotSame(expectedLayout, layout)
+    }
+
+    @Test
+    fun replacingInboxSearchCancelsReservationBeforeLateReply() = runHeadless {
+        val alice = SearchResponse(searchId = "reserved-alice",
+            results = listOf(RankedResult(kind = "person", person = PeopleRow(id = 1, displayName = "Alice Contact"))))
+        val bobMessage = RankedResult(kind = "message", message = SearchHit("item", 7, snippet = "[workspace] Bob"))
+        val bobContact = RankedResult(kind = "person", person = PeopleRow(id = 2, displayName = "Bob Contact",
+            identities = listOf(IdentityInfo(3, "androidcontacts", "fake-contact"))))
+        val bob = SearchResponse(searchId = "reserved-bob",
+            results = listOf(bobContact, bobMessage))
+        val aliceAgain = "reserved-alice-new"
+        val reservations = listOf(alice.searchId, bob.searchId, aliceAgain).iterator()
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val progress = MutableSharedFlow<JsonObject>(extraBufferCapacity = 8)
+        var heldAlice: Continuation<JsonElement>? = null
+        var heldBob: Continuation<JsonElement>? = null
+        var aliceReturned = false
+        val api = Api(object : CoreClient {
+            override val events = progress
+
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                calls += method to params
+                return when (method) {
+                    "search.reserve" -> JsonObject(mapOf("search_id" to JsonPrimitive(reservations.next())))
+                    "search.cancel" -> JsonObject(emptyMap())
+                    "search.query" -> when (params["query"]) {
+                        JsonPrimitive("alice") -> {
+                            assertNull(heldAlice)
+                            // The fake transport can finish even after the query coroutine is canceled.
+                            val response = suspendCoroutine<JsonElement> { heldAlice = it }
+                            aliceReturned = true
+                            response
+                        }
+                        JsonPrimitive("bob") -> suspendCoroutine<JsonElement> { heldBob = it }
+                        else -> error("unexpected search query")
+                    }
+                    else -> error("unexpected search method")
+                }
+            }
+        })
+        fun releaseAlice(reply: Result<JsonElement> = Result.success(MostJson.encodeToJsonElement(alice))) {
+            val continuation = heldAlice ?: return
+            heldAlice = null
+            continuation.resumeWith(reply)
+        }
+        fun releaseBob() {
+            val continuation = heldBob ?: return
+            heldBob = null
+            continuation.resume(MostJson.encodeToJsonElement(bob))
+        }
+        fun emitPreview(id: String, results: List<RankedResult>) {
+            assertTrue(progress.tryEmit(JsonObject(mapOf(
+                "type" to JsonPrimitive("search.progress"),
+                "search_id" to JsonPrimitive(id),
+                "results" to MostJson.encodeToJsonElement(results),
+            ))))
+        }
+        fun canceledIds() = calls.filter { it.first == "search.cancel" }.map { it.second["search_id"] }
+
+        var query by mutableStateOf("alice")
+        var shown: SearchResponse? = null
+        var liveId = ""
+        var liveQuery = ""
+        val shownAfterReplacement = mutableListOf<String?>()
+        try {
+            setContent {
+                val currentQuery = query
+                val (response, live) = rememberPeopleSearch(api, currentQuery, "hub")
+                shown = response
+                liveId = live.searchId
+                liveQuery = live.query
+                if (currentQuery == "bob") shownAfterReplacement += response?.searchId
+            }
+            frame()
+            assertNotNull(heldAlice, "Alice entered the transport and remains suspended")
+            assertEquals(listOf("search.reserve", "search.query"), calls.map { it.first })
+            assertEquals(JsonPrimitive(alice.searchId), calls[1].second["search_id"])
+            assertEquals(JsonPrimitive(true), calls[1].second["live"])
+            assertEquals(JsonPrimitive(true), calls[1].second["progressive"])
+            assertNull(shown)
+            emitPreview(alice.searchId, emptyList())
+            frame()
+            assertNull(shown, "an empty preview must leave the search in progress")
+            emitPreview(alice.searchId, alice.results + alice.results)
+            frame()
+            assertEquals(alice.copy(partial = true), shown)
+            assertEquals("", liveId, "early local rows must not reuse live results")
+            assertFalse(aliceReturned)
+
+            query = "bob"
+            frame()
+            assertNotNull(heldAlice)
+            assertFalse(aliceReturned)
+            assertEquals(listOf("search.reserve", "search.query", "search.cancel", "search.reserve", "search.query"),
+                calls.map { it.first })
+            assertEquals(listOf(JsonPrimitive(alice.searchId)), canceledIds())
+            assertEquals(JsonPrimitive(bob.searchId), calls[4].second["search_id"])
+            assertEquals(JsonPrimitive(true), calls[4].second["live"])
+            assertNotNull(heldBob)
+            assertNull(shown)
+            emitPreview(alice.searchId, alice.results)
+            frame()
+            assertNull(shown, "the replaced reservation cannot republish an old preview")
+            emitPreview(bob.searchId, listOf(bobMessage))
+            frame()
+            assertEquals(bob.copy(results = listOf(bobMessage), partial = true), shown,
+                "an available message must render before a slower contact lookup")
+            emitPreview(bob.searchId, listOf(bobContact, bobContact))
+            frame()
+            val bobPreview = bob.copy(results = listOf(bobMessage, bobContact), partial = true)
+            assertEquals(bobPreview, shown)
+            val sections = searchSections(blendSearchRows(bobPreview.results, emptyList(), null))
+            assertEquals(bobContact, (sections[SearchSection.Contacts]?.single() as SearchRow.Local).result)
+
+            releaseAlice()
+            frame()
+            assertTrue(aliceReturned, "the old transport actually returned after Bob became current")
+            assertEquals(bobPreview, shown)
+
+            releaseBob()
+            frame()
+            assertEquals(bob, shown)
+            assertEquals(bob.searchId, liveId)
+            assertEquals("bob", liveQuery)
+            assertTrue(shownAfterReplacement.all { it == null || it == bob.searchId })
+            assertEquals(listOf(JsonPrimitive(alice.searchId)), canceledIds())
+            emitPreview(bob.searchId, bob.results.take(1))
+            frame()
+            assertEquals(bob, shown, "a late progress event must not replace the final ranked rows")
+
+            query = "alice"
+            frame()
+            assertNull(shown, "revisiting the same text starts with new criteria ownership")
+            emitPreview(alice.searchId, alice.results)
+            frame()
+            assertNull(shown)
+            emitPreview(aliceAgain, alice.results)
+            frame()
+            assertEquals(alice.copy(searchId = aliceAgain, partial = true), shown)
+            releaseAlice(Result.failure(IllegalStateException("fixture failure")))
+            frame()
+            assertEquals(alice.copy(searchId = aliceAgain, failed = true), shown)
+            assertEquals(3, calls.count { it.first == "search.query" })
+            assertTrue(calls.all { it.first in setOf("search.reserve", "search.query", "search.cancel") })
+
+            setContent {}
+            frame()
+            assertEquals(listOf(JsonPrimitive(alice.searchId), JsonPrimitive(bob.searchId), JsonPrimitive(aliceAgain)), canceledIds())
+        } finally {
+            releaseAlice()
+            releaseBob()
+        }
     }
 
     @Test

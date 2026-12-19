@@ -92,13 +92,15 @@ func (c *Core) lmNetworkOK() bool {
 	return st != nil && (st.Network == "wifi" || st.Network == "ethernet")
 }
 
-// syncLanguageModel brings the model in line with the settings and the network: loads a
-// downloaded one, starts or stops the download, or deletes it when turned off. It never blocks.
+// syncLanguageModel brings the model in line with the settings and the network. Model loads and
+// downloads run on a separate goroutine.
 func (c *Core) syncLanguageModel() {
+	c.lm.mu.Lock()
+	// Read the preference in the same critical section as its effects. A startup sync can
+	// otherwise apply an older off setting after a concurrent enable starts the download.
 	s := c.replySettings(c.ctx)
 	want := s.Learned && s.LanguageModel
 	path := filepath.Join(c.lmDir(), replyLM.file)
-	c.lm.mu.Lock()
 	if !want {
 		had := c.lm.model != nil
 		if c.lm.cancel != nil {
@@ -106,8 +108,8 @@ func (c *Core) syncLanguageModel() {
 			c.lm.cancel = nil
 		}
 		c.lm.model, c.lm.state, c.lm.done, c.lm.err = nil, lmOff, 0, ""
-		c.lm.mu.Unlock()
 		_ = os.RemoveAll(c.lmDir())
+		c.lm.mu.Unlock()
 		if had {
 			c.lmChanged()
 		}

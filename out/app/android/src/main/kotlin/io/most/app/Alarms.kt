@@ -17,6 +17,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /**
  * Wakes the core when its next on-device schedule is due (apps.md "Reminders and alarms"). The core
@@ -25,6 +27,7 @@ import kotlinx.serialization.json.JsonObject
 object Alarms {
     private const val TAG = "most"
     private const val ACTION_TICK = "io.most.app.TIMERS_TICK"
+    private val alarmSchedule = TimerAlarmSchedule()
 
     private fun pending(context: Context): PendingIntent =
         PendingIntent.getBroadcast(context, 0, Intent(context, AlarmReceiver::class.java).setAction(ACTION_TICK),
@@ -36,13 +39,13 @@ object Alarms {
      * Android may batch it with other apps' wake-ups.
      */
     fun schedule(context: Context, dueTs: Long, exact: Boolean = true) {
-        // The core announces its next wake-up after every change, and several changes come at once
-        // around a start: re-setting the same alarm is skipped, so the phone holds one alarm.
-        synchronized(this) {
-            if (armed == dueTs to exact) return
-            armed = dueTs to exact
+        alarmSchedule.schedule(dueTs, exact) { due, isExact ->
+            applySchedule(context, due, isExact)
         }
-        val am = context.getSystemService(AlarmManager::class.java) ?: return
+    }
+
+    private fun applySchedule(context: Context, dueTs: Long, exact: Boolean): Boolean {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return false
         val pi = pending(context)
         val exactAllowed = exactAllowed(context)
         if (exactAlarmsLost(exact, exactAllowed)) {
@@ -58,6 +61,7 @@ object Alarms {
         } catch (e: SecurityException) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueTs, pi)
         }
+        return true
     }
 
     /** Whether Android lets most set exact alarms (always before Android 12). */
@@ -70,41 +74,38 @@ object Alarms {
      */
     suspend fun rearm(context: Context) {
         try {
-            tick(context)
+            if (tick(context)) return
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "Could not re-arm timer", e)
-            withContext(Dispatchers.Main) { TimerTickJob.enqueue(context) }
         }
+        withContext(Dispatchers.Main) { TimerTickJob.enqueue(context) }
     }
-
-    /** The alarm last set, as (due time, exact); null after it fired or before the first one. */
-    private var armed: Pair<Long, Boolean>? = null
 
     fun onNextEvent(context: Context, evt: JsonObject) = schedule(context, evt.long("due_ts") ?: 0, evt.exact())
 
-    private fun JsonObject.exact() = (this["exact"] as? kotlinx.serialization.json.JsonPrimitive)?.content != "false"
+    private fun JsonObject.exact() = (this["exact"] as? JsonPrimitive)?.content != "false"
 
     private val tickLock = Mutex()
 
-    /** Asks the core to fire what is due and re-arms for the next time. */
+    /** Fires due work and arms the next timer. Returns false if Android should retry after startup. */
     internal suspend fun tick(context: Context) = tickLock.withLock {
-        if (!AndroidCore.hasStore(context)) return@withLock
+        if (!AndroidCore.hasStore(context)) return@withLock true
         // The alarm fired: whatever comes next must be set again, even at the same time.
-        synchronized(this) { armed = null }
+        alarmSchedule.invalidate()
         AndroidCore.ensureStarted(context)
+        reportAnalyzerOpportunity(context)
         val res = AndroidCore.callBlocking("timers.tick", JsonObject(emptyMap())) as? JsonObject
-        schedule(context, res?.long("due_ts") ?: 0, res?.exact() ?: true)
+        val startupPending = (res?.get("startup_pending") as? JsonPrimitive)?.booleanOrNull == true
+        alarmSchedule.completeTick(startupPending, res?.long("due_ts") ?: 0, res?.exact() ?: true) { due, exact ->
+            applySchedule(context, due, exact)
+        }
     }
 
     internal fun retryHandoff(context: Context) {
-        val now = System.currentTimeMillis()
-        val retryAt = now + 60_000
-        synchronized(this) {
-            val due = armed?.first ?: 0
-            if (due > now && due <= retryAt) return
-            schedule(context, retryAt, exact = false)
+        alarmSchedule.retryHandoff(System.currentTimeMillis()) { due, isExact ->
+            applySchedule(context, due, isExact)
         }
     }
 
@@ -125,11 +126,15 @@ object Alarms {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!Alarms.isTick(intent)) return
-        try {
-            MostService.start(context)
-        } catch (e: Exception) {
-            Log.w("most", "Could not start the service from the alarm", e)
-        }
-        TimerTickJob.enqueue(context)
+        MostService.alarmHandoff.deliver(
+            startService = {
+                try {
+                    MostService.start(context)
+                } catch (e: Exception) {
+                    Log.w("most", "Could not start the service from the alarm", e)
+                }
+            },
+            enqueueTimer = { TimerTickJob.enqueue(context) },
+        )
     }
 }

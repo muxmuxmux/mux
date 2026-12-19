@@ -66,7 +66,7 @@ func (f *storyPrefetch) update(ctx context.Context, p storyPrefetchRequest) (*st
 		previous.cancel()
 		f.job = nil
 	}
-	if p.PersonID <= 0 || (!strings.HasPrefix(p.Key, "fb:") && !strings.HasPrefix(p.Key, "ig:")) {
+	if p.PersonID <= 0 || !strings.HasPrefix(p.Key, "fb:") {
 		return nil, nil
 	}
 	// The request runs on a viewer-issued lease because Core.Call is also used over JNI.
@@ -100,25 +100,20 @@ func (f *storyPrefetch) wait(ctx context.Context, profile string, person int64, 
 }
 
 func (c *Core) readPrefetchedStory(ctx context.Context, p storyPrefetchRequest) bool {
-	accounts, _, err := c.reads.ProfileAccounts(ctx, p.ActiveProfile)
+	accounts, err := c.storyProfileAccounts(ctx, p.ActiveProfile)
 	if err != nil {
 		return false
 	}
-	messenger := strings.HasPrefix(p.Key, "fb:")
-	var wait time.Duration
-	if messenger {
-		account, _, err := c.graph.MessengerStoryForLoad(ctx, p.PersonID, p.Key, accounts)
-		if err != nil {
-			return false
-		}
-		wait = c.graph.MessengerStoryMediaDelay(ctx, account)
-	} else {
-		account, _, err := c.graph.InstagramStoryForLoad(ctx, p.PersonID, p.Key, accounts)
-		if err != nil {
-			return false
-		}
-		wait = c.graph.InstagramStoryMediaDelay(ctx, account)
+	account, _, err := c.graph.MessengerStoryForLoad(ctx, p.PersonID, p.Key, accounts)
+	if err != nil {
+		return false
 	}
+	ctx, stop, enabled := c.storyAccountContext(ctx, account)
+	if !enabled {
+		return false
+	}
+	defer stop()
+	wait := c.graph.MessengerStoryMediaDelay(ctx, account)
 	if wait > 0 {
 		timer := time.NewTimer(wait)
 		defer timer.Stop()
@@ -131,12 +126,9 @@ func (c *Core) readPrefetchedStory(ctx context.Context, p storyPrefetchRequest) 
 	if ctx.Err() != nil || c.checkCompareProfile(ctx, p.ActiveProfile) != nil {
 		return false
 	}
-	accounts, _, err = c.reads.ProfileAccounts(ctx, p.ActiveProfile)
+	accounts, err = c.storyProfileAccounts(ctx, p.ActiveProfile)
 	if err != nil {
 		return false
 	}
-	if messenger {
-		return c.loadMessengerStory(ctx, p.PersonID, p.Key, accounts) == nil
-	}
-	return c.loadInstagramStory(ctx, p.PersonID, p.Key, accounts) == nil
+	return c.loadMessengerStory(ctx, p.PersonID, p.Key, accounts) == nil
 }

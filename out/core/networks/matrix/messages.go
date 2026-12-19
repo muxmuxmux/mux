@@ -109,11 +109,8 @@ func (c *MatrixClient) convertMessage(ctx context.Context, portal *bridgev2.Port
 	if thread := content.RelatesTo.GetThreadParent(); thread != "" {
 		root := networkid.MessageID(thread)
 		cm.ThreadRoot = &root
-		if cm.ReplyTo == nil {
-			cm.ReplyTo = &networkid.MessageOptionalPartID{MessageID: root}
-		}
 	}
-	if cm.ReplyTo != nil {
+	if cm.ReplyTo != nil || cm.ThreadRoot != nil {
 		content.RemoveReplyFallback()
 		if content.Format != event.FormatHTML {
 			content.Body = event.TrimReplyFallbackText(content.Body)
@@ -246,16 +243,47 @@ func (c *MatrixClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Ma
 	default:
 		return nil, fmt.Errorf("%w: Matrix can't send %s messages", bridgev2.ErrUnsupportedMessageType, in.MsgType)
 	}
-	if msg.ReplyTo != nil {
-		out.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(msg.ReplyTo.ID))
+	out.RelatesTo, err = c.outgoingMessageRelation(ctx, msg)
+	if err != nil {
+		return nil, err
 	}
-	resp, err := c.cli.SendMessageEvent(ctx, roomID, event.EventMessage, out)
+	resp, err := c.sendRoomEvent(ctx, roomID, event.EventMessage, out, encrypted)
 	if err != nil {
 		return nil, sendError(ctx, err)
 	}
 	return &bridgev2.MatrixMessageResponse{DB: &database.Message{
 		ID: networkid.MessageID(resp.EventID), SenderID: GhostID(c.ownID()), Timestamp: time.Now(),
 	}}, nil
+}
+
+func (c *MatrixClient) outgoingMessageRelation(ctx context.Context, msg *bridgev2.MatrixMessage) (*event.RelatesTo, error) {
+	rel := &event.RelatesTo{}
+	if msg.ReplyTo != nil && msg.ReplyTo.Room == msg.Portal.PortalKey {
+		rel.SetReplyTo(id.EventID(msg.ReplyTo.ID))
+	}
+	if root := msg.ThreadRoot; root != nil {
+		if root.Room != msg.Portal.PortalKey || root.ID == "" {
+			return nil, errors.New("the thread root is unavailable in this Matrix room")
+		}
+		fallback := root.ID
+		if rel.GetReplyTo() == "" && c.mc != nil && c.mc.br != nil {
+			last, err := c.mc.br.DB.Message.GetLastThreadMessage(ctx, root.Room, root.ID)
+			if err != nil {
+				return nil, err
+			}
+			if last != nil {
+				fallback = last.ID
+			}
+		}
+		return rel.SetThread(id.EventID(root.ID), id.EventID(fallback)), nil
+	}
+	if msg.Content.GetRelatesTo().GetThreadParent() != "" {
+		return nil, errors.New("the thread root is unavailable in this Matrix room")
+	}
+	if rel.GetReplyTo() != "" {
+		return rel, nil
+	}
+	return nil, nil
 }
 
 // uploadFile uploads a file the user picked, encrypted when the room is.
@@ -284,6 +312,7 @@ func (c *MatrixClient) uploadFile(ctx context.Context, in, out *event.MessageEve
 		file = attachment.NewEncryptedFile()
 		file.EncryptInPlace(data)
 		uploadType = "application/octet-stream"
+		name = ""
 	}
 	up, err := c.cli.UploadMedia(ctx, mautrix.ReqUploadMedia{ContentBytes: data, ContentType: uploadType, FileName: name})
 	if err != nil {
@@ -305,7 +334,8 @@ func (c *MatrixClient) uploadFile(ctx context.Context, in, out *event.MessageEve
 // HandleMatrixEdit sends an edit of the user's own message (m.replace).
 func (c *MatrixClient) HandleMatrixEdit(ctx context.Context, msg *bridgev2.MatrixEdit) error {
 	roomID := id.RoomID(msg.Portal.ID)
-	if _, err := c.prepareSend(ctx, roomID); err != nil {
+	encrypted, err := c.prepareSend(ctx, roomID)
+	if err != nil {
 		return err
 	}
 	in := msg.Content
@@ -314,7 +344,7 @@ func (c *MatrixClient) HandleMatrixEdit(ctx context.Context, msg *bridgev2.Matri
 		out.MsgType = event.MsgText
 	}
 	out.SetEdit(id.EventID(msg.EditTarget.ID))
-	_, err := c.cli.SendMessageEvent(ctx, roomID, event.EventMessage, out)
+	_, err = c.sendRoomEvent(ctx, roomID, event.EventMessage, out, encrypted)
 	return sendError(ctx, err)
 }
 

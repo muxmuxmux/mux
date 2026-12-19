@@ -65,7 +65,7 @@ func (f *mcpFixture) assistant(t *testing.T, id string, pol tb.Policy, intent bo
 		t.Fatal(err)
 	}
 	if intent {
-		if err := f.c.broker.SetIntent(p, muxai.DeriveIntent("report a bug: search is slow").FeedbackScopes()); err != nil {
+		if err := f.c.broker.SetIntent(p, []tb.Scope{muxai.ScopeFeedbackSend}); err != nil {
 			t.Fatal(err)
 		}
 	}

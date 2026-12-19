@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** File identity within one already-authorized archive collection; never an archive identity alone. */
 @Serializable
-internal data class MetaArchivePart(
+internal data class MetaArchiveFile(
     val index: Int,
     val total: Int,
     val sizeLabel: String,
@@ -21,7 +21,7 @@ internal data class MetaArchivePartsPage(
     val url: String,
     val account: String = "",
     val ownerName: String,
-    val parts: List<MetaArchivePart>,
+    val parts: List<MetaArchiveFile>,
 ) {
     /** Control indices may change after a provider rerender; numbered file evidence must not. */
     fun sameCollection(other: MetaArchivePartsPage): Boolean =
@@ -29,6 +29,27 @@ internal data class MetaArchivePartsPage(
             parts.map { Triple(it.index, it.total, it.sizeLabel) } ==
             other.parts.map { Triple(it.index, it.total, it.sizeLabel) }
 }
+
+@Serializable
+internal enum class MetaArchivePartsState { Absent, Incomplete, Unmatched, Verified }
+
+@Serializable
+internal data class MetaArchivePartsObservation(
+    val state: MetaArchivePartsState,
+    val controls: Int,
+    val page: MetaArchivePartsPage? = null,
+)
+
+internal fun decodeMetaArchivePartsObservation(
+    raw: String?, guide: AccountExportGuide, name: String,
+): MetaArchivePartsObservation? = runCatching {
+    val text = (Json.parseToJsonElement(raw.orEmpty()) as JsonPrimitive).content
+    val observed = MostJson.decodeFromString(MetaArchivePartsObservation.serializer(), text)
+    val page = observed.page?.let { verifiedMetaArchiveParts(it, guide, name) }
+    if (observed.state == MetaArchivePartsState.Verified && page == null) {
+        observed.copy(state = MetaArchivePartsState.Unmatched, page = null)
+    } else observed.copy(page = page?.takeIf { observed.state == MetaArchivePartsState.Verified })
+}.getOrNull()
 
 @Serializable
 internal data class MetaArchivePartGesture(val page: MetaArchivePartsPage, val partIndex: Int, val href: String? = null)
@@ -83,12 +104,14 @@ function role(e){return e.getAttribute('role')||(e.tagName.toLowerCase()==='a'?'
 function disabled(e){return e.disabled===true||e.getAttribute('aria-disabled')==='true';}
 var buttons=Array.from(document.querySelectorAll('button,a[href],[role=button],[role=link]')).filter(visible);
 function account(prefix){var a=Array.from(document.querySelectorAll('[aria-label]')).filter(function(e){return visible(e)&&line(e.getAttribute('aria-label')).toLowerCase().startsWith(prefix.toLowerCase());});return a.length===1?a[0].getAttribute('aria-label'):'';}
-function snapshot(name,prefix){
+function scan(name,prefix){
  var headings=Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')).filter(function(e){return visible(e)&&line(e.innerText)==='Download your files';});
- if(headings.length!==1)return null;
+ if(!headings.length)return {state:'Absent',controls:0};
+ if(headings.length!==1)return {state:'Unmatched',controls:0};
  var panel=headings[0].closest('[role=dialog],[aria-modal=true],dialog');
  var downloads=buttons.filter(function(e){return label(e)==='Download'&&(!panel||panel.contains(e));});
- if(!downloads.length||downloads.length>1000)return null;
+ if(!downloads.length)return {state:'Incomplete',controls:0};
+ if(downloads.length>1000)return {state:'Unmatched',controls:downloads.length};
  var parts=[],rows=[];
  for(var button of downloads){
   var found=null;
@@ -102,13 +125,17 @@ function snapshot(name,prefix){
    found={row:p,index:Number(number[1]),total:Number(number[2]),size_label:text[2],control:{i:buttons.indexOf(button),role:role(button),label:'Download',checked:null,disabled:disabled(button)}};
    break;
   }
-  if(!found||rows.includes(found.row))return null;
+  if(!found||rows.includes(found.row))return {state:'Unmatched',controls:downloads.length};
   rows.push(found.row);delete found.row;parts.push(found);
  }
  parts.sort(function(a,b){return a.index-b.index;});
- if(parts.some(function(p,i){return p.index!==i+1||p.total!==parts.length;}))return null;
- return {url:location.href,account:account(prefix),owner_name:name,parts:parts};
+ var total=parts[0].total;
+ if(total>1000||parts.some(function(p,i){return p.total!==total||p.index>total||i>0&&p.index===parts[i-1].index;}))
+  return {state:'Unmatched',controls:downloads.length};
+ if(parts.length!==total)return {state:'Incomplete',controls:downloads.length};
+ return {state:'Verified',controls:downloads.length,page:{url:location.href,account:account(prefix),owner_name:name,parts:parts}};
 }
+function snapshot(name,prefix){return scan(name,prefix).page||null;}
 """
 
     /** A missing numbered manifest is not evidence that its visible provider dialog closed. */
@@ -119,6 +146,9 @@ return Array.from(document.querySelectorAll('[role=dialog],[aria-modal=true],dia
 
     fun snapshotScript(policy: ExportBrowserPolicy, name: String): String =
         """(function(){try{$observe return JSON.stringify(snapshot(${JsonPrimitive(name.partLine())},${JsonPrimitive(policy.accountLabelPrefix)}));}catch(e){return 'null';}})()"""
+
+    fun observationScript(policy: ExportBrowserPolicy, name: String): String =
+        """(function(){try{$observe return JSON.stringify(scan(${JsonPrimitive(name.partLine())},${JsonPrimitive(policy.accountLabelPrefix)}));}catch(e){return 'null';}})()"""
 
     fun clickScript(policy: ExportBrowserPolicy, page: MetaArchivePartsPage, partIndex: Int, token: String? = null): String {
         if (!policy.acceptsSetup(page.url)) return "false"
@@ -156,14 +186,16 @@ document.addEventListener('click',function(event){
   if(label(button)!=='Download')return;
   var filePage=Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')).some(function(e){return visible(e)&&line(e.innerText)==='Download your files';});
   if(!filePage)return;
-  var allowed=false;
+  var allowed=false,queued=false;
   try{
    var page=snapshot(${JsonPrimitive(name.partLine())},${JsonPrimitive(policy.accountLabelPrefix)});
    var part=page&&page.parts.find(function(p){return buttons[p.control.i]===button&&!p.control.disabled;});
-   var response=window.prompt(token,page&&part?JSON.stringify({page:page,part_index:part.index}):'{}');
+   var href=button instanceof HTMLAnchorElement&&button.href.length<=16384?button.href:null;
+   var response=window.prompt(token,page&&part?JSON.stringify({page:page,part_index:part.index,href:href}):'{}');
    allowed=!!(page&&part&&response==='allow');
+   queued=!!(page&&part&&response==='queued');
   }catch(error){}
-  if(!allowed){event.preventDefault();event.stopImmediatePropagation();}
+  if(queued||!allowed){event.preventDefault();event.stopImmediatePropagation();}
  })();
 },true);
 return true;

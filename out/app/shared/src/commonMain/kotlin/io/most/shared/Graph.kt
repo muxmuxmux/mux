@@ -203,22 +203,28 @@ val MapGlyph: ImageVector = ImageVector.Builder("graph_map", 24.dp, 24.dp, 24f, 
 class GraphUiState(val api: Api, val profileId: String? = null, private val profilesLoaded: () -> Boolean = { true }) {
     var state by mutableStateOf("off")
     /**
-     * The persons with a status or story now, for the rings (graph.md "Stories and statuses"). Until
-     * the core first answers it is this profile's strip snapshot (views.md "Opening the app").
+     * The persons with a status or story now, for the rings (graph.md "Stories and statuses").
+     * Cached statuses can draw before the Core checks which accounts currently allow Stories.
      */
-    var storyPeople by mutableStateOf(StripSnapshot.entry(profileId, profilesLoaded(), nowMillis())?.stories.orEmpty())
+    var storyPeople by mutableStateOf(cachedStatuses())
         private set
 
     /** Whether [storyPeople] came from the core rather than the snapshot. */
     var storiesLive by mutableStateOf(false)
         private set
 
-    /** Fills [storyPeople] from a snapshot loaded after this state was made, until the core answers. */
+    private fun cachedStatuses(): List<GraphStoryPerson> =
+        StripSnapshot.entry(profileId, profilesLoaded(), nowMillis())?.stories.orEmpty().filter { it.preview.status }
+
+    /** Fills status previews from a late snapshot until the Core answers with scoped Stories. */
     fun seedFromSnapshot() {
-        if (!storiesLive) StripSnapshot.entry(profileId, profilesLoaded(), nowMillis())?.let { storyPeople = it.stories }
+        if (!storiesLive) storyPeople = cachedStatuses()
     }
 
+    private var storiesRefreshGeneration = 0L
+
     suspend fun refreshStories() {
+        val generation = ++storiesRefreshGeneration
         // Stories are scoped to the active profile; until it is known the snapshot stays.
         if (!profilesLoaded()) return
         if (state != "on") {
@@ -227,7 +233,8 @@ class GraphUiState(val api: Api, val profileId: String? = null, private val prof
             return
         }
         try {
-            acceptStories(api.graphStoryPeople(profileId).people)
+            val people = api.graphStoryPeople(profileId).people
+            if (generation == storiesRefreshGeneration) acceptStories(people)
         } catch (e: Exception) {
             e.rethrowCancellation()
         }
@@ -341,6 +348,9 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
     var forgetSource by remember { mutableStateOf<GraphSource?>(null) }
     var sourceCounts by remember(api) { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var countsUnavailable by remember(api) { mutableStateOf(false) }
+    val instagramStoriesEnabled = LocalAccounts.current.any {
+        it.network == "instagram" && it.canUseStories && it.prefs.storiesEnabled
+    }
     val scope = rememberCoroutineScope()
     fun run(block: suspend () -> GraphStatus?) {
         scope.launch {
@@ -422,7 +432,7 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
                             val unit = if (src.id == "geocode") "saved address lookups" else "stored Graph observations"
                             Text("$count $unit", style = MaterialTheme.typography.bodySmall)
                         }
-                        if (src.id == "ig.stories" && src.enabled && s.state == "on") {
+                        if (src.id == "ig.stories" && src.enabled && s.state == "on" && instagramStoriesEnabled) {
                             TextButton(onClick = {
                                 run {
                                     api.client.request<Unit>("graph.instagram_stories.refresh")

@@ -2,6 +2,7 @@ package io.most.shared
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -66,7 +67,16 @@ data class Thread(
     val avatarMembers: List<AvatarMember> = emptyList(),
     val incognitoOptionIds: List<Long> = emptyList(),
     val incognitoConversationIds: List<Long> = emptyList(),
+    val draftConversationId: Long = 0,
+    val unreadConversations: Map<Long, ThreadUnread> = emptyMap(),
+    @Transient internal val unreadRevision: Long = 0,
 )
+
+@Serializable
+data class ThreadUnread(val count: Int = 0, val mention: Boolean = false)
+
+internal fun Thread.visibleDraftChannel(): Long? =
+    draftConversationId.takeIf { it > 0 && draft.isNotBlank() && it in conversationIds }
 
 /** A call item's direction ("incoming" or "outgoing"), state, type and duration, for a hub row's preview. */
 @Serializable
@@ -343,6 +353,7 @@ data class ClusterView(
     val reasons: List<String> = emptyList(),
     val persons: List<PersonSummary> = emptyList(),
     val details: List<MemberDetail> = emptyList(),
+    val pairs: List<List<Long>> = emptyList(),
 )
 
 @Serializable
@@ -381,9 +392,10 @@ data class HubFilter(
 internal fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
 internal fun strings(values: List<String>) = JsonArray(values.map { JsonPrimitive(it) })
 
-suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List<Thread> =
-    client.request("hub.threads", buildJsonObject {
+private fun hubThreadArgs(filter: HubFilter, limit: Int, cursor: String? = null): JsonObject =
+    buildJsonObject {
         put("limit", limit)
+        cursor?.let { put("cursor", it) }
         if (filter.kinds.isNotEmpty()) put("kinds", strings(filter.kinds))
         if (filter.networks.isNotEmpty()) put("networks", strings(filter.networks))
         if (filter.accountIds.isNotEmpty()) put("account_ids", strings(filter.accountIds))
@@ -399,22 +411,39 @@ suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List
         filter.profileId?.let { put("profile_id", it) }
         if (filter.repos.isNotEmpty()) put("repos", strings(filter.repos))
         if (filter.spaces.isNotEmpty()) put("spaces", strings(filter.spaces))
-    })
+    }
 
-suspend fun Api.threadOfConversation(conversationId: Long): ThreadInfo =
-    client.request("thread.get", buildJsonObject { put("conversation_id", conversationId) })
+suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List<Thread> {
+    val revision = hubUnreadChanges.revision
+    return client.request<List<Thread>>("hub.threads", hubThreadArgs(filter, limit)).map { it.copy(unreadRevision = revision) }
+}
 
-suspend fun Api.threadInfo(threadId: String): ThreadInfo =
-    client.request("thread.get", buildJsonObject { put("thread_id", threadId) })
+@Serializable
+internal data class HubThreadPage(
+    val threads: List<Thread>,
+    @SerialName("next_cursor") val nextCursor: String? = null,
+)
 
-suspend fun Api.pin(threadId: String): ThreadInfo =
-    client.request("hub.pin", buildJsonObject { put("thread_id", threadId) })
+internal suspend fun Api.hubThreadPage(filter: HubFilter, limit: Int, cursor: String? = null): HubThreadPage {
+    val revision = hubUnreadChanges.revision
+    val page = client.request<HubThreadPage>("hub.threads_page", hubThreadArgs(filter, limit, cursor))
+    return page.copy(threads = page.threads.map { it.copy(unreadRevision = revision) })
+}
 
-suspend fun Api.unpin(threadId: String): ThreadInfo =
-    client.request("hub.unpin", buildJsonObject { put("thread_id", threadId) })
+suspend fun Api.threadOfConversation(conversationId: Long, profileId: String? = null): ThreadInfo =
+    client.request("thread.get", buildJsonObject { put("conversation_id", conversationId); profileId?.let { put("profile_id", it) } })
 
-suspend fun Api.reorderPins(threadIds: List<String>) {
-    client.call("hub.reorder_pins", buildJsonObject { put("thread_ids", strings(threadIds)) })
+suspend fun Api.threadInfo(threadId: String, profileId: String? = null): ThreadInfo =
+    client.request("thread.get", buildJsonObject { put("thread_id", threadId); profileId?.let { put("profile_id", it) } })
+
+suspend fun Api.pin(threadId: String, profileId: String? = null): ThreadInfo =
+    client.request("hub.pin", buildJsonObject { put("thread_id", threadId); profileId?.let { put("profile_id", it) } })
+
+suspend fun Api.unpin(threadId: String, profileId: String? = null): ThreadInfo =
+    client.request("hub.unpin", buildJsonObject { put("thread_id", threadId); profileId?.let { put("profile_id", it) } })
+
+suspend fun Api.reorderPins(threadIds: List<String>, profileId: String? = null) {
+    client.call("hub.reorder_pins", buildJsonObject { put("thread_ids", strings(threadIds)); profileId?.let { put("profile_id", it) } })
 }
 
 suspend fun Api.person(personId: Long, profileId: String = ""): PersonDetail =
@@ -424,10 +453,13 @@ suspend fun Api.person(personId: Long, profileId: String = ""): PersonDetail =
     })
 
 @Serializable
-internal data class LinkedInOpenResult(val state: String, val personId: Long = 0)
+internal data class PersonProfileOpenResult(
+    @SerialName("person_id") val personId: Long = 0,
+    @SerialName("linkedin_resolved") val linkedInResolved: Boolean = false,
+)
 
-internal suspend fun Api.openLinkedInProfile(personId: Long, profileId: String): LinkedInOpenResult =
-    client.request("person.linkedin_open", buildJsonObject {
+internal suspend fun Api.openPersonProfile(personId: Long, profileId: String): PersonProfileOpenResult =
+    client.request("person.profile.open", buildJsonObject {
         put("person_id", personId)
         put("profile_id", profileId)
     })
@@ -704,6 +736,40 @@ internal suspend fun Api.setSuggestionSettings(settings: SuggestionSettings): Su
 suspend fun Api.mergeCluster(chosen: List<Long>, rest: List<Long>, profileId: String): MergeResult =
     client.request("people.cluster_merge", buildJsonObject {
         put("person_ids", longs(chosen)); put("rest_ids", longs(rest)); put("profile_id", profileId)
+    })
+
+@Serializable
+internal data class ClusterMergeReviewResult(
+    val personId: Long,
+    val undo: List<String> = emptyList(),
+    val overflowPersonIds: List<Long> = emptyList(),
+    val alreadyLinked: Boolean = false,
+)
+
+internal data class ContactMergeRef(val network: String, val nativeId: String)
+
+internal suspend fun Api.reviewMergeCluster(
+    chosen: List<Long>, rest: List<Long>, profileId: String, expectedIdentities: Map<Long, List<Long>>,
+    expectedRefs: Map<Long, ContactMergeRef>, confirmReviewed: Boolean = false, checkLinkedOnly: Boolean = false,
+): ClusterMergeReviewResult =
+    client.request("people.cluster_review_merge", buildJsonObject {
+        put("person_ids", longs(chosen))
+        put("rest_ids", longs(rest))
+        put("profile_id", profileId)
+        put("expected_identities", buildJsonObject {
+            for (id in chosen) put(id.toString(), longs(expectedIdentities.getValue(id)))
+        })
+        put("expected_refs", buildJsonObject {
+            for (id in chosen.flatMap { expectedIdentities.getValue(it) }) {
+                val ref = expectedRefs.getValue(id)
+                put(id.toString(), buildJsonObject {
+                    put("network", ref.network)
+                    put("native_id", ref.nativeId)
+                })
+            }
+        })
+        if (confirmReviewed) put("confirm_reviewed", true)
+        if (checkLinkedOnly) put("check_linked_only", true)
     })
 
 /** Dismisses every given person against every other (a card's Dismiss). */

@@ -38,7 +38,7 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 
 /**
- * Opt-in synthetic-only end-to-end runner for the unified native export list. The host must
+ * Opt-in synthetic-only end-to-end runner for the shared browser export and import surface. The host must
  * independently verify an egress-denied disposable rooted AVD and install its isolated fixture
  * trust before launch. This runner never changes device settings, trust, proxy or account data.
  *
@@ -134,7 +134,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         service.flags = service.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         uiAutomation.serviceInfo = service
         require(mode in modes)
-        require(action in setOf("observe", "ingest", "manual", "request", "retry", "dedup", "request-after-failure"))
+        require(action in setOf("observe", "ingest", "manual", "request", "retry", "dedup", "request-after-failure", "facebook-activity-dialog"))
         require(args.getString("egress") == "verified-denied")
         require(Build.HARDWARE in setOf("ranchu", "goldfish") || Build.FINGERPRINT.contains("emulator"))
         val qemu = Runtime.getRuntime().exec(arrayOf("getprop", "ro.kernel.qemu"))
@@ -142,6 +142,10 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         require(qemu == "1")
         require(Runtime.getRuntime().exec(arrayOf("getprop", "ro.boot.qemu.avd_name"))
             .inputStream.bufferedReader().use { it.readText().trim() } == "MuxProviderGesture684")
+        if (action == "facebook-activity-dialog") {
+            verifyFacebookActivityDialog()
+            return
+        }
         // The host separately verifies IPv4 and IPv6 kernel egress denial before launch.
         // A virtual default network may remain present for Android's production resolver.
         val host = origin.removePrefix("https://")
@@ -194,7 +198,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         }
         require(expectedCookie in cookies.split(';').map(String::trim))
         checkpoint = "native-export-list"
-        until { nativeListText().isNotBlank() }
+        until { nativeListText().isNotBlank() || nativeGuidanceText().isNotBlank() }
+        assertBrowserFirst(web)
         if (action == "observe" || action == "retry") {
             verifyObservedState()
             if (action == "retry") {
@@ -227,12 +232,14 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         }
         if (action == "request" || action == "request-after-failure") {
             checkpoint = "request-row-is-not-submission"
-            tapTag("provider-export-request")
-            until { findTag("provider-export-confirm-request") != null }
+            until { findTag("provider-export-request")?.let { it.isEnabled && it.isVisibleToUser } == true }
+            require(nodes().count { node -> node.isVisibleToUser && node.isEnabled &&
+                node.viewIdResourceName?.substringAfterLast('/') == "provider-export-request" } == 1)
             require(createCount(fixtureStats()) == 0)
             require(requestAttemptCount(fixtureStats()) == 0)
-            checkpoint = "explicit-confirmed-synthetic-request"
-            tapTag("provider-export-confirm-request")
+            checkpoint = "single-bottom-bar-request-choice"
+            tapTag("provider-export-request")
+            assertBrowserFirst(web)
             until { createCount(fixtureStats()) == 1 }
             require(requestAttemptCount(fixtureStats()) == 1)
             onMain { web.reload() }
@@ -250,6 +257,7 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         val rowControl = ingestControls().single()
         val selectedProviderDate = onMain { (activity as AccountExportBrowserActivity).exportList?.entries?.singleOrNull()?.providerDate }
         if (action == "manual") tapFixture(web, "#download-archive") else tapNative(rowControl)
+        assertBrowserFirst(web)
         if (mode == "spa-password") {
             checkpoint = "password-stays-on-provider"
             until { evaluate(web, "getComputedStyle(document.getElementById('challenge')).visibility==='visible'") == "true" }
@@ -263,7 +271,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             tapFixture(web, "#files li:nth-child(2) button")
         }
         checkpoint = "durable-receipt-retained-webview"
-        until(100) { importedHistory().isNotEmpty() && nativeListText().contains("Imported", ignoreCase = true) }
+        until(100) { importedHistory().isNotEmpty() && (nativeListText().contains("Imported", ignoreCase = true) ||
+            nativeGuidanceText().contains("Import complete", ignoreCase = true)) }
         assertSameOpenWebView(web)
         require(createCount(fixtureStats()) == 0)
         require(requestAttemptCount(fixtureStats()) == 0)
@@ -294,6 +303,64 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         checkpoint = "verified"
     }
 
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private suspend fun verifyFacebookActivityDialog() {
+        require(guide == AccountExportGuide.Facebook)
+        checkpoint = "facebook-activity-dialog"
+        val web = onMain {
+            WebView(targetContext).apply {
+                settings.javaScriptEnabled = true
+                settings.blockNetworkLoads = true
+                layout(0, 0, 480, 800)
+                loadDataWithBaseURL(guide.url, """
+                    <h1>Export your information</h1>
+                    <button onclick="window.backgroundClicks++">Create export</button>
+                    <section id="activity" role="dialog" aria-modal="true">
+                      <div>Export your information</div>
+                      <button onclick="window.activityClicks++">Create export</button>
+                      <button aria-pressed="true">Current activity</button>
+                      <button aria-pressed="false">Past activity</button>
+                      <p>Some information is not available to export.</p>
+                    </section>
+                    <section id="confirmation" role="dialog" hidden>
+                      <label>Security check <input autocomplete="one-time-code"></label>
+                    </section>
+                    <script>window.activityClicks = 0; window.backgroundClicks = 0;</script>
+                """.trimIndent(), "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            until(seconds = 15) { evaluate(web, "window.activityClicks === 0") == "true" }
+            suspend fun scan() = decodeProviderExportListing(evaluate(web, ProviderExportList.snapshotScript(guide, name)), guide, name)
+            val listing = scan()
+            check(listing.state == ProviderExportState.NoExports && listing.requestAllowed)
+            check(listing.diagnostic.contains("scope=activity_dialog") && listing.diagnostic.contains("create=1"))
+
+            val policy = exportPolicy(guide)
+            val page = checkNotNull(decodeAccountExportPage(evaluate(web, ExportBrowser.snapshotScript(policy))))
+            val create = checkNotNull(metaNewExportRequest(page))
+            val click = ExportBrowser.clickScript(policy, page, create, setOf("Export your information"), allowSubmit = false)
+            check(evaluate(web, click) == "true")
+            check(evaluate(web, "window.activityClicks === 1 && window.backgroundClicks === 0") == "true")
+
+            checkpoint = "facebook-activity-guard"
+            evaluate(web, "document.getElementById('confirmation').hidden = false")
+            val blocked = scan()
+            check(blocked.issue == "confirmation" && !blocked.requestAllowed)
+            check(evaluate(web, click) == "false")
+            check(evaluate(web, "window.activityClicks === 1 && window.backgroundClicks === 0") == "true")
+
+            evaluate(web, """document.getElementById('confirmation').hidden = true;
+                var heading = document.createElement('p'); heading.textContent = 'Security check required';
+                document.getElementById('activity').appendChild(heading);""")
+            check(scan().issue == "unverified_dialog")
+            check(evaluate(web, click) == "false")
+            check(evaluate(web, "window.activityClicks === 1 && window.backgroundClicks === 0") == "true")
+        } finally {
+            onMain { web.destroy() }
+        }
+    }
+
     private suspend fun verifyObservedState() {
         val expected = when (mode) {
             "empty", "empty-canonical" -> "No exports"
@@ -304,14 +371,25 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
             else -> "Ready"
         }
         until {
-            val text = nativeListText()
-            if (expected != null) text.contains(expected, ignoreCase = true)
+            val text = listOf(nativeListText(), nativeGuidanceText()).joinToString("\n")
+            if (expected != null) text.contains(expected, ignoreCase = true) || when (expected) {
+                "Processing" -> text.contains("preparing", ignoreCase = true)
+                "No exports", "Unavailable" -> text.contains("No export ready", ignoreCase = true)
+                else -> false
+            }
             else text.isNotBlank() && !text.contains("No exports", ignoreCase = true) &&
-                listOf("recogn", "ambiguous", "unsupported", "review", "couldn’t be verified", "couldn't be verified")
+                listOf("recogn", "ambiguous", "unsupported", "review", "couldn’t be verified", "couldn't be verified", "couldn’t verify")
                     .any { text.contains(it, ignoreCase = true) }
         }
         if (expected == "Ready") require(ingestControls().size == 1)
-        if (expected == null) require(ingestControls().isEmpty())
+        if (expected != "Ready") require(ingestControls().none { it.isEnabled })
+    }
+
+    private suspend fun assertBrowserFirst(web: WebView) {
+        assertSameOpenWebView(web)
+        require(onMain { web.isShown && web.alpha > 0f && web.height > 0 })
+        require(listOf("facebook-export-list", "facebook-continue-export", "facebook-continue-import",
+            "provider-export-confirm-request").none { findTag(it)?.isVisibleToUser == true })
     }
 
     private suspend fun assertSameOpenWebView(original: WebView) {
@@ -395,10 +473,8 @@ class UnifiedExportBrowserInstrumentation : Instrumentation() {
         }.mapNotNull { it.text?.toString() }.joinToString("\n")
     }
     private fun nativeListText(): String = nativeTextWithin("provider-export-list")
-    private fun ingestControls(): List<AccessibilityNodeInfo> {
-        val all = nodes()
-        val tagged = all.filter { it.viewIdResourceName?.substringAfterLast('/')?.startsWith("provider-export-ingest-") == true }
-        return tagged.ifEmpty { all.filter { it.isVisibleToUser && it.text?.toString() == "Ingest" } }
+    private fun ingestControls(): List<AccessibilityNodeInfo> = nodes().filter {
+        it.isVisibleToUser && it.viewIdResourceName?.substringAfterLast('/')?.startsWith("provider-export-ingest-") == true
     }
     private fun findTag(tag: String): AccessibilityNodeInfo? = nodes().firstOrNull {
         it.viewIdResourceName == tag || it.viewIdResourceName?.substringAfterLast('/') == tag

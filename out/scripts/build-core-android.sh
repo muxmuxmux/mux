@@ -4,6 +4,7 @@
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+python3 "$ROOT/scripts/sync-prompts.py" --check
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$SDK/ndk/27.1.12297006}
 case "$(uname -s)" in
@@ -26,6 +27,9 @@ case "${1:-}" in
     ;;
   *) echo "Usage: $0 [fdroid]" >&2; exit 2 ;;
 esac
+. "$ROOT/scripts/analyzer-core-flags.sh"
+mux_analyzer_flags android
+TAGS=$TAGS$analyzer_tags
 mkdir -p "$OUT/jniLibs/arm64-v8a" "$OUT/include"
 
 # The Signal connector links the Rust libsignal-ffi; core/networks/signal_link.go finds it.
@@ -36,7 +40,7 @@ cd "$ROOT/core"
 # 16 KB page alignment keeps the library loadable on 16 KB-page devices.
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$BIN/aarch64-linux-android29-clang" \
   go build -trimpath -buildmode=c-shared "$@" -tags "$TAGS" \
-  -ldflags='-s -w -extldflags=-Wl,-soname,libmost.so,-z,max-page-size=16384' \
+  -ldflags="-s -w -extldflags=-Wl,-soname,libmost.so,-z,max-page-size=16384 $analyzer_go_ldflags" \
   -o "$OUT/jniLibs/arm64-v8a/libmost.so" ./libmost
 mv "$OUT/jniLibs/arm64-v8a/libmost.h" "$OUT/include/libmost.h"
 ls -l "$OUT/jniLibs/arm64-v8a/libmost.so"

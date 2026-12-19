@@ -459,6 +459,7 @@ internal object MetaMonthlyExports {
                         when (val outcome = MetaReadyPickup.start(web, schedule.owner, guide, schedule.profileName,
                             schedule.providerProfile, page, ready, schedule.lastRequested, { downloadDestinationRejected })) {
                             MetaReadyResult.Imported -> storage.save(schedule.copy(importedReadyOperation = ready.key.orEmpty()))
+                            MetaReadyResult.Queued -> Unit
                             MetaReadyResult.Password, MetaReadyResult.Checkpoint -> {
                                 retainWeb = true
                                 val detail = if (outcome == MetaReadyResult.Checkpoint) "checkpoint" else ""

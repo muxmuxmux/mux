@@ -41,6 +41,27 @@ class DocumentPreviewTest {
     }
 
     @Test
+    fun heifFileCanOpenAsPictureAndKeepsFileActions() {
+        fun file(mime: String, name: String) = Item(id = 5, blobRef = "heif-blob", payload = buildJsonObject {
+            put("msgtype", "m.file")
+            put("filename", name)
+            put("info", buildJsonObject { put("mimetype", mime) })
+        })
+        val mime = file("Image/HEIF; charset=binary", "image.dat")
+        val extension = file("application/octet-stream", "Picture.HEIC")
+        for (image in listOf(mime, extension)) {
+            assertTrue(image.isPicture())
+            assertTrue(image.opensInViewer())
+            assertTrue(image.hasFileChip())
+            assertEquals(image.fileName(), image.toViewerMedia().name)
+            assertFalse(image.copy(blobRef = "").opensInViewer())
+            assertFalse(image.copy(redacted = true).opensInViewer())
+        }
+        assertFalse(file("application/pdf", "Picture.heic").isPicture())
+        assertFalse(file("application/octet-stream", "Picture.heic.zip").isPicture())
+    }
+
+    @Test
     fun whatOpensInTheViewer() {
         val photo = Item(id = 1, blobRef = "b", payload = buildJsonObject { put("msgtype", "m.image") })
         val gif = Item(id = 2, blobRef = "g", payload = buildJsonObject {

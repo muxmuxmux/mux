@@ -63,3 +63,20 @@ func TestChannelTimelineSearchScopeTypesAndPrivacy(t *testing.T) {
 		t.Fatalf("composite search = %v, %v", items, err)
 	}
 }
+
+func TestListItemsBeforeDoesNotSkipIdenticalTimestamps(t *testing.T) {
+	s, ctx, chat := deletedFixture(t)
+	first := &Item{NativeID: "$first_page", Summary: "first", TS: 100}
+	second := &Item{NativeID: "$second_page", Summary: "second", TS: 100}
+	third := &Item{NativeID: "$third_page", Summary: "third", TS: 100}
+	for _, item := range []*Item{first, second, third} {
+		addDeletionFixture(t, s, ctx, chat, item)
+	}
+	got, err := s.ListItemsBefore(ctx, chat, third.TS, third.ID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != first.ID || got[1].ID != second.ID {
+		t.Fatalf("same timestamp pagination did not preserve both earlier items: %v", got)
+	}
+}

@@ -268,7 +268,7 @@ func (s *Store) ReorderPins(ctx context.Context, threadIDs []string) error {
 // Meta reads a most_meta value ("" when unset).
 func (s *Store) Meta(ctx context.Context, key string) (string, error) {
 	var v string
-	err := s.DB.QueryRowContext(ctx, `SELECT value FROM most_meta WHERE key = ?`, key).Scan(&v)
+	err := s.queryer().QueryRowContext(ctx, `SELECT value FROM most_meta WHERE key = ?`, key).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

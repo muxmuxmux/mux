@@ -34,6 +34,9 @@ func (c *Core) setMuxAIBackground(ctx context.Context, b muxrules.Background) er
 	if err := c.Store.SetMeta(ctx, muxAIBackgroundMeta, string(raw)); err != nil {
 		return err
 	}
+	if b.Mode == muxrules.ModeOff {
+		c.cancelAnalyzerOpportunity("background_off")
+	}
 	c.publish(map[string]any{"type": "muxai.background.changed", "mode": b.Mode, "limits": b.Limits})
 	return nil
 }

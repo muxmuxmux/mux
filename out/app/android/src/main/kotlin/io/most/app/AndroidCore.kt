@@ -1,6 +1,7 @@
 package io.most.app
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import android.util.Log
 import io.most.app.steam.AndroidSteam
@@ -12,6 +13,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -23,6 +25,10 @@ import kotlinx.serialization.json.put
 /** The process-wide Go core. The foreground service keeps the process (and so the core) alive. */
 object AndroidCore : CoreClient {
     private const val TAG = "most"
+    private val analyzerPreparationOutcomes = setOf(
+        "ready", "disabled", "host_closed", "model_verification_failed", "model_file_unavailable",
+        "model_constraints_failed", "load_timeout", "load_unavailable",
+    )
     private val lock = Any()
 
     @Volatile
@@ -33,6 +39,8 @@ object AndroidCore : CoreClient {
     @Volatile
     private var opening = false
     private var steam: AndroidSteam? = null
+    private var connectivity: ConnectivityManager? = null
+    private var appContext: Context? = null
 
     private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 512, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val events: SharedFlow<JsonObject> = _events
@@ -51,7 +59,16 @@ object AndroidCore : CoreClient {
                 check(allowFresh || hasStore(context)) { "Complete setup before opening the store" }
                 MostNative.eventSink = { bytes ->
                     try {
-                        _events.tryEmit(MostJson.parseToJsonElement(bytes.decodeToString()).jsonObject)
+                        val event = MostJson.parseToJsonElement(bytes.decodeToString()).jsonObject
+                        if (event["type"] == JsonPrimitive("analyzer.changed")) {
+                            val ready = event["runtime_available"]
+                            if (ready == JsonPrimitive(true) || ready == JsonPrimitive(false)) {
+                                Log.i(TAG, "Analyzer runtime_available=" + ready.toString())
+                                val outcome = (event["runtime_preparation"] as? JsonPrimitive)?.content
+                                if (outcome != null && outcome in analyzerPreparationOutcomes) Log.i(TAG, "Analyzer preparation=$outcome")
+                            }
+                        }
+                        _events.tryEmit(event)
                     } catch (e: Exception) {
                         Log.w(TAG, "Bad event from core", e)
                     }
@@ -61,6 +78,7 @@ object AndroidCore : CoreClient {
                 val steamRuntime = secretsKey?.let { AndroidSteam(app) }
                 val config = buildJsonObject {
                     put("data_dir", app.filesDir.resolve("most").absolutePath)
+                    put("analyzer_ownership_dir", app.noBackupFilesDir.resolve("most-analyzer-ownership").absolutePath)
                     put("cache_dir", app.cacheDir.resolve("most").absolutePath)
                     put("log_level", "info")
                     put("manage_closed_logs", true)
@@ -77,9 +95,12 @@ object AndroidCore : CoreClient {
                     Log.e(TAG, "Core failed to start: $res")
                     throw IllegalStateException("mux core failed to start: " + (res["error"] ?: "unknown error"))
                 }
+                appContext = app
+                connectivity = app.getSystemService(ConnectivityManager::class.java)
                 steam = steamRuntime
                 started = true
                 opened.complete(Unit)
+                reportAnalyzerOpportunity(app)
                 io.most.shared.startStorageCache(app)
                 steamRuntime?.start()
                 val ms = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
@@ -114,7 +135,18 @@ object AndroidCore : CoreClient {
 
     fun callBlocking(method: String, params: JsonObject): JsonElement {
         if (!started) awaitOpen()
-        val req = buildJsonObject { put("method", method); put("params", params) }
+        if (method == "muxai.incoming.run_now" || method == "analyzer.run_now") appContext?.let(::reportAnalyzerOpportunity)
+        val requestParams = if (method == "devicesync.invite" &&
+            (params["address"] as? JsonPrimitive)?.content.orEmpty().isEmpty()
+        ) {
+            val candidates = connectivity?.let(LocalNetwork::deviceSyncCandidates)
+            if (candidates == null) params else JsonObject(
+                params + ("local_candidates" to JsonArray(candidates.map { JsonPrimitive(it) })),
+            )
+        } else {
+            params
+        }
+        val req = buildJsonObject { put("method", method); put("params", requestParams) }
         val raw = MostNative.nativeCall(req.toString().encodeToByteArray()).decodeToString()
         val res = MostJson.parseToJsonElement(raw).jsonObject
         if (res["ok"] != JsonPrimitive(true)) {

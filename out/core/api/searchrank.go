@@ -221,14 +221,15 @@ func isSpaceOrPunct(r rune) bool {
 
 // ranked is one scored hub search result before it is sent.
 type ranked struct {
-	res  *RankedResult
-	conv int64 // the message's conversation, for diversity
-	ts   int64
-	name string
+	res          *RankedResult
+	conv         int64 // the message's conversation, for diversity
+	ts           int64
+	name         string
+	savedContact bool
 }
 
-// rankAll applies the per-conversation diversity to messages, then orders everything by score,
-// most recent first on a tie, then name, and keeps the best.
+// rankAll applies message diversity, then puts saved contacts first and sorts each group by
+// score, time and name.
 func rankAll(rs []*ranked, limit int) []*RankedResult {
 	sort.SliceStable(rs, func(i, j int) bool { return rs[i].res.Score > rs[j].res.Score })
 	perConv := map[int64]int{}
@@ -246,6 +247,9 @@ func rankAll(rs []*ranked, limit int) []*RankedResult {
 	}
 	sort.SliceStable(kept, func(i, j int) bool {
 		a, b := kept[i], kept[j]
+		if a.savedContact != b.savedContact {
+			return a.savedContact
+		}
 		if a.res.Score != b.res.Score {
 			return a.res.Score > b.res.Score
 		}

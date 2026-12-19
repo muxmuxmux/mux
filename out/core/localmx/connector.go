@@ -26,6 +26,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/people"
+	"most/core/sources"
 	"most/core/store"
 )
 
@@ -84,6 +85,8 @@ type Connector struct {
 	InvitesAsRequests bool
 	// StoriesChanged announces private story updates without a chat or notification event.
 	StoriesChanged func()
+	// StoryContext admits work for the exact receiving account and cancels it on opt-out.
+	StoryContext func(context.Context, string) (context.Context, func(), bool)
 	// CanKeepRevokedContent checks bridge-native metadata for protected content.
 	CanKeepRevokedContent func(metadata any) bool
 
@@ -325,7 +328,7 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 		recent := time.Since(time.UnixMilli(evt.Timestamp)) < notifyWindow
 		notify := unread && isNew && recent
 		bumpUnread := unread && isNew && (req.Forward || recent)
-		if _, err := c.saveEvent(ctx, evt, notify, bumpUnread, false); err != nil {
+		if _, err := c.saveEvent(ctx, evt, notify, bumpUnread, false, !quietHistory && isNew && (req.Forward || recent)); err != nil {
 			return nil, err
 		}
 	}
@@ -451,7 +454,7 @@ func (c *Connector) ensureIdentity(ctx context.Context, userID networkid.UserID)
 }
 
 // saveEvent stores one timeline event as an item. It reports whether the item is new.
-func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bumpUnread, freshReaction bool) (bool, error) {
+func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bumpUnread, freshReaction, live bool) (bool, error) {
 	raw, err := json.Marshal(&evt.Content)
 	if err != nil {
 		return false, fmt.Errorf("marshal content: %w", err)
@@ -475,7 +478,7 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 		_ = c.Store.AddConversationIdentity(ctx, convID, *senderID)
 	}
 	if mapped.RelationType == "edit" {
-		if resolved, err := c.resolvePending(ctx, evt, convID, mapped.RelatesTo, NewContentOf(raw), notify, bumpUnread); err != nil || resolved {
+		if resolved, err := c.resolvePending(ctx, evt, convID, mapped.RelatesTo, NewContentOf(raw), notify, bumpUnread, live); err != nil || resolved {
 			return resolved, err
 		}
 	}
@@ -497,6 +500,9 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	var inserted bool
 	var reactionLine string
 	if quietHistory, _ := ctx.Value(olderHistoryKey{}).(bool); quietHistory {
+		if !olderHistoryAllowed(ctx) {
+			return false, context.Canceled
+		}
 		inserted, err = c.Store.InsertHistoricalItem(ctx, it)
 	} else if freshReaction && mapped.RelationType == "reaction" {
 		inserted, reactionLine, err = c.Store.InsertLiveReaction(ctx, it)
@@ -534,6 +540,9 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 		it = full
 	}
 	c.announce(ctx, it, notify && !fromMe)
+	if live && !notify {
+		sources.ReportQuietIncoming(ctx, c.Sink, it)
+	}
 	return true, nil
 }
 
@@ -554,7 +563,7 @@ func (c *Connector) announce(ctx context.Context, it *store.Item, notify bool) {
 // notifies when it arrives live (bumpUnread), whatever the message's age, because the user has not
 // seen it yet (chat-networks.md "WhatsApp messages waiting for decryption"). It reports false when
 // the edit's target is not a pending placeholder of this conversation.
-func (c *Connector) resolvePending(ctx context.Context, evt *event.Event, convID int64, targetID string, newContent json.RawMessage, notify, bumpUnread bool) (bool, error) {
+func (c *Connector) resolvePending(ctx context.Context, evt *event.Event, convID int64, targetID string, newContent json.RawMessage, notify, bumpUnread, live bool) (bool, error) {
 	target, err := c.Store.ItemByNativeID(ctx, targetID)
 	if err != nil || len(newContent) == 0 || target == nil || target.Kind != store.KindPending || target.ConversationID != convID {
 		return false, err
@@ -576,6 +585,9 @@ func (c *Connector) resolvePending(ctx context.Context, evt *event.Event, convID
 		return true, nil
 	}
 	c.announce(ctx, it, (notify || bumpUnread) && !it.FromMe)
+	if live && !notify && !bumpUnread {
+		sources.ReportQuietIncoming(ctx, c.Sink, it)
+	}
 	return true, nil
 }
 
@@ -615,6 +627,8 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 	}
 	changed := false
 	switch evtType.Type {
+	case event.StateBeeperDisappearingTimer.Type:
+		changed = stateKey == ""
 	case event.StateRoomName.Type:
 		var v struct {
 			Name string `json:"name"`

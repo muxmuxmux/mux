@@ -186,7 +186,17 @@ fun muxAIBackgroundNotes(bg: MuxAIBackground): List<String> = buildList {
 
 /** The Background AI section: the three choices, then the limits or today's usage. */
 @Composable
-fun MuxAIBackgroundPanel(api: Api, providers: MuxAIProviders?) {
+fun MuxAIBackgroundPanel(api: Api) {
+    var providers by remember(api) { mutableStateOf<MuxAIProviders?>(null) }
+    LaunchedEffect(api) {
+        suspend fun loadProviders() {
+            try { providers = api.muxAIProviders() } catch (e: Exception) { e.rethrowCancellation() }
+        }
+        loadProviders()
+        api.client.events.collect { evt ->
+            if (evt.type() in setOf("network.changed", "account.changed", "muxai.chatgpt.changed")) loadProviders()
+        }
+    }
     var bg by remember { mutableStateOf<MuxAIBackground?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var edits by remember { mutableStateOf<Map<MuxAIBackgroundLimit, String>>(emptyMap()) }

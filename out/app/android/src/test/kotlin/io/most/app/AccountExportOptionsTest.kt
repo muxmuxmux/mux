@@ -203,7 +203,7 @@ class AccountExportOptionsTest {
         val name = "Alice Example"
         val facebook = PageControl(1, "button", name, profileChoice = listOf(name, "Facebook"))
         val ai = PageControl(2, "button", name, profileChoice = listOf(name, "AI, devices and more"))
-        val whatsapp = PageControl(3, "button", name, profileChoice = listOf(name, "WhatsApp"))
+        val whatsapp = PageControl(3, "button", "+1 613 555 0100", profileChoice = listOf("+1 613 555 0100", "WhatsApp"))
         val background = PageControl(0, "button", "Create export")
         val chooser = PageSnapshot(
             controls = listOf(background, ai, facebook, whatsapp),
@@ -239,6 +239,7 @@ class AccountExportOptionsTest {
         for (manual in listOf(
             chooser.copy(controls = listOf(ai)),
             chooser.copy(controls = listOf(facebook, facebook.copy(i = 5))),
+            chooser.copy(controls = listOf(facebook, facebook.copy(i = 5, profileChoice = listOf("Bob Example", "Facebook")))),
             chooser.copy(controls = listOf(facebook.copy(disabled = true))),
             chooser.copy(controls = listOf(facebook.copy(profileChoice = null))),
             chooser.copy(dialogOpen = false),
@@ -248,6 +249,21 @@ class AccountExportOptionsTest {
         }
         assertNull(metaVerifiedProfileSelection(guide, "Bob Example", chooser))
         assertNull(metaVerifiedProfileSelection(guide, name, chooser.copy(url = AccountExportGuide.Instagram.url)))
+    }
+
+    @Test
+    fun facebookChooserHeadingOverridesUnderlyingRequestWhenRowsCannotBeVerified() {
+        val guide = AccountExportGuide.Facebook
+        val chooser = PageSnapshot(
+            listOf(PageControl(1, "button", "Create export")),
+            "Export your information\nCurrent activity\nChoose a profile\nSelect a profile to export your information.\nProfiles",
+            guide.url, dialogOpen = true,
+        )
+        assertTrue(isFacebookExportProfileChooser(chooser))
+        assertNull(metaNewExportRequest(chooser))
+        assertNull(providerFallbackRequest(guide, chooser))
+        assertEquals(GuidedExportStep.Review(FACEBOOK_PROFILE_SELECTION_GUIDANCE),
+            metaGuidedExportStep(guide, "Alice Example", chooser))
     }
 
     @Test
@@ -268,5 +284,90 @@ class AccountExportOptionsTest {
         }
         assertNull(metaVerifiedProfileSelection(AccountExportGuide.LinkedIn, "Alice Example",
             PageSnapshot(listOf(PageControl(1, "button", "Alice Example LinkedIn")), "Choose a profile", AccountExportGuide.LinkedIn.url)))
+    }
+
+    @Test
+    fun facebookCompletesLinkedDeviceRequestWithTheNarrowSavedSettings() {
+        val guide = AccountExportGuide.Facebook
+        val name = "Alice Example"
+        val profile = "$name\nFacebook"
+        val friends = PageControl(7, "checkbox", "Friends", checked = false)
+        val messages = PageControl(8, "checkbox", "Messages", checked = true)
+        val save = PageControl(9, "button", "Save")
+        val device = PageControl(1, "button", "Export to Device")
+        val offDevice = PageControl(2, "button", "Export to external service")
+        val json = PageControl(3, "radio", "JSON", checked = false)
+        val allTime = PageControl(4, "radio", "All time", checked = false)
+        val stages = listOf(
+            Triple("Choose where to export\n$profile", listOf(device, offDevice), "meta-device"),
+            Triple("$profile\nFormat", listOf(json, save), "meta-json"),
+            Triple("$profile\nFormat", listOf(json.copy(checked = true), save), "meta-save-json"),
+            Triple("$profile\nDate range", listOf(allTime, save), "meta-date"),
+            Triple("$profile\nDate range", listOf(allTime.copy(checked = true), save), "meta-save-date"),
+            Triple("$profile\nChoose specific info to export", listOf(friends, messages, save), "meta-clear-information:Messages"),
+            Triple("$profile\nChoose specific info to export", listOf(friends, messages.copy(checked = false), save), "meta-select-information"),
+            Triple("$profile\nChoose specific info to export", listOf(friends.copy(checked = true), messages.copy(checked = false), save), "meta-save-information"),
+        )
+        for ((text, controls, key) in stages) {
+            val page = PageSnapshot(controls, text, guide.url, dialogOpen = true)
+            val step = metaGuidedExportStep(guide, name, page) as GuidedExportStep.Click
+            assertEquals(key, step.key)
+            assertFalse(step.submit)
+            assertTrue(metaGuidedExportStep(guide, "Bob Example", page) is GuidedExportStep.Review)
+            if (key == "meta-save-information") assertEquals(controls.dropLast(1), step.option.requiredChoices)
+        }
+        val broad = metaReview(guide, "All time", "All available information excluding data logs")
+        val customize = PageControl(10, "button", "Customize information All available information excluding data logs")
+        assertEquals("meta-open-information", (metaGuidedExportStep(guide, name,
+            broad.copy(controls = broad.controls + customize)) as GuidedExportStep.Click).key)
+        assertTrue(metaGuidedExportStep(guide, name, broad) is GuidedExportStep.Review)
+        val confirmed = metaReview(guide, "All time", "Friends")
+        val request = metaGuidedExportStep(guide, name, confirmed) as GuidedExportStep.Click
+        assertEquals("meta-submit", request.key)
+        assertTrue(request.submit)
+        assertEquals(false, request.metaAllInformation)
+        assertTrue(metaGuidedExportStep(guide, name,
+            confirmed.copy(text = confirmed.text.replace("Export to Device · Once", "Export to external service"))) is GuidedExportStep.Review)
+    }
+
+    @Test
+    fun instagramSelectsOnlyAuthorizedRelationshipInformation() {
+        val guide = AccountExportGuide.Instagram
+        val name = "Alice Example"
+        val profile = "$name\nInstagram"
+        val followers = PageControl(3, "checkbox", "Followers and following", checked = true)
+        val other = PageControl(4, "checkbox", "Messages", checked = true)
+        val save = PageControl(5, "button", "Save")
+        val chooser = PageSnapshot(listOf(followers, other, save), "$profile\nChoose specific info to export",
+            guide.url, dialogOpen = true)
+        val clear = metaGuidedExportStep(guide, name, chooser) as GuidedExportStep.Click
+        assertEquals("meta-clear-information:Messages", clear.key)
+        assertFalse(clear.submit)
+        val permitted = listOf(followers, other.copy(checked = false), save)
+        val saveStep = metaGuidedExportStep(guide, name, chooser.copy(controls = permitted)) as GuidedExportStep.Click
+        assertEquals("meta-save-information", saveStep.key)
+        assertEquals(permitted.dropLast(1), saveStep.option.requiredChoices)
+        val broad = metaReview(guide, "All time", "All available information")
+        val open = PageControl(6, "button", "Customize information All available information")
+        assertEquals("meta-open-information",
+            (metaGuidedExportStep(guide, name, broad.copy(controls = broad.controls + open)) as GuidedExportStep.Click).key)
+        assertTrue(metaGuidedExportStep(guide, name, broad) is GuidedExportStep.Review)
+        assertTrue(metaGuidedExportStep(guide, "Bob Example", chooser) is GuidedExportStep.Review)
+    }
+
+    @Test
+    fun facebookOnlyAcceptsFreshVerifiedRequestedDeviceJson() {
+        val guide = AccountExportGuide.Facebook
+        val pending = PageSnapshot(text = "Export your information\nRequested\nYour information is being prepared for export.\n" +
+            "Alice Example (Facebook)\nAvailable information\nExport to Device · Once · JSON\nRequested on 12/15/26", url = guide.url)
+        assertTrue(isNewFacebookExportReceipt("Alice Example", pending, LocalDate.of(2026, 12, 14)))
+        assertFalse(isNewFacebookExportReceipt("Alice Example", pending, LocalDate.of(2026, 12, 15)))
+        assertFalse(isNewFacebookExportReceipt("Bob Example", pending, null))
+        assertFalse(isNewFacebookExportReceipt("Alice Example", pending.copy(dialogOpen = true), null))
+        val activity = pending.copy(dialogOpen = true, facebookExportActivity = true)
+        assertTrue(isNewFacebookExportReceipt("Alice Example", activity, LocalDate.of(2026, 12, 14)))
+        assertFalse(isNewFacebookExportReceipt("Alice Example", activity, LocalDate.of(2026, 12, 15)))
+        assertFalse(isNewFacebookExportReceipt("Alice Example", activity.copy(facebookProfileChooser = true), null))
+        assertFalse(isNewFacebookExportReceipt("Alice Example", pending.copy(text = pending.text.replace("JSON", "HTML")), null))
     }
 }

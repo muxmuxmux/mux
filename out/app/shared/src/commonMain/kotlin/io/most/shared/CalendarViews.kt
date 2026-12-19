@@ -89,6 +89,7 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun CalendarAgenda(
+    api: Api,
     events: List<CalendarOccurrence>,
     zone: String,
     start: Long,
@@ -119,11 +120,11 @@ internal fun CalendarAgenda(
                 list.indexOfFirst { !it.allDay && it.start >= now }.let { if (it < 0) list.size else it }
             }
             items(list.take(before), key = { it.key }) { event ->
-                AgendaRow(event, zone, calendars[event.calendarId]) { onOpen(event) }
+                AgendaRow(api, event, zone, calendars[event.calendarId]) { onOpen(event) }
             }
             if (!searching && day == today) item("now/$day") { ScheduleNow(now, zone) }
             items(list.drop(before), key = { it.key }) { event ->
-                AgendaRow(event, zone, calendars[event.calendarId]) { onOpen(event) }
+                AgendaRow(api, event, zone, calendars[event.calendarId]) { onOpen(event) }
             }
         }
     }
@@ -139,7 +140,7 @@ private fun ScheduleNow(now: Long, zone: String) {
 }
 
 @Composable
-private fun AgendaRow(event: CalendarOccurrence, zone: String, calendar: WorkspaceCalendar?, onOpen: () -> Unit) {
+private fun AgendaRow(api: Api, event: CalendarOccurrence, zone: String, calendar: WorkspaceCalendar?, onOpen: () -> Unit) {
     val accent = calendarItemColor(event.calendarId, calendar)
     Surface(modifier = Modifier.padding(vertical = 3.dp).fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(10.dp), onClick = onOpen) {
@@ -150,6 +151,13 @@ private fun AgendaRow(event: CalendarOccurrence, zone: String, calendar: Workspa
                     style = MaterialTheme.typography.labelMedium)
                 if (!event.allDay) Text(calendarTimeLabel(event.effectiveEnd, zone), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!event.isDelivery) {
+                val members = rememberNativeCalendarAvatarMembers(api, event, calendar)
+                Box(Modifier.padding(end = 8.dp)) {
+                    CalendarEventPicture(members, api, size = 32, title = event.title,
+                        eventType = event.eventType, allDay = event.allDay, pictureUri = event.pictureUri)
+                }
             }
             Column(Modifier.weight(1f)) {
                 if (event.isDelivery) Text("Delivery estimate", style = MaterialTheme.typography.labelSmall, color = accent)

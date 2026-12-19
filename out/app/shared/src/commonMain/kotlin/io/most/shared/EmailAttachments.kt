@@ -155,25 +155,19 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
             }
         }
     }
-    val preview by produceState<ImageBitmap?>(null, itemId, initial) {
-        value = null
-        val previewable = initial.type.startsWith("image/") || initial.type == "application/pdf"
-        val previewLimit = 10L * 1024 * 1024
-        if (!previewable || initial.size > previewLimit) return@produceState
-        value = try {
-            val file = files.open(itemId, initial, preview = true) ?: return@produceState
-            try {
-                if (file.info.size > previewLimit) null else withContext(Dispatchers.Default) {
-                    if (file.info.type == "application/pdf") loadPdfFirstPage(file.path, 320) else loadImageFile(file.path, 320)
-                }
-            } finally {
-                file.close()
+    val previewable = initial.type.startsWith("image/") || initial.type == "application/pdf"
+    val previewLimit = 10L * 1024 * 1024
+    val preview = if (!previewable || initial.size > previewLimit) ContentLoad.Unavailable
+    else rememberContentLoad(files, itemId, initial) {
+        val file = files.open(itemId, initial, preview = true) ?: return@rememberContentLoad null
+        try {
+            if (file.info.size > previewLimit) null else withContext(Dispatchers.Default) {
+                if (file.info.type == "application/pdf") loadPdfFirstPage(file.path, 320) else loadImageFile(file.path, 320)
             }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            null
+        } finally {
+            file.close()
         }
-    }
+    }.value
 
     fun withFile(then: suspend (EmailAttachmentFile) -> Boolean) {
         if (working) return
@@ -224,10 +218,15 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
             .padding(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val img = preview
+            val img = preview.contentOrNull()
             if (img != null) {
                 Image(img, contentDescription = name, contentScale = ContentScale.Crop,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)))
+            } else if (preview == ContentLoad.Loading || working) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center) {
+                    ContentLoadingIndicator(if (working) "Loading attachment" else "Loading attachment preview", size = 20.dp)
+                }
             } else {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(typeColor(info.type)), contentAlignment = Alignment.Center) {
                     Text(fileTypeLabel(name, info.type), color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -275,6 +274,9 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
         progress?.let { (done, total) ->
             if (total > 0) LinearProgressIndicator(progress = { (done.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        }
+        if (working && progress == null && preview is ContentLoad.Ready) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
     }

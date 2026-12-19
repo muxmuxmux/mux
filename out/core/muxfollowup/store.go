@@ -121,15 +121,18 @@ func (s *sqlStore) query(ctx context.Context, where string, args ...any) ([]Foll
 	return out, rows.Err()
 }
 
-// update replaces a follow-up's schedule and text if it is still active at the due time and run
-// count it was read with. The run count and due time make it a compare-and-swap against a run.
-func (s *sqlStore) update(ctx context.Context, f Followup, prevDue int64, prevRuns int) error {
+// update changes only the exact active follow-up version the caller read.
+func (s *sqlStore) update(ctx context.Context, f, before Followup) error {
 	rec, ctxRefs := encode(f)
+	priorRec, priorRefs := encode(before)
 	res, err := s.db.ExecContext(ctx, `UPDATE most_muxai_followup SET instruction = ?, due_ts = ?, zone = ?,
 		local_time = ?, anchor = ?, recurrence = ?, context = ?, updated_ts = ?, last_run_ts = ?, runs = ?, state = ?
-		WHERE id = ? AND state = ? AND due_ts = ? AND runs = ?`,
+		WHERE id = ? AND profile = ? AND state = ? AND due_ts = ? AND runs = ? AND updated_ts = ?
+			AND last_run_ts = ? AND instruction = ? AND zone = ? AND local_time = ? AND anchor = ?
+			AND recurrence = ? AND context = ?`,
 		f.Instruction, f.DueTS, f.Zone, f.Local, f.Anchor, rec, ctxRefs, f.UpdatedTS, f.LastRunTS, f.Runs, f.State,
-		f.ID, StateActive, prevDue, prevRuns)
+		before.ID, before.Profile, StateActive, before.DueTS, before.Runs, before.UpdatedTS, before.LastRunTS,
+		before.Instruction, before.Zone, before.Local, before.Anchor, priorRec, priorRefs)
 	if err != nil {
 		return err
 	}

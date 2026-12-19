@@ -313,7 +313,7 @@ class ProviderExportListTest {
         assertEquals(ProviderExportState.Unknown, result.state)
         assertTrue(result.requestAllowed)
         assertEquals(create, result.requestControl)
-        assertTrue(result.diagnostic.contains("current=but:-"))
+        assertTrue(result.diagnostic.contains("current=unmarked"))
         assertTrue(result.diagnostic.contains("create=1"))
         assertFalse(result.diagnostic.contains("Alice"))
         // A root heading the observer could not anchor is still the provider's request page.
@@ -335,5 +335,53 @@ class ProviderExportListTest {
         assertEquals(replacement, unclassified.requestControl)
         assertFalse(scanProviderExports(li, "Alice Example", ProviderExportDocument(1,
             linkedIn.copy(controls = listOf(replacement, download)))).requestAllowed)
+    }
+
+    @Test fun facebookActivityDialogWithOnlyAFootnoteOffersCreateExport() {
+        val page = PageSnapshot(
+            controls = listOf(create, PageControl(4, "tab", "Current activity", checked = true),
+                PageControl(5, "tab", "Past activity", checked = false)),
+            text = "Export your information\nCreate export\nCurrent activity\nPast activity\n" +
+                "Some information is not available to export.",
+            url = fb.url, dialogOpen = true, facebookExportActivity = true,
+        )
+        val doc = ProviderExportDocument(1, page)
+        val raw = JsonPrimitive(MostJson.encodeToString(ProviderExportDocument.serializer(), doc)).toString()
+        val listing = decodeProviderExportListing(raw, fb, "Alice Example")
+        assertEquals(ProviderExportState.NoExports, listing.state)
+        assertTrue(listing.requestAllowed)
+        assertEquals(create, listing.requestControl)
+        assertTrue(listing.diagnostic.contains("scope=activity_dialog"))
+        assertTrue(listing.diagnostic.contains("current=selected"))
+        assertFalse(listing.diagnostic.contains("Some information"))
+        val step = metaGuidedExportStep(fb, "Alice Example", page) as GuidedExportStep.Click
+        assertEquals(create, step.option.control)
+        assertFalse(step.submit)
+    }
+
+    @Test fun facebookActivityChecksKeepUnverifiedPagesFromAuthorizingCreate() {
+        val page = PageSnapshot(
+            controls = listOf(create, PageControl(4, "tab", "Current activity", checked = false),
+                PageControl(5, "tab", "Past activity", checked = true)),
+            text = "Export your information\nCreate export\nCurrent activity\nPast activity\nNo exports",
+            url = fb.url, account = "Account: Alice Example", dialogOpen = true, facebookExportActivity = true,
+        )
+        val past = ProviderExportDocument(1, page)
+        val rejected = listOf(
+            past to "past_activity",
+            past.copy(issue = "activity_loading") to "activity_loading",
+            past.copy(issue = "confirmation") to "confirmation",
+            past.copy(issue = "unverified_dialog") to "unverified_dialog",
+            past.copy(issue = "observer_error") to "observer_error",
+            past.copy(issue = "AliceExample") to "observer_issue",
+            past.copy(page = page.copy(account = "Account: Bob Example")) to "changed_account",
+        )
+        for ((document, reason) in rejected) {
+            val listing = scanProviderExports(fb, "Alice Example", document)
+            assertEquals(reason, listing.issue)
+            assertFalse(reason, listing.requestAllowed)
+            assertFalse(listing.diagnostic.contains("Alice"))
+            assertFalse(listing.diagnostic.contains("Bob"))
+        }
     }
 }

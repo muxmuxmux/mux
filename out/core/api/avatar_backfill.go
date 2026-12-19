@@ -18,11 +18,14 @@ import (
 const avatarPageSize = 8
 const avatarCursorKey = "avatar/backfill"
 const profileRefreshCooldown = 7 * 24 * time.Hour
+const idleAvatarBackfillRetry = time.Minute
+const avatarBackfillEvery = 10 * time.Second
 
 type avatarDemand struct {
-	PersonID       int64  `json:"person_id"`
-	ConversationID int64  `json:"conversation_id"`
-	ProfileID      string `json:"profile_id"`
+	PersonID            int64  `json:"person_id"`
+	ConversationID      int64  `json:"conversation_id"`
+	ProfileID           string `json:"profile_id"`
+	calendarProfileOnly bool
 }
 
 type selectedAvatar struct {
@@ -87,54 +90,55 @@ func backgroundProfilePhoto(network string) bool {
 	return false
 }
 
-func (c *Core) acquireIdentityAvatar(ctx context.Context, target *bridgeTarget, item avatarCandidate, visible bool) {
+func (c *Core) acquireIdentityAvatar(ctx context.Context, target *bridgeTarget, item avatarCandidate, visible bool, allowed func() bool) bool {
 	if c.blobs.HasLocalAvatar(item.avatar) || store.IsLinkedInArchiveIdentity(target.network, item.native) || store.IsInstagramStoryAuthor(target.network, item.native) {
-		return
+		return false
 	}
 	login := target.login
 	mx, ok := login.Bridge.Matrix.(*localmx.Connector)
 	if !ok || !login.Client.IsLoggedIn() {
-		return
+		return false
 	}
 	client := login.Client
 	user := networkid.UserID(item.native)
 	cached, err := login.Bridge.DB.Ghost.GetByID(ctx, user)
 	if err != nil {
-		return
+		return false
 	}
 	if cached != nil && cached.AvatarSet && c.blobs.HasLocalAvatar(string(cached.AvatarMXC)) {
-		_ = c.Store.RestoreIdentityAvatar(ctx, item.id, item.avatar, string(cached.AvatarMXC))
-		return
+		return allowed() && c.Store.RestoreIdentityAvatar(ctx, item.id, item.avatar, string(cached.AvatarMXC)) == nil
 	}
 	if !backgroundProfilePhoto(target.network) || !c.directoryReady(target.accountID) {
-		return
+		return false
 	}
 	st, err := directory.LoadState(ctx, c.Store, target.accountID, target.network)
 	if err != nil || st.Mode == directory.ModeOff || (!visible && st.Mode != directory.ModeWeekly) {
-		return
+		return false
 	}
 	refresh := profileRefresh{target, user}
 	if !c.profileRefreshDue(ctx, refresh, c.now()) {
-		return
+		return false
 	}
 	// A bridge ghost and its projected identity are network-global. A background write
 	// must never publish an account-specific lookup result into a multi-account identity.
-	var exclusive bool
 	checkScope := func(ctx context.Context) bool {
+		var exclusive bool
 		err := c.Store.DB.QueryRowContext(ctx, `
 			SELECT NOT EXISTS (SELECT 1 FROM most_identity_source other
 				JOIN most_account a ON a.id = other.account_id AND a.network = i.network
 				WHERE other.identity_id = i.id AND other.account_id <> ?)
 			FROM most_identity i JOIN most_person_identity pi ON pi.identity_id = i.id
-			JOIN most_person p ON p.id = pi.person_id WHERE i.id = ? AND (i.avatar = '' OR i.avatar LIKE 'mxc://most.local/%')
+			JOIN most_person p ON p.id = pi.person_id WHERE i.id = ? AND i.avatar = ?
+				AND (i.avatar = '' OR i.avatar LIKE 'mxc://most.local/%')
 				AND `+knownAvatarIdentity, target.accountID, item.id, item.avatar, target.network, target.accountID).Scan(&exclusive)
 		return err == nil && exclusive
 	}
-	if !checkScope(ctx) {
-		return
+	if !allowed() || !checkScope(ctx) {
+		return false
 	}
+	published := false
 	_ = c.live().RunLookup(ctx, target, func(ctx context.Context) error {
-		if !login.Client.IsLoggedIn() || !c.claimProfileRefresh(refresh, c.now()) {
+		if !allowed() || !login.Client.IsLoggedIn() || !checkScope(ctx) || !c.claimProfileRefresh(refresh, c.now()) {
 			return nil
 		}
 		ghost, err := login.Bridge.GetGhostByID(ctx, user)
@@ -147,12 +151,15 @@ func (c *Core) acquireIdentityAvatar(ctx context.Context, target *bridgeTarget, 
 		}
 		photo := *info.Avatar
 		current := func(ctx context.Context) bool {
-			return ctx.Err() == nil && login.Client == client && client.IsLoggedIn() && checkScope(ctx)
+			return ctx.Err() == nil && allowed() && login.Client == client && client.IsLoggedIn() && checkScope(ctx)
 		}
 		if !current(ctx) {
 			return nil
 		}
 		photo.Get = func(ctx context.Context) ([]byte, error) {
+			if !current(ctx) {
+				return nil, context.Canceled
+			}
 			contents, err := info.Avatar.Get(ctx)
 			if err == nil && !current(ctx) {
 				return nil, context.Canceled
@@ -162,11 +169,16 @@ func (c *Core) acquireIdentityAvatar(ctx context.Context, target *bridgeTarget, 
 			}
 			return contents, err
 		}
-		if mx.ApplyProfileRefresh(ctx, ghost, &bridgev2.UserInfo{Avatar: &photo}) {
+		published = mx.ApplyProfileRefresh(ctx, ghost, &bridgev2.UserInfo{Avatar: &photo})
+		if published {
 			c.markPeopleDirty()
+		} else {
+			identity, err := c.Store.IdentityByMXID(ctx, string(mx.FormatGhostMXID(user)))
+			published = err == nil && identity != nil && c.blobs.HasLocalAvatar(identity.Avatar)
 		}
 		return nil
 	})
+	return published
 }
 
 func (c *Core) restoreConversationAvatar(ctx context.Context, room *store.Conversation) {
@@ -180,75 +192,78 @@ func (c *Core) restoreConversationAvatar(ctx context.Context, room *store.Conver
 	c.projectConversationAvatar(ctx, room, state)
 }
 
-func (c *Core) projectConversationAvatar(ctx context.Context, room *store.Conversation, state *store.StateEvent) {
+func (c *Core) projectConversationAvatar(ctx context.Context, room *store.Conversation, state *store.StateEvent) bool {
 	var photo struct {
 		URL string `json:"url"`
 	}
 	if json.Unmarshal(state.Content, &photo) != nil || !c.blobs.HasLocalAvatar(photo.URL) {
-		return
+		return false
 	}
 	if changed, err := c.Store.ProjectConversationAvatar(ctx, room.ID, state, photo.URL, true); err == nil && changed {
 		c.markPeopleDirty()
 		(*sink)(c).ConversationChanged(ctx, room.ID)
+		return true
 	}
+	return false
 }
 
-func (c *Core) acquireConversationAvatar(ctx context.Context, target *bridgeTarget, room *store.Conversation, visible bool) {
+func (c *Core) acquireConversationAvatar(ctx context.Context, target *bridgeTarget, room *store.Conversation, visible bool) bool {
 	if room.Kind != "group" || room.Avatar != "" {
-		return
+		return false
 	}
 	state, err := c.Store.GetState(ctx, room.NativeID, "m.room.avatar", "")
 	if err != nil {
-		return
+		return false
 	}
 	if state != nil {
-		c.projectConversationAvatar(ctx, room, state)
-		return
+		return c.projectConversationAvatar(ctx, room, state)
 	}
 	bridgeID, key, ok := localmx.ParseRoomID(id.RoomID(room.NativeID))
 	login := target.login
 	if !ok || bridgeID != target.bridgeID || room.AccountID != target.accountID ||
 		(key.Receiver != "" && key.Receiver != login.ID) {
-		return
+		return false
 	}
 	if key.Receiver == "" {
 		logins, err := login.Bridge.GetUserLoginsInPortal(ctx, key)
 		if err != nil || len(logins) != 1 || logins[0] != login {
-			return
+			return false
 		}
 	}
 	cache, err := login.Bridge.DB.Portal.GetByMXID(ctx, id.RoomID(room.NativeID))
 	if err != nil || cache == nil {
-		return
+		return false
 	}
+	published := false
 	publish := func(uri string) {
 		if changed, err := c.Store.SaveMissingConversationAvatar(ctx, room, uri); err == nil && changed {
+			published = true
 			c.markPeopleDirty()
 			(*sink)(c).ConversationChanged(ctx, room.ID)
 		}
 	}
 	if cache.AvatarSet && c.blobs.HasLocalAvatar(string(cache.AvatarMXC)) {
 		publish(string(cache.AvatarMXC))
-		return
+		return published
 	}
 	// The pinned Messenger connector has no GetChatInfo for ordinary Messenger threads.
 	// Matrix and Signal expose an avatar on an exact authenticated group metadata read.
 	if target.network != "matrix" && target.network != "signal" {
-		return
+		return false
 	}
 	if !c.directoryReady(target.accountID) {
-		return
+		return false
 	}
 	st, err := directory.LoadState(ctx, c.Store, target.accountID, target.network)
 	if err != nil || st.Mode == directory.ModeOff || (!visible && st.Mode != directory.ModeWeekly) {
-		return
+		return false
 	}
 	attempt := "avatar/room/" + room.NativeID
 	var last int64
 	now := c.now()
 	if found, err := c.Store.SourceStateJSON(ctx, target.accountID, attempt, &last); err != nil ||
 		(found && now.Sub(time.UnixMilli(last)) < profileRefreshCooldown) {
-		return
+		return false
 	}
 	_ = c.live().RunLookup(ctx, target, func(ctx context.Context) error {
 		portal, err := login.Bridge.GetPortalByMXID(ctx, id.RoomID(room.NativeID))
@@ -280,6 +295,7 @@ func (c *Core) acquireConversationAvatar(ctx context.Context, target *bridgeTarg
 		}
 		return err
 	})
+	return published
 }
 
 func (c *Core) queueVisibleAvatar(demand avatarDemand) {
@@ -293,6 +309,13 @@ func (c *Core) queueVisibleAvatar(demand avatarDemand) {
 }
 
 func (c *Core) prioritizeAvatar(ctx context.Context, demand avatarDemand) {
+	active := func() bool {
+		return ctx.Err() == nil && (!demand.calendarProfileOnly ||
+			!c.receiptPolicy().Incognito && c.checkCalendarReadProfile(ctx, demand.ProfileID) == nil)
+	}
+	if !active() {
+		return
+	}
 	allowed, all, err := c.Store.ProfileAccounts(ctx, demand.ProfileID)
 	if err != nil {
 		return
@@ -315,14 +338,27 @@ func (c *Core) prioritizeAvatar(ctx context.Context, demand avatarDemand) {
 		if !ok || (!all && !allowed[target.accountID]) {
 			continue
 		}
+		canFetch := active
+		if demand.calendarProfileOnly {
+			canFetch = func() bool {
+				if !active() {
+					return false
+				}
+				accounts, all, err := c.reads.ProfileAccounts(ctx, demand.ProfileID)
+				return err == nil && (all || accounts[target.accountID])
+			}
+		}
 		items, _ := c.avatarCandidates(ctx, target, 0, demand.PersonID)
 		for _, item := range items {
-			c.acquireIdentityAvatar(ctx, target, item, true)
+			if !active() {
+				return
+			}
+			c.acquireIdentityAvatar(ctx, target, item, true, canFetch)
 		}
 	}
 }
 
-func (c *Core) backfillAvatars(ctx context.Context, nextAccount string) string {
+func (c *Core) backfillAvatars(ctx context.Context, nextAccount string) (string, bool) {
 	for _, t := range c.directoryTargets() {
 		target, ok := t.(*bridgeTarget)
 		if !ok || target.accountID <= nextAccount {
@@ -330,9 +366,10 @@ func (c *Core) backfillAvatars(ctx context.Context, nextAccount string) string {
 		}
 		var cursor avatarCursor
 		if _, err := c.Store.SourceStateJSON(ctx, target.accountID, avatarCursorKey, &cursor); err != nil {
-			return target.accountID
+			return target.accountID, false
 		}
 		previous := cursor
+		progress := false
 		rooms, err := c.Store.ConversationsMissingAvatar(ctx, target.accountID, cursor.Room, avatarPageSize)
 		if err == nil {
 			if len(rooms) == 0 {
@@ -342,7 +379,7 @@ func (c *Core) backfillAvatars(ctx context.Context, nextAccount string) string {
 				if len(c.avatarSelected)+len(c.avatarVisible) > 0 || ctx.Err() != nil {
 					break
 				}
-				c.acquireConversationAvatar(ctx, target, room, false)
+				progress = c.acquireConversationAvatar(ctx, target, room, false) || progress
 				cursor.Room = room.ID
 			}
 		}
@@ -355,16 +392,16 @@ func (c *Core) backfillAvatars(ctx context.Context, nextAccount string) string {
 				if len(c.avatarSelected)+len(c.avatarVisible) > 0 || ctx.Err() != nil {
 					break
 				}
-				c.acquireIdentityAvatar(ctx, target, item, false)
+				progress = c.acquireIdentityAvatar(ctx, target, item, false, func() bool { return ctx.Err() == nil }) || progress
 				cursor.Identity = item.id
 			}
 		}
 		if cursor != previous {
 			_ = c.Store.SetSourceStateJSON(ctx, target.accountID, avatarCursorKey, cursor)
 		}
-		return target.accountID
+		return target.accountID, progress
 	}
-	return ""
+	return "", false
 }
 
 func (c *Core) queueSelectedAvatar(target *bridgeTarget, user networkid.UserID, photo *bridgev2.Avatar) {
@@ -401,11 +438,69 @@ func (c *Core) applySelectedAvatar(selected selectedAvatar) {
 	c.applySearchAvatar(current, selected.user, &photo)
 }
 
+// avatarBackfillCadence limits tick-driven scans after a complete round of accounts
+// yielded no usable artwork. Foreground and explicit avatar requests do not use this hold.
+type avatarBackfillCadence struct {
+	nextAccount string
+	roundWorked bool
+	retryAt     time.Time
+}
+
+func (a *avatarBackfillCadence) step(now time.Time, onBatteryInBackground bool, scan func(string) (string, bool)) {
+	if onBatteryInBackground && now.Before(a.retryAt) {
+		return
+	}
+	a.retryAt = time.Time{}
+	next, worked := scan(a.nextAccount)
+	a.nextAccount = next
+	a.roundWorked = a.roundWorked || worked
+	if next == "" {
+		if onBatteryInBackground && !a.roundWorked {
+			a.retryAt = now.Add(idleAvatarBackfillRetry)
+		}
+		a.roundWorked = false
+	}
+}
+
+// nextDelay keeps the regular interval measured from the start of the scan. An
+// idle hold instead waits until its absolute retry time without waking between them.
+func (a *avatarBackfillCadence) nextDelay(started, now time.Time) time.Duration {
+	next := a.retryAt
+	if next.IsZero() {
+		next = started.Add(avatarBackfillEvery)
+	}
+	return max(0, next.Sub(now))
+}
+
+func (a *avatarBackfillCadence) resume(idle bool) bool {
+	if idle || a.retryAt.IsZero() {
+		return false
+	}
+	a.retryAt = time.Time{}
+	return true
+}
+
+func (c *Core) wakeAvatarBackfill() {
+	if c.cfg.MacHost {
+		return
+	}
+	select {
+	case c.avatarWake <- struct{}{}:
+	default:
+	}
+}
+
+// Android supplies a device snapshot. Unknown platforms and Mac keep their usual cadence.
+func (c *Core) idleAvatarBackfill() bool {
+	st := c.lastDeviceState()
+	return st != nil && !c.cfg.MacHost && !st.Charging && !c.appVisible()
+}
+
 func (c *Core) avatarLoop() {
 	defer c.peopleWG.Done()
-	tick := time.NewTicker(10 * time.Second)
-	defer tick.Stop()
-	nextAccount := ""
+	timer := time.NewTimer(avatarBackfillEvery)
+	defer timer.Stop()
+	var backfill avatarBackfillCadence
 	for {
 		select {
 		case <-c.ctx.Done():
@@ -422,8 +517,16 @@ func (c *Core) avatarLoop() {
 			c.applySelectedAvatar(selected)
 		case demand := <-c.avatarVisible:
 			c.prioritizeAvatar(c.ctx, demand)
-		case <-tick.C:
-			nextAccount = c.backfillAvatars(c.ctx, nextAccount)
+		case <-c.avatarWake:
+			if backfill.resume(c.idleAvatarBackfill()) {
+				timer.Reset(avatarBackfillEvery)
+			}
+		case <-timer.C:
+			started := c.now()
+			backfill.step(started, c.idleAvatarBackfill(), func(after string) (string, bool) {
+				return c.backfillAvatars(c.ctx, after)
+			})
+			timer.Reset(backfill.nextDelay(started, c.now()))
 		}
 	}
 }

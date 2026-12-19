@@ -6,6 +6,37 @@ import (
 	"strings"
 )
 
+// SearchPersonIDs returns full-text name candidates. Callers apply person visibility and scope.
+func (s *Store) SearchPersonIDs(ctx context.Context, query string, limit int) ([]int64, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	match := s.ftsMatch(query)
+	if match == "" {
+		return nil, nil
+	}
+	// +rank keeps FTS5's rank values and lets SQLite sort only the filtered person rows.
+	order := `+rank`
+	if !s.fts5 {
+		order = `rowid DESC`
+	}
+	rows, err := s.queryer().QueryContext(ctx, `SELECT ref FROM most_fts
+		WHERE most_fts MATCH ? AND kind = 'person' ORDER BY `+order+` LIMIT ?`, match, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // Hub search's message candidates (views.md "Hub search"): full-text matches over item summaries
 // and voice-note transcripts, each with its content type, narrowed by type and scope in SQL. The
 // API reranks them in memory.
@@ -130,7 +161,7 @@ func (s *Store) SearchItems(ctx context.Context, q ItemSearch) ([]*ItemHit, erro
 	out := []*ItemHit{}
 	seen := map[[2]any]bool{}
 	for i, qs := range queries {
-		rows, err := s.DB.QueryContext(ctx, qs, argSets[i]...)
+		rows, err := s.queryer().QueryContext(ctx, qs, argSets[i]...)
 		if err != nil {
 			return nil, err
 		}
@@ -158,15 +189,28 @@ func (s *Store) SearchItems(ctx context.Context, q ItemSearch) ([]*ItemHit, erro
 	return out, nil
 }
 
-// ConversationMessageCounts counts the timeline items of each conversation, for closeness.
-func (s *Store) ConversationMessageCounts(ctx context.Context, convs []int64) (map[int64]int, error) {
+// ConversationMessageCounts counts up to limit timeline items per conversation, for closeness.
+func (s *Store) ConversationMessageCounts(ctx context.Context, convs []int64, limit int) (map[int64]int, error) {
+	return s.searchMessageCounts(ctx, convs, limit, `FROM most_item it
+		WHERE it.conversation_id = requested.value AND it.relation_type = ''`)
+}
+
+// PersonMessageCounts counts up to limit items from each person's 1:1 conversations, for closeness.
+func (s *Store) PersonMessageCounts(ctx context.Context, persons []int64, limit int) (map[int64]int, error) {
+	return s.searchMessageCounts(ctx, persons, limit, `FROM most_conversation c
+		JOIN most_item it ON c.id = it.conversation_id
+		WHERE c.thread_person_id = requested.value AND it.relation_type = ''`)
+}
+
+func (s *Store) searchMessageCounts(ctx context.Context, ids []int64, limit int, scope string) (map[int64]int, error) {
 	out := map[int64]int{}
-	if len(convs) == 0 {
+	if len(ids) == 0 {
 		return out, nil
 	}
-	raw, _ := json.Marshal(convs)
-	rows, err := s.DB.QueryContext(ctx, `SELECT conversation_id, COUNT(*) FROM most_item
-		WHERE conversation_id IN (SELECT value FROM json_each(?)) AND relation_type = '' GROUP BY conversation_id`, string(raw))
+	raw, _ := json.Marshal(ids)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT requested.value,
+		(SELECT COUNT(*) FROM (SELECT 1 `+scope+` LIMIT ?2))
+		FROM json_each(?1) requested`, string(raw), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -182,28 +226,28 @@ func (s *Store) ConversationMessageCounts(ctx context.Context, convs []int64) (m
 	return out, rows.Err()
 }
 
-// PersonMessageCounts counts the timeline items of each person's 1:1 conversations, for closeness.
-func (s *Store) PersonMessageCounts(ctx context.Context, persons []int64) (map[int64]int, error) {
-	out := map[int64]int{}
-	if len(persons) == 0 {
+// SearchResultItems hydrates a page of ranked items without one statement per hit. A source
+// redacted or removed between the candidate query and hydration cannot publish its old snippet.
+func (s *Store) SearchResultItems(ctx context.Context, ids []int64) (map[int64]*Item, error) {
+	out := map[int64]*Item{}
+	if len(ids) == 0 {
 		return out, nil
 	}
-	raw, _ := json.Marshal(persons)
-	rows, err := s.DB.QueryContext(ctx, `SELECT c.thread_person_id, COUNT(*) FROM most_conversation c
-		JOIN most_item it ON it.conversation_id = c.id
-		WHERE c.thread_person_id IN (SELECT value FROM json_each(?)) AND it.relation_type = ''
-		GROUP BY c.thread_person_id`, string(raw))
+	raw, _ := json.Marshal(ids)
+	clock := now()
+	rows, err := s.queryer().QueryContext(ctx, `SELECT `+itemCols+`, COALESCE(`+timelineActivitySQL+`, it.ts)`+
+		itemFrom+` WHERE it.id IN (SELECT value FROM json_each(?)) AND `+searchableItemSQL+
+		` AND NOT EXISTS (SELECT 1 FROM most_conversation c WHERE c.id = it.conversation_id AND c.kind = 'story_feed')`, clock, string(raw))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id int64
-		var n int
-		if err = rows.Scan(&id, &n); err != nil {
+		item, err := scanItemActivity(rows, true)
+		if err != nil {
 			return nil, err
 		}
-		out[id] = n
+		out[item.ID] = item
 	}
 	return out, rows.Err()
 }

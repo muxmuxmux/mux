@@ -10,6 +10,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -20,15 +22,18 @@ data class NearbyEndpoint(
     val id: String,
     val label: String,
     val conversationId: Long = 0,
+    val online: Boolean = false,
 ) {
     val key: String get() = "nearby:$network:${accountId.length}:$accountId:$id"
 }
 
 internal val nearbyEndpointNetworks = setOf("bitchat", "bonjour", "localsend", "kdeconnect")
 
-private val nearbyEndpointEvents = setOf(
-    "bitchat.state", "localsend.state", "localsend.devices", "kdeconnect.state", "nearby.visible", "nearby.endpoints_changed", "profiles.changed",
+private const val MuxChatEndpointNetwork = "muxchat"
+private val nearbyLocalEvents = setOf(
+    "bitchat.state", "localsend.state", "localsend.devices", "kdeconnect.state", "nearby.visible", "nearby.endpoints_changed",
 )
+private val nearbyScopeEvents = setOf("profiles.changed", "devicesync.changed", "settings.changed", "core.ready", "desktop.connected")
 
 internal suspend fun Api.openNearbyEndpoint(profileId: String?, endpoint: NearbyEndpoint): Conversation =
     client.request("nearby.endpoint.open", buildJsonObject {
@@ -39,18 +44,27 @@ internal suspend fun Api.openNearbyEndpoint(profileId: String?, endpoint: Nearby
     })
 
 @Composable
-internal fun rememberNearbyEndpoints(api: Api, profileId: String?, visible: Boolean): List<NearbyEndpoint> {
+internal fun rememberNearbyEndpoints(api: Api, profileId: String?, visible: Boolean, pollLocal: Boolean): List<NearbyEndpoint> {
     var endpoints by remember(api, profileId, visible) { mutableStateOf(emptyList<NearbyEndpoint>()) }
-    LaunchedEffect(api, profileId, visible) {
+    LaunchedEffect(api, profileId, visible, pollLocal) {
         if (!visible) return@LaunchedEffect
         val refresh = Channel<Unit>(Channel.CONFLATED)
-        launch { api.client.events.collect { if (it.type() in nearbyEndpointEvents) refresh.trySend(Unit) } }
-        // LocalSend and Bonjour can expire cached discovery without publishing an event.
-        // Reading the connector's snapshot never calls the discovery or refresh operation.
+        launch {
+            api.client.events.collect { event ->
+                val type = event.type()
+                val muxChatChanged = type == "conversation.changed" &&
+                    ((event["conversation"] as? JsonObject)?.get("network") as? JsonPrimitive)?.content == MuxChatEndpointNetwork
+                if (type in nearbyScopeEvents || (pollLocal && type in nearbyLocalEvents) || muxChatChanged) {
+                    refresh.trySend(Unit)
+                }
+            }
+        }
+        // Cached discovery and authenticated Mux presence can expire without an event.
+        // With no such snapshot to refresh, the collector waits for state changes.
         launch {
             while (true) {
                 delay(15_000)
-                refresh.trySend(Unit)
+                if (pollLocal || endpoints.any { it.online }) refresh.trySend(Unit)
             }
         }
         refresh.trySend(Unit)
@@ -66,7 +80,7 @@ internal fun rememberNearbyEndpoints(api: Api, profileId: String?, visible: Bool
             }
         }
     }
-    return endpoints
+    return if (IncognitoState.on) endpoints.filterNot { it.network == MuxChatEndpointNetwork } else endpoints
 }
 
 internal fun nearbyEndpointTiles(endpoints: List<NearbyEndpoint>, pins: List<Thread>): List<NearbyEndpoint> {

@@ -1,0 +1,13 @@
+{
+  "description": "Says whether Graph is on and which views this client may query. With Graph off there is no data.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}}
+    },
+    "required": [
+      "profile_id"
+    ]
+  }
+}

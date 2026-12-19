@@ -55,6 +55,6 @@ class UnreadAnchorTest {
         // Two unread in conversation 8 (ids 2 and 5), one in 7 (id 3): the oldest of them is id 2.
         assertEquals(UnreadMark(2, 3), unreadMarkOf(items, mapOf(7L to 1, 8L to 2)))
         assertNull(unreadMarkOf(items, mapOf(7L to 0)))
-        assertEquals(true, unreadBeyondPage(items, mapOf(7L to 5)))
+        assertEquals(UnreadMark(1, 5), unreadMarkOf(items, mapOf(7L to 5), mapOf(7L to "older-unloaded")))
     }
 }

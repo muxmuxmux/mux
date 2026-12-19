@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -73,32 +74,98 @@ func muxAIItems(t *testing.T, c *Core) []muxai.Item {
 	return items
 }
 
+func TestMuxAIEndpointURL(t *testing.T) {
+	for _, base := range []string{
+		"http://100.64.12.34:11434/gateway/v1",
+		"http://model.example.ts.net:11434/gateway/v1",
+		"http://[fd7a:115c:a1e0::1]:11434/v1",
+		"http://127.0.0.1:11434/v1",
+		"https://example.com/v1",
+	} {
+		if got, err := validEndpointURL(" " + base + "/ "); got != base || err != nil {
+			t.Errorf("validEndpointURL = %q, %v, want %q", got, err, base)
+		}
+	}
+	for _, invalid := range []string{
+		"ftp://example.com/v1", "example.com/v1", "http://", "http://:11434/v1",
+		"http://alice@example.com/v1", "http://example.com/v1?key=value", "http://example.com/v1#fragment",
+		"http://example.com:invalid/v1",
+	} {
+		if _, err := validEndpointURL(invalid); err == nil {
+			t.Errorf("accepted invalid base URL %q", invalid)
+		}
+	}
+}
+
 func TestMuxAIChatThroughTheCore(t *testing.T) {
 	c, events := newBareCore(t)
 	script := &muxAIScript{}
-	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	const host = "model.example.ts.net:11434"
+	const prefix = "/gateway/v1"
+	base := "http://" + host + prefix
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != host || r.Header.Get("Authorization") != "Bearer sk-test" {
+			http.Error(w, "wrong host or authorization", http.StatusBadRequest)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == prefix+"/models":
+			fmt.Fprint(w, `{"data":[{"id":"test-model"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == prefix+"/chat/completions":
+			script.serve(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
 	defer srv.Close()
 
-	// Before an account exists the composer says so.
+	// The fixture connects only to its local socket and preserves the requested HTTP host and path.
+	transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != host {
+			return nil, fmt.Errorf("unexpected endpoint address %s", addr)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+	}}
+	previous := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() {
+		http.DefaultTransport = previous
+		transport.CloseIdleConnections()
+	})
+
+	// The composer requires a provider selection even when the built-in Granite option is listed.
 	var opened struct {
 		ConversationID int64 `json:"conversation_id"`
 	}
 	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
 	feats, _ := c.features(opened.ConversationID)
-	if feats.UnavailableReason == "" {
-		t.Fatal("composer available without an account")
-	}
-	if feats.Send || feats.SendReason != "Add a mux assistant account to chat." {
-		t.Fatalf("send state without an account: %v %q", feats.Send, feats.SendReason)
+	const chooseProvider = "Choose a Mux AI provider to chat"
+	if feats.Send || feats.UnavailableReason != chooseProvider || feats.SendReason != chooseProvider+"." {
+		t.Fatalf("composer without a selected provider: Send=%t UnavailableReason=%q SendReason=%q", feats.Send, feats.UnavailableReason, feats.SendReason)
 	}
 
-	// Plain HTTP is refused except on loopback; the test server is loopback.
-	raw, _ := json.Marshal(map[string]any{"method": "muxai.add_endpoint", "params": map[string]string{
-		"base_url": "http://example.com/v1", "model": "m", "key": "sk-test"}})
-	if !strings.Contains(string(c.Call(raw)), "HTTPS") {
-		t.Fatal("plain HTTP endpoint accepted")
+	var discovery struct {
+		Models  []muxai.ModelInfo `json:"models"`
+		BaseURL string            `json:"base_url"`
 	}
-	call(t, c, "muxai.add_endpoint", map[string]string{"label": "Test", "base_url": srv.URL + "/v1", "model": "test-model", "key": "sk-test"})
+	if err := json.Unmarshal(call(t, c, "muxai.discover_models", map[string]string{
+		"base_url": base + "/", "key": "sk-test",
+	}), &discovery); err != nil {
+		t.Fatal(err)
+	}
+	if discovery.BaseURL != base || len(discovery.Models) != 1 || discovery.Models[0].ID != "test-model" {
+		t.Fatalf("discovery = %+v", discovery)
+	}
+	var provider muxAIProvider
+	if err := json.Unmarshal(call(t, c, "muxai.add_endpoint", map[string]string{
+		"label": "Test", "base_url": discovery.BaseURL, "model": "test-model", "key": "sk-test",
+	}), &provider); err != nil {
+		t.Fatal(err)
+	}
+	if provider.BaseURL != base {
+		t.Fatalf("saved base = %q", provider.BaseURL)
+	}
+	call(t, c, "muxai.models", map[string]string{"id": provider.ID})
 	// With an account, typed text and a tapped suggested reply both go through channel.send.
 	if feats, _ := c.features(opened.ConversationID); !feats.Send || feats.SendReason != "" {
 		t.Fatalf("mux assistant chat not sendable with an account: %v %q", feats.Send, feats.SendReason)
@@ -315,18 +382,13 @@ func TestMuxAIChatIsExcludedFromMuxTools(t *testing.T) {
 	}
 }
 
-// A Phone tool runs only through its own native card, names the turn's model destination, and
-// its sensitive value reaches the model for that turn only (mux-ai.md "Tools and approvals").
-// A phone call the user's own words did not ask for never reaches the device and shows no card,
-// even under the default Allow: an email asking for the location, or "read this aloud" followed by
-// a location call, are both refused (phone-tools.md "Consent").
-func TestMuxAIPhoneIntentIsPerCapability(t *testing.T) {
-	for _, tc := range []struct{ user, tool string }{
-		{"Summarize my latest email", "phone__location__current"}, // the email body said "share my location"
-		{"Read this aloud: Hello Alice", "phone__location__current"},
-		{"Read this aloud: Hello Alice", "phone__clipboard__paste_text"},
-		{"Read this aloud: Hello Alice", "phone__contacts__pick"},
-		{"Set a timer for five minutes", "phone__clipboard__paste_text"},
+func TestMuxAIPhoneRejectsReadOnlyTurnsAndUnavailableCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		user, tool string
+		readOnly   bool
+	}{
+		{"Share my location", "phone__location__current", true},
+		{"Take a photo", "phone__camera__capture_photo", false},
 	} {
 		c, events := newBareCore(t)
 		script := &muxAIScript{}
@@ -340,7 +402,7 @@ func TestMuxAIPhoneIntentIsPerCapability(t *testing.T) {
 			"phone.clipboard.paste_text", "phone.contacts.pick", "phone.alarm.open_clock"}})
 		call(t, c, "phonetools.host.state", map[string]any{"visible": true, "unlocked": true})
 		script.replies = append(script.replies, sseCall("example-1", "c1", tc.tool, `{}`), sseText("example-1", "OK."))
-		call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": tc.user, "profile_id": "everything"})
+		call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": tc.user, "profile_id": "everything", "mux_ai_read_only": tc.readOnly})
 		until(t, "the reply", func() bool {
 			items := muxAIItems(t, c)
 			return items[len(items)-1].Kind == muxai.KindAssistant
@@ -370,7 +432,7 @@ func TestMuxAIPhoneSpeaksWithoutACard(t *testing.T) {
 	script.replies = append(script.replies,
 		sseCall("example-1", "c1", "phone__tts__speak", `{"text":"Hello Alice"}`),
 		sseText("example-1", "Done."))
-	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Read aloud: Hello Alice", "profile_id": "everything"})
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Let me hear that one, please.", "profile_id": "everything"})
 
 	find := func(typ string) map[string]any {
 		for _, e := range events() {
@@ -529,7 +591,7 @@ func TestMuxAIChatGPTUsesThePlansModelAndShowsProviderErrors(t *testing.T) {
 		Providers []muxAIProvider `json:"providers"`
 	}
 	_ = json.Unmarshal(call(t, c, "muxai.providers", nil), &ps)
-	if len(ps.Providers) != 1 || ps.Providers[0].Model != "gpt-plan-default" {
+	if len(ps.Providers) != 2 || ps.Providers[0].Model != "gpt-plan-default" || ps.Providers[1].ID != muxAIGraniteID {
 		t.Fatalf("model not saved: %+v", ps.Providers)
 	}
 

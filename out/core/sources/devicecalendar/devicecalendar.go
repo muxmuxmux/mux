@@ -9,6 +9,8 @@ package devicecalendar
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -69,6 +71,7 @@ type Attendee struct {
 
 // Instance is one occurrence of an event as the platform reads it.
 type Instance struct {
+	EventType  string `json:"event_type,omitempty"`
 	EventID    string `json:"event_id"`
 	SeriesID   string `json:"series_id,omitempty"` // the recurring event an exception belongs to
 	CalendarID string `json:"calendar_id"`
@@ -117,6 +120,7 @@ type Person struct {
 
 // Payload is what an event item stores (data-model.md "Item").
 type Payload struct {
+	EventType   string   `json:"event_type,omitempty"`
 	CalendarID  string   `json:"calendar_id"`
 	Calendar    string   `json:"calendar"`
 	Color       string   `json:"color,omitempty"`
@@ -165,6 +169,19 @@ func SurfaceLeadMinutes(reminders []int) int {
 	return lead
 }
 
+// ChangedEvent identifies one material change in the current calendar projection.
+type ChangedEvent struct {
+	ItemID      int64
+	CalendarKey string
+	Start, End  int64
+	New         bool
+}
+
+// Use the exact account identity as well as the local provider calendar ID.
+func observedCalendarKey(account, calendar string) string {
+	return account + "\x00" + calendar
+}
+
 // Result says what a sync changed.
 type Result struct {
 	Calendars int `json:"calendars"`
@@ -173,7 +190,9 @@ type Result struct {
 	Changed   int `json:"changed"`
 	Removed   int `json:"removed"`
 	// Accounts lists the calendar accounts the sync wrote or removed.
-	Accounts []string `json:"accounts"`
+	Accounts          []string       `json:"accounts"`
+	ChangedEvents     []ChangedEvent `json:"-"`
+	IncludedCalendars []string       `json:"-"`
 }
 
 // Account states of a device calendar (calendar-meetings.md).
@@ -186,6 +205,27 @@ const (
 // AccountID is the most account of one phone account's calendars.
 func AccountID(network, accountType, accountName string) string {
 	return network + ":" + accountType + "/" + accountName
+}
+
+// MuxLocalAccountName agrees with Android's per-profile CalendarContract account name.
+func MuxLocalAccountName(profile string) string {
+	return fmt.Sprintf("mux-%x", sha256.Sum256([]byte(profile)))
+}
+
+// DisplayAccountLabel describes an account without exposing Mux's generated ownership key.
+func (cal Calendar) DisplayAccountLabel(network string) string {
+	if network == NetworkAndroid && cal.AccountType == "LOCAL" && cal.Owner == cal.AccountName {
+		hash, hasPrefix := strings.CutPrefix(cal.AccountName, "mux-")
+		if hasPrefix && len(hash) == sha256.Size*2 && hash == strings.ToLower(hash) {
+			if _, err := hex.DecodeString(hash); err == nil {
+				return "On this phone"
+			}
+		}
+	}
+	if cal.AccountLabel != "" {
+		return cal.AccountLabel
+	}
+	return cal.AccountName
 }
 
 func statusName(s int) string {
@@ -246,6 +286,11 @@ func Sync(ctx context.Context, st *store.Store, req *Request) (*Result, error) {
 		}
 	}
 	res.Calendars = len(cals)
+	for id, cal := range cals {
+		acc := AccountID(req.Network, cal.AccountType, cal.AccountName)
+		res.IncludedCalendars = append(res.IncludedCalendars, observedCalendarKey(acc, id))
+	}
+	sort.Strings(res.IncludedCalendars)
 
 	// Remove accounts that the provider no longer has. An account with hidden calendars remains configurable.
 	existing, err := st.ListAccountsByNetwork(ctx, req.Network)
@@ -261,12 +306,8 @@ func Sync(ctx context.Context, st *store.Store, req *Request) (*Result, error) {
 		}
 	}
 	for id, cal := range accounts {
-		label := cal.AccountName
-		if req.Network == NetworkMac && cal.AccountLabel != "" {
-			label = cal.AccountLabel
-		}
 		if err = st.UpsertAccount(ctx, &store.Account{ID: id, Kind: "calendar", Network: req.Network,
-			LoginID: cal.AccountName, RemoteName: label}); err != nil {
+			LoginID: cal.AccountName, RemoteName: cal.DisplayAccountLabel(req.Network)}); err != nil {
 			return res, err
 		}
 	}
@@ -410,6 +451,9 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 		SelfStatus:  statusName(in.SelfStatus), Cancelled: in.Status == 2, Recurring: in.Recurring || in.SeriesID != "",
 		UID: strings.TrimSpace(in.UID), Reminders: req.Reminders[in.EventID], Daily: in.Daily, SurfaceAt: SurfaceAt(in, req.Reminders[in.EventID], loc),
 	}
+	if req.Network == NetworkMac && in.EventType == "birthday" {
+		p.EventType = in.EventType
+	}
 	p.JoinURL, p.JoinKind = dedup.JoinLink(in.Location, in.Description)
 	organizer := strings.TrimSpace(in.Organizer)
 	attendees := req.Attendees[in.EventID]
@@ -541,6 +585,9 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 			return "", err
 		}
 	}
+	res.ChangedEvents = append(res.ChangedEvents, ChangedEvent{
+		ItemID: itemID, CalendarKey: observedCalendarKey(acc, cal.ID), Start: in.Begin, End: in.End, New: existing == nil,
+	})
 	return native, nil
 }
 

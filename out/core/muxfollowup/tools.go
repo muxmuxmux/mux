@@ -1,10 +1,15 @@
 package muxfollowup
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 
+	"most/core/muxai"
+	"most/core/prompts"
 	"most/core/toolbroker"
 )
 
@@ -16,212 +21,82 @@ const (
 	ToolCancel   = "mux.cancel_followup"
 )
 
-const whenProps = `
-    "in_minutes": {"type": "integer", "minimum": 1, "description": "A relative time: in 2 hours is 120. Not with time, date or repeat."},
-    "time": {"type": "string", "description": "A local time of day, HH:MM, 24-hour, in the user's time zone."},
-    "date": {"type": "string", "description": "today, tomorrow or YYYY-MM-DD, with time. Without it, the next time that clock time comes."},
-    "repeat": {"type": "object", "additionalProperties": false, "required": ["freq"],
-      "description": "A recurring follow-up. Its time of day is time, unless by_hour and by_minute are given.",
-      "properties": {
-        "freq": {"enum": ["daily", "weekly"]},
-        "by_day": {"type": "array", "items": {"enum": ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]}, "description": "Weekly needs at least one. Every weekday is daily on MO to FR."},
-        "by_hour": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 23}},
-        "by_minute": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 59}},
-        "until": {"type": "string", "description": "Last local date, YYYY-MM-DD, inclusive. Not with count."},
-        "count": {"type": "integer", "minimum": 1, "description": "Total number of runs. Not with until."}
-      }}`
-
-const instructionProp = `
-    "instruction": {"type": "string", "description": "What mux does when it runs, quoted exactly from the user's message in this chat. Copy their words; do not rephrase. Leave it out to use the whole message."}`
-
-const scheduleSchema = `{
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["profile_id"],
-  "properties": {
-    "profile_id": {"type": "string"},
-    "request_id": {"type": "string"},` + instructionProp + `,` + whenProps + `,
-    "context": {"type": "object", "additionalProperties": false, "description": "IDs the instruction refers to, from earlier tool results. Never content.",
-      "properties": {
-        "conversation_ids": {"type": "array", "items": {"type": "string"}},
-        "item_ids": {"type": "array", "items": {"type": "string"}},
-        "thread_ids": {"type": "array", "items": {"type": "string"}}
-      }}
-  }
-}`
-
-const editSchema = `{
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["profile_id", "id"],
-  "properties": {
-    "profile_id": {"type": "string"},
-    "request_id": {"type": "string"},
-    "id": {"type": "string"},` + instructionProp + `,` + whenProps + `
-  }
-}`
-
-const idSchema = `{
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["profile_id", "id"],
-  "properties": {"profile_id": {"type": "string"}, "request_id": {"type": "string"}, "id": {"type": "string"}}
-}`
-
-const listSchema = `{
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["profile_id"],
-  "properties": {"profile_id": {"type": "string"}, "request_id": {"type": "string"}}
-}`
-
 // UserTextFunc returns the composer text of the interactive mux turn with this ID; ok is false
 // for any other session.
 type UserTextFunc func(turnID string) (text string, ok bool)
 
-// RegisterTools registers the follow-up tools in the mux registry.
-//
-// They are in the Read group, the one group whose default is Allow, because they change only
-// mux's own schedule: nothing reaches another person, account or provider when a follow-up is
-// saved, and every run is a background turn under the approval settings. They are Interactive, so
-// only interactive mux turns see them: background turns (rule runs and follow-up runs) and MCP
-// clients never do. The instruction is bound to the user's own message through userText.
+// RegisterTools exposes read and mutation tools only in foreground assistant sessions.
 func RegisterTools(b *toolbroker.Broker, svc *Service, userText UserTextFunc) error {
-	interactive := func(c *toolbroker.Call) (string, error) {
-		if c.Source != toolbroker.SourceMuxAI {
-			return "", toolbroker.Errorf(toolbroker.ErrNotFound, "no such tool")
-		}
-		text, ok := userText(c.SessionID)
-		if !ok {
-			return "", toolbroker.Errorf(toolbroker.ErrDenied, "only the user's message in the mux chat can change follow-ups")
-		}
-		return text, nil
-	}
-	// A request the model can fix comes back as data with the reason, so it can correct itself
-	// or tell the user; the broker's error classes carry no message.
-	answer := func(f Followup, status string, err error) (*toolbroker.Result, error) {
-		var ve *ValidationError
-		switch {
-		case errors.As(err, &ve):
+	listDeclaration := prompts.MustTool("mux__list_followups")
+	list := toolbroker.Tool{
+		Name: ToolList, Title: "List follow-ups", Group: toolbroker.GroupRead,
+		Description: listDeclaration.Description,
+		Input:       listDeclaration.Input, Profile: toolbroker.ProfileRequired, Interactive: true,
+		Annotations: toolbroker.Annotations{ReadOnly: true},
+		Run: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Result, error) {
+			list, err := svc.List(ctx, c.Profile)
+			if err != nil {
+				return nil, err
+			}
+			views := make([]View, 0, len(list))
+			for _, f := range list {
+				views = append(views, ViewOf(f))
+			}
+			zone, now := svc.NowLocal()
 			res := &toolbroker.Result{}
-			_ = res.SetData(map[string]any{"status": "not_" + status, "reason": ve.Msg})
-			return res, nil
-		case errors.Is(err, ErrNotFound):
-			return nil, toolbroker.Errorf(toolbroker.ErrNotFound, "no such follow-up")
-		case errors.Is(err, ErrConflict):
-			return nil, toolbroker.Errorf(toolbroker.ErrStaleReview, "the follow-up changed; list it again")
-		case err != nil:
-			return nil, err
-		}
-		res := &toolbroker.Result{}
-		v := ViewOf(f)
-		_ = res.SetData(map[string]any{"status": status, "followup": v,
-			// The exact stored text, shown to the user too in the chat's card.
-			"stored_instruction": f.Instruction, "when": v.When})
-		return res, nil
+			res.Data, err = prompts.JSON("tools/mux__list_followups/responses/success.mustache", map[string]any{
+				"followups": views, "zone": zone, "now_local": now,
+			})
+			return res, err
+		},
 	}
-	common := func(t toolbroker.Tool) toolbroker.Tool {
-		t.Group = toolbroker.GroupRead
-		t.Profile = toolbroker.ProfileRequired
-		t.Approval = toolbroker.ApprovalNone
-		t.Interactive = true
-		return t
-	}
-	tools := []toolbroker.Tool{
-		common(toolbroker.Tool{
-			Name:  ToolSchedule,
-			Title: "Schedule a follow-up",
-			Description: "Run mux again later with the user's own words, when the user asks: \"remind me in 2 hours to…\", " +
-				"\"tomorrow at 9:00, …\", \"every weekday at 8, …\". Pass the time as structured fields, never as text. " +
-				"instruction must be the user's exact words from their message. The follow-up runs as a background turn: " +
-				"it reads and reports, and anything that needs the user's approval waits for their tap.",
-			Input: json.RawMessage(scheduleSchema),
-			Run: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Result, error) {
-				text, err := interactive(c)
+	tools := []toolbroker.Tool{list}
+	for _, spec := range []struct {
+		name, title, wireName string
+	}{
+		{ToolSchedule, "Schedule a follow-up", "mux__schedule_followup"},
+		{ToolEdit, "Change a follow-up", "mux__edit_followup"},
+		{ToolCancel, "Cancel a follow-up", "mux__cancel_followup"},
+	} {
+		declaration := prompts.MustTool(spec.wireName)
+		tools = append(tools, toolbroker.Tool{
+			Name: spec.name, Title: spec.title, Description: declaration.Description, Input: declaration.Input,
+			Group: toolbroker.GroupSettings, Scopes: []toolbroker.Scope{muxai.ScopeScheduledFollowupWrite},
+			Profile: toolbroker.ProfileRequired, Interactive: true, Approval: toolbroker.ApprovalAlways, ShowWhenBlocked: true,
+			Prepare: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Review, error) {
+				m, err := svc.prepareMutation(ctx, c, userText)
 				if err != nil {
-					return nil, err
+					return nil, mutationError(err)
 				}
-				var in struct {
-					ProfileID string `json:"profile_id"`
-					RequestID string `json:"request_id"`
-					Request
-				}
-				if err := c.Decode(&in); err != nil {
-					return nil, err
-				}
-				f, err := svc.Create(ctx, c.Profile, c.SessionID, text, in.Request)
-				return answer(f, "scheduled", err)
+				return m.review(spec.title)
 			},
-		}),
-		common(toolbroker.Tool{
-			Name:        ToolList,
-			Title:       "List follow-ups",
-			Description: "List the user's active scheduled follow-ups: ID, next run, time zone, recurrence and exact instruction.",
-			Input:       json.RawMessage(listSchema),
-			Run: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Result, error) {
-				if _, err := interactive(c); err != nil {
-					return nil, err
+			Execute: func(ctx context.Context, c *toolbroker.Call, reviewed *toolbroker.Review) (*toolbroker.Result, error) {
+				if !c.Approved {
+					return nil, toolbroker.Errorf(toolbroker.ErrApprovalRequired, "the follow-up change needs approval")
 				}
-				list, err := svc.List(ctx, c.Profile)
+				m, err := svc.prepareMutation(ctx, c, userText)
+				if err != nil {
+					return nil, mutationError(err)
+				}
+				current, err := m.review(spec.title)
 				if err != nil {
 					return nil, err
 				}
-				views := make([]View, 0, len(list))
-				for _, f := range list {
-					views = append(views, ViewOf(f))
+				if reviewed == nil || reviewed.Binding != current.Binding || !bytes.Equal(reviewed.Detail, current.Detail) {
+					return nil, toolbroker.Errorf(toolbroker.ErrStaleReview, "the follow-up changed; list it again")
 				}
-				zone, now := svc.NowLocal()
+				f, err := m.apply(ctx, svc)
+				if err != nil {
+					return nil, mutationError(err)
+				}
+				v := ViewOf(f)
 				res := &toolbroker.Result{}
-				_ = res.SetData(map[string]any{"followups": views, "zone": zone, "now_local": now})
-				return res, nil
+				res.Data, err = prompts.JSON("tools/"+spec.wireName+"/responses/success.mustache", map[string]any{
+					"status": m.status, "followup": v, "stored_instruction": f.Instruction, "when": v.When,
+				})
+				return res, err
 			},
-		}),
-		common(toolbroker.Tool{
-			Name:  ToolEdit,
-			Title: "Change a follow-up",
-			Description: "Change a scheduled follow-up's time, recurrence or instruction when the user asks. A new instruction " +
-				"must be the user's exact words from this message. A changed time keeps the follow-up's own time zone.",
-			Input: json.RawMessage(editSchema),
-			Run: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Result, error) {
-				text, err := interactive(c)
-				if err != nil {
-					return nil, err
-				}
-				var in struct {
-					ProfileID   string  `json:"profile_id"`
-					RequestID   string  `json:"request_id"`
-					ID          string  `json:"id"`
-					Instruction *string `json:"instruction"`
-					When
-				}
-				if err := c.Decode(&in); err != nil {
-					return nil, err
-				}
-				f, err := svc.EditFromChat(ctx, c.Profile, in.ID, text, Edit{Instruction: in.Instruction, When: in.When})
-				return answer(f, "edited", err)
-			},
-		}),
-		common(toolbroker.Tool{
-			Name:        ToolCancel,
-			Title:       "Cancel a follow-up",
-			Description: "Cancel a scheduled follow-up by ID when the user asks.",
-			Input:       json.RawMessage(idSchema),
-			Run: func(ctx context.Context, c *toolbroker.Call) (*toolbroker.Result, error) {
-				if _, err := interactive(c); err != nil {
-					return nil, err
-				}
-				var in struct {
-					ProfileID string `json:"profile_id"`
-					RequestID string `json:"request_id"`
-					ID        string `json:"id"`
-				}
-				if err := c.Decode(&in); err != nil {
-					return nil, err
-				}
-				f, err := svc.Cancel(ctx, c.Profile, in.ID)
-				return answer(f, "cancelled", err)
-			},
-		}),
+		})
 	}
 	for _, t := range tools {
 		if err := b.Register(toolbroker.RegistryMux, t); err != nil {
@@ -229,4 +104,104 @@ func RegisterTools(b *toolbroker.Broker, svc *Service, userText UserTextFunc) er
 		}
 	}
 	return nil
+}
+
+type followupMutation struct {
+	before *Followup
+	next   Followup
+	status string
+	timed  bool
+}
+
+func (s *Service) prepareMutation(ctx context.Context, c *toolbroker.Call, userText UserTextFunc) (followupMutation, error) {
+	if c.Source != toolbroker.SourceMuxAI {
+		return followupMutation{}, toolbroker.Errorf(toolbroker.ErrNotFound, "no such tool")
+	}
+	text, ok := userText(c.SessionID)
+	if !ok {
+		return followupMutation{}, toolbroker.Errorf(toolbroker.ErrDenied, "this turn cannot change scheduled follow-ups")
+	}
+	if c.Tool == ToolSchedule {
+		var in struct {
+			ProfileID string `json:"profile_id"`
+			RequestID string `json:"request_id"`
+			Request
+		}
+		if err := c.Decode(&in); err != nil {
+			return followupMutation{}, err
+		}
+		f, err := s.prepareCreate(c.Profile, c.SessionID, text, in.Request, c.SessionStartedAt)
+		return followupMutation{next: f, status: "scheduled", timed: true}, err
+	}
+	var in struct {
+		ProfileID   string  `json:"profile_id"`
+		RequestID   string  `json:"request_id"`
+		ID          string  `json:"id"`
+		Instruction *string `json:"instruction"`
+		When
+	}
+	if err := c.Decode(&in); err != nil {
+		return followupMutation{}, err
+	}
+	cur, err := s.Get(ctx, c.Profile, in.ID)
+	if err != nil {
+		return followupMutation{}, err
+	}
+	if cur.State != StateActive {
+		return followupMutation{}, invalid("inactive", map[string]any{"state": cur.State})
+	}
+	if c.Tool == ToolCancel {
+		if in.Instruction != nil || !in.When.empty() {
+			return followupMutation{}, invalid("cancel_id_only", nil)
+		}
+		next := cur
+		next.State = StateCancelled
+		return followupMutation{before: &cur, next: next, status: "cancelled"}, nil
+	}
+	if in.Instruction != nil {
+		return followupMutation{}, invalid("edit_instruction", nil)
+	}
+	if in.When.empty() {
+		return followupMutation{}, invalid("edit_timing", nil)
+	}
+	next, err := prepareEdit(cur, Edit{When: in.When}, c.SessionStartedAt)
+	return followupMutation{before: &cur, next: next, status: "edited", timed: true}, err
+}
+
+func (m followupMutation) review(title string) (*toolbroker.Review, error) {
+	detail, err := json.Marshal(ViewOf(m.next))
+	if err != nil {
+		return nil, err
+	}
+	before, err := json.Marshal(m.before)
+	if err != nil {
+		return nil, err
+	}
+	binding := sha256.Sum256(before)
+	return &toolbroker.Review{Summary: title + ": " + Describe(m.next), Detail: detail,
+		Binding: hex.EncodeToString(binding[:]), ResultClass: "receipt"}, nil
+}
+
+func (m followupMutation) apply(ctx context.Context, s *Service) (Followup, error) {
+	if m.timed && m.next.DueTS <= s.o.Now().UnixMilli() {
+		return Followup{}, invalid("reviewed_time_elapsed", nil)
+	}
+	if m.before == nil {
+		return s.saveNew(ctx, m.next)
+	}
+	return s.saveChange(ctx, *m.before, m.next, m.status)
+}
+
+func mutationError(err error) error {
+	var invalid *ValidationError
+	switch {
+	case errors.As(err, &invalid):
+		return toolbroker.Errorf(toolbroker.ErrInvalidArgument, "%s", invalid.Msg)
+	case errors.Is(err, ErrNotFound):
+		return toolbroker.Errorf(toolbroker.ErrNotFound, "no such follow-up")
+	case errors.Is(err, ErrConflict):
+		return toolbroker.Errorf(toolbroker.ErrStaleReview, "the follow-up changed; list it again")
+	default:
+		return err
+	}
 }

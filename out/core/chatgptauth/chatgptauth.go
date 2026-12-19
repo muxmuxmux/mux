@@ -103,6 +103,8 @@ type Config struct {
 	// HTTPClient reaches the issuer and the API. Default: a client that dials only public addresses.
 	HTTPClient *http.Client
 	Now        func() time.Time
+	// OnSignIn runs after a new grant is stored, before the browser attempt completes.
+	OnSignIn func(Status) error
 
 	sleep func(context.Context, time.Duration) error // revocation backoff; tests replace it
 }
@@ -155,6 +157,7 @@ func (c Config) withDefaults() Config {
 // record is the account's persisted state, one JSON value in the secret store.
 type record struct {
 	ClientID     string `json:"client_id"`
+	Grant        string `json:"grant,omitempty"`
 	RefreshToken string `json:"refresh_token,omitempty"`
 	IDToken      string `json:"id_token,omitempty"`
 	Email        string `json:"email,omitempty"`
@@ -169,6 +172,7 @@ type Status struct {
 	NeedsSignIn bool   // a permanent refresh failure; show Sign in again
 	Email       string // display label from the ID token
 	Plan        string // ChatGPT plan type, when the ID token carries it
+	Grant       string `json:"-"` // opaque local identity of the explicit sign-in
 }
 
 // Model is one entry of the account's model list.
@@ -204,13 +208,14 @@ type Account struct {
 	store secrets.Store
 	id    string
 
-	mu       sync.Mutex // serializes refreshes and guards the fields below
-	access   string
-	expiry   time.Time
-	earliest time.Time
-	backoff  time.Duration
-	retryAt  time.Time
-	lastErr  error
+	mu          sync.Mutex // serializes refreshes and guards the fields below
+	access      string
+	accessGrant string
+	expiry      time.Time
+	earliest    time.Time
+	backoff     time.Duration
+	retryAt     time.Time
+	lastErr     error
 
 	signing sync.Mutex // guards current
 	current *Pending   // the running sign-in attempt, if any
@@ -257,7 +262,7 @@ func (a *Account) Status() (Status, error) {
 		return Status{}, err
 	}
 	return Status{SignedIn: r.RefreshToken != "" && !r.NeedsSignIn, NeedsSignIn: r.NeedsSignIn,
-		Email: r.Email, Plan: r.Plan}, nil
+		Email: r.Email, Plan: r.Plan, Grant: r.Grant}, nil
 }
 
 // trim caps provider text so a hostile or verbose response cannot flood the UI or the log.

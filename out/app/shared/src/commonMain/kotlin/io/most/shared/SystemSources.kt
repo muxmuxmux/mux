@@ -42,7 +42,9 @@ internal fun setupSourceFromAccountId(id: String): String? =
     id.takeIf { it.startsWith(SetupAccountPrefix) }?.removePrefix(SetupAccountPrefix)
 
 internal fun accountsWithNativeSetup(accounts: List<Account>, states: Map<String, String>): List<Account> =
-    accounts + states.keys.filter { network -> accounts.none { it.network == network && it.state != "UNCONFIGURED" } }
+    accounts + states.keys.filter { network ->
+        accounts.none { it.network == network && it.state != "UNCONFIGURED" && !it.isPeerOnly }
+    }
         .map { network ->
             Account(id = setupAccountId(network), network = network, remoteName = accountNetworkLabel(network))
         }

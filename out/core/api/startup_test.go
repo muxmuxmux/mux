@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"most/core/sources/gphotos"
 )
 
 // hubCalls are the reads the hub's first screen waits on (views.md "Opening the app").
@@ -139,5 +141,104 @@ func TestHubAnsweredBeforeNetworksStart(t *testing.T) {
 	}
 	if !c.firstHub.Load() {
 		t.Fatal("the first hub answer was not logged")
+	}
+}
+
+func TestStartupRecoversPhotosAccountFromIndexedRows(t *testing.T) {
+	for _, indexed := range []bool{false, true} {
+		name := "empty"
+		if indexed {
+			name = "indexed"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+			t.Setenv("HOME", os.Getenv("HOME"))
+			cfg := Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"}}
+			first, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first.startWG.Wait()
+			if indexed {
+				_, err = first.Store.DB.ExecContext(t.Context(), `INSERT INTO most_gphotos_photo(photo_key,title,city,country,taken_ts,updated_ts)
+					VALUES('fixture-photo','Fixture','Example city','Example country',1,1)`)
+			}
+			first.Shutdown()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			core, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer core.Shutdown()
+			account, err := core.Store.GetAccount(t.Context(), gphotos.AccountID)
+			if err != nil || (account != nil) != indexed {
+				t.Fatalf("startup Photos account presence = %t, error %v, want %t", account != nil, err, indexed)
+			}
+			if indexed && !strings.Contains(account.StateMessage, "1 photo") {
+				t.Fatal("startup recovery did not refresh the account counts")
+			}
+		})
+	}
+}
+
+func TestSearchIndexMaintenanceWaitsForCoreReady(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	ready := make(chan struct{})
+	release := make(chan struct{})
+	indexChanged := make(chan struct{}, 1)
+	c, err := New(Config{
+		DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"},
+		OnEvent: func(data []byte) {
+			var event struct {
+				Type string
+			}
+			if json.Unmarshal(data, &event) != nil {
+				return
+			}
+			switch event.Type {
+			case "core.ready":
+				close(ready)
+				<-release
+			case "search.index.changed":
+				indexChanged <- struct{}{}
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("core did not reach the readiness boundary")
+	}
+
+	c.wakeSearchIndexMaintenance()
+	select {
+	case <-indexChanged:
+		t.Fatal("search index maintenance finished before core.ready was delivered")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if len(c.searchIndexWake) != 1 {
+		t.Fatal("repair wake was consumed before core.ready was delivered")
+	}
+
+	close(release)
+	select {
+	case <-indexChanged:
+	case <-time.After(5 * time.Second):
+		t.Fatal("search index maintenance did not resume after core.ready")
 	}
 }

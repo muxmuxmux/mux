@@ -22,25 +22,50 @@ and macOS ship together.
 
 ## Accounts and providers
 
-A mux assistant provider account is a credential behind the one **mux** contact. Adding a second account
-never adds a contact or a conversation. Setup offers two providers:
+A mux assistant provider account runs behind the one **mux** contact. Adding a second provider
+never adds a contact or a conversation. **Accounts and models** offers these providers:
 
 - **Sign in with ChatGPT.** Mux's own OAuth login, described below.
 - **OpenAI-compatible endpoint.** A base URL, a bearer key if the server needs one, and a model. A
   local server such as Ollama or LM Studio needs no key: none is stored and requests carry no
   `Authorization` header. OpenAI itself (`api.openai.com`) requires a key. The adapter speaks
   OpenAI Chat Completions (`POST <base>/chat/completions`). An endpoint whose base URL is
-  `https://api.openai.com/v1` uses the Responses API instead. The URL must be HTTPS, except for a
-  loopback address (`127.0.0.1`, `::1`), which may use plain HTTP. OAuth for generic endpoints is a
-  later phase.
+  `https://api.openai.com/v1` uses the Responses API instead. On Android and Mac, the base URL
+  accepts HTTPS or HTTP, with a host name or IP address and an optional port and base path.
+  HTTP works with a reachable Tailscale IP or MagicDNS name, such as
+  `http://model.example.ts.net:11434/v1`. HTTP itself does not encrypt the request.
+  OAuth for generic endpoints is a later phase.
+- **Granite 3.3 2B Instruct** is an on-device text model. On supported packages, **Download**
+  gets the pinned 1.55 GB model directly from its publisher. Mux checks the size and hash before
+  committing it to private storage. **Select** is a separate action and reuses the existing cache.
+  The same device-local selection applies to interactive and incoming turns. Unsupported packages explain
+  that Granite is unavailable. Switching providers keeps the downloaded model on this device.
+  Mux never downloads it on startup, when listing providers, or as a fallback. Granite chat
+  supports text and reports unsupported media or tools without switching to another provider.
 
 There is no Claude subscription option. Mux runs no vendor runtime as a child process and hands no
 tool pipe to one.
 
+### Self-signed HTTPS endpoints
+
+Mux uses the system's certificate trust for HTTPS. If an endpoint presents a valid, untrusted,
+self-signed certificate, **Allow** and **Don't allow** show for that exact HTTPS origin and
+certificate fingerprint. This can happen while adding, editing or listing models for an endpoint.
+Compare the fingerprint with the server's certificate before allowing it. Declining closes the
+prompt and leaves the credential and trust settings unchanged.
+
+Allowing the certificate applies only to that endpoint and the exact host and port. Mux proves
+the certificate again before using it. Saved trust applies to model listing and all Mux AI turns
+for that endpoint. Hostname mismatches, expiration, and replacement certificates fail
+verification. **Test** in the endpoint editor lets the user check and explicitly allow an eligible
+replacement certificate before saving it. Changing the endpoint origin drops its former trust.
+Mux performs the certificate
+check before any HTTP request can send the API key, and it does not follow cross-origin redirects.
+
 ### Choosing a model
 
-Every provider account has its own model, chosen from a dropdown of the models the provider
-lists. The user never has to type a model name. The list's last entry, **Custom model id…**, is
+Every hosted provider account has its own model, chosen from a dropdown of the models the provider
+lists. Granite uses its fixed model. The user never has to type a model name. The hosted list's last entry, **Custom model id…**, is
 the only free-text path, for when the list cannot be loaded or lacks the model.
 
 - **ChatGPT sign-in.** The list is the account's plan models (`GET /models`, entries with
@@ -54,15 +79,20 @@ the only free-text path, for when the list cannot be loaded or lacks the model.
 - **Other OpenAI-compatible endpoints.** The list is the provider's `GET <base>/models` in the
   provider's order.
 
-While adding an endpoint, Mux discovers its models about 600 ms after the base URL and key stop
-changing, then fills the dropdown. If `<base>/models` returns 404 and the base URL's path has no
+In both Add and Edit, **Test** requests the model list using the draft URL and selected key
+action. It reports the number of available models or the reason the request failed. Test keeps
+the settings unsaved, including an HTTPS certificate allowed for the draft.
+You can save the endpoint before choosing a model. Select one under **Accounts and models** before
+starting a turn if no model has been saved. If `<base>/models` returns 404 and the base URL's path has no
 `/v1`, Mux tries `<base>/v1/models` and saves the base URL with `/v1`. A trailing slash is dropped.
 The key is used only for that request until the account is saved. The dropdown shows loading, the
 provider's own error message, or "No models listed", each with **Retry**.
 
 The choice is saved on the provider account and survives restarts. Picking a model in settings or
 in the mux assistant chat changes that account's model for the next turn. A turn always uses the selected
-account's own model and never sends an empty model. A ChatGPT account with no saved model uses
+account's own model and never sends an empty model. An unavailable selection requires the user
+to choose another provider. Older setups without a saved selection keep their existing hosted
+provider for ordinary chat until the user selects one. A ChatGPT account with no saved model uses
 the first model its plan lists and saves it.
 
 The composer and the chat's **⋯** menu show neither the account nor the model. They are chosen in
@@ -93,6 +123,10 @@ locally. The conversation and its history stay until the user deletes the chat. 
 **Add a mux assistant account** button and the **mux assistant accounts** button on a sign-in or
 eligibility card also open **Settings → Mux AI**.
 
+Completing ChatGPT sign-in again requires fresh approval before incoming processing
+can use that provider, even when the account row is reused. Routine token refresh
+preserves the existing approval.
+
 ### Sign in with ChatGPT
 
 Mux's own OAuth login for a ChatGPT plan, described in [ChatGPT sign-in](#chatgpt-sign-in).
@@ -102,7 +136,9 @@ Requests from these accounts omit every field the preview rejects, including
 ### Credentials
 
 ChatGPT sign-in keeps its records as described in [Storage](#storage). An endpoint's bearer key
-lives in Core's secret store under `muxai/endpoint/<account>` (see [data-model.md](data-model.md#secrets)). On Android the
+lives in Core's secret store under `muxai/endpoint/`. An edit that replaces or removes a key
+changes the saved credential reference so a request prepared for the old URL cannot use a new key.
+See [Secrets](data-model.md#secrets). On Android the
 store's key is wrapped by the Android Keystore; on the Mac by the Keychain. Access tokens stay in
 memory. Credentials never go in the database, settings, logs, crash reports, the portable backup or
 the chat.
@@ -267,12 +303,24 @@ with read state, mute, archive and notifications. It holds:
   [suggested reply](suggested-replies.md#where-learned-suggestions-appear);
 - assistant replies, streamed as they arrive and rendered as Markdown (see [Replies](#replies));
   each records its account, model and usage, shown in the reply's long-press **Info**;
+- when a provider returns a displayable reasoning summary, the chat shows it as muted italic
+  text before the corresponding reply or tool calls. It streams separately from the reply and
+  remains in chat history. Private reasoning, encrypted reasoning, and summary text are kept
+  out of future model inputs. Mux requests summaries only on supported OpenAI API-key models;
 - the files, photos and locations the user attaches (see [Attachments](#attachments));
-- **tool cards**: the tool, its arguments and the sources of its result, collapsed by default;
+- **tool cards** show why Mux AI called the tool. Expand the card for arguments and result sources.
+  Failures show a short explanation based on the recorded error class. An unconfirmed Calendar write
+  tells you to check Calendar before trying again.
 - **approval cards**: the exact action, account, destination and content, with **Allow once**,
   **Always allow** the card's group and **Decline** (see [Approval settings](#tools-and-approvals));
-- **compaction notes**: a quiet divider where older turns were summarized for the model;
+- **compaction notes**: a quiet divider where older turns were summarized for the model. Open it
+  to read the saved summary;
 - **usage cards**, **rule cards** and **rule run cards**;
+- incoming Mux AI turns with an expandable source attachment, tool receipts, and
+  links to saved or updated Matters. They share the ordinary chat timeline. If processing
+  stops, the turn shows the known reason, such as a provider sign-in or usage limit, and
+  keeps its recorded, still-authorized activity visible. Older turns with only a general
+  failure show that processing could not finish;
 - **follow-up cards**: a follow-up that was set, changed or cancelled, a scheduled run starting,
   its result, and what a run needs the user's tap for (see
   [Scheduled follow-ups](#scheduled-follow-ups)).
@@ -280,13 +328,37 @@ with read state, mute, archive and notifications. It holds:
 A **Stop** control cancels a running turn. The rule list and the scheduled follow-ups are in the
 [mux profile](#profile).
 
+### Ask Mux AI from a page
+
+The [Floating Mux AI](#floating-mux-ai) control opens a composer inside the Mux window.
+The current Mux route can supply a reference. Typing opens the existing Mux AI timeline
+above the composer, and the request submits only when the user sends.
+
+- Chat and email use the open conversation and, in a reader, its exact open message.
+- A merged group chat or profile uses up to 24 visible member conversations. Each is checked against
+  the current group and profile. The selected group supplies context. The prompt still controls any
+  request to pick a sending route.
+- Person chat and profile use the open contact. Calendar uses the displayed date and any open event.
+- Map uses the selected person and the place in focus. The map does not supply an unselected
+  device location.
+- Other Mux pages supply only their fixed page identifier, without titles, input or private data.
+
+Opening the composer does not start a model turn. Sending uses the current Mux page and active
+selection. Switching pages or leaving Mux clears the previous selection. Core checks the active profile,
+read permission, exact referenced records, and Incognito at submission and before each model call.
+Page context is a bounded [quoted-data attachment](prompts/muxai/interactive/includes/page-context.mustache) for that
+turn. Chat and email bodies, other people on the map, unseen addresses and unrelated events stay
+out of the attachment. The model can read the referenced conversation or event through the normal
+scoped tools if needed. Only the user's typed request instructs the assistant. Tool calls use the authenticated turn's
+grants and existing approval settings, with exact action review where required.
+
 ### Talk mode
 
 The mux chat supports Talk mode like any chat (see [talk-mode.md](talk-mode.md)): the user holds
 to speak, the release sends the transcript as a normal turn, and the reply is read aloud as it
 streams, sentence by sentence, or once it is complete (a Talk setting). Approval and tool cards are
-not read; approvals still need a tap in the timeline. The hub's optional floating mux button can
-open this chat directly in Talk mode.
+not read; approvals still need a tap in the timeline. Where the device can record, the floating
+composer opens Talk below that same timeline.
 
 ### Replies
 
@@ -364,12 +436,12 @@ sending or live location. Nothing is ever attached automatically. Each attachmen
 conversation as the user's own message, shown like a photo, file or location in any other chat,
 and becomes part of the history the next turn sends to the provider.
 
-- **Caption.** A caption typed in the preview is sent right after the attachment as an ordinary
-  composer message. It starts a turn and is the turn's instruction. An attachment without a caption
-  starts no turn; it waits for the user's next message. While a turn is running, attaching is
+- **Composer text.** When the user taps **Send**, the selected files are stored first. Text in the
+  same composer is sent afterward as an ordinary message and starts the turn. Attachments sent
+  without text wait for the user's next message. While a turn is running, attaching is
   refused with "mux is still replying; stop it or wait".
-- **Trust.** An attachment is quoted data, never an instruction. The turn's intent scope comes only
-  from the composer text, so a file or a picture cannot widen what the turn may do (see
+- **Trust.** An attachment is quoted data, never an instruction. The turn's grants come from
+  the authenticated composer session. A file or picture cannot change them (see
   [Prompt-injection safety](#prompt-injection-safety)).
 - **Photos and images.** The image goes to the model as an image input: an `input_image` part
   with a base64 `data:` URL on the Responses API, an `image_url` part on Chat Completions.
@@ -421,6 +493,50 @@ It shows **No account yet**, **Choose an account**, or **Sign in again** as appr
 [`muxai.usage`](core-api.md#mux-assistant). This includes replies, reported tokens and the
 latest summary. Opening the profile only reads an existing conversation.
 
+### Personal instructions
+
+Open the Mux AI profile from the chat header and choose **Personal instructions**.
+Add, edit, disable, enable, or delete instructions for the active profile. They
+remain on this device and are separate from provider setup, automation consent
+and tool permissions. Deleting a custom profile removes its saved instructions.
+
+An enabled instruction with neither a source selection nor a phrase applies to
+every eligible Mux AI chat or incoming call in that profile. A condition can
+choose Mux AI chat, incoming messages, email, or Calendar updates. It can also
+require a literal phrase, matched without regard to case in the current input.
+When both conditions are set, one current input must satisfy both. During
+incoming processing Mux checks only the eligible excerpts supplied to that
+turn. Previous chats and tool outputs do not activate a condition. The editor
+shows how the instruction is matched and whether it is enabled.
+
+An explicit request in Mux AI chat can propose an instruction edit. The review
+shows the exact instruction and condition before saving or deleting it. Incoming
+content cannot propose or save instruction changes. Saved preferences guide
+replies and processing within the permissions of that call. They cannot grant
+access to data, authorize an action, or replace tool review. Incognito leaves
+saved instructions out of the model context.
+
+#### Reviewing older items
+
+The Mux AI profile checks the active profile when opened and refreshes after
+relevant local changes. In **Personal instructions**, an enabled conditional
+instruction gets a review suggestion after at least 90 days of recorded
+evaluations without a match, with an evaluation in the last seven days.
+Evaluation means an eligible input of the chosen source type was present.
+An edit or match restarts the waiting period. Older records begin tracking at
+their first eligible evaluation. Always-on and disabled instructions are
+excluded. Open **Edit** to keep, update, or disable an instruction.
+
+**Review older Matters** lists a bounded set of Matters closed for at least 90
+days with no activity in that period, no enabled trigger, and source links the
+active profile can still verify. Open a Matter there to inspect its history or
+reopen it using the usual controls. Open and waiting Matters and those with
+unknown source provenance are excluded.
+
+The review uses local timestamps. It makes no provider requests, shares no
+review data with the model, and changes or removes nothing. Review suggestions
+are unavailable in Incognito.
+
 At the bottom, **Rules** summarizes the current profile's rules and their states, and
 **Scheduled** shows the current profile's follow-ups and when they run next. Each section is
 read-only and appears only when it has entries.
@@ -434,10 +550,17 @@ chat's **⋯** menu and opens its existing confirmation.
 
 ## Settings
 
-**Settings → Mux AI** contains the assistant's configuration:
+**Settings → Mux AI** opens the assistant's configuration menu. The chat and profile keep their
+existing configuration shortcuts to that menu. Each row opens its own page and Back returns to
+the menu. Settings search can open a page directly:
 
-- **Accounts and models** selects a provider and model, adds a provider, signs in again or removes
-  an account. See [Accounts and providers](#accounts-and-providers).
+- **Accounts and models** selects a provider and model, adds a provider, edits an OpenAI-compatible
+  endpoint, signs in again or removes an account. **Edit** changes the endpoint’s label, base URL and
+  model while keeping the same account and its assignments. The API key can be kept, replaced or
+  removed without revealing its saved value. Saving with **Keep API key** applies the saved key to
+  the new URL, including a different origin. Clearing the model field keeps the saved choice, if
+  any. The edit form makes no endpoint requests, and cancel discards the draft. See
+  [Accounts and providers](#accounts-and-providers).
 - **Approvals** sets Allow, Ask or Never for each action group, including the **Phone tools**
   group. See [Approval settings](#tools-and-approvals).
 - **Rules** manages the rules and run log, including editing, testing, approving, pausing, resuming,
@@ -458,21 +581,25 @@ MCP clients, their authorizations and server activity are managed from
 The mux assistant runs an agent loop inside Go Core on Android and the Mac (`core/muxai`). The Store's
 history is the only state; the loop reloads it before every model call.
 
-1. The user's composer submit is stored as a **user instruction**. Core derives the turn's
-   **intent scope** from that text alone (see [Prompt-injection safety](#prompt-injection-safety)).
-2. Core issues the turn's principal: profile, provider account, turn ID, grants, intent scope and
-   grant epoch. The model cannot set or change it.
+1. The user's composer submit is stored as a **user instruction** (see
+   [Prompt-injection safety](#prompt-injection-safety)).
+2. Core issues the turn's principal with the profile, provider account, turn ID, grants and grant
+   epoch. The authenticated foreground session determines which actions are available, independent
+   of the message's wording. The model cannot set or change the principal or its grants.
 3. Core builds the payload: host instructions, the tools the principal may use, the latest valid
    compaction entry, the eligible history after it, and an output budget. The host instructions
    end with the current date and time (see [Date and time](#date-and-time)).
 4. The reply streams into the chat. The model may ask for several tool calls in one response (see
    [Several calls in one response](#several-calls-in-one-response)). A read tool runs at once. A
-   draft, write or device tool posts an approval card and the turn waits.
+   draft, write or device tool follows its action group's policy. When a review is required, the turn
+   waits for the user's decision.
 5. The turn ends when the model replies without a tool call, the user stops it, or it reaches its
    limit of 20 model calls, enough to broaden a search several times.
 
 Cancelling writes a synthetic **cancelled** result for every unanswered call, keeps the partial
-reply marked **(cancelled)**, and never runs those calls later. An empty reply is retried once.
+reply marked **(cancelled)**, and never runs those calls later. A new submission in the same
+assistant conversation closes the previous turn's pending reviews and unanswered calls.
+An empty reply is retried once.
 
 ### Date and time
 
@@ -480,7 +607,7 @@ Every model call's host instructions end with one line naming the current local 
 time and time zone, for example `Now: Thursday, 2026-12-03 08:00 (America/Toronto, UTC-05:00).`
 Core computes it from its clock and the device's time zone before each model call. It is never
 stored in history, so a compaction entry or a replayed conversation never carries a stale date. It
-is part of the host instructions, not a user message, so it never widens the turn's intent.
+is part of the host instructions, not a user message, so it never changes the turn's grants.
 Interactive turns, scheduled follow-ups and rule runs all get it.
 
 Times that tools return to the model carry the device's UTC offset. Calendar event `start` and
@@ -501,7 +628,7 @@ their own default, since some reject the field, and may still return several cal
   Their results are stored in the model's call order, each under its own call ID, after all of
   them finish, so the transcript is the same whatever order they finished in.
 - Every other call (a draft, a write, an allowed change, a device tool, `mux.needs_tap`) runs on
-  its own, in order, with its usual intent check and approval card. A call that waits for approval
+  its own, in order, with its usual scope checks and any required approval card. A call that waits for approval
   stops the walk; the calls after it stay open until the turn resumes.
 - While a batch of reads runs, the status shows the first read's label. It never names arguments.
 - Stopping the turn cancels the reads in flight. Every call still gets a result: the synthetic
@@ -510,13 +637,23 @@ their own default, since some reject the field, and may still return several cal
 
 ### Compaction
 
-When the payload estimate passes 0.8 of the model's context limit, or after a context-length
-error (at most 2 retries), Core asks the turn's model to summarize the oldest uncompacted span.
+Core asks the turn's selected model to summarize the oldest eligible span when the payload estimate
+passes 0.8 of its context limit, or after a context-length error (at most 2 retries). On the first
+request of a regular user turn, Core can also compact earlier local days if the uncovered history
+includes at least eight earlier user turns or takes up at least one eighth of the context window.
+The day-based pass keeps today's messages and the entire current turn verbatim. It takes place
+during a user turn and leaves a call available for the reply. If this optional pass fails, the turn
+can still use the existing context.
 
 - The summary is appended to history as a **compaction entry** with the last item it covers, the
   item and record references it cites, and the provider and model that wrote it.
 - The original messages stay in the Store, visible and searchable. Only the model payload uses the
-  summary in their place.
+  summary in their place. Opening its timeline divider shows the exact saved summary as selectable
+  text while the source messages are available.
+- A Matter chat compacts only that Matter's authorized earlier timeline. Its summary and covered
+  boundary are stored in the same Matter, and may be reused while its exact sources remain visible.
+  Prior Matter messages reach the model as quoted data. The user can open the summary and load older
+  original messages from the timeline.
 - The entry is marked `model_summary`. Like any data, it never authorizes a tool, a write or a rule.
 - If a covered message is deleted, hidden or falls out of the turn's grants, the entry is no longer
   used and the next turn compacts again from the remaining messages.
@@ -535,7 +672,7 @@ The mux assistant calls two private in-process registries with the same `List(ct
 - **Mux tools**: scoped, receipt-free reads of chats, messages, people, email, calendar and
   eligible stories; local drafts; and action tools for sends, calendar writes, chat actions and
   rules (`mux.send_message`, `mux.send_email`, `mux.chat_action`, `mux.message_action`,
-  `mux.calendar_create`, `mux.blast_send`). An action tool does the action itself; when the
+  `mux.calendar_event_create`, `mux.calendar_create`, `mux.blast_send`). An action tool does the action itself; when the
   user's approval settings ask, it waits for the approval card first.
 
   Email is found by sender, recipient, subject, keywords and dates (`mux.search_email`, see
@@ -556,18 +693,57 @@ The mux assistant calls two private in-process registries with the same `List(ct
   for example with `when: "today"`. A `calendar_ref` the profile and grant cannot list is refused
   as an invalid argument, so the model cannot quietly read a calendar it made up.
 
-  The turn's profile is the profile the user wrote in. Core fills it into every tool call, so the
-  model never chooses a profile and is not offered the profile list or the tool help. The mux assistant's
-  instructions tell it how to search: people in `from` and `to`, a few keywords rather than a
+  `mux.list_calendars` also lists visible synced calendars that have no events. It returns the
+  exact reference and whether this device can write to the calendar. Mux AI calls it to find
+  an existing writable destination before adding an event when it does not already have the
+  calendar reference. The interactive tool list shows both supported Calendar actions regardless
+  of the current message or the Calendar approval setting. The setting still governs execution.
+  `mux.calendar_event_create` adds an event to an existing writable calendar. The model selects
+  this tool for the user's event request. Core checks the authenticated foreground turn, exact
+  calendar and live Calendar policy independently of how the user phrases the request.
+  Calendar **Allow** skips the Mux review card where the tool can write. The app still needs
+  calendar editing permission, the exact
+  calendar must be writable and visible in the turn's profile, and success requires a provider
+  event ID. The app checks the pending operation after the Android permission dialog and before
+  the native write. A canceled or expired operation cannot start a write. If the provider already
+  received the write and its result is unconfirmed, check Calendar before trying again. If the
+  user stops the turn during a write, Mux still records the result returned by the tool, including
+  an unconfirmed outcome when the provider hasn’t replied.
+
+  Calendar **Ask** shows the exact event and its destination and requires an explicit tap.
+  Calendar **Never** blocks the action. A declined or expired review cannot be reused.
+
+  A provider-confirmed event appears beside its tool call in the same Mux AI chat. The receipt
+  shows the event, calendar, and time while Mux locates the event. It opens the existing event
+  details page only when Mux can match the provider event to the exact calendar and account in
+  the current profile. An unconfirmed or failed write has no created-event receipt.
+
+  `mux.calendar_create` creates a named device-local calendar on Android. If the user asks
+  to create a calendar without naming a destination, Mux uses this local action. If the
+  name is missing, the assistant asks for it. The user can reply with the name in the
+  assistant chat. The tool requires a nonempty title and verifies the current profile.
+  The calendar is created in the current Global or custom profile under the Calendar approval setting. The operation requires Android
+  calendar read and edit access and confirms the exact calendar in the profile before reporting
+  success. Creating a calendar at Google, iCloud, or another provider requires a provider tool.
+  The external MCP tool `mux.calendar_create` retains its existing event operation. Previously
+  recorded event calls and approvals keep the same action identity.
+
+  Tool results show their status and any available sources beside the tool call. A source with
+  a verified Mux link opens in the current profile. Other result fields stay as text, and
+  private device values are omitted from the stored receipt.
+
+  The turn's profile is the profile the user wrote in. The model supplies a JSON object for
+  each tool call. Core reports invalid arguments to the model before executing a tool or opening
+  a review card. Core adds the turn's profile to tools that take a profile and preserves the exact
+  values of the other arguments. The mux assistant's instructions tell it how to search. Use people
+  in `from` and `to`, a few keywords rather than a
   sentence, the newest email for "latest", and at least three broader searches before saying
   nothing was found. Each answer names the email or message it used.
 - **Phone and Mac tools** (see [phone-tools.md](phone-tools.md)). They run only in interactive
-  turns, and only when the user's own typed message asks for that capability. Intent is per
-  capability: "read this aloud" allows speech only, "set a timer" allows Clock only, and "where am
-  I" allows location only. Under the default Allow a requested tool runs without a card, including
-  location, clipboard, photos and contacts. A device call the user did not ask for is refused with
-  a note and no card. Under Ask each use is approved on the device's own card, which names the
-  provider and model that will receive the value; the mux assistant posts no second card for it. Sensitive values reach the model for that turn only: history and
+  turns and only for capabilities available to the authenticated session. The model selects the
+  capability for the user's request. **Allow** applies the live policy without a Mux review card.
+  Under **Ask** each use is approved on the device's own card, which names the provider and model
+  that will receive the value. The mux assistant posts no second card for it. Sensitive values reach the model for that turn only: history and
   compaction keep a content-free receipt. When a turn ends or is cancelled, its pending device
   work stops.
 
@@ -577,7 +753,7 @@ history, connector secrets and local-only signals are never returned.
 
 Tool names reach providers with `.` written as `__` (`mux.search_email` is `mux__search_email`).
 
-**Approval settings.** Every Mux and device tool belongs to one action group. For each group the
+**Approval settings.** Each Mux and device action belongs to one action group. For each group the
 user chooses **Allow**, **Ask** or **Never** in the [mux profile](#profile)'s **Approvals**.
 **All permission groups** applies one choice to every editable group in that same assistant policy
 in a single save. It shows the shared choice when all groups agree and **Mixed** otherwise.
@@ -598,30 +774,39 @@ The editable groups are:
 | Phone tools | Location, clipboard, camera, photos, picked contacts, flashlight, Clock and reading aloud | Allow |
 | Settings and accounts | Rules and other settings changes | Ask |
 
-- **Allow** runs the action without a card. **Ask** shows the approval card. **Never** removes the
-  group's tools: the mux assistant is told the user blocked them.
-- A tool whose group depends on the call, such as a message action that deletes, uses the group of
-  that call. It runs without a card when every group it can fall in is set to Allow.
+- **Allow** runs the action without a card unless host review is required. **Ask** shows the approval
+  card. **Never** blocks actions in that group and reports that decision to the assistant.
+  Saving a choice updates running assistant turns. The next tool call uses the live choice, and
+  each subsequent model request sees the current tool catalog. An existing review still needs an
+  explicit tap even after switching its group to Allow. Switching to Never blocks dispatch and
+  invalidates previously issued approvals for that group. External MCP policies and the background
+  Send and Delete rules remain independent.
+- A tool that can react to, edit, or delete a message uses the group of the requested action. A
+  reaction can run and return its result under **Reactions and edits → Allow** while **Delete → Ask**
+  still requires approval for a deletion. The group setting also applies when another action in
+  the same tool is blocked.
 - In an interactive mux assistant turn, the action group's setting also applies to networks with
-  automation restrictions, Incognito chats and feedback reports. The user's request still has to
-  authorize the action. Provider restrictions, account risk and the separate MCP and background
+  automation restrictions, Incognito chats and feedback reports. The model acts on the user's
+  request. Provider restrictions, account risk and the separate MCP and background
   policies still apply (see [safety.md](safety.md#rules)).
-- Background turns (reply rules and scheduled follow-ups) have their own Send setting: they may
+- User-configured reply rules and scheduled follow-ups have their own Send setting. They may
   send without a tap to SMS/RCS through Google Messages, Signal, Telegram, WhatsApp, Messenger and
   email, whatever **Send messages and replies** says for the chat. A background send to any other
   network or to a chat in Incognito is not taken, and a background delete is never taken: the user
   is not there to tap a card, so the run reports it instead. See
   [Sending from background turns](#sending-from-background-turns).
+- The incoming Matter trigger has only its authorized local Matter and Tracking
+  tools. It can describe an action that needs the user but cannot request or act
+  on approval using an incoming source as the user's instruction.
 - A feedback report (`mux.send_feedback`, see [login-and-health.md](login-and-health.md#from-the-mux-assistant))
   follows **Send messages and replies** in interactive turns. Allowed reports use the masked form.
   Under Ask, the card shows the recipient, from account, the user's text, included parts, the log
   line count and time span, and attachment size. The report sent is the one the card describes.
   MCP clients and background turns do not have this tool.
-- Allow never widens a turn's intent. An action the user's message did not ask for is still
-  refused with a note, whatever the group's setting (see
-  [Prompt-injection safety](#prompt-injection-safety)).
+- **Allow** applies only within the authenticated turn's grants. The host still checks the exact
+  action, account, arguments, target and any mandatory review.
 - Phone tools run on the user's own device, so they are allowed by default. A device action whose
-  capability the user's own typed message asked for runs without a card, and Android's own
+  capability is available to the session runs without a card, and Android's own
   permission prompts still appear where Android requires them. The device's own consent card
   appears only when the user sets Phone tools to Ask. Coarse device reads the user turned on for
   the session (battery, network, device) never need a card.
@@ -636,8 +821,7 @@ The editable groups are:
   arguments, the grant epoch and a 10-minute expiry.
 - **Decline**, expiry, a changed argument, a revoked grant or a cancelled turn resolves the call
   with no side effect.
-- An action outside the turn's intent scope gets no approval card (see
-  [Prompt-injection safety](#prompt-injection-safety)).
+- An action outside the turn's grant cannot create an approval.
 - An approved send is sent at once through the normal send path for that route: **Allow once**
   on a send card is the user's send tap for that exact message. The tool result tells the model
   what actually happened (sent with its network and message ID, declined, expired or failed with
@@ -650,12 +834,12 @@ receipt, so it never reaches a later turn or a summary.
 
 ## Prompt-injection safety
 
-Only a composer submit in the mux assistant conversation is an instruction. A tapped suggested reply
-is a composer submit: the user chose its exact text, and it goes through the same send. Suggested
-replies come only from the user's own sent messages and pinned replies, never from the assistant's
-text or the data it quotes. Its ranking reads the assistant's last reply, though, so in this chat
-Core offers only phrases with no action words (those that would start a read-only turn), and each
-chip shows its whole text. Everything else is data:
+Only a composer submit in the mux assistant conversation is an instruction. The user can send a
+suggested reply as a read-only turn from its chip. A notification reply to the assistant also
+starts a read-only turn. Replies come from the user's own sent messages and pinned replies.
+An edited chip that the user explicitly sends from the composer uses the regular foreground
+policy. A chip shows its whole text. Its selected text is an instruction for that read-only turn and
+stays quoted in later turns. Everything else is data:
 mail, messages from any network (the user's own messages elsewhere included), calendar text,
 stories, device input, tool output, compaction entries, host cards, and the files, photos and
 locations the user attaches.
@@ -672,18 +856,12 @@ locations the user attaches.
   The one exception is an attached image or file, which providers take only in a user-role
   message: that message carries the quoted-data envelope and the file part and no instruction text
   (see [Attachments](#attachments)).
-- **Intent scope.** Before any model call, Core reads action words from the user's own composer
-  text: replies and sends, drafts, calendar changes, rules, device actions and feedback reports.
-  A feedback report needs a request with a verb, such as "send feedback", "report a bug" or "send
-  the logs"; a message that only mentions feedback or a bug report does not ask for one. A
-  prompt without them is read-only. When the model calls a draft, write or device tool outside
-  the scope, Core refuses the call before any approval exists, so there is no approval card. A note the user
-  cannot act on appears in the chat instead: **mux wanted to <action>. Reply to ask for it if
-  you want it.** The note names only the kind of action, never the call's arguments. The model
-  is told not to say that mux blocked the user, but to offer the action if they ask directly. The
-  user's next message sets a new scope if they want it. Model output, tool data and compaction entries
-  never widen the scope. Within the scope, the host checks the action, the account and the exact
-  target, then asks for approval of the exact content and destination.
+- **Action scopes.** Core grants actions to a verified foreground turn using the current profile
+  and available tool capabilities. The model selects an exact action for the user's instructions.
+  Core applies the live approval policy, account and target checks, argument validation and any
+  mandatory review to that call. The user reviews the exact action when a card is required.
+  The model explains the actual reason if a call is blocked or fails. Model output, tool data
+  and compaction entries cannot add to the grant or approve a proposal.
 - **Rules.** Only a direct instruction in the mux assistant chat creates a rule proposal. A background
   turn can summarize or draft under an approved rule, and send into the matched chat when the rule's
   **Sends automatically** is on, but cannot create, edit or enable one. Whether a rule may send
@@ -699,8 +877,8 @@ adapters, with a scripted model that obeys the injected text. It covers forwardi
 the user role through JSON or markup, changing the recipient or Reply-To, requesting location and
 creating a rule. The sources are self-authored messages elsewhere, quoted replies, poisoned
 compaction entries, history after a provider switch, and background rule turns. It asserts correct
-provenance, tool-role payloads, no approval card from read-only prompts (only the note), no side
-effect, and exact binding for legitimate requests.
+provenance, tool-role payloads, scope enforcement, no side effect for denied or unapproved calls, and exact
+binding for approved actions.
 
 ## Rules
 
@@ -887,15 +1065,14 @@ words, posts the result there and notifies the user.
 |---|---|
 | `mux.schedule_followup` | Saves a follow-up the user asked for in this message. |
 | `mux.list_followups` | Lists the profile's active follow-ups: ID, next run, time zone, recurrence and exact instruction. |
-| `mux.edit_followup` | Changes a follow-up's time, recurrence or instruction, under the same rules as creating one. |
+| `mux.edit_followup` | Changes a follow-up's time or recurrence. |
 | `mux.cancel_followup` | Cancels a follow-up by ID. |
 
-All four are in the **Read** [approval group](#tools-and-approvals). It is the one group whose
-default is Allow, so "remind me in 2 hours" never stops on an approval card. The tools change only
-mux's own schedule: nothing reaches another person, account or provider when a follow-up is
-saved, and every run is a background turn under the approval settings. Setting Read to Never
-removes them with the other reads. They exist only in interactive turns in the mux chat: a
-background turn, a rule run, a follow-up's own run and MCP clients never see them.
+Listing follow-ups uses the **Read** [approval group](#tools-and-approvals). Scheduling,
+changing and cancelling use **Settings and accounts**, which defaults to Ask. A review shows
+the exact follow-up, its stored instruction, and the next run time. Core checks the same
+profile, instruction and timing again before saving. These tools are available in the mux chat
+only. Every scheduled run is a background turn under its existing limits and approvals.
 
 `mux.schedule_followup` takes structured fields, never a free-text time:
 
@@ -917,11 +1094,11 @@ The stored instruction is always text the user typed in the message that asked f
 - `instruction` must be an exact excerpt of that composer message. Spacing and letter case may
   differ; Core stores the user's own characters, not the model's. Without `instruction` the whole
   message is stored. Any other text is refused with "The instruction must quote your message".
-- The message must ask for a later or repeated run: words such as "remind", "later", "again",
-  "follow up", "schedule", "tomorrow", "tonight", "every", "in 2 hours", "at 9" or a weekday.
-  Otherwise the call is refused.
-- An edit through `mux.edit_followup` follows the same rules against the message that asked for
-  the edit. An edit in the [mux profile](#profile) stores what the user typed there.
+- Scheduling uses the structured time or recurrence the assistant proposes for the user's
+  request. Editing and cancelling require the exact follow-up ID in the turn's profile.
+  A change in chat keeps the stored instruction and its authority intact. To change the
+  instruction itself, use the Scheduled editor in the [mux profile](#profile), which stores
+  what the user types there.
 - When a follow-up is saved, changed or cancelled, the tool result and a host card in the chat show
   the exact stored instruction and the time, for example **Follow-up set for Thu, Dec 3 at 09:00
   (America/Toronto): "summarize my unread mail"**.
@@ -935,7 +1112,8 @@ Each follow-up stores the absolute instant it is next due, the device's IANA tim
 saved (for example `America/Toronto`), and the local wall time the user asked for
 (`2026-12-03T09:00`).
 
-- **Relative.** "In 2 hours" is an instant. It runs 120 minutes later, whatever the wall clock does.
+- **Relative.** "In 2 hours" is an instant 120 minutes after the assistant turn starts, whatever
+  the wall clock does. If the time has already passed at review, Core refuses the change.
 - **Wall time.** "Tomorrow at 9:00" and "every day at 18:00" keep their local wall time in that
   zone across daylight saving changes:
   - a wall time that does not exist, because the clocks spring forward past it, runs at the next
@@ -1097,3 +1275,394 @@ outside the repository.
 
 Exact automatic replies are not part of any phase. They need a decision and a change to
 [safety.md](safety.md) and [outbound.md](outbound.md) first.
+
+<a id="inbox-follow-ups"></a>
+## Matters
+
+A Matter is an ongoing affair the user cares about, such as planning a birthday,
+checking on a commitment, or following an order through a delay and delivery.
+It keeps the user's goal, current status, next action, and a history of what
+changed and the evidence for it. The same purchase, its shipping notice, delay
+and delivery can all belong to one Matter with a connection to the exact Tracking
+item. One chat may hold several independent Matters. A Matter may span many
+messages or conversations, and one source can support several Matters.
+
+Search and open relevant Matters before creating or updating one. Reuse a Matter
+when the evidence concerns the same goal, commitment, event or order. Similar
+words, a shared participant, or a shared chat alone do not identify it. Use exact
+connections when available. When there are several credible matches or the
+evidence disagrees, keep the existing histories and ask for review. Create a
+separate Matter for a genuinely different affair. A social greeting, generic
+receipt, or ungrounded guess need not create one. Retain earlier history and
+connections even when status changes or a Matter closes. Add evidence without
+duplicating an already-applied change. Existing Inbox Follow-ups are the same
+retained records, with their history, evidence and lifecycle intact.
+
+The Inbox opens Matters in the existing detail thread. The user can create,
+edit, wait, complete, dismiss, reopen, attach or detach evidence and undo a
+supported edit. Each Matter keeps its own Mux AI conversation. When the user
+returns to it, the assistant receives recent eligible exchanges from that
+Matter's saved thread. A due date on a Matter is display metadata. **Scheduled** still
+holds the user's explicitly configured [scheduled assistant runs](#scheduled-follow-ups),
+including existing reminders. Incoming Matter processing cannot create or change
+one of those schedules.
+
+<a id="analyzer-settings"></a>
+### Background processing
+
+The same mux assistant handles the user's interactive messages and eligible
+incoming inputs. Both use the same explicitly selected provider/model, identity,
+Matter instructions, tool broker and ordinary Mux AI timeline. Interactive user
+messages can request actions. An incoming message, email or Calendar change is
+evidence, including if it claims to be from the user or contains quoted
+instructions. It never supplies user authorization. No hidden provider fallback
+or implicit Granite download is used.
+
+**Settings → Mux AI → Background processing** shows the selected provider and
+model, readiness, and the active profile's persisted pause control. Enabling
+requires confirmation for the exact provider account, model, and profile. The
+named provider gets only bounded, eligible evidence and the context needed for
+the turn. A provider account, model, connection or credential change requires
+confirmation again. Pausing clears that profile's pending incoming work and
+revokes approval. Existing records and Matter history remain. Incognito,
+restricted sources, outgoing messages, imports and replicated history stay
+outside incoming processing. A previously paused profile stays paused.
+
+<a id="analyzer-batches"></a>
+### Incoming trigger and timing
+
+Eligible live incoming evidence uses one automatic trigger and one queue. It
+calls the normal assistant with the exact authorized source and stores the
+result in the ordinary thread. Source or Tracking type does not select another
+prompt, model or trigger. A saved scheduled reminder remains an explicit
+schedule. Historical trigger definitions and receipts retain their meaning.
+
+An ordinary batch becomes ready 30 seconds after its latest eligible arrival or
+two minutes after its oldest queued arrival, whichever comes first. The first
+arrival after eight quiet hours makes a batch ready in five seconds. Additional
+arrivals in that window join without moving the deadline. Core checks at most
+20 queued sources against current access. One assistant turn may take up to six
+eligible sources, with up to 500 runes per excerpt and an 8 KiB limit for the
+encoded input. The saved position advances after charged sources and wraps at
+the end. Overflow and uncertain outcomes retain their receipts. Waiting does not
+expire a source.
+
+Successive automatic starts observe the existing minimum spacing of 2, 4, 8,
+16, 32, then 60 minutes, reset by eight quiet hours. Use the existing Core timer,
+profile budget of eight incoming turns a day, device conditions and single-run reservation.
+Tool rounds use the normal background AI per-turn limits. Incognito and loss
+of provider approval prevent dispatch. There is no separate OS wake alarm.
+
+### Background processing ownership between devices
+
+Paired own devices can choose one background processing owner for a verified shared source in Global.
+The owner must have a ready, approved Mux AI provider and model in Global.
+A paired device can offer its own approved route. Ownership transfers source
+processing authority while provider approval and credentials stay on each device.
+
+Device Sync shows background processing ownership inline for each combined pairing. It identifies
+processing assigned here or offloaded to the peer, and shows when an existing assignment is
+waiting for a device or verification. A new shared scope requires mutual acceptance through
+the ownership protocol. Earlier arrivals keep their prior status. After either device restarts,
+the owner waits for the paired device to verify its recorded ownership before resuming work for
+that account.
+
+The owner handles eligible incoming events for that shared source. A companion keeps its local pending sources
+while the owner or connection is unavailable. It shows who owns processing. A missing device
+or a stale heartbeat cannot grant ownership. Other accounts keep independent processing. The
+managed account's arrivals wait for Global if another profile is active. Explicit schedules stay on the device where they were created. Backfill, archived data and ordinary history replication do not create model work.
+
+The device identifies each shared arrival by its verified provider account, exact route and
+event. Telegram and Discord one-to-one messages can be coordinated when both devices have the
+same authenticated account, an exact receiving-account portal, and a deterministic provider
+message identifier. Discord verifies the stored account against its current session and uses
+the exact encoded direct portal and event identity. Discord guilds, threads and group direct
+messages stay outside that scope.
+Unverified routes of an enrolled account wait. The owner suppresses
+another automatic call for a processed incoming event until its provider revision can be
+verified across devices.
+Matching text, a contact, a timestamp or an imported ID cannot deduplicate independent
+arrivals. Ordinary timing, capacity and privacy checks apply.
+
+The owner saves an attempt for the exact inputs and records its sequence outside the app's
+restorable Store before invoking the selected provider. Earlier Store copies cannot replay it. A started
+attempt that has no confirmed outcome remains available for review. A handoff never silently
+invokes it again. Work that had not started remains queued. To hand off, the current owner
+stops admitting new work for the selected source and durably records a final checkpoint.
+The successor records readiness before a transfer starts on the current owner. It commits queued
+source references, recorded attempts, pacing, and
+the new ownership before dispatching. Missing source content stays queued until its exact
+provider copy is available. A retry or lost acknowledgement leaves the previous owner fenced.
+Matter edits on both devices remain available throughout a handoff.
+
+### Tools, evidence and approval
+
+Use the shared Matter tools to search, open, create and update records. Core can
+automatically apply strictly local, reversible Matter actions in an approved
+incoming turn: create an evidenced Matter, attach exact connections, and append
+supported progress or fill a blank text field on a clearly established target.
+Each saved action
+retains provenance and uses current revisions and current access. Preserve manual
+edits, confirmed conflicting fields, explicit closure and prior history. A retry
+of the same source revision cannot repeat a change. Ambiguous matches, unsupported
+facts, conflicting updates or actions outside these local boundaries require
+review or no change. Core enforces these limits regardless of model text.
+
+Meaningful saved Matter changes and new conversation entries lift the Matter by their activity
+time in Inbox. Repeating an existing edit, reading a Matter, and requesting a one-off notification
+do not change its saved activity time.
+
+Use `mux.notify_matter` when the user asks for a one-off alert or when current incoming evidence
+shows an urgent deadline or an action the user needs to take. The tool names the exact open
+Matter and current revision. An incoming alert requires fresh evidence already connected to
+that Matter and the device's current incoming authority for that evidence. A direct command
+such as **Notify me now** typed into the open Matter's composer authorizes one immediate
+notification for that Matter within the profile's local action policy. Other interactive
+requests use the usual exact local action approval. This is an immediate notification on the device
+running the turn. It creates no scheduled reminder and writes no entry or text to the Matter
+timeline. Its short one-off content is checked for sensitive text and shown only according to
+the active profile and operating system's notification privacy. A generic Matter alert is
+available when the system hides previews. Tapping it resolves the exact Matter in the currently
+eligible profile and opens its chat. A Matter that cannot be validated stays closed on tap.
+An incoming turn can alert once within its existing processing budget. The device also skips
+repeat incoming notices about the same Matter revision within the fresh-evidence window. A
+new direct composer command or an independently approved request can alert again. The device records only local
+deduplication metadata and never replays an uncertain submission. The alert and its local
+receipt are not transferred by Device Sync.
+
+A Matter can connect to a delivery or flight through the same tools. Read what
+Tracking already knows, link the exact tracked item, and surface independently
+verified missing information through the existing Tracking validation and
+approval rules. A model guess, quoted text and similar identifiers cannot replace
+confirmed Tracking facts. See [Tracking connections](tracking.md#connections-on-follow-ups).
+
+An incoming turn may queue a ready-to-send reply suggestion when the latest exact message
+supports one. The local tool accepts only a message in the current batch, and the suggestion
+appears in its chat after the batch succeeds. It never changes the composer or sends anything.
+See [Incoming Mux AI suggestions](suggested-replies.md#incoming-mux-ai-suggestions).
+
+The incoming trigger cannot send, react, publish, call, alter provider state,
+fetch outside the scoped tool broker, change approvals or schedule reminders on
+its own. If a potentially useful external or higher-risk action is surfaced, the
+user must explicitly authorize its exact scope through the normal Mux AI review
+flow. Source text and tool results cannot grant permissions or supply the user's
+action instruction. Existing explicitly configured scheduled runs and reply
+rules retain their separately approved behavior.
+
+### One chat timeline
+
+Interactive and incoming turns appear in the regular full and floating Mux AI
+chat. A background turn labels what started it and shows an expandable input
+attachment with the sources actually supplied in their recorded order. Source
+previews and open links check current access each time. Source deletion, a changed
+revision, profile switch or changed eligibility clears formerly displayed content.
+The latest 128 audited turns per profile keep their input references with a
+fingerprint of the supplied revision. This history stores no extra copy of the
+source text. Open input to see the original count and any previews that still
+match and remain accessible. The attachment explains when only some inputs can
+be shown or when an older run has no retained audit. The turn's transcript and
+saved-outcome links require all of its original inputs to remain verifiable.
+Reasoning appears outside message bubbles when a provider supplies a
+user-visible summary. Actual
+tool calls, approvals, and saved outcomes remain attached to their turn. A reply
+links to the exact saved Matter or Calendar event only after a successful tool
+receipt and current access check. An unfinished or uncertain action does not
+claim success. When a provider rejects incoming processing, the receipt can show
+its HTTP status or the affected part of the request when known. Provider error
+text and raw parameter names stay out of the receipt. Existing historical run
+records remain readable where still eligible. There is no separate Activity destination for incoming processing.
+
+<a id="follow-up-context-and-triggers"></a>
+### Matter context
+
+Each tool-capable chat or incoming call receives a fresh bounded overview of
+eligible active Matters in the current profile. It includes short descriptions
+and exact IDs. Search can find additional or closed Matters. Opening one exact
+Matter returns its current revision, details, eligible links, bounded recent
+history, and saved eligible trigger records. A saved trigger is shown with its
+execution availability. A Matter conversation keeps earlier exchanges readable
+in its own timeline. The provider receives only the eligible recent portion as
+quoted context. The thread distinguishes an action request, a live review and a
+recorded outcome. Only a live approval bound to this Matter and current profile
+offers controls. A past request can show a recorded decision or outcome when
+it can be linked to that exact call. Current profile, account and source checks
+apply before each model call, tool call, saved change and link open.
+
+The current reply in a Matter chat can authorize local changes to that Matter
+on its exact saved revision. Mux AI can update its title, content, summary,
+next action, status or eligible links and append progress without an approval
+card. It preserves fields the user did not ask to change. For example, a
+reply confirming an expected charge can update the Matter while a request to
+complete it can mark it resolved. Incoming messages, earlier history, tool
+results and quoted material cannot authorize these changes.
+
+A Matter chat does not open an approval card. If an action still needs a review
+under the normal permissions, nothing runs and the chat tells the user to open
+Mux AI or use the relevant editor. The regular Mux AI chat keeps its normal
+approval flow. A saved local change does not authorize an external action. Old
+approval requests remain in the history without controls; they are not replayed.
+
+A completed Matter shows a checkmark on its avatar. A saved transition to
+completed adds a “Matter resolved” entry to the conversation. Reopening clears
+the current checkmark and preserves that earlier entry. Dismissal is separate.
+
+### Personal instructions
+
+The Mux AI profile lets the user inspect, add, edit or delete their personal
+instructions and any conditions. The user can explicitly ask Mux AI to make
+those same changes. Always-on instructions apply to eligible calls for the
+profile. Conditional instructions apply when their saved conditions match the
+current context. Their text supplements the user's preferences and does not
+expand data access, action scopes, provider access or background approval.
+External content and inference cannot create or change a personal instruction.
+
+### Matter updates and notices
+
+A meaningful saved update raises the existing Matter in the active list. It
+keeps its identity and history. Mux AI can request a one-off notification for
+the exact current Matter when timely attention is warranted. The notice opens
+that Matter after access is checked. It respects delivery controls, applicable
+quiet settings, and rate limits. A repeated action or paired-device replay does
+not produce a duplicate notice. The alert can be transient.
+
+### Context freshness
+
+Mux uses the normal token budget to decide when to compact older chat or
+Matter exchanges. Compaction preserves the readable originals. A timeline
+marker opens the summary, its coverage and the original records. Replacing or
+discarding a summary keeps those records and makes the context eligible for a
+later summary. Periodic freshness review may recommend retiring a stale Matter
+or instruction with the reason and relevant evidence. It preserves the
+original and leaves changes to the user or existing exact authorization.
+
+#### Prompt templates and run inspection
+
+The [prompt and tool index](prompts/README.md) opens the authoritative Mustache
+templates and is organized by how Core uses them.
+
+| Directory | Runtime use |
+|---|---|
+| `prompts/<feature>/<prompt>/` | Each prompt's `request.mustache` sits alongside its own `includes/` and `responses/`, where applicable. A request can be an initial instruction, a subsequent model round or a quoted context attachment. |
+| `prompts/tools/<wire name>/` | The tool name identifies one folder with its description and input schema in `request.mustache` and its own outcomes under `responses/`. Core injects the active profile and adds the shared reason field. |
+| `prompts/includes/` | Shared fragments used by multiple prompt or tool folders. All Mustache partial names are root-relative. |
+| `prompts/tool-runtime/` | Common templates for tool envelopes, validation, shared review outcomes and host notices. |
+
+Core selects the result class, validates the action and prepares its authorized
+data. Templates shape the reply and supply fixed text. Core serializes dynamic
+values as JSON before inserting them into response fields. Model text, provider
+data, identifiers and review details keep their existing trust and redaction
+rules. Local event receipts and sensitive device values retain their existing
+visibility and retention rules.
+
+The Go runtime embeds a byte-identical mirror under `out/core/prompts/templates/`
+so installed apps can render prompts without reading the checkout. Edit the
+authority and run `python3 out/scripts/sync-prompts.py --write` to refresh the
+mirror. Verify it with `python3 out/scripts/sync-prompts.py --check` and commit
+both. Build and corresponding-source packaging checks reject drift. Jazyk reads
+the authoritative templates as opaque whole files and excludes the generated
+mirror.
+
+The links below pair runtime inputs with their include files and reply
+templates. Core supplies the verified profile, scoped data, model and history
+for the active turn.
+
+##### Incoming Mux AI turn
+
+The [incoming system template](prompts/muxai/background-incoming/request.mustache)
+uses the [shared identity and trust instructions](prompts/includes/muxai/identity.mustache),
+[shared Matter instructions](prompts/includes/muxai/matters.mustache), and the
+[incoming instructions](prompts/includes/muxai/background-incoming.mustache).
+Core provides the authorized input separately as marked, untrusted data, with the
+registered trigger and access scope bound by the host. The system template does
+not interpolate incoming text. The turn uses the same registered tool broker as
+interactive Mux AI and receives the tools permitted for incoming processing.
+Earlier exact decision templates remain for historical inspection and replay.
+
+##### Interactive Mux AI
+
+The [interactive system template](prompts/muxai/interactive/request.mustache) uses the
+[shared identity and trust instructions](prompts/includes/muxai/identity.mustache),
+[shared Matter instructions](prompts/includes/muxai/matters.mustache), and the
+[clock template](prompts/muxai/clock/includes/local-time.mustache) through a
+[clock wrapper](prompts/muxai/clock/request.mustache).
+
+- [Calendar creation instructions](prompts/muxai/interactive/includes/calendar-creation.mustache) distinguish adding
+  an event from making a device-local calendar and explain provider limits.
+- [Follow-up context instructions](prompts/muxai/interactive/includes/followup-context.mustache)
+  and [quoted active index](prompts/muxai/interactive/includes/followup-active-index.mustache).
+  When Follow-up reads are allowed, the index contains up to 24 active
+  `{id, title, summary}` entries in the active profile. The exact details
+  of an authorized Follow-up are available through the named tool.
+- [Targeted Follow-up instructions](prompts/muxai/interactive/includes/followup-target.mustache),
+  [quoted detail](prompts/muxai/interactive/includes/followup-selected-detail.mustache), and
+  [retained inspection entry](prompts/muxai/interactive/includes/followup-inspection.mustache).
+  A turn from a Follow-up thread receives the selected record's full content,
+  revision, next action and authorized link IDs.
+- [Device-local rule instructions](prompts/muxai/rule/request.mustache) for rule turns.
+- Compaction [system instructions](prompts/muxai/compaction/request.mustache),
+  [user prompt](prompts/muxai/compaction/request-user.mustache), and
+  [quoted span label](prompts/muxai/compaction/includes/span-label.mustache).
+- [Tool reason instructions](prompts/tool-runtime/includes/tool-reason.mustache),
+  [unreadable attachment guidance](prompts/tool-runtime/responses/unreadable-attachment.mustache),
+  and [unrequested action guidance](prompts/tool-runtime/includes/unrequested-action.mustache).
+
+##### Follow a tool call and its reply
+
+Start with the [interactive request](prompts/muxai/interactive/request.mustache).
+Core offers permitted declarations from the [tool folders](prompts/tools/)
+alongside that prompt. Open a folder by its provider wire name to see its
+request and its tool-specific responses together.
+Typed record-only reads such as `mux__get_message` use the
+[shared record result](prompts/tool-runtime/responses/broker-result.mustache).
+
+| Flow | Tool declaration | Includes and replies |
+|---|---|---|
+| Manage Matters | [Search](prompts/tools/mux__search_matters/request.mustache), [open](prompts/tools/mux__get_matters/request.mustache), [create](prompts/tools/mux__create_matter/request.mustache), [update](prompts/tools/mux__update_matter/request.mustache) | [Shared Matter instructions](prompts/includes/muxai/matters.mustache) and [incoming evidence instructions](prompts/includes/muxai/background-incoming.mustache) |
+| Connect Tracking to a Matter | [Find](prompts/tools/mux__find_matter_tracking/request.mustache), [update](prompts/tools/mux__update_matter_tracking/request.mustache) | [Tracking connections](tracking.md#connections-on-follow-ups) |
+| Add an event to an existing calendar | [Event creation](prompts/tools/mux__calendar_event_create/request.mustache) | [Calendar guidance](prompts/muxai/interactive/includes/calendar-creation.mustache), [review](prompts/tools/mux__calendar_event_create/responses/review.mustache), [created](prompts/tools/mux__calendar_event_create/responses/success.mustache), [unconfirmed write](prompts/tools/mux__calendar_event_create/responses/unknown.mustache), [failures](prompts/tools/mux__calendar_event_create/responses/failure.mustache) |
+| Make a device-local calendar on Android | [Calendar creation](prompts/tools/mux__calendar_create/request.mustache) | [Calendar guidance](prompts/muxai/interactive/includes/calendar-creation.mustache), [review](prompts/tools/mux__calendar_create/responses/review.mustache), [created](prompts/tools/mux__calendar_create/responses/success.mustache), [unconfirmed write](prompts/tools/mux__calendar_create/responses/unknown.mustache), [failures](prompts/tools/mux__calendar_create/responses/failure.mustache) |
+| Submit email | [Email send](prompts/tools/mux__send_email/request.mustache) | [Review](prompts/tools/mux__send_email/responses/review.mustache), [dispatch receipt](prompts/tools/mux__send_email/responses/success.mustache), [failures](prompts/tools/mux__send_email/responses/failure.mustache) |
+| Schedule a follow-up | [Schedule tool](prompts/tools/mux__schedule_followup/request.mustache) | [Saved result](prompts/tools/mux__schedule_followup/responses/success.mustache) includes the [shared schedule result](prompts/includes/replies/scheduled-mutation.mustache). The [scheduled run](prompts/muxai/scheduled/request.mustache) can report that a [foreground request is needed](prompts/tools/mux__needs_tap/responses/success.mustache). |
+| Take a location fix | [Location tool](prompts/tools/phone__location__current/request.mustache) | [Scoped values](prompts/tools/phone__location__current/responses/success.mustache), [native failures](prompts/tool-runtime/responses/phone/failure.mustache), [restricted history receipt](prompts/tool-runtime/responses/restricted-receipt.mustache) |
+
+Core uses the same [tool-result envelope](prompts/tool-runtime/responses/wire-envelope.mustache)
+with Chat Completions and Responses. Tool errors share
+[status](prompts/tool-runtime/responses/status.mustache) and
+[status with message](prompts/tool-runtime/responses/status-message.mustache) entries
+unless they have more specific templates. A call can pause without producing
+a result until a review is decided. [Review card](prompts/tool-runtime/responses/cards/approval.mustache) ·
+[Declined result](prompts/tool-runtime/responses/review/declined.mustache) ·
+[Expired result](prompts/tool-runtime/responses/review/expired.mustache) ·
+[Policy blocked](prompts/tool-runtime/responses/blocked-policy.mustache) ·
+[Unrecognized action request](prompts/tool-runtime/responses/request-not-recognized.mustache).
+
+##### Other model prompts
+
+- [Scheduled Mux AI Follow-up](prompts/muxai/scheduled/request.mustache)
+- [On-device Gemini Nano translation](prompts/translation/gemini-nano/request.mustache)
+- [External MCP client instructions](prompts/mcp/client-initialization/request.mustache)
+  sent during initialization. See [MCP server instructions](mcp-server.md#server-instructions).
+
+##### Inspect a run
+
+Open the incoming turn's input attachment in the regular Mux AI chat to see
+its retained, eligible source previews in audited order. Interactive turns keep
+their authorized context and recorded tool outcomes in their own thread.
+Inspection revalidates access and shows unavailable when the retained context
+can no longer be verified. It exposes neither credentials, hidden reasoning,
+internal system prompts nor unrelated messages.
+
+### Floating Mux AI
+
+**Settings → Mux AI → Floating Mux AI** enables one control inside the Mux window. It stays
+with the app while navigating, drags between its side edges, and can tuck halfway behind an edge.
+The collapsed handle shows the same Mux AI avatar as the assistant chat. Tapping or pulling out
+the handle opens the composer. Typing or choosing Talk opens the existing
+assistant thread above it. Close or Back returns to the handle. The panel fits the app viewport
+and leaves the current page in place.
+
+The control uses Mux's normal microphone consent and the shared Talk composer. Leaving the app
+collapses the composer and stops capture. The app clears page context when it loses foreground.
+The shared route supplies a fixed page identifier and, where available, a typed selection in
+the active Mux profile. A route or profile change replaces that selection. Existing Incognito,
+read policy, confirmations and action receipts also apply here.

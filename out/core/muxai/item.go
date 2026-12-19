@@ -6,7 +6,11 @@
 // provider-neutral items below into OpenAI Responses or Chat Completions requests.
 package muxai
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"most/core/toolbroker"
+)
 
 // Trust records where an item's text came from. Only TrustUserInstruction is ever treated as an
 // instruction; every other value is data or model output and never grants a tool, write or rule.
@@ -33,12 +37,15 @@ const (
 type Kind string
 
 const (
-	KindUser       Kind = "user"
-	KindAssistant  Kind = "assistant"
-	KindToolCall   Kind = "tool_call"
-	KindToolResult Kind = "tool_result"
-	KindCompaction Kind = "compaction"
-	KindCard       Kind = "card"
+	KindUser                 Kind = "user"
+	KindAssistant            Kind = "assistant"
+	KindReasoningSummary     Kind = "reasoning_summary"
+	KindToolCall             Kind = "tool_call"
+	KindToolResult           Kind = "tool_result"
+	KindCompaction           Kind = "compaction"
+	KindCard                 Kind = "card"
+	KindEvidence             Kind = "evidence"              // transient, quoted input from an approved incoming turn
+	KindPersonalInstructions Kind = "personal_instructions" // transient preferences matched for this call
 )
 
 // Item is one provider-neutral history entry. The Store keeps them in conversation order.
@@ -47,14 +54,21 @@ type Item struct {
 	Kind  Kind   `json:"kind"`
 	Trust Trust  `json:"trust"`
 	Text  string `json:"text,omitempty"`
+	// TS is the Store timeline time in milliseconds, used locally for day-based compaction.
+	TS int64 `json:"-"`
+	// HistoricalTurnStart marks an earlier composer submission supplied as quoted data.
+	HistoricalTurnStart bool `json:"-"`
 
 	// Tool calls and results.
-	CallID    string          `json:"call_id,omitempty"`
-	Tool      string          `json:"tool,omitempty"`
-	Args      json.RawMessage `json:"args,omitempty"`
-	Result    json.RawMessage `json:"result,omitempty"`
-	IsError   bool            `json:"is_error,omitempty"`
-	Synthetic bool            `json:"synthetic,omitempty"`
+	CallID         string                           `json:"call_id,omitempty"`
+	Tool           string                           `json:"tool,omitempty"`
+	Reason         string                           `json:"reason,omitempty"`
+	Args           json.RawMessage                  `json:"args,omitempty"`
+	Result         json.RawMessage                  `json:"result,omitempty"`
+	IsError        bool                             `json:"is_error,omitempty"`
+	Synthetic      bool                             `json:"synthetic,omitempty"`
+	CalendarEvent  *toolbroker.CalendarEventReceipt `json:"calendar_event,omitempty"`
+	ReceiptSources []toolbroker.Record              `json:"receipt_sources,omitempty"`
 
 	// Attribution for model-written items: the account and the model the provider reports.
 	// ModelWithheld is set when the provider does not name the serving model.

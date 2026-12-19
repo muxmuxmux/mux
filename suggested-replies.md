@@ -1,15 +1,19 @@
 # Suggested replies
 
-`mux` offers short replies to an incoming message in two ways:
+`mux` offers short replies to an incoming message:
 
 - **System suggestions:** Android's own smart replies and actions on message notifications. The
   phone generates them, not `mux`. On by default.
 - **Learned suggestions:** replies `mux` learns on the device from the user's own short sent
   messages, ranked for each incoming message by a small, explainable model, and shown only when
   the model is confident. On by default; the user can turn them off.
+- **Mux AI suggestions:** an approved incoming batch can leave one short reply suggestion for the
+  exact openable chat and its latest incoming message. It appears before learned choices in that
+  chat while **Show in chats** is enabled, including when learned suggestions are off.
 
 Nothing is ever sent automatically. A suggestion is sent only by the user's tap on it in a
-notification or a long-press on a chip in a chat (see [safety.md](safety.md)). Everything learned
+notification or on a chip in a chat. Long-press a chip to copy it into the empty composer for
+editing (see [safety.md](safety.md)). Everything learned
 stays in `most.db` on the device and never leaves it; it is not synced (see [sync.md](sync.md)).
 
 ## System suggestions (Android)
@@ -297,6 +301,18 @@ about ten features and compares one vector with each answered message, from an i
   a chat with receipt support. [Incognito](chat-networks.md#incognito) describes the receipt scope.
   **Show in notifications** turns suggestions off.
 
+### Incoming Mux AI suggestions
+
+Mux AI uses only the eligible evidence in its incoming batch. It suggests a reply only when it can
+write a useful, ready-to-send response grounded in that conversation. A suggestion belongs to the
+exact active profile, account, chat and incoming message that allowed it. It is saved when the
+batch succeeds and expires after 24 hours. A newer message, edit, redaction, reply, or change in
+eligibility hides it. Mux checks the same information again when the user uses the chip.
+The composer reads it through `replies.incoming` with the profile, chat and incoming item IDs.
+
+These suggestions stay on the device that processed the batch. They do not become notification
+choices or learned suggestions and are only copied into a draft by the user's long-press.
+
 ### Shown this week
 
 Each time learned suggestions show for an incoming message, in a chat's chip row or as a
@@ -333,7 +349,8 @@ The page opens from Settings → Messaging; Settings → Notifications has a **S
 notifications** shortcut to it.
 
 
-The page says at the top: "Everything here is learned and kept on this device. It never leaves it."
+The page explains that learned replies stay on this device and that incoming Mux AI uses the
+approved provider.
 
 - **What it learned:** shown while learned suggestions are on, so the user can see the model
   working: "Learned from 277 of your replies across: WhatsApp 76, Slack 60, Messenger 51, …" (the
@@ -341,8 +358,8 @@ The page says at the top: "Everything here is learned and kept on this device. I
   was deleted counts in the total only), "Shown 12 times this week" (below), and the current
   threshold ("Showing suggestions at least 10% sure").
 - **System suggestions in notifications:** on by default.
+- **Show in chats** (on): shows learned and available incoming Mux AI suggestions in the composer.
 - **Learned suggestions:** on by default. Under it, shown while it is on:
-  - **Show in chats** (on);
   - **Show in notifications** (on), with the same threshold as chats;
   - **Candidates to consider:** 10, 20 or 30 (20);
   - **Only show confident suggestions:** a slider from **Fewer** to **More**, with its value ("Only

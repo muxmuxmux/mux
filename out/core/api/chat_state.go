@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"maunium.net/go/mautrix/event"
@@ -12,10 +13,13 @@ import (
 
 // ChatState is a chat's room state that is not a message, shown in Chat info (views.md "Chat info").
 type ChatState struct {
-	Topic        string              `json:"topic,omitempty"`
-	Disappearing *ChatDisappearing   `json:"disappearing,omitempty"`
-	AdminsOnly   bool                `json:"admins_only,omitempty"`
-	Pinned       []ChatPinnedMessage `json:"pinned"`
+	Topic             string                `json:"topic,omitempty"`
+	Encryption        string                `json:"encryption,omitempty"`
+	Disappearing      *ChatDisappearing     `json:"disappearing,omitempty"`
+	NetworkTimerKnown bool                  `json:"network_timer_known,omitempty"`
+	AdminsOnly        bool                  `json:"admins_only,omitempty"`
+	Pinned            []ChatPinnedMessage   `json:"pinned"`
+	NetworkExpiry     *NetworkMessageExpiry `json:"network_expiry,omitempty"`
 }
 
 // ChatDisappearing is the chat's disappearing-message timer: "after_send" or "after_read".
@@ -35,6 +39,13 @@ type ChatPinnedMessage struct {
 }
 
 func (c *Core) handleChatState(method string, params json.RawMessage) (any, bool, error) {
+	if method == "conversation.set_message_expiry" {
+		return nil, true, errors.New("device-only message expiry has been retired")
+	}
+	if method == "conversation.set_network_expiry" {
+		policy, err := c.setNetworkMessageExpiry(params)
+		return policy, true, err
+	}
 	if method != "conversation.chat_state" {
 		return nil, false, nil
 	}
@@ -57,6 +68,29 @@ func (c *Core) handleChatState(method string, params json.RawMessage) (any, bool
 		}
 	}
 	st, err := chatStateOf(ctx, c.Store, conv)
+	if err == nil {
+		st.Encryption = c.chatMessageEncryption(ctx, conv)
+		if conv.Network == "telegram" && conv.Kind == "dm" {
+			profile := p.ProfileID
+			if profile == "" {
+				if prefs, readErr := c.reads.Prefs(ctx, ""); readErr == nil {
+					profile = prefs["profile.active"]
+					if profile == "" {
+						profile = store.GlobalProfile
+					}
+				}
+			}
+			if room, routeErr := c.networkExpiryRoom(ctx, conv, profile); routeErr == nil {
+				if expiry, expiryErr := networkExpiryOf(ctx, room); expiryErr == nil {
+					st.NetworkExpiry, st.NetworkTimerKnown = expiry, true
+					st.Disappearing = nil
+					if expiry.DurationMS > 0 {
+						st.Disappearing = &ChatDisappearing{Type: "after_send", TimerMS: expiry.DurationMS}
+					}
+				}
+			}
+		}
+	}
 	return st, true, err
 }
 
@@ -86,8 +120,16 @@ func chatStateOf(ctx context.Context, st *store.Store, conv *store.Conversation)
 	}
 	if ok, err := read(event.StateBeeperDisappearingTimer.Type, &timer); err != nil {
 		return nil, err
-	} else if ok && timer.Timer > 0 && timer.Type != "" && timer.Type != string(event.DisappearingTypeNone) {
-		out.Disappearing = &ChatDisappearing{Type: timer.Type, TimerMS: timer.Timer}
+	} else if ok {
+		switch timer.Type {
+		case "after_send", "after_read":
+			out.NetworkTimerKnown = true
+			if timer.Timer > 0 {
+				out.Disappearing = &ChatDisappearing{Type: timer.Type, TimerMS: timer.Timer}
+			}
+		case string(event.DisappearingTypeNone):
+			out.NetworkTimerKnown = true
+		}
 	}
 
 	var pl event.PowerLevelsEventContent

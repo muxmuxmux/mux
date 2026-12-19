@@ -18,6 +18,21 @@ object SettingsGlyphs {
         }
     }
 
+    /** Device Sync: two arrows around a circle. */
+    val DeviceSync: ImageVector = glyph("settings_device_sync") {
+        stroked(1.8f) {
+            moveTo(5f, 10f)
+            curveTo(6f, 6.7f, 8.8f, 4.8f, 12f, 4.8f)
+            curveTo(15f, 4.8f, 17.5f, 6.4f, 19f, 9f)
+            moveTo(19f, 5f); lineTo(19f, 9f); lineTo(15f, 9f)
+
+            moveTo(19f, 14f)
+            curveTo(18f, 17.3f, 15.2f, 19.2f, 12f, 19.2f)
+            curveTo(9f, 19.2f, 6.5f, 17.6f, 5f, 15f)
+            moveTo(5f, 19f); lineTo(5f, 15f); lineTo(9f, 15f)
+        }
+    }
+
     /** Notifications: a bell. */
     val Bell: ImageVector = glyph("settings_bell") {
         stroked(1.8f) {
@@ -146,8 +161,11 @@ object SettingsGlyphs {
 /** The icon of a Settings page: its own, or its group's. */
 fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Accounts -> SettingsGlyphs.Accounts
-    SettingsSection.MuxAI -> Glyphs.Talk
+    SettingsSection.MuxAI, SettingsSection.MuxAIAccounts, SettingsSection.MuxAIApprovals,
+    SettingsSection.MuxAIRules, SettingsSection.MuxAIScheduled, SettingsSection.MuxAIBackground,
+    SettingsSection.MuxAIDeviceTools, SettingsSection.MuxAIAnalyzer -> Glyphs.Talk
     SettingsSection.McpServer -> McpGlyphs.Server
+    SettingsSection.DeviceSync -> SettingsGlyphs.DeviceSync
     SettingsSection.AccountsGlobal -> MenuGlyphs.Settings
     SettingsSection.Notifications -> SettingsGlyphs.Bell
     SettingsSection.Messaging -> SettingsGlyphs.Chat

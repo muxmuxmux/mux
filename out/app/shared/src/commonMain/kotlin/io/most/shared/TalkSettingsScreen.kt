@@ -62,10 +62,6 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit, onMyVoice: () -> Unit) {
             Text("Hold to talk in any chat and hear replies read aloud. Speech is recognized and read on this device.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            Section("Floating mux button")
-            Choices(t.floating, listOf(FloatingMux.Off to "Off", FloatingMux.Chat to "Chat button: opens the mux chat",
-                FloatingMux.Talk to "Talk button: opens the mux chat in Talk mode")) { set(TalkSettings.FLOATING, it.name) }
-
             Section("Voice")
             if (!output.available && voices.isEmpty() && MuxVoices.state == MuxVoicesState.Unavailable) {
                 Text("No text-to-speech voice is available on this device.", style = MaterialTheme.typography.bodySmall)

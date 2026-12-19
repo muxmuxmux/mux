@@ -72,6 +72,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
 - [xmpp.md](xmpp.md): XMPP (Jabber) accounts, and Bonjour chat with nearby clients on the same Wi-Fi.
 - [localsend.md](localsend.md): LocalSend, opt-in file and text sharing with devices on the same Wi-Fi.
+- [mux-messaging.md](mux-messaging.md): private text, photos and files between linked Mux devices.
 - [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
 - [irc.md](irc.md): IRC servers and bouncers (soju, ZNC): channels and queries, history and the
   battery cost of a live connection.
@@ -92,7 +93,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
   replies learned on the device from the user's own short messages (on by default), shown in chats
   and notifications only when the model is confident.
-- [sync.md](sync.md): syncing user-curated state between devices.
+- [sync.md](sync.md): paired device history and provider ownership.
 - [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
   suspicious links and the optional Google Safe Browsing check.
 - [mux-ai.md](mux-ai.md): the mux assistant, added as an account: one contact and one chat,

@@ -49,7 +49,11 @@ class ReplyReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 AndroidCore.ensureStarted(context)
-                AndroidCore.call("channel.send", buildJsonObject { put("conversation_id", conversationId); put("text", text) })
+                AndroidCore.call("channel.send", buildJsonObject {
+                    put("conversation_id", conversationId)
+                    put("text", text)
+                    put("mux_ai_read_only", true)
+                })
                 // Keep the sent line visible while clearing the local notification. A chat's
                 // provider receipt is tied to its confirmed outgoing post by Core.
                 Notifications.addOwnReply(context, conversationId, text)

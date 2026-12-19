@@ -33,6 +33,16 @@ type Sink interface {
 	AccountState(ctx context.Context, accountID, state, errMsg string)
 }
 
+// ReportQuietIncoming separates a known-live arrival from push-notification
+// policy. Sources call it for new incoming items that were announced silently.
+func ReportQuietIncoming(ctx context.Context, sink any, item *store.Item) {
+	if sink, ok := sink.(interface {
+		QuietIncoming(context.Context, *store.Item)
+	}); ok && item != nil && !item.FromMe {
+		sink.QuietIncoming(ctx, item)
+	}
+}
+
 // BlobStore keeps content-addressed blobs (raw MIME, contact photos).
 type BlobStore interface {
 	Put(data []byte) (string, error)

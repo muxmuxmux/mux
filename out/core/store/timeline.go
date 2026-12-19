@@ -10,9 +10,11 @@ import (
 // (views.md "Search in conversation"). Empty fields do not filter.
 type TimelineQuery struct {
 	// BeforeTS ends the page before this time (0 = now); the page is the newest items before it.
-	BeforeTS       int64  `json:"before_ts,omitempty"`
-	ArchiveProfile string `json:"-"`
-	BeforeID       int64  `json:"before_id,omitempty"`
+	BeforeTS             int64  `json:"before_ts,omitempty"`
+	ArchiveProfile       string `json:"-"`
+	activityNow          int64
+	skipCalendarActivity bool
+	BeforeID             int64 `json:"before_id,omitempty"`
 	// AfterTS, when set, starts the page at this time instead: the oldest items at or after it.
 	AfterTS    int64 `json:"after_ts,omitempty"`
 	AfterID    int64 `json:"after_id,omitempty"`
@@ -41,6 +43,19 @@ func (s *Store) ftsMatch(query string) string {
 	return strings.Join(terms, " ")
 }
 
+// timelineActivitySQL pairs the timeline order with its cursor and response timestamp. Non-calendar
+// items, including genuine invitation messages, keep their ordinary message time.
+const timelineClock = "?1"
+
+var timelineActivitySQL = `(CASE WHEN it.kind = 'event' THEN ` + eventActivityAt(timelineClock) + ` ELSE it.ts END)`
+
+func (it *Item) timelineTS() int64 {
+	if it.ActivityTS != 0 {
+		return it.ActivityTS
+	}
+	return it.TS
+}
+
 // timelineItems runs one timeline page: timeline items (no relations) of the conversations or items
 // that scope selects, narrowed by q, returned oldest first with their relations folded in.
 func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any, q TimelineQuery) ([]*Item, error) {
@@ -49,15 +64,30 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 	}
 	where := []string{`it.relation_type = ''`, `(` + scope + `)`}
 	args := append([]any(nil), scopeArgs...)
+	orderTS := "it.ts"
+	cols := itemCols
+	if !q.skipCalendarActivity {
+		clock := q.activityNow
+		if clock == 0 {
+			clock = now()
+		}
+		// Calendar-capable scopes use anonymous placeholders; the projected timestamp owns the
+		// first binding in SELECT and the cursor filters.
+		args = append([]any{clock}, args...)
+		cols += `, ` + timelineActivitySQL + ` AS activity_ts`
+		where = append(where, `activity_ts IS NOT NULL`)
+		orderTS = "activity_ts"
+	}
 	if q.ArchiveProfile != "" && q.ArchiveProfile != EverythingProfile {
 		where = append(where, `NOT EXISTS(SELECT 1 FROM most_archive_chat p
-			WHERE p.conversation_id=it.conversation_id AND p.profile_id<>?)`)
-		args = append(args, q.ArchiveProfile)
+			WHERE p.conversation_id=it.conversation_id AND p.profile_id<>?)
+			AND (?='global' OR NOT EXISTS (
+				SELECT 1 FROM most_device_sync_chat dc WHERE dc.conversation_id=it.conversation_id))`)
+		args = append(args, q.ArchiveProfile, q.ArchiveProfile)
 	}
 	// Calendar events show only once they have surfaced (calendar-meetings.md "Surfacing").
-	where = append(where, EventSurfacedSQL, `NOT EXISTS (SELECT 1 FROM most_conversation c
+	where = append(where, `NOT EXISTS (SELECT 1 FROM most_conversation c
 		WHERE c.id = it.conversation_id AND c.kind = 'story_feed')`)
-	args = append(args, now())
 	if len(q.Networks) > 0 {
 		where = append(where, `coalesce((SELECT network FROM most_account WHERE id=it.account_id),
 			(SELECT network FROM most_current_archive_conversation c WHERE 'archive-chat:'||c.id=it.account_id),'')
@@ -86,32 +116,32 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 		where = append(where, `it.id IN (SELECT ref FROM most_fts WHERE most_fts MATCH ? AND kind IN ('item', 'transcript'))`)
 		args = append(args, m)
 	}
-	order := `ORDER BY it.ts DESC, it.id DESC`
+	order := `ORDER BY ` + orderTS + ` DESC, it.id DESC`
 	if q.AfterTS > 0 {
-		where = append(where, `(it.ts, it.id) >= (?, ?)`)
+		where = append(where, `(`+orderTS+`, it.id) >= (?, ?)`)
 		args = append(args, q.AfterTS, q.AfterID)
-		order = `ORDER BY it.ts ASC, it.id ASC`
+		order = `ORDER BY ` + orderTS + ` ASC, it.id ASC`
 	} else {
 		before := q.BeforeTS
 		if before <= 0 {
 			before = 1<<62 - 1
 		}
 		if q.BeforeTS > 0 && q.BeforeID != 0 {
-			where = append(where, `(it.ts, it.id) < (?, ?)`)
+			where = append(where, `(`+orderTS+`, it.id) < (?, ?)`)
 			args = append(args, before, q.BeforeID)
 		} else {
-			where = append(where, `it.ts < ?`)
+			where = append(where, orderTS+` < ?`)
 			args = append(args, before)
 		}
 	}
 	args = append(args, q.Limit)
-	rows, err := s.queryer().QueryContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE `+strings.Join(where, ` AND `)+` `+order+` LIMIT ?`, args...)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT `+cols+itemFrom+` WHERE `+strings.Join(where, ` AND `)+` `+order+` LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
 	var items []*Item
 	for rows.Next() {
-		it, err := scanItem(rows)
+		it, err := scanItemActivity(rows, !q.skipCalendarActivity)
 		if err != nil {
 			rows.Close()
 			return nil, err

@@ -1,11 +1,13 @@
 package muxai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"time"
 
+	"most/core/prompts"
 	"most/core/toolbroker"
 )
 
@@ -29,7 +31,10 @@ type BrokerRegistry struct {
 
 // hiddenFromMuxAI are tools that only cost the mux assistant steps: the profile is the turn's own, and the
 // tool docs are already in its instructions.
-var hiddenFromMuxAI = map[string]bool{"mux.list_profiles": true, "mux.search_docs": true}
+var hiddenFromMuxAI = map[string]bool{
+	"mux.list_profiles": true, "mux.search_docs": true,
+	"mux.get_followups": true, "mux.search_followups": true, "mux.update_followup": true,
+}
 
 // withoutProfile removes profile_id from an object schema's properties and required list.
 func withoutProfile(schema json.RawMessage) (json.RawMessage, bool) {
@@ -59,19 +64,35 @@ func withoutProfile(schema json.RawMessage) (json.RawMessage, bool) {
 	return out, true
 }
 
-// withProfile sets profile_id to the turn's profile, whatever the model passed.
-func (r *BrokerRegistry) withProfile(name string, args json.RawMessage) json.RawMessage {
+// toolArgumentsObject also accepts omitted arguments for no-argument tools.
+func toolArgumentsObject(args json.RawMessage) bool {
+	if len(args) == 0 {
+		return true
+	}
+	value := bytes.TrimLeft(args, " \t\r\n")
+	return len(value) > 0 && value[0] == '{' && json.Valid(args)
+}
+
+// withProfile sets profile_id on a valid argument object.
+func (r *BrokerRegistry) withProfile(name string, args json.RawMessage) (json.RawMessage, *toolbroker.Error) {
+	if !toolArgumentsObject(args) {
+		return nil, toolbroker.Errorf(toolbroker.ErrInvalidArgument, "tool arguments must be a JSON object")
+	}
 	if !r.profiled[name] || r.Profile == "" {
-		return args
+		return args, nil
 	}
-	m := map[string]any{}
-	_ = json.Unmarshal(args, &m)
-	if m == nil {
-		m = map[string]any{}
+	fields := make(map[string]json.RawMessage)
+	if len(args) > 0 {
+		if err := json.Unmarshal(args, &fields); err != nil {
+			return nil, toolbroker.Errorf(toolbroker.ErrInvalidArgument, "tool arguments must be a JSON object")
+		}
 	}
-	m["profile_id"] = r.Profile
-	out, _ := json.Marshal(m)
-	return out
+	fields["profile_id"], _ = json.Marshal(r.Profile)
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return nil, toolbroker.Errorf(toolbroker.ErrInvalidArgument, "tool arguments must be a JSON object")
+	}
+	return out, nil
 }
 
 // Proposer is implemented by registries whose approval tools create a reviewable proposal
@@ -97,7 +118,7 @@ type Proposal struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescriptor, error) {
+func (r *BrokerRegistry) List(ctx context.Context, p Principal) ([]ToolDescriptor, error) {
 	ds, err := r.Broker.List(ctx, r.Principal)
 	if err != nil {
 		return nil, err
@@ -110,6 +131,7 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 		}
 		td := ToolDescriptor{Name: d.Name, Description: d.Description, Schema: d.InputSchema,
 			Class: ClassRead, Device: d.Registry == toolbroker.RegistryPhone}
+		td.approvalFromCall = true
 		if s, had := withoutProfile(d.InputSchema); had && r.Profile != "" {
 			td.Schema, r.profiled[d.Name] = s, true
 		}
@@ -120,8 +142,8 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 		}
 		// A change in a group the user allowed is still a write for the intent check, but runs
 		// without a card. Device tools keep their own consent path.
-		allowedChange := !d.NeedsApproval && !td.Device && d.Group != "" && d.Group != toolbroker.GroupRead
-		if d.NeedsApproval || allowedChange {
+		allowedChange := !d.PolicyBlocked && !d.NeedsApproval && !td.Device && d.Group != "" && d.Group != toolbroker.GroupRead
+		if d.NeedsApproval || d.PolicyBlocked || allowedChange {
 			td.AutoApproved = allowedChange
 			td.Class = ClassWrite
 			if td.Action == "" && !td.Device {
@@ -135,6 +157,14 @@ func (r *BrokerRegistry) List(ctx context.Context, _ Principal) ([]ToolDescripto
 			if td.Action == "" && td.Device {
 				td.Action = "device." + d.Name
 			}
+		}
+		switch d.Name {
+		case "mux.save_draft":
+			if !p.Background {
+				td.Action = string(ScopeAssistantDraftSave)
+			}
+		case "mux.delete_draft":
+			td.Action = string(ScopeAssistantDraftDelete)
 		}
 		out = append(out, td)
 	}
@@ -154,16 +184,20 @@ func isReadScope(s toolbroker.Scope) bool {
 }
 
 func (r *BrokerRegistry) Invoke(ctx context.Context, _ Principal, name string, args json.RawMessage, a *ApprovalRef) (ToolResult, error) {
+	args, argErr := r.withProfile(name, args)
+	if argErr != nil {
+		return r.convert(&toolbroker.Result{Error: argErr}), nil
+	}
 	ref := ""
 	if a != nil {
 		ref = a.ID
 	}
 	if ref != "" {
-		return r.convert(r.Broker.Invoke(ctx, r.Principal, name, r.withProfile(name, args), ref)), nil
+		return r.convert(r.Broker.Invoke(ctx, r.Principal, name, args, ref)), nil
 	}
 	// The loop shows its own cards, so it never waits inside the broker. An allowed action that the
 	// safety gate still sends to a card comes back as a proposal, and the loop shows its card.
-	res := r.Broker.Propose(ctx, r.Principal, name, r.withProfile(name, args))
+	res := r.Broker.Propose(ctx, r.Principal, name, args)
 	if res != nil && res.Proposal != nil {
 		pend := &Proposal{ID: res.Proposal.ID, Summary: res.Proposal.Summary, Group: string(res.Proposal.Group)}
 		if p, ok := r.Broker.Proposal(res.Proposal.ID); ok {
@@ -212,25 +246,47 @@ func convertResultIn(res *toolbroker.Result, loc *time.Location) ToolResult {
 		return ToolResult{ErrorClass: string(toolbroker.ErrInternal)}
 	}
 	if res.Error != nil {
-		return ToolResult{ErrorClass: string(res.Error.Class), ErrorMessage: res.Error.Message}
+		return ToolResult{ErrorClass: string(res.Error.Class), ErrorMessage: res.Error.Message,
+			MissingIntent: res.Error.MissingIntent, PolicyBlocked: res.Error.PolicyBlocked}
 	}
 	restricted := res.Sensitive
-	b, _ := json.Marshal(struct {
-		Data       json.RawMessage `json:"data,omitempty"`
-		Records    any             `json:"records,omitempty"`
-		NextCursor string          `json:"next_cursor,omitempty"`
-		Truncated  bool            `json:"truncated,omitempty"`
-	}{res.Data, localRecords(res.Records, loc), res.NextCursor, res.Truncated})
+	values := make(map[string]any, 4)
+	if len(res.Data) != 0 {
+		values["data"] = res.Data
+	}
+	if records := localRecords(res.Records, loc); records != nil {
+		if len(values) != 0 {
+			values["comma_before_records"] = true
+		}
+		values["records"] = records
+	}
+	if res.NextCursor != "" {
+		if len(values) != 0 {
+			values["comma_before_cursor"] = true
+		}
+		values["next_cursor"] = res.NextCursor
+	}
+	if res.Truncated {
+		if len(values) != 0 {
+			values["comma_before_truncated"] = true
+		}
+		values["truncated"] = true
+	}
+	b, _ := prompts.JSON("tool-runtime/responses/broker-result.mustache", values)
 	if restricted {
 		// Sensitive device values reach the model for this turn only; history keeps a receipt.
-		receipt, _ := json.Marshal(map[string]any{"tool": res.Tool, "status": "done", "sensitive": true})
+		receipt := prompts.MustJSON("tool-runtime/responses/restricted-receipt.mustache", map[string]any{"tool": res.Tool})
 		return ToolResult{Data: b, Restricted: true, Receipt: receipt}
 	}
-	return ToolResult{Data: b}
+	return ToolResult{Data: b, CalendarEvent: res.CalendarEvent, ReceiptSources: res.ReceiptSources}
 }
 
 func (r *BrokerRegistry) Propose(ctx context.Context, _ Principal, name string, args json.RawMessage) (Proposal, error) {
-	res := r.Broker.Propose(ctx, r.Principal, name, r.withProfile(name, args))
+	args, argErr := r.withProfile(name, args)
+	if argErr != nil {
+		return Proposal{}, argErr
+	}
+	res := r.Broker.Propose(ctx, r.Principal, name, args)
 	if res.Error != nil {
 		return Proposal{}, res.Error
 	}

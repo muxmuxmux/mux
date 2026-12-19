@@ -73,6 +73,13 @@ func ExpireSignIn(ctx context.Context, st *store.Store, exportID string, now int
 	return err
 }
 
+// HasIndexedPhotos checks whether startup should recover the Photos account row.
+func HasIndexedPhotos(ctx context.Context, st *store.Store) (bool, error) {
+	var found bool
+	err := st.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_gphotos_photo)`).Scan(&found)
+	return found, err
+}
+
 // EnsureAccount creates the Google Photos account if there is none, and refreshes its status.
 func EnsureAccount(ctx context.Context, st *store.Store) error {
 	if err := st.UpsertAccount(ctx, &store.Account{ID: AccountID, Kind: "photos", Network: Network, LoginID: "takeout",

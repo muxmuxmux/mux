@@ -44,7 +44,7 @@ func currentCarriedArchives(ctx context.Context, db *sql.DB, outer store.Current
 	selection UnifiedSelection, preview *CurrentArchivePreview,
 ) ([]store.CurrentArchiveImport, error) {
 	tables := []string{"accounts", "people", "identities", "identity_keys", "person_identities",
-		"conversations", "messages", "conversation_members", "message_participants"}
+		"conversations", "messages", "conversation_members", "message_participants", "pins"}
 	if manifest.Version >= 4 {
 		tables = append(tables, "contact_details", "device_contact_details")
 	}
@@ -54,12 +54,21 @@ func currentCarriedArchives(ctx context.Context, db *sql.DB, outer store.Current
 	if manifest.Version >= 6 {
 		tables = append(tables, "contact_decisions", "contact_superseded")
 	}
+	if manifest.Version >= 8 {
+		tables = append(tables, "contact_pins")
+	}
 	var unions []string
 	for _, table := range []string{"accounts", "identities", "conversations", "messages"} {
 		unions = append(unions, "SELECT archive_id FROM carried_"+table)
 	}
 	if manifest.Version >= 6 && includes(selection.Categories, "contacts") {
 		unions = append(unions, "SELECT archive_id FROM carried_contact_decisions")
+	}
+	if includes(selection.Categories, "contacts") {
+		unions = append(unions, "SELECT archive_id FROM carried_pins WHERE thread_key LIKE 'person:%'")
+		if manifest.Version >= 8 {
+			unions = append(unions, "SELECT archive_id FROM carried_contact_pins")
+		}
 	}
 	rows, err := db.QueryContext(ctx, strings.Join(unions, " UNION ")+" ORDER BY archive_id LIMIT 4097")
 	if err != nil {
@@ -122,6 +131,16 @@ func currentCarriedArchives(ctx context.Context, db *sql.DB, outer store.Current
 				})
 		}
 		if includes(selection.Categories, "contacts") {
+			if manifest.Version >= 8 {
+				before := preview.ContactPins
+				if err := setArchiveContactPins(ctx, db, prefix, "contact_pins", preview, &archive); err != nil {
+					return nil, err
+				}
+				preview.Unsupported["carried_contacts"] -= preview.ContactPins - before
+			}
+			if err := setArchiveContactPins(ctx, db, prefix, "pins", preview, &archive); err != nil {
+				return nil, err
+			}
 			if manifest.Version >= 6 {
 				before := preview.ContactDecisions
 				if err := setArchiveContactDecisions(ctx, db, prefix, preview, &archive); err != nil {
@@ -200,7 +219,7 @@ func currentCarriedArchives(ctx context.Context, db *sql.DB, outer store.Current
 				setArchiveHistory(ctx, db, prefix, &archive)
 			}
 		}
-		if archive.Accounts != nil || archive.Contacts != nil || archive.Conversations != nil || archive.ContactDecisions != nil {
+		if archive.Accounts != nil || archive.Contacts != nil || archive.Conversations != nil || archive.ContactDecisions != nil || archive.ContactPins != nil {
 			archives = append(archives, archive)
 		}
 	}

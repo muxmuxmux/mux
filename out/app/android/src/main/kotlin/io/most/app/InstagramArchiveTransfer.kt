@@ -8,18 +8,31 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private const val archiveReserve = 64L * 1024 * 1024
+private val archiveStagingLock = Any()
 
 private val navigationHeaderNames = listOf(
     "Accept", "Accept-Language", "User-Agent", "Referer", "Sec-Fetch-Dest",
     "Sec-Fetch-Mode", "Sec-Fetch-Site", "Sec-Fetch-User", "Sec-CH-UA",
     "Sec-CH-UA-Mobile", "Sec-CH-UA-Platform", "Upgrade-Insecure-Requests",
 )
+
+/** Retain only the transport's bounded header vocabulary in the process-owned queue. */
+internal fun detachMetaArchiveHeaders(signal: ArchiveDownloadSignal): ArchiveDownloadSignal =
+    signal.copy(navigationHeaders = buildMap {
+        for (name in navigationHeaderNames) {
+            val value = signal.navigationHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value ?: continue
+            if (value.length <= 4096 && value.none { it == '\r' || it == '\n' || it == '\u0000' }) put(name, value)
+        }
+    })
 
 private fun URI.origin(): String = URI(scheme, null, host, port, "/", null, null).toString()
 
@@ -94,21 +107,39 @@ internal fun instagramArchivePageMarkers(prefix: String): Pair<String, String> {
 internal suspend fun downloadInstagramArchive(
     cacheDir: File, profile: String, signal: ArchiveDownloadSignal,
     guide: AccountExportGuide = AccountExportGuide.Instagram,
+    session: String? = null,
+    onTemporaryFailure: ((retryAfterMs: Long?) -> Unit)? = null,
     ingest: suspend (Int) -> MetaReadyResult,
 ): MetaReadyResult = withContext(Dispatchers.IO) {
     val signIn = metaArchiveSignInIssue(guide)
     var target = URI(signal.url)
     val jar = CookieManager.getInstance()
+    fun sessionStillMatches(): Boolean = currentMetaSession(guide)?.let {
+        it.profile == profile && (session == null || it.session == session)
+    } == true
+    fun writeChunk(output: FileOutputStream, data: ByteArray, count: Int): Boolean {
+        if (session == null) {
+            output.write(data, 0, count)
+            return true
+        }
+        return synchronized(archiveStagingLock) {
+            if (cacheDir.usableSpace - archiveReserve < count) false
+            else {
+                output.write(data, 0, count)
+                true
+            }
+        }
+    }
     try {
         for (hop in 0..9) {
             ensureActive()
             if (!isMetaArchiveDelivery(guide, target)) return@withContext MetaReadyResult.Failure("link_origin")
             if (providerBrowserRequiresLogin(guide, target.toString()) ||
-                currentMetaSession(guide)?.profile != profile)
+                !sessionStillMatches())
                 return@withContext MetaReadyResult.Failure(signIn)
             val headers = instagramArchiveRequestHeaders(signal, target, first = hop == 0, guide = guide)
             val cookies = jar.getCookie(target.toString()).orEmpty()
-            if (currentMetaSession(guide)?.profile != profile)
+            if (!sessionStillMatches())
                 return@withContext MetaReadyResult.Failure(signIn)
             val connection = target.toURL().openConnection() as HttpURLConnection
             try {
@@ -139,9 +170,14 @@ internal suspend fun downloadInstagramArchive(
                         ?: return@withContext MetaReadyResult.Failure("link_origin")
                     continue
                 }
-                if (status == 401) return@withContext MetaReadyResult.Failure(signIn)
+                if (status == 401 || session != null && status == 403) return@withContext MetaReadyResult.Failure(signIn)
                 if (status in setOf(404, 410)) return@withContext MetaReadyResult.Failure("unavailable")
-                if (status != 200) return@withContext MetaReadyResult.Failure("download")
+                if (status != 200) {
+                    if (status in setOf(408, 429, 500, 502, 503, 504)) {
+                        onTemporaryFailure?.invoke(metaArchiveRetryAfter(connection.getHeaderField("Retry-After"), System.currentTimeMillis()))
+                    }
+                    return@withContext MetaReadyResult.Failure("download")
+                }
                 connection.inputStream.use { input ->
                     val prefix = input.archivePrefix()
                     val prefixText = prefix.decodeToString().trimStart().lowercase()
@@ -168,7 +204,7 @@ internal suspend fun downloadInstagramArchive(
                         FileOutputStream(file).use { output ->
                             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
                                 if (!file.delete()) return@withContext MetaReadyResult.Failure("storage")
-                                output.write(prefix)
+                                if (!writeChunk(output, prefix, prefix.size)) return@withContext MetaReadyResult.Failure("storage")
                                 var total = prefix.size.toLong()
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
@@ -177,9 +213,16 @@ internal suspend fun downloadInstagramArchive(
                                     if (count < 0) break
                                     total += count
                                     if (total > limit) return@withContext MetaReadyResult.Failure("storage")
-                                    output.write(buffer, 0, count)
+                                    if (!writeChunk(output, buffer, count)) return@withContext MetaReadyResult.Failure("storage")
                                 }
-                                if (expected >= 0 && expected != total) return@withContext MetaReadyResult.Failure("download")
+                                if (expected >= 0 && expected != total) {
+                                    onTemporaryFailure?.invoke(null)
+                                    return@withContext MetaReadyResult.Failure("download")
+                                }
+                                if (session != null) {
+                                    if (!sessionStillMatches()) return@withContext MetaReadyResult.Failure(signIn)
+                                    return@withContext ingest(descriptor.fd)
+                                }
                                 return@withContext withContext(Dispatchers.Main.immediate) { ingest(descriptor.fd) }
                             }
                         }
@@ -192,7 +235,10 @@ internal suspend fun downloadInstagramArchive(
             }
         }
         MetaReadyResult.Failure("link_origin")
-    } catch (_: IOException) {
+    } catch (e: IOException) {
+        if (e is SocketException || e is SocketTimeoutException || e is UnknownHostException || e is java.io.EOFException) {
+            onTemporaryFailure?.invoke(null)
+        }
         MetaReadyResult.Failure("download")
     }
 }

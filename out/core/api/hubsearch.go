@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -51,6 +53,8 @@ type hubSearchIn struct {
 	photoNames  []gphotos.SearchName
 	exactEmail  string
 	exactPeople map[int64][]int64
+	messagePage *hubSearchMessagePage
+	progress    func([]*RankedResult)
 	now         int64
 }
 
@@ -89,8 +93,7 @@ func matchThreadTitles(threads []*store.Thread, query string) []threadTitleHit {
 	return hits
 }
 
-func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
-	ctx := c.ctx
+func (c *Core) hubSearch(ctx context.Context, in hubSearchIn) ([]*RankedResult, error) {
 	if in.now == 0 {
 		in.now = time.Now().UnixMilli()
 	}
@@ -105,9 +108,12 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 	in.threads = visible
 	var rs []*ranked
 	var idx *graph.SearchIndex
-	if c.graph != nil {
+	if c.graph != nil && fq != "" {
 		var err error
 		if idx, err = c.graph.SearchIndex(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			c.log.Warn().Err(err).Msg("Graph's search index failed; searching without it")
 			idx = nil
 		}
@@ -117,7 +123,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 	personClose := map[int64]float64{}
 	if fq != "" && len(in.types) == 0 {
 		if in.includeSelf {
-			me, err := c.hubSelfResult(fq)
+			me, err := c.hubSelfResult(ctx, fq)
 			if err != nil {
 				return nil, err
 			}
@@ -127,7 +133,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		}
 		hits := map[int64]personHit{}
 		// Hidden and blocked people never appear in search (people.md "Hide").
-		concealed, err := c.Store.ConcealedPersonIDs(ctx)
+		concealed, err := c.reads.ConcealedPersonIDs(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -146,9 +152,14 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		for _, n := range names {
 			offer(n.ID, personHit{match: nameMatch(people.Fold(n.Name), fq), field: fieldName})
 		}
+		phone := people.ParsePhoneSearch(in.query)
+		rawCards := make(map[int64]*people.PersonSummary)
 		for _, p := range in.found {
+			if p.RawPhoneSearchMatch {
+				rawCards[p.ID] = p
+			}
 			if in.exactEmail == "" || !in.scoped {
-				offer(p.ID, handleHit(p, fq, in.query))
+				offer(p.ID, handleHit(p, fq, phone))
 			}
 		}
 		for id := range in.exactPeople {
@@ -189,7 +200,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		}
 		ids := make([]int64, 0, len(hits))
 		for id := range hits {
-			if !in.scoped || in.inPersons[id] || photoWithoutChat[id] || len(in.exactPeople[id]) > 0 {
+			if !in.scoped || in.inPersons[id] || photoWithoutChat[id] || len(in.exactPeople[id]) > 0 || rawCards[id] != nil {
 				ids = append(ids, id)
 			}
 		}
@@ -210,7 +221,11 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		}
 		var list []*people.PersonSummary
 		for _, id := range ids {
-			if s := sums[id]; s != nil && !s.IsSelf && len(s.Identities) > 0 {
+			s := sums[id]
+			if raw := rawCards[id]; raw != nil {
+				s = raw
+			}
+			if s != nil && !s.IsSelf && len(s.Identities) > 0 {
 				if !photoOnly(s) || photoPeople[id] {
 					if in.scoped && len(in.exactPeople[id]) > 0 {
 						s = scopedEmailPerson(s, in.exactPeople[id], in.exactEmail)
@@ -219,11 +234,11 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 				}
 			}
 		}
-		rows, err := c.peopleRows(list)
+		rows, err := c.peopleRowsIn(ctx, list)
 		if err != nil {
 			return nil, err
 		}
-		counts, err := c.reads.PersonMessageCounts(ctx, ids)
+		counts, err := c.reads.PersonMessageCounts(ctx, ids, closeVolumeFull)
 		if err != nil {
 			return nil, err
 		}
@@ -239,16 +254,11 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 					reason = photoSearchReason
 				}
 			}
-			var chat *store.Thread
-			personThread := personThreads[r.ID]
-			if !in.scoped && personThread != nil && (len(personThread.ConversationIDs) > 1 || len(r.Identities) > 1) {
-				chat, personThread = personThread, nil
-			}
 			rs = append(rs, &ranked{
-				res: &RankedResult{Kind: "person", Score: score("person", h.match, h.field, cl, 0),
-					Reason: reason, Person: r, Chat: chat, PersonThread: personThread},
-				ts:   r.LastActivityTS,
-				name: r.DisplayName,
+				res:          hubPersonResult(r, personThreads[r.ID], in.scoped, reason, score("person", h.match, h.field, cl, 0)),
+				ts:           r.LastActivityTS,
+				name:         r.DisplayName,
+				savedContact: savedSearchContact(r),
 			})
 		}
 		// Chats: group and other threads by title; a 1:1 whose person is listed is not repeated.
@@ -256,6 +266,9 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		var convIDs []int64
 		for _, hit := range in.chats {
 			t := hit.thread
+			if t.Hidden || t.Blocked {
+				continue
+			}
 			if t.PersonID != nil {
 				if _, listed := personClose[*t.PersonID]; listed {
 					continue
@@ -264,7 +277,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			chats = append(chats, hit)
 			convIDs = append(convIDs, t.ConversationIDs...)
 		}
-		convCounts, err := c.reads.ConversationMessageCounts(ctx, convIDs)
+		convCounts, err := c.reads.ConversationMessageCounts(ctx, convIDs, closeVolumeFull)
 		if err != nil {
 			return nil, err
 		}
@@ -285,6 +298,15 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			})
 		}
 	}
+	if in.progress != nil {
+		preview := make([]*ranked, 0, len(rs))
+		for _, r := range rs {
+			row, result := *r, *r.res
+			row.res = &result
+			preview = append(preview, &row)
+		}
+		in.progress(rankAll(preview, 2*hubSearchPreviewLimit))
+	}
 	// The type chips split into message content types and tracking types.
 	var contentTypes, trackTypes []string
 	for _, t := range in.types {
@@ -297,7 +319,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 	if len(in.types) == 0 || len(contentTypes) > 0 {
 		msgIn := in
 		msgIn.types = contentTypes
-		msgs, err := c.rankedMessages(msgIn, fq, personClose, starred, cadence)
+		msgs, err := c.rankedMessages(ctx, msgIn, fq, personClose, starred, cadence)
 		if err != nil {
 			return nil, err
 		}
@@ -310,46 +332,64 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		}
 		rs = append(rs, trks...)
 	}
-	out := rankAll(rs, maxHubResults)
+	return c.hydrateHubSearchResults(ctx, rankAll(rs, maxHubResults))
+}
+
+func hubPersonResult(row *PeopleRow, thread *store.Thread, scoped bool, reason string, score float64) *RankedResult {
+	result := &RankedResult{Kind: "person", Score: score, Reason: reason, Person: row, PersonThread: thread}
+	if !scoped && thread != nil && (len(thread.ConversationIDs) > 1 || len(row.Identities) > 1) {
+		result.Chat, result.PersonThread = thread, nil
+	}
+	return result
+}
+
+func (c *Core) hydrateHubSearchResults(ctx context.Context, out []*RankedResult) ([]*RankedResult, error) {
+	var itemIDs []int64
 	for _, r := range out {
 		if r.Message != nil {
-			r.Message.Item, _ = c.reads.GetItem(ctx, r.Message.Ref)
+			itemIDs = append(itemIDs, r.Message.Ref)
 		}
 	}
-	return out, nil
+	items, err := c.reads.SearchResultItems(ctx, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	kept := out[:0]
+	for _, r := range out {
+		if r.Message != nil {
+			if r.Message.Item = items[r.Message.Ref]; r.Message.Item == nil {
+				continue
+			}
+		}
+		kept = append(kept, r)
+	}
+	return kept, nil
 }
 
 // rankedMessages scores the matching items. With no query (type chips only) they rank by time
 // alone and every one of them may show.
-func (c *Core) rankedMessages(in hubSearchIn, fq string, personClose map[int64]float64, starred, cadence func(int64) bool) ([]*ranked, error) {
+func (c *Core) rankedMessages(ctx context.Context, in hubSearchIn, fq string, personClose map[int64]float64, starred, cadence func(int64) bool) ([]*ranked, error) {
 	if fq == "" && len(in.types) == 0 {
 		return nil, nil
 	}
-	q := store.ItemSearch{Query: in.query, Types: in.types, Best: 200, Newest: 100}
-	if fq == "" {
-		q.Best, q.Newest = maxHubResults, 0
-	}
-	if in.scoped {
-		q.Convs = in.inConvs
-		if q.Convs == nil {
-			q.Convs = map[int64]bool{}
-		}
-	}
-	hits, err := c.reads.SearchItems(c.ctx, q)
+	hits, err := c.hubMessageHits(ctx, in, fq)
 	if err != nil {
 		return nil, err
 	}
-	var convs []int64
-	seenConv := map[int64]bool{}
-	for _, h := range hits {
-		if !seenConv[h.ConversationID] {
-			seenConv[h.ConversationID] = true
-			convs = append(convs, h.ConversationID)
+	var counts map[int64]int
+	if fq != "" {
+		var convs []int64
+		seenConv := map[int64]bool{}
+		for _, h := range hits {
+			if _, hasPerson := personClose[h.ThreadPersonID]; !hasPerson && !seenConv[h.ConversationID] {
+				seenConv[h.ConversationID] = true
+				convs = append(convs, h.ConversationID)
+			}
 		}
-	}
-	counts, err := c.reads.ConversationMessageCounts(c.ctx, convs)
-	if err != nil {
-		return nil, err
+		counts, err = c.reads.ConversationMessageCounts(ctx, convs, closeVolumeFull)
+		if err != nil {
+			return nil, err
+		}
 	}
 	convClose := map[int64]float64{}
 	best := map[int64]*ranked{} // one result per item: its summary or its transcript, the better
@@ -381,8 +421,7 @@ func (c *Core) rankedMessages(in hubSearchIn, fq string, personClose map[int64]f
 			sc = score(typ, textMatch(people.Fold(h.Text), fq), fieldText, cl, recency(h.TS, in.now))
 		}
 		r := &ranked{
-			res: &RankedResult{Kind: "message", Type: typ, Score: sc, ConversationTitle: h.ConvTitle,
-				Message: &searchResult{SearchHit: &store.SearchHit{Kind: "item", Ref: h.ItemID, Text: h.Text, Snippet: snippet(h.Text, fq)}}},
+			res:  hubMessageResult(h, fq, typ, sc),
 			conv: conv,
 			ts:   h.TS,
 		}
@@ -400,13 +439,37 @@ func (c *Core) rankedMessages(in hubSearchIn, fq string, personClose map[int64]f
 	return out, nil
 }
 
+func (c *Core) hubMessageHits(ctx context.Context, in hubSearchIn, fq string) ([]*store.ItemHit, error) {
+	if p := in.messagePage; p != nil {
+		<-p.done
+		return p.hits, p.err
+	}
+	q := store.ItemSearch{Query: in.query, Types: in.types, Best: 200, Newest: 100}
+	if fq == "" {
+		q.Best, q.Newest = maxHubResults, 0
+	}
+	if in.scoped {
+		q.Convs = in.inConvs
+		if q.Convs == nil {
+			q.Convs = map[int64]bool{}
+		}
+	}
+	return c.reads.SearchItems(ctx, q)
+}
+
+func hubMessageResult(hit *store.ItemHit, folded, typ string, score float64) *RankedResult {
+	snippet, parts := searchSnippet(hit.Text, folded)
+	return &RankedResult{Kind: "message", Type: typ, Score: score, ConversationTitle: hit.ConvTitle,
+		Message: &searchResult{SearchHit: &store.SearchHit{Kind: "item", Ref: hit.ItemID, Text: hit.Text, Snippet: snippet}, SnippetParts: parts}}
+}
+
 // hubSelfResult searches names across self groups and offers only the primary profile.
-func (c *Core) hubSelfResult(query string) (*ranked, error) {
-	ids, err := c.reads.SelfPersonIDs(c.ctx)
+func (c *Core) hubSelfResult(ctx context.Context, query string) (*ranked, error) {
+	ids, err := c.reads.SelfPersonIDs(ctx)
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}
-	sums, err := c.peopleReads.Summaries(c.ctx, ids)
+	sums, err := c.peopleReads.Summaries(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +517,7 @@ func photoOnly(p *people.PersonSummary) bool {
 	return len(p.Identities) > 0
 }
 
-func handleHit(p *people.PersonSummary, fq, raw string) personHit {
+func handleHit(p *people.PersonSummary, fq string, phone people.PhoneSearch) personHit {
 	best := personHit{}
 	try := func(m float64, reason string) {
 		h := personHit{match: m, field: fieldHandle, reason: reason}
@@ -462,7 +525,6 @@ func handleHit(p *people.PersonSummary, fq, raw string) personHit {
 			best = h
 		}
 	}
-	digits := digitsOnly(raw)
 	hasPhotos := false
 	nativeMatch := false
 	for _, ii := range p.Identities {
@@ -489,13 +551,14 @@ func handleHit(p *people.PersonSummary, fq, raw string) personHit {
 				try(matchSubstring, e)
 			}
 		}
-		if len(digits) >= 3 {
-			for _, ph := range ii.Phones {
-				d := digitsOnly(ph)
-				switch {
-				case d == digits || strings.HasSuffix(d, digits) && len(digits) >= 7:
+		if phone.Digits != "" {
+			for _, ph := range ii.PhoneKeys {
+				switch phone.Match(ph) {
+				case people.NameExact:
 					try(matchExact, ph)
-				case strings.Contains(d, digits):
+				case people.NamePrefix:
+					try(matchPrefix, ph)
+				case people.NameSubstring:
 					try(matchSubstring, ph)
 				}
 			}
@@ -508,55 +571,62 @@ func handleHit(p *people.PersonSummary, fq, raw string) personHit {
 	return best
 }
 
-func digitsOnly(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
+type searchSnippetPart struct {
+	Text  string `json:"text"`
+	Match bool   `json:"match,omitempty"`
 }
 
-// snippet is the text around the first matching word, with matching words in brackets, as the
-// full-text index's snippets are.
-func snippet(text, fq string) string {
+var snippetWord = regexp.MustCompile(`[\pL\pM\pN]+`)
+
+// searchSnippet shows nearby text with Unicode word spans in the original spelling.
+func searchSnippet(text, fq string) (string, []searchSnippetPart) {
 	words := strings.Fields(text)
-	terms := splitWords(fq)
+	terms := snippetWord.FindAllString(fq, -1)
 	if len(words) == 0 || len(terms) == 0 {
-		return text
+		return text, nil
 	}
-	first := -1
-	marked := make([]string, len(words))
-	for i, w := range words {
-		marked[i] = w
-		for _, ww := range splitWords(people.Fold(w)) {
-			hit := false
-			for _, t := range terms {
-				if strings.HasPrefix(ww, t) {
-					hit = true
-					break
-				}
+	matches := func(word string) bool {
+		folded := people.Fold(word)
+		for _, term := range terms {
+			if strings.HasPrefix(folded, term) {
+				return true
 			}
-			if hit {
-				marked[i] = "[" + w + "]"
-				if first < 0 {
-					first = i
-				}
-				break
+		}
+		return false
+	}
+	first := 0
+findFirst:
+	for i, word := range words {
+		for _, token := range snippetWord.FindAllString(word, -1) {
+			if matches(token) {
+				first = i
+				break findFirst
 			}
 		}
 	}
-	if first < 0 {
-		first = 0
-	}
 	from, to := max(0, first-5), min(len(words), first+7)
-	s := strings.Join(marked[from:to], " ")
+	s := strings.Join(words[from:to], " ")
 	if from > 0 {
 		s = "…" + s
 	}
 	if to < len(words) {
 		s += "…"
 	}
-	return s
+	var parts []searchSnippetPart
+	end := 0
+	for _, token := range snippetWord.FindAllStringIndex(s, -1) {
+		start, next := token[0], token[1]
+		if !matches(s[start:next]) {
+			continue
+		}
+		if start > end {
+			parts = append(parts, searchSnippetPart{Text: s[end:start]})
+		}
+		parts = append(parts, searchSnippetPart{Text: s[start:next], Match: true})
+		end = next
+	}
+	if end > 0 && end < len(s) {
+		parts = append(parts, searchSnippetPart{Text: s[end:]})
+	}
+	return s, parts
 }

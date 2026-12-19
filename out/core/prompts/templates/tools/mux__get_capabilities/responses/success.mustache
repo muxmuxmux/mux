@@ -1,0 +1,17 @@
+{
+  "account_id": {{{account_id}}},
+  "capabilities": {{{capabilities}}},
+  {{#chat_id}}
+  "chat": {
+    "chat_id": {{{chat_id}}},
+    {{#pending_request}}"reason": "pending request; accept it in Mux first",{{/pending_request}}
+    {{#outside_profile}}"reason": "outside the profile",{{/outside_profile}}
+    {{#no_send_grant}}"reason": "this client has no chat.send grant",{{/no_send_grant}}
+    "send": {{{can_send}}}
+  },
+  {{/chat_id}}
+  "network": {{{network}}},
+  {{#no_capability_table}}"note": "this source has no connector capability table",{{/no_capability_table}}
+  {{#running}}"running": {{{running}}},{{/running}}
+  "state": {{{state}}}
+}

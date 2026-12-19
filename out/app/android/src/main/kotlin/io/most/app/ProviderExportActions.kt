@@ -1,5 +1,14 @@
 package io.most.app
 
+import io.most.shared.AccountExportGuide
+
+internal class ProviderBrowserCopy(guide: AccountExportGuide) {
+    val title = "${guide.provider} exports"
+    val opening = "Opening ${guide.provider}…"
+    val verifyingAccount = "Checking the linked ${guide.provider} account…"
+    val wrongAccount = "Sign in on the provider page with the linked ${guide.provider} account."
+}
+
 /** Presentation gates only. Enabled actions still require fresh account/export authorization. */
 internal enum class ProviderActionAccount { Verified, SignedOut, WrongAccount, Verifying }
 internal enum class ProviderActionPrompt { None, Password, Security }
@@ -227,6 +236,7 @@ internal enum class ProviderGuideAction(val label: String) {
     RetryHistory("Retry"),
     RetryImport("Retry"),
     ContinueFile("Continue"),
+    ContinueRequest("Continue export"),
     StopRequest("Stop"),
     SaveRequest("Save confirmed request"),
     CreateExport("Create export"),
@@ -264,6 +274,8 @@ internal fun providerImportGuide(
     exportListObserved: Boolean = false,
     mayRecheckFile: Boolean = false,
     requestInProgress: Boolean = false,
+    canContinueRequest: Boolean = false,
+    profileChoiceVisible: Boolean = false,
     activeProgress: String? = null,
     currentPageObserved: Boolean = true,
     listingSettled: Boolean = false,
@@ -289,7 +301,11 @@ internal fun providerImportGuide(
         else -> Unit
     }
     if (context.busy) return instruction(status)
-    if (requestInProgress || activeProgress != null) return instruction(activeProgress ?: status)
+    if (canContinueRequest) return instruction(status, ProviderGuideAction.ContinueRequest)
+    if (activeProgress != null) return instruction(activeProgress)
+    if (profileChoiceVisible || requestInProgress) {
+        return instruction(status, ProviderGuideAction.BackToExports.takeIf { phase == ExportRunPhase.Review })
+    }
     if (issue == "confirmation") return instruction(status)
     if (!currentPageObserved && (issue != null || context.requiresFreshBrowser)) {
         return instruction("Checking existing exports…")

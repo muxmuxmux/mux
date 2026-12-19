@@ -68,6 +68,10 @@ func TestMentionNotifiesThroughChatMute(t *testing.T) {
 	if len(all) != 2 || all[0].ConversationID != conv || all[1].ConversationID != quiet {
 		t.Fatalf("a muted row with an unread mention must sort before other muted rows: %+v", all)
 	}
+	if mentions, others := all[0].UnreadConversations, all[1].UnreadConversations; len(mentions) != 1 || len(others) != 1 ||
+		mentions[conv] != (store.ThreadUnread{Count: 2, Mention: true}) || others[quiet] != (store.ThreadUnread{Count: 1}) {
+		t.Fatalf("unread contributions for mention and quiet chats = %+v, %+v", mentions, others)
+	}
 
 	threads, err := st.ListThreads(ctx, store.HubFilter{MentionsOnly: true})
 	if err != nil {

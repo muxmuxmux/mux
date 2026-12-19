@@ -1,6 +1,7 @@
 package api
 
 import (
+	"maps"
 	"sync"
 	"time"
 
@@ -10,13 +11,14 @@ import (
 // Connection keepalive (chat-networks.md, "Telegram keepalive"; apps.md, "Background connection").
 // Go's timers stop while the phone's CPU sleeps, so the networks' own keepalives stop too and the
 // servers close idle sockets (Telegram after about 115 s). The core therefore asks to be woken
-// through the shared timer and then sends one keepalive on every connection that can take one. How
+// through the shared timer and then sends one keepalive on connections due for a check. How
 // often is the wake policy's decision: 60 s while the phone is in use, stretched up to the cap while
 // it is not (battery.md).
 
 type keepaliveState struct {
-	mu   sync.Mutex
-	last time.Time
+	mu            sync.Mutex
+	last          time.Time
+	lastByAccount map[string]time.Time
 }
 
 // hasKeepaliveTargets reports whether any running network with a keepalive has a login.
@@ -24,30 +26,70 @@ func (c *Core) hasKeepaliveTargets() bool {
 	return len(c.keepaliveAccounts()) > 0
 }
 
-// keepaliveInterval is the wake policy's connection check interval, 0 when nothing needs one.
-func (c *Core) keepaliveInterval() time.Duration {
-	return c.wakeDecision().Connection()
-}
-
-// keepaliveDue is when the next keepalive is due, or 0 when nothing needs one.
+// keepaliveDue is the earliest eligible account deadline, or 0 when none needs a check.
 func (c *Core) keepaliveDue() int64 {
-	every := c.keepaliveInterval()
-	if every <= 0 {
+	due, _, _ := c.keepalive.plan(c.now(), c.wakeDecision(), false)
+	if due.IsZero() {
 		return 0
 	}
-	c.keepalive.mu.Lock()
-	defer c.keepalive.mu.Unlock()
-	if c.keepalive.last.IsZero() {
-		c.keepalive.last = time.Now()
-	}
-	return c.keepalive.last.Add(every).UnixMilli()
+	return due.UnixMilli()
 }
 
-// markKeepalive records that every connection was just checked (a wake check counts too).
+// markKeepalive records an explicit recovery check across the current connections.
 func (c *Core) markKeepalive() {
+	d, now := c.wakeDecision(), c.now()
 	c.keepalive.mu.Lock()
-	c.keepalive.last = time.Now()
-	c.keepalive.mu.Unlock()
+	defer c.keepalive.mu.Unlock()
+	c.keepalive.last = now
+	c.keepalive.lastByAccount = make(map[string]time.Time, len(d.Accounts))
+	for _, a := range d.Accounts {
+		c.keepalive.lastByAccount[a.ID] = now
+	}
+}
+
+// plan keeps account clocks in step with the current policy. Claiming and advancing due clocks
+// under the same lock prevents the timer loop and platform handoff from dispatching twice.
+func (s *keepaliveState) plan(now time.Time, d wakepolicy.Decision, claim bool) (time.Time, map[string]bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastByAccount == nil {
+		s.lastByAccount = make(map[string]time.Time)
+	}
+	deadlines := make(map[string]time.Time, len(d.Accounts))
+	var earliest time.Time
+	for _, a := range d.Accounts {
+		if a.IntervalSec <= 0 {
+			continue
+		}
+		last, ok := s.lastByAccount[a.ID]
+		if !ok || last.After(now) {
+			last = now
+			s.lastByAccount[a.ID] = last
+		}
+		due := last.Add(time.Duration(a.IntervalSec) * time.Second)
+		deadlines[a.ID] = due
+		if earliest.IsZero() || due.Before(earliest) {
+			earliest = due
+		}
+	}
+	maps.DeleteFunc(s.lastByAccount, func(id string, _ time.Time) bool { return deadlines[id].IsZero() })
+	if !claim || earliest.IsZero() || earliest.Sub(now) > keepaliveSlack(d.Connection()) {
+		return earliest, nil, false
+	}
+	due := make(map[string]bool)
+	fastest := false
+	for _, a := range d.Accounts {
+		deadline, ok := deadlines[a.ID]
+		// The existing alarm slack belongs to the earliest deadline. Other accounts
+		// piggyback only once their own deadline has arrived.
+		if ok && (deadline.Equal(earliest) || !deadline.After(now)) {
+			due[a.ID] = true
+			s.lastByAccount[a.ID] = now
+			fastest = fastest || a.IntervalSec == d.ConnectionSec
+		}
+	}
+	s.last = now
+	return earliest, due, fastest
 }
 
 // keepaliveSlack is how early a pass may run the keepalive: 5 s at 60 s, and the last half of a
@@ -60,14 +102,17 @@ func keepaliveSlack(every time.Duration) time.Duration {
 	return every / 2
 }
 
-// runKeepaliveIfDue sends the keepalives when they are due and reports whether it did. Early calls
-// (an alarm right after the loop ran them) do nothing.
+// runKeepaliveIfDue dispatches the eligible accounts claimed for this timer pass.
 func (c *Core) runKeepaliveIfDue(reason string) bool {
-	due := c.keepaliveDue()
-	if due == 0 || time.Until(time.UnixMilli(due)) > keepaliveSlack(c.keepaliveInterval()) {
+	_, due, fastest := c.keepalive.plan(c.now(), c.wakeDecision(), true)
+	if len(due) == 0 {
 		return false
 	}
-	c.markKeepalive()
-	c.wakeConnections(reason)
+	if reason == "timer" {
+		// Android may still be holding the alarm for the check just claimed. Replace
+		// it before the connector work; the timer loop recalculates its own wait.
+		c.publishPlatformWake()
+	}
+	c.checkConnections(reason, due, fastest)
 	return true
 }

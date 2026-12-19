@@ -199,11 +199,33 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         }
     }
 
+    fun restartDiscordQr(loginId: String) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                api.loginCancel(loginId)
+                current = null
+                problem = null
+                cookieFailure = null
+                cookieLoginEnded = false
+                current = api.loginStart(network, flowId, reconnectAccountId)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                problem = LoginProblem.of(e)
+                ended = true
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     Scaffold(topBar = {
         TopAppBar(title = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 NetworkIcon(network, 20)
-                Text("${networkLabel(network)}: $flowName")
+                Text(if (isDiscordVerification(network, current?.step?.stepId)) "Discord verification"
+                    else "${networkLabel(network)}: $flowName")
             }
         },
             navigationIcon = { TextButton(onClick = { cancelAndLeave() }) { Text("Cancel") } })
@@ -262,7 +284,9 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                                 OutlinedButton(enabled = !goingBack, onClick = { goBack(resp.loginId, step.stepId) }) { Text("Back") }
                             }
                         }
-                        "cookies" -> CookieLoginView((step.cookies ?: CookiesParams()).copy(desktop = resp.desktop, accountPicker = resp.accountPicker, networkId = network, networkLabel = networkLabel(network), messengerReconnect = resp.messengerReconnect), submitting = busy,
+                        "cookies" -> if (cookieLoginEnded && isDiscordVerification(network, step.stepId)) {
+                            Button(enabled = !busy, onClick = { restartDiscordQr(resp.loginId) }) { Text("Get a new QR code") }
+                        } else CookieLoginView((step.cookies ?: CookiesParams()).copy(desktop = resp.desktop, accountPicker = resp.accountPicker, networkId = network, networkLabel = networkLabel(network), stepId = step.stepId, messengerReconnect = resp.messengerReconnect), submitting = busy,
                             failure = cookieFailure,
                             onCookies = { cookies -> submitCookies(resp.loginId, step.stepId, cookies) }, onCancel = { cancelAndLeave() },
                             onRetry = { cookieFailure = null; problem = null },

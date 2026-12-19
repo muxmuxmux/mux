@@ -2,9 +2,11 @@ package io.most.shared
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -29,18 +31,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -48,8 +50,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
@@ -59,7 +59,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -75,8 +74,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -86,7 +85,7 @@ import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.sin
 
-// The rotary dial (phone.md "Rotary dial"): a vintage desk phone drawn in Compose, whose finger
+// The rotary dial (phone.md "Rotary dial"): a telephone drawn in Compose, whose finger
 // wheel enters digits and whose handset, lifted off the cradle, places the call. Angles are in
 // degrees in screen terms: 0 points right, 90 points down, and positive turns clockwise.
 
@@ -161,19 +160,6 @@ private fun pointAt(center: Offset, radius: Float, angle: Float): Offset {
     return Offset(center.x + radius * cos(r), center.y + radius * sin(r))
 }
 
-// The palette: oxblood bakelite, an ivory number plate and a nickel finger stop.
-private val BodyTop = Color(0xFF8C3A32)
-private val BodyBottom = Color(0xFF5A211D)
-private val BodyEdge = Color(0xFF3A1512)
-private val BodyShine = Color(0x33FFFFFF)
-private val Plate = Color(0xFFF2E8D3)
-private val PlateRim = Color(0xFFB9A98A)
-private val Ink = Color(0xFF2B211C)
-private val Wheel = Color(0xE0211A18)
-private val WheelEdge = Color(0xFF0E0B0A)
-private val Nickel = Color(0xFFD4D7DA)
-private val NickelDark = Color(0xFF8D9297)
-
 // The hole ring, as fractions of the wheel's radius.
 private const val HoleRing = 0.70f
 private const val HoleRadius = 0.135f
@@ -187,89 +173,78 @@ private const val WheelOuter = 0.97f
 @Composable
 internal fun RotaryPhone(canCall: Boolean, onDigit: (Char) -> Unit, onCall: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val hintSeen by DialPadStyleHook.liftHintSeen.collectAsState()
+    val reducedMotion = rememberReducedMotion()
+    val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        AnimatedVisibility(!hintSeen, exit = fadeOut(tween(600)) + shrinkVertically(tween(600))) { LiftHintRow() }
+        AnimatedVisibility(!hintSeen, exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(600)) + shrinkVertically(tween(600))) {
+            LiftHintRow(canCall, reducedMotion)
+        }
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             val w = if (maxWidth < RotaryPhoneMaxWidth.dp) maxWidth else RotaryPhoneMaxWidth.dp
             Box(Modifier.width(w).height(w * RotaryPhoneAspect)) {
-                Canvas(Modifier.size(w, w * RotaryPhoneAspect)) { drawBody() }
-                Handset(canCall, onCall, Modifier.align(Alignment.TopCenter).width(w * 0.94f).height(w * 0.25f))
-                RotaryWheel(onDigit, w * 0.74f, Modifier.align(Alignment.BottomCenter).padding(bottom = w * 0.05f))
+                Canvas(Modifier.size(w, w * RotaryPhoneAspect)) { drawBody(colors) }
+                Handset(canCall, onCall, reducedMotion, Modifier.align(Alignment.TopCenter).width(w * 0.94f).height(w * 0.25f))
+                RotaryWheel(onDigit, w * 0.74f, reducedMotion, Modifier.align(Alignment.BottomCenter).padding(bottom = w * 0.05f))
             }
         }
     }
 }
 
 @Composable
-private fun LiftHintRow() {
-    val bob by rememberInfiniteTransition().animateFloat(
-        0f, -5f, infiniteRepeatable(tween(700, easing = LinearOutSlowInEasing), RepeatMode.Reverse),
-    )
+private fun LiftHintRow(canCall: Boolean, reducedMotion: Boolean) {
+    val bob = if (canCall && !reducedMotion) rememberInfiniteTransition().animateFloat(
+        0f, -4f, infiniteRepeatable(tween(700, easing = LinearOutSlowInEasing), RepeatMode.Reverse),
+    ).value else 0f
+    val tint = if (canCall) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Glyphs.ArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+        Icon(Glyphs.ArrowDown, contentDescription = null, tint = tint,
             modifier = Modifier.size(18.dp).graphicsLayer { translationY = bob * density }.rotate(180f))
         Spacer(Modifier.width(6.dp))
-        Text(LiftHint, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(LiftHint, style = MaterialTheme.typography.labelLarge, color = tint)
     }
 }
 
-/** The body: a rounded trapezoid with a sheen, two cradle prongs on top. */
-private fun DrawScope.drawBody() {
+/** The body and recessed handset cradle. */
+private fun DrawScope.drawBody(colors: ColorScheme) {
     val w = size.width
-    val h = size.height
-    val top = w * 0.17f
-    val inset = w * 0.12f
-    val r = w * 0.08f
-    val body = Path().apply {
-        moveTo(inset + r, top)
-        lineTo(w - inset - r, top)
-        quadraticTo(w - inset, top, w - inset + r * 0.3f, top + r)
-        lineTo(w - r * 0.2f, h - r)
-        quadraticTo(w, h, w - r, h)
-        lineTo(r, h)
-        quadraticTo(0f, h, r * 0.2f, h - r)
-        lineTo(inset - r * 0.3f, top + r)
-        quadraticTo(inset, top, inset + r, top)
-        close()
-    }
-    drawPath(body, Brush.verticalGradient(listOf(BodyTop, BodyBottom), startY = top, endY = h))
-    drawPath(body, BodyEdge, style = Stroke(w * 0.008f))
-    // A soft highlight along the upper left, as on polished bakelite.
-    drawOval(BodyShine, topLeft = Offset(inset + r, top + w * 0.02f), size = Size(w * 0.32f, w * 0.06f))
-    // The cradle: a raised bridge with a prong at each end.
-    val prongW = w * 0.09f
-    for (x in listOf(w * 0.21f, w * 0.79f)) {
-        drawRoundRect(BodyBottom, topLeft = Offset(x - prongW / 2, w * 0.11f), size = Size(prongW, top - w * 0.11f + r),
-            cornerRadius = CornerRadius(prongW / 2))
-        drawRoundRect(BodyEdge, topLeft = Offset(x - prongW / 2, w * 0.11f), size = Size(prongW, top - w * 0.11f + r),
-            cornerRadius = CornerRadius(prongW / 2), style = Stroke(w * 0.006f))
-    }
+    val origin = Offset(w * 0.02f, w * 0.14f)
+    val body = Size(w * 0.96f, size.height - origin.y)
+    val corner = CornerRadius(w * 0.10f)
+    drawRoundRect(colors.surfaceContainerHigh, origin, body, corner)
+    drawRoundRect(colors.outlineVariant, origin, body, corner, style = Stroke(w * 0.005f))
+    drawRoundRect(colors.surfaceContainerHighest, topLeft = Offset(w * 0.13f, w * 0.12f),
+        size = Size(w * 0.74f, w * 0.12f), cornerRadius = CornerRadius(w * 0.06f))
 }
 
 /** The handset on its cradle: it follows an upward drag, and lifted far enough it places the call. */
 @Composable
-private fun Handset(canCall: Boolean, onCall: (Boolean) -> Unit, modifier: Modifier) {
+private fun Handset(canCall: Boolean, onCall: (Boolean) -> Unit, reducedMotion: Boolean, modifier: Modifier) {
     val call by rememberUpdatedState(onCall)
     val lift = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val threshold = with(LocalDensity.current) { HandsetLiftThreshold.dp.toPx() }
     val haptics = LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
     fun place(pickSim: Boolean) {
         // The call goes out at once; the lift animation runs alongside it.
         call(pickSim)
         DialPadStyleHook.markLiftHintSeen()
         scope.launch {
-            lift.animateTo(threshold * 2.2f, tween(260))
-            delay(900)
-            lift.animateTo(0f, spring(Spring.DampingRatioMediumBouncy))
+            if (reducedMotion) lift.snapTo(0f) else {
+                lift.animateTo(threshold * 2.2f, tween(260))
+                delay(650)
+                lift.animateTo(0f, spring(Spring.DampingRatioNoBouncy))
+            }
         }
     }
-    val drop: () -> Unit = { scope.launch { lift.animateTo(0f, spring(Spring.DampingRatioMediumBouncy)) } }
+    val drop: () -> Unit = { scope.launch {
+        if (reducedMotion) lift.snapTo(0f) else lift.animateTo(0f, spring(Spring.DampingRatioNoBouncy))
+    } }
     Canvas(
         modifier
             .dialProbe("handset")
             // Gestures sit outside the lift's translation, so the drag reads the finger's own travel.
-            .pointerInput(canCall, threshold) {
+            .pointerInput(canCall, threshold, reducedMotion) {
                 if (!canCall) return@pointerInput
                 var lifted = 0f
                 detectVerticalDragGestures(
@@ -306,51 +281,44 @@ private fun Handset(canCall: Boolean, onCall: (Boolean) -> Unit, modifier: Modif
                 translationY = -lift.value
                 rotationZ = -6f * t
             },
-    ) { drawHandset(lift.value > 0f) }
+    ) { drawHandset(canCall, colors) }
 }
 
 /** The handset: a grip with an earpiece and a mouthpiece cup at each end. */
-private fun DrawScope.drawHandset(lifted: Boolean) {
+private fun DrawScope.drawHandset(canCall: Boolean, colors: ColorScheme) {
     val w = size.width
     val h = size.height
-    val cupW = w * 0.24f
-    val cupH = h * 0.62f
-    val gripH = h * 0.34f
+    val cupW = w * 0.22f
+    val cupH = h * 0.68f
+    val gripH = h * 0.38f
     val gripTop = h * 0.08f
-    val shade = Brush.verticalGradient(listOf(BodyTop, BodyBottom), startY = 0f, endY = h)
-    if (lifted) drawRoundRect(Color(0x22000000), topLeft = Offset(w * 0.08f, h * 0.9f), size = Size(w * 0.84f, h * 0.08f),
-        cornerRadius = CornerRadius(h * 0.04f))
+    val fill = if (canCall) colors.primaryContainer else colors.surfaceVariant
+    drawRoundRect(fill, topLeft = Offset(w * 0.1f, gripTop), size = Size(w * 0.8f, gripH),
+        cornerRadius = CornerRadius(gripH / 2))
     for (left in listOf(w * 0.02f, w * 0.98f - cupW)) {
-        drawRoundRect(shade, topLeft = Offset(left, gripTop + gripH * 0.4f), size = Size(cupW, cupH),
-            cornerRadius = CornerRadius(cupW * 0.45f, cupH * 0.5f))
-        drawRoundRect(BodyEdge, topLeft = Offset(left, gripTop + gripH * 0.4f), size = Size(cupW, cupH),
-            cornerRadius = CornerRadius(cupW * 0.45f, cupH * 0.5f), style = Stroke(w * 0.007f))
+        val topLeft = Offset(left, gripTop + gripH * 0.22f)
+        val radius = CornerRadius(cupH * 0.33f)
+        drawRoundRect(fill, topLeft = topLeft, size = Size(cupW, cupH), cornerRadius = radius)
     }
-    drawRoundRect(shade, topLeft = Offset(w * 0.1f, gripTop), size = Size(w * 0.8f, gripH), cornerRadius = CornerRadius(gripH / 2))
-    drawRoundRect(BodyEdge, topLeft = Offset(w * 0.1f, gripTop), size = Size(w * 0.8f, gripH), cornerRadius = CornerRadius(gripH / 2),
-        style = Stroke(w * 0.007f))
-    drawRoundRect(BodyShine, topLeft = Offset(w * 0.18f, gripTop + gripH * 0.18f), size = Size(w * 0.5f, gripH * 0.22f),
-        cornerRadius = CornerRadius(gripH * 0.11f))
+    drawLine(if (canCall) colors.primary else colors.outline, Offset(w * 0.42f, gripTop + gripH * 0.5f),
+        Offset(w * 0.58f, gripTop + gripH * 0.5f), strokeWidth = h * 0.045f, cap = StrokeCap.Round)
 }
 
 /** The number plate under the wheel, the wheel with its ten holes, and the finger stop. */
 @Composable
-private fun RotaryWheel(onDigit: (Char) -> Unit, size: Dp, modifier: Modifier) {
+private fun RotaryWheel(onDigit: (Char) -> Unit, size: Dp, reducedMotion: Boolean, modifier: Modifier) {
     val enter by rememberUpdatedState(onDigit)
-    val turn = remember { Animatable(0f) }
-    var returning by remember { mutableStateOf(false) }
+    var turn by remember { mutableFloatStateOf(0f) }
+    var activeDigit by remember { mutableStateOf<Char?>(null) }
+    var atStop by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val measurer = rememberTextMeasurer()
-    // A tick for each hole position the wheel passes on its way back.
-    LaunchedEffect(turn) {
-        snapshotFlow { floor(turn.value / RotaryHoleStep).toInt() }.distinctUntilChanged().collect {
-            if (returning) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
+    val colors = MaterialTheme.colorScheme
     Box(modifier.size(size).dialProbe("dial")) {
         Canvas(
-            Modifier.size(size).pointerInput(Unit) {
+            Modifier.size(size).pointerInput(reducedMotion) {
+                var returnMotion: Job? = null
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val c = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -360,20 +328,24 @@ private fun RotaryWheel(onDigit: (Char) -> Unit, size: Dp, modifier: Modifier) {
                     val digit = if (fromCentre in WheelInner..WheelOuter) rotaryDigitAt(angleOf(v)) else null
                     if (digit == null) return@awaitEachGesture
                     down.consume()
-                    returning = false
-                    scope.launch { turn.snapTo(0f) }
-                    val outcome = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                        var moved = false
-                        while (!moved) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
-                            if (!change.pressed) return@withTimeoutOrNull false
-                            moved = (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                            change.consume()
+                    returnMotion?.cancel()
+                    turn = 0f
+                    atStop = false
+                    activeDigit = digit
+                    try {
+                        var firstMove = down.position
+                        val outcome = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var moved = false
+                            while (!moved) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                                if (!change.pressed || change.isConsumed) return@withTimeoutOrNull false
+                                firstMove = change.position
+                                moved = (firstMove - down.position).getDistance() > viewConfiguration.touchSlop
+                                change.consume()
+                            }
+                            true
                         }
-                        true
-                    }
-                    when (outcome) {
-                        null -> {
+                        if (outcome == null) {
                             // Held without turning: the digit goes in directly.
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             enter(digit)
@@ -381,37 +353,46 @@ private fun RotaryWheel(onDigit: (Char) -> Unit, size: Dp, modifier: Modifier) {
                                 val e = awaitPointerEvent()
                                 e.changes.forEach { it.consume() }
                             } while (e.changes.any { it.id == down.id && it.pressed })
-                        }
-                        false -> Unit
-                        true -> {
+                        } else if (outcome) {
                             val start = angleOf(v)
                             val max = rotaryStopTravel(digit)
-                            var travel = 0f
-                            var atStop = false
-                            while (true) {
-                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                travel = rotaryTravel(start, angleOf(change.position - c), max, travel)
-                                if (change.positionChange() != Offset.Zero) change.consume()
-                                val reached = rotaryDigitOnRelease(digit, travel) != null
+                            fun move(position: Offset) {
+                                turn = rotaryTravel(start, angleOf(position - c), max, turn)
+                                val reached = rotaryDigitOnRelease(digit, turn) != null
                                 if (reached && !atStop) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 atStop = reached
-                                val now = travel
-                                scope.launch { turn.snapTo(now) }
                             }
-                            rotaryDigitOnRelease(digit, travel)?.let(enter)
-                            val from = travel
-                            scope.launch {
-                                turn.snapTo(from)
-                                returning = true
-                                turn.animateTo(0f, tween((from * 1.8f).toInt().coerceAtLeast(120), easing = LinearOutSlowInEasing))
-                                returning = false
+                            move(firstMove)
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break
+                                change.consume()
+                                if (!change.pressed) {
+                                    rotaryDigitOnRelease(digit, turn)?.let(enter)
+                                    break
+                                }
+                                move(change.position)
+                            }
+                        }
+                    } finally {
+                        activeDigit = null
+                        atStop = false
+                        val from = turn
+                        if (reducedMotion || from == 0f) turn = 0f else {
+                            returnMotion = scope.launch {
+                                var lastStep = floor(from / RotaryHoleStep).toInt()
+                                animate(from, 0f, animationSpec = tween((140f + from * 1.35f).toInt(), easing = FastOutSlowInEasing)) { value, _ ->
+                                    turn = value
+                                    val step = floor(value / RotaryHoleStep).toInt()
+                                    if (step < lastStep) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    lastStep = step
+                                }
                             }
                         }
                     }
                 }
             },
-        ) { drawWheel(turn.value, measurer) }
+        ) { drawWheel(turn, activeDigit, atStop, measurer, colors) }
         // Each hole is a button for TalkBack, named by its digit; the drawing has no semantics.
         val hole = size * (HoleRadius * 2f)
         for (d in RotaryDigits) {
@@ -431,19 +412,13 @@ private fun RotaryWheel(onDigit: (Char) -> Unit, size: Dp, modifier: Modifier) {
     }
 }
 
-private fun DrawScope.drawWheel(turn: Float, measurer: androidx.compose.ui.text.TextMeasurer) {
+private fun DrawScope.drawWheel(
+    turn: Float, activeDigit: Char?, atStop: Boolean, measurer: androidx.compose.ui.text.TextMeasurer, colors: ColorScheme,
+) {
     val r = size.minDimension / 2f
     val c = center
-    // The number plate, with each digit where its hole rests.
-    drawCircle(PlateRim, r * 1.0f, c)
-    drawCircle(Plate, r * 0.96f, c)
-    val digitStyle = TextStyle(color = Ink, fontSize = (r * 0.17f / density).sp, fontWeight = FontWeight.SemiBold)
-    for (d in RotaryDigits) {
-        val p = pointAt(c, r * HoleRing, rotaryHoleAngle(d))
-        val laid = measurer.measure(d.toString(), digitStyle)
-        drawText(laid, topLeft = Offset(p.x - laid.size.width / 2f, p.y - laid.size.height / 2f))
-    }
-    // The finger wheel, turned by the drag, with the holes cut through it.
+    drawCircle(colors.outlineVariant, r, c)
+    drawCircle(colors.surface, r * 0.98f, c)
     rotate(turn, c) {
         val wheel = Path().apply {
             fillType = PathFillType.EvenOdd
@@ -451,19 +426,24 @@ private fun DrawScope.drawWheel(turn: Float, measurer: androidx.compose.ui.text.
             addOval(Rect(c, r * WheelInner))
             for (d in RotaryDigits) addOval(Rect(pointAt(c, r * HoleRing, rotaryHoleAngle(d)), r * HoleRadius))
         }
-        drawPath(wheel, Wheel)
-        drawCircle(WheelEdge, r * WheelOuter, c, style = Stroke(r * 0.02f))
+        drawPath(wheel, colors.secondaryContainer)
+        drawCircle(colors.outline, r * WheelOuter, c, style = Stroke(r * 0.012f))
         for (d in RotaryDigits) {
-            drawCircle(Nickel.copy(alpha = 0.55f), r * HoleRadius, pointAt(c, r * HoleRing, rotaryHoleAngle(d)), style = Stroke(r * 0.018f))
+            val selected = d == activeDigit
+            drawCircle(if (selected) colors.primary else colors.outline, r * HoleRadius,
+                pointAt(c, r * HoleRing, rotaryHoleAngle(d)), style = Stroke(r * (if (selected) 0.035f else 0.018f)))
         }
-        // The centre card, with a fine ring.
-        drawCircle(Plate, r * 0.36f, c)
-        drawCircle(PlateRim, r * 0.36f, c, style = Stroke(r * 0.02f))
-        drawCircle(PlateRim, r * 0.22f, c, style = Stroke(r * 0.01f))
     }
-    // The finger stop: a nickel hook over the wheel's edge, past digit 1.
+    drawCircle(colors.surfaceContainer, r * 0.36f, c)
+    drawCircle(colors.outlineVariant, r * 0.36f, c, style = Stroke(r * 0.02f))
+    val digitStyle = TextStyle(color = colors.onSurface, fontSize = (r * 0.17f / density).sp, fontWeight = FontWeight.SemiBold)
+    for (d in RotaryDigits) {
+        val p = pointAt(c, r * HoleRing, rotaryHoleAngle(d) + turn)
+        val laid = measurer.measure(d.toString(), digitStyle)
+        drawText(laid, topLeft = Offset(p.x - laid.size.width / 2f, p.y - laid.size.height / 2f))
+    }
     val inner = pointAt(c, r * (HoleRing + HoleRadius * 0.2f), RotaryStopAngle)
     val outer = pointAt(c, r * 1.04f, RotaryStopAngle)
-    drawLine(NickelDark, inner, outer, strokeWidth = r * 0.075f, cap = StrokeCap.Round)
-    drawLine(Nickel, inner, outer, strokeWidth = r * 0.05f, cap = StrokeCap.Round)
+    drawLine(if (atStop) colors.primary else colors.onSurfaceVariant, inner, outer,
+        strokeWidth = r * 0.06f, cap = StrokeCap.Round)
 }

@@ -99,11 +99,14 @@ object AccountExportFolders {
         })
     }
 
-    internal suspend fun importFile(client: CoreClient, accountId: String, fd: Int, incremental: Boolean): FileImportStatus = lock.withLock {
+    internal suspend fun importFile(
+        client: CoreClient, accountId: String, fd: Int, incremental: Boolean, ownerProfileDigest: String?,
+    ): FileImportStatus = lock.withLock {
         client.request("directory.import", buildJsonObject {
             put("account_id", accountId)
             put("fd", fd)
             put("incremental", incremental)
+            facebookOwnerConsent(ownerProfileDigest)
         })
     }
 
@@ -299,5 +302,6 @@ internal actual fun ExportFolderControls(
     return { AccountExportFolders.stop(context, api.client, accountId) }
 }
 
-internal actual suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int, incremental: Boolean): FileImportStatus =
-    AccountExportFolders.importFile(api.client, accountId, fd, incremental)
+internal actual suspend fun importDirectoryFile(
+    api: Api, accountId: String, fd: Int, incremental: Boolean, ownerProfileDigest: String?,
+): FileImportStatus = AccountExportFolders.importFile(api.client, accountId, fd, incremental, ownerProfileDigest)

@@ -16,6 +16,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/people"
 	"most/core/sources/github"
 	"most/core/store"
 )
@@ -64,7 +65,8 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 		out, _ = json.Marshal(Response{Error: "invalid request: " + err.Error()})
 		return out
 	}
-	if req.Method == "messenger_history.restore" || req.Method == "archive.import_key.set" || req.Method == "archive.current.preview" {
+	switch req.Method {
+	case "analyzer.eval_replay", "analyzer.eval_candidate_replay", "messenger_history.restore", "archive.import_key.set", "archive.current.preview":
 		defer clear(req.Params)
 		defer clear(reqJSON)
 	}
@@ -76,8 +78,35 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 	if err != nil {
 		resp.Error = err.Error()
 		resp.ErrorCode = archiveErrorCode(req.Method, err)
+		if strings.HasPrefix(req.Method, "devicesync.") {
+			resp.ErrorCode = deviceSyncErrorCode(err)
+		}
 		if strings.HasPrefix(req.Method, "messenger_history.") {
 			resp.ErrorCode = messengerHistoryErrorCode(err)
+		}
+		if req.Method == "graph.story.load" {
+			switch {
+			case errors.Is(err, errInstagramStoryBusy):
+				resp.ErrorCode = "instagram_story_busy"
+			case errors.Is(err, errInstagramStorySpaced):
+				resp.ErrorCode = "instagram_story_spaced"
+			case errors.Is(err, errInstagramStoryPaused):
+				resp.ErrorCode = "instagram_story_paused"
+			case errors.Is(err, errInstagramStoryGone):
+				resp.ErrorCode = "instagram_story_gone"
+			}
+		}
+		if req.Method == "people.cluster_review_merge" {
+			switch {
+			case errors.Is(err, people.ErrSuggestionChanged):
+				resp.ErrorCode = "suggestion_changed"
+			case errors.Is(err, people.ErrContactMergeReviewRequired):
+				resp.ErrorCode = "confirm_reviewed_contacts"
+			case errors.Is(err, people.ErrContactMergeKeptApart):
+				resp.ErrorCode = "contacts_kept_apart"
+			case errors.Is(err, people.ErrContactMergeOutsideProfile):
+				resp.ErrorCode = "contacts_outside_profile"
+			}
 		}
 		c.log.Debug().Err(err).Str("method", req.Method).Msg("API call failed")
 	}
@@ -214,11 +243,22 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "logins.export", "logins.preview", "logins.restore", "logins.checklist", "logins.checklist_dismiss":
 		return c.handleLogins(method, params)
 
+	case "muxai.ask_from_page":
+		return c.handleMuxAIAskFromPage(ctx, params)
+
 	case "muxai.resolve_link":
 		return c.resolveMuxAILink(ctx, params)
 
-	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel",
-		"muxai.models", "muxai.discover_models", "muxai.set_model", "muxai.usage":
+	case "muxai.compaction_summary":
+		return c.muxAICompactionSummary(ctx, params)
+
+	case "muxchat.open":
+		return c.handleMuxChatOpen(ctx, params)
+
+	case "muxai.open", "muxai.providers", "muxai.add_endpoint", "muxai.update_endpoint", "muxai.new_chatgpt", "muxai.remove", "muxai.select", "muxai.decide", "muxai.cancel",
+		"muxai.granite.download", "muxai.granite.cancel",
+		"muxai.models", "muxai.discover_models", "muxai.set_model", "muxai.usage",
+		"muxai.endpoint_certificate", "muxai.trust_endpoint_certificate":
 		return c.handleMuxAI(method, params)
 
 	case "muxai.rules.list", "muxai.rules.pause", "muxai.rules.resume", "muxai.rules.delete", "muxai.rules.pause_all",
@@ -231,6 +271,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 	case "muxai.background.get", "muxai.background.set":
 		return c.handleMuxAIBackground(method, params)
+
+	case "muxai.instructions.list", "muxai.instructions.save", "muxai.instructions.delete":
+		return c.handleMuxAIInstructions(ctx, method, params)
+
+	case "muxai.freshness":
+		return c.handleMuxAIFreshness(ctx, params)
 
 	case "networks.list":
 		return c.networkList(), nil
@@ -256,6 +302,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return c.networkInfo("telegram"), nil
+
+	case "notifications.connection_status":
+		if !c.cfg.AndroidHost {
+			return nil, errors.New("Android connection status is unavailable")
+		}
+		return c.androidConnectionSnapshot(ctx)
 
 	case "accounts.list":
 		return c.listAccountViews(ctx)
@@ -310,6 +362,38 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return nil, c.loginCancel(p.LoginID)
+
+	case "analyzer.eval_replay", "analyzer.eval_candidate_replay":
+		return c.replayManagedAnalyzerEval(params, method == "analyzer.eval_candidate_replay")
+	case "analyzer.status", "analyzer.set_enabled", "analyzer.run_now", "analyzer.reviews", "analyzer.activity", "analyzer.prompt", "analyzer.eval_preview", "analyzer.eval_export", "analyzer.resolve":
+		return c.handleAnalyzerReadback(ctx, method, params)
+	case "muxai.incoming.status", "muxai.incoming.set_enabled", "muxai.incoming.run_now", "muxai.incoming.input":
+		return c.handleMuxAIIncoming(ctx, method, params)
+
+	case "followups.resolve_trigger", "followups.run_trigger", "followups.set_trigger", "followups.remove_trigger":
+		return nil, errors.New("Historical Matter triggers are retained for reference. Use Mux AI Scheduled for an explicit schedule")
+	case "followups.turn_prompt":
+		return c.inspectFollowupTurnPrompt(ctx, params)
+	case "followups.pending_review":
+		return map[string]any(nil), nil
+	case "followups.turn":
+		return c.handleFollowupTurn(ctx, params)
+	case "followups.notification.preview":
+		if c.cfg.MacHost {
+			return nil, errors.New("Matter notification previews are only available to the Mac window")
+		}
+		p, err := parse[struct {
+			Token string `json:"token"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		preview, _ := c.takeMatterNotice(ctx, p.Token)
+		return preview, nil
+	case "followups.list", "followups.get", "followups.timeline", "followups.get_many", "followups.create", "followups.command", "followups.dismiss",
+		"followups.update", "followups.attach", "followups.mark_read", "followups.triggers",
+		"followups.resolve_sync_conflict", "followups.tracking_candidates":
+		return c.handleInboxFollowups(ctx, method, params)
 
 	case "hub.list":
 		p, err := parse[struct {
@@ -415,10 +499,17 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		p.ArchiveProfile = c.archiveReadProfile(ctx, p.ProfileID)
 		return c.reads.ChannelTimeline(ctx, p.ConversationID, p.TimelineQuery)
 
+	case "channel.telegram_topics":
+		return c.handleTelegramTopics(ctx, params)
+
+	case "channel.thread_counts", "channel.thread_items", "channel.thread_send":
+		return c.handleChannelThread(ctx, method, params)
+
 	case "channel.items":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`
 			BeforeTS       int64  `json:"before_ts"`
+			BeforeID       int64  `json:"before_id"`
 			Limit          int    `json:"limit"`
 			ProfileID      string `json:"profile_id"`
 		}](params)
@@ -438,7 +529,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return items, err
 			}
 		}
-		return c.Store.ListItems(ctx, p.ConversationID, p.BeforeTS, p.Limit)
+		return c.Store.ListItemsBefore(ctx, p.ConversationID, p.BeforeTS, p.BeforeID, p.Limit)
 
 	case "channel.reveal_deleted":
 		p, err := parse[struct {
@@ -473,11 +564,13 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 	case "channel.send":
 		p, err := parse[struct {
-			ConversationID int64         `json:"conversation_id"`
-			Text           string        `json:"text"`
-			ReplyTo        string        `json:"reply_to"`
-			ProfileID      string        `json:"profile_id"`
-			Mentions       []mentionSpan `json:"mentions"`
+			ConversationID  int64         `json:"conversation_id"`
+			Text            string        `json:"text"`
+			ReplyTo         string        `json:"reply_to"`
+			ProfileID       string        `json:"profile_id"`
+			MuxAIReadOnly   bool          `json:"mux_ai_read_only"`
+			Mentions        []mentionSpan `json:"mentions"`
+			OpenedAccountID string        `json:"opened_account_id"`
 		}](params)
 		if err != nil {
 			return nil, err
@@ -485,19 +578,20 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if len(p.Mentions) > 0 {
 			return c.sendMentionText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo, p.Mentions)
 		}
-		return c.sendDirectText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo)
+		return c.sendComposerText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo, p.MuxAIReadOnly, p.OpenedAccountID)
 
 	case "channel.retry_send":
 		p, err := parse[struct {
-			ConversationID int64  `json:"conversation_id"`
-			ItemID         int64  `json:"item_id"`
-			ProfileID      string `json:"profile_id"`
-			NativeAttempt  int64  `json:"native_send_attempt"`
+			ConversationID  int64  `json:"conversation_id"`
+			ItemID          int64  `json:"item_id"`
+			ProfileID       string `json:"profile_id"`
+			NativeAttempt   int64  `json:"native_send_attempt"`
+			OpenedAccountID string `json:"opened_account_id"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.retryChatSend(p.ConversationID, p.ItemID, p.ProfileID, p.NativeAttempt)
+		return c.retryComposerChatSend(p.ConversationID, p.ItemID, p.ProfileID, p.NativeAttempt, p.OpenedAccountID)
 
 	case "channel.mark_read":
 		p, err := parse[struct {
@@ -536,21 +630,14 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		res, err := c.search(p.Query, p.Limit)
-		if err != nil || p.ProfileID == "" || p.ProfileID == store.EverythingProfile {
-			return res, err
-		}
-		convs, _, err := c.Store.ProfileScope(c.ctx, p.ProfileID)
-		if err != nil {
-			return nil, err
-		}
-		kept := res[:0]
-		for _, r := range res {
-			if r.Kind != "item" || r.Item != nil && convs[r.Item.ConversationID] {
-				kept = append(kept, r)
+		var convs map[int64]bool
+		if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+			convs, _, err = c.reads.ProfileScope(c.ctx, p.ProfileID)
+			if err != nil {
+				return nil, err
 			}
 		}
-		return kept, nil
+		return c.searchIn(c.reads, p.Query, p.Limit, convs)
 
 	case "scheduled.add":
 		p, err := parse[struct {
@@ -677,7 +764,8 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleOTP(method, params); ok {
 			return result, err
 		}
-		if (method == "imessage.cursor" || method == "imessage.ingest") && c.cfg.MacHost {
+		if (method == "imessage.cursor" || method == "imessage.ingest" ||
+			method == "imessage.caption_plan" || method == "imessage.caption_page") && c.cfg.MacHost {
 			c.macMessagesMu.Lock()
 			defer c.macMessagesMu.Unlock()
 			return c.handleMacMessages(method, params)
@@ -790,6 +878,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if strings.HasPrefix(method, "devicesync.") {
+			return c.handleDeviceSync(method, params)
+		}
 		if strings.HasPrefix(method, "kdeconnect.") {
 			if result, ok, err := c.handleKDEConnect(method, params); ok {
 				return result, err
@@ -882,8 +973,8 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 		}
 		return it, err
 	}
-	if localsendConversation(conv) || bitchatConversation(conv) || kdeconnectConversation(conv) || muxAIConversation(conv) {
-		return c.sendDirectText(convID, store.EverythingProfile, text, replyTo)
+	if localsendConversation(conv) || bitchatConversation(conv) || kdeconnectConversation(conv) || muxAIConversation(conv) || muxChatConversation(conv) {
+		return c.sendDirectText(convID, store.EverythingProfile, text, replyTo, false)
 	}
 	it, err := c.sendChatEvent(conv, localmx.TextEvent(id.RoomID(conv.NativeID), text, id.EventID(replyTo)))
 	if err == nil && clearDraft {
@@ -949,7 +1040,7 @@ func (c *Core) markRead(convID int64, auto bool) error {
 	if err != nil || conv == nil || conv.Kind == store.KindStoryFeed {
 		return err
 	}
-	if !store.IncognitoEligible(conv) {
+	if muxChatConversation(conv) || !store.IncognitoEligible(conv) {
 		return c.markReadLocally(conv)
 	}
 	withhold := c.chatMode(conv) == ModeNever
@@ -1002,17 +1093,24 @@ func (c *Core) markReadLocally(conv *store.Conversation) error {
 }
 
 type searchResult struct {
+	SnippetParts []searchSnippetPart `json:"snippet_parts,omitempty"`
 	*store.SearchHit
 	Item *store.Item `json:"item,omitempty"`
 }
 
-func (c *Core) search(q string, limit int) ([]*searchResult, error) {
-	return c.searchIn(c.Store, q, limit)
-}
-
 // searchIn runs the full-text search over st (the read pool for hub search).
-func (c *Core) searchIn(st *store.Store, q string, limit int) ([]*searchResult, error) {
-	hits, err := st.Search(c.ctx, q, limit)
+func (c *Core) searchIn(st *store.Store, q string, limit int, convs map[int64]bool) ([]*searchResult, error) {
+	hits, err := st.SearchScoped(c.ctx, q, limit, convs)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, h := range hits {
+		if h.Kind == "item" {
+			ids = append(ids, h.Ref)
+		}
+	}
+	items, err := st.SearchResultItems(c.ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -1020,7 +1118,9 @@ func (c *Core) searchIn(st *store.Store, q string, limit int) ([]*searchResult, 
 	for _, h := range hits {
 		r := &searchResult{SearchHit: h}
 		if h.Kind == "item" {
-			r.Item, _ = st.GetItem(c.ctx, h.Ref)
+			if r.Item = items[h.Ref]; r.Item == nil {
+				continue
+			}
 		}
 		out = append(out, r)
 	}

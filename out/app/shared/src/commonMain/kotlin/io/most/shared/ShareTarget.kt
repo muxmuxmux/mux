@@ -237,22 +237,23 @@ object ShareHook {
  * opens for it (ComposerMediaButtons). The text goes in through the core draft instead.
  */
 object ShareLaunch {
-    private var pending: Pair<String, List<PickedFile>>? = null
+    private data class Pending(val destination: String, val profile: String, val files: List<PickedFile>)
+    private var pending: Pending? = null
 
     /** Bumped on each share, so an already open composer reloads its draft. */
     var revision by mutableIntStateOf(0)
         private set
 
-    fun offer(destination: ShareDestination, files: List<PickedFile>) {
-        pending = if (files.isEmpty()) null else destination.key to files
+    fun offer(destination: ShareDestination, files: List<PickedFile>, profile: String = GlobalProfileId) {
+        pending = if (files.isEmpty()) null else Pending(destination.key, profile, files)
         revision++
     }
 
-    fun take(key: String?): List<PickedFile> {
+    fun take(key: String?, profile: String = GlobalProfileId): List<PickedFile> {
         val p = pending ?: return emptyList()
-        if (key == null || p.first != key) return emptyList()
+        if (key != p.destination || profile != p.profile) return emptyList()
         pending = null
-        return p.second
+        return p.files
     }
 }
 

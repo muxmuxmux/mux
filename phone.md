@@ -62,11 +62,14 @@ The call history is a network like the others, named **Phone**, with the phone g
   phone icon, like any network's (see [login-and-health.md](login-and-health.md#accounts-page)).
   Before the history is used, **Use phone call history** sits in that card.
 - The channel rail has a **Phone** group, with the call history as its one member, once the
-  account exists (see
-  [views.md](views.md#channel-rail)), and the filter panel a **Phone** network filter. Both filter
-  the hub to the threads with phone calls: a number's own thread, and the people and merged threads
-  whose calls are among their conversations. A person opened from there shows only their calls,
-  like any network filter (see [views.md](views.md#search-in-conversation)).
+  account exists (see [views.md](views.md#channel-rail)). On devices with a dialer, the Phone page
+  opens with a narrow, centered floating pad at the bottom. Keypad is the default and Rotary uses
+  the same card width. The full-width list remains visible above and beside the pad. Scroll a
+  covered row above the pad to use all of its controls. **Call history** switches
+  to the filtered thread list and **Dial pad** brings back the keys and typed number. In short
+  windows, scroll the page to reach every control.
+  The Phone network filter still shows the threads with phone calls. A person opened from call
+  history or the filter shows only their calls (see [views.md](views.md#search-in-conversation)).
 
 ## Duplicates
 
@@ -160,11 +163,26 @@ Without the role, everything above works as described and the phone's own dialer
 - `mux`'s dial pad (opened by `ACTION_DIAL`, a `tel:` link, Call, Call back, or the hub's **Dial pad** button; see
   [views.md](views.md#hub-search)) places the call with `TelecomManager.placeCall` when the user taps
   **Call**.
+- An empty dial pad shows the most recent distinct numbers from the device's saved call history
+  in the active profile, newest first, when call history access is on. Withheld and unavailable
+  numbers are omitted. Tap a row to fill the number, or tap its **Call** button to call it.
+- Typing in the dial pad searches saved contacts with a dialable number in the active profile.
+  Match by name, digits within a number, or the letters on the keys (T9). Number matches come
+  first. Contacts and recents come from local data. Contacts access is required to use the
+  phone's address book. Formatting separators and equivalent `+` or `00` prefixes do not affect
+  an international number match. Saved numbers in the configured phone region also match their
+  national spelling. Matching keys never change the number sent to the dialer.
 - The dial pad uses three equal columns of circular keys with numbers and letters.
+  On the Phone page, the centered floating keypad leaves the list visible behind it and spaces
+  its keys evenly across and down. On phone-sized views, the gap below the card matches its
+  side gutters. Wide or height-limited views keep the pad close enough to the bottom for the
+  list to remain visible, and short views scroll to the controls. Inside the card, the bottom
+  controls have the same inset below them as at the sides. Use the editable field above the
+  list or the Hub search field
+  to enter and edit the number. The standalone dial screen shows the number above its keypad.
   A slightly larger circular **Call** sits in the centre of the bottom row, with the contact
-  button on the left and backspace on the right. This layout is shared by the phone app and
-  the Hub. The rotary wheel keeps its own shape and uses the same circular standalone Call
-  control when touch exploration is on.
+  button on the left and backspace on the right. The rotary wheel keeps its own shape and uses
+  the same circular standalone Call control when touch exploration is on.
 - The contact button appears as a person with a plus as soon as a digit is typed. It changes
   to a plain person only for a unique exact normalized match in the active profile. Tapping
   opens the existing mux contact or a temporary profile for the typed number. The temporary
@@ -186,22 +204,22 @@ Without the role, everything above works as described and the phone's own dialer
 
 ### Rotary dial
 
-With **Dial pad style** set to **Rotary**, the dial pad shows a drawn vintage telephone in place
-of the 12 keys and the green **Call**. The typed number, the matches, **Message**, the contact
-button and ⌫ stay as on the keypad. The phone is original vector art drawn by `mux`, with no bitmaps and no copy of any
-product's design. Its parts are a desk-phone body, a handset resting in its cradle on top and a
-finger wheel on the front.
+With **Dial pad style** set to **Rotary**, a compact telephone in the app's theme replaces the
+12 keys and the green **Call**. The typed number, matches, message action, contact button and ⌫
+remain available. A handset rests above a circular finger wheel. The digits follow the wheel
+as it turns and return to their starting positions afterward.
 
 **Regular dial pad** below the rotary phone switches to Keypad for the open dial pad. The typed
 number stays in place and Keypad has no style button. Close the dial pad and reopen it to use
 the style selected in **More → Accounts → Phone → Dial pad style**.
 
-- **The wheel** has ten finger holes, with a digit under each hole. 1 is nearest the metal finger
+- **The wheel** has ten numbered finger holes. 1 is nearest the finger
   stop at the lower right, and the digits run counter-clockwise from it to 0, which is farthest away.
 - **Dialling:** the user puts a finger in a hole and turns the wheel clockwise to the finger stop.
-  On release the digit is entered, and the wheel springs back with a soft tick and a haptic click
-  for each position it passes. A turn released short of the stop, or a turn
-  counter-clockwise, enters nothing.
+  The selected hole is highlighted and the stop lights up when it is reached. On release the
+  digit is entered and the wheel returns with haptic ticks. A canceled turn, a turn released short
+  of the stop, or a counter-clockwise turn enters nothing. With reduced motion, the wheel resets
+  immediately.
 - **Holding** a hole enters its digit at once, with no turn. The wheel has no +. A number that
   needs one comes from a link, a contact or the Keypad style.
 - **Calling:** the user swipes the handset up off the cradle. It follows the finger. Released past
@@ -211,7 +229,8 @@ the style selected in **More → Accounts → Phone → Dial pad style**.
   handset picks the SIM, as holding **Call** does. Released below the threshold, it drops back
   into the cradle. With no number typed, the handset does not lift.
 - **Hint:** until the user first places a call by lifting the handset, an animated up-arrow and
-  **Lift the handset to call** show above the handset. After that first call the hint fades
+  **Lift the handset to call** show above the handset. The handset and hint highlight when a
+  number is ready to call. After that first call the hint fades
   away. The device remembers this alongside the dial pad style.
 - **Accessibility:** each hole is a button for TalkBack named by its digit, and activating it enters
   the digit. The handset's label says to lift it to call. While a touch-exploration screen reader is
@@ -283,6 +302,12 @@ middle part scrolls, and **End** stays in place.
   uses `setAudioRoute` with `requestBluetoothAudio` for a named Bluetooth device.
 - The proximity sensor turns the screen off while the phone is at the ear. That applies only while
   the earpiece is the active route and the call is dialing or active.
+
+**When the last cellular call ends.** Keep the caller visible for three seconds, even if
+the remote caller hangs up immediately after answer. Show **Call ended**, a countdown and
+**Close**. **Message** and **Contact info** remain available for a known number. Hide live
+call controls and release the proximity sensor. A new call immediately replaces the ended
+screen. Nothing is sent or opened unless the user taps its action.
 
 **Elsewhere.**
 

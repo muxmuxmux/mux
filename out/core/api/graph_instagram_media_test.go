@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/responses"
 
@@ -83,6 +84,7 @@ func TestInstagramStoryRenditionFallback(t *testing.T) {
 					resp.StatusCode = http.StatusOK
 				case "/limited":
 					resp.StatusCode = http.StatusTooManyRequests
+					resp.Header.Set("Retry-After", "172800")
 				case "/redirect":
 					resp.StatusCode = http.StatusFound
 					resp.Header.Set("Location", "https://test.cdninstagram.com/redirected")
@@ -97,6 +99,12 @@ func TestInstagramStoryRenditionFallback(t *testing.T) {
 			}
 			if tc.wantErr == nil && (string(data) != jpeg || kind != "image" || mime != "image/jpeg") {
 				t.Fatalf("unexpected rendition with kind %q, MIME %q and %d bytes", kind, mime, len(data))
+			}
+			if errors.Is(tc.wantErr, networks.ErrInstagramStoryRateLimit) {
+				var backoff networks.InstagramStoryBackoff
+				if !errors.As(err, &backoff) || backoff.Wait != 48*time.Hour {
+					t.Fatalf("CDN Retry-After was discarded: %v", err)
+				}
 			}
 		})
 	}

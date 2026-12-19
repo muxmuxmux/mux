@@ -578,7 +578,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, ok, err
 		}
-		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		accounts, err := c.storyProfileAccounts(ctx, p.ProfileID)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -596,7 +596,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, ok, err
 		}
-		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		accounts, err := c.storyProfileAccounts(ctx, p.ProfileID)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -622,7 +622,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, ok, err
 		}
-		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		accounts, err := c.storyProfileAccounts(ctx, p.ProfileID)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -638,10 +638,10 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		return nil, ok, err
 
 	case "graph.instagram_stories.refresh":
-		return nil, ok, c.refreshInstagramStories(ctx, true)
+		return nil, ok, c.refreshInstagramStories(ctx)
 
 	case "graph.stories.refresh":
-		c.requestStoryRefresh()
+		c.requestManualStoryRefresh()
 		return nil, ok, nil
 
 	case "graph.story.prefetch":
@@ -662,16 +662,64 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		c.storyPrefetch.cancel(p.Viewer)
 		return nil, ok, nil
 
-	case "graph.story.load":
+	case "graph.story.select", "graph.story.instagram_select":
+		p, err := parse[storyViewerSelection](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		instagram := strings.HasPrefix(p.Key, "ig:")
+		if !instagram && (method == "graph.story.instagram_select" || !strings.HasPrefix(p.Key, "fb:") && !strings.HasPrefix(p.Key, "tg:")) {
+			return nil, ok, errors.New("invalid story provider")
+		}
+		if p.Viewer == "" || len(p.Viewer) > 64 || p.PersonID <= 0 || len(p.Key) > 256 {
+			return nil, ok, errors.New("invalid story selection")
+		}
+		if err := c.checkStoryViewer(ctx, p.ActiveProfile, instagram); err != nil {
+			return nil, ok, err
+		}
+		return c.storyViewers.selectStory(ctx, p), ok, nil
+
+	case "graph.story.clear", "graph.story.instagram_clear":
 		p, err := parse[struct {
-			PersonID  int64  `json:"person_id"`
-			Key       string `json:"key"`
-			ProfileID string `json:"profile_id"`
+			Viewer string `json:"viewer"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		accounts, _, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		c.storyViewers.clear(p.Viewer)
+		return nil, ok, nil
+
+	case "graph.story.load":
+		p, err := parse[struct {
+			PersonID      int64  `json:"person_id"`
+			Key           string `json:"key"`
+			ProfileID     string `json:"profile_id"`
+			ActiveProfile string `json:"active_profile_id"`
+			Viewer        string `json:"viewer"`
+			Selection     uint64 `json:"selection"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		instagram := strings.HasPrefix(p.Key, "ig:")
+		accountProfile := p.ProfileID
+		if instagram || p.Viewer != "" || p.Selection != 0 {
+			selected := storyViewerSelection{Viewer: p.Viewer, PersonID: p.PersonID, Key: p.Key, ActiveProfile: p.ActiveProfile}
+			selectedCtx, keep := c.storyViewers.contextFor(selected, p.Selection)
+			if !keep || (p.ProfileID != "" && p.ProfileID != p.ActiveProfile) {
+				return nil, ok, errors.New("story selection changed")
+			}
+			if err := c.checkStoryViewer(selectedCtx, p.ActiveProfile, instagram); err != nil {
+				return nil, ok, err
+			}
+			ctx, accountProfile = selectedCtx, p.ActiveProfile
+		}
+		if instagram {
+			err = c.loadInstagramStory(ctx, p.PersonID, p.Key, p.ActiveProfile)
+			c.logStoryLoad("instagram", err)
+			return nil, ok, err
+		}
+		accounts, err := c.storyProfileAccounts(ctx, accountProfile)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -679,16 +727,11 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			if c.storyPrefetch.wait(ctx, p.ProfileID, p.PersonID, p.Key) {
 				return nil, ok, nil
 			}
+			if err := ctx.Err(); err != nil {
+				return nil, ok, err
+			}
 			err = c.loadMessengerStory(ctx, p.PersonID, p.Key, accounts)
 			c.logStoryLoad("messenger", err)
-			return nil, ok, err
-		}
-		if strings.HasPrefix(p.Key, "ig:") {
-			if c.storyPrefetch.wait(ctx, p.ProfileID, p.PersonID, p.Key) {
-				return nil, ok, nil
-			}
-			err = c.loadInstagramStory(ctx, p.PersonID, p.Key, accounts)
-			c.logStoryLoad("instagram", err)
 			return nil, ok, err
 		}
 		return nil, ok, c.loadTelegramStory(ctx, p.PersonID, p.Key, accounts)

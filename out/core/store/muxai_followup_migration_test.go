@@ -37,8 +37,9 @@ func checkFollowupsAtV57(t *testing.T, ctx context.Context, db *sql.DB, s *Store
 		}
 	}
 	var v int
-	if err := db.QueryRowContext(ctx, `SELECT version FROM most_version`).Scan(&v); err != nil || v != schemaVersion {
-		t.Fatalf("version %d, %v", v, err)
+	want := CurrentSchemaVersion()
+	if err := db.QueryRowContext(ctx, `SELECT version FROM most_version`).Scan(&v); err != nil || v != want {
+		t.Fatalf("version %d, %v; want %d", v, err, want)
 	}
 	var followups int
 	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_muxai_followup`).Scan(&followups)

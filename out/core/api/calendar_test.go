@@ -50,11 +50,11 @@ func TestCalendarAPI(t *testing.T) {
 
 	// With no stored choice, the future personal alert is scheduled normally.
 	c.fireCalendar()
-	if next := c.nextCalendarDue(); next != now+4*minute {
-		t.Fatalf("next reminder with default settings = %d, want %d", next, now+4*minute)
+	if next := c.nextCalendarDue(); next != now+3*minute {
+		t.Fatalf("next activity with default settings = %d, want %d", next, now+3*minute)
 	}
 	_ = json.Unmarshal(call(t, c, "calendar.set_reminders", map[string]any{"on": false}), &settings)
-	if settings.Reminders || settings.Calendars[0].Notify || c.nextCalendarDue() != 0 {
+	if settings.Reminders || settings.Calendars[0].Notify || c.nextCalendarDue() != now+3*minute {
 		t.Fatalf("explicit global off: %+v", settings)
 	}
 
@@ -70,8 +70,8 @@ func TestCalendarAPI(t *testing.T) {
 	if !settings.Calendars[2].Notify || settings.Calendars[0].Notify {
 		t.Fatalf("per-calendar notify: %+v", settings)
 	}
-	if next := c.nextCalendarDue(); next != 0 {
-		t.Errorf("every event has surfaced and no reminder is still due: next %d", next)
+	if next := c.nextCalendarDue(); next != now+3*minute {
+		t.Errorf("start still wakes even without a pending notification: next %d", next)
 	}
 	_ = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-6*minute))
 	c.fireCalendar()
@@ -138,5 +138,46 @@ func TestCalendarParticipantChatsRejectInactiveProfile(t *testing.T) {
 	payload["profile_id"] = store.GlobalProfile
 	if raw := call(t, c, "calendar.participant_chats", payload); string(raw) != "{}" {
 		t.Fatalf("unmatched addresses should return an empty object: %s", raw)
+	}
+}
+
+func TestCalendarParticipantAvatarsRequireActiveProfileAndVisibleCalendar(t *testing.T) {
+	c, _ := newBareCore(t)
+	payload := map[string]any{
+		"profile_id": store.EverythingProfile, "calendar_id": "1", "account_id": "androidcalendar:fixture",
+		"emails": []string{"fixture@example.com"},
+	}
+	if err := callErr(c, "calendar.participant_avatars", payload); err == "" {
+		t.Fatal("requested profile bypassed active profile")
+	}
+	payload["profile_id"] = store.GlobalProfile
+	if raw := call(t, c, "calendar.participant_avatars", payload); string(raw) != "[]" {
+		t.Fatalf("unavailable calendar should return no avatar matches: %s", raw)
+	}
+	payload["emails"] = make([]string, 9)
+	if err := callErr(c, "calendar.participant_avatars", payload); err == "" {
+		t.Fatal("accepted an unbounded avatar request")
+	}
+}
+
+func TestCalendarParticipantContactsRequireActiveProfileAndBoundTheBatch(t *testing.T) {
+	c, _ := newBareCore(t)
+	payload := map[string]any{"profile_id": store.EverythingProfile, "emails": []string{"fixture@example.com"}}
+	if callErr(c, "calendar.participant_contacts", payload) == "" {
+		t.Fatal("requested profile bypassed active profile")
+	}
+	payload["profile_id"] = store.GlobalProfile
+	if raw := call(t, c, "calendar.participant_contacts", payload); string(raw) != "{}" {
+		t.Fatalf("unmatched addresses should return an empty object: %s", raw)
+	}
+	if err := c.Store.SetPref(c.ctx, "", "profile.active", "deleted-fixture-profile"); err != nil {
+		t.Fatal(err)
+	}
+	if raw := call(t, c, "calendar.participant_contacts", payload); string(raw) != "{}" {
+		t.Fatalf("Global fallback no longer accepts participant reads: %s", raw)
+	}
+	payload["emails"] = make([]string, 101)
+	if callErr(c, "calendar.participant_contacts", payload) == "" {
+		t.Fatal("accepted an unbounded contact request")
 	}
 }

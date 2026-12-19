@@ -157,14 +157,14 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if err != nil || len(body) > maxBody {
-		s.statusEntry(client.ID, "request too large or unreadable")
+		s.opts.Logf("mcp: request too large or unreadable")
 		writeJSON(w, http.StatusRequestEntityTooLarge, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"),
 			Error: &rpcError{Code: -32600, Message: "request too large"}})
 		return
 	}
 	var req rpcRequest
 	if err := json.Unmarshal(body, &req); err != nil || req.JSONRPC != "2.0" || req.Method == "" {
-		s.statusEntry(client.ID, "invalid request")
+		s.opts.Logf("mcp: invalid JSON-RPC request")
 		writeJSON(w, http.StatusBadRequest, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"),
 			Error: &rpcError{Code: -32600, Message: "invalid JSON-RPC request"}})
 		return
@@ -211,15 +211,6 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) statusEntry(clientID, status string) {
-	e := &Entry{ClientID: clientID, Time: s.now(), Kind: "status", Status: status}
-	if err := s.db.addEntry(context.Background(), e, s.now()); err != nil {
-		s.recordStorageFailure(err)
-	} else {
-		s.opts.Emit("mcp.activity", e)
-	}
-}
-
 func (s *Server) initialize(w http.ResponseWriter, c *Client, params json.RawMessage) any {
 	var p struct {
 		ProtocolVersion string `json:"protocolVersion"`
@@ -244,13 +235,8 @@ func (s *Server) initialize(w http.ResponseWriter, c *Client, params json.RawMes
 	s.mcpSessions[sid] = &mcpSession{clientID: c.ID, created: now, lastSeen: now}
 	s.mu.Unlock()
 	w.Header().Set("Mcp-Session-Id", sid)
-	e := &Entry{ClientID: c.ID, Time: now, Kind: "connected", Status: "connected"}
-	if err := s.db.addEntry(context.Background(), e, now); err != nil {
-		s.recordStorageFailure(err)
-	} else {
-		s.opts.Emit("mcp.activity", e)
-	}
-	s.emitClients()
+	s.opts.Logf("mcp: client initialized")
+	s.emitClientList(ClientConnectionEvent)
 	version2 := s.opts.Version
 	if version2 == "" {
 		version2 = "0"

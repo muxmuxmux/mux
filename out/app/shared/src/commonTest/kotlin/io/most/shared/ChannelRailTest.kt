@@ -75,17 +75,17 @@ class ChannelRailTest {
     @Test
     fun theTopSectionIsInItsOrderWithEveryEntryShown() {
         val all = railViews(RailViewState(drafts = 2, graphOn = true, scheduled = 1, snoozed = 3, requests = true))
-        assertEquals(listOf(RailView.Inbox, RailView.Drafts, RailView.Map, RailView.Network, RailView.SendLater, RailView.Snoozed,
+        assertEquals(listOf(RailView.Inbox, RailView.Drafts, RailView.FollowUps, RailView.Map, RailView.Network, RailView.SendLater, RailView.Snoozed,
             RailView.Archived, RailView.Muted, RailView.Requests), all)
-        assertEquals(listOf("Inbox", "Drafts", "Map", "Graph", "Send later", "Snoozed", "Archived", "Muted", "Requests"), all.map { it.label })
+        assertEquals(listOf("Inbox", "Drafts", "Matters", "Map", "Graph", "Send later", "Snoozed", "Archived", "Muted", "Requests"), all.map { it.label })
     }
 
     @Test
     fun scheduledAndSnoozedRowsStayAvailableWithZeroPendingItems() {
         val empty = railViews(RailViewState())
-        assertEquals(listOf(RailView.Inbox, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted), empty)
+        assertEquals(listOf(RailView.Inbox, RailView.FollowUps, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted), empty)
         // Map follows Graph alone.
-        assertEquals(listOf(RailView.Inbox, RailView.Map, RailView.Network, RailView.SendLater, RailView.Snoozed,
+        assertEquals(listOf(RailView.Inbox, RailView.FollowUps, RailView.Map, RailView.Network, RailView.SendLater, RailView.Snoozed,
             RailView.Archived, RailView.Muted), railViews(RailViewState(graphOn = true)))
         assertEquals(empty, railViews(RailViewState(scheduled = 1, snoozed = 1)))
     }
@@ -153,9 +153,9 @@ class ChannelRailTest {
     @Test
     fun railFiltersKeepTheirRememberedKeysLabelsAndEmptyTexts() {
         // The keys are stored as hub.channel, so Drafts and Muted keep theirs.
-        assertEquals(listOf("drafts", "snoozed", "archived", "muted", "mentions", "requests"), railFilterChannels.map { it.key })
-        assertEquals(listOf("Drafts", "Snoozed", "Archived", "Muted", "Mentions", "Requests"), railFilterChannels.map { it.label })
-        assertEquals(listOf("No drafts", "Nothing snoozed", "Nothing archived", "No muted chats", "No unread mentions", "No requests"), RailFilter.entries.map { it.emptyText })
+        assertEquals(listOf("drafts", "followups", "snoozed", "archived", "muted", "mentions", "requests"), railFilterChannels.map { it.key })
+        assertEquals(listOf("Drafts", "Matters", "Snoozed", "Archived", "Muted", "Mentions", "Requests"), railFilterChannels.map { it.label })
+        assertEquals(listOf("No drafts", "No Matters", "Nothing snoozed", "Nothing archived", "No muted chats", "No unread mentions", "No requests"), RailFilter.entries.map { it.emptyText })
         assertTrue(DraftsChannel.drafts)
         assertFalse(ArchivedChannel.drafts)
         // Every filter is reachable from its rail entry.

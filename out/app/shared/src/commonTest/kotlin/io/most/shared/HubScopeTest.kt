@@ -90,6 +90,16 @@ class HubScopeTest {
     }
 
     @Test
+    fun hubDraftResumesTheExactVisibleChannel() {
+        val row = nadja.copy(conversationId = 7, conversationIds = listOf(7, 9), draft = "Example", draftConversationId = 9)
+        assertEquals(9L, row.visibleDraftChannel())
+        assertEquals(null, row.copy(conversationIds = listOf(7)).visibleDraftChannel())
+        assertEquals(null, row.copy(draftConversationId = 0).visibleDraftChannel())
+        assertEquals(null, row.copy(draft = "").visibleDraftChannel())
+        assertEquals(Screen.Person(42), threadScreen(row))
+    }
+
+    @Test
     fun steamSearchOpensMergedPersonButConcreteChatStaysConcrete() {
         val steam = "steam/76561197960265770"
         val merged = Thread(id = "p:42", kind = "person", personId = 42, networks = listOf("steam", "telegram"))

@@ -112,8 +112,19 @@ func TestRankingDiversity(t *testing.T) {
 }
 
 func TestSnippet(t *testing.T) {
-	s := snippet("one two three four five six seven Šimon nine ten eleven twelve thirteen fourteen fifteen", "simon")
-	if s != "…three four five six seven [Šimon] nine ten eleven twelve thirteen fourteen…" {
+	s, parts := searchSnippet("one two three four five six 七 [Šimon] nine zehn eleven twelve thirteen fourteen fifteen", "simon 七")
+	if s != "…two three four five six 七 [Šimon] nine zehn eleven twelve thirteen…" {
 		t.Fatalf("snippet %q", s)
+	}
+	var text strings.Builder
+	var matches []string
+	for _, part := range parts {
+		text.WriteString(part.Text)
+		if part.Match {
+			matches = append(matches, part.Text)
+		}
+	}
+	if text.String() != s || strings.Join(matches, "|") != "七|Šimon" {
+		t.Fatalf("structured snippet does not preserve punctuation and Unicode matches: %+v", parts)
 	}
 }

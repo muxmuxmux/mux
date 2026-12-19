@@ -67,9 +67,19 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		if err = c.Store.SetSourceStateJSON(ctx, req.Network, "calendars", req.Calendars); err != nil {
 			return nil, true, err
 		}
+		var analyzerPrior analyzerCalendarWindow
+		_, _ = c.Store.SourceStateJSON(ctx, req.Network, "analyzer_observed_window", &analyzerPrior)
 		res, err := devicecalendar.Sync(ctx, c.Store, &req)
 		if err != nil {
 			return nil, true, err
+		}
+		if req.WindowEnd > req.WindowStart {
+			baseline := analyzerCalendarWindow{Start: req.WindowStart, End: req.WindowEnd, Calendars: res.IncludedCalendars}
+			if err := c.Store.SetSourceStateJSON(ctx, req.Network, "analyzer_observed_window", baseline); err != nil {
+				c.log.Warn().Msg("Analyzer could not record the calendar sync window")
+			} else {
+				c.observeAnalyzerCalendarSnapshot(ctx, res.ChangedEvents, analyzerPrior)
+			}
 		}
 		if req.Network == devicecalendar.NetworkAndroid && req.WindowEnd > req.WindowStart {
 			if err := c.Store.SetSourceStateJSON(ctx, req.Network, "notice_sync_window", calendarNoticeSyncWindow{
@@ -143,6 +153,10 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		res, err := c.pendingCalendarNotices()
 		return res, true, err
 
+	case "calendar.reminder_avatar_candidates":
+		res, err := c.calendarReminderAvatarCandidates()
+		return res, true, err
+
 	case "calendar.reminder_ack":
 		p, err := parse[struct {
 			Key string `json:"key"`
@@ -155,6 +169,10 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 
 	case "calendar.workspace", "calendar.workspace_visibility", "calendar.workspace_default":
 		res, err := c.handleCalendarWorkspace(method, params)
+		return res, true, err
+
+	case "calendar.timeline_occurrence":
+		res, err := c.calendarTimelineOccurrence(params)
 		return res, true, err
 
 	case "calendar.participant_chats":
@@ -197,6 +215,58 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		}
 		res, err := c.reads.CalendarEventAvatarMembers(ctx, p.ItemID, p.ProfileID)
 		return res, true, err
+	case "calendar.participant_device_contact":
+		res, err := c.calendarParticipantDeviceContact(ctx, params)
+		return res, true, err
+
+	case "calendar.participant_contacts":
+		res, err := c.calendarParticipantContacts(ctx, params)
+		return res, true, err
+
+	case "calendar.participant_avatars":
+		p, err := parse[struct {
+			ProfileID  string   `json:"profile_id"`
+			CalendarID string   `json:"calendar_id"`
+			AccountID  string   `json:"account_id"`
+			Emails     []string `json:"emails"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		if len(p.Emails) > 8 {
+			return nil, true, fmt.Errorf("too many participant addresses")
+		}
+		if err = c.checkCompareProfile(ctx, p.ProfileID); err != nil {
+			return nil, true, err
+		}
+		workspace, err := c.calendarWorkspace(p.ProfileID)
+		if err != nil {
+			return nil, true, err
+		}
+		visible := false
+		for _, cal := range workspace.Calendars {
+			if cal.Shown && cal.ID == p.CalendarID && cal.AccountID == p.AccountID && cal.Source != "subscription" {
+				visible = true
+				break
+			}
+		}
+		if !visible {
+			return []store.AvatarMember{}, true, nil
+		}
+		emails := make([]string, 0, len(p.Emails))
+		for _, raw := range p.Emails {
+			if email := calendarAudienceEmail(raw); email != "" {
+				emails = append(emails, strings.ToLower(email))
+			}
+		}
+		res, err := c.reads.CalendarParticipantAvatars(ctx, p.ProfileID, emails)
+		if err != nil {
+			return nil, true, err
+		}
+		if err = c.checkCompareProfile(ctx, p.ProfileID); err != nil {
+			return nil, true, err
+		}
+		return res, true, nil
 
 	case "calendar.sources":
 		res, err := c.calendarActivitySources(params)
@@ -418,9 +488,9 @@ func (c *Core) eventReminders(prefs map[string]string, since, startTo int64) ([]
 }
 
 // nextCalendarDue is when the calendar next needs the core awake: the next surface time (an event
-// enters the inbox) or the next event reminder. 0 means never.
+// enters or moves in the inbox) or the next event reminder. 0 means never.
 func (c *Core) nextCalendarDue() int64 {
-	now := time.Now().UnixMilli()
+	now := c.now().UnixMilli()
 	next, err := c.Store.NextEventSurface(c.ctx, now)
 	if err != nil {
 		return 0
@@ -449,7 +519,7 @@ func (c *Core) fireCalendar() {
 	// The timer loop and the platform's alarm may both call this; one at a time fires each once.
 	calendarFireMu.Lock()
 	defer calendarFireMu.Unlock()
-	now := time.Now().UnixMilli()
+	now := c.now().UnixMilli()
 	if n, err := c.Store.RefreshEventActivity(c.ctx, now); err != nil {
 		if c.ctx.Err() == nil {
 			c.log.Warn().Err(err).Msg("Failed to refresh event threads")

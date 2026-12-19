@@ -66,6 +66,7 @@ func TestWhatsAppStorySeenUsesExactProfileAndBridgeReceiver(t *testing.T) {
 		BridgeID: network, LoginID: string(first.ID)}); err != nil {
 		t.Fatal(err)
 	}
+	call(t, c, "account.set_prefs", map[string]any{"account_id": account, "stories_enabled": true})
 	portal := networkid.PortalKey{ID: "status@broadcast", Receiver: first.ID}
 	wrongPortal := networkid.PortalKey{ID: portal.ID, Receiver: second.ID}
 	for _, key := range []networkid.PortalKey{portal, wrongPortal} {

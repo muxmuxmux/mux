@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"most/core/prompts"
 	tb "most/core/toolbroker"
 )
 
@@ -164,8 +167,9 @@ func (d *Device) Register(b *tb.Broker) error {
 	d.mu.Unlock()
 	for _, t := range catalog {
 		t := t
+		declaration := prompts.MustTool(strings.ReplaceAll(t.Name, ".", "__"))
 		bt := tb.Tool{
-			Name: t.Name, Title: t.Title, Description: t.Description, Input: json.RawMessage(t.Schema),
+			Name: t.Name, Title: t.Title, Description: declaration.Description, Input: declaration.Input,
 			Scopes: []tb.Scope{tb.Scope(t.Scope())}, Profile: tb.ProfileNone, Interactive: true,
 			Annotations: tb.Annotations{ReadOnly: t.Class == ResultCoarse, Idempotent: t.Class == ResultCoarse},
 		}
@@ -273,10 +277,22 @@ func (d *Device) execute(ctx context.Context, t *Tool, c *tb.Call) (*tb.Result, 
 	// A user-approved value is for the current turn only: the broker keeps it out of activity and
 	// stored outcomes, and the engine out of history, compaction and logs.
 	res.Sensitive = t.Class == ResultValue && carriesValue(r.data)
-	if err := res.SetData(r.data); err != nil {
+	res.Data, err = renderResult(t, r.data)
+	if err != nil {
 		return nil, tb.Errorf(tb.ErrInternal, "internal error")
 	}
 	return res, nil
+}
+
+func renderResult(t *Tool, data map[string]any) (json.RawMessage, error) {
+	values := maps.Clone(data)
+	for i, key := range slices.Sorted(maps.Keys(data)) {
+		if i > 0 {
+			values["comma_before_"+key] = true
+		}
+	}
+	wireName := strings.ReplaceAll(t.Name, ".", "__")
+	return prompts.JSON("tools/"+wireName+"/responses/success.mustache", values)
 }
 
 // carriesValue reports whether a value-class result holds the value itself rather than a receipt.
@@ -413,21 +429,10 @@ func (d *Device) Complete(requestID string, outcome Outcome, raw json.RawMessage
 }
 
 func hostMessage(o Outcome) string {
-	switch o {
-	case PermissionMissing:
-		return "the device permission for this is not granted"
-	case ForegroundRequired:
-		return "ask the user to open mux"
-	case Denied:
-		return "the user declined"
-	case Cancelled:
-		return "the request was cancelled"
-	case Busy:
-		return "the device is busy"
-	case Timeout:
-		return "the device did not answer in time"
+	if !hostOutcomes[o] || o == OK {
+		o = Unavailable
 	}
-	return "not available on this device"
+	return prompts.MustRender("tool-runtime/responses/phone/failure.mustache", map[string]any{string(o): true})
 }
 
 // CancelSession stops a session's device work and drops its cards. The engine calls it when the

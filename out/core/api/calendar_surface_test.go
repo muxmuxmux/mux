@@ -10,16 +10,16 @@ import (
 )
 
 // An event enters the inbox at its first alert, every alert posts its reminder, and the row sorts
-// by the event's start above earlier chat activity; each daily occurrence has its own alerts
+// by reached activity above earlier chat activity; each daily occurrence has its own alerts
 // (calendar-meetings.md "Surfacing" and "Event reminders").
-func TestCalendarSurfacesAtAlertsAndSortsByStart(t *testing.T) {
+func TestCalendarSurfacesAtAlertsAndStart(t *testing.T) {
 	c, events := newBareCore(t)
 	ctx := c.ctx
 	now := time.Now().UnixMilli()
 	const minute = int64(60_000)
 	const day = 24 * 60 * minute
 
-	// A chat message from a minute ago.
+	// A chat message from eight minutes ago.
 	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:me", Network: "telegram", Kind: "chat"}); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestCalendarSurfacesAtAlertsAndSortsByStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = c.Store.InsertItem(ctx, &store.Item{AccountID: "telegram:me", ConversationID: chat, Kind: "message",
-		NativeID: "m1", TS: now - minute, Summary: "Hi"}, false); err != nil {
+		NativeID: "m1", TS: now - 8*minute, Summary: "Hi"}, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -86,19 +86,19 @@ func TestCalendarSurfacesAtAlertsAndSortsByStart(t *testing.T) {
 		t.Fatalf("both due alerts post a reminder: %v", minutes)
 	}
 
-	// The event row is at the top of the inbox, sorted by today's start, with that occurrence previewed.
+	// The event row is at the top of the inbox, ordered by its most recent reached alert with the actual start previewed.
 	rows, err := c.Store.ListThreads(ctx, store.HubFilter{})
 	if err != nil || len(rows) < 2 {
 		t.Fatalf("threads: %d, %v", len(rows), err)
 	}
 	top := rows[0]
-	if top.ConversationKind != store.ConversationKindEvent || top.LastActivityTS != start ||
+	if top.ConversationKind != store.ConversationKindEvent || top.LastActivityTS != start-5*minute ||
 		top.PreviewEvent == nil || top.PreviewEvent.Start != start {
-		t.Fatalf("the event sorts first by its start %d: %+v", start, top)
+		t.Fatalf("the event sorts first by its reached alert %d: %+v", start-5*minute, top)
 	}
 
-	// Tomorrow's occurrence has not surfaced; the timer wakes at its 10-minute alert.
-	if next, _ := c.Store.NextEventSurface(ctx, now); next != start+day-10*minute {
-		t.Errorf("next surface %d, want tomorrow's first alert %d", next, start+day-10*minute)
+	// Before tomorrow's occurrence, the start of today's event is still a due moment.
+	if next, _ := c.Store.NextEventSurface(ctx, now); next != start {
+		t.Errorf("next surface %d, want today's start %d", next, start)
 	}
 }

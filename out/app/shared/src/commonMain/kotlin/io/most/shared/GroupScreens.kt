@@ -40,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,13 +73,18 @@ fun GroupScreen(
     // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
     val nets = initialNetworks
     val network = nets.singleOrNull()
+    val profileId = LocalProfiles.current?.scopeId
     val netsNow by rememberUpdatedState(nets)
     val chatSearch = rememberChatSearch(conversationId)
     var highlight by remember { mutableStateOf<Long?>(null) }
-    var group by remember { mutableStateOf<GroupDetail?>(null) }
-    var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
-    var hasOlder by remember { mutableStateOf(true) }
-    var loadingOlder by remember { mutableStateOf(false) }
+    var group by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf<GroupDetail?>(null) }
+    var entries by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf<List<TimelineEntry>>(emptyList()) }
+    var loadingLatest by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf(true) }
+    var latestLoadError by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf<String?>(null) }
+    var hasOlder by remember(conversationId, nets, initialAccountIds) { mutableStateOf(true) }
+    var loadingOlder by remember(conversationId, nets, initialAccountIds) { mutableStateOf(false) }
+    var olderFailed by remember(conversationId, nets, initialAccountIds) { mutableStateOf(false) }
+    var requestedEarlier by remember(conversationId, nets, initialAccountIds) { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
     val draftState = rememberDraft(api, threadId = "c:$conversationId")
@@ -99,7 +103,6 @@ fun GroupScreen(
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val activeNow by rememberUpdatedState(active)
-    val profileId = LocalProfiles.current?.scopeId
     val profileNow by rememberUpdatedState(profileId)
     LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
 
@@ -110,33 +113,30 @@ fun GroupScreen(
         reply = g.conversations.firstOrNull { cur is ReplyTarget.Existing && it.id == cur.channel.id }?.let { ReplyTarget.Existing(it) }
             ?: g.conversations.firstOrNull { it.id == g.replyConversationId }?.let { ReplyTarget.Existing(it) }
             ?: g.conversations.firstOrNull()?.let { ReplyTarget.Existing(it) }
-        val latest = api.groupTimeline(conversationId, TimelineQuery(accountIds = initialAccountIds, networks = nets))
-        val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
-        entries = entries.filter { it.ts < oldest && latest.none { l -> l.item?.id == it.item?.id } } + latest
+        val page = api.groupTimeline(conversationId, TimelineQuery(accountIds = initialAccountIds,
+            networks = nets, limit = MergedHistoryPage + 1))
+        val latest = page.historyPage(MergedHistoryPage)
+        val oldest = latest.firstOrNull()
+        val latestIDs = latest.mapTo(HashSet()) { it.item?.id }
+        entries = if (requestedEarlier) entries.filter {
+            it.item?.id !in latestIDs && (oldest == null || it.ts < oldest.ts ||
+                it.ts == oldest.ts && it.personCursor() < oldest.personCursor())
+        } + latest else latest
+        if (!requestedEarlier) hasOlder = page.size > MergedHistoryPage
+        loadingLatest = false
         // Open at the unread divider before marking read (views.md "Message bubbles").
         val counts = g.conversations.associate { it.id to it.unreadCount }
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
             loadAnchors = { api.loadUnreadAnchors(counts) },
-            loadOlder = {
-                val first = entries.firstOrNull() ?: return@onLoaded false
-                val asked = netsNow
-                val older = api.groupTimeline(conversationId, TimelineQuery(accountIds = initialAccountIds, networks = asked, beforeTs = first.ts))
-                if (older.isEmpty()) hasOlder = false
-                // A page asked under another network filter never mixes in; paging stops then.
-                val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
-                merged?.let { entries = it }
-                merged != null
-            },
             rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
         if (activeNow) for (c in g.conversations) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
     }
 
-    LaunchedEffect(conversationId, nets, initialAccountIds, profileId) {
-        entries = emptyList(); hasOlder = true
+    LaunchedEffect(api, conversationId, nets, initialAccountIds, profileId) {
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
-                if (t == "hub.changed" || t == "people.changed") refresh.trySend(Unit)
+                if (t == "core.ready" || t == "hub.changed" || t == "people.changed") refresh.trySend(Unit)
                 if (t == "item.added" || t == "item.changed" || t == "conversation.changed") {
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")
                     val g = group
@@ -146,28 +146,44 @@ fun GroupScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            try { reload(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+            loadingLatest = true
+            latestLoadError = null
+            try { reload(); error = null } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (loadingLatest) latestLoadError = e.message?.takeIf { it.isNotBlank() } ?: "Could not load messages."
+                else error = e.message
+            } finally {
+                loadingLatest = false
+            }
             delay(400)
         }
     }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-            if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
-                loadingOlder = true
-                try {
-                    val asked = netsNow
-                    val older = api.groupTimeline(conversationId, TimelineQuery(accountIds = initialAccountIds, networks = asked, beforeTs = entries.first().ts))
-                    if (older.isEmpty()) hasOlder = false
-                    // A page asked under another network filter never mixes into this one.
-                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
-                } catch (e: Exception) { e.rethrowCancellation();
-                    error = e.message
+    fun loadEarlier(manual: Boolean) {
+        val first = entries.firstOrNull() ?: return
+        if (!activeNow || !hasOlder || loadingOlder || olderFailed && !manual) return
+        val asked = netsNow
+        loadingOlder = true
+        requestedEarlier = true
+        scope.launch {
+            try {
+                val older = api.groupTimeline(conversationId, TimelineQuery(accountIds = initialAccountIds,
+                    networks = asked, beforeTs = first.ts, beforeId = first.personCursor(), limit = MergedHistoryPage + 1))
+                if (activeNow && profileNow == profileId &&
+                    entries.firstOrNull()?.let(::personTimelineKey) == personTimelineKey(first)) {
+                    prependOlder(entries, older.historyPage(MergedHistoryPage), asked, netsNow)?.let { merged ->
+                        hasOlder = older.size > MergedHistoryPage && merged.size > entries.size
+                        entries = merged
+                        olderFailed = false
+                    }
                 }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                olderFailed = true
+            } finally {
                 loadingOlder = false
             }
         }
     }
-
 
     val g = group
     val accounts = LocalAccounts.current
@@ -224,6 +240,7 @@ fun GroupScreen(
             if (chatSearch.open && ChatSearchPanel(
                     api, chatSearch, "Search this group", g?.conversations.orEmpty().filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }
                         .map { it.network }, nets, accountIds = initialAccountIds,
+                    conversationIds = g?.conversations?.mapTo(mutableSetOf()) { it.id },
                     modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q -> api.groupTimeline(conversationId, q) },
                 ) { result ->
                     val hit = result.item ?: return@ChatSearchPanel
@@ -234,6 +251,7 @@ fun GroupScreen(
                             val page = entries.takeIf { rows -> rows.any { it.item?.id == hit.id } } ?: jumpPage(hit, { q -> api.groupTimeline(conversationId, q) }, nets, initialAccountIds)
                             if (!isCurrent() || page.none { it.item?.let { item -> item.id == hit.id && !item.redacted } == true }) return@launch
                             entries = page
+                            requestedEarlier = true
                             hasOlder = true
                             val target = groupAlbums(page.mapNotNull { it.item }).visibleRowId(hit)
                             highlight = target
@@ -242,14 +260,18 @@ fun GroupScreen(
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) return@Column
+            if (active && loadingLatest) ChatHistoryProgress()
             // A call row in a merged group opens its chat in the network's app (views.md "Bubbles").
             val rowLinks = rememberOpenInApp(api, g?.conversations.orEmpty())
             val callRowContext = remember(rowLinks) { CallRowContext(openInApp = rowLinks) }
+            val aiPage = muxAIGroupPage(g, MuxAIPage.GroupChat)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer").
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp).swipeToRevealTimes(reveal)
+                    .loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
@@ -313,7 +335,7 @@ fun GroupScreen(
                                 onReport = { emailReport = item.reportTarget() }, onSelectSource = selectSource,
                                 onMarkedUnread = opener::apply)
                         } else if (item.kind == "event") {
-                            CalendarEventCard(item)
+                            CalendarEventCard(api, item)
                         } else if (item.kind == "call") {
                             CompositionLocalProvider(LocalCallRowContext provides callRowContext) { CallRow(item, e.network) }
                         } else RevealRow(reveal, item.ts) {
@@ -322,7 +344,21 @@ fun GroupScreen(
                     }
                     }
                 }
+                if (hasOlder && entries.isNotEmpty()) item(key = "earlier-history") {
+                    EarlierMessagesButton(loadingOlder, olderFailed) { loadEarlier(manual = true) }
+                }
+                if (!loadingLatest && latestLoadError == null && g != null && entries.isEmpty() && pendingSends.list.isEmpty()) {
+                    item(key = "empty-history") { Text("No messages yet.", Modifier.padding(16.dp)) }
+                }
             } }
+            ReportMuxPageSelection(aiPage)
+            }
+            latestLoadError?.let {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f, fill = false))
+                    TextButton(onClick = { refresh.trySend(Unit) }) { Text("Retry") }
+                }
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
             val target = (reply as? ReplyTarget.Existing)?.takeIf { it.channel.canUseComposer(accounts) }
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
@@ -340,10 +376,17 @@ fun GroupScreen(
                         ComposerMediaButtons(api, target.channel.id, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == target.channel.id }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
-                            talkGroup = true)
+                            talkGroup = true, mediaKnown = timeline.featuresFor(target.channel.id).known,
+                            supportsSeparateText = timeline.featuresFor(target.channel.id).chat,
+                            onAttachmentSent = { quoted, _ ->
+                                if (timeline.replyingTo?.nativeId == quoted) timeline.replyingTo = null
+                                refresh.trySend(Unit)
+                                toNewest()
+                            })
                     },
                     onSchedule = { text, due, original -> pendingSends.schedule(target.channel.id, text, due, original) },
                     pending = pendingSends,
+                    messageExpiryAvailable = active,
                     translate = translateSend, api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
                     contextBar = {
                         // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
@@ -358,7 +401,7 @@ fun GroupScreen(
                                     selected.network == target.channel.network &&
                                     (initialAccountIds.isEmpty() || selected.accountId in initialAccountIds) &&
                                     (netsNow.isEmpty() || selected.network in netsNow)
-                            }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text, profileId = profileId) },
+                            }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text, profileId = profileId, muxAIReadOnly = true) },
                             accepted = { error = null; refresh.trySend(Unit); toNewest() }, onError = { error = it })
                         timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = g.conversations.filter {
                             (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
@@ -492,6 +535,7 @@ fun GroupProfileScreen(
         onBack = onBack,
         status = if (g == null) error ?: "Loading…" else null,
         actions = actions,
+        floatingActionButton = { ReportMuxPageSelection(muxAIGroupPage(g, MuxAIPage.GroupProfile)) },
     ) {
         if (g == null) return@ConversationProfilePage
         item {

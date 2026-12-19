@@ -1,6 +1,5 @@
 package io.most.shared
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,10 +13,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,8 +59,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.nullable
 
 @Composable
-fun CalendarScreen(
+internal fun CalendarScreen(
     api: Api, profileId: String?, query: String?, view: CalendarView, onView: (CalendarView) -> Unit,
+    header: CalendarHeadingActions,
     initialDay: Long? = null,
 ) {
     val access by CalendarHook.access.collectAsState()
@@ -96,6 +99,7 @@ fun CalendarScreen(
         val permitted = remember(settings, access) { settings.forCalendarAccess(access == CalendarAccess.On) }
         CalendarWorkspaceContent(api, profileId, permitted, query, view, onView, initialDay,
             requestPhoneAccess = access == CalendarAccess.NotGranted, subscriptionVersion = subscriptionVersion,
+            header = header,
             onCalendarChange = { id, shown ->
                 configLock.withLock {
                     api.setCalendarWorkspaceCalendar(profileId, id, shown).also { workspace = it; subscriptionVersion++ }
@@ -124,24 +128,38 @@ internal fun CalendarWorkspaceContent(
     subscriptionVersion: Int,
     onCalendarChange: suspend (String, Boolean?) -> CalendarWorkspace,
     onSubscriptionChange: suspend (CalendarSubscriptionAction) -> CalendarWorkspace,
+    header: CalendarHeadingActions,
 ) {
+    val active = LocalScreenActive.current
     val zone = localZoneId()
     val now = MinuteClock.now
     val today = calendarDay(now, zone)
     var day by rememberSaveable { mutableLongStateOf(initialDay ?: today) }
     var pickerMonth by remember { mutableStateOf<Long?>(null) }
     var showCalendars by remember { mutableStateOf(false) }
+    val headingAction = header.pending
+    LaunchedEffect(headingAction) {
+        when (headingAction) {
+            CalendarHeadingAction.ChooseDate -> pickerMonth = calendarMonthStart(day)
+            CalendarHeadingAction.ManageCalendars -> showCalendars = true
+            null -> return@LaunchedEffect
+        }
+        header.pending = null
+    }
     val editor = LocalCalendarEventEditor.current
     val openEvent = LocalCalendarOpenEvent.current
     val changeVersion by CalendarHook.changed.collectAsState()
     var retry by remember { mutableIntStateOf(0) }
     var deliveryVersion by remember(api, profileId) { mutableIntStateOf(0) }
-    LaunchedEffect(api, profileId) {
+    LaunchedEffect(api, profileId, active) {
+        if (!active) return@LaunchedEffect
         api.client.events.filter { it.type() == TrackingChangedEvent }.collect { deliveryVersion++ }
     }
     val calendars = settings.calendars.associateBy { it.id }
     val sources = settings.calendarSourceIds()
     val dates = calendarViewDates(view, day)
+    val heading = calendarHeadingText(view, day, dates)
+    SideEffect { header.dateLabel = heading }
     val showNewEvent = settings.writable.isNotEmpty() && editor != null
     val draftState = key(profileId, view, dates, zone, query, showNewEvent) {
         rememberSaveable(stateSaver = jsonSaver(CalendarGridDraft.serializer().nullable)) {
@@ -191,9 +209,12 @@ internal fun CalendarWorkspaceContent(
     }
     val phoneVersion = changeVersion.takeIf { sources.phone.isNotEmpty() }
     val linkedVersion = subscriptionVersion.takeIf { sources.subscriptions.isNotEmpty() }
-    val read by produceState(CalendarSourceRead(null), api, profileId, sources, loadRange, shouldRead, phoneVersion, linkedVersion, zone, retry, deliveryVersion) {
-        value = CalendarSourceRead(null)
-        value = if (!shouldRead) CalendarSourceRead(emptyList()) else load(loadRange)
+    val read by key(api, profileId, sources, loadRange, shouldRead) {
+        produceState(
+            CalendarSourceRead(null), active, phoneVersion, linkedVersion, zone, retry, deliveryVersion,
+        ) {
+            if (active) value = if (!shouldRead) CalendarSourceRead(emptyList()) else load(loadRange)
+        }
     }
     val events = remember(read.events, now) { read.events.orEmpty().filter { !it.isDelivery || it.effectiveEnd > now } }
     val results by produceState(emptyList<CalendarOccurrence>(), query, events) {
@@ -205,16 +226,11 @@ internal fun CalendarWorkspaceContent(
     }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val liftNewEvent = showNewEvent && maxWidth < CalendarControlsSingleRowWidth
-        val bottomSpacing = if (liftNewEvent) CalendarBrowseBottomSpacing + CalendarNewEventLift else CalendarBrowseBottomSpacing
+        val assistantPage = muxAICalendarPage(day, heading)
+        ReportMuxPageSelection(assistantPage.takeIf { query == null && gridDraft == null })
+        val controlInset = if (liftNewEvent) CalendarBrowseBottomSpacing + CalendarNewEventLift else CalendarBrowseBottomSpacing
+        val bottomSpacing = controlInset
         Column(Modifier.fillMaxSize()) {
-            if (query == null) {
-                CalendarToolbar(
-                    view, day, dates,
-                    onView = onView,
-                    onPicker = { pickerMonth = calendarMonthStart(day) },
-                    onCalendars = { showCalendars = true },
-                )
-            }
             val open: (CalendarOccurrence) -> Unit = { event ->
                 if (event.isDelivery) openEvent?.invoke(CalendarEventReference.Delivery(event.deliveryId))
                 else calendars[event.calendarId]?.let { calendar ->
@@ -232,7 +248,7 @@ internal fun CalendarWorkspaceContent(
                 query != null && query.isBlank() -> CalendarMessage("Search Calendar")
                 read.failed && read.events == null -> CalendarMessage("Calendar items could not be loaded", onRetry = { retry++ })
                 read.events == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                query != null -> CalendarAgenda(results, zone, today, now, onOpen = open, calendars = calendars, searching = true)
+                query != null -> CalendarAgenda(api, results, zone, today, now, onOpen = open, calendars = calendars, searching = true)
                 sources.isEmpty && events.isEmpty() -> {
                     if (requestPhoneAccess) PhoneCalendarCard(Modifier.padding(top = 12.dp))
                     CalendarMessage(
@@ -242,7 +258,7 @@ internal fun CalendarWorkspaceContent(
                 view == CalendarView.Month -> CalendarMonth(dates, day, today, events, calendars, zone,
                     onChooseDay = { day = it; onView(CalendarView.Day) }, onOpenEvent = open,
                     bottomSpacing = bottomSpacing, move = move)
-                view == CalendarView.Schedule -> CalendarAgenda(events, zone, dates.first, now,
+                view == CalendarView.Schedule -> CalendarAgenda(api, events, zone, dates.first, now,
                     onOpen = open, calendars = calendars, bottomSpacing = bottomSpacing)
                 else -> CalendarTimeGrid(
                     dates, today, now, zone, events, calendars, open, bottomSpacing, move,
@@ -293,14 +309,8 @@ internal fun CalendarMessage(message: String, retryLabel: String = "Retry", onRe
     }
 }
 
-@Composable
-private fun CalendarToolbar(
-    view: CalendarView, day: Long, dates: LongRange,
-    onView: (CalendarView) -> Unit, onPicker: () -> Unit, onCalendars: () -> Unit,
-) {
-    val open = rememberUrlOpener {}
-    var menu by remember { mutableStateOf(false) }
-    val heading = when (view) {
+private fun calendarHeadingText(view: CalendarView, day: Long, dates: LongRange): String =
+    when (view) {
         CalendarView.Day -> calendarDateParts(day).let {
             "${CalendarWeekdays[it.weekday - 1].take(3)}, ${CalendarMonths[it.month - 1].take(3)} ${it.day}"
         }
@@ -314,40 +324,53 @@ private fun CalendarToolbar(
         }
         else -> calendarMonthHeading(day)
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onPicker, modifier = Modifier.weight(1f)) {
-            Text(heading, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            Icon(Glyphs.ArrowDown, contentDescription = "Choose date", modifier = Modifier.padding(start = 4.dp).size(15.dp))
-        }
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "Calendar options") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Calendars") }, onClick = { menu = false; onCalendars() })
-                DropdownMenuItem(text = { Text("Open Google Tasks") }, onClick = {
-                    menu = false
-                    open("https://tasks.google.com/")
-                })
-            }
-        }
+internal enum class CalendarHeadingAction { ChooseDate, ManageCalendars }
+
+internal class CalendarHeadingActions {
+    var pending by mutableStateOf<CalendarHeadingAction?>(null)
+    var dateLabel by mutableStateOf("")
+}
+
+@Composable
+internal fun CalendarHeadingTitle(dateLabel: String, title: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        title()
+        if (dateLabel.isNotBlank()) Text(dateLabel,
+            modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (choice in CalendarView.entries) {
-            val selected = choice == view
-            val palette = MaterialTheme.colorScheme
-            Surface(
-                selected = selected,
-                onClick = { onView(choice) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(8.dp),
-                color = if (selected) palette.secondaryContainer else Color.Transparent,
-                contentColor = if (selected) palette.onSecondaryContainer else palette.onSurfaceVariant,
-                border = BorderStroke(1.dp, if (selected) palette.secondaryContainer else palette.outlineVariant),
-            ) {
-                Box(Modifier.padding(horizontal = 2.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-                    Text(choice.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+}
+
+@Composable
+internal fun CalendarHeadingMenu(
+    view: CalendarView, onView: (CalendarView) -> Unit,
+    onPicker: () -> Unit, onCalendars: () -> Unit,
+    button: @Composable (open: () -> Unit) -> Unit = { open ->
+        IconButton(onClick = open) { Icon(Glyphs.More, contentDescription = "Calendar options") }
+    },
+    extraItems: @Composable (close: () -> Unit) -> Unit = {},
+) {
+    val open = rememberUrlOpener {}
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        button { expanded = true }
+        val close = { expanded = false }
+        DropdownMenu(expanded = expanded, onDismissRequest = close) {
+            for (choice in CalendarView.entries) {
+                DropdownMenuItem(
+                    text = { Text(choice.label) },
+                    modifier = Modifier.semantics { selected = choice == view },
+                    onClick = { close(); onView(choice) },
+                )
             }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("Choose date") }, onClick = { close(); onPicker() })
+            DropdownMenuItem(text = { Text("Calendars") }, onClick = { close(); onCalendars() })
+            DropdownMenuItem(text = { Text("Open Google Tasks") }, onClick = {
+                close()
+                open("https://tasks.google.com/")
+            })
+            extraItems(close)
         }
     }
 }
@@ -433,11 +456,20 @@ internal fun CalendarDayLabel(day: Long, today: Long, selected: Boolean = false,
 @Composable
 internal fun ProfileCalendarDate(api: Api, profileId: String?, day: Long, onBack: () -> Unit) {
     var view by rememberSaveable { mutableStateOf(CalendarView.Day) }
+    val header = remember(profileId, day) { CalendarHeadingActions() }
     androidx.compose.material3.Scaffold(topBar = {
-        androidx.compose.material3.TopAppBar(title = { Text("Calendar") }, navigationIcon = { BackIconButton(onBack) })
+        androidx.compose.material3.TopAppBar(
+            title = { CalendarHeadingTitle(header.dateLabel) { Text("Calendar") } },
+            navigationIcon = { BackIconButton(onBack) },
+            actions = {
+                CalendarHeadingMenu(view, { view = it },
+                    onPicker = { header.pending = CalendarHeadingAction.ChooseDate },
+                    onCalendars = { header.pending = CalendarHeadingAction.ManageCalendars })
+            },
+        )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            CalendarScreen(api, profileId, query = null, view = view, onView = { view = it }, initialDay = day)
+            CalendarScreen(api, profileId, query = null, view = view, onView = { view = it }, header = header, initialDay = day)
         }
     }
 }

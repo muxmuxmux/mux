@@ -168,8 +168,12 @@ func (p *Pending) Cancel() { p.finish(Status{}, ErrCancelled) }
 func (p *Pending) Done() <-chan struct{} { return p.done }
 
 func (p *Pending) finish(s Status, err error) {
+	p.finishWith(func() (Status, error) { return s, err })
+}
+
+func (p *Pending) finishWith(complete func() (Status, error)) (Status, error) {
 	p.once.Do(func() {
-		p.status, p.err = s, err
+		p.status, p.err = complete()
 		close(p.done)
 		// Shutdown waits for the in-flight callback response to be written.
 		go func() {
@@ -178,6 +182,7 @@ func (p *Pending) finish(s Status, err error) {
 			_ = p.srv.Shutdown(ctx)
 		}()
 	})
+	return p.status, p.err
 }
 
 // SignIn runs Begin, open and Wait.
@@ -279,13 +284,28 @@ func (p *Pending) redeem(ctx context.Context, code, cbClientID string) (Status, 
 	if err != nil {
 		return Status{}, err
 	}
-	rec := &record{ClientID: clientID, RefreshToken: tr.RefreshToken, IDToken: tr.IDToken,
-		Email: claims.Email, Plan: claims.plan(), Scope: tr.Scope}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err := a.save(rec); err != nil {
+	grant, err := randomB64(24)
+	if err != nil {
 		return Status{}, err
 	}
-	a.setTokens(tr)
-	return Status{SignedIn: true, Email: rec.Email, Plan: rec.Plan}, nil
+	rec := &record{ClientID: clientID, Grant: grant, RefreshToken: tr.RefreshToken, IDToken: tr.IDToken,
+		Email: claims.Email, Plan: claims.plan(), Scope: tr.Scope}
+	return p.finishWith(func() (Status, error) {
+		a.mu.Lock()
+		err := a.save(rec)
+		if err == nil {
+			a.setTokens(tr, grant)
+		}
+		a.mu.Unlock()
+		if err != nil {
+			return Status{}, err
+		}
+		status := Status{SignedIn: true, Email: rec.Email, Plan: rec.Plan, Grant: grant}
+		if a.cfg.OnSignIn != nil {
+			if err := a.cfg.OnSignIn(status); err != nil {
+				return Status{}, err
+			}
+		}
+		return status, nil
+	})
 }

@@ -12,15 +12,19 @@ import (
 var errInstagramStoriesUnavailable = errors.New("Instagram Stories is unavailable")
 
 func (c *Core) pollGraphInstagram(bool) {}
-func (c *Core) refreshInstagramStories(context.Context, bool) error {
+func (c *Core) refreshInstagramStories(context.Context) error {
 	return errInstagramStoriesUnavailable
 }
-func (c *Core) loadInstagramStory(context.Context, int64, string, map[string]bool) error {
+func (c *Core) loadInstagramStory(context.Context, int64, string, string) error {
 	return errInstagramStoriesUnavailable
 }
 
-func (c *Core) markInstagramStorySeen(*graph.SeenTarget, networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+func (c *Core) checkInstagramStoryViewer(context.Context, string) error {
+	return errInstagramStoriesUnavailable
+}
+
+func (c *Core) markInstagramStorySeen(context.Context, *graph.SeenTarget, networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
 	return networks.WhatsAppReceiptUnavailable
 }
 
-func (c *Core) requestInstagramStoryRefresh() {}
+func (c *Core) requestInstagramStoryRefresh(graph.InstagramRefreshTrigger) {}

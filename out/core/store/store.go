@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,7 +34,8 @@ type Store struct {
 	// SlowList is told the phases of a hub list that took SlowListThreshold or more, for the log.
 	SlowList func(total time.Duration, rows int, phases []string, ms []int64)
 	// mentions caches UnreadMentions per conversation; shared by the Reader and read snapshots.
-	mentions *mentionCache
+	mentions       *mentionCache
+	deviceChatPins *atomic.Pointer[DeviceChatPinPolicy]
 }
 
 // Hooks lets the core react to store writes without the writers knowing about people/ or the API.
@@ -67,14 +68,15 @@ func (s *Store) conversationChanged(id int64) {
 
 // New wraps an already opened database. Call Upgrade before use.
 func New(db *sql.DB) *Store {
-	return &Store{DB: db, mentions: newMentionCache()}
+	return &Store{DB: db, mentions: newMentionCache(), deviceChatPins: new(atomic.Pointer[DeviceChatPinPolicy])}
 }
 
 // Reader returns a Store over db, a read-only pool on the same file, for the queries the UI waits
 // on (architecture.md "The UI's reads"). Call it after Upgrade. Writes through it fail, and it
 // fires no hooks.
 func (s *Store) Reader(db *sql.DB) *Store {
-	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons, HeaderParticipants: s.HeaderParticipants, mentions: s.mentions, SlowList: s.SlowList}
+	return &Store{DB: db, fts5: s.fts5, ParticipantIcons: s.ParticipantIcons, HeaderParticipants: s.HeaderParticipants,
+		mentions: s.mentions, SlowList: s.SlowList, deviceChatPins: s.deviceChatPins}
 }
 
 type readQueryer interface {
@@ -95,6 +97,11 @@ func (s *Store) readSnapshot(ctx context.Context) (*Store, func(), error) {
 		return nil, nil, err
 	}
 	return &Store{fts5: s.fts5, readTx: tx, mentions: s.mentions}, func() { _ = tx.Rollback() }, nil
+}
+
+// ReadSnapshot opens a consistent view for related read-only policy checks.
+func (s *Store) ReadSnapshot(ctx context.Context) (*Store, func(), error) {
+	return s.readSnapshot(ctx)
 }
 
 // Upgrade creates or migrates the most_* tables.
@@ -201,17 +208,20 @@ func now() int64 { return time.Now().UnixMilli() }
 // ---- accounts ----
 
 type Account struct {
-	ID           string `json:"id"`
-	Kind         string `json:"kind"`
-	Network      string `json:"network"`
-	BridgeID     string `json:"bridge_id,omitempty"`
-	LoginID      string `json:"login_id,omitempty"`
-	RemoteName   string `json:"remote_name"`
-	State        string `json:"state"`
-	StateError   string `json:"state_error,omitempty"`
-	StateMessage string `json:"state_message,omitempty"`
-	CreatedTS    int64  `json:"created_ts"`
-	UpdatedTS    int64  `json:"updated_ts"`
+	ID             string `json:"id"`
+	Kind           string `json:"kind"`
+	Network        string `json:"network"`
+	BridgeID       string `json:"bridge_id,omitempty"`
+	LoginID        string `json:"login_id,omitempty"`
+	RemoteName     string `json:"remote_name"`
+	State          string `json:"state"`
+	StateError     string `json:"state_error,omitempty"`
+	StateMessage   string `json:"state_message,omitempty"`
+	CreatedTS      int64  `json:"created_ts"`
+	UpdatedTS      int64  `json:"updated_ts"`
+	PeerDeviceID   string `json:"peer_device_id,omitempty"`
+	PeerDeviceName string `json:"peer_device_name,omitempty"`
+	peerGeneration string
 }
 
 // UpsertAccount creates the account or refreshes its descriptive fields; state is left alone when empty.
@@ -232,7 +242,7 @@ func (s *Store) SetAccountState(ctx context.Context, id, state, stateErr, msg, r
 	res, err := s.DB.ExecContext(ctx, `
 		UPDATE most_account SET state = ?, state_error = ?, state_message = ?,
 			remote_name = CASE WHEN ? <> '' THEN ? ELSE remote_name END, updated_ts = ?
-		WHERE id = ?`, state, stateErr, msg, remoteName, remoteName, now(), id)
+		WHERE id = ? AND state_error <> ?`, state, stateErr, msg, remoteName, remoteName, now(), id, localLogoutStateError)
 	if err != nil {
 		return false, err
 	}
@@ -249,7 +259,7 @@ func scanAccount(row interface{ Scan(...any) error }) (*Account, error) {
 }
 
 func (s *Store) GetAccount(ctx context.Context, id string) (*Account, error) {
-	a, err := scanAccount(s.queryer().QueryRowContext(ctx, `SELECT `+accountCols+` FROM most_account WHERE id = ?`, id))
+	a, err := scanAccount(s.queryer().QueryRowContext(ctx, `SELECT `+accountCols+` FROM most_account WHERE id = ? AND id NOT LIKE 'device-sync:%'`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -257,7 +267,7 @@ func (s *Store) GetAccount(ctx context.Context, id string) (*Account, error) {
 }
 
 func (s *Store) ListAccounts(ctx context.Context) ([]*Account, error) {
-	rows, err := s.queryer().QueryContext(ctx, `SELECT `+accountCols+` FROM most_account ORDER BY created_ts`)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT `+accountCols+` FROM most_account WHERE id NOT LIKE 'device-sync:%' ORDER BY created_ts`)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +325,7 @@ func (s *Store) IdentityByMXID(ctx context.Context, mxid string) (*Identity, err
 
 func (s *Store) GetIdentity(ctx context.Context, id int64) (*Identity, error) {
 	var i Identity
-	err := s.DB.QueryRowContext(ctx, `SELECT id, network, native_id, COALESCE(mxid, ''), display_name, avatar FROM most_identity WHERE id = ?`, id).
+	err := s.queryer().QueryRowContext(ctx, `SELECT id, network, native_id, COALESCE(mxid, ''), display_name, avatar FROM most_identity WHERE id = ?`, id).
 		Scan(&i.ID, &i.Network, &i.NativeID, &i.MXID, &i.DisplayName, &i.Avatar)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -360,11 +370,7 @@ func (s *Store) IdentityRawPhones(ctx context.Context, id int64) ([]string, erro
 // SetIdentityRawPhones replaces the numbers kept as written in an identity's extras, removing the
 // field when phones is empty. It reports whether anything changed.
 func (s *Store) SetIdentityRawPhones(ctx context.Context, id int64, phones []string) (bool, error) {
-	cur, err := s.IdentityRawPhones(ctx, id)
-	if err != nil || slices.Equal(cur, phones) {
-		return false, err
-	}
-	return true, s.setIdentityExtra(ctx, id, "raw_phones", phones, len(phones) == 0)
+	return s.setRawContactPhones(ctx, id, phones)
 }
 
 // IdentityPhoneHints returns which hint gave the country of each of a contact card's numbers read in
@@ -708,7 +714,7 @@ func (s *Store) SetConversationUnread(ctx context.Context, id int64, unread bool
 
 // conversationSelect yields the legacy participant title and the saved source title. A DM without a
 // picture falls back to its contact's picture, and the preview is the latest timeline item.
-const conversationSelect = `
+var conversationSelect = `
 	SELECT c.id, c.account_id, coalesce(a.network, ac.network, ''), c.native_id, c.kind,
 		CASE WHEN c.title <> '' THEN c.title ELSE COALESCE((
 			SELECT group_concat(name, ', ') FROM (
@@ -727,6 +733,8 @@ const conversationSelect = `
 					json_extract(p.payload, '$."` + reactionLineField + `"') END, 'reacted to your message')
 			ELSE COALESCE(p.summary, '') END,
 		COALESCE(p.from_me, 0), CASE WHEN p.kind = '` + KindReactionActivity + `' THEN ''
+			WHEN dc.conversation_id IS NOT NULL THEN COALESCE(
+			CASE WHEN json_valid(p.payload) THEN json_extract(p.payload,'$.archive_sender') END, '')
 			ELSE COALESCE(pi.display_name, '') END,
 		CASE WHEN c.account_id LIKE 'discord:%' THEN COALESCE((
 			SELECT CASE WHEN json_valid(st.content) THEN json_extract(st.content, '$.network.id') || char(31) ||
@@ -740,7 +748,7 @@ const conversationSelect = `
 			'type', COALESCE(json_extract(p.payload, '$."com.beeper.action_message".call_type'), ''),
 			'duration', COALESCE(json_extract(p.payload, '$."most.call_duration"'), 0))
 			WHEN p.kind = 'call' THEN '{}' ELSE '' END,
-		c.title,coalesce(ap.profile_id,''),
+		c.title,coalesce(ap.profile_id,CASE WHEN dc.conversation_id IS NOT NULL THEN 'global' END,''),
 		CASE WHEN p.kind = 'event' THEN p.id END,
 		CASE WHEN p.kind = 'event' THEN p.ts END,
 		CASE WHEN p.kind = 'event' AND json_valid(p.payload)
@@ -749,9 +757,10 @@ const conversationSelect = `
 	LEFT JOIN most_account a ON a.id = c.account_id
 	LEFT JOIN most_archive_chat ap ON c.account_id='archive-chat:'||ap.archive_chat_id AND ap.conversation_id=c.id
 	LEFT JOIN most_current_archive_conversation ac ON ac.id=ap.archive_chat_id
+	LEFT JOIN most_device_sync_chat dc ON dc.conversation_id=c.id AND dc.account_id=c.account_id
 	LEFT JOIN most_item p ON p.id = CASE WHEN c.kind = 'event' THEN (
 		SELECT it.id FROM most_item it WHERE it.conversation_id = c.id AND it.kind = 'event'
-			AND it.relation_type = '' AND it.ts = c.last_activity_ts
+			AND it.relation_type = '' AND ` + eventActivityAt("c.last_activity_ts") + ` = c.last_activity_ts
 		ORDER BY it.ts DESC, it.id DESC LIMIT 1)
 		WHEN c.native_id LIKE 'tracking/trip/%' THEN (
 		SELECT id FROM most_item WHERE conversation_id IN (SELECT tt.conversation_id FROM most_tracking_trip tt WHERE tt.trip_conversation_id = c.id)
@@ -810,12 +819,16 @@ func callPreviewOf(raw string, fromMe bool) *CallPreview {
 }
 
 func (s *Store) GetConversation(ctx context.Context, id int64) (*Conversation, error) {
-	c, err := scanConversation(s.DB.QueryRowContext(ctx, conversationSelect+` WHERE c.id = ?`, id))
+	c, err := scanConversation(s.queryer().QueryRowContext(ctx, conversationSelect+` WHERE c.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	return c, err
 }
+
+// Live mail threads use the same indexed activity row that supplies their preview. A thread can
+// retain its last-activity timestamp if it was emptied before local metadata refreshed.
+const mailThreadHasActivity = `(c.kind <> 'email_thread' OR ap.profile_id IS NOT NULL OR p.id IS NOT NULL)`
 
 // ListHub returns conversations sorted by last activity, pinned first. Empty conversations are hidden.
 func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([]*Conversation, error) {
@@ -824,7 +837,8 @@ func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([
 	}
 	where := ` WHERE c.last_activity_ts > 0 AND c.kind <> 'story_feed' AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
 		AND NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)
-		AND NOT EXISTS (SELECT 1 FROM most_tracking_folded tf WHERE tf.conversation_id = c.id)`
+		AND NOT EXISTS (SELECT 1 FROM most_tracking_folded tf WHERE tf.conversation_id = c.id)
+		AND ` + mailThreadHasActivity
 	if !includeArchived {
 		where += ` AND c.archived = 0`
 	}
@@ -879,6 +893,7 @@ type Item struct {
 	SenderMXID        string          `json:"-"`
 	FromMe            bool            `json:"from_me"`
 	TS                int64           `json:"ts"`
+	ActivityTS        int64           `json:"activity_ts,omitempty"`
 	Summary           string          `json:"summary"`
 	Payload           json.RawMessage `json:"payload"`
 	BlobRef           string          `json:"blob_ref,omitempty"`
@@ -900,6 +915,8 @@ type Item struct {
 	HasDeletedContent bool       `json:"has_deleted_content,omitempty"`
 	// Reply is the quoted message when this item replies to one (data-model.md).
 	Reply *ReplyPreview `json:"reply,omitempty"`
+	// ChannelThreadRoot is the original provider's message-root relation, independent of quotes.
+	ChannelThreadRoot string `json:"channel_thread_root,omitempty"`
 	// Via marks an item shown in a view that gathers it from its own conversation, such as a
 	// tracking chat or a trip (tracking.md "What is in a chat").
 	Via *ItemVia `json:"via,omitempty"`
@@ -982,6 +999,9 @@ func (s *Store) insertItem(ctx context.Context, it *Item, bumpUnread, updateActi
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if accepted, err := recordMuxChatReceipt(ctx, tx, it); err != nil || !accepted {
+		return false, err
+	}
 	if reactionActivity != nil {
 		*reactionActivity, err = recordReactionActivity(ctx, tx, it)
 		if err != nil {
@@ -1123,19 +1143,34 @@ const itemCols = itemBaseCols + `, COALESCE((SELECT cs.profile_id FROM most_chat
 
 const itemFrom = ` FROM most_item it LEFT JOIN most_identity si ON si.id = it.sender_identity_id`
 
-func scanItem(row interface{ Scan(...any) error }) (*Item, error) {
+type itemScanner interface{ Scan(...any) error }
+
+func scanItem(row itemScanner) (*Item, error) {
+	return scanItemActivity(row, false)
+}
+
+func scanItemActivity(row itemScanner, projected bool) (*Item, error) {
 	var it Item
+	var activity int64
 	var sender sql.NullInt64
 	var payload string
-	err := row.Scan(&it.ID, &it.AccountID, &it.ConversationID, &it.Kind, &it.NativeID, &it.EventType, &sender,
+	dest := []any{&it.ID, &it.AccountID, &it.ConversationID, &it.Kind, &it.NativeID, &it.EventType, &sender,
 		&it.SenderName, &it.SenderMXID, &it.FromMe, &it.TS, &it.Summary, &payload, &it.BlobRef,
-		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError, &it.ChatSendProfileID, &it.NativeSendAttempt)
+		&it.RelatesTo, &it.RelationType, &it.SendStatus, &it.SendError, &it.ChatSendProfileID, &it.NativeSendAttempt}
+	if projected {
+		dest = append(dest, &activity)
+	}
+	err := row.Scan(dest...)
+	if projected && activity != it.TS {
+		it.ActivityTS = activity
+	}
 	it.CanRetrySend = it.SendStatus == "failed" && it.ChatSendProfileID != ""
 	if sender.Valid {
 		it.SenderIdentityID = &sender.Int64
 	}
 	it.Payload = json.RawMessage(payload)
-	if strings.HasPrefix(it.AccountID, "archive-chat:") {
+	it.ChannelThreadRoot = channelThreadRoot(&it)
+	if strings.HasPrefix(it.AccountID, "archive-chat:") || strings.HasPrefix(it.AccountID, deviceSyncAccountPrefix) {
 		it.ArchiveReadOnly = true
 		var archived struct {
 			Sender string `json:"archive_sender"`
@@ -1310,43 +1345,23 @@ func (s *Store) OldestItemTS(ctx context.Context, convID int64) (int64, error) {
 // ListItems returns a page of a conversation's timeline, oldest first, ending before beforeTS (0 = newest).
 // Edits, reactions and redactions are folded into the items they relate to.
 func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, limit int) ([]*Item, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	if beforeTS <= 0 {
-		beforeTS = 1<<62 - 1
-	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ? AND `+EventSurfacedSQL+`
-		AND NOT EXISTS (SELECT 1 FROM most_conversation c WHERE c.id = it.conversation_id AND c.kind = 'story_feed')
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, now(), limit)
-	if err != nil {
+	return s.ListItemsBefore(ctx, convID, beforeTS, 0, limit)
+}
+
+// ListItemsBefore disambiguates messages at the same timestamp by the stable item ID.
+func (s *Store) ListItemsBefore(ctx context.Context, convID, beforeTS, beforeID int64, limit int) ([]*Item, error) {
+	var includesCalendar bool
+	if err := s.queryer().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_conversation WHERE id = ? AND kind = 'event')`,
+		convID).Scan(&includesCalendar); err != nil {
 		return nil, err
 	}
-	var items []*Item
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		items = append(items, it)
+	items, err := s.timelineItems(ctx, "it.conversation_id = ?", []any{convID}, TimelineQuery{
+		BeforeTS: beforeTS, BeforeID: beforeID, Limit: limit, skipCalendarActivity: !includesCalendar,
+	})
+	if err == nil && items == nil {
+		items = []*Item{}
 	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	// Reverse into chronological order.
-	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
-		items[i], items[j] = items[j], items[i]
-	}
-	if len(items) == 0 {
-		return []*Item{}, nil
-	}
-	if err = s.foldRelations(ctx, items); err != nil {
-		return nil, err
-	}
-	return items, nil
+	return items, err
 }
 
 // RecentStickerItems lists stickers and GIFs stored on this device since sinceTS, newest first, one
@@ -1529,10 +1544,12 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 }
 
 // replyTarget reads the event a message replies to from its Matrix content.
-func replyTarget(payload json.RawMessage) string {
+func replyTarget(payload json.RawMessage, directOnly bool) string {
 	var c struct {
 		RelatesTo *struct {
-			InReplyTo *struct {
+			RelType       string `json:"rel_type"`
+			IsFallingBack bool   `json:"is_falling_back"`
+			InReplyTo     *struct {
 				EventID string `json:"event_id"`
 			} `json:"m.in_reply_to"`
 		} `json:"m.relates_to"`
@@ -1540,7 +1557,18 @@ func replyTarget(payload json.RawMessage) string {
 	if len(payload) == 0 || json.Unmarshal(payload, &c) != nil || c.RelatesTo == nil || c.RelatesTo.InReplyTo == nil {
 		return ""
 	}
+	if directOnly && c.RelatesTo.RelType == "m.thread" && c.RelatesTo.IsFallingBack {
+		return ""
+	}
 	return c.RelatesTo.InReplyTo.EventID
+}
+
+// MessageReplyTarget returns the structured reply relation of a live chat message.
+func (it *Item) MessageReplyTarget() string {
+	if it.Kind != "message" || it.Redacted || it.ArchiveReadOnly {
+		return ""
+	}
+	return replyTarget(it.Payload, true)
 }
 
 // fillReplies attaches the quoted message to every reply, from the store (edits and deletes of the
@@ -1551,7 +1579,7 @@ func (s *Store) fillReplies(ctx context.Context, items []*Item) error {
 		if it.Kind != "message" || it.Redacted {
 			continue
 		}
-		if target := replyTarget(it.Payload); target != "" {
+		if target := replyTarget(it.Payload, false); target != "" {
 			it.Reply = &ReplyPreview{NativeID: target}
 			targets = append(targets, it)
 		}
@@ -1567,7 +1595,8 @@ func (s *Store) fillReplies(ctx context.Context, items []*Item) error {
 				EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = q.native_id AND d.relation_type = 'redaction'
 					AND d.send_status <> 'failed')
 			FROM most_item q LEFT JOIN most_identity si ON si.id = q.sender_identity_id
-			WHERE q.native_id = ?`, target).Scan(&fromMe, &sender, &summary, &redacted)
+			WHERE q.native_id = ? AND q.conversation_id = ? AND q.account_id = ?`,
+			target, it.ConversationID, it.AccountID).Scan(&fromMe, &sender, &summary, &redacted)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		} else if err != nil {
@@ -1592,26 +1621,41 @@ type SearchHit struct {
 
 // Search runs a full-text query over item summaries and person names.
 func (s *Store) Search(ctx context.Context, query string, limit int) ([]*SearchHit, error) {
+	return s.SearchScoped(ctx, query, limit, nil)
+}
+
+// SearchScoped applies an optional conversation scope before limiting message matches. Person
+// rows keep their existing visibility checks in callers.
+func (s *Store) SearchScoped(ctx context.Context, query string, limit int, convs map[int64]bool) ([]*SearchHit, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	terms := strings.Fields(query)
-	if len(terms) == 0 {
+	match := s.ftsMatch(query)
+	if match == "" {
 		return []*SearchHit{}, nil
 	}
-	for i, t := range terms {
-		terms[i] = `"` + strings.ReplaceAll(t, `"`, `""`) + `"*`
-	}
-	q := `SELECT kind, ref, text, snippet(most_fts, 0, '[', ']', '…', 12) FROM most_fts
-		WHERE most_fts MATCH ? ORDER BY rank LIMIT ?`
+	snippet, order := `snippet(most_fts, 0, '[', ']', '…', 12)`, `rank`
 	if !s.fts5 {
-		for i, t := range terms {
-			terms[i] = strings.TrimSuffix(t, `"*`) + `*"`
-		}
-		q = `SELECT kind, ref, text, snippet(most_fts, '[', ']', '…', 0, 12) FROM most_fts
-		WHERE most_fts MATCH ? ORDER BY rowid DESC LIMIT ?`
+		snippet, order = `snippet(most_fts, '[', ']', '…', 0, 12)`, `rowid DESC`
 	}
-	rows, err := s.DB.QueryContext(ctx, q, strings.Join(terms, " "), limit)
+	where := `it.id = most_fts.ref AND c.kind <> 'story_feed' AND ` + EventSurfacedSQL + ` AND ` + searchableItemSQL
+	args := []any{match, now()}
+	if convs != nil {
+		ids := make([]int64, 0, len(convs))
+		for id, allowed := range convs {
+			if allowed {
+				ids = append(ids, id)
+			}
+		}
+		raw, _ := json.Marshal(ids)
+		where += ` AND it.conversation_id IN (SELECT value FROM json_each(?))`
+		args = append(args, string(raw))
+	}
+	q := `SELECT kind, ref, text, ` + snippet + ` FROM most_fts WHERE most_fts MATCH ?
+		AND (kind NOT IN ('item', 'transcript') OR EXISTS (
+			SELECT 1 FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id WHERE ` + where + `))
+		ORDER BY ` + order + ` LIMIT ?`
+	rows, err := s.queryer().QueryContext(ctx, q, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -1653,7 +1697,7 @@ func (s *Store) SearchAnyWord(ctx context.Context, words []string, limit int) ([
 
 // GetItem returns one item by its row ID.
 func (s *Store) GetItem(ctx context.Context, id int64) (*Item, error) {
-	it, err := scanItem(s.DB.QueryRowContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE it.id = ?`, id))
+	it, err := scanItemActivity(s.queryer().QueryRowContext(ctx, `SELECT `+itemCols+`, COALESCE(`+timelineActivitySQL+`, it.ts)`+itemFrom+` WHERE it.id = ?`, now(), id), true)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

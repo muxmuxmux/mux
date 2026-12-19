@@ -9,11 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +46,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,14 +96,20 @@ fun PersonScreen(
     val netsNow by rememberUpdatedState(nets)
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val profileNow by rememberUpdatedState(profileId)
+    val historyProfileId = LocalProfiles.current?.active ?: GlobalProfileId
+    val historyProfileNow by rememberUpdatedState(historyProfileId)
     val accounts = LocalAccounts.current
     val accountsNow by rememberUpdatedState(accounts)
     val chatSearch = rememberChatSearch(personId)
     var highlight by remember { mutableStateOf<String?>(null) }
-    var person by remember(typedEmail) { mutableStateOf<PersonDetail?>(null) }
-    var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
-    var hasOlder by remember { mutableStateOf(true) }
-    var loadingOlder by remember { mutableStateOf(false) }
+    var person by remember(api, typedEmail, personId, profileId) { mutableStateOf<PersonDetail?>(null) }
+    var entries by remember(api, typedEmail, personId, profileId, nets, initialAccountIds) { mutableStateOf<List<TimelineEntry>>(emptyList()) }
+    var hasOlder by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(true) }
+    var loadingOlder by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var olderFailed by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var requestedEarlier by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var historyReady by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var loadingLatest by remember(api, typedEmail, personId, profileId, nets, initialAccountIds) { mutableStateOf(true) }
     var reply by remember(personId, profileId, preferredEmail) { mutableStateOf<ReplyTarget?>(null) }
     var honorSteamSelection by remember(personId, preferredSteamAccount, preferredSteamIdentity) {
         mutableStateOf(preferredSteamAccount.isNotBlank())
@@ -232,7 +235,7 @@ fun PersonScreen(
     }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
-    var loadFailed by remember { mutableStateOf(false) }
+    var loadFailed by remember(api, typedEmail, personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val blocking = remember(api, scope, personId, profileId) { ChatBlockingActions(api, scope) }
     blocking.Dialog()
@@ -261,12 +264,79 @@ fun PersonScreen(
 
     suspend fun fetchOlder(first: TimelineEntry, networks: List<String>): List<TimelineEntry> =
         fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = networks, beforeTs = first.ts,
-            beforeId = first.personCursor(), limit = 60))
+            beforeId = first.personCursor(), limit = MergedHistoryPage + 1))
+
+    var initialHistoryChecked by remember(api, personId, historyProfileId) { mutableStateOf(false) }
+    var fetchingHistory by remember(api, personId, historyProfileId) { mutableStateOf(false) }
+    var awaitingInitialHistoryPage by remember(api, personId, historyProfileId) { mutableStateOf(false) }
+    var earlierHistory by remember(api, personId, historyProfileId, nets, initialAccountIds) { mutableStateOf<PersonHistoryResult?>(null) }
+    val canPullPersonHistory = !typed && active && person?.let { it.id == personId && !it.isSelf } == true
+    val canAskProvider = canPullPersonHistory && earlierHistory?.let { it.more || it.busy || it.failures > 0 } != false
+    val openingHistory = loadingLatest || fetchingHistory || awaitingInitialHistoryPage ||
+        historyReady && canPullPersonHistory && !initialHistoryChecked
+
+    LaunchedEffect(api, personId, historyProfileId, historyReady, canPullPersonHistory) {
+        if (!historyReady || !canPullPersonHistory || initialHistoryChecked) return@LaunchedEffect
+        initialHistoryChecked = true
+        fetchingHistory = true
+        try {
+            // Core only checks linked routes with unknown history and no cached messages.
+            val checked = api.pullPersonHistory(personId, historyProfileId, PersonHistoryMode.Initial)
+            if (checked.failures > 0 && activeNow && historyProfileNow == historyProfileId) earlierHistory = checked
+            if (checked.supported) awaitingInitialHistoryPage = refresh.trySend(Unit).isSuccess
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        } finally {
+            fetchingHistory = false
+        }
+    }
+
+    fun loadEarlier(manual: Boolean) {
+        if (!activeNow || !historyReady || loadingOlder || fetchingHistory || olderFailed && !manual) return
+        val first = entries.firstOrNull()
+        val asked = netsNow
+        val local = hasOlder && first != null
+        if (!local && (!canAskProvider || (earlierHistory?.failures ?: 0) > 0 && !manual)) return
+        val mode = if ((earlierHistory?.failures ?: 0) > 0) PersonHistoryMode.Retry else PersonHistoryMode.Earlier
+        loadingOlder = true
+        requestedEarlier = true
+        scope.launch {
+            try {
+                if (!local) {
+                    val result = api.pullPersonHistory(personId, historyProfileId, mode, first)
+                    if (!activeNow || historyProfileNow != historyProfileId || netsNow != asked) return@launch
+                    earlierHistory = result
+                    if (result.busy || !result.supported) {
+                        olderFailed = false
+                        return@launch
+                    }
+                }
+                if (first == null) {
+                    refresh.trySend(Unit)
+                } else {
+                    val older = fetchOlder(first, asked)
+                    if (!activeNow || profileNow != profileId ||
+                        entries.firstOrNull()?.let(::personTimelineKey) != personTimelineKey(first)) return@launch
+                    prependOlder(entries, older.historyPage(MergedHistoryPage), asked, netsNow)?.let { merged ->
+                        hasOlder = older.size > MergedHistoryPage && merged.size > entries.size
+                        entries = merged
+                    }
+                }
+                olderFailed = false
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (activeNow && historyProfileNow == historyProfileId && netsNow == asked) olderFailed = true
+            } finally {
+                loadingOlder = false
+            }
+        }
+    }
 
     suspend fun reload() {
         if (typed) {
             val details = api.emailAddressDetails(typedEmail, profileId) ?: kotlin.error("Enter one valid email address.")
-            val latest = fetchTimeline(TimelineQuery(limit = 60))
+            val page = fetchTimeline(TimelineQuery(limit = MergedHistoryPage + 1))
+            val latest = page.historyPage(MergedHistoryPage)
             val contact = details.person()
             person = contact
             emails = listOf(details.compose)
@@ -278,7 +348,10 @@ fun PersonScreen(
                 it.item?.accountId?.let(typedMailAccounts::contains) == true && personTimelineKey(it) !in latestKeys && oldest != null &&
                     (it.ts < oldest.ts || it.ts == oldest.ts && it.personCursor() < oldest.personCursor())
             }
-            entries = older + latest
+            entries = if (requestedEarlier) older + latest else latest
+            if (!requestedEarlier) hasOlder = page.size > MergedHistoryPage
+            historyReady = true
+            loadingLatest = false
             return
         }
         val changed = changedSources.toSet()
@@ -309,7 +382,8 @@ fun PersonScreen(
             reply == null -> network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
             else -> resolveReply(composerPerson, reply, emails)
         }
-        val latest = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = 60))
+        val page = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = MergedHistoryPage + 1))
+        val latest = page.historyPage(MergedHistoryPage)
         val oldest = latest.firstOrNull()
         val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
         val older = entries.filter {
@@ -326,7 +400,10 @@ fun PersonScreen(
                 refreshPersonDispatchRow(entry, TimelineQuery(accountIds = initialAccountIds, networks = nets), ::fetchTimeline)
             } catch (e: Exception) { e.rethrowCancellation(); entry }
         }
-        entries = older + latest
+        entries = if (requestedEarlier) older + latest else latest
+        if (!requestedEarlier) hasOlder = page.size > MergedHistoryPage
+        historyReady = true
+        loadingLatest = false
         try {
             multiOffered = visiblePersonMultiRoutes(api.personMultiSendOptions(personId, profileId))
         } catch (e: Exception) { e.rethrowCancellation() }
@@ -334,22 +411,11 @@ fun PersonScreen(
         val counts = p.channels.associate { it.id to it.unreadCount }
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
             loadAnchors = { api.loadUnreadAnchors(counts) },
-            loadOlder = {
-                val first = entries.firstOrNull() ?: return@onLoaded false
-                val asked = netsNow
-                val older = fetchOlder(first, asked)
-                if (older.isEmpty()) hasOlder = false
-                // A page asked under another network filter never mixes in; paging stops then.
-                val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
-                merged?.let { entries = it }
-                merged != null
-            },
             rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
         if (activeNow) for (c in p.channels) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
     }
 
-    LaunchedEffect(personId, nets, initialAccountIds, profileId) {
-        entries = emptyList(); hasOlder = true
+    LaunchedEffect(api, typedEmail, personId, nets, initialAccountIds, profileId) {
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
@@ -359,7 +425,7 @@ fun PersonScreen(
                     val account = ((item?.get("account_id") ?: conversation?.get("account_id")) as? JsonPrimitive)?.contentOrNull
                     val mailAccountChanged = account != null && account in typedMailAccounts
                     val changed = evt.long("conversation_id")
-                    if (t in AccountListEvents || t == "people.changed" || t == "profiles.changed" || t == "person.avatars_changed" ||
+                    if (t in AccountListEvents || t == "core.ready" || t == "people.changed" || t == "profiles.changed" || t == "person.avatars_changed" ||
                         (t == "item.added" && (item?.get("kind") as? JsonPrimitive)?.contentOrNull == "email" && mailAccountChanged) ||
                         (t == "conversation.changed" && mailAccountChanged) ||
                         (t == "item.changed" && entries.any { it.item?.conversationId == changed })) {
@@ -368,7 +434,7 @@ fun PersonScreen(
                     return@collect
                 }
                 if (t == "hub.changed" || t == "people.changed") refreshAllDispatches.value = true
-                if (t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed" || t == "account.changed" ||
+                if (t == "core.ready" || t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed" || t == "account.changed" ||
                     (honorSteamSelection && t == "steam.presence.changed")) refresh.trySend(Unit)
                 if (t == "item.added" || t == "item.changed" || t == "conversation.changed") {
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")
@@ -382,31 +448,17 @@ fun PersonScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
+            val completingInitialHistory = awaitingInitialHistoryPage
+            loadingLatest = true
             try { reload(); error = null; loadFailed = false } catch (e: Exception) {
                 e.rethrowCancellation()
-                error = e.message
+                error = e.message?.takeIf { it.isNotBlank() } ?: "Could not load messages."
                 loadFailed = true
+            } finally {
+                loadingLatest = false
+                if (completingInitialHistory) awaitingInitialHistoryPage = false
             }
             delay(400)
-        }
-    }
-
-    LaunchedEffect(listState, personId, profileId, initialAccountIds) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-            if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
-                loadingOlder = true
-                try {
-                    val asked = netsNow
-                    val older = fetchOlder(entries.first(), asked)
-                    if (older.isEmpty()) hasOlder = false
-                    // A page asked under another network filter never mixes into this one.
-                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
-                } catch (e: Exception) { e.rethrowCancellation();
-                    error = e.message
-                } finally {
-                    loadingOlder = false
-                }
-            }
         }
     }
 
@@ -506,7 +558,7 @@ fun PersonScreen(
                     ChatSearchButton(chatSearch)
                     ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
                         DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (p.pinned) "Unpin" else "Pin") }, onClick = {
-                            dismiss(); act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) }
+                            dismiss(); act { if (p.pinned) api.unpin(p.threadId, profileId) else api.pin(p.threadId, profileId) }
                         })
                         blocking.PersonItem(p, p.channels.filter {
                             (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
@@ -521,10 +573,11 @@ fun PersonScreen(
             },
         )
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+        ChatThreadBody(padding) {
             if (chatSearch.open && ChatSearchPanel(
                     api, chatSearch, "Search this conversation", p?.channels.orEmpty().filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }
                         .map { it.network }, nets, accountIds = initialAccountIds,
+                    conversationIds = p?.takeUnless { typed || it.isSelf }?.channels?.mapTo(mutableSetOf()) { it.id },
                     modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q -> fetchTimeline(q) },
                 ) { result ->
                     val hit = result.item ?: return@ChatSearchPanel
@@ -535,11 +588,12 @@ fun PersonScreen(
                             val page = entries.takeIf { rows -> rows.any { it.matchesPersonItem(hit.id) } }
                                 ?: run {
                                     val parent = if (typed) null else api.locatePersonMultiSend(personId, profileId, hit.id, nets, initialAccountIds)
-                                    personPageAround(parent?.ts ?: hit.ts, parent?.cursorId ?: hit.id, nets, initialAccountIds, ::fetchTimeline)
+                                    personPageAround(parent?.ts ?: hit.timelineTs, parent?.cursorId ?: hit.id, nets, initialAccountIds, ::fetchTimeline)
                                 }
                             val match = page.firstOrNull { it.matchesPersonItem(hit.id) } ?: return@launch
                             if (!isCurrent() || profileNow != profileId) return@launch
                             entries = page
+                            requestedEarlier = true
                             hasOlder = true
                             val target = if (match.multiSend != null) personTimelineKey(match)
                                 else personRowKey(groupAlbums(page.mapNotNull { it.item }).visibleRowId(hit))
@@ -548,10 +602,11 @@ fun PersonScreen(
                             rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it) }
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
-                }) return@Column
+                }) return@ChatThreadBody
             val emailImages = rememberRemoteImages(if (typed) "email:$typedEmail" else "person:$personId")
             val moments = if (typed) emptyList() else rememberPersonMoments(api, personId)
             EmailImagesBanner(api, emailImages)
+            if (active && openingHistory) ChatHistoryProgress()
             // What a call row's tap and menu open (views.md "Bubbles"): the person's call options and
             // chats' Open in app links; Message points the composer at the call's chat.
             val rowLinks = rememberOpenInApp(api, p?.channels.orEmpty())
@@ -562,12 +617,12 @@ fun PersonScreen(
                     },
                     saved = phoneContactKeys(p?.identities.orEmpty()).isNotEmpty())
             }
-            LazyColumn(
-                state = listState, reverseLayout = true,
-                // Space between the last message and the composer (views.md "Composer").
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            val privateChat = rememberMuxAIPagePrivate(api, (reply as? ReplyTarget.Existing)?.channel?.id)
+            val aiPage = muxAIPersonPage(p, MuxAIPage.PersonChat, privateChat)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+            ChatMessageTimeline(
+                state = listState, reveal = reveal,
+                modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val items = entries.mapNotNull { it.item }
@@ -672,7 +727,7 @@ fun PersonScreen(
                                     allowReply = !typed || typedOption?.accounts?.any { it.id == item.accountId } == true)
                             }
                         } else if (item.kind == "event") {
-                            CalendarEventCard(item)
+                            CalendarEventCard(api, item)
                         } else if (item.kind == "call") {
                             CompositionLocalProvider(LocalCallRowContext provides callRowContext) { CallRow(item, e.network) }
                         } else RevealRow(reveal, item.ts) {
@@ -682,7 +737,7 @@ fun PersonScreen(
                     if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].ts))
                     }
                 }
-                if (entries.isEmpty() && p != null) {
+                if (historyReady && !openingHistory && !loadFailed && entries.isEmpty() && p != null) {
                     if (typed || canMessage(p.forPersonComposer(accounts), emails)) {
                         item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
                     } else item(key = "no-chats") {
@@ -695,7 +750,15 @@ fun PersonScreen(
                         }
                     }
                 }
+                if (historyReady && (hasOlder && entries.isNotEmpty() || canAskProvider || loadingOlder)) {
+                    item("earlier-history") {
+                        EarlierMessagesButton(loadingOlder || fetchingHistory,
+                            olderFailed || !hasOlder && (earlierHistory?.failures ?: 0) > 0) { loadEarlier(manual = true) }
+                    }
+                }
             } }
+            ReportMuxPageSelection(aiPage)
+            }
             error?.let {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f, fill = false))
@@ -838,7 +901,7 @@ fun PersonScreen(
                                         emailReply == null && pendingSends.editing == null && multiAttachment == null &&
                                         selected != null && captured != null && selected.id == captured.id &&
                                         selected.accountId == captured.accountId && selected.network == captured.network
-                                }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text, profileId = profileId) },
+                                }, onPick = { draft = it }, normalSend = { conv, text -> api.sendMessage(conv, text, profileId = profileId, muxAIReadOnly = true) },
                                 accepted = { error = null; refresh.trySend(Unit); toNewest() }, onError = { error = it })
                             timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = shownChannels
                                 .filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map { it.id })
@@ -855,7 +918,21 @@ fun PersonScreen(
                             ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                                 replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
                                 onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
-                                startConversation = newChat?.takeUnless { it.network == "steam" }?.let { o -> { api.startPersonChat(personId, profileId, o).id } },
+                                startConversation = newChat?.takeUnless { it.network == "steam" }?.let { option ->
+                                    {
+                                        val opened = api.startPersonChat(personId, profileId, option)
+                                        check(opened.id > 0 && opened.accountId == option.accountId && opened.network == option.network) {
+                                            "The selected chat no longer matches this destination"
+                                        }
+                                        opened.id
+                                    }
+                                },
+                                supportsSeparateText = newChat != null || targetConv?.let { timeline.featuresFor(it).chat } == true,
+                                onAttachmentSent = { quoted, _ ->
+                                    if (timeline.replyingTo?.nativeId == quoted) timeline.replyingTo = null
+                                    refresh.trySend(Unit)
+                                    toNewest()
+                                },
                                 shareKey = ShareDestination.Person(personId).key,
                                 mediaKnown = target !is ReplyTarget.Existing || timeline.featuresFor(target.channel.id).known)
                         }
@@ -865,6 +942,7 @@ fun PersonScreen(
                     onSchedule = if (!multiMode && targetConv != null && emailReply == null) { text, due, original -> pendingSends.schedule(targetConv, text, due, original) } else null,
                     pending = pendingSends.takeUnless { multiMode },
                     translate = translateSend.takeIf { !multiMode && targetConv != null && emailReply == null },
+                    messageExpiryAvailable = active,
                     api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
                     talkTextLimit = targetConv?.let { timeline.featuresFor(it).maxTextLength } ?: 0,
                     onTalkSend = { text, mentions ->

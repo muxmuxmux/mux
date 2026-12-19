@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** The chip label of a network: "Email" for mail, "SMS/RCS" for Google Messages. */
 fun chipLabel(network: String): String = when (network) {
@@ -73,7 +75,7 @@ internal fun TimelineSearchResults(api: Api, visual: Boolean, results: List<Time
                         if (e.network.isNotBlank()) NetworkIcon(e.network, 12)
                         Text(
                             (if (item == null || item.fromMe) "You" else item.senderName.ifBlank { chipLabel(e.network) }) +
-                                (e.group?.let { " · in ${it.title}" } ?: "") + " · " + friendlyTime(e.ts, MinuteClock.now),
+                                (e.group?.let { " · in ${it.title}" } ?: "") + " · " + friendlyTime(e.item?.ts ?: e.ts, MinuteClock.now),
                             modifier = Modifier.padding(start = if (e.network.isNotBlank()) 4.dp else 0.dp),
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -93,15 +95,24 @@ internal fun TimelineSearchResults(api: Api, visual: Boolean, results: List<Time
  */
 suspend fun jumpPage(item: Item, fetch: suspend (TimelineQuery) -> List<TimelineEntry>, networks: List<String>, accountIds: List<String> = emptyList()): List<TimelineEntry> {
     val page = mutableListOf<TimelineEntry>()
-    page += fetch(TimelineQuery(networks = networks, beforeTs = item.ts, limit = 20, accountIds = accountIds))
-    var ts = item.ts
+    page += fetch(TimelineQuery(networks = networks, beforeTs = item.timelineTs, beforeId = item.id, limit = 20, accountIds = accountIds))
+    var ts = item.timelineTs
     var id = item.id
     do {
         val newer = fetch(TimelineQuery(networks = networks, afterTs = ts, afterId = id, limit = 200, accountIds = accountIds))
         page += newer
         val last = newer.lastOrNull()?.item ?: break
-        ts = last.ts
+        ts = last.timelineTs
         id = last.id + 1
     } while (newer.size == 200)
     return page
 }
+
+internal suspend fun Api.olderChannelItems(conversationId: Long, first: Item, limit: Int, profileId: String?): List<Item> =
+    client.request("channel.items", buildJsonObject {
+        put("conversation_id", conversationId)
+        put("before_ts", first.timelineTs)
+        put("before_id", first.id)
+        put("limit", limit)
+        profileId?.let { put("profile_id", it) }
+    })

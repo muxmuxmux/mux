@@ -44,7 +44,7 @@ type mcpHost struct {
 	features      func(convID int64) (*Features, error)
 	sendBlast     func(groupID int64, body string) (int64, error)
 	calendarWrite func(w calendarWrite) (calendarWriteDone, error)
-	calendarWaits map[string]chan calendarWriteDone
+	calendarWaits map[string]*calendarWriteWaiter
 	saveBlast     func(p blastGroupParams) (int64, error)
 	// availMu serializes availability changes so the last one wins.
 	availMu sync.Mutex
@@ -104,10 +104,12 @@ func (c *Core) mcpServer() (*mcpserver.Server, error) {
 	srv, err := mcpserver.New(c.ctx, mcpserver.Options{Broker: c.broker, DB: db, Secrets: c.secrets, Audit: c.mcp.audit,
 		Now: c.now, Version: Version,
 		Emit: func(kind string, payload any) {
+			if kind == mcpserver.ClientConnectionEvent {
+				c.publish(map[string]any{"type": "mcp.clients", "data": payload})
+				return
+			}
 			c.publish(map[string]any{"type": kind, "data": payload})
-			// The client rows in the Inbox follow connections, proposals and client changes.
-			e, _ := payload.(*mcpserver.Entry)
-			if kind == "mcp.proposal" || kind == "mcp.clients" || (e != nil && e.Kind == "connected") {
+			if kind == "mcp.activity" || kind == "mcp.clients" {
 				c.publishHubChanged()
 			}
 		},
@@ -188,23 +190,22 @@ func (c *Core) mcpForget(profileID, accountID string) {
 // "mcp:<client ID>"; it is not a Store thread, so pins, labels, archive and search never see it.
 const MCPClientThreadKind = "mcp_client"
 
-// withMCPClientThreads adds each connected MCP client's chat to the unfiltered Inbox, after the
-// pinned rows, in activity order (mcp-server.md "Client activity chats").
-func (c *Core) withMCPClientThreads(ctx context.Context, f store.HubFilter, threads []*store.Thread) []*store.Thread {
+// mcpClientHubRows supplies unfiltered Inbox rows for clients with recorded tool activity.
+func (c *Core) mcpClientHubRows(ctx context.Context, f store.HubFilter) []*store.Thread {
 	if !f.IsHubList() || len(f.Networks)+len(f.AccountIDs)+len(f.Kinds)+len(f.LabelIDs)+len(f.Repos)+len(f.Spaces)+len(f.TrackingTypes) > 0 ||
 		f.MutedOnly || f.MentionsOnly || f.HasDraft {
-		return threads
+		return nil
 	}
 	if _, err := os.Stat(filepath.Join(c.cfg.DataDir, "mcp.db")); err != nil {
-		return threads
+		return nil
 	}
 	srv, err := c.mcpServer()
 	if err != nil {
-		return threads
+		return nil
 	}
 	sums, err := srv.ClientSummaries(ctx)
 	if err != nil || len(sums) == 0 {
-		return threads
+		return nil
 	}
 	var rows []*store.Thread
 	for _, s := range sums {
@@ -214,6 +215,15 @@ func (c *Core) withMCPClientThreads(ctx context.Context, f store.HubFilter, thre
 		rows = append(rows, &store.Thread{ID: "mcp:" + s.ID, Kind: MCPClientThreadKind, Title: s.Name,
 			Networks: []string{}, AccountIDs: []string{}, ConversationIDs: []int64{},
 			LastActivityTS: s.Last.UnixMilli(), UnreadCount: s.Pending, Preview: s.Preview})
+	}
+	return rows
+}
+
+// withMCPClientThreads keeps the existing full-list ordering for its callers.
+func (c *Core) withMCPClientThreads(ctx context.Context, f store.HubFilter, threads []*store.Thread) []*store.Thread {
+	rows := c.mcpClientHubRows(ctx, f)
+	if len(rows) == 0 {
+		return threads
 	}
 	sort.SliceStable(rows, func(a, b int) bool { return rows[a].LastActivityTS > rows[b].LastActivityTS })
 	out := make([]*store.Thread, 0, len(threads)+len(rows))
@@ -277,6 +287,25 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 		}
 		return map[string]bool{"delivered": c.mcpCalendarWriteDone(d)}, true, nil
 	}
+	if method == "mcp.calendar.check_local_access" {
+		p, err := parse[struct {
+			OperationID string `json:"operation_id"`
+			ProfileID   string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		return map[string]bool{"pending": c.checkLocalCalendarAccessPrompt(p.OperationID, p.ProfileID)}, true, nil
+	}
+	if method == "mcp.calendar.claim_write" {
+		p, err := parse[struct {
+			OperationID string `json:"operation_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		return map[string]bool{"claimed": c.claimMuxAICalendarWrite(p.OperationID)}, true, nil
+	}
 	srv, err := c.mcpServer()
 	if err != nil {
 		return nil, true, err
@@ -335,7 +364,11 @@ func (c *Core) handleMCP(method string, params json.RawMessage) (any, bool, erro
 		case "mcp.client.delete":
 			return nil, true, srv.DeleteClient(ctx, p.ID)
 		case "mcp.activity.clear":
-			return nil, true, srv.ClearActivity(ctx, p.ID)
+			err := srv.ClearActivity(ctx, p.ID)
+			if err == nil {
+				c.publishHubChanged()
+			}
+			return nil, true, err
 		default:
 			return srv.Proposals(p.ID), true, nil
 		}

@@ -59,6 +59,11 @@ func instant(d calendarinvite.Date, local *time.Location) time.Time {
 	return t
 }
 
+// SnapshotWindow is the date range materialized by a feed refresh.
+func SnapshotWindow(now time.Time) (time.Time, time.Time) {
+	return now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0)
+}
+
 func Parse(ctx context.Context, raw []byte, now time.Time, loc *time.Location) ([]Occurrence, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -86,7 +91,7 @@ func Parse(ctx context.Context, raw []byte, now time.Time, loc *time.Location) (
 			}
 		}
 	}
-	from, to := now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0)
+	from, to := SnapshotWindow(now)
 	out := []Occurrence{}
 	budget := 600000
 	for uid, group := range groups {

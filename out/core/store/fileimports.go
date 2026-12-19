@@ -92,7 +92,7 @@ func writeFileImportStatus(ctx context.Context, tx *sql.Tx, id string, status Fi
 // ReplaceFileImport swaps one owner's complete file import in a single transaction. File import
 // identities belong to that owner alone, so the export can replace their names, keys and extras.
 func (s *Store) ReplaceFileImport(ctx context.Context, owner string, entries []DirectoryEntry) (FileImportStatus, error) {
-	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, nil, false)
+	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, nil, false, nil)
 	return status, err
 }
 
@@ -101,7 +101,7 @@ func (s *Store) MergeMetaFileImport(ctx context.Context, owner string, entries [
 	if entries == nil {
 		return FileImportStatus{}, errors.New("Select a parsed monthly archive")
 	}
-	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, nil, true)
+	status, _, err := s.applyFileImport(ctx, owner, entries, nil, nil, nil, nil, true, nil)
 	return status, err
 }
 
@@ -116,12 +116,12 @@ func (s *Store) ApplyReadyMetaArchive(ctx context.Context, owner string, entries
 	if entries == nil || (!validLinkedInDigest(receipt.Key) && receipt.CollectionKey == "") || !validLinkedInDigest(receipt.ContentDigest) {
 		return FileImportStatus{}, false, errors.New("Select a verified Meta archive")
 	}
-	return s.applyFileImport(ctx, owner, entries, nil, nil, nil, &receipt, incremental)
+	return s.applyFileImport(ctx, owner, entries, nil, nil, nil, &receipt, incremental, nil)
 }
 
 func (s *Store) applyFileImport(ctx context.Context, owner string, entries []DirectoryEntry,
 	history map[string][]LinkedInArchiveEntry, matches map[string]int64, receipt *LinkedInArchiveReceipt,
-	metaReceipt *MetaArchiveReceipt, incremental bool) (resultStatus FileImportStatus, resultChanged bool, resultErr error) {
+	metaReceipt *MetaArchiveReceipt, incremental bool, ownerProfile *facebookProfileSnapshot) (resultStatus FileImportStatus, resultChanged bool, resultErr error) {
 	receiptResult := ""
 	if receipt != nil || metaReceipt != nil {
 		zerolog.Ctx(ctx).Info().Str("stage", "store_start").Int("records", len(entries)).Msg("Provider archive")
@@ -343,6 +343,12 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 	if err != nil {
 		return FileImportStatus{}, false, err
 	}
+	if ownerProfile != nil {
+		if err = saveFacebookArchiveProfile(ctx, tx, owner, ownerProfile.LoginID, ownerProfile.Profile); err != nil {
+			return FileImportStatus{}, false, err
+		}
+	}
+
 	if err = tx.Commit(); err != nil {
 		return FileImportStatus{}, false, err
 	}
@@ -377,7 +383,7 @@ func mergeInstagramFileRelations(ctx context.Context, tx *sql.Tx, owner string, 
 
 func deleteFileImportState(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM most_source_state WHERE account_id = ?
-		AND (key = 'file_import' OR key GLOB ? OR key GLOB ?)`, id, linkedInReceiptPrefix+"*", fileArchiveHistoryPrefix+"*")
+		AND (key = 'file_import' OR key = ? OR key GLOB ? OR key GLOB ?)`, id, facebookProfileKey, linkedInReceiptPrefix+"*", fileArchiveHistoryPrefix+"*")
 	return err
 }
 

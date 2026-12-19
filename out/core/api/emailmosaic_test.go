@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -224,5 +225,70 @@ func TestPhoneNumberInitials(t *testing.T) {
 	}
 	if dark < 200 || edge > 0 {
 		t.Fatalf("digit pixels: %d inside, %d at the edges", dark, edge)
+	}
+}
+
+func TestEmailMosaicRefreshScope(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	const account = "gmail:1"
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "email", Network: "gmail"}); err != nil {
+		t.Fatal(err)
+	}
+	alice, _, err := c.Store.EnsureIdentity(ctx, "gmail", "alice@example.com", "Alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, _, err := c.Store.EnsureIdentity(ctx, "gmail", "bob@example.com", "Bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for i := range 40 {
+		thread, _, err := c.Store.EnsureConversation(ctx, fmt.Sprint(i), account, "email_thread")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Store.SetConversationThread(ctx, thread, "group", nil); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, thread)
+		for j, sender := range []int64{alice, bob} {
+			it := &store.Item{ConversationID: thread, AccountID: account, Kind: "email", NativeID: fmt.Sprintf("%d-%d", i, j), TS: int64(j + 1), SenderIdentityID: &sender}
+			if _, err := c.Store.InsertItem(ctx, it, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	c.queueEmailMosaics(ids[0])
+	c.queueEmailMosaics(ids[0])
+	c.queueEmailMosaics(ids[1])
+	c.mosaic.timer.Load().Stop()
+	all, scope := c.mosaic.takeScope()
+	if all || len(scope) != 2 {
+		t.Fatalf("arrival scope: all=%v, ids=%v", all, scope)
+	}
+	full, err := c.Store.EmailThreadSenders(ctx)
+	if err != nil || len(full) != 40 {
+		t.Fatalf("full sender groups: %d (%v)", len(full), err)
+	}
+	affected, err := c.Store.EmailThreadSenders(ctx, scope...)
+	if err != nil || len(affected) != 2 {
+		t.Fatalf("scoped sender groups: %d (%v)", len(affected), err)
+	}
+	if n := c.refreshEmailMosaics(ctx, scope...); n != 2 {
+		t.Fatalf("scoped refresh changed %d", n)
+	}
+	if n := c.refreshEmailMosaics(ctx); n != 38 {
+		t.Fatalf("global refresh changed %d", n)
+	}
+	if err := c.Store.SetConversationThread(ctx, ids[0], "person", nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.refreshEmailMosaics(ctx, ids[0]); n != 1 {
+		t.Fatalf("scoped cleanup changed %d", n)
+	}
+	if n := c.refreshEmailMosaics(ctx); n != 0 {
+		t.Fatalf("settled global refresh changed %d", n)
 	}
 }

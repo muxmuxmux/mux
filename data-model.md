@@ -561,6 +561,10 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   order, hidden entries and grouping overrides, as JSON: `order`, the top entries', group headers',
   ungrouped networks' and labels' keys in the user's order; `members`, each group's members' keys
   in order; `hidden`, the hidden keys; `grouping`, group keys with a Group or Ungroup override.
+  The optional `pageOrder` records the unified order of sidebar page keys. A layout without it
+  retains the relative order of each old section. The `homePages` list keeps the keys placed above
+  the Home divider. When absent it defaults to Inbox and Calendar. An explicit empty list keeps
+  Home empty in the saved layout. Hidden or unavailable pages keep their saved placements.
   Groups with no stored override use Automatic. The Developer header retains `group:github`. See
   [views.md](views.md#channel-rail)), `hub.rail_expanded` (the keys of the rail's expanded groups,
   `group:<group>`, separated by commas; absent when every group is folded), `profile.active` (the active
@@ -727,7 +731,16 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
     their own version tables (see [matrix.md](matrix.md#end-to-end-encryption))
   - the `most_*` tables for the model above
   - an FTS5 index over item summaries, stripped bodies, voice-note transcripts (`item_text` rows
-    of kind `transcript`), person names, and identity names and handles
+    of kind `transcript`), person names, and identity names and handles. The item index keeps the
+    latest confirmed message edit and drops postings for confirmed redactions. Item and transcript
+    writes update their postings in the same transaction. Search still applies profile,
+    conversation and visibility filters when reading results.
+  - Message index maintenance looks up only the source items and index entries for the current
+    page. It saves progress with each committed page and resumes after an interruption. It fills
+    missing entries, replaces
+    stale text and prunes orphaned postings. Valid older messages remain searchable. A repair
+    changes derived index rows without deleting messages, media or transcripts. It reuses free
+    SQLite pages within the database and can leave the file length unchanged.
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
     account's UIDVALIDITY, last seen UID and the retry list of messages not stored yet. A chat account's directory sync keeps its state there
     too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
@@ -862,3 +875,24 @@ The store has at least these indexes:
 - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
   operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
   decided during Phase 1.
+
+## Inbox Follow-ups
+
+The device-local Store holds profile-scoped Follow-ups, ordered by meaningful
+activity when active and closure when done or dismissed. Each revision has a
+manual state snapshot and committed history entry. Exact evidence stores a chat
+ID, optional item ID and account identity. Display metadata is resolved from
+the authorized live source. History and the current revision are written in one
+transaction. Undo restores the previous manual state as a new revision.
+These records are outside portable archives.
+
+### Analyzer batch state
+
+The device-local Store keeps an enabled setting and permission revision for
+each Inbox profile, exact queued source revisions, the most recent eligible
+arrival and next batch timing, model reservations and review proposals.
+Completed references deduplicate replays. A new revision can supersede the
+queued one. The default is enabled and existing profiles need no chat list.
+Pausing removes queued work while preserving completed reviews. Finalization
+rechecks the active profile, permission revision, source, and any target
+Follow-up revision in the commit transaction.

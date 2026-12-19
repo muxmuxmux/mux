@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 61
+const schemaVersion = 76
 
 const providerFactRevisionVersion = 47
 
@@ -1131,6 +1131,130 @@ CREATE INDEX IF NOT EXISTS most_item_ts_idx ON most_item(ts, id) WHERE relation_
 	archiveTransferSchema,
 	// v61 preserves portable contact decisions and source-local supersession.
 	archiveContactDecisionsSchema,
+	archiveContactReviewsSchema,
+	archiveContactPinsSchema,
+	// v64: device-local Inbox Follow-ups and their manual revision history.
+	`
+CREATE TABLE most_inbox_followup (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	profile_id TEXT NOT NULL,
+	revision INTEGER NOT NULL,
+	activity_ts INTEGER NOT NULL,
+	closed_ts INTEGER NOT NULL,
+	title TEXT NOT NULL,
+	progress TEXT NOT NULL,
+	snapshot TEXT NOT NULL
+);
+CREATE INDEX most_inbox_followup_active ON most_inbox_followup(profile_id, activity_ts DESC, id DESC) WHERE closed_ts = 0;
+CREATE INDEX most_inbox_followup_past ON most_inbox_followup(profile_id, closed_ts DESC, id DESC) WHERE closed_ts <> 0;
+CREATE TABLE most_inbox_followup_history (
+	followup_id INTEGER NOT NULL REFERENCES most_inbox_followup(id) ON DELETE CASCADE,
+	revision INTEGER NOT NULL,
+	ts INTEGER NOT NULL,
+	label TEXT NOT NULL,
+	snapshot TEXT NOT NULL,
+	PRIMARY KEY (followup_id, revision)
+);
+`,
+	// v65: Analyzer’s device-local scope, retained event references and call reservations.
+	`
+CREATE TABLE most_analyzer_scope (
+ profile_id TEXT PRIMARY KEY, generation INTEGER NOT NULL, chats TEXT NOT NULL
+);
+CREATE TABLE most_analyzer_ref (
+ profile_id TEXT NOT NULL, item_id INTEGER NOT NULL, conversation_id INTEGER NOT NULL,
+ fingerprint TEXT NOT NULL, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL,
+ pending INTEGER NOT NULL DEFAULT 1, proposal TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(profile_id,item_id)
+);
+CREATE INDEX most_analyzer_pending ON most_analyzer_ref(profile_id,first_ts,item_id) WHERE pending = 1;
+CREATE INDEX most_analyzer_ref_item ON most_analyzer_ref(item_id);
+CREATE TABLE most_analyzer_run (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, profile_id TEXT NOT NULL, day TEXT NOT NULL,
+ started_ts INTEGER NOT NULL, hold_until INTEGER NOT NULL, charged INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX most_analyzer_run_day ON most_analyzer_run(profile_id,day);
+CREATE INDEX most_analyzer_run_latest ON most_analyzer_run(profile_id,id DESC);
+`,
+	// v66: Follow-up timeline, read cursor, trigger configuration and scoped claims.
+	`
+ALTER TABLE most_inbox_followup ADD COLUMN read_through INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE most_followup_entry (
+ sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+ followup_id INTEGER NOT NULL REFERENCES most_inbox_followup(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+ operation TEXT NOT NULL, text TEXT NOT NULL, reason TEXT NOT NULL,
+ result TEXT NOT NULL, status TEXT NOT NULL, approval_id TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL,
+ UNIQUE(followup_id, operation)
+);
+CREATE INDEX most_followup_entry_thread ON most_followup_entry(followup_id,sequence);
+INSERT INTO most_followup_entry(followup_id,revision,ts,kind,operation,text,reason,result,status,sources)
+ SELECT followup_id,revision,ts,'update','revision:' || revision,label,'','','','[]'
+ FROM most_inbox_followup_history ORDER BY followup_id,revision;
+UPDATE most_inbox_followup AS f SET read_through = COALESCE(
+ (SELECT MAX(sequence) FROM most_followup_entry WHERE followup_id=f.id),0);
+CREATE TABLE most_followup_trigger (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ followup_id INTEGER NOT NULL REFERENCES most_inbox_followup(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL, enabled INTEGER NOT NULL, kind TEXT NOT NULL,
+ account_id TEXT NOT NULL, conversation_id INTEGER NOT NULL, alarm_at INTEGER NOT NULL,
+ config TEXT NOT NULL
+);
+CREATE INDEX most_followup_trigger_thread ON most_followup_trigger(followup_id,id);
+CREATE INDEX most_followup_trigger_arrival ON most_followup_trigger(account_id,conversation_id,id)
+ WHERE enabled=1 AND kind='arrival';
+CREATE INDEX most_followup_trigger_alarm ON most_followup_trigger(alarm_at,id)
+ WHERE enabled=1 AND kind='alarm';
+CREATE TABLE most_followup_run (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ followup_id INTEGER NOT NULL REFERENCES most_inbox_followup(id) ON DELETE CASCADE,
+ followup_revision INTEGER NOT NULL, trigger_id INTEGER NOT NULL, trigger_revision INTEGER NOT NULL,
+ source_key TEXT NOT NULL, source_item_id INTEGER NOT NULL, source_conversation_id INTEGER NOT NULL,
+ source_fingerprint TEXT NOT NULL, occurrence_ts INTEGER NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('pending','claimed','terminal')),
+ claim_token TEXT NOT NULL DEFAULT '', lease_until INTEGER NOT NULL DEFAULT 0,
+ UNIQUE(trigger_id,trigger_revision,source_key)
+);
+CREATE INDEX most_followup_run_ready ON most_followup_run(state,lease_until,id);
+`,
+	// v67: profile-wide Analyzer enrollment and durable adaptive batch timing.
+	`
+ALTER TABLE most_analyzer_scope ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE most_analyzer_scope ADD COLUMN last_arrival_ts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE most_analyzer_scope ADD COLUMN fast_until INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE most_analyzer_scope ADD COLUMN backoff_delay INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE most_analyzer_scope ADD COLUMN backoff_until INTEGER NOT NULL DEFAULT 0;
+UPDATE most_analyzer_scope SET last_arrival_ts=COALESCE(
+ (SELECT max(last_ts) FROM most_analyzer_ref WHERE profile_id=most_analyzer_scope.profile_id),0);
+`,
+	// v68: keep the message index current with item, edit, redaction and transcript writes.
+	// Existing postings are repaired in bounded batches once the Core is running.
+	messageSearchSchema,
+	// v69: encrypted LAN device sync projects peer cache with durable source and receiver cursors.
+	deviceSyncSchema,
+	// v70: per-chat message expiry, durable deadlines and replay fences.
+	messageExpirySchema,
+	// v71: journal eligible read-only archive summaries beside native Device Sync history.
+	deviceSyncArchiveSchema,
+	// v72: enroll Follow-up replicas and retain their causal edits independently of history.
+	followupSyncSchema,
+	// v73: persist per-source Analyzer authority fences and pre-dispatch receipts.
+	analyzerOwnershipSchema,
+	// v74: retire device-only expiry scheduling and preserve old deadlines and replay fences.
+	`DROP TRIGGER IF EXISTS most_message_expiry_insert;
+DROP TRIGGER IF EXISTS most_message_expiry_accept;`,
+	// v75: literal search keys for local address-book values whose country is unknown.
+	`CREATE TABLE most_contact_raw_phone_search (
+		identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+		account_id TEXT NOT NULL,
+		digits TEXT NOT NULL,
+		PRIMARY KEY (identity_id, digits)
+	);
+	CREATE INDEX most_contact_raw_phone_search_digits_idx ON most_contact_raw_phone_search(digits, account_id, identity_id);`,
+	// v76: index native thread relations already present in stored message content.
+	`CREATE INDEX most_item_channel_thread_idx ON most_item
+		(conversation_id, account_id, ` + channelThreadRootSQL + `, ts, id)
+		WHERE ` + channelThreadItemSQL + `;`,
 }
 
 // personMarksSchema is the user-curated person marks, forgotten identities and the person action

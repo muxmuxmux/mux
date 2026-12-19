@@ -1,6 +1,8 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -16,6 +18,66 @@ type calendarNotice struct {
 	ID      int64 `json:"item_id"`
 	Start   int64 `json:"start_ts"`
 	Minutes int   `json:"minutes"`
+}
+
+type calendarReminderAvatarKey struct {
+	ItemID     int64  `json:"item_id"`
+	ProfileID  string `json:"profile_id"`
+	Revision   string `json:"revision"`
+	Generation uint64 `json:"generation"`
+}
+
+func (c *Core) reminderAvatarKey(item *store.Item, profileID string) calendarReminderAvatarKey {
+	digest := sha256.Sum256(item.Payload)
+	return calendarReminderAvatarKey{item.ID, profileID, hex.EncodeToString(digest[:]), c.calendarReminderAvatarGeneration.Load()}
+}
+
+// calendarReminderAvatarCandidates supplies ahead-of-time Android artwork preparation. Limit
+// both the event scan and returned candidates, independently of the reminder timer or replay.
+func (c *Core) calendarReminderAvatarCandidates() ([]calendarReminderAvatarKey, error) {
+	out := []calendarReminderAvatarKey{}
+	now := time.Now().UnixMilli()
+	on, prefs, _ := c.calendarRemindersOn()
+	if !on {
+		return out, nil
+	}
+	const (
+		maxScanned  = 64
+		maxPrepared = 12
+	)
+	from := now - time.Minute.Milliseconds()
+	through := now + (30 * time.Minute).Milliseconds()
+	entries, err := c.Store.EventsBetween(c.ctx, from, now+reminderLead.Milliseconds(), maxScanned)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		var p devicecalendar.Payload
+		if item := entry.Item; json.Unmarshal(item.Payload, &p) != nil || p.Cancelled ||
+			p.SelfStatus == "declined" || !notifies(prefs, p.CalendarID) || max(p.End, item.TS+1) <= now {
+			continue
+		}
+		for _, minutes := range p.Reminders {
+			due := entry.Item.TS - int64(minutes)*time.Minute.Milliseconds()
+			if minutes < 0 || due < from || due > through {
+				continue
+			}
+			owner := &store.Conversation{AccountID: entry.Item.AccountID, Kind: store.ConversationKindEvent}
+			delivery, _, err := c.deliveryOf(c.ctx, owner, time.UnixMilli(due), false)
+			if err != nil {
+				return nil, err
+			}
+			if delivery.Level < store.LevelSilent {
+				continue
+			}
+			out = append(out, c.reminderAvatarKey(entry.Item, delivery.ProfileID))
+			break
+		}
+		if len(out) == maxPrepared {
+			break
+		}
+	}
+	return out, nil
 }
 
 func (n calendarNotice) key() string {
@@ -39,7 +101,7 @@ func (c *Core) calendarNoticeEvent(item *store.Item, p *devicecalendar.Payload, 
 		"due_ts":          n.Start - int64(n.Minutes)*time.Minute.Milliseconds(),
 		"conversation_id": item.ConversationID, "title": p.Title, "start_ts": item.TS, "end_ts": p.End,
 		"all_day": p.AllDay, "location": p.Location, "join_url": p.JoinURL, "join_kind": p.JoinKind,
-		"minutes": n.Minutes,
+		"minutes": n.Minutes, "avatar_key": c.reminderAvatarKey(item, delivery.ProfileID),
 	}, nil
 }
 

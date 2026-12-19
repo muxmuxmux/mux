@@ -63,14 +63,28 @@ sending route. Graph and Map use recorded, supported evidence and locations. Exi
 and relationships take precedence where the source can be matched exactly. Unmatched records keep
 their archive provenance. Existing live accounts, preferences, and messages are preserved.
 Reapplying the same source adds only records that were missing or omitted from earlier selections.
+When your devices are paired for [Device Sync history](sync.md#read-only-history), eligible saved
+chat text summaries imported into Global can appear on the other device as read-only history.
 
-With **Contacts** selected, new archives carry the source's explicit contact merges and splits
-alongside its resolved contact groups. Preview counts those decisions separately. Decisions use
-the exact network identities and are retained with their source in the destination profile. A
-newer authenticated export from the same source can update an earlier archive-only grouping when
-it contains the original identities and a later decision. Existing live contacts and another
-profile's records keep their own grouping. An archive from an older Mux version can restore its
-saved contact groups, but cannot recover the manual decisions that produced them.
+With **Contacts** selected, new archives carry explicit contact merges, splits, and suggestion
+dismissals alongside the saved contact groups. Review counts these decisions separately. A newer
+authenticated export from the same source can update an earlier archive-only group when it contains
+the original identities and a later grouping decision. For live contacts, an imported merge or
+dismissal can hide a reviewed pair of exact network identities in the destination profile while
+leaving each live contact in its current group. Live suppression requires identities that are stable
+across installations. Gmail, Outlook, IMAP, and POP3 use the exact canonical mailbox address
+within the same provider namespace. Nicknames and address aliases cannot establish a match.
+Already imported reviews use this rule when suggestions are next loaded. Local decisions and
+local Undo take precedence.
+Other profiles keep their own suggestion state. Earlier archives restore the groups they saved and
+any manual decisions included in their format. Group conversation reviews remain local because the
+recorded room identifiers do not bind the provider account.
+
+With **Contacts** selected, Mux also transfers person pins in their saved order. Import resolves
+the exact identity anchor to a unique live contact or to the matching retained contact in the
+destination profile. Local pin and unpin choices take precedence. Source pins follow existing
+local pins in the destination and can be reordered within the transferred pins. Preview shows the number of saved
+contact pin records, including unpins. Group and standalone thread pins are outside this transfer.
 
 ### Export and keys
 
@@ -197,6 +211,21 @@ or as a bare list. It keeps the names and friendship dates. Friends that share a
 Messenger through a unique exact full name on both sides, as described in
 [people.md](people.md#merge-rules).
 
+A Facebook JSON export can also contain an account-holder profile. Preview shows which
+fields are available. The user can choose to save the profile by itself or alongside
+the friends list. Mux saves only the name, current email, birthday, gender, previous
+names, registration date and canonical Facebook profile link supplied by that record.
+An exact numeric account ID can verify the linked account. A different numeric ID
+blocks saving. A username without independent account proof can be saved only after
+explicit confirmation as information from the selected archive. It is labelled as
+archive information and makes no claim that the username is verified.
+
+The profile is visible only under the selected account's own imported profile. It
+does not change the live profile, contacts, matching, avatars or provider data.
+Removing the account's import also removes this profile. An archive that omits the
+profile leaves an earlier saved profile in place. Profile-picture posts and message
+images do not establish a current profile picture.
+
 **Instagram Import** reads the JSON export ZIP for the selected Instagram profile. It reads the
 Followers and following lists, including numbered follower files and files with one unwrapped relationship, and records the username, profile
 link and date for each direction. An account in both lists appears once. Mux links an imported
@@ -205,8 +234,7 @@ handle. The import adds directory entries and relationship dates to profiles and
 requests.
 
 A Facebook or Instagram archive requested in HTML format has no data Mux can read. The import
-recognizes it and asks the user to request a JSON export. An archive without the friends or
-relationship list says which list to include in a new request.
+recognizes it and asks the user to request a JSON export. An archive without a supported section says which data to include in a new request.
 
 Provider evidence records the selected account's Facebook friends and Instagram relationships.
 A monthly import updates the evidence it contains, including the direction and date supplied by
@@ -290,10 +318,9 @@ An unscoped file Download control cannot authorize another export.
 In Meta's Accounts Center, an empty selected **Current activity** tab beside a unique **Create
 export** control is a verified empty list, as is a list whose only rows for the linked profile
 are expired or unavailable. Expired rows are recognized whatever format they were requested in.
-Once the same listing has been observed twice, the guide shows **No export ready** with a single
-**Create export** action instead of rows or a verification failure. LinkedIn's guide does the same
-when its page offers a new archive request and nothing is ready, with the action named **Request
-export**. When the list cannot be classified but the page shows the provider's own unique, enabled
+Once the same listing has been observed twice, the pane shows **No export ready** with a single
+**Export** action. LinkedIn uses the same action when no archive is ready. When the list cannot
+be classified but the page shows the provider's own unique, enabled
 **Create export** (Meta) or **Request archive** / **Request new archive** (LinkedIn) control and no
 Download control, the guide offers the same single action rather than only a verification failure.
 That fallback is never used after an account change, a password or security prompt, or
@@ -302,8 +329,8 @@ available. Export-list diagnostics record the classification, a fixed issue code
 structure: root heading, activity tab and request, download and empty-state counts and selection
 states, never page text. Selecting it starts the
 request workflow below without a further confirmation. Mux drives the provider's form for the
-linked profile with **Export to device**, **JSON**, **All time** and Meta's default **All
-available information**, which includes the **Followers and following** lists the importer reads.
+linked profile with **Export to device**, **JSON**, **All time**, and the supported category for that
+account. Facebook selects **Friends** and Instagram selects **Followers and following**.
 When the provider shows the new request in its list, Mux saves the receipt itself and the guide
 shows that the provider is preparing the export and that Mux will check back. While any export is
 processing and none is ready, the guide shows that same message in place of the rows. The saved
@@ -313,61 +340,59 @@ also schedules the monthly follow-up requests described below. LinkedIn offers n
 and Mux does not re-request it in the background, so its accepted request is watched until the
 archive is imported.
 
-The guide includes one **Request new export** list item when the provider exposes a
-verified request control. Only deliberately selecting it and
-confirming the request, or selecting **Create export** when no export is ready, starts the
-provider’s request workflow. After a failed LinkedIn
-download, **Back to exports** restores access to a separate replacement request if the provider
-still offers it. Login, routing, checking, scanning, continuing, retrying and parser recovery
-never submit a new export. A provider that does not expose a verified request control stays
-open for manual review; Mux does not guess or silently reuse import or re-import authorization
-to request. During account verification, sign-in, a password or security prompt, or an active
-download, a single instruction or progress line takes the place of the list. Ready rows show
-an action only when it can run. Processing and unavailable exports remain visible without an
-import action. A terminal import failure shows one explanation and one **Back to exports**
-action. That explanation is specific to the failure, never a bare "failed". When importing the
-same verified archive again can succeed, such as after a stalled or interrupted download, a
-response that wasn't a ZIP, or a failed save, the action is **Retry** instead. Retry verifies the
-account and the same ready archive again and never requests a new export. An HTML-format export,
-an archive without the imported lists, a changed archive format or an account mismatch keeps
-**Back to exports**. During page loading, sign-in, and return from provider confirmation, the guide shows
-only instruction or progress. A listing that has not yet settled shows checking guidance.
-It leaves verified receipts and imported data intact, discards the stale browser pickup,
-and opens the official list again in Mux using the existing provider sign-in.
+The authenticated browser stays open above one bottom pane. The pane lists verified, available
+archives and offers a single **Export** action when Mux can verify the request path. **Import**,
+**Continue** or **Re-import** authorizes only the exact archive shown. **Export** authorizes one
+request for the exact linked account and displayed information selection. These actions start
+their respective flows immediately. The pane shows which control or fresh receipt Mux is waiting
+for as the provider updates the same page or modal. Mux keeps observing within a bounded deadline,
+including when a heading appears before its controls, and never reloads the provider page to
+advance a pending step. Password and security checks stay on the provider page. Mux resumes only
+when the same linked account and verified operation return. If it cannot verify the next step by
+the deadline, it shows the blocked step and an action to return to exports. A verified, reversible
+local read failure may offer **Retry** for the same archive. Cancel or back stops new actions and
+keeps any export the provider already received and any files already saved. An uncertain submission
+can be checked for a receipt. Polling never submits it again.
 
 Provider adapters recognize anchored semantic controls and corroborated structured state,
 including known alternate layouts, SPA changes and password returns. They preserve exact
 account/export binding and reject ambiguous, changed, unsupported-version and unrecognized
-states. **⋯ → Import history** shows saved receipts separately from current provider
-rows. An earlier provider-only ready observation is not displayed as a local import.
+states. A provider-only ready observation never counts as a local import.
 A parser failure never becomes an empty export list. The compact bottom guide reserves the same
 minimum height for short instructions and progress, and longer content scrolls within its height cap.
 While the Android IME is
 visibly expanded, the entire bottom export pane, including its guidance, list and actions,
-is hidden so the authenticated WebView uses the available space. Actual IME visibility, not
-field focus alone, controls this. On IME dismissal the same guide returns immediately with
-its prior scroll/list selection, progress and blocker state. Hiding/restoring the
-pane never recreates or reloads the authenticated WebView. The ⋯ menu retains the setup
-guide and optional regular-browser handoff; normal actions and recovery stay in Mux. The top-left
-back arrow closes the browser. A completed, failed or stopped import adds **Close** to the guide.
-The screen layout is described in [views.md](views.md#provider-export-browser).
+is hidden so the authenticated WebView uses the available space. The same pane returns when the
+keyboard closes. Hiding it preserves the WebView and pending operation. See
+[views.md](views.md#provider-export-browser) for the layout.
 
-When it recognizes the export form, **Automate export** starts the verified sequence after the user
-confirms the intended account. During automation, the toolbar shows the current step and **Stop**
-cancels further actions. In Accounts Center, mux can open the profile chooser, choose a matching
-profile and **Export to device**, then set and save **JSON** and **All time** on their form steps. Whenever Accounts Center asks
+When it recognizes the export form, the user's explicit Mux request starts the verified sequence
+for the linked account. During automation, the guide shows the current step.
+On verified Facebook forms, Mux opens the profile chooser, selects the
+matching Facebook row, chooses **Export to device**, and configures and saves **JSON**, **All time**,
+and the authorized information selection. The narrower Facebook request selects **Friends**;
+the broader option is used only when authorized by the Mux action. The final review must show
+the exact Facebook profile, device destination, saved format, dates and information selection.
+Mux requests it once and waits for fresh provider evidence. An unknown submission stays uncertain
+and is never automatically retried. Password and security checkpoints remain with the user.
+Facebook can show an empty **Current activity** tab in the **Export your information** dialog
+without an empty-list message. **Create export** is available from the verified activity dialog.
+Mux checks that the control still belongs to the active dialog when it opens the profile chooser.
+A fresh matching receipt can appear in that same activity dialog after Facebook confirms the request.
+Whenever Accounts Center asks
 the user to choose a profile, including after the user opened the form themselves, Mux selects the
 one profile that exactly matches the linked account. On Facebook's **Select a profile to export
-your information** dialog, mux matches the name and the **Facebook** subtitle within the same visible
-row, then rechecks the row before selecting. A same-name **AI, devices and more** or **WhatsApp**
-row is a different choice. If none or several Facebook rows match, the user chooses.
-Selecting a profile never submits an export.
-Mux can start the export once the Meta review shows the expected profile, device destination,
-settings and the supported category. The user can explicitly choose **Include all available
-information** when starting automation to keep Meta's broader selection. When the expected
-review or a unique control cannot be verified, the browser shows the manual next step.
-A verified requested export offers **Accept and close**. The import row shows that it is waiting for
-the export after the user accepts it. When the user accepts a verified Facebook or Instagram
+your information** dialog, Mux matches the linked name within a single visible row identified as
+**Facebook** by its subtitle or a labelled Facebook icon. It rechecks the active dialog, linked
+session and row before selecting. A same-name **AI, devices and more** or **WhatsApp** row is a
+different choice. If the Facebook row is missing, ambiguous or cannot be verified, choose the
+linked Facebook profile on the provider page. Selecting a profile never submits an export.
+Mux resumes verified device setup in the same request after a manual profile choice. The bottom pane
+shows which profile, format, date, information, final control or receipt it is waiting for. Mux
+revalidates the current page and matching account before every click. A control or receipt that
+cannot be verified within the deadline stops the operation with guidance to check the existing
+exports. Mux saves the first verified receipt for a request and the bottom pane
+shows that the provider is preparing it. When Mux saves a verified Facebook or Instagram
 export in Android setup, mux also schedules monthly follow-up requests for the same provider
 profile and category selection. Each follow-up uses a Custom start and end date based on the
 last confirmed request. Mux checks both fields again after saving and verifies the exact range,
@@ -392,13 +417,24 @@ the authenticated account and the selected archive before reading the ZIP. A pro
 prompt stays visible for the user. When the same verified account and archive return, the bottom
 bar clears the password guidance and continues the same verified import. The bar shows progress until the
 provider page appears. If loading fails or the page stays blank, the guide offers **Back to exports**.
-The user can also open the provider page in their
-regular browser at any point, including on platforms without the in-app setup.
+A file saved from the provider separately can be selected from **Downloads** with **Choose file** on the
+matching account's import page. A manual selection uses the chosen account. Android document
+providers sometimes supply a stream. Mux stages streamed Facebook and Instagram files privately
+before checking the ZIP and importing it. The stream limit is 256 MiB and the temporary file is
+discarded after use. The importer reports an unreadable stream, an interrupted transfer, or
+insufficient temporary storage without replacing an earlier import.
+
 
 A Meta ready archive can open a **Download your files** page containing numbered files.
 That page belongs to the original ready archive only when it is reached from its verified
 card in the same browser session and the authenticated provider profile still matches.
 Mux verifies a complete, unambiguous numbered file list before automating a file selection.
+While that page is still listing files, the guide says it is waiting for the file list. If the next
+verified file's **Download** control is disabled, Mux waits within the same deadline for that exact
+control to become usable before attempting it. It keeps file order and leaves later files untouched
+if the next file does not become available. The guide identifies the blocked step and offers
+**Back to exports**. Diagnostics distinguish an incomplete list, a mismatched file layout,
+a disabled next control, and a verified file list using fixed issue codes and counts.
 Manual **Download** on a verified file row also imports that exact file. Password confirmation
 stays on the provider page; a return must match the original archive and file collection.
 A changed account, ambiguous file list or unrelated ready archive cannot reuse this authorization.
@@ -415,9 +451,11 @@ ZIP before Core imports the local file; Core never fetches a Facebook delivery i
 record a fixed host class for the destination, never a hostname or path.
 A login or checkpoint stops the download and asks the user to sign in again on the provider page.
 Download hosts do not expand where the WebView can browse or sign in. A selected file stays bound
-across the provider's redirect from its front-host download link to the file host. Only that
-redirect, within a few seconds and before any further input, can take the selection. A file tap
-while another file is still downloading says so instead of starting a second transfer.
+across the provider's redirect from its front-host download link to the file host, including a
+provisional page-start callback for the admitted link. Only the redirect of that navigation,
+within a few seconds and before further input or a new page commits, can take the selection.
+Files downloaded outside mux enter through the file picker or the existing opt-in export folder.
+A repeated tap on the same in-flight file reports its progress without starting a duplicate transfer.
 The transfer requests the complete response once without a range header and streams a response
 with a ZIP signature into an unlinked app-private temporary file, subject to available space.
 Core verifies the ZIP and records the receipt for the exact verified file using that open
@@ -433,19 +471,44 @@ progresses. It stops after 90 seconds without progress, or after 30 minutes over
 that the download stopped making progress. Import failure diagnostics record the stage, the
 supported file name and a fixed error class, never row contents, URLs or names. Android
 browser-destination, file-selection, transfer and import-stop diagnostics are also recorded in
-Core's persistent log, keeping only fixed event names and enum-shaped field values. Per-part receipts belong to the original archive
+Core's persistent log, keeping only fixed event names and enum-shaped field values. Use **More
+options → Export diagnostics** in the import browser to copy recent page checks, including the
+detector stage, control counts and fixed match or stop reason. The trace records page numbers
+within the browser, and excludes page text, names, URLs, and session values. The same checks
+appear under **Settings → Diagnostics → Logs** as provider archive events.
+Per-part receipts belong to the original archive
 collection and make repeated taps and interrupted imports safe to resume. The import shows
 completed and remaining files and stays partial while any required file is missing, skipped,
 unavailable or failed. Only verified successful processing of every part completes the collection.
-A provider date, file count and file sizes alone do not identify an archive across browser sessions.
-Without a stable provider archive ID, a fresh selection rechecks bounded contents rather than
-inheriting another collection’s completed parts or labeling the row Imported. The original bound
-collection survives same-session retries and password returns; earlier receipts remain visible.
+The original bound collection survives same-session retries and password returns. If a foreground
+wait expires during a file handoff, mux waits for the attempt to end and checks the durable receipt.
+A verified receipt counts toward progress. If the receipt is missing, mux discards the expired
+handoff and lets the user retry that file on the same verified account and archive.
+
+For a numbered Facebook or Instagram archive, mux verifies and acquires file links in order. The
+browser identifies the next file that needs the provider’s download gesture or security check.
+A trusted tap on a numbered file can hand off the exact HTTPS link from that row. A download
+notification without an exact request-to-file binding cannot enqueue background work. Instagram
+exports without a verified numbered file list keep their existing foreground import.
+The app process can transfer up to two authorized files at a time and commits them serially.
+Once all remaining files are queued, the browser can close. A bounded retry checks durable
+receipts before repeating an uncertain commit. **Import complete** requires verified receipts for
+every part. Provider links and authentication stay in memory. Temporary bytes stay in private
+storage, and committed receipts and imported rows survive a stopped transfer or app exit.
+
+Core can bind a receipt for cross-session resume when the browser can prove the same linked
+account, authenticated profile, stable provider operation identifier and file manifest. The
+current Facebook browser flow uses a local collection key for the live selection. It can queue
+work without a stable provider identifier. A fresh browser selection cannot adopt an older
+partial using dates, file labels, sizes, counts, or the presence of a single partial import.
+Earlier verified parts stay in **Import history**. An unbound partial can acquire more files
+only from its still-bound browser session.
+
 An empty supported-data part can be recorded as checked without replacing earlier relationships.
 Starting a new collection marks the account's earlier failed collections that have no verified
 file as superseded. They stay in **Import history** with their failure evidence and **Not
 imported** label, but no longer count as partial or keep the import waiting. A collection with any
-verified file stays resumable.
+verified file keeps its receipts and can resume when mux can prove the original binding.
 Partial collections add data; they do not replace the account's existing directory. Neither a
 file selection nor a failure creates a new provider export.
 
@@ -464,6 +527,16 @@ its dated summary and download control are verified. It cannot submit a request.
 to read the required ZIP entries directly. A complete private copy is possible only within the
 download limit and available device space. The receipt is saved only after successful import.
 The import shows whether the session, provider page, download, or archive needs attention.
+A blocked navigation during setup is separate from a rejected archive destination.
+Mux reports an origin failure for an unexpected download callback or a blocked archive
+redirect during the verified selection. A LinkedIn-created Blob can be read only from the same
+verified LinkedIn export document and navigation that received it for the selected archive. Mux
+reads bounded chunks into a private file, checks the ZIP signature and available storage, and
+rechecks the browser session before importing. It discards the staged file on cancellation,
+an account or document change, or a failed verification. An error from LinkedIn's known archive
+endpoint is reported as a provider error whether it loads in the page or as a
+subrequest. The download remains restricted to the verified LinkedIn origin.
+Diagnostics record fixed destination classes and no URL or credentials.
 
 LinkedIn's larger archive includes Connections. In Facebook Accounts Center choose the Facebook
 profile, a device export in JSON, and Friends if offered. For Instagram choose the Instagram profile

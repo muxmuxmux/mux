@@ -89,7 +89,14 @@ func (c *Core) linkedInContact(ctx context.Context, personID int64, profileID st
 }
 
 func (c *Core) openLinkedInProfile(ctx context.Context, personID int64, profileID string) linkedInOpenResult {
+	return c.openLinkedInProfileWhile(ctx, personID, profileID, func() bool { return ctx.Err() == nil })
+}
+
+func (c *Core) openLinkedInProfileWhile(ctx context.Context, personID int64, profileID string, allowed func() bool) linkedInOpenResult {
 	unavailable := linkedInOpenResult{State: "unavailable"}
+	if !allowed() {
+		return unavailable
+	}
 	contact, ok := c.linkedInContact(ctx, personID, profileID)
 	if !ok {
 		return unavailable
@@ -113,7 +120,7 @@ func (c *Core) openLinkedInProfile(ctx context.Context, personID int64, profileI
 		defer cancel()
 		sameLogin := func() bool {
 			current, ok := c.directoryTarget(contact.account).(*bridgeTarget)
-			return ok && current.login == target.login && current.login.Client == client
+			return allowed() && ok && current.login == target.login && current.login.Client == client
 		}
 		if !sameLogin() {
 			return unavailable

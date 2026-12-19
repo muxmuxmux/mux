@@ -109,7 +109,7 @@ fun EmailActionsMenu(
         open = false
         picking = null
         if (action == "unread") {
-            reading.markUnread(conversationId, scope, { error = it }, onMarkedUnread) {
+            reading.markUnread(api, conversationId, scope, { error = it }, onMarkedUnread) {
                 api.emailAction(conversationId, itemId, action, label)
             }
             return
@@ -117,7 +117,11 @@ fun EmailActionsMenu(
         scope.launch {
             try {
                 if (action == "read") {
-                    reading.state.markRead(conversationId, clearHold = thread) { api.emailAction(conversationId, itemId, action, label) }
+                    reading.state.markRead(conversationId, clearHold = thread) {
+                        if (thread) api.hubUnreadChanges.read(reading.profile, conversationId) {
+                            api.emailAction(conversationId, itemId, action, label)
+                        } else api.emailAction(conversationId, itemId, action, label)
+                    }
                 } else {
                     api.emailAction(conversationId, itemId, action, label)
                 }

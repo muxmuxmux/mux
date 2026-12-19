@@ -55,7 +55,9 @@ type Engine struct {
 	// DiscoveryExcluded is supplied by the core after opening the store and Graph. It filters
 	// automatic person suggestions without changing grouping or deliberate searches.
 	DiscoveryExcluded func(context.Context) map[int64]bool
-	AvatarIndex       *AvatarIndex
+	// VisibleContactSuggestions returns the people that can be reviewed in the requested profile.
+	VisibleContactSuggestions func(context.Context, string, map[int64]*PersonSummary) (map[int64]bool, error)
+	AvatarIndex               *AvatarIndex
 	// NearbyAlias returns the authenticated, reviewed alias for an exact nearby identity.
 	NearbyAlias func(context.Context, int64, Ref, string) (string, bool, error)
 	// AvatarAvailable checks whether the app can open a saved photo from its local blob store.
@@ -66,8 +68,10 @@ type Engine struct {
 	suggestions      []*Suggestion
 	groupSuggestions []*GroupSuggestion
 	// marketplaceOnly is swapped whole at each recomputation, so reading it never waits for one.
-	marketplaceOnly atomic.Pointer[map[int64]bool]
-	nameChoices     atomic.Pointer[map[int64]NameChoice]
+	marketplaceOnly       atomic.Pointer[map[int64]bool]
+	nameChoices           atomic.Pointer[map[int64]NameChoice]
+	contactSyncAuthorized atomic.Pointer[func(device, peer string) bool]
+	ownMuxDevicePeers     atomic.Pointer[map[string]bool]
 	// logoTargets and domainPersons are the sender-logo lookups due and the persons per email
 	// domain, as of the last recomputation (sender-logos.md).
 	logoTargets    logos.Targets
@@ -166,14 +170,16 @@ type socialRef struct {
 const smallGroupMembers = 50
 
 type snapshot struct {
-	idents   []identRow
-	members  []member
-	byID     map[int64]int
-	ops      []Op
-	selfRefs map[Ref]bool
+	uncappedPairs bool // A review compares candidates before and after applying the pair cap.
+	idents        []identRow
+	members       []member
+	byID          map[int64]int
+	ops           []Op
+	selfRefs      map[Ref]bool
 	// markedRefs are the identities the user marked as their own (people.md "Marking yourself");
 	// Account login refs are tracked separately.
-	markedRefs map[Ref]bool
+	markedRefs  map[Ref]bool
+	ownMuxChats map[string]bool
 	// marketplaceOnly holds the identities that take part only in Marketplace chats (people.md).
 	marketplaceOnly map[int64]bool
 	// photos are the chosen photos by preference scope (data-model.md "Chosen photo").
@@ -274,8 +280,8 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 			// Certificate pins verify nearby devices and supply no person-matching evidence.
 			continue
 		}
-		if typ == "email" && IsGitHubNoreply(value) {
-			// GitHub no-reply addresses never link anyone (github.md "Matching").
+		if typ == "email" && (IsGitHubNoreply(value) || store.IsGoogleDocsNotificationAddress(value)) {
+			// Service addresses do not name one person, even when a saved card carries them.
 			continue
 		}
 		if i, ok := snap.byID[id]; ok {
@@ -306,6 +312,11 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if snap.ops, err = loadOps(ctx, db); err != nil {
 		return nil, err
 	}
+	remote, _, err := e.contactSyncOps(ctx, snap.ops)
+	if err != nil {
+		return nil, err
+	}
+	snap.ops = append(remote, snap.ops...)
 	rows, err = db.QueryContext(ctx, `SELECT network, COALESCE(login_id, '') FROM most_account WHERE COALESCE(login_id, '') <> ''`)
 	if err != nil {
 		return nil, err
@@ -325,14 +336,18 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if snap.markedRefs, err = loadSelfMarks(ctx, db); err != nil {
 		return nil, err
 	}
+	if snap.ownMuxChats, err = e.ownMuxChats(ctx); err != nil {
+		return nil, err
+	}
 	stripSelfCardKeys(snap)
 	snap.members = make([]member, len(snap.idents))
 	for i, identity := range snap.idents {
 		snap.members[i] = identity.member
 		ref := identity.Ref
 		marked := snap.markedRefs[selfKey(ref.Network, ref.NativeID)]
-		snap.members[i].Self = snap.selfRefs[ref] || marked
-		snap.members[i].Marked = marked && !snap.selfRefs[ref]
+		ownChat := ref.Network == muxChatIdentityNetwork && snap.ownMuxChats[ref.NativeID]
+		snap.members[i].Self = snap.selfRefs[ref] || marked || ownChat
+		snap.members[i].Marked = (marked || ownChat) && !snap.selfRefs[ref]
 	}
 	return snap, nil
 }
@@ -1009,7 +1024,7 @@ func pickName(snap *snapshot, ids []int) string {
 			continue
 		}
 		c := cand{name: name, card: IsContactNetwork(id.Ref.Network), phone: looksLikePhone(name),
-			device: snap.members[i].Marked && (id.Ref.Network == "kdeconnect" || id.Ref.Network == "localsend"),
+			device: snap.members[i].Marked && (id.Ref.Network == "kdeconnect" || id.Ref.Network == "localsend" || id.Ref.Network == muxChatIdentityNetwork),
 			words:  len(strings.Fields(name)), runes: len([]rune(name)), rank: rank(nameOrder, id.Ref.Network)}
 		if !found || better(c, best) {
 			best, found = c, true

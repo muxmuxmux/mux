@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -13,6 +14,7 @@ data class LanStatus(
     /** A network runs Always, so the link stays in the background too. */
     val always: Boolean = false,
     val networks: List<String> = emptyList(),
+    @SerialName("device_sync") val deviceSync: Boolean = false,
 )
 
 /**

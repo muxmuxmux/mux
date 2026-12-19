@@ -434,8 +434,13 @@ func validateUnified(ctx context.Context, dir string, m manifest) error {
 	if err = checkSQLite(ctx, db); err != nil {
 		return err
 	}
+	if m.Schema >= 8 {
+		if err = validateArchiveContactPins(ctx, db); err != nil {
+			return err
+		}
+	}
 	if m.Schema >= 6 {
-		if err = validateArchiveContactDecisions(ctx, db); err != nil {
+		if err = validateArchiveContactDecisions(ctx, db, m.Schema); err != nil {
 			return err
 		}
 	}

@@ -37,21 +37,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // Suggested replies (suggested-replies.md): the settings, the chip row above the composer, the
 // Settings page and what a notification's Reply action offers. Nothing here sends by itself: a
-// chip's long-press and a notification choice's tap are the user's own send.
+// a chip or notification choice sends on an explicit tap. Long-press copies into the composer.
 
 @Serializable
 data class ReplySettings(
@@ -153,10 +160,21 @@ data class ReplySuggestion(
     val hidden: Boolean = false,
     /** The message supports it (not shown on frequency alone), whatever the threshold. */
     val supported: Boolean = true,
+    val incomingAi: Boolean = false,
 )
 
 @Serializable
 data class ReplySuggestions(val suggestions: List<ReplySuggestion> = emptyList(), val lang: String = "")
+
+@Serializable
+private data class IncomingReplySuggestion(val text: String, val expiresAt: Long)
+
+private suspend fun Api.incomingReply(profileId: String, target: ReplyChipActivation): IncomingReplySuggestion? =
+    client.request("replies.incoming", buildJsonObject {
+        put("profile_id", profileId)
+        put("conversation_id", target.channel.id)
+        put("item_id", target.turnId)
+    })
 
 suspend fun Api.replySettings(): ReplySettings = client.request("replies.settings")
 
@@ -278,9 +296,11 @@ internal data class ReplyChipActivation(
     val turnHash: Int,
     val personId: Long? = null,
     val groupId: Long? = null,
+    val exactSource: Boolean = false,
 )
 
-internal fun ReplyChipActivation.key(): List<Any?> = listOf(channel.id, channel.accountId, channel.network, profileId, turnId, turnHash, personId, groupId)
+internal fun ReplyChipActivation.key(): List<Any?> = listOf(channel.id, channel.accountId, channel.network,
+    profileId, turnId, turnHash, personId, groupId, exactSource)
 
 internal fun Item.replyTurnHash(): Int = listOf(id, accountId, conversationId, nativeId, kind, eventType, summary, blobRef, edited, fromMe, redacted).hashCode()
 
@@ -306,8 +326,12 @@ internal suspend fun Api.validateReplyChip(activation: ReplyChipActivation, curr
             val person = person(activation.personId, activation.profileId.orEmpty())
             check(person.channels.any { activation.sameRoute(it) && it.canUseComposer(accounts) }) {
                 "The selected chat is no longer available for this person and profile." }
-            val eligible = person.channels.filter { it.kind == "dm" && it.canUseComposer(accounts) && it.network !in setOf("github", ArrivalsNetwork) }.map { it.id }.toSet()
-            timeline(activation.personId, TimelineQuery(limit = 120), activation.profileId).mapNotNull { it.item }.filter { it.conversationId in eligible }
+            if (activation.exactSource) items(route.id, limit = 30) else {
+                val eligible = person.channels.filter { it.kind == "dm" && it.canUseComposer(accounts) &&
+                    it.network !in setOf("github", ArrivalsNetwork) }.map { it.id }.toSet()
+                timeline(activation.personId, TimelineQuery(limit = 120), activation.profileId)
+                    .mapNotNull { it.item }.filter { it.conversationId in eligible }
+            }
         }
         activation.groupId != null -> {
             check(group(activation.groupId).conversations.any { activation.sameRoute(it) && it.canUseComposer(accounts) }) {
@@ -337,7 +361,7 @@ internal class ReplyChipSubmission {
 
     fun submit(scope: CoroutineScope, api: Api, activation: ReplyChipActivation, text: String,
         current: () -> Boolean, normalSend: suspend (Long, String) -> Item?,
-        accepted: suspend () -> Unit, onError: (String?) -> Unit) {
+        accepted: suspend () -> Unit, onError: (String?) -> Unit, recheck: suspend () -> Unit = {}) {
         if (text.isBlank() || blocked(activation)) return
         consumed += activation.key()
         busy = true
@@ -348,6 +372,8 @@ internal class ReplyChipSubmission {
             var dispatched = false
             try {
                 api.validateReplyChip(activation, current)
+                recheck()
+                check(current()) { "The selected chat or composer changed. Choose a current suggestion." }
                 dispatched = true
                 normalSend(activation.channel.id, text)
                 posted = true
@@ -369,35 +395,108 @@ internal class ReplyChipSubmission {
 }
 
 @Composable
+private fun rememberIncomingReply(api: Api, profileId: String, activation: ReplyChipActivation?): String? {
+    val available = LocalScreenActive.current && !IncognitoState.on && activation != null
+    val revision = IncognitoState.revision
+    val activationKey = activation?.key()
+    var suggestion by remember(api, profileId, activationKey, available, revision) { mutableStateOf<IncomingReplySuggestion?>(null) }
+    LaunchedEffect(api, profileId, activationKey, available, revision) {
+        val target = activation ?: return@LaunchedEffect
+        if (!available) return@LaunchedEffect
+        // The Core event stream doesn't replay when a reply arrives during the first read.
+        api.client.events.onSubscription { emit(buildJsonObject { put("type", "core.ready") }) }
+            .filter { event ->
+                when (event.type()) {
+                    "replies.incoming_changed" -> event.long("conversation_id") == target.channel.id
+                    "analyzer.changed" -> {
+                        val changedProfile = (event["profile_id"] as? JsonPrimitive)?.content
+                        (event["access_changed"] as? JsonPrimitive)?.booleanOrNull == true &&
+                            (changedProfile == null || changedProfile == profileId)
+                    }
+                    "replies.settings", "muxai.background.changed", "approval.policy.changed",
+                    "profiles.changed", "account.changed", "core.ready" -> true
+                    else -> false
+                }
+            }.collectLatest {
+                suggestion = null
+                val read = try { api.incomingReply(profileId, target) }
+                catch (e: Exception) { e.rethrowCancellation(); null }
+                currentCoroutineContext().ensureActive()
+                suggestion = read
+            }
+    }
+    return suggestion?.takeIf { it.expiresAt > MinuteClock.now }?.text
+}
+
+internal fun orderedReplyChips(suggestions: List<ReplySuggestion>, incoming: String?): List<ReplySuggestion> {
+    val visible = suggestions.filterNot { it.hidden }
+    if (incoming.isNullOrBlank()) return visible
+    return listOf(ReplySuggestion(text = incoming, incomingAi = true)) + visible.filterNot {
+        it.text.trim().equals(incoming.trim(), ignoreCase = true)
+    }
+}
+
+@Composable
 internal fun SendableReplyChips(api: Api, suggestions: List<ReplySuggestion>, activation: ReplyChipActivation?,
     current: () -> Boolean, onEdit: (String) -> Unit, normalSend: suspend (Long, String) -> Item?,
-    accepted: suspend () -> Unit, onError: (String?) -> Unit, ownerKey: Any = Unit) {
+    accepted: suspend () -> Unit, onError: (String?) -> Unit, ownerKey: Any = Unit, incomingActivation: ReplyChipActivation? = null) {
     val scope = rememberCoroutineScope()
     val submission = remember(api, ownerKey) { ReplyChipSubmission() }
     val ownerNow by rememberUpdatedState(ownerKey)
     val currentNow by rememberUpdatedState(current)
     val activationNow by rememberUpdatedState(activation)
+    val incomingActivationNow by rememberUpdatedState(incomingActivation)
+    val incomingProfile = LocalProfiles.current?.active ?: GlobalProfileId
+    val incomingProfileNow by rememberUpdatedState(incomingProfile)
     val composerIdleNow by rememberUpdatedState(LocalReplyChipComposerIdle.current)
     val editNow by rememberUpdatedState(onEdit)
     val sendNow by rememberUpdatedState(normalSend)
     val acceptedNow by rememberUpdatedState(accepted)
     val errorNow by rememberUpdatedState(onError)
-    fun currentFor(captured: ReplyChipActivation): Boolean = composerIdleNow() && currentNow() && activationNow?.key() == captured.key()
-    if (activation != null && currentFor(activation) && !submission.blocked(activation)) {
-        SuggestedReplyChips(suggestions.filter { !it.hidden }, onPick = { text ->
-            if (currentFor(activation) && !submission.blocked(activation)) editNow(text)
-        }, onSend = { text ->
-            submission.submit(scope, api, activation, text, { currentFor(activation) },
+    fun currentFor(captured: ReplyChipActivation): Boolean = composerIdleNow() && currentNow() &&
+        (if (captured.exactSource) !IncognitoState.on && incomingProfileNow == incomingProfile && incomingActivationNow?.key() == captured.key()
+        else activationNow?.key() == captured.key())
+    val incoming = rememberIncomingReply(api, incomingProfile, incomingActivation?.takeIf {
+        currentFor(it) && !submission.blocked(it)
+    })
+    val learned = if (activation != null && currentFor(activation) && !submission.blocked(activation)) suggestions else emptyList()
+    val chips = orderedReplyChips(learned, incoming)
+    fun activationFor(text: String): ReplyChipActivation? = if (text == incoming) incomingActivation else activation
+    suspend fun recheckIncoming(target: ReplyChipActivation, text: String) {
+        if (target.exactSource) check(api.incomingReply(incomingProfile, target)?.text == text) {
+            "This Mux AI suggestion is no longer current."
+        }
+    }
+    if (chips.isNotEmpty()) {
+        SuggestedReplyChips(chips, onPick = pick@{ text ->
+            val target = activationFor(text) ?: return@pick
+            if (!currentFor(target) || submission.blocked(target)) return@pick
+            if (!target.exactSource) editNow(text)
+            else scope.launch {
+                try {
+                    api.validateReplyChip(target) { currentFor(target) && !submission.blocked(target) }
+                    recheckIncoming(target, text)
+                    if (currentFor(target) && !submission.blocked(target)) editNow(text)
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    if (ownerNow == ownerKey) errorNow(e.message ?: "This Mux AI suggestion is no longer current.")
+                }
+            }
+        }, onSend = send@{ text ->
+            val target = activationFor(text) ?: return@send
+            submission.submit(scope, api, target, text, { currentFor(target) },
                 { conversation, body -> sendNow(conversation, body) },
-                { if (ownerNow == ownerKey) acceptedNow() }, { if (ownerNow == ownerKey) errorNow(it) })
+                { if (ownerNow == ownerKey) acceptedNow() }, { if (ownerNow == ownerKey) errorNow(it) },
+                recheck = { recheckIncoming(target, text) })
         })
     }
     submission.failureText?.let { text ->
         Column(Modifier.padding(horizontal = 8.dp)) {
             Text(text, style = MaterialTheme.typography.bodySmall)
             Text("Check the conversation before sending this reply again.", style = MaterialTheme.typography.bodySmall)
-            TextButton(enabled = activation != null && composerIdleNow() && currentNow() && !submission.busy, onClick = {
-                if (activation != null && composerIdleNow() && currentNow() && !submission.busy) editNow(text)
+            val canEdit = (activation != null || incomingActivation != null) && composerIdleNow() && currentNow() && !submission.busy
+            TextButton(enabled = canEdit, onClick = {
+                if (canEdit && composerIdleNow() && currentNow() && !submission.busy) editNow(text)
             }) { Text("Edit reply") }
         }
     }
@@ -416,10 +515,13 @@ internal fun TargetReplyChips(api: Api, target: ReplyTarget?, groupId: Long, pro
     val turn = latestPersonReplyItem(items.filter { it.conversationId == conv })
     val activation = if (conv != null && channel != null && turn != null)
         ReplyChipActivation(channel, profileId, turn.id, turn.replyTurnHash(), groupId = groupId) else null
+    val incomingConv = replyChipsTarget(settings?.copy(learned = true), target, items, draft, replying, editing).takeIf { idle && sendable }
+    val incomingTurn = latestPersonReplyItem(items.filter { it.conversationId == incomingConv })
+    val incomingActivation = if (channel != null && incomingTurn != null)
+        ReplyChipActivation(channel, profileId, incomingTurn.id, incomingTurn.replyTurnHash(), groupId = groupId, exactSource = true) else null
     val list = rememberReplySuggestions(api, conv ?: 0L, turn?.id, activation != null, turn?.replyTurnHash())
-    val latestActivation by rememberUpdatedState(activation)
-    SendableReplyChips(api, list, activation, { current() && activation != null && latestActivation == activation },
-        onPick, normalSend, accepted, onError, ownerKey = listOf("group", groupId, profileId))
+    SendableReplyChips(api, list, activation, current,
+        onPick, normalSend, accepted, onError, ownerKey = listOf("group", groupId, profileId), incomingActivation = incomingActivation)
 }
 
 @Composable
@@ -446,9 +548,13 @@ internal fun PersonReplyChips(api: Api, personId: Long, profileId: String, targe
     }
     val activation = if (enabled && sendable && route != null && route.id in eligible && draft.isBlank() && !replying && !editing && idle)
         ReplyChipActivation(route, profileId, latest!!.id, latest.replyTurnHash(), personId = personId) else null
-    val latestActivation by rememberUpdatedState(activation)
-    SendableReplyChips(api, list, activation, { current() && activation != null && latestActivation == activation },
-        onPick, normalSend, accepted, onError, ownerKey = listOf("person", personId, profileId))
+    val incomingConv = replyChipsTarget(settings?.copy(learned = true), target, items, draft, replying, editing)
+        .takeIf { idle && sendable && it != null && it in eligible }
+    val incomingTurn = latestPersonReplyItem(items.filter { it.conversationId == incomingConv })
+    val incomingActivation = if (route != null && incomingTurn != null)
+        ReplyChipActivation(route, profileId, incomingTurn.id, incomingTurn.replyTurnHash(), personId = personId, exactSource = true) else null
+    SendableReplyChips(api, list, activation, current,
+        onPick, normalSend, accepted, onError, ownerKey = listOf("person", personId, profileId), incomingActivation = incomingActivation)
 }
 
 /** A state as the Settings page names it. */
@@ -508,13 +614,13 @@ fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> 
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                color = MaterialTheme.colorScheme.background,
-                modifier = Modifier.combinedClickable(
+                color = if (s.incomingAi) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background,
+                modifier = Modifier.semantics { if (s.incomingAi) stateDescription = "Mux AI suggestion" }.combinedClickable(
                     onClick = { onSend(s.text) },
                     onClickLabel = "Send reply",
                     role = Role.Button,
                     onLongClick = { onPick(s.text) },
-                    onLongClickLabel = "Edit reply",
+                    onLongClickLabel = "Copy reply into composer",
                 ),
             ) {
                 // The whole text, never shortened: a tap sends exactly what the chip shows. The row
@@ -726,15 +832,15 @@ fun SuggestedRepliesPage(api: Api) {
     val st = status
     val s = st?.settings ?: ReplySettings()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Everything here is learned and kept on this device. It never leaves it.",
+        Text("Learned replies stay on this device. Mux AI suggestions use your approved incoming provider.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (s.learned && st != null) replyDiagnosticLines(st).forEach { Small(it) }
         SwitchRow("System suggestions in notifications",
             "Your phone's own smart replies and actions on message notifications, where the phone offers them", s.system) { set(system = it) }
         SwitchRow("Learned suggestions", "Short replies learned from what you send, in chats and notifications", s.learned) { set(learned = it) }
+        SwitchRow("Show in chats", "Show learned and available Mux AI suggestions. Tap to send or long-press to copy into the composer.", s.chats) { set(chats = it) }
         if (s.learned) {
-            SwitchRow("Show in chats", "Chips above the composer. Tap to send, long-press to edit.", s.chats) { set(chats = it) }
             SwitchRow("Show in notifications", "As choices on the Reply action. Tapping one sends it.", s.notifications) { set(notifications = it) }
             ChoiceRow("Candidates to consider", listOf(10, 20, 30), s.candidates, { "$it" }) { set(candidates = it) }
             // The slider moves the live examples below it at once; letting go saves it.

@@ -193,6 +193,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }
 
 tasks.register("checkCoreLibrary") {
@@ -227,6 +228,10 @@ aboutLibraries {
 
 val licensesDir = layout.buildDirectory.dir("generated/licenses")
 val deliverableDir = rootProject.file("..")
+val checkPromptMirror = tasks.register<Exec>("checkPromptMirror") {
+    commandLine("python3", deliverableDir.resolve("scripts/sync-prompts.py").absolutePath, "--check")
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(checkPromptMirror) }
 val generateLicenses = tasks.register<Exec>("generateLicenses") {
     dependsOn("exportLibraryDefinitions")
     val androidJson = layout.buildDirectory.file("generated/aboutlibraries/android.json")

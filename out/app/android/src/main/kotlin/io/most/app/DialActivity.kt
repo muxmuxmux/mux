@@ -28,9 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.most.shared.Api
-import io.most.shared.DialPadPanel
+import io.most.shared.StandaloneDialPad
 import io.most.shared.ProfileState
-import io.most.shared.rememberKnownDialContact
 import io.most.shared.rethrowCancellation
 import io.most.shared.MostTheme
 import io.most.shared.SimInfo
@@ -44,7 +43,7 @@ import io.most.shared.simLine
 class DialActivity : ComponentActivity() {
     private var number by mutableStateOf("")
     private var profileRevision by mutableStateOf(0)
-    private var askSims by mutableStateOf<List<SimInfo>?>(null)
+    private var askSims by mutableStateOf<Pair<String, List<SimInfo>>?>(null)
     private var pending: Pair<String, Boolean>? = null
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -70,10 +69,11 @@ class DialActivity : ComponentActivity() {
                         LaunchedEffect(profiles) {
                             try { profiles.load() } catch (e: Exception) { e.rethrowCancellation() }
                         }
-                        DialPadPanel(number, onNumber = { number = it }, onCall = ::call, onOpenContact = ::openContact,
-                            knownContact = rememberKnownDialContact(api, number, profiles))
+                        StandaloneDialPad(api, number, profiles, CallHistory.granted(this@DialActivity),
+                            PhoneContacts.granted(this@DialActivity), onQuery = { number = it },
+                            onCall = ::call, onOpenContact = ::openContact, modifier = Modifier.weight(1f))
                     }
-                    askSims?.let { sims -> SimSheet(sims) }
+                    askSims?.let { (dialNumber, sims) -> SimSheet(dialNumber, sims) }
                 }
             }
         }
@@ -93,14 +93,14 @@ class DialActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @androidx.compose.runtime.Composable
-    private fun SimSheet(sims: List<SimInfo>) {
+    private fun SimSheet(dialNumber: String, sims: List<SimInfo>) {
         ModalBottomSheet(onDismissRequest = { askSims = null }) {
             Text("Call with", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
             for (sim in sims) {
                 Text(simLine(sim), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth()
                     .clickable {
                         askSims = null
-                        PhoneRole.placeWith(this@DialActivity, number, sim.id, emergency = false)
+                        PhoneRole.placeWith(this@DialActivity, dialNumber, sim.id, emergency = false)
                         afterPlacing()
                     }.padding(16.dp))
             }
@@ -126,7 +126,7 @@ class DialActivity : ComponentActivity() {
             return
         }
         val ask = PhoneRole.place(this, n, pickSim)
-        if (ask != null) askSims = ask else afterPlacing()
+        if (ask != null) askSims = n to ask else afterPlacing()
     }
 
     private fun afterPlacing() {

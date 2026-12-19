@@ -1,0 +1,91 @@
+{
+  "description": "Change the time or recurrence of a scheduled follow-up by ID. The instruction stays intact. To change the instruction, open Scheduled in the mux profile.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "profile_id",
+      "id"
+    ],
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "request_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "in_minutes": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "A relative time: in 2 hours is 120. Not with time, date or repeat."
+      },
+      "time": {
+        "type": "string",
+        "description": "A local time of day, HH:MM, 24-hour, in the user's time zone."
+      },
+      "date": {
+        "type": "string",
+        "description": "today, tomorrow or YYYY-MM-DD, with time. Without it, the next time that clock time comes."
+      },
+      "repeat": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freq"
+        ],
+        "description": "A recurring follow-up. Its time of day is time, unless by_hour and by_minute are given.",
+        "properties": {
+          "freq": {
+            "enum": [
+              "daily",
+              "weekly"
+            ]
+          },
+          "by_day": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "MO",
+                "TU",
+                "WE",
+                "TH",
+                "FR",
+                "SA",
+                "SU"
+              ]
+            },
+            "description": "Weekly needs at least one. Every weekday is daily on MO to FR."
+          },
+          "by_hour": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            }
+          },
+          "by_minute": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 59
+            }
+          },
+          "until": {
+            "type": "string",
+            "description": "Last local date, YYYY-MM-DD, inclusive. Not with count."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Total number of runs. Not with until."
+          }
+        }
+      }
+    }
+  }
+}

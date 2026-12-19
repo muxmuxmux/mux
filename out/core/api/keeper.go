@@ -158,6 +158,14 @@ func (c *Core) restartLogin(accountID, reason string) error {
 	} else if acc == nil || acc.BridgeID == "" {
 		return errors.New("not a chat account")
 	}
+	if acc.Network == "instagram" {
+		c.instagramSessionMu.Lock()
+		defer c.instagramSessionMu.Unlock()
+		acc, err = c.Store.GetAccount(c.ctx, accountID)
+		if err != nil || acc == nil {
+			return err
+		}
+	}
 	login, err := c.bridgeLogin(acc)
 	if err != nil {
 		return err

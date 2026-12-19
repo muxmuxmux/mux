@@ -477,7 +477,7 @@ func (a *Account) setArchived(ctx context.Context, convID int64, archived bool) 
 	}
 }
 
-func (a *Account) finishReportMailAction(members []threadMember, uids []uint32, validity uint32, action string) error {
+func (a *Account) finishReportMailAction(members []threadMember, uids []uint32, validity uint32, action string) (err error) {
 	// The server confirmed the command. Refresh locally even if the requesting view closed.
 	ctx, cancel := context.WithTimeout(context.Background(), UnsubscribeTimeout)
 	defer cancel()
@@ -486,23 +486,32 @@ func (a *Account) finishReportMailAction(members []threadMember, uids []uint32, 
 	st := a.opts.Store
 	touched := map[int64]bool{}
 	removed := map[int64]ReportedEmail{}
+	defer func() {
+		if len(removed) > 0 {
+			st.MarkThreadsDirty()
+			err = errors.Join(err, recordRemoved(ctx, st, a.opts.AccountID, removed))
+		}
+		// An error saving a receipt cannot leave an emptied thread in the Hub.
+		err = errors.Join(err, a.finishConversationsLocked(ctx, touched))
+	}()
 	for _, m := range members {
 		current, err := st.GetItem(ctx, m.it.ID)
 		if err != nil {
 			return err
 		}
-		if current == nil || current.AccountID != m.it.AccountID {
+		if current == nil || current.Kind != "email" || current.AccountID != a.opts.AccountID ||
+			current.ConversationID != m.it.ConversationID || current.NativeID != m.it.NativeID {
 			continue
 		}
 		payload, err := DecodePayload(current.Payload)
 		if err != nil || payload.UID == 0 || payload.UIDValidity != validity || !slices.Contains(uids, payload.UID) {
 			continue
 		}
-		touched[current.ConversationID] = true
 		if action == ActionSpam {
 			if err = st.DeleteItem(ctx, current.ID); err != nil {
 				return err
 			}
+			touched[current.ConversationID] = true
 			removed[current.ID] = removedMark(current, payload, ActionSpam)
 			if a.opts.Sink != nil {
 				a.opts.Sink.ItemChanged(ctx, current.ConversationID, current.NativeID)
@@ -517,14 +526,9 @@ func (a *Account) finishReportMailAction(members []threadMember, uids []uint32, 
 		if err = a.savePayload(ctx, current, payload); err != nil {
 			return err
 		}
+		touched[current.ConversationID] = true
 	}
-	if len(removed) > 0 {
-		st.MarkThreadsDirty()
-		if err := recordRemoved(ctx, st, a.opts.AccountID, removed); err != nil {
-			return err
-		}
-	}
-	return a.finishConversationsLocked(ctx, touched)
+	return nil
 }
 
 // hideThread hides an IMAP or POP3 thread in mux only; the server is never changed.

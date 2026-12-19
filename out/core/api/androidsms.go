@@ -47,10 +47,17 @@ func (c *Core) handleAndroidSMS(method string, raw json.RawMessage) (any, error)
 		if err != nil {
 			return nil, err
 		}
+		account, err := c.reads.GetAccount(ctx, androidsms.AccountID)
+		if err != nil {
+			return nil, err
+		}
 		for _, item := range items {
 			c.reconcileSMSOverlap(ctx, item.NativeID)
 			if item, err := c.Store.ItemByNativeID(ctx, item.NativeID); err == nil && item != nil {
 				(*sink)(c).ItemAdded(ctx, item, false)
+				if account != nil && account.CreatedTS > 0 && item.TS >= account.CreatedTS {
+					(*sink)(c).QuietIncoming(ctx, item)
+				}
 			}
 		}
 		if len(items) > 0 {

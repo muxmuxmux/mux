@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import io.most.shared.Backdrop
+import io.most.shared.CalendarEventAvatarKind
 import io.most.shared.NetworkColours
 import io.most.shared.TelegramGradient
 import io.most.shared.brandBackgroundOn
@@ -49,6 +50,16 @@ import androidx.compose.ui.graphics.Color as ComposeColor
  * BrandMarks.kt (apps.md "Network marks") and, for the rest, the glyphs of Glyphs.kt.
  */
 object NotificationIcons {
+    /** The same themed circle and glyph proportions as the Calendar event avatar. */
+    fun calendarAvatar(kind: CalendarEventAvatarKind, px: Int): Bitmap {
+        val bitmap = ImageBitmap(px, px)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, ComposeCanvas(bitmap), Size(px.toFloat(), px.toFloat())) {
+            drawCircle(ComposeColor(kind.backgroundArgb))
+            drawVector(kind.glyph, px / 2f, ComposeColor(kind.foregroundArgb))
+        }
+        return bitmap.asAndroidBitmap()
+    }
+
     /** The status-bar and header icon of a network. */
     fun smallIcon(network: String): Int = when (networkIconSource(network)) {
         "whatsapp" -> R.drawable.ic_net_whatsapp
@@ -86,7 +97,7 @@ object NotificationIcons {
         "marketplace" -> R.drawable.ic_net_marketplace
         "androidcalllog" -> R.drawable.ic_net_phone
         "quickshare" -> R.drawable.ic_net_quickshare
-        io.most.shared.MuxAINetwork -> R.drawable.ic_net_muxai
+        io.most.shared.MuxAINetwork, "muxchat" -> R.drawable.ic_net_muxai
         else -> R.drawable.ic_net_generic
     }
 

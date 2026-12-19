@@ -22,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +38,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.most.shared.resources.Res
+import io.most.shared.resources.mux_assistant_avatar
 import kotlinx.serialization.Serializable
+import org.jetbrains.compose.resources.imageResource
 
 // The mux assistant's read-only profile and the separate Settings → Mux AI controls (mux-ai.md).
 
@@ -120,14 +124,12 @@ fun muxAIAssistantSettingsRow(network: String): MuxAIAssistantRow? =
 /** Whether the chat header opens the mux profile; checked before any person or thread profile. */
 internal fun Conversation.opensMuxProfile(): Boolean = network == MuxAINetwork
 
-/**
- * The mux assistant's avatar: the mux conversation's [avatarUri] through the regular avatar, which
- * draws the letter while there is none. [badge] adds the network mark, as in chat headers; the
- * profile header has none, like a contact profile's. The one place to change its source.
- */
+/** The mux assistant's avatar, with the optional network mark used in chat headers. */
 @Composable
 fun MuxAssistantAvatar(api: Api?, avatarUri: String = "", size: Int = 44, badge: Boolean = true) {
-    Avatar(MuxAIName, if (badge) MuxAINetwork else "", avatarUri, api, size = size)
+    // This resource is the same image Core embeds in mux-assistant-avatar-256.png.
+    val preview = imageResource(Res.drawable.mux_assistant_avatar)
+    Avatar(MuxAIName, if (badge) MuxAINetwork else "", avatarUri, api, size = size, preview = preview)
 }
 
 /** The assistant's profile, with usage and any existing rules and follow-ups. */
@@ -138,12 +140,15 @@ fun MuxAssistantProfileScreen(
     onBack: () -> Unit,
     onConfiguration: () -> Unit,
     onVoiceClone: () -> Unit,
+    onOpenMatter: (Long) -> Unit,
 ) {
     var providers by remember(api) { mutableStateOf<MuxAIProviders?>(null) }
     var avatar by remember(api) { mutableStateOf("") }
     var stats by remember(api) { mutableStateOf<MuxAIStats?>(null) }
     var infoError by remember(api) { mutableStateOf(false) }
     val profileId = LocalProfiles.current?.scopeId
+    val instructionProfile = LocalProfiles.current?.takeIf { it.loaded }?.active
+    val freshness = rememberMuxAIFreshness(api, instructionProfile)
     var rules by remember(api, profileId) { mutableStateOf<List<MuxAIRule>>(emptyList()) }
     var followups by remember(api, profileId) { mutableStateOf<MuxAIFollowupList?>(null) }
     var rulesPaused by remember(api, profileId) { mutableStateOf(false) }
@@ -231,6 +236,18 @@ fun MuxAssistantProfileScreen(
                 }
                 val usage = stats
                 val schedule = followups
+                if (instructionProfile != null) MuxAISectionCard("Personal instructions") {
+                    MuxAIPersonalInstructions(api, instructionProfile, freshness?.instructions.orEmpty())
+                }
+                val olderMatters = freshness?.matters.orEmpty()
+                if (olderMatters.isNotEmpty()) MuxAISectionCard("Review older Matters") {
+                    MuxAIProfileLine("Closed and unchanged for at least 90 days.")
+                    for (matter in olderMatters) {
+                        TextButton(onClick = { onOpenMatter(matter.id) }) {
+                            Text(matter.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
                 for (section in muxAIProfileSections(usage?.conversationId?.let { it > 0 } == true,
                     rules.isNotEmpty(), !schedule?.followups.isNullOrEmpty())) {
                     MuxAISectionCard(section.title) {
@@ -263,25 +280,6 @@ fun MuxAssistantProfileScreen(
                 }
             }
         }
-    }
-}
-
-/** Accounts, permissions and operational controls live in Settings → Mux AI. */
-@Composable
-internal fun MuxAIConfiguration(api: Api) {
-    val profileId = LocalProfiles.current?.scopeId
-    var providers by remember(api) { mutableStateOf<MuxAIProviders?>(null) }
-    LaunchedEffect(api) {
-        try { providers = api.muxAIProviders() } catch (e: Exception) { e.rethrowCancellation() }
-    }
-    MuxAISectionCard("Accounts and models") { MuxAISettingsSection(api, onChanged = { providers = it }) }
-    MuxAISectionCard("Approvals") { AssistantApprovalSettings(api) }
-    MuxAISectionCard("Rules") { MuxAIRulesPanel(api, profileId, titled = false) }
-    MuxAISectionCard("Scheduled") { MuxAIScheduledPanel(api, profileId) }
-    MuxAISectionCard("Background AI") { MuxAIBackgroundPanel(api, providers) }
-    MuxAISectionCard("Phone and Mac tools") {
-        MuxAIProfileNote("Device tools are available in chat turns where you ask for a device action. " +
-            "The Phone tools group in Approvals controls whether they ask.")
     }
 }
 
@@ -329,12 +327,6 @@ private fun MuxAISectionCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun MuxAIProfileLine(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
-}
-
-@Composable
-private fun MuxAIProfileNote(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 /** The mux assistant's own person, which People and contact search can find (mux-ai.md "Profile"). */

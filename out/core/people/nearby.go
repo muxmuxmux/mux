@@ -138,7 +138,9 @@ func (e *Engine) CheckNearbyCluster(ctx context.Context, chosen []int64, exclude
 	if !hasNearby {
 		return nil
 	}
-	suggestions, err := e.viewSuggestions(ctx, excluded)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	suggestions, err := e.viewSuggestionsLocked(ctx, excluded)
 	if err != nil {
 		return err
 	}

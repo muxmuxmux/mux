@@ -244,7 +244,34 @@ var MacMessagesCapabilities = Capabilities{
 }
 
 // Source capabilities are declared separately from bridge registration and connector hooks.
+var muxChatCapabilities = Capabilities{
+	GatewayFriendStatus: No("Mux messages have no gateway"),
+	Broadcasts:          No("Mux messages are addressed to one paired device"),
+	Requests:            No("both devices consent when linking for messages"),
+	Wake:                No("the paired device runs its own delivery loop"),
+	Refresh:             No("messages arrive over their paired connection"),
+	Directory:           No("there is no network directory"),
+	LiveLocationReceive: No("live location is unavailable in Mux chats"),
+	LiveLocationSend:    No("live location is unavailable in Mux chats"),
+	StartByEmail:        No("a device key identifies a recipient"),
+	CustomStatus:        No("there is no custom status to receive"),
+	Stories:             No("there are no stories on a messages-only link"),
+	PresenceReceive:     PresenceNone("there is no contact presence on a messages-only link"),
+	PresenceBroadcast:   No(noPresenceBroadcast),
+	IncomingCalls:       No("Mux messages do not carry calls"),
+	ChatCustomization:   No("there are no remote chat customizations"),
+	TypingReceive:       No("Mux messages do not carry typing"),
+	TypingSend:          No("Mux messages do not carry typing"),
+	Block:               No("remove the device to revoke its link"),
+	ReportSpam:          No("no intermediary operates the connection"),
+	DeleteChat:          No("deletion is local"),
+	RemoveConnection:    No("remove the device in Device Sync settings"),
+	AddContact:          No("a contact appears after linking the device"),
+	Follow:              No("there is no following on a messages-only link"),
+}
+
 var sourceCapabilities = map[string]Capabilities{
+	"muxchat":  muxChatCapabilities,
 	"muxai":    MuxAICapabilities,
 	"steam":    SteamCapabilities,
 	"imessage": MacMessagesCapabilities,

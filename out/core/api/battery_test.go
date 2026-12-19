@@ -202,3 +202,86 @@ func TestUnlockAndScreenOffSince(t *testing.T) {
 		t.Fatalf("inputs = %+v", in)
 	}
 }
+
+func TestDeviceWakeRearmsAlreadyServedConnectionAlarm(t *testing.T) {
+	clock := newTestClock(time.Now())
+	c, events := newBareCoreWith(t, clock.Now, nil)
+	params := deviceParams{DeviceState: DeviceState{ScreenOn: true, Network: "wifi"}, Reason: "network"}
+	c.deviceState(params)
+	c.battery.mu.Lock()
+	c.battery.cached = &wakepolicy.Decision{
+		ConnectionSec: 60, Exact: true,
+		Accounts: []wakepolicy.AccountDecision{{Account: wakepolicy.Account{ID: "fixture"}, IntervalSec: 60}},
+	}
+	c.battery.cachedAt = time.Now()
+	c.battery.mu.Unlock()
+
+	original, exact, err := c.nextWake()
+	if err != nil || !exact || original != clock.Now().Add(time.Minute).UnixMilli() {
+		t.Fatalf("fixture alarm: %d exact %t, %v", original, exact, err)
+	}
+	clock.Advance(40 * time.Second)
+	before := len(events())
+	params.Wake = true
+	c.deviceState(params)
+	want := clock.Now().Add(time.Minute).UnixMilli()
+	for _, e := range events()[before:] {
+		if e["type"] == "timers.next" && e["due_ts"] == float64(want) && e["exact"] == true {
+			return
+		}
+	}
+	t.Fatalf("recovery did not replace served connection alarm %d with %d", original, want)
+}
+
+func TestAwakeKeepaliveReplacesAlreadyArmedAlarm(t *testing.T) {
+	for _, fixture := range []struct {
+		name     string
+		reminder bool
+	}{
+		{name: "next connection check"},
+		{name: "earlier exact reminder", reminder: true},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			start := time.Now()
+			clock := newTestClock(start)
+			fixtureCore := openCore(t, t.TempDir(), clock, nil)
+			t.Cleanup(fixtureCore.Shutdown)
+			fixtureCore.waitFor(t, "scheduled startup", startScheduledDone)
+			c, events := fixtureCore.Core, fixtureCore.Events
+			c.battery.mu.Lock()
+			c.battery.cached = &wakepolicy.Decision{
+				ConnectionSec: 60, Exact: true, PollMode: wakepolicy.PollOnWake,
+				Accounts: []wakepolicy.AccountDecision{{Account: wakepolicy.Account{ID: "fixture"}, IntervalSec: 60}},
+			}
+			c.battery.cachedAt = time.Now()
+			c.battery.mu.Unlock()
+
+			want := start.Add(115 * time.Second).UnixMilli()
+			if fixture.reminder {
+				conv := groupConversation(t, c, "!alarm-fixture:most.local", "Fixture")
+				want = start.Add(75 * time.Second).UnixMilli()
+				if err := c.Store.SetReminder(c.ctx, "c:"+strconv.FormatInt(conv, 10), want, true, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c.publishNextTimer()
+			original, exact, err := c.nextWake()
+			if err != nil || !exact || original != start.Add(time.Minute).UnixMilli() {
+				t.Fatalf("fixture alarm: %d exact %t, %v", original, exact, err)
+			}
+
+			// An already-awake pass can claim the check in its existing five-second slack.
+			clock.Advance(55 * time.Second)
+			before := len(events())
+			if work := c.runDue("timer"); len(work) == 0 || work[0] != "keepalive" {
+				t.Fatalf("awake pass did not serve the check: %v", work)
+			}
+			for _, event := range events()[before:] {
+				if event["type"] == "timers.next" && event["due_ts"] == float64(want) && event["exact"] == true {
+					return
+				}
+			}
+			t.Fatalf("awake pass left Android's old alarm at %d instead of publishing %d", original, want)
+		})
+	}
+}

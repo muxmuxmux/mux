@@ -30,11 +30,14 @@ func TestCalendarAvatarsUseSavedParticipantsAndExactScopedContacts(t *testing.T)
 	addPerson := func(id int64, name, email, account, origin string) {
 		t.Helper()
 		avatar := "mxc://most.local/fixture"
-		if _, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (id, display_name, avatar) VALUES (?, ?, ?)`, id, name, avatar); err != nil {
+		if _, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (id, display_name, avatar) VALUES (?, ?, ?)`, id, "Private merged fixture", "mxc://most.local/private"); err != nil {
 			t.Fatal(err)
 		}
 		ident, _, err := s.EnsureIdentity(ctx, "gmail", name, "")
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.ExecContext(ctx, `UPDATE most_identity SET display_name = ?, avatar = ? WHERE id = ?`, name, avatar, ident); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, id, ident); err != nil {
@@ -72,12 +75,21 @@ func TestCalendarAvatarsUseSavedParticipantsAndExactScopedContacts(t *testing.T)
 	if err != nil || len(avatars) != 4 {
 		t.Fatalf("event avatars: %+v, %v", avatars, err)
 	}
-	if avatars[0].PersonID != 1 || avatars[0].Name != "Alice Contact" || avatars[0].Avatar == "" {
+	if avatars[0].PersonID != 1 || avatars[0].Name != "Alice Contact" || avatars[0].Avatar != "mxc://most.local/fixture" {
 		t.Fatalf("exact organizer did not get her saved contact picture: %+v", avatars[0])
 	}
 	for i, label := range []string{"Bob from the event", "Cam from the event", "Dana from the event"} {
 		if member := avatars[i+1]; member.PersonID >= 0 || member.Avatar != "" || member.Name != label {
 			t.Fatalf("hidden, ambiguous or search-only contact replaced the saved participant: %+v", member)
+		}
+	}
+	native, err := s.CalendarParticipantAvatars(ctx, work.ID, []string{"alice@example.com", "bob@example.com", "cam@example.com", "dana@example.com"})
+	if err != nil || len(native) != 4 || native[0].PersonID != 1 {
+		t.Fatalf("native occurrence addresses did not get the same exact scoped match: %+v, %v", native, err)
+	}
+	for _, member := range native[1:] {
+		if member.PersonID > 0 || member.Avatar != "" {
+			t.Fatalf("native avatars exposed hidden, ambiguous, or search-only evidence: %+v", member)
 		}
 	}
 	if outside, err := s.CalendarEventAvatarMembers(ctx, it.ID, GlobalProfile); err != nil || len(outside) != 0 {
@@ -90,6 +102,11 @@ func TestCalendarAvatarsUseSavedParticipantsAndExactScopedContacts(t *testing.T)
 	if err != nil || len(rows) != 1 || len(rows[0].AvatarMembers) != len(avatars) ||
 		rows[0].AvatarMembers[0] != avatars[0] {
 		t.Fatalf("standalone Inbox event did not reuse the event picture: %+v, %v", rows, err)
+	}
+	all, err := s.ListThreads(ctx, HubFilter{Networks: []string{"androidcalendar"}})
+	if err != nil || len(all) != 1 || len(all[0].AvatarMembers) == 0 ||
+		all[0].AvatarMembers[0].PersonID != 1 || all[0].AvatarMembers[0].Avatar != "mxc://most.local/private" {
+		t.Fatalf("unfiltered Inbox lost the event's contact picture: %+v, %v", all, err)
 	}
 }
 
@@ -163,5 +180,14 @@ func TestCalendarParticipantChatsRequireUniqueExactEmailAndScopedExistingChat(t 
 	must(err)
 	if len(chats) != 1 || chats["alice@example.com"].PersonID != 1 {
 		t.Fatalf("wanted exactly the visible canonical chat, got %+v", chats)
+	}
+	must(s.MarkPerson(ctx, 8, MarkHidden))
+	contacts, err := s.CalendarParticipantContacts(ctx, work.ID, []string{
+		"alice@example.com", "nochat@example.com", "other@example.com", "self@example.com", "excluded@example.com",
+		"request@example.com", "private-address@example.com",
+	})
+	must(err)
+	if len(contacts) != 2 || contacts["alice@example.com"].PersonID != 1 || contacts["nochat@example.com"].PersonID != 2 {
+		t.Fatalf("want both visible exact contacts, including the one without a chat, got %+v", contacts)
 	}
 }

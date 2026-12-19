@@ -39,6 +39,7 @@ data class PageSnapshot(
     val dialogOpen: Boolean = false,
     val dateInputs: List<PageDateInput> = emptyList(),
     val facebookProfileChooser: Boolean = false,
+    val facebookExportActivity: Boolean = false,
 )
 
 /** Setup's tasks on the page, in order. */

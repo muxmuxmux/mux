@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import stat
 import subprocess
@@ -25,7 +26,9 @@ PLAY_PACKAGE = "app.getmux"
 PLAY_SCOPE = "https://www.googleapis.com/auth/androidpublisher"
 PLAY_API = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PLAY_PACKAGE}"
 PUBLIC_ASSETS = ("mux-android-arm64.apk", "mux-macos-arm64.zip", "mux-source.zip")
-PUBLIC_FILES = (*PUBLIC_ASSETS, "SHA256SUMS", "release-manifest.json")
+ANDROID_ONLY = "android"
+PAIRED = "android-macos"
+RELEASE_ASSETS = {ANDROID_ONLY: ("mux-android-arm64.apk", "mux-source.zip"), PAIRED: PUBLIC_ASSETS}
 
 
 def require(condition, message):
@@ -84,11 +87,15 @@ def prepare(args):
     require(re.fullmatch(r"[a-f0-9]{40}", args.revision), "use a full immutable SHA")
     require(output("git", "rev-parse", "HEAD") == args.revision, "checkout does not match selected revision")
     args.directory.mkdir(mode=0o700)
-    (args.directory / "release-notes.md").write_text(os.environ.get("MUX_RELEASE_NOTES", ""))
+    (args.directory / "release-notes.md").write_text(
+        getattr(args, "release_notes", os.environ.get("MUX_RELEASE_NOTES", "")))
     notes_path(args.directory)
     source = args.directory / "mux-source.zip"
     layout = source_layout(args.revision)
-    command = ["git", "archive", "--format=tar", args.revision + "^{tree}", "--", *SOURCE_PATHS[layout]]
+    paths = SOURCE_PATHS[layout]
+    if output("git", "ls-tree", "--name-only", args.revision, "--", "prompts") == "prompts":
+        paths = (*paths, "prompts")
+    command = ["git", "archive", "--format=tar", args.revision + "^{tree}", "--", *paths]
     with subprocess.Popen(command, stdout=subprocess.PIPE) as git, \
             tarfile.open(fileobj=git.stdout, mode="r|") as tracked, \
             zipfile.ZipFile(source, "x") as archive:
@@ -104,6 +111,8 @@ def prepare(args):
                 shutil.copyfileobj(origin, destination)
     require(git.returncode == 0, "could not archive the selected source tree")
     with zipfile.ZipFile(source) as archive:
+        check_prompts = runpy.run_path(str(Path(__file__).with_name("sync-prompts.py")))["check_archive"]
+        check_prompts(archive)
         names = set(archive.namelist())
         require(not archive.comment and {"LICENSE", f"{layout}/LICENSE", f"{layout}/deps.lock"} <= names,
                 "invalid Corresponding Source archive")
@@ -115,27 +124,59 @@ def prepare(args):
     if args.reviewed_source_sha256:
         require(re.fullmatch(r"[a-f0-9]{64}", args.reviewed_source_sha256)
                 and digest == args.reviewed_source_sha256, "reviewed Corresponding Source digest differs")
-    print(digest)
+    return digest
+
+
+def unique_json_object(pairs):
+    unique = dict(pairs)
+    require(len(unique) == len(pairs), "duplicate fields in release verification JSON")
+    return unique
+
+
+def staged_manifest(args):
+    names = RELEASE_ASSETS[getattr(args, "platforms", PAIRED)]
+    assets = {name: sha256(args.directory / name) for name in names}
+    proof_path = args.directory / "mux-android-verification.json"
+    require(proof_path.is_file(), "Android APK verification record is missing")
+    proof = json.loads(proof_path.read_text(), object_pairs_hook=unique_json_object)
+    require(isinstance(proof, dict), "invalid Android APK verification record")
+    cert = proof.get("androidSigningCertSha256")
+    require(isinstance(cert, str) and re.fullmatch(r"[a-f0-9]{64}", cert),
+            "Android APK verification record has no valid signing certificate")
+    identity = {
+        "androidPackage": "io.most.app",
+        "androidVariant": "release",
+        "androidSigningCertSha256": cert,
+        "version": args.version,
+        "androidVersionCode": args.version_code,
+    }
+    require(type(proof.get("androidVersionCode")) is int and proof == {
+        **identity, "apkSha256": assets["mux-android-arm64.apk"], "sourceSha256": assets["mux-source.zip"],
+    }, "Android APK verification record does not match the staged package, variant, version, APK or source")
+    return {**identity, "assets": assets}
 
 
 def assemble(args):
-    assets = {name: sha256(args.directory / name) for name in PUBLIC_ASSETS}
+    manifest = staged_manifest(args)
     notes_path(args.directory)
-    (args.directory / "release-manifest.json").write_text(json.dumps(
-        {"version": args.version, "androidVersionCode": args.version_code, "assets": assets},
-        indent=2, sort_keys=True,
-    ) + "\n")
-    (args.directory / "SHA256SUMS").write_text("".join(f"{digest}  {name}\n" for name, digest in assets.items()))
+    (args.directory / "release-manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    (args.directory / "SHA256SUMS").write_text(
+        "".join(f"{digest}  {name}\n" for name, digest in manifest["assets"].items()))
 
 
 def verify_assets(args):
-    actual = json.loads((args.directory / "release-manifest.json").read_text())
-    expected = {name: sha256(args.directory / name) for name in PUBLIC_ASSETS}
-    require(actual == {"version": args.version, "androidVersionCode": args.version_code, "assets": expected},
+    manifest_bytes = (args.directory / "release-manifest.json").read_bytes()
+    actual = json.loads(manifest_bytes, object_pairs_hook=unique_json_object)
+    expected = staged_manifest(args)
+    require(actual == expected and type(actual["androidVersionCode"]) is int,
             "public staged artifacts do not match the coordinated manifest")
-    require((args.directory / "SHA256SUMS").read_text()
-            == "".join(f"{digest}  {name}\n" for name, digest in expected.items()), "checksum manifest mismatch")
-    return {name: "sha256:" + sha256(args.directory / name) for name in PUBLIC_FILES}
+    checksums = (args.directory / "SHA256SUMS").read_bytes()
+    require(checksums == "".join(f"{digest}  {name}\n" for name, digest in expected["assets"].items()).encode(),
+            "checksum manifest mismatch")
+    return {name: "sha256:" + digest for name, digest in {
+        **expected["assets"], "SHA256SUMS": hashlib.sha256(checksums).hexdigest(),
+        "release-manifest.json": hashlib.sha256(manifest_bytes).hexdigest(),
+    }.items()}
 
 
 def github_releases():
@@ -149,8 +190,9 @@ def selected_release(releases, tag):
     return matches[0] if matches else None
 
 
-def github_check(args, tag):
-    releases = github_releases()
+def github_check(args, tag, releases=None):
+    if releases is None:
+        releases = github_releases()
     wanted = tuple(map(int, args.version.split(".")))
     with tempfile.TemporaryDirectory() as work:
         for release in releases:
@@ -196,6 +238,7 @@ def verified_source_commit(args):
             "reviewed source tag must point directly to a commit")
     commit = json.loads(output("gh", "api", f"{repo_url}/git/commits/{sha}"))
     require(commit["sha"] == sha and not commit["parents"], "reviewed source commit must have no parents")
+    require(commit.get("verification", {}).get("verified") is True, "reviewed source commit is not GitHub-verified")
     tree = json.loads(output("gh", "api", f"{repo_url}/git/trees/{commit['tree']['sha']}?recursive=1"))
     require(not tree["truncated"], "reviewed source tree listing is incomplete")
     files = {}
@@ -412,10 +455,196 @@ def publish(args):
     print("Verified public GitHub release", tag)
 
 
+def publish_github_only(args):
+    expected = verify_assets(args)
+    source = verified_source_commit(args)
+    tag = f"v{args.version}"
+    prior = github_check(args, tag)
+    check_release_tag(tag, source, required=bool(prior and not prior["draft"]))
+    if prior and not prior["draft"]:
+        verify_github_release(args, prior, expected)
+        print("Verified existing public GitHub release", tag)
+        return
+    draft = github_draft(args, expected, prior, source)
+    publish_github(args, expected, draft, source)
+    print("Verified public GitHub release", tag)
+
+
+def signed_public_main(revision):
+    repo_url = f"repos/{PUBLIC_REPO}"
+    repo = json.loads(output("gh", "api", repo_url))
+    require(repo.get("id") == REPOSITORY_ID and repo.get("full_name") == PUBLIC_REPO
+            and repo.get("private") is False and repo.get("default_branch") == "main",
+            "release requires the verified public default branch")
+    main = json.loads(output("gh", "api", f"{repo_url}/git/ref/heads/main"))["object"]
+    require(main["type"] == "commit" and main["sha"] == revision, "public main moved before the release check")
+    commit = json.loads(output("gh", "api", f"{repo_url}/commits/{revision}"))
+    require(commit["sha"] == revision and commit["commit"]["verification"]["verified"] is True,
+            "public main commit is not GitHub-verified")
+
+
+def require_release_environments(platforms=PAIRED):
+    require(platforms in RELEASE_ASSETS, "unknown release platforms")
+    base = f"repos/{PUBLIC_REPO}/environments"
+    names = ("android-release-signing", "release-publish")
+    if platforms == PAIRED:
+        names = ("macos-release", *names)
+    for name in names:
+        env = json.loads(output("gh", "api", f"{base}/{name}"))
+        require(env.get("name") == name and any(
+            rule["type"] == "required_reviewers" and rule.get("reviewers") for rule in env["protection_rules"]),
+            f"Configure required reviewers for {name}")
+        policy = env.get("deployment_branch_policy") or {}
+        require(policy.get("custom_branch_policies") is True, f"Restrict {name} to the main branch")
+        branches = json.loads(output("gh", "api", f"{base}/{name}/deployment-branch-policies"))
+        require(branches.get("total_count") == 1 and len(branches["branch_policies"]) == 1
+                and branches["branch_policies"][0]["name"] == "main"
+                and branches["branch_policies"][0].get("type", "branch") == "branch",
+                f"Restrict {name} to the main branch")
+
+
+def daily_approval(revision, value):
+    if not value:
+        return None
+    approval = json.loads(value)
+    fields = {"revision", "source_sha256", "release_notes"}
+    require(isinstance(approval, dict) and fields <= approval.keys() <= fields | {"platforms"}
+            and all(isinstance(value, str) for value in approval.values())
+            and re.fullmatch(r"[a-f0-9]{40}", approval["revision"])
+            and re.fullmatch(r"[a-f0-9]{64}", approval["source_sha256"]),
+            "daily candidate must name an exact reviewed revision, source digest, and notes")
+    approval.setdefault("platforms", PAIRED)
+    require(approval["platforms"] in RELEASE_ASSETS, "unknown reviewed release platforms")
+    return approval if approval["revision"] == revision else None
+
+
+def tracked_release_version():
+    values = {}
+    path = Path("out/app/android/release-version.properties")
+    for line in path.read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, separator, value = line.partition("=")
+        require(separator and key not in values, "invalid signed Android release version metadata")
+        values[key] = value
+    require(values.keys() == {"versionName", "versionCode"} and re.fullmatch(r"[1-9][0-9]{0,9}", values["versionCode"]),
+            "invalid signed Android release version metadata")
+    return values["versionName"], int(values["versionCode"])
+
+
+def source_already_public(releases, digest):
+    for release in releases:
+        if release["draft"] or release["prerelease"]:
+            continue
+        assets = {asset["name"]: asset for asset in release["assets"]}
+        source = assets.get("mux-source.zip")
+        if source and source.get("state") == "uploaded" and source.get("digest") == "sha256:" + digest:
+            require(len(assets) == len(release["assets"])
+                    and assets.get("release-manifest.json", {}).get("state") == "uploaded",
+                    "existing public source release has incomplete metadata")
+            return True
+    return False
+
+
+def write_ci_outputs(**fields):
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
+        for name, value in fields.items():
+            print(f"{name}={value}", file=stream)
+
+
+def release_skip(reason):
+    print(reason)
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
+        print("### Daily GitHub release", "", reason, sep="\n", file=summary)
+    write_ci_outputs(build="false")
+
+
+def plan_ci(args):
+    event = os.environ["GITHUB_EVENT_NAME"]
+    revision = os.environ["GITHUB_SHA"]
+    require(re.fullmatch(r"[a-f0-9]{40}", revision), "workflow revision is invalid")
+    require(event in ("schedule", "workflow_dispatch"), "release event is unsupported")
+    daily = event == "schedule"
+    publication = os.environ.get("PUBLICATION_ENABLED") == "true"
+    if daily:
+        if not publication or os.environ.get("DAILY_ENABLED") != "true":
+            return release_skip("Daily GitHub publication is disabled.")
+        approval = daily_approval(revision, os.environ.get("DAILY_APPROVAL", ""))
+        if approval is None:
+            return release_skip("No reviewed candidate matches the public main tip.")
+        version, version_code = tracked_release_version()
+        review = approval["source_sha256"]
+        notes = approval["release_notes"]
+        platforms = approval["platforms"]
+        publish, play = True, False
+    else:
+        require(os.environ["SELECTED_REVISION"] == revision, "dispatch is not pinned to its main tip")
+        version = os.environ["SELECTED_VERSION"]
+        code = os.environ["SELECTED_VERSION_CODE"]
+        require(re.fullmatch(r"[1-9][0-9]{0,9}", code), "invalid Android version code")
+        version_code = int(code)
+        review = os.environ.get("REVIEWED_DIGEST", "")
+        notes = os.environ.get("MUX_RELEASE_NOTES", "")
+        publish = os.environ.get("PUBLISH") == "true"
+        play = os.environ.get("PUBLISH_PLAY") == "true"
+        require(not play or publish, "Play publication requires explicit Publish and Publish to Play Internal")
+        platforms = PAIRED
+    require(not publish or (publication and re.fullmatch(r"[a-f0-9]{64}", review)),
+            "publication requires repository opt-in and a reviewed source digest")
+    candidate = argparse.Namespace(revision=revision, version=version, version_code=version_code, directory=args.directory,
+                                   reviewed_source_sha256=review, release_notes=notes)
+    validate(candidate)
+    signed_public_main(revision)
+    digest = prepare(candidate)
+    if publish:
+        releases = github_releases()
+        if daily and source_already_public(releases, digest):
+            return release_skip("The exact reviewed source is already public. No build is needed.")
+        tag = f"v{version}"
+        prior = github_check(candidate, tag, releases)
+        source = verified_source_commit(candidate)
+        check_release_tag(tag, source, required=bool(prior and not prior["draft"]))
+        require(not daily or not prior or prior["draft"], "the selected release version is already public")
+        require_release_environments(platforms)
+    write_ci_outputs(build="true", revision=revision, version=version, code=version_code, digest=digest,
+                     sign=str(publish).lower(), play=str(play).lower(), daily=str(daily).lower(), platforms=platforms)
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
+        print("### Release inputs", "", f"Corresponding Source SHA-256: {digest}",
+              "Platforms: Android" if platforms == ANDROID_ONLY else "Platforms: Android and macOS",
+              sep="\n", file=summary)
+
+
+def check_ci_publication(args):
+    event = os.environ["GITHUB_EVENT_NAME"]
+    require(event in ("schedule", "workflow_dispatch"), "release event is unsupported")
+    if args.command == "publish":
+        require(event == "workflow_dispatch" and os.environ.get("PUBLISH_PLAY") == "true",
+                "Play requires explicit manual dispatch")
+    require(os.environ.get("PUBLICATION_ENABLED") == "true", "publication is disabled")
+    platforms = getattr(args, "platforms", PAIRED)
+    require(event == "schedule" or platforms == PAIRED, "the Android-only lane requires a reviewed scheduled candidate")
+    revision = os.environ["GITHUB_SHA"]
+    require(re.fullmatch(r"[a-f0-9]{40}", revision) and output("git", "rev-parse", "HEAD") == revision,
+            "publication checkout is not the selected revision")
+    require(re.fullmatch(r"[a-f0-9]{64}", args.reviewed_source_sha256)
+            and sha256(args.directory / "mux-source.zip") == args.reviewed_source_sha256, "reviewed source digest changed")
+    if event == "schedule":
+        approval = daily_approval(revision, os.environ.get("DAILY_APPROVAL", ""))
+        require(os.environ.get("DAILY_ENABLED") == "true" and approval
+                and approval["source_sha256"] == args.reviewed_source_sha256
+                and approval["platforms"] == platforms
+                and approval["release_notes"].strip() == notes_path(args.directory)
+                and tracked_release_version() == (args.version, args.version_code),
+                "daily candidate approval changed before publication")
+    signed_public_main(revision)
+    require_release_environments(platforms)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    command_handlers = {"prepare": prepare, "assemble": assemble, "publish": publish}
+    command_handlers = {"prepare": lambda args: print(prepare(args)), "assemble": assemble,
+                        "publish": publish, "publish-github": publish_github_only}
     for name in command_handlers:
         command = commands.add_parser(name)
         command.add_argument("--version", required=True)
@@ -423,10 +652,21 @@ def main():
         command.add_argument("--directory", type=Path, required=True)
     commands.choices["prepare"].add_argument("--revision", required=True)
     commands.choices["prepare"].add_argument("--reviewed-source-sha256", default="")
+    for name in ("publish", "publish-github"):
+        commands.choices[name].add_argument("--reviewed-source-sha256", required=True)
+    for name in ("assemble", "publish-github"):
+        commands.choices[name].add_argument("--platforms", choices=RELEASE_ASSETS, default=PAIRED)
+    ci_plan = commands.add_parser("ci-plan")
+    ci_plan.add_argument("--directory", type=Path, required=True)
     args = parser.parse_args()
     try:
-        validate(args)
-        command_handlers[args.command](args)
+        if args.command == "ci-plan":
+            plan_ci(args)
+        else:
+            validate(args)
+            if args.command in ("publish", "publish-github"):
+                check_ci_publication(args)
+            command_handlers[args.command](args)
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         # Avoid serializing credential objects, request URLs or remote response contents.
         parser.exit(1, f"Release stopped: {error}\n" if type(error) is ValueError else

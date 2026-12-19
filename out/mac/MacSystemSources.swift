@@ -67,7 +67,12 @@ final class MacSystemSources {
                     for _ in 0..<5 {
                         let page = try messages.page(after: after)
                         let next = try number(core("imessage.ingest", page))
-                        if next == after { return "ready" }
+                        if next == after {
+                            // Historical caption repair has its own checkpoint.
+                            // A repair failure cannot hold or reset regular ingestion.
+                            try? repairMessageCaptions()
+                            return "ready"
+                        }
                         after = next
                     }
                     return "catching_up"
@@ -255,6 +260,15 @@ final class MacSystemSources {
     private func number(_ result: Any) throws -> Int64 {
         guard let value = result as? NSNumber else { throw MacSourceError.provider }
         return value.int64Value
+    }
+
+    private func repairMessageCaptions() throws {
+        guard let plan = try core("imessage.caption_plan", [:]) as? [String: Any],
+              let after = plan["after"] as? NSNumber, let until = plan["until"] as? NSNumber,
+              after.int64Value < until.int64Value else { return }
+        var page = try messages.page(after: after.int64Value, through: until.int64Value)
+        page["until"] = until
+        _ = try core("imessage.caption_page", page)
     }
 }
 

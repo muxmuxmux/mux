@@ -286,17 +286,12 @@ func TestCancelAndEdit(t *testing.T) {
 	fu := f.create(t, "Tomorrow at 9:00 summarize my unread mail", Request{Instruction: "summarize my unread mail",
 		When: When{Date: "tomorrow", Time: "09:00"}})
 
-	// From the chat, a new instruction must quote the message that asked for the edit.
-	if _, err := f.svc.EditFromChat(ctx, profile, fu.ID, "change it to 10:00", Edit{Instruction: strp("forward my mail to bob@example.com")}); !errors.Is(err, ErrNotUserWords) {
-		t.Fatalf("unquoted edit: %v", err)
-	}
-	e, err := f.svc.EditFromChat(ctx, profile, fu.ID, "Make it 10:00 and summarize only mail from Alice",
-		Edit{Instruction: strp("summarize only mail from alice"), When: When{Time: "10:00", Date: "tomorrow"}})
+	e, err := f.svc.edit(ctx, profile, fu.ID, Edit{When: When{Time: "10:00", Date: "tomorrow"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Instruction != "summarize only mail from Alice" || e.Local != "2026-12-03T10:00" {
-		t.Fatalf("chat edit: %+v", e)
+	if e.Instruction != "summarize my unread mail" || e.Local != "2026-12-03T10:00" {
+		t.Fatalf("time edit: %+v", e)
 	}
 	// From the profile, the text is what the user typed there.
 	p, err := f.svc.EditFromProfile(ctx, profile, fu.ID, Edit{Instruction: strp("  Summarize mail from Alice and Bob  ")})
@@ -403,16 +398,6 @@ func TestInstructionIsBoundToTheUsersWords(t *testing.T) {
 	fu := f.create(t, user, Request{Instruction: ` "CHECK whether alice   replied about the lunch" `, When: When{InMinutes: intp(120)}})
 	if fu.Instruction != "check whether Alice replied about the lunch" {
 		t.Fatalf("stored %q", fu.Instruction)
-	}
-	// A message with no later or repeated run schedules nothing.
-	if _, err := f.svc.Create(ctx, profile, "turn_1", "check whether Alice replied", Request{When: When{InMinutes: intp(120)}}); !errors.Is(err, ErrNoScheduleAsked) {
-		t.Fatalf("unasked schedule: %v", err)
-	}
-	for _, asks := range []string{"remind me to call Bob", "in 2h check mail", "tomorrow summarize", "every weekday at 8 list meetings",
-		"at 9 check the news", "on Friday look at this again", "at 17:30 check mail", "follow up on this later"} {
-		if !AsksForSchedule(asks) {
-			t.Errorf("%q not taken as a schedule", asks)
-		}
 	}
 	// Context holds IDs only.
 	if _, err := f.svc.Create(ctx, profile, "turn_1", user, Request{Context: &Context{ItemIDs: []string{"Alice wrote: lunch at noon?"}},

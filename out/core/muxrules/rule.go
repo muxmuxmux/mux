@@ -11,12 +11,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"most/core/muxai"
+	"most/core/prompts"
 )
 
 // PolicyVersion is the version of the rule policy an approval was given under. A rule approved
@@ -295,8 +296,12 @@ type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return "invalid rule: " + e.Msg }
 
-func invalid(format string, args ...any) error {
-	return &ValidationError{Msg: fmt.Sprintf(format, args...)}
+func invalid(reason string, data map[string]any) error {
+	if data == nil {
+		data = map[string]any{}
+	}
+	data[reason] = true
+	return &ValidationError{Msg: prompts.MustRender("tools/mux__propose_rule/responses/validation.mustache", data)}
 }
 
 // Normalize fills defaults and puts the spec in canonical form, so equal rules hash equally.
@@ -353,19 +358,19 @@ func (c *Condition) normalize() {
 // Validate rejects anything outside the allowed shape. Call Normalize first.
 func (s Spec) Validate() error {
 	if len(s.Events) == 0 {
-		return invalid("events: at least one event type is required")
+		return invalid("event_required", nil)
 	}
 	for _, e := range s.Events {
 		if e != EventIncomingMail && e != EventIncomingMessage {
-			return invalid("events: unknown event type %q", e)
+			return invalid("unknown_event", map[string]any{"event": strconv.Quote(string(e))})
 		}
 	}
 	if len(s.Accounts) == 0 || len(s.Accounts) > maxAccounts {
-		return invalid("accounts: between 1 and %d exact accounts are required", maxAccounts)
+		return invalid("account_limit", map[string]any{"limit": maxAccounts})
 	}
 	for _, a := range s.Accounts {
 		if a == "" || len(a) > maxValueLen {
-			return invalid("accounts: empty or overlong account ID")
+			return invalid("invalid_account", nil)
 		}
 	}
 	if s.When != nil {
@@ -375,16 +380,16 @@ func (s Spec) Validate() error {
 		}
 	}
 	if len(s.Actions) == 0 || len(s.Actions) > MaxActions {
-		return invalid("actions: between 1 and %d actions are required", MaxActions)
+		return invalid("action_limit", map[string]any{"limit": MaxActions})
 	}
 	seen := map[ActionKind]bool{}
 	for _, a := range s.Actions {
 		k := a.Kind()
 		if k == "" {
-			return invalid("actions: each action must be exactly one of group_notifications, draft_on_match, background_turn")
+			return invalid("invalid_action", nil)
 		}
 		if seen[k] {
-			return invalid("actions: %s appears twice", k)
+			return invalid("duplicate_action", map[string]any{"action": k})
 		}
 		seen[k] = true
 		if err := a.validate(); err != nil {
@@ -392,13 +397,13 @@ func (s Spec) Validate() error {
 		}
 	}
 	if s.Limits.DailyRuns < 1 || s.Limits.DailyRuns > MaxDailyRuns {
-		return invalid("limits.daily_runs: must be 1 to %d", MaxDailyRuns)
+		return invalid("daily_run_limit", map[string]any{"limit": MaxDailyRuns})
 	}
 	if s.Limits.CooldownSeconds < 0 || time.Duration(s.Limits.CooldownSeconds)*time.Second > maxCooldown {
-		return invalid("limits.cooldown_seconds: out of range")
+		return invalid("cooldown_range", nil)
 	}
 	if s.OneShot && s.ExpiresAt == nil {
-		return invalid("expires_at: a one-shot rule needs an expiry")
+		return invalid("expiry_required", nil)
 	}
 	return nil
 }
@@ -408,33 +413,33 @@ func (a Action) validate() error {
 	case a.Group != nil:
 		w := time.Duration(a.Group.WindowSeconds) * time.Second
 		if w < minGroupWindow || w > maxGroupWindow {
-			return invalid("group_notifications.window_seconds: must be %d to %d", int(minGroupWindow.Seconds()), int(maxGroupWindow.Seconds()))
+			return invalid("notification_window", map[string]any{"minimum": int(minGroupWindow.Seconds()), "maximum": int(maxGroupWindow.Seconds())})
 		}
 		if a.Group.GroupBy != GroupByAccount && a.Group.GroupBy != GroupByConversation {
-			return invalid("group_notifications.group_by: must be account or conversation")
+			return invalid("notification_group", nil)
 		}
 	case a.Draft != nil:
 		if strings.TrimSpace(a.Draft.Body) == "" || len(a.Draft.Body) > maxDraftBody {
-			return invalid("draft_on_match.body: required, at most %d bytes", maxDraftBody)
+			return invalid("draft_body_limit", map[string]any{"limit": maxDraftBody})
 		}
 	case a.Turn != nil:
 		if a.Turn.AccountID == "" || len(a.Turn.AccountID) > maxValueLen {
-			return invalid("background_turn.account_id: a provider account is required")
+			return invalid("provider_account_required", nil)
 		}
 		if strings.TrimSpace(a.Turn.Prompt) == "" || len(a.Turn.Prompt) > maxPrompt {
-			return invalid("background_turn.prompt: required, at most %d bytes", maxPrompt)
+			return invalid("prompt_limit", map[string]any{"limit": maxPrompt})
 		}
 		if a.Turn.MaxCalls < 1 || a.Turn.MaxCalls > MaxTurnCalls {
-			return invalid("background_turn.max_calls: must be 1 to %d", MaxTurnCalls)
+			return invalid("model_call_limit", map[string]any{"limit": MaxTurnCalls})
 		}
 		if a.Turn.MaxTokens < 1 || a.Turn.MaxTokens > MaxTurnTokens {
-			return invalid("background_turn.max_tokens: must be 1 to %d", MaxTurnTokens)
+			return invalid("model_token_limit", map[string]any{"limit": MaxTurnTokens})
 		}
 		if len(a.Turn.UserRequest) > maxUserRequest {
-			return invalid("background_turn.user_request: at most %d bytes", maxUserRequest)
+			return invalid("user_request_limit", map[string]any{"limit": maxUserRequest})
 		}
 		if a.Turn.AutoSend && !a.Turn.MaySend() {
-			return invalid("background_turn.auto_send: the request that asked for this rule does not ask mux to send")
+			return invalid("no_requested_send", nil)
 		}
 	}
 	return nil
@@ -443,7 +448,7 @@ func (a Action) validate() error {
 func (c Condition) validate(depth int, nodes *int) error {
 	*nodes++
 	if depth > maxConditionDepth || *nodes > maxConditionNodes {
-		return invalid("when: the condition tree is too large")
+		return invalid("condition_tree_limit", nil)
 	}
 	kinds := 0
 	if c.All != nil {
@@ -456,7 +461,7 @@ func (c Condition) validate(depth int, nodes *int) error {
 		kinds++
 	}
 	if kinds != 1 {
-		return invalid("when: each node must be exactly one of all, any or a field")
+		return invalid("condition_node", nil)
 	}
 	switch {
 	case c.All != nil || c.Any != nil:
@@ -465,7 +470,7 @@ func (c Condition) validate(depth int, nodes *int) error {
 			kids = c.Any
 		}
 		if len(kids) == 0 || c.Value != "" || c.Hours != nil {
-			return invalid("when: all/any needs at least one child and nothing else")
+			return invalid("condition_child", nil)
 		}
 		for _, k := range kids {
 			if err := k.validate(depth+1, nodes); err != nil {
@@ -474,37 +479,37 @@ func (c Condition) validate(depth int, nodes *int) error {
 		}
 	case c.Field == FieldActiveHours:
 		if c.Hours == nil || c.Value != "" {
-			return invalid("when: active_hours needs hours and no value")
+			return invalid("condition_active_hours", nil)
 		}
 		return c.Hours.validate()
 	case c.Field == FieldAccount, c.Field == FieldSenderAddress, c.Field == FieldSenderProviderID, c.Field == FieldConversation:
 		if c.Hours != nil || c.Value == "" || len(c.Value) > maxValueLen {
-			return invalid("when: %s needs one exact value", c.Field)
+			return invalid("condition_value_required", map[string]any{"field": c.Field})
 		}
 		if c.Field == FieldSenderAddress && strings.Count(c.Value, "@") != 1 {
-			return invalid("when: sender_address must be one exact address")
+			return invalid("condition_address", nil)
 		}
 		if strings.ContainsAny(c.Value, "*?") {
-			return invalid("when: %s takes an exact value, not a pattern", c.Field)
+			return invalid("condition_pattern", map[string]any{"field": c.Field})
 		}
 	default:
-		return invalid("when: unknown field %q", c.Field)
+		return invalid("condition_unknown_field", map[string]any{"field": strconv.Quote(string(c.Field))})
 	}
 	return nil
 }
 
 func (h ActiveHours) validate() error {
 	if _, err := time.LoadLocation(h.TimeZone); err != nil || h.TimeZone == "" {
-		return invalid("active_hours.time_zone: unknown time zone")
+		return invalid("hours_zone", nil)
 	}
 	s, ok1 := parseClock(h.Start)
 	e, ok2 := parseClock(h.End)
 	if !ok1 || !ok2 || s == e {
-		return invalid("active_hours: start and end must be distinct HH:MM times")
+		return invalid("hours_clock", nil)
 	}
 	for _, d := range h.Days {
 		if d < 0 || d > 6 {
-			return invalid("active_hours.days: weekdays are 0 (Sunday) to 6")
+			return invalid("hours_weekday", nil)
 		}
 	}
 	return nil

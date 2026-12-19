@@ -10,22 +10,23 @@ import (
 const fileArchiveHistoryPrefix = "file_import/provider_archive/"
 
 type FileArchiveHistory struct {
-	ManifestDigest string            `json:"manifest_digest,omitempty"`
-	PartCount      int               `json:"part_count,omitempty"`
-	CompletedParts int               `json:"completed_parts,omitempty"`
-	Parts          []FileArchivePart `json:"parts,omitempty"`
-	Key            string            `json:"key"`
-	State          string            `json:"state,omitempty"`
-	Requested      string            `json:"requested,omitempty"`
-	Ready          string            `json:"ready,omitempty"`
-	Expires        string            `json:"expires,omitempty"`
-	RangeStart     string            `json:"range_start,omitempty"`
-	RangeEnd       string            `json:"range_end,omitempty"`
-	ImportedAt     int64             `json:"imported_at,omitempty"`
-	ContentDigest  string            `json:"content_digest,omitempty"`
-	People         int               `json:"people"`
-	Messages       int               `json:"messages"`
-	Invitations    int               `json:"invitations"`
+	OperationBinding string            `json:"operation_binding,omitempty"`
+	ManifestDigest   string            `json:"manifest_digest,omitempty"`
+	PartCount        int               `json:"part_count,omitempty"`
+	CompletedParts   int               `json:"completed_parts,omitempty"`
+	Parts            []FileArchivePart `json:"parts,omitempty"`
+	Key              string            `json:"key"`
+	State            string            `json:"state,omitempty"`
+	Requested        string            `json:"requested,omitempty"`
+	Ready            string            `json:"ready,omitempty"`
+	Expires          string            `json:"expires,omitempty"`
+	RangeStart       string            `json:"range_start,omitempty"`
+	RangeEnd         string            `json:"range_end,omitempty"`
+	ImportedAt       int64             `json:"imported_at,omitempty"`
+	ContentDigest    string            `json:"content_digest,omitempty"`
+	People           int               `json:"people"`
+	Messages         int               `json:"messages"`
+	Invitations      int               `json:"invitations"`
 }
 
 // FileArchiveHistory omits legacy all-pending collection placeholders. They describe no
@@ -78,7 +79,7 @@ func (s *Store) FileArchiveHistory(ctx context.Context, owner string) ([]FileArc
 	return history, rows.Err()
 }
 
-func archiveHistoryRow(ctx context.Context, tx *sql.Tx, id, key string) (FileArchiveHistory, error) {
+func archiveHistoryRow(ctx context.Context, tx readQueryer, id, key string) (FileArchiveHistory, error) {
 	row := FileArchiveHistory{Key: key}
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT value FROM most_source_state WHERE account_id=? AND key=?`,

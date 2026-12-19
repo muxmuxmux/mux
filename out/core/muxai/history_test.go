@@ -67,6 +67,39 @@ func TestHistoryRoundTripsThroughTheStore(t *testing.T) {
 	}
 }
 
+func TestCompactionSummaryKeepsExactTextAndRequiresItsSources(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	conv, err := EnsureHost(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &History{Store: st, ConvID: conv}
+	const text = "First line\n\n- Second line  \n"
+	for _, item := range []Item{
+		{ID: "first", Kind: KindUser, Trust: TrustUserInstruction, Text: "Keep the original"},
+		{ID: "last", Kind: KindAssistant, Trust: TrustModelOutput, Text: "An exact reply"},
+		{ID: "summary", Kind: KindCompaction, Trust: TrustModelSummary, Text: text, CoversTo: "last", Sources: []string{"item:first", "item:last"}},
+	} {
+		if err := h.Append(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := h.Items(ctx)
+	if err != nil || len(items) != 3 || items[0].TS <= 0 || items[1].Text != "An exact reply" {
+		t.Fatalf("stored originals = %+v, %v", items, err)
+	}
+	if got, err := h.CompactionSummary(ctx, "summary"); err != nil || got == nil || *got != text {
+		t.Fatalf("saved summary = %v, %v", got, err)
+	}
+	if err := st.DeleteItemForMe(ctx, ConversationNativeID+"/first"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.CompactionSummary(ctx, "summary"); err != nil || got != nil {
+		t.Fatalf("summary with deleted source = %v, %v", got, err)
+	}
+}
+
 func hostNames(t *testing.T, st *store.Store) (account, conversation string) {
 	t.Helper()
 	ctx := context.Background()

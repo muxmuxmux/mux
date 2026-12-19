@@ -236,10 +236,19 @@ func TestProviderSourceMonthlyInstagramRetainsFieldEvidence(t *testing.T) {
 	if _, err := s.MergeMetaFileImport(ctx, owner, []DirectoryEntry{alice}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.ExecContext(ctx, `UPDATE most_version SET version=46`); err != nil {
+	// Replay the provider migration against current evidence without replaying unrelated migrations.
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Upgrade(ctx); err != nil {
+	defer tx.Rollback()
+	if err := ensureProviderFactRevision(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, upgrades[providerFactRevisionVersion-1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	query := knowledge.RecordQuery{AccountID: owner, Collection: InstagramRelationshipCollection}

@@ -45,17 +45,34 @@ func newAutoFix(t *testing.T) *autoFix {
 	srv := httptest.NewServer(http.HandlerFunc(f.script.serve))
 	t.Cleanup(srv.Close)
 	call(t, f.c, "muxai.open", nil)
-	call(t, f.c, "muxai.add_endpoint", map[string]string{"label": "Test", "base_url": srv.URL + "/v1", "model": "m", "key": "sk-test"})
-	var provs struct {
-		Providers []struct {
-			ID string `json:"id"`
-		} `json:"providers"`
+	var added muxAIProvider
+	params := map[string]string{"label": "Test", "base_url": srv.URL + "/v1", "model": "m", "key": "sk-test"}
+	if err := json.Unmarshal(call(t, f.c, "muxai.add_endpoint", params), &added); err != nil || added.ID == "" || added.Kind != "endpoint" {
+		t.Fatalf("added hosted fixture account: %+v, %v", added, err)
 	}
-	_ = json.Unmarshal(call(t, f.c, "muxai.providers", nil), &provs)
-	if len(provs.Providers) != 1 {
-		t.Fatalf("providers %+v", provs)
+	var listed struct {
+		Providers []muxAIProvider `json:"providers"`
+		Selected  muxAISelection  `json:"selected"`
 	}
-	f.provider = provs.Providers[0].ID
+	if err := json.Unmarshal(call(t, f.c, "muxai.providers", nil), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if listed.Selected.ProviderID != added.ID || listed.Selected.Model != params["model"] {
+		t.Fatalf("selected provider: %+v, want hosted account %s", listed.Selected, added.ID)
+	}
+	var endpoint, granite muxAIProvider
+	for _, p := range listed.Providers {
+		switch p.ID {
+		case added.ID:
+			endpoint = p
+		case muxAIGraniteID:
+			granite = p
+		}
+	}
+	if !endpoint.Ready || endpoint.Model != params["model"] || granite.Kind != muxAIGraniteKind || granite.Ready || granite.LocalState != "unsupported" {
+		t.Fatalf("expected a ready hosted endpoint and passive Granite row: %+v", listed.Providers)
+	}
+	f.provider = added.ID
 
 	ctx := context.Background()
 	s := f.c.Store

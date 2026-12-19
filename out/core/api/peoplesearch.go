@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -50,8 +52,14 @@ type searchQueryParams struct {
 	// Scope is hub, new_conversation, merge or directory.
 	Scope string `json:"scope"`
 	// Live asks the networks too (directory.md "Live search").
-	Live  bool `json:"live"`
-	Limit int  `json:"limit"`
+	Live bool `json:"live"`
+	// SearchID optionally owns the automatic search starting at local dispatch.
+	SearchID string `json:"search_id"`
+	Limit    int    `json:"limit"`
+	// Progressive opts a reserved, typed Hub search into local progress events.
+	Progressive bool `json:"progressive"`
+	// OmitLegacyMessages skips the separate Messages section for a ranked Hub caller.
+	OmitLegacyMessages bool `json:"omit_legacy_messages"`
 	// Offset pages an empty network or account search.
 	Offset int `json:"offset"`
 	// ProfileID scopes the search to a profile (views.md "Search and filters"): Chats, People and
@@ -71,6 +79,8 @@ var searchSeq atomic.Int64
 func (c *Core) handlePeopleSearch(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ok = true
 	switch method {
+	case "search.reserve":
+		return map[string]string{"search_id": c.reserveSearch()}, ok, nil
 	case "search.query":
 		p, err := parse[searchQueryParams](params)
 		if err != nil {
@@ -82,6 +92,16 @@ func (c *Core) handlePeopleSearch(method string, params json.RawMessage) (result
 		// The tracking chips the user has items for (views.md "Search and filters").
 		ts, err := c.searchTypesAvailable()
 		return map[string]any{"tracking": ts}, ok, err
+	case "search.index.status":
+		status, err := c.reads.SearchIndexStatus(c.ctx)
+		return status, ok, err
+	case "search.index.repair":
+		status, err := c.Store.ScheduleSearchIndexRepair(c.ctx)
+		if err == nil {
+			c.wakeSearchIndexMaintenance()
+			c.publish(map[string]any{"type": "search.index.changed"})
+		}
+		return status, ok, err
 	case "search.cancel":
 		p, err := parse[struct {
 			SearchID string `json:"search_id"`
@@ -89,7 +109,7 @@ func (c *Core) handlePeopleSearch(method string, params json.RawMessage) (result
 		if err != nil {
 			return nil, ok, err
 		}
-		c.live().Cancel(p.SearchID)
+		c.cancelSearch(p.SearchID)
 		return map[string]bool{"ok": true}, ok, nil
 	case "search.network":
 		p, err := parse[struct {
@@ -124,12 +144,31 @@ func (c *Core) handlePeopleSearch(method string, params json.RawMessage) (result
 
 func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error) {
 	ctx := c.ctx
+	var request *ownedSearch
+	id := p.SearchID
+	if id != "" {
+		if !p.Live {
+			return nil, errors.New("reserved search ID requires live search")
+		}
+		request, err = c.beginOwnedSearch(id)
+		if err != nil {
+			return nil, err
+		}
+		ctx = request.ctx
+		defer func() {
+			if err != nil {
+				c.cancelSearch(id)
+			}
+		}()
+	} else {
+		id = fmt.Sprint("s", searchSeq.Add(1))
+	}
 	q := strings.TrimSpace(p.Query)
 	limit := p.Limit
 	if limit <= 0 {
 		limit = 30
 	}
-	res = &SearchResponse{SearchID: fmt.Sprint("s", searchSeq.Add(1)), Chats: []*store.Thread{}, People: []*PeopleRow{},
+	res = &SearchResponse{SearchID: id, Chats: []*store.Thread{}, People: []*PeopleRow{},
 		Messages: []*searchResult{}, Live: []*LiveSearching{}, Results: []*RankedResult{}}
 	var types []string
 	for _, t := range p.Types {
@@ -139,6 +178,13 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	}
 	hub := p.Scope == "hub"
 	browseContacts := hub && len(types) == 0 && railContactScope(p.Rail)
+	if (hub || p.Scope == "directory") && (!railActive(p.Rail) || browseContacts) {
+		scope := store.HubFilter{ProfileID: p.ProfileID}
+		if p.Rail != nil {
+			scope.Networks, scope.AccountIDs = p.Rail.Networks, p.Rail.AccountIDs
+		}
+		ctx = people.WithRawContactPhoneSearch(ctx, scope)
+	}
 	if q == "" && browseContacts {
 		res.Results, res.NextOffset, err = c.railContacts(*p.Rail, p.ProfileID, max(0, p.Offset), min(limit, 200))
 		return res, err
@@ -179,8 +225,30 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	}
 	if q == "" || len(types) > 0 {
 		// The type chips: only messages of those types, in the ranked list.
-		res.Results, err = c.hubSearch(hubSearchIn{query: q, types: types, scoped: scoped, inConvs: inConvs, inPersons: inPersons})
+		res.Results, err = c.hubSearch(ctx, hubSearchIn{query: q, types: types, scoped: scoped, inConvs: inConvs, inPersons: inPersons})
 		return res, err
+	}
+	want := limit + 1
+	if hub {
+		want = max(want, 200) // candidates for the ranked list's handle matches
+	}
+	var messagePage *hubSearchMessagePage
+	var peoplePage *hubSearchPeoplePage
+	var progress func([]*RankedResult)
+	if hub && p.Progressive && request != nil && folded != "" {
+		progress = func(results []*RankedResult) {
+			if len(results) > 0 && ctx.Err() == nil {
+				c.publish(map[string]any{"type": "search.progress", "search_id": id, "results": results})
+			}
+		}
+		localCtx, cancelLocal := context.WithCancel(ctx)
+		messagePage = c.prefetchHubMessages(localCtx, hubSearchIn{query: q, scoped: scoped, inConvs: inConvs}, folded, progress)
+		peoplePage = c.prefetchHubPeople(localCtx, p.ProfileID, rail, hubSearchIn{query: q, scoped: scoped, inPersons: inPersons}, want, progress)
+		defer func() {
+			cancelLocal()
+			<-messagePage.done
+			<-peoplePage.done
+		}()
 	}
 	var exactEmail string
 	var exactPeople map[int64][]int64
@@ -213,20 +281,22 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		for _, hit := range chatMatches[:min(10, len(chatMatches))] {
 			res.Chats = append(res.Chats, hit.thread)
 		}
+		if progress != nil {
+			progress(previewHubChats(chatMatches))
+		}
 	}
-	want := limit + 1
-	if hub {
-		want = max(want, 200) // candidates for the ranked list's handle matches
+	var persons []*people.PersonSummary
+	var rows []*PeopleRow
+	if peoplePage != nil {
+		<-peoplePage.done
+		persons, rows, err = peoplePage.persons, peoplePage.rows, peoplePage.err
+	} else {
+		peopleCtx := ctx
+		if p.Scope == "merge" || p.Scope == "directory" || p.Scope == "new_conversation" || hub {
+			peopleCtx = nearbyProfile(ctx, p.ProfileID)
+		}
+		persons, rows, err = c.hubPeople(peopleCtx, q, want, p.Scope == "merge")
 	}
-	peopleCtx := ctx
-	if p.Scope == "merge" || p.Scope == "directory" || p.Scope == "new_conversation" || hub {
-		peopleCtx = nearbyProfile(ctx, p.ProfileID)
-	}
-	persons, err := c.peopleReads.SearchFiltered(peopleCtx, q, want, p.Scope == "merge", nil)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := c.peopleRows(persons)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +307,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		if p.Scope == "new_conversation" && c.people.IsMarketplaceOnly(r.PersonSummary) {
 			continue
 		}
-		if scoped && !inPersons[r.ID] {
+		if scoped && !inPersons[r.ID] && !r.RawPhoneSearchMatch {
 			continue
 		}
 		res.People = append(res.People, r)
@@ -245,8 +315,8 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 			break
 		}
 	}
-	if p.Scope != "merge" && p.Scope != "directory" {
-		msgs, err := c.searchIn(c.reads, q, 30)
+	if p.Scope != "merge" && p.Scope != "directory" && !(hub && p.OmitLegacyMessages) {
+		msgs, err := c.searchIn(c.reads, q, 30, inConvs)
 		if err != nil {
 			return nil, err
 		}
@@ -261,9 +331,9 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		if err != nil {
 			return nil, err
 		}
-		if res.Results, err = c.hubSearch(hubSearchIn{query: q, scoped: scoped, inConvs: inConvs, inPersons: inPersons,
+		if res.Results, err = c.hubSearch(ctx, hubSearchIn{query: q, scoped: scoped, inConvs: inConvs, inPersons: inPersons,
 			threads: threads, chats: chatMatches, found: persons, photoNames: photoNames, includeSelf: rail == nil,
-			exactEmail: exactEmail, exactPeople: exactPeople}); err != nil {
+			exactEmail: exactEmail, exactPeople: exactPeople, messagePage: messagePage, progress: progress}); err != nil {
 			return nil, err
 		}
 	}
@@ -275,7 +345,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 				local = append(local, r.Person)
 			}
 		}
-		res.Live, err = c.startLive(res.SearchID, q, local, p.ProfileID, liveAccounts)
+		res.Live, err = c.startLive(ctx, request, res.SearchID, q, local, p.ProfileID, liveAccounts)
 		if err != nil {
 			return nil, err
 		}
@@ -283,10 +353,23 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	return res, nil
 }
 
+func (c *Core) hubPeople(ctx context.Context, query string, limit int, forMerge bool) ([]*people.PersonSummary, []*PeopleRow, error) {
+	persons, err := c.peopleReads.SearchFiltered(ctx, query, limit, forMerge, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := c.peopleRowsIn(ctx, persons)
+	return persons, rows, err
+}
+
 // peopleRows adds to persons how they are known and where they can be reached.
 func (c *Core) peopleRows(persons []*people.PersonSummary) ([]*PeopleRow, error) {
+	return c.peopleRowsIn(c.ctx, persons)
+}
+
+func (c *Core) peopleRowsIn(ctx context.Context, persons []*people.PersonSummary) ([]*PeopleRow, error) {
 	loggedIn := map[string]bool{}
-	accounts, err := c.reads.ListAccounts(c.ctx)
+	accounts, err := c.reads.ListAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -461,8 +544,10 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 	if !q.Everyone {
 		where = append(where, `p.tier <> 'directory'`)
 	}
+	var rawCards map[int64]*people.PersonSummary
 	if strings.TrimSpace(q.Query) != "" {
-		found, err := c.peopleReads.Search(ctx, q.Query, 2000)
+		search := people.WithRawContactPhoneSearch(ctx, store.HubFilter{ProfileID: profile, Networks: q.Networks, AccountIDs: q.AccountIDs})
+		found, err := c.peopleReads.Search(search, q.Query, 2000)
 		if err != nil {
 			return nil, err
 		}
@@ -470,9 +555,13 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 			return []*DirectoryRow{}, nil
 		}
 		ph := make([]string, len(found))
+		rawCards = make(map[int64]*people.PersonSummary)
 		for i, f := range found {
 			ph[i] = "?"
 			args = append(args, f.ID)
+			if f.RawPhoneSearchMatch {
+				rawCards[f.ID] = f
+			}
 		}
 		where = append(where, `p.id IN (`+strings.Join(ph, ",")+`)`)
 	}
@@ -511,6 +600,10 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 		ORDER BY CASE p.tier WHEN 'engaged' THEN 0 WHEN 'card' THEN 1 ELSE 2 END,
 			COALESCE((SELECT MAX(c.last_activity_ts) FROM most_conversation c WHERE c.thread_person_id = p.id), 0) DESC,
 			p.display_name COLLATE NOCASE, p.id LIMIT ? OFFSET ?`
+	historyAliases, err := c.reads.MailHistoryAliasPersonIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	ordered := make([]*people.PersonSummary, 0, q.Limit)
 	skip := max(q.Offset, 0)
 	batch := max(128, q.Limit)
@@ -527,7 +620,14 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 			return nil, err
 		}
 		for _, id := range ids {
-			projected, err := c.peopleReads.NearbyContact(ctx, sums[id])
+			if historyAliases[id] {
+				continue
+			}
+			person := sums[id]
+			if raw := rawCards[id]; raw != nil {
+				person = raw
+			}
+			projected, err := c.peopleReads.NearbyContact(ctx, person)
 			if err != nil {
 				return nil, err
 			}

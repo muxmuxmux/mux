@@ -70,6 +70,8 @@ data class ChatFeatures(
     /** False for a stand-in while the core has not answered (loading, or the request failed). */
     @Transient val known: Boolean = true,
     val maxTextLength: Int = 0,
+    val channelThreads: Boolean = false,
+    val canReplyInThread: Boolean = false,
 ) {
     /** Whether the composer offers attachments: a chat, or a thread that takes files (LocalSend). */
     val attachable: Boolean get() = chat || media != null
@@ -115,23 +117,27 @@ suspend fun Api.features(conversationId: Long): ChatFeatures =
 
 /** Sends a text message, as a reply to [replyTo] (an item's native ID) when it is set. */
 internal suspend fun Api.sendMessage(conversationId: Long, text: String, replyTo: String? = null,
-    mentions: ChatMentionContext? = null, profileId: String? = null): Item =
+    mentions: ChatMentionContext? = null, profileId: String? = null, muxAIReadOnly: Boolean = false,
+    openedAccountId: String? = null): Item =
     client.request("channel.send", buildJsonObject {
         put("conversation_id", conversationId); put("text", text)
         if (!replyTo.isNullOrBlank()) put("reply_to", replyTo)
         (mentions?.profileId ?: profileId)?.let { put("profile_id", it) }
+        openedAccountId?.let { put("opened_account_id", it) }
+        if (muxAIReadOnly) put("mux_ai_read_only", true)
         if (mentions != null) {
             check(mentions.conversationId == conversationId)
             put("mentions", Json.encodeToJsonElement(mentions.mentions))
         }
     })
 
-internal suspend fun Api.retryChatSend(item: Item, profileId: String?): Item =
+internal suspend fun Api.retryChatSend(item: Item, profileId: String?, openedAccountId: String? = null): Item =
     client.request("channel.retry_send", buildJsonObject {
         put("conversation_id", item.conversationId)
         put("item_id", item.id)
         if (item.nativeSendAttempt > 0) put("native_send_attempt", item.nativeSendAttempt)
         profileId?.let { put("profile_id", it) }
+        openedAccountId?.let { put("opened_account_id", it) }
     })
 
 suspend fun Api.react(conversationId: Long, nativeId: String, key: String) {
@@ -180,8 +186,24 @@ fun Item.systemLine(): String? {
     return if (kind == "message" && marker?.content == "true") summary else null
 }
 
-/** Whether the item is media that renders as a picture (images and stickers). */
-fun Item.isPicture(): Boolean = eventType == "m.sticker" || msgType() == "m.image"
+internal fun isHeifMime(mime: String): Boolean = when (mime.substringBefore(';').trim().lowercase()) {
+    "image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence" -> true
+    else -> false
+}
+
+private fun Item.isHeifFile(): Boolean {
+    if (msgType() != "m.file") return false
+    val declared = mime().substringBefore(';').trim().lowercase()
+    if (isHeifMime(declared)) return true
+    if (declared.isNotEmpty() && declared != "application/octet-stream") return false
+    return when (fileName().substringAfterLast('.', "").lowercase()) {
+        "heic", "heif", "heics", "heifs" -> true
+        else -> false
+    }
+}
+
+/** Whether the item is media that can render as a picture, including HEIF shared as a file. */
+fun Item.isPicture(): Boolean = eventType == "m.sticker" || msgType() == "m.image" || isHeifFile()
 
 /** Whether the item is a video (a GIF arrives as a looping video on most networks). */
 fun Item.isVideo(): Boolean = msgType() == "m.video"

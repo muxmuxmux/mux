@@ -17,6 +17,6 @@ func (c *Core) loadMessengerStory(context.Context, int64, string, map[string]boo
 	return errors.New("Messenger Stories is unavailable in this build")
 }
 
-func (c *Core) markMessengerStorySeen(*graph.SeenTarget, networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+func (c *Core) markMessengerStorySeen(context.Context, *graph.SeenTarget, networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
 	return networks.WhatsAppReceiptUnavailable
 }

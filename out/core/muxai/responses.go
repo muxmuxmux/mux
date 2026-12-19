@@ -16,9 +16,9 @@ type Responses struct {
 
 func (p *Responses) Name() string { return p.Label }
 
-func responsesInput(items []Item) []map[string]any {
+func responsesInput(req Request) []map[string]any {
 	var in []map[string]any
-	for _, m := range buildWire(items) {
+	for _, m := range req.wireMessages() {
 		switch m.role {
 		case "user":
 			in = append(in, map[string]any{"type": "message", "role": "user",
@@ -47,7 +47,7 @@ func responsesInput(items []Item) []map[string]any {
 func (p *Responses) body(req Request) map[string]any {
 	body := map[string]any{
 		"model":        req.Model,
-		"input":        responsesInput(req.Items),
+		"input":        responsesInput(req),
 		"instructions": req.Instructions,
 		"stream":       true,
 		"store":        false,
@@ -66,10 +66,28 @@ func (p *Responses) body(req Request) map[string]any {
 	if req.MaxOutput > 0 && !p.Endpoint.SubscriptionPreview {
 		body["max_output_tokens"] = req.MaxOutput
 	}
+	if req.ReasoningSummary && p.Endpoint.RequestReasoningSummary && supportsOpenAIReasoningSummary(req.Model) {
+		body["reasoning"] = map[string]string{"summary": "auto"}
+	}
 	return body
 }
 
 func (p *Responses) Stream(ctx context.Context, req Request, emit func(Event)) error {
+	return p.stream(ctx, req, emit, nil)
+}
+
+// StreamWithOutputAudit serves an explicit managed eval. The normal assistant
+// stream uses Stream and never collects the additional response shape.
+func (p *Responses) StreamWithOutputAudit(ctx context.Context, req Request, emit func(Event)) (ResponsesOutputAudit, error) {
+	var audit responsesOutputAudit
+	err := p.stream(ctx, req, emit, &audit)
+	return audit.result(), err
+}
+
+func (p *Responses) stream(ctx context.Context, req Request, emit func(Event), audit *responsesOutputAudit) error {
+	if err := req.validateStandaloneEvidence(); err != nil {
+		return err
+	}
 	resp, err := p.Endpoint.post(ctx, "/responses", p.body(req))
 	if err != nil {
 		return err
@@ -77,6 +95,7 @@ func (p *Responses) Stream(ctx context.Context, req Request, emit func(Event)) e
 	defer resp.Body.Close()
 	var done bool
 	var streamErr error
+	var summaries responsesReasoningSummaries
 	err = readSSE(resp.Body, func(event, data string) bool {
 		var ev struct {
 			Type  string `json:"type"`
@@ -99,10 +118,21 @@ func (p *Responses) Stream(ctx context.Context, req Request, emit func(Event)) e
 			Message string `json:"message"`
 		}
 		if json.Unmarshal([]byte(data), &ev) != nil {
+			if audit != nil {
+				audit.malformedEvent = true
+			}
 			return true
 		}
 		if ev.Type == "" {
 			ev.Type = event
+		}
+		if audit != nil {
+			audit.observe(ev.Type, data)
+		}
+		if req.ReasoningSummary {
+			if snapshot, changed := summaries.observe(ev.Type, data); changed {
+				emit(Event{Type: EventReasoningSummary, Text: snapshot})
+			}
 		}
 		switch ev.Type {
 		case "response.output_text.delta":

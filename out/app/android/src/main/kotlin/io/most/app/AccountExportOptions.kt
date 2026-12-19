@@ -34,6 +34,7 @@ internal data class AccountExportOption(
     val requiredControl: PageControl? = null,
     val requiredDates: List<PageDateInput> = emptyList(),
     val exactPage: Boolean = false,
+    val requiredChoices: List<PageControl>? = null,
 )
 
 internal data class MetaExportDateRange(val start: LocalDate, val end: LocalDate) {
@@ -74,9 +75,28 @@ internal sealed interface GuidedExportStep {
     ) : GuidedExportStep
 }
 
-internal const val FACEBOOK_PROFILE_SELECTION_GUIDANCE = "Select the matching Facebook profile on the provider page."
+internal const val FACEBOOK_PROFILE_SELECTION_GUIDANCE =
+    "Select the Facebook profile linked to Mux. If you can’t identify it, go back to exports."
 
 private fun String.pageLine() = replace(Regex("[\\s\\u00a0]+"), " ").trim()
+
+internal fun isFacebookExportProfileChooser(page: PageSnapshot): Boolean {
+    if (page.facebookProfileChooser) return true
+    val lines = page.text.lineSequence().map { it.pageLine() }.toSet()
+    return "Choose a profile" in lines && lines.any { it.trimEnd('.') == "Select a profile to export your information" }
+}
+
+internal fun isNewFacebookExportReceipt(accountName: String, page: PageSnapshot, previous: LocalDate?): Boolean =
+    !isFacebookExportProfileChooser(page) && (!page.dialogOpen || page.facebookExportActivity) &&
+        metaRequestedDate(AccountExportGuide.Facebook, accountName, page)?.let { previous == null || it > previous } == true
+
+private fun metaProfileEvidence(guide: AccountExportGuide, name: String, lines: List<String>): Set<String>? {
+    if (name.isEmpty()) return null
+    val combined = setOf("$name • ${guide.provider}", "$name (${guide.provider})")
+    val matches = lines.filter { it in combined }.map { setOf(it) }.toMutableList()
+    matches += lines.zipWithNext().filter { it == (name to guide.provider) }.map { setOf(it.first, it.second) }
+    return matches.singleOrNull()
+}
 
 internal fun isMetaPermissionsPage(guide: AccountExportGuide, url: String): Boolean =
     guide != AccountExportGuide.LinkedIn && exportPolicy(guide).acceptsSetup(url) &&
@@ -100,7 +120,7 @@ internal fun metaExportEntry(guide: AccountExportGuide, page: PageSnapshot): Acc
  */
 internal fun metaVerifiedProfileSelection(guide: AccountExportGuide, accountName: String, page: PageSnapshot): GuidedExportStep.Click? {
     if (guide == AccountExportGuide.LinkedIn || accountName.isBlank()) return null
-    if (guide == AccountExportGuide.Facebook && page.facebookProfileChooser) {
+    if (guide == AccountExportGuide.Facebook && isFacebookExportProfileChooser(page)) {
         return facebookChooserSelection(accountName.pageLine(), page)
     }
     val lines = page.text.lineSequence().map { it.pageLine() }.toSet()
@@ -120,9 +140,12 @@ internal fun metaGuidedExportStep(
     val pageLines = page.text.lineSequence().map { it.pageLine() }.filter(String::isNotEmpty).toList()
     val lines = pageLines.toSet()
     val name = accountName.pageLine()
-    if (guide == AccountExportGuide.Facebook && page.facebookProfileChooser) {
+    if (guide == AccountExportGuide.Facebook && isFacebookExportProfileChooser(page)) {
         return facebookChooserSelection(name, page)
             ?: GuidedExportStep.Review(FACEBOOK_PROFILE_SELECTION_GUIDANCE)
+    }
+    if (monthlyRange == null && "Choose specific info to export" in lines) {
+        return metaInformationStep(guide, name, page, pageLines, allowAllInformation)
     }
     val receiptProfile = "$name (${guide.provider})"
     if (name.isNotEmpty() && lines.containsAll(setOf(
@@ -174,16 +197,17 @@ internal fun metaGuidedExportStep(
                 ?: GuidedExportStep.Review("Open Create export on the provider page.")
         }
         "Your information and permissions" in lines -> "Open Export your information on the provider page."
-        else -> "Review your export options and submit on the provider page."
+        else -> "Go back to exports and open the setup again. Mux couldn’t identify this step."
     })
 }
 
 /** Modern Facebook labels are scoped to the same visible row in the active dialog. */
 private fun facebookChooserSelection(name: String, page: PageSnapshot): GuidedExportStep.Click? {
-    if (name.isBlank() || !page.dialogOpen || !exportPolicy(AccountExportGuide.Facebook).acceptsSetup(page.url)) return null
+    if (name.isBlank() || !page.facebookProfileChooser || !page.dialogOpen ||
+        !exportPolicy(AccountExportGuide.Facebook).acceptsSetup(page.url)) return null
     val wanted = listOf(name, AccountExportGuide.Facebook.provider)
-    val choice = page.controls.singleOrNull { it.profileChoice == wanted } ?: return null
-    if (choice.disabled || choice.checked != null || choice.role !in setOf("button", "link")) return null
+    val choice = page.controls.singleOrNull { it.profileChoice?.getOrNull(1) == AccountExportGuide.Facebook.provider } ?: return null
+    if (choice.profileChoice != wanted || choice.disabled || choice.checked != null || choice.role !in setOf("button", "link")) return null
     return GuidedExportStep.Click("meta-profile", "Selecting the verified profile", AccountExportOption(choice, emptySet()))
 }
 
@@ -251,8 +275,8 @@ private fun metaCustomDateEditor(
 private fun metaSavedOption(guide: AccountExportGuide, name: String, page: PageSnapshot, lines: Set<String>): GuidedExportStep.Click? {
     if (name.isEmpty()) return null
     val heading = listOf("Format", "Date range").singleOrNull { it in lines } ?: return null
-    val profile = "$name • ${guide.provider}"
-    if (profile !in lines) return null
+    val profile = metaProfileEvidence(guide, name, page.text.lineSequence().map { it.pageLine() }.filter(String::isNotEmpty).toList())
+        ?: return null
     val labels = if (heading == "Format") metaJsonLabels else metaAllTimeLabels
     val selection = page.controls.singleOrNull {
         it.role == "radio" && !it.disabled && it.checked == true && it.label.pageLine() in labels
@@ -260,7 +284,7 @@ private fun metaSavedOption(guide: AccountExportGuide, name: String, page: PageS
     val save = page.controls.singleOrNull { it.role == "button" && !it.disabled && it.label.pageLine() == "Save" }
         ?: return null
     val key = if (heading == "Format") "meta-save-json" else "meta-save-date"
-    val option = AccountExportOption(save, setOf(heading, profile, "Save"), requiredControl = selection)
+    val option = AccountExportOption(save, profile + setOf(heading, "Save"), requiredControl = selection, exactPage = true)
     return GuidedExportStep.Click(key, "Saving the selected option", option)
 }
 
@@ -273,22 +297,22 @@ private fun metaReviewStep(
     monthlyRange: MetaExportDateRange?,
 ): GuidedExportStep {
     val adjacent = lines.zipWithNext()
-    val profile = name to guide.provider
+    val profile = metaProfileEvidence(guide, name, lines)
     val destination = "Export to Device · Once"
-    if (name.isEmpty() || adjacent.count { it == profile } != 1 || destination !in lines) {
+    if (profile == null || lines.count { it == destination } != 1) {
         return GuidedExportStep.Review("Verify the profile and device destination on the provider page.")
     }
     fun value(label: String): String? = adjacent.singleOrNull { it.first == label }?.second
     val format = value("Format")
     val range = value("Date range")
     val category = value("Customize information")
-    val required = setOf("Confirm your export", name, guide.provider, destination)
+    val required = profile + setOf("Confirm your export", destination)
     if (format == "HTML") return metaNavigation(page, lines.toSet(), "meta-open-format", "Opening Format",
         required + setOf("Format", format), setOf("Format", "Format HTML"))
         ?: GuidedExportStep.Review("Open Format and select JSON on the provider page.")
     if (format != "JSON") return GuidedExportStep.Review("Confirm JSON format on the provider page.")
     val intendedRange = monthlyRange?.display ?: "All time"
-    if (range != intendedRange && range in setOf("Last year", "All time")) {
+    if (range != intendedRange && range in metaDatePresets) {
         return metaNavigation(page, lines.toSet(), "meta-open-date", "Opening Date range",
             required + setOf("Date range", requireNotNull(range)), setOf("Date range", "Date range $range"))
             ?: GuidedExportStep.Review("Open Date range and choose the intended date range on the provider page.")
@@ -303,6 +327,13 @@ private fun metaReviewStep(
     }
     val expected = if (guide == AccountExportGuide.Instagram) "Followers and following" else "Friends"
     val all = if (guide == AccountExportGuide.Instagram) "All available information" else "All available information excluding data logs"
+    if (monthlyRange == null && category in setOf(expected, all) &&
+        category != (if (allowAllInformation) all else expected)) {
+        return metaNavigation(page, lines.toSet(), "meta-open-information", "Opening export information",
+            required + setOf("Customize information", requireNotNull(category)),
+            setOf("Customize information", "Customize information $category"))
+            ?: GuidedExportStep.Review("Verify the authorized ${guide.provider} export information on the provider page.")
+    }
     if (category == all && !allowAllInformation) {
         return GuidedExportStep.Review("Choose $expected or approve all available information.", canApproveAllInformation = true)
     }
@@ -317,6 +348,44 @@ private fun metaReviewStep(
     val evidence = required + rangeEvidence + setOf("Format", format, "Date range", "Customize information", requireNotNull(category))
     return GuidedExportStep.Click("meta-submit", "Starting the export", AccountExportOption(submit, evidence),
         submit = true, metaAllInformation = category == all)
+}
+
+private fun metaInformationStep(
+    guide: AccountExportGuide, name: String, page: PageSnapshot, lines: List<String>, allInformation: Boolean,
+): GuidedExportStep {
+    val review = GuidedExportStep.Review("Verify the authorized ${guide.provider} export information on the provider page.")
+    val profile = metaProfileEvidence(guide, name, lines) ?: return review
+    val heading = "Choose specific info to export"
+    val evidence = profile + heading
+    if (lines.count { it == heading } != 1) return review
+    val allLabel = if (guide == AccountExportGuide.Instagram) "All available information"
+        else "All available information excluding data logs"
+    val narrowLabel = if (guide == AccountExportGuide.Instagram) "Followers and following" else "Friends"
+    val checkboxes = page.controls.filter { it.role == "checkbox" }
+    if (checkboxes.any { it.checked == null || it.disabled && it.checked == true }) return review
+    val wanted = if (allInformation) {
+        page.controls.singleOrNull { it.role in setOf("radio", "checkbox") && !it.disabled &&
+            it.checked != null && it.label.pageLine() == allLabel }
+    } else checkboxes.singleOrNull { !it.disabled && it.label.pageLine() == narrowLabel }
+    if (wanted == null) return review
+    if (!allInformation) {
+        val unwanted = checkboxes.firstOrNull { it != wanted && it.checked == true }
+        if (unwanted != null) {
+            val label = unwanted.label.pageLine()
+            if (label.isEmpty() || checkboxes.count { it.label.pageLine() == label } != 1) return review
+            return GuidedExportStep.Click("meta-clear-information:$label", "Keeping only $narrowLabel",
+                AccountExportOption(unwanted, evidence, exactPage = true))
+        }
+    }
+    if (wanted.checked == false) {
+        return GuidedExportStep.Click("meta-select-information", "Selecting the authorized information",
+            AccountExportOption(wanted, evidence, exactPage = true))
+    }
+    val save = page.controls.singleOrNull { it.role == "button" && !it.disabled && it.label.pageLine() == "Save" }
+        ?: return review
+    return GuidedExportStep.Click("meta-save-information", "Saving export information",
+        AccountExportOption(save, evidence + "Save", requiredControl = wanted, exactPage = true,
+            requiredChoices = if (allInformation) null else checkboxes))
 }
 
 private fun metaNavigation(
@@ -336,11 +405,13 @@ private fun metaNavigation(
 
 private val metaJsonLabels = setOf("JSON", "JSON This format allows you to import your data into another site or app.")
 private val metaAllTimeLabels = setOf("All time", "All time May take longer to export")
+private val metaDatePresets = setOf("Last week", "Last month", "Last 30 days", "Last 3 months", "Last 6 months", "Last year", "All time")
 
 /** One reversible option on the page the user is reviewing. Submit and Save are never candidates. */
 internal fun accountExportOption(guide: AccountExportGuide, accountName: String, page: PageSnapshot): AccountExportOption? {
     if (!exportPolicy(guide).acceptsSetup(page.url)) return null
-    val lines = page.text.lineSequence().map { it.pageLine() }.toSet()
+    val pageLines = page.text.lineSequence().map { it.pageLine() }.filter(String::isNotEmpty).toList()
+    val lines = pageLines.toSet()
     val context: Set<String>
     val labels: Set<String>
     val role: String
@@ -351,12 +422,12 @@ internal fun accountExportOption(guide: AccountExportGuide, accountName: String,
     } else {
         val name = accountName.pageLine()
         if (name.isEmpty()) return null
-        val profile = "$name • ${guide.provider}"
+        val profile = metaProfileEvidence(guide, name, pageLines) ?: return null
         val heading = listOf("Choose where to export", "Format", "Date range").singleOrNull { it in lines } ?: return null
-        context = setOf(profile, heading)
+        context = profile + heading
         role = if (heading == "Choose where to export") "button" else "radio"
         labels = when (heading) {
-            "Choose where to export" -> setOf("Export to device")
+            "Choose where to export" -> setOf("Export to device", "Export to Device")
             "Format" -> metaJsonLabels
             else -> metaAllTimeLabels
         }
@@ -365,5 +436,5 @@ internal fun accountExportOption(guide: AccountExportGuide, accountName: String,
     val control = page.controls.singleOrNull { !it.disabled && it.role == role && it.label.pageLine() in labels }
         ?: return null
     if (role == "radio" && control.checked != false) return null
-    return AccountExportOption(control, context)
+    return AccountExportOption(control, context, exactPage = guide == AccountExportGuide.Facebook)
 }

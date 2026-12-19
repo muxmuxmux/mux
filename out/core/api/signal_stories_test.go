@@ -67,6 +67,19 @@ func TestSignalStoryForkCallback(t *testing.T) {
 			TextAttachment: &signalpb.TextAttachment{Text: proto.String("A fictional Signal story")},
 		}},
 	}
+	account := localmx.AccountID("signal", login.ID)
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Network: "signal", Kind: "chat",
+		BridgeID: "signal", LoginID: string(login.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	if !client.EventHandler(story) {
+		t.Fatal("disabled story callback did not acknowledge the update")
+	}
+	var disabledCount int
+	if err := c.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE account_id = ? AND event_type = 'signal.story'`, account).Scan(&disabledCount); err != nil || disabledCount != 0 {
+		t.Fatalf("disabled Signal story stored: count=%d err=%v", disabledCount, err)
+	}
+	call(t, c, "account.set_prefs", map[string]any{"account_id": account, "stories_enabled": true})
 	if !client.EventHandler(story) || !client.EventHandler(story) {
 		t.Fatal("fork callback did not acknowledge the story or its duplicate")
 	}
@@ -75,7 +88,6 @@ func TestSignalStoryForkCallback(t *testing.T) {
 	if !client.EventHandler(&expired) {
 		t.Fatal("fork callback did not acknowledge an expired story")
 	}
-	account := localmx.AccountID("signal", login.ID)
 	var count int
 	if err := c.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_item WHERE account_id = ? AND event_type = 'signal.story'`, account).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("expected one live story: count=%d err=%v", count, err)

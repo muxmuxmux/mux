@@ -61,6 +61,8 @@ fun providerImportProblem(detail: String): String = when (detail) {
     "page" -> "Couldn’t verify the provider’s export page"
     "link" -> "Mux didn’t receive a verified download link"
     "link_timeout" -> "The provider didn’t start the archive download"
+    "archive_file_controls" -> "The provider didn’t make the next file available. Reopen the export to try again."
+    "archive_file_listing" -> "Mux couldn’t verify the complete file list. Return to exports and reopen the archive."
     "link_origin" -> "The download destination couldn’t be verified"
     "link_response" -> "The provider returned a page instead of an archive"
     "download" -> "The download didn’t finish"

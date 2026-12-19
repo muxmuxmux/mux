@@ -18,6 +18,35 @@ import io.most.shared.PhoneRoleState
 import io.most.shared.SimChoice
 import io.most.shared.SimInfo
 import io.most.shared.simChoice
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+
+internal data class PhoneRoleSnapshot(val role: PhoneRoleState, val sims: List<SimInfo>)
+
+/** Only the latest foreground read may publish to the shared phone settings. */
+internal class PhoneRoleRefresh(
+    private val scope: CoroutineScope,
+    private val read: suspend () -> PhoneRoleSnapshot,
+    private val publish: (PhoneRoleSnapshot) -> Unit,
+) {
+    private var job: Job? = null
+
+    fun refresh() {
+        cancel()
+        job = scope.launch {
+            val snapshot = read()
+            ensureActive()
+            publish(snapshot)
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
+}
 
 /** mux as the phone app on Android (phone.md "Default phone app"). */
 object PhoneRole {
@@ -42,28 +71,40 @@ object PhoneRole {
     fun canPlace(context: Context) =
         ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
 
-    /** Re-reads the role and the SIMs into the shared hook. */
-    fun refresh(context: Context) {
-        PhoneAppHook.role.value = when {
-            !available(context) -> PhoneRoleState.Unavailable
-            held(context) -> PhoneRoleState.Held
-            else -> PhoneRoleState.NotHeld
-        }
-        PhoneAppHook.sims.value = sims(context)
+    private fun readRole(context: Context): PhoneRoleState = when {
+        !available(context) -> PhoneRoleState.Unavailable
+        held(context) -> PhoneRoleState.Held
+        else -> PhoneRoleState.NotHeld
     }
+
+    internal fun readSnapshot(context: Context): PhoneRoleSnapshot =
+        PhoneRoleSnapshot(readRole(context), readSimAccounts(context).map { it.second })
+
+    internal fun publishSnapshot(snapshot: PhoneRoleSnapshot) {
+        PhoneAppHook.role.value = snapshot.role
+        PhoneAppHook.sims.value = snapshot.sims
+    }
+
+    /** The standalone dialer's synchronous initialization. */
+    fun refresh(context: Context) = publishSnapshot(PhoneRoleSnapshot(readRole(context), sims(context)))
 
     private val handles = mutableMapOf<String, PhoneAccountHandle>()
 
     /** The call-capable SIMs; empty without the phone permission. */
-    fun sims(context: Context): List<SimInfo> {
+    fun sims(context: Context): List<SimInfo> =
+        readSimAccounts(context).map { (handle, info) ->
+            synchronized(handles) { handles[info.id] = handle }
+            info
+        }
+
+    private fun readSimAccounts(context: Context): List<Pair<PhoneAccountHandle, SimInfo>> {
         if (!hasPhonePermission(context)) return emptyList()
         return runCatching {
             val tm = context.getSystemService(TelecomManager::class.java)
             tm.callCapablePhoneAccounts.mapIndexed { i, h ->
                 val acc = tm.getPhoneAccount(h)
                 val id = h.id
-                synchronized(handles) { handles[id] = h }
-                SimInfo(id, acc?.label?.toString()?.ifBlank { null } ?: "SIM ${i + 1}", acc?.address?.schemeSpecificPart.orEmpty())
+                h to SimInfo(id, acc?.label?.toString()?.ifBlank { null } ?: "SIM ${i + 1}", acc?.address?.schemeSpecificPart.orEmpty())
             }
         }.getOrElse { emptyList() }
     }
@@ -115,35 +156,6 @@ object PhoneRole {
             Log.w(TAG, "placeCall refused: ${e.javaClass.simpleName}")
             openSystemDialer(context, number)
         }
-    }
-
-    /** The phone's contacts with their numbers, for the dial pad's matches; empty without access. */
-    suspend fun dialContacts(context: Context): List<Pair<String, List<String>>> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            return@withContext emptyList()
-        }
-        val byContact = LinkedHashMap<Long, Pair<String, MutableList<String>>>()
-        runCatching {
-            context.contentResolver.query(
-                android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(
-                    android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
-                    android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
-                ),
-                null, null, android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
-            )?.use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getLong(0)
-                    val name = c.getString(1).orEmpty()
-                    val number = c.getString(2).orEmpty()
-                    if (number.isBlank()) continue
-                    val entry = byContact.getOrPut(id) { name to mutableListOf() }
-                    if (entry.second.none { it.filter(Char::isDigit) == number.filter(Char::isDigit) }) entry.second += number
-                }
-            }
-        }
-        byContact.values.map { (n, nums) -> n to nums.toList() }
     }
 
     /** The phone's built-in dialer with the number filled in. */

@@ -101,11 +101,11 @@ func (e *Engine) committedSuggestionPeople(ctx context.Context, snap *snapshot) 
 	return plans, nil
 }
 
-// viewSuggestions applies the requesting profile to nearby evidence without changing the global
-// cache used to notify listeners. Recheck current trust even before the dirty pass runs.
-func (e *Engine) viewSuggestions(ctx context.Context, excluded ...map[int64]bool) ([]*Suggestion, error) {
+// viewSuggestionsLocked applies the requesting profile to nearby evidence without changing the
+// global cache. The engine lock keeps the merge log and person projection in the same state.
+func (e *Engine) viewSuggestionsLocked(ctx context.Context, excluded ...map[int64]bool) ([]*Suggestion, error) {
 	if !hasNearbyProfile(ctx) {
-		return e.Suggestions(excluded...), nil
+		return e.suggestionsLocked(excluded...), nil
 	}
 	settings, err := e.s.SuggestionSettings(ctx)
 	if err != nil {
@@ -127,5 +127,48 @@ func (e *Engine) viewSuggestions(ctx context.Context, excluded ...map[int64]bool
 	if len(excluded) > 0 {
 		hidden = excluded[0]
 	}
-	return e.suggest(ctx, snap, group(snap.members, snap.ops), plans, hidden, settings.PeopleMode == store.PeopleSuggestionsStrict), nil
+	profile, _ := ctx.Value(nearbyProfileKey{}).(string)
+	snap.uncappedPairs = e.scopesContactSuggestions(profile)
+	suggestions := e.suggest(ctx, snap, group(snap.members, snap.ops), plans, hidden, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	if snap.uncappedPairs {
+		suggestions, err = e.filterContactSuggestions(ctx, profile, suggestions)
+		if err != nil {
+			return nil, err
+		}
+		suggestions = capPerPerson(suggestions, maxSuggestionsPerPerson)
+	}
+	return e.filterArchivedReviews(ctx, profile, suggestions)
+}
+
+func (e *Engine) scopesContactSuggestions(profile string) bool {
+	return e.VisibleContactSuggestions != nil && profile != "" && profile != store.EverythingProfile
+}
+
+// Filter the edges before capping or clustering, so a hidden person cannot connect two otherwise
+// unrelated contacts or use a visible contact's allowance of suggestions.
+func (e *Engine) filterContactSuggestions(ctx context.Context, profile string, suggestions []*Suggestion) ([]*Suggestion, error) {
+	if len(suggestions) == 0 || !e.scopesContactSuggestions(profile) {
+		return suggestions, nil
+	}
+	var ids []int64
+	seen := map[int64]bool{}
+	for _, suggestion := range suggestions {
+		for _, id := range suggestion.PersonIDs {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	people, err := e.loadSummaries(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	visible, err := e.VisibleContactSuggestions(ctx, profile, people)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(suggestions, func(s *Suggestion) bool {
+		return !visible[s.PersonIDs[0]] || !visible[s.PersonIDs[1]]
+	}), nil
 }

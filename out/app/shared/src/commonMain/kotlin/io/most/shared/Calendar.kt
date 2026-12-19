@@ -42,6 +42,8 @@ import kotlinx.serialization.json.put
 /** Whether the phone's calendar is read. */
 enum class CalendarAccess { Unavailable, NotGranted, On }
 
+enum class CalendarCollectionAccess { Granted, ReadDenied, WriteDenied }
+
 /** The platform's side of the phone calendar. Android sets it at start; elsewhere it stays unavailable. */
 object CalendarHook {
     /** The current access, refreshed by the platform whenever it may have changed. */
@@ -51,6 +53,7 @@ object CalendarHook {
     var request: (() -> Unit)? = null
 
     var requestWrite: (((Boolean) -> Unit) -> Unit)? = null
+    var requestCollectionAccess: (((CalendarCollectionAccess) -> Unit) -> Unit)? = null
     var workspaceAvailable = false
     val changed = MutableStateFlow(0)
     var occurrences: (suspend (Set<String>, Long, Long, String) -> List<CalendarOccurrence>)? = null
@@ -60,6 +63,7 @@ object CalendarHook {
     var deleteOptions: (suspend (CalendarOccurrence, WorkspaceCalendar) -> List<CalendarDeleteOption>)? = null
     var delete: (suspend (CalendarDeleteOption) -> Unit)? = null
     var write: (suspend (CalendarDraft) -> CalendarSaveResult)? = null
+    var createLocalCalendar: (suspend (CalendarCollectionDraft) -> CalendarCollectionSaveResult)? = null
     var verifyNoticeProof: (suspend (CalendarSavedNoticeProof) -> Boolean)? = null
 
     /** Reads the calendar again now (after a calendar was switched on or off). */
@@ -97,6 +101,8 @@ data class EventPayload(
     val joinKind: String = "",
     val uid: String = "",
     val tz: String = "",
+    val eventType: String = "",
+    val pictureUri: String = "",
 )
 
 /** Another item of an event's activity: its invitation email, or the same event elsewhere. */
@@ -179,7 +185,7 @@ internal fun rsvpLabel(status: String): String = when (status) {
 }
 
 @Composable
-fun CalendarEventCard(item: Item) {
+fun CalendarEventCard(api: Api, item: Item) {
     val payload = item.eventPayload()
     if (payload == null) {
         Text(item.summary)
@@ -191,7 +197,7 @@ fun CalendarEventCard(item: Item) {
     val open = rememberUrlOpener {}
     val canJoin = payload.joinUrl.isNotBlank() && !payload.cancelled && payload.end > MinuteClock.now
     CalendarCompactEvent(
-        event, zone, payload.calendar, parseHexColor(payload.color) ?: MaterialTheme.colorScheme.primary,
+        api, event, rememberCalendarEventAvatars(api, item, payload), zone, payload.calendar, parseHexColor(payload.color) ?: MaterialTheme.colorScheme.primary,
         onOpen = openEvent?.let { go -> { go(item.eventReference()) } },
         meetingAction = if (canJoin) ({ open(payload.joinUrl) }) else null,
         meetingLabel = joinLabel(payload.joinKind),
@@ -202,45 +208,33 @@ fun CalendarEventCard(item: Item) {
 internal fun rememberCalendarEventAvatars(api: Api, item: Item, p: EventPayload): List<AvatarMember> {
     val profiles = LocalProfiles.current
     val profile = if (profiles == null || profiles.loaded) profiles?.scopeId ?: EverythingProfileId else null
-    var avatars by remember(api, item.id, profile, p.organizer, p.attendees) { mutableStateOf<List<AvatarMember>?>(null) }
-    val initials = remember(p.organizer, p.attendees) {
-        calendarParticipants("", CalendarOccurrenceDetails(p.attendees, emptyList(), p.organizer))
-            .filterNot { it.role == "resource" }.take(4).mapIndexed { index, person ->
-                AvatarMember(-index.toLong() - 1, person.name.ifBlank { person.email })
-            }
-    }
+    var avatars by remember(api, item.id, profile, p.organizer, p.attendees) { mutableStateOf(emptyList<AvatarMember>()) }
     LaunchedEffect(api, item.id, profile, p.organizer, p.attendees) {
-        if (profile != null && initials.isNotEmpty()) {
+        if (profile != null && (p.organizer != null || p.attendees.isNotEmpty())) {
             avatars = try {
-                api.client.request<List<AvatarMember>>("calendar.event_avatars", buildJsonObject {
+                api.client.request("calendar.event_avatars", buildJsonObject {
                     put("item_id", item.id)
                     put("profile_id", profile)
                 })
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                null
+                emptyList()
             }
         }
     }
-    return avatars ?: initials
+    return avatars
 }
 
 @Composable
-internal fun CalendarEventPicture(members: List<AvatarMember>, api: Api, size: Int = 44, networks: List<String> = emptyList()) {
+internal fun CalendarEventPicture(
+    members: List<AvatarMember>, api: Api, size: Int = 44, networks: List<String> = emptyList(),
+    title: String = "", eventType: String = "", allDay: Boolean = false, pictureUri: String = "",
+) {
     Box {
-        if (members.isNotEmpty()) {
-            MemberAvatarCollage("Event participants", members, api, size)
-        } else {
-            Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center) {
-                Icon(Glyphs.Event, contentDescription = "Calendar event",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size((size / 2).dp))
-            }
-        }
+        CalendarAvatar(api, title, calendarEventAvatarKind(title, eventType, allDay), pictureUri, members, size)
         AvatarBadges(networks, size)
     }
 }
-
 internal fun sourceLabel(s: ActivitySource): String = when (s.kind) {
     "email" -> "Invite · " + networkLabel(s.network)
     "event" -> "Event · " + networkLabel(s.network)
@@ -285,7 +279,7 @@ fun CalendarAccountSection(api: Api, accountId: String) {
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     Text("Calendars", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-    Text("Events of the calendars shown appear in the conversations with the people in them, an hour before they start.",
+    Text("Events from these calendars appear in conversations at each alert and at their start. All-day events appear once at the start of their day.",
         style = MaterialTheme.typography.bodySmall)
     for (c in mine) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

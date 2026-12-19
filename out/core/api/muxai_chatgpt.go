@@ -18,7 +18,7 @@ var chatgptAccountID = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 
 // chatgptAccountReady adds or re-readies the mux assistant provider once its ChatGPT sign-in succeeds,
 // with the label shown on the Accounts page. Tests replace it.
-var chatgptAccountReady = (*Core).muxAIProviderReady
+var chatgptAccountReady = (*Core).muxAIProviderReadyForGrant
 
 // chatgptForInference is the mux assistant engine's view of the registry: the signed-in account for a
 // provider ID, or nil when it has none or needs Sign in again.
@@ -84,6 +84,13 @@ func (c *Core) chatgptAccount(accountID string) (*chatgptauth.Account, error) {
 	cfg := chatgptauth.Config{}
 	if testChatGPT != nil {
 		cfg = *testChatGPT
+	}
+	cfg.OnSignIn = func(status chatgptauth.Status) error {
+		label := status.Email
+		if status.Plan != "" {
+			label = strings.TrimSpace(label + " (" + strings.ToUpper(status.Plan[:1]) + status.Plan[1:] + ")")
+		}
+		return chatgptAccountReady(c, c.ctx, accountID, label, status.Grant)
 	}
 	a := chatgptauth.New(c.secrets, accountID, cfg)
 	r.accounts[accountID] = a
@@ -169,15 +176,6 @@ func (c *Core) handleChatGPT(method string, raw json.RawMessage) (any, bool, err
 		}
 		st, werr := pend.Wait(context.WithoutCancel(c.ctx))
 		out := chatgptResult(st, werr)
-		if werr == nil {
-			label := st.Email
-			if st.Plan != "" {
-				label = strings.TrimSpace(label + " (" + strings.ToUpper(st.Plan[:1]) + st.Plan[1:] + ")")
-			}
-			if err := chatgptAccountReady(c, c.ctx, p.AccountID, label); err != nil {
-				out = chatgptOutcome{Outcome: "failed", Message: "Signed in, but the account could not be saved: " + err.Error()}
-			}
-		}
 		// Only the outcome and the provider's error code reach the log.
 		c.log.Info().Str("account", p.AccountID).Str("outcome", out.Outcome).Str("code", out.Code).Msg("ChatGPT sign-in ended")
 		return out, true, nil

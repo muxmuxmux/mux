@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"most/core/prompts"
 	tb "most/core/toolbroker"
 )
 
@@ -594,7 +595,8 @@ func TestArgumentBounds(t *testing.T) {
 
 func TestCatalogNames(t *testing.T) {
 	for _, tool := range catalog {
-		if !strings.HasPrefix(tool.Name, "phone.") || tool.Title == "" || !json.Valid([]byte(tool.Schema)) {
+		declaration := prompts.MustTool(strings.ReplaceAll(tool.Name, ".", "__"))
+		if !strings.HasPrefix(tool.Name, "phone.") || tool.Title == "" || !json.Valid(declaration.Input) {
 			t.Fatalf("bad tool %+v", tool.Name)
 		}
 	}

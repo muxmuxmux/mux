@@ -11,6 +11,7 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
 	"most/core/directory"
@@ -45,6 +46,8 @@ type Settings struct {
 	// MatrixPickleKey reads the key of Matrix's encryption store from the core's secret store. The
 	// core sets it; it is never saved with the settings.
 	MatrixPickleKey func() ([]byte, error) `json:"-"`
+	// InstagramLogoutIdentity reads the provider identity of a retained local login before loading it.
+	InstagramLogoutIdentity func(context.Context, networkid.UserLoginID) (string, error) `json:"-"`
 	// Secrets is the core's secret store, for connectors that keep their logins' secrets there
 	// (data-model.md "Secrets"). The core sets it; it is never saved with the settings.
 	Secrets secrets.Store `json:"-"`
@@ -167,6 +170,11 @@ type Network struct {
 	// FetchChatLook is a read when the user opens an exact DM: the chat's theme and wallpaper from
 	// the peer's full profile (chat-networks.md "Telegram"). The event names no portal.
 	FetchChatLook func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (ChatCustomizationEvent, error)
+	// MessageEncryption checks saved evidence for the exact route without contacting the provider.
+	MessageEncryption func(context.Context, *bridgev2.UserLogin, *bridgev2.Portal) bool
+	// CheckExistingThread checks an exact native mapping on providers that cannot start a
+	// thread from the first reply. It reads only already-synced provider state.
+	CheckExistingThread func(context.Context, *bridgev2.UserLogin, *bridgev2.Portal, *database.Message) error
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
 	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult

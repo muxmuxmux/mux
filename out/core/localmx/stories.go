@@ -22,6 +22,20 @@ func (c *Connector) isStoryRoom(roomID id.RoomID) bool {
 // Save verified story content and relations in the bridge's private portal. The connector still
 // gets the original event ID for deduplication, edits, deletions and explicit seen receipts.
 func (c *Connector) saveStoryEvent(ctx context.Context, evt *event.Event, raw json.RawMessage, m Mapped) (bool, error) {
+	expected := ""
+	if c.StoryContext != nil {
+		_, portal, ok := ParseRoomID(evt.RoomID)
+		if !ok {
+			return false, nil
+		}
+		expected = c.StoryAccount(ctx, portal.Receiver)
+		var done func()
+		ctx, done, ok = c.StoryContext(ctx, expected)
+		if !ok {
+			return false, nil
+		}
+		defer done()
+	}
 	if m.RelationType != "" && m.RelationType != "edit" && m.RelationType != "redaction" {
 		return false, nil
 	}
@@ -53,7 +67,7 @@ func (c *Connector) saveStoryEvent(ctx context.Context, evt *event.Event, raw js
 		sender = &identity
 	}
 	convID, account, err := c.conversationFor(ctx, evt.RoomID, store.KindStoryFeed)
-	if err != nil || convID == 0 {
+	if err != nil || convID == 0 || (expected != "" && expected != account) {
 		return false, err
 	}
 	kind := store.KindStory

@@ -10,12 +10,8 @@ on-device transcript (see [apps.md](apps.md#on-device-language-tools)).
 - Every composer that has the microphone also has a **Talk** button beside it: a head with sound
   waves. Tapping it turns Talk mode on for that chat; tapping it again, or Back, turns it off.
   Leaving the chat, or the app going to the background, turns it off too.
-- The hub's floating buttons can include a mux button at the top of the stack, above **+** and the
-  dial pad (see [views.md](views.md#hub-buttons); Settings → Talk mode →
-  **Floating mux button**: **Off**, **Chat button** or **Talk button**; Off by default). **Chat
-  button** opens the mux assistant's chat (see [mux-ai.md](mux-ai.md#the-conversation)); **Talk
-  button** opens it with Talk mode on. Without a mux assistant account, either one opens Accounts,
-  where it is added.
+- **Settings → Mux AI → Floating Mux AI** enables the in-app handle. Its **Talk** action opens
+  Talk below the assistant timeline, using the app's normal microphone consent.
 - Talk mode can also turn itself off after a chosen number of idle minutes: no press, no speech
   and nothing read aloud.
 
@@ -328,8 +324,8 @@ user's tap, English only. They are Android only, and the F-Droid edition has non
 
 - **Android** has all of Talk mode.
 - **Desktop** has no microphone recorder yet, so it has no talk button and no voice panel. Its
-  system voices still read aloud: the floating mux button's Chat button works, and the Talk
-  button and Talk mode's reading aloud wait for the recorder. Talk settings show the voice,
+  system voices still read aloud. The floating Mux AI text composer works, and recording in Talk
+  waits for a desktop recorder. Talk settings show the voice,
   speed and pitch controls where a system voice is available (`say` on macOS).
 - **Friends' voices** and the **mux voices** are Android only for now. The F-Droid edition has neither, because
   sherpa-onnx is a prebuilt native library.

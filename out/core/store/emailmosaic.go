@@ -20,11 +20,22 @@ type MosaicSender struct {
 // MaxMosaicSenders is how many senders an email thread's mosaic shows.
 const MaxMosaicSenders = 4
 
+// MaxMosaicRefreshThreads keeps a scoped refresh below SQLite's bound-parameter limit.
+const MaxMosaicRefreshThreads = 500
+
 // EmailThreadSenders returns, per email thread that is not a person's or a merged group's, its
 // distinct senders other than the user, newest message first, at most MaxMosaicSenders. Each
 // sender's picture is their person's (a chosen photo, a contact or network photo, or a sender
 // logo), else the identity's.
-func (s *Store) EmailThreadSenders(ctx context.Context) (map[int64][]MosaicSender, error) {
+func (s *Store) EmailThreadSenders(ctx context.Context, threads ...int64) (map[int64][]MosaicSender, error) {
+	var scope string
+	args := make([]any, 0, len(threads))
+	if len(threads) > 0 {
+		scope = " AND c.id IN (" + placeholders(len(threads)) + ")"
+		for _, id := range threads {
+			args = append(args, id)
+		}
+	}
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT it.conversation_id, COALESCE(p.id, -i.id), COALESCE(NULLIF(p.display_name, ''), NULLIF(i.display_name, ''), i.native_id),
 			COALESCE(NULLIF(`+emailSenderAvatarSQL+`, ''), i.avatar, ''), MAX(it.ts)
@@ -35,7 +46,7 @@ func (s *Store) EmailThreadSenders(ctx context.Context) (map[int64][]MosaicSende
 		LEFT JOIN most_person p ON p.id = pi.person_id
 		WHERE c.kind = 'email_thread' AND c.thread_kind <> 'person' AND c.thread_group_id IS NULL
 			AND it.from_me = 0 AND COALESCE(p.is_self, 0) = 0
-		GROUP BY it.conversation_id, COALESCE(p.id, -i.id)`)
+		`+scope+` GROUP BY it.conversation_id, COALESCE(p.id, -i.id)`, args...)
 	if err != nil {
 		return nil, err
 	}

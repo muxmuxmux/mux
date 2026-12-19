@@ -111,7 +111,7 @@ func (s *Store) ConversationScope(ctx context.Context, convID int64) (string, er
 
 // Prefs returns every setting of a scope.
 func (s *Store) Prefs(ctx context.Context, scope string) (map[string]string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT key, value FROM most_pref WHERE scope = ?`, scope)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT key, value FROM most_pref WHERE scope = ?`, scope)
 	if err != nil {
 		return nil, err
 	}

@@ -206,3 +206,25 @@ func TestHistoryCursorAfterRenumbering(t *testing.T) {
 		t.Fatalf("alice %+v", c)
 	}
 }
+
+func TestGmailHistorySkipsNumericUnknownEmailAliases(t *testing.T) {
+	h := newHarness(t, "")
+	ctx := context.Background()
+	now := time.Now()
+	h.f.Add(historyMsg("placeholder@example.com", "+16135550101@unknown.email", me, "", "", now))
+	h.f.Add(historyMsg("normal@example.com", "named@unknown.email", me, "", "", now.Add(time.Second)))
+	h.f.Add(historyMsg("numeric@example.com", "12345@example.com", me, "", "", now.Add(2*time.Second)))
+	if _, err := h.acc.HistoryStep(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	var skipped, kept int
+	if err := h.st.DB.QueryRowContext(ctx, `SELECT
+		COUNT(CASE WHEN native_id='+16135550101@unknown.email' THEN 1 END),
+		COUNT(CASE WHEN native_id IN ('named@unknown.email','12345@example.com') THEN 1 END)
+		FROM most_identity WHERE network='gmail'`).Scan(&skipped, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if skipped != 0 || kept != 2 {
+		t.Fatalf("unexpected history identities: skipped=%d kept=%d", skipped, kept)
+	}
+}

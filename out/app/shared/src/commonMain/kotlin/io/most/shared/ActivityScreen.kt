@@ -81,6 +81,23 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
             error = e.message
         }
     }
+    LaunchedEffect(api, personId, profileId) {
+        api.client.events.collect { event ->
+            if (event.type() != "calendar.changed" || profileNow != profileId) return@collect
+            try {
+                val latest = api.activity(personId, TimelineQuery(networks = netsNow), profileId)
+                val oldest = latest.firstOrNull()
+                val latestIds = latest.mapTo(HashSet()) { it.item?.id }
+                if (profileNow == profileId) entries = entries.filter {
+                    it.item?.id !in latestIds && (oldest == null || it.ts < oldest.ts ||
+                        it.ts == oldest.ts && it.personCursor() < oldest.personCursor())
+                } + latest
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message
+            }
+        }
+    }
     LaunchedEffect(personId, profileId, chatSearch.open) {
         if (chatSearch.open) {
             networks = try { api.activityNetworks(personId, profileId) }
@@ -93,7 +110,9 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                 loading = true
                 try {
                     val asked = netsNow
-                    val older = api.activity(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts), profileNow)
+                    val first = entries.first()
+                    val older = api.activity(personId, TimelineQuery(networks = asked,
+                        beforeTs = first.ts, beforeId = first.personCursor()), profileNow)
                     if (older.isEmpty()) hasOlder = false
                     // A page asked under another network filter never mixes into this one.
                     else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
@@ -160,7 +179,7 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                         }
                         Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
-                            if (item.kind == "event") CalendarEventCard(item)
+                            if (item.kind == "event") CalendarEventCard(api, item)
                             else ActivityBubble(item, e.network, e.group, onOpen = {
                                 val g = e.group
                                 if (g != null) onOpenConversation(g.id, g.title) else onOpenConversation(item.conversationId, "")

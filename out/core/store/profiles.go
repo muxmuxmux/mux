@@ -295,6 +295,33 @@ func (s *Store) DeleteProfile(ctx context.Context, id string) error {
 	if _, err = tx.ExecContext(ctx, `DELETE FROM most_profile_member WHERE profile_id = ?`, id); err != nil {
 		return err
 	}
+	for _, table := range []string{"most_followup_run", "most_followup_trigger", "most_followup_entry"} {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE followup_id IN
+			(SELECT id FROM most_inbox_followup WHERE profile_id=?)`, id); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_inbox_followup_history
+		WHERE followup_id IN (SELECT id FROM most_inbox_followup WHERE profile_id = ?)`, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_inbox_followup WHERE profile_id = ?`, id); err != nil {
+		return err
+	}
+	for _, table := range []string{"most_analyzer_ref", "most_analyzer_scope", "most_analyzer_run"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE profile_id = ?`, id); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_pref WHERE scope=? AND key=?`, analyzerActivityScope, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_pref WHERE scope=?`, incomingInputAuditScope(id)); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_meta WHERE key=?`, personalInstructionsKey+id); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM most_profile WHERE id = ?`, id); err != nil {
 		return err
 	}
@@ -768,10 +795,11 @@ func (m *Membership) Rank(id string) int {
 // convLite is the part of a conversation membership needs, without the hub's previews.
 func (s *Store) liteConversations(ctx context.Context, where string, args ...any) ([]*Conversation, error) {
 	q := `SELECT c.id, c.account_id, coalesce(a.network,ac.network,''), c.native_id, c.kind, c.title, c.last_activity_ts,
-		c.unread_count, c.muted, c.thread_kind, c.thread_person_id, c.thread_group_id, coalesce(ap.profile_id,'')
+		c.unread_count, c.muted, c.thread_kind, c.thread_person_id, c.thread_group_id, coalesce(ap.profile_id,CASE WHEN dc.conversation_id IS NOT NULL THEN 'global' END,'')
 		FROM most_conversation c LEFT JOIN most_account a ON a.id = c.account_id
 		LEFT JOIN most_archive_chat ap ON c.account_id='archive-chat:'||ap.archive_chat_id AND ap.conversation_id=c.id
-		LEFT JOIN most_current_archive_conversation ac ON ac.id=ap.archive_chat_id`
+		LEFT JOIN most_current_archive_conversation ac ON ac.id=ap.archive_chat_id
+		LEFT JOIN most_device_sync_chat dc ON dc.conversation_id=c.id AND dc.account_id=c.account_id`
 	if where != "" {
 		q += ` WHERE ` + where
 	}
@@ -832,6 +860,26 @@ func (s *Store) ProfileScope(ctx context.Context, profileID string) (convs map[i
 		}
 	}
 	return convs, persons, nil
+}
+
+// PeopleWithConversationsOutsideProfile identifies contacts with a direct conversation the profile
+// cannot show. Merging a whole contact requires access to every one of its direct conversations.
+func (s *Store) PeopleWithConversationsOutsideProfile(ctx context.Context, profileID string) (map[int64]bool, error) {
+	membership, err := s.LoadMembership(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conversations, err := s.liteConversations(ctx, `c.thread_kind = 'person' AND c.thread_person_id IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	outside := map[int64]bool{}
+	for _, conversation := range conversations {
+		if !membership.In(conversation, profileID) {
+			outside[*conversation.ThreadPersonID] = true
+		}
+	}
+	return outside, nil
 }
 
 // ProfileUnread counts each profile's unread, unarchived threads (the switcher's badges, views.md),

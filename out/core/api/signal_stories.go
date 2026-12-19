@@ -34,8 +34,8 @@ func configureSignalStories(ctx context.Context, connector bridgev2.NetworkConne
 	}
 }
 
-func (c *Core) markSignalStorySeen(target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
-	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
+func (c *Core) markSignalStorySeen(ctx context.Context, target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	account, err := c.Store.GetAccount(ctx, target.AccountID)
 	if err != nil || account == nil || account.Network != "signal" {

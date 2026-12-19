@@ -9,7 +9,10 @@ import com.google.mlkit.genai.prompt.Generation
  * Android's AICore on the device; nothing goes to a cloud model. It is used only while [refresh]
  * reports the on-device model as available; on phones without it (the Galaxy S23) it is skipped.
  */
-class GeminiNanoEngine(private val alsoCovers: () -> List<String>) : TranslationEngine {
+class GeminiNanoEngine(
+    private val alsoCovers: () -> List<String>,
+    private val renderPrompt: (from: String, to: String, text: String) -> String,
+) : TranslationEngine {
     private val model: GenerativeModel? by lazy { try { Generation.getClient() } catch (e: Throwable) { null } }
 
     @Volatile
@@ -42,8 +45,7 @@ class GeminiNanoEngine(private val alsoCovers: () -> List<String>) : Translation
 
     override suspend fun translate(text: String, from: String, to: String): String {
         val m = model ?: throw IllegalStateException("Gemini Nano is not available on this phone")
-        val prompt = "Translate the following message from ${languageName(from)} to ${languageName(to)}. " +
-            "Reply with the translation only, without quotes or comments.\n\n$text"
+        val prompt = renderPrompt(languageName(from), languageName(to), text)
         val out = m.generateContent(prompt).candidates.firstOrNull()?.text?.trim()
         if (out.isNullOrEmpty()) throw IllegalStateException("Gemini Nano returned no translation")
         return out

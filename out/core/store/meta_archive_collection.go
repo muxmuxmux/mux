@@ -23,19 +23,49 @@ func validMetaCollection(key, manifest string, count int) bool {
 	return validLinkedInDigest(key) && validLinkedInDigest(manifest) && count >= 1 && count <= 1000
 }
 
+// LookupMetaArchiveCollection finds only a stored exact receipt. It never
+// allocates an attempt or infers an older collection from its manifest.
+func (s *Store) LookupMetaArchiveCollection(ctx context.Context, owner, key, manifest string, count int) (FileArchiveHistory, bool, error) {
+	if !validMetaCollection(key, manifest, count) {
+		return FileArchiveHistory{}, false, ErrMetaArchiveCollection
+	}
+	row, err := archiveHistoryRow(ctx, s.queryer(), FileImportAccountID(owner), key)
+	if err != nil || row.ManifestDigest == "" {
+		return FileArchiveHistory{}, false, err
+	}
+	if row.Key != key || row.ManifestDigest != manifest || row.PartCount != count || len(row.Parts) != count {
+		return FileArchiveHistory{}, false, ErrMetaArchiveCollection
+	}
+	for i, part := range row.Parts {
+		if part.Index != i+1 {
+			return FileArchiveHistory{}, false, ErrMetaArchiveCollection
+		}
+	}
+
+	return row, true, nil
+}
+
 // MetaArchiveCollection starts or reads an immutable collection. Callers without a provider
 // archive identity must supply a fresh opaque key for each verified ready-card transition.
 func (s *Store) MetaArchiveCollection(ctx context.Context, owner, key, manifest string, count int) (FileArchiveHistory, error) {
-	return s.metaArchiveCollection(ctx, owner, key, manifest, count, true)
+	return s.metaArchiveCollection(ctx, owner, key, manifest, count, "", true)
 }
 
 // InspectMetaArchiveCollection describes a verified file list without recording an import
 // attempt, changing export status or creating durable history for an unseen selection.
 func (s *Store) InspectMetaArchiveCollection(ctx context.Context, owner, key, manifest string, count int) (FileArchiveHistory, error) {
-	return s.metaArchiveCollection(ctx, owner, key, manifest, count, false)
+	return s.metaArchiveCollection(ctx, owner, key, manifest, count, "", false)
 }
 
-func (s *Store) metaArchiveCollection(ctx context.Context, owner, key, manifest string, count int, create bool) (FileArchiveHistory, error) {
+// BindMetaArchiveCollection marks a receipt as attached to an exact verified operation.
+func (s *Store) BindMetaArchiveCollection(ctx context.Context, owner, key, manifest string, count int, operation string) (FileArchiveHistory, error) {
+	if !validLinkedInDigest(operation) {
+		return FileArchiveHistory{}, ErrMetaArchiveCollection
+	}
+	return s.metaArchiveCollection(ctx, owner, key, manifest, count, operation, true)
+}
+
+func (s *Store) metaArchiveCollection(ctx context.Context, owner, key, manifest string, count int, operation string, create bool) (FileArchiveHistory, error) {
 	if !validMetaCollection(key, manifest, count) {
 		return FileArchiveHistory{}, errors.New("Invalid provider archive collection")
 	}
@@ -61,7 +91,7 @@ func (s *Store) metaArchiveCollection(ctx context.Context, owner, key, manifest 
 		return FileArchiveHistory{}, err
 	}
 	if row.ManifestDigest != "" {
-		if row.ManifestDigest != manifest || row.PartCount != count {
+		if row.ManifestDigest != manifest || row.PartCount != count || create && row.OperationBinding != operation {
 			return FileArchiveHistory{}, ErrMetaArchiveCollection
 		}
 	} else {
@@ -76,7 +106,7 @@ func (s *Store) metaArchiveCollection(ctx context.Context, owner, key, manifest 
 		if !create {
 			return row, tx.Commit()
 		}
-		row.State = "partial"
+		row.State, row.OperationBinding = "partial", operation
 		if err = supersedeUnverifiedCollections(ctx, tx, id, key); err != nil {
 			return FileArchiveHistory{}, err
 		}
@@ -174,6 +204,7 @@ func supersedeUnverifiedCollections(ctx context.Context, tx *sql.Tx, id, keep st
 	_, err := tx.ExecContext(ctx, `UPDATE most_source_state SET value=json_set(value,'$.state','superseded')
 		WHERE account_id=? AND key GLOB ? AND key<>?
 		  AND COALESCE(json_extract(value,'$.manifest_digest'),'')!=''
+		  AND COALESCE(json_extract(value,'$.operation_binding'),'')=''
 		  AND COALESCE(json_extract(value,'$.state'),'') IN ('ready','partial')
 		  AND COALESCE(json_extract(value,'$.completed_parts'),0)=0
 		  AND COALESCE(json_extract(value,'$.imported_at'),0)=0

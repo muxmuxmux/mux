@@ -100,16 +100,19 @@ fun textToSchedule(draft: String, translating: Boolean, preview: TranslatePrevie
     else draft.trim().ifEmpty { null }
 
 /** What the Send button does with the composer's modes on, and the badges its icon carries (views.md "Composer"). */
-data class SendIconState(val translate: Boolean, val later: Boolean) {
+data class SendIconState(val translate: Boolean, val later: Boolean, val expiryDurationMs: Long? = null) {
     /** The translate badge ("文A") at the icon's top corner. */
     val translateBadge: Boolean get() = translate
     /** The clock badge at the icon's bottom corner. */
     val clockBadge: Boolean get() = later
-    val description: String get() = when {
-        translate && later -> "Schedule translation"
-        later -> "Schedule"
-        translate -> "Send translation"
-        else -> "Send"
+    val description: String get() {
+        val action = when {
+            translate && later -> "Schedule translation"
+            later -> "Schedule"
+            translate -> "Send translation"
+            else -> "Send"
+        }
+        return expiryDurationMs?.let { "$action, expires for everyone after ${disappearingTimerLabel(it)}" } ?: action
     }
 }
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -30,6 +31,11 @@ func (c *Core) startPeople() {
 	c.peopleDirty = make(chan struct{}, 1)
 	c.discoveryDirty = make(chan struct{}, 1)
 	c.people.DiscoveryExcluded = c.discoveryHidden
+	c.people.VisibleContactSuggestions = c.visibleContactSuggestions
+	c.seedOwnDeviceChats()
+	if err := c.Store.RepairGoogleDocsNotificationPeople(c.ctx); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to repair contact links for Google Docs notifications")
+	}
 	if n, err := c.people.RekeyFromGhosts(c.ctx); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to re-derive identity keys")
 	} else if n > 0 {
@@ -68,6 +74,7 @@ func (c *Core) startPeople() {
 }
 
 func (c *Core) markPeopleDirty() {
+	c.calendarReminderAvatarGeneration.Add(1)
 	select {
 	case c.peopleDirty <- struct{}{}:
 	default:
@@ -132,6 +139,7 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 	if change.Empty() {
 		return
 	}
+	c.calendarReminderAvatarGeneration.Add(1)
 	// New or regrouped people, and changed group members, change Graph's people, edges and places.
 	if c.graph != nil && (change.Persons || len(change.Avatars) > 0 || len(change.Conversations) > 0) {
 		c.graph.MainChanged()
@@ -199,6 +207,7 @@ func (c *Core) publishHubChanged() {
 type threadParams struct {
 	ThreadID       string `json:"thread_id"`
 	ConversationID int64  `json:"conversation_id"`
+	ProfileID      string `json:"profile_id"`
 }
 
 func (c *Core) resolveThread(p threadParams) (string, error) {
@@ -225,7 +234,7 @@ type threadInfo struct {
 	Pinned   bool   `json:"pinned"`
 }
 
-func (c *Core) threadInfo(threadID string) (*threadInfo, error) {
+func (c *Core) threadInfo(threadID, profileID string) (*threadInfo, error) {
 	kind, id, err := store.ParseThreadID(threadID)
 	if err != nil {
 		return nil, err
@@ -241,7 +250,7 @@ func (c *Core) threadInfo(threadID string) (*threadInfo, error) {
 			info.Kind = "standalone"
 		}
 	}
-	pins, err := c.Store.PinnedThreads(c.ctx)
+	pins, err := c.Store.PinnedThreadsForProfile(c.ctx, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +397,11 @@ type mergeParams struct {
 	IdentityIDs  []int64 `json:"identity_ids"`
 	Name         string  `json:"name"`
 	// RestIDs are a suggestion card's members the user left unticked (people.cluster_merge).
-	RestIDs []int64 `json:"rest_ids"`
+	RestIDs            []int64              `json:"rest_ids"`
+	ExpectedIdentities map[int64][]int64    `json:"expected_identities"`
+	ExpectedRefs       map[int64]people.Ref `json:"expected_refs"`
+	ConfirmReviewed    bool                 `json:"confirm_reviewed"`
+	CheckLinkedOnly    bool                 `json:"check_linked_only"`
 }
 
 // handlePeople answers the people, person, hub-thread and pin methods; ok is false for any other.
@@ -420,6 +433,10 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	case "person.details", "person.detail_save", "person.detail_remove", "person.detail_website_icon", "person.detail_email":
 		details, err := c.handleContactDetails(method, params)
 		return details, ok, err
+	case "hub.threads_page":
+		page, err := c.hubThreadsPage(ctx, params)
+		return page, ok, err
+
 	case "hub.threads":
 		f, err := parse[store.HubFilter](params)
 		if err != nil {
@@ -450,7 +467,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		info, err := c.threadInfo(tid)
+		info, err := c.threadInfo(tid, c.archiveReadProfile(ctx, p.ProfileID))
 		return info, ok, err
 
 	case "hub.pin", "hub.unpin":
@@ -462,26 +479,38 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		if method == "hub.pin" {
-			err = c.Store.PinThread(ctx, tid)
-		} else {
-			err = c.Store.UnpinThread(ctx, tid)
+		pinned := method == "hub.pin"
+		profile := c.archiveReadProfile(ctx, p.ProfileID)
+		handled, err := c.Store.SetDeviceChatPin(ctx, profile, tid, pinned)
+		if err == nil && !handled {
+			handled, err = c.Store.SetTransferredPin(ctx, profile, tid, pinned)
+		}
+		if err == nil && !handled {
+			if pinned {
+				err = c.Store.PinThread(ctx, tid)
+			} else {
+				err = c.Store.UnpinThread(ctx, tid)
+			}
 		}
 		if err != nil {
 			return nil, ok, err
 		}
 		c.publishHubChanged()
-		info, err := c.threadInfo(tid)
+		info, err := c.threadInfo(tid, c.archiveReadProfile(ctx, p.ProfileID))
 		return info, ok, err
 
 	case "hub.reorder_pins":
 		p, err := parse[struct {
 			ThreadIDs []string `json:"thread_ids"`
+			ProfileID string   `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		if err = c.Store.ReorderPins(ctx, p.ThreadIDs); err != nil {
+			return nil, ok, err
+		}
+		if err = c.Store.ReorderTransferredPins(ctx, c.archiveReadProfile(ctx, p.ProfileID), p.ThreadIDs); err != nil {
 			return nil, ok, err
 		}
 		c.publishHubChanged()
@@ -509,6 +538,10 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		about, err := c.refreshProfileAbout(ctx, p.ConversationID)
 		return about, ok, err
 
+	case "person.profile.open":
+		result, err := c.handlePersonProfileOpen(ctx, params)
+		return result, ok, err
+
 	case "person.linkedin_open":
 		p, err := parse[struct {
 			PersonID  int64  `json:"person_id"`
@@ -534,7 +567,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if owner != "" && !c.archiveProfileAllows(ctx, p.ProfileID, owner) {
 			return nil, ok, errors.New("no such person")
 		}
-		d, err := c.people.Person(ctx, p.PersonID)
+		d, err := c.people.Person(people.WithNearbyProfile(ctx, c.archiveReadProfile(ctx, p.ProfileID)), p.PersonID)
 		if err != nil {
 			return nil, ok, err
 		} else if d == nil {
@@ -566,7 +599,6 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		go c.readPersonPublicHandles(d)
 		return &personView{PersonDetail: d, NewChats: c.scopedNewChatOptions(ctx, d, p.ProfileID), DefaultChannel: def, DefaultRoutes: routes, UnlinkableIdentityIDs: unlinkable, Photo: photo, LogoVerified: verified}, ok, nil
 
 	case "person.set_photo":
@@ -667,6 +699,10 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		networks, err := c.reads.ScopedPersonActivityNetworks(ctx, p.PersonID, p.ProfileID)
 		return networks, ok, err
+
+	case "person.history.pull":
+		result, err := c.handlePersonHistory(ctx, params)
+		return result, ok, err
 
 	case "person.timeline", "person.activity":
 		// Networks, accounts and a full-text query narrow the page (views.md "Search in conversation").
@@ -855,7 +891,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 				if p.Contacts && (ps.IsSelf || c.people.IsMarketplaceOnly(ps)) {
 					return false, nil
 				}
-				if !scoped || persons[ps.ID] {
+				if !scoped || persons[ps.ID] || ps.RawPhoneSearchMatch {
 					return true, nil
 				}
 				if !p.NewChat {
@@ -870,6 +906,9 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		if p.Contacts || p.ForMerge || p.NewChat {
 			ctx = nearbyProfile(ctx, p.ProfileID)
+		}
+		if !p.ForMerge && !p.NewChat {
+			ctx = people.WithRawContactPhoneSearch(ctx, store.HubFilter{ProfileID: p.ProfileID})
 		}
 		res, err := c.people.SearchFiltered(ctx, p.Query, p.Limit, p.ForMerge, eligible)
 		if res == nil && err == nil {
@@ -955,6 +994,27 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			return nil, ok, err
 		}
 		return nil, ok, c.mergeDismissedGroups(ctx, p.ID, p.ProfileID, p.ConversationIDs)
+
+	case "people.cluster_review_merge":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		ctx = nearbyProfile(ctx, p.ProfileID)
+		witness := people.ClusterMergeWitness{
+			Refs: p.ExpectedRefs, ConfirmReviewed: p.ConfirmReviewed, CheckLinkedOnly: p.CheckLinkedOnly,
+			ValidateScope: func(ctx context.Context, selected []*people.PersonSummary) error {
+				return c.checkContactMergeScope(ctx, p.ProfileID, selected)
+			},
+		}
+		result, change, err := c.people.ReviewClusterMerge(ctx, p.PersonIDs, p.RestIDs, c.discoveryHidden(ctx), p.ExpectedIdentities, witness)
+		if err != nil {
+			return nil, ok, err
+		}
+		if !result.AlreadyLinked {
+			c.publishPeopleChange(change)
+		}
+		return result, ok, nil
 
 	case "people.cluster_merge":
 		p, err := parse[mergeParams](params)

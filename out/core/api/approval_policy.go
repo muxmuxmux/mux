@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
 
 	"most/core/networks"
+	"most/core/store"
 	tb "most/core/toolbroker"
 )
 
@@ -17,12 +19,16 @@ const assistantPolicyKey = "approval_policy:assistant"
 
 // AssistantApprovalPolicy returns the mux assistant's approval settings; unset groups take the defaults.
 func (c *Core) AssistantApprovalPolicy() tb.Policy {
-	raw, err := c.reads.Meta(c.ctx, assistantPolicyKey)
+	return assistantApprovalPolicy(c.ctx, c.reads)
+}
+
+func assistantApprovalPolicy(ctx context.Context, reader *store.Store) tb.Policy {
+	raw, err := reader.Meta(ctx, assistantPolicyKey)
 	if err != nil || raw == "" {
 		return tb.Policy{}
 	}
 	var p tb.Policy
-	if json.Unmarshal([]byte(raw), &p) != nil {
+	if json.Unmarshal([]byte(raw), &p) != nil || p == nil {
 		return tb.Policy{}
 	}
 	// One unknown entry, such as a group from another version, must not reset the user's other
@@ -36,15 +42,50 @@ func (c *Core) AssistantApprovalPolicy() tb.Policy {
 }
 
 func (c *Core) setAssistantApprovalPolicy(p tb.Policy) error {
+	_, err := c.updateAssistantApprovalPolicy(func(tb.Policy) (tb.Policy, error) {
+		return p, nil
+	})
+	return err
+}
+
+func (c *Core) updateAssistantApprovalPolicy(update func(tb.Policy) (tb.Policy, error)) (tb.Policy, error) {
+	p, err := c.persistAssistantApprovalPolicy(update)
+	if err != nil {
+		return nil, err
+	}
+	if p.Decide(tb.GroupRead) != tb.DecisionAllow {
+		c.cancelAnalyzerOpportunity("provider_read_blocked")
+	}
+	c.publish(map[string]any{"type": "approval.policy.changed", "policy": p.Full()})
+	return p, nil
+}
+
+func (c *Core) persistAssistantApprovalPolicy(update func(tb.Policy) (tb.Policy, error)) (tb.Policy, error) {
+	c.muxai.policyMu.Lock()
+	defer c.muxai.policyMu.Unlock()
+	p, err := update(c.AssistantApprovalPolicy())
+	if err != nil {
+		return nil, err
+	}
 	if err := p.Check(); err != nil {
-		return err
+		return nil, err
 	}
 	b, _ := json.Marshal(p)
 	if err := c.Store.SetMeta(c.ctx, assistantPolicyKey, string(b)); err != nil {
-		return err
+		return nil, err
 	}
-	c.publish(map[string]any{"type": "approval.policy.changed", "policy": p.Full()})
-	return nil
+	c.muxAIBroker().SetAssistantPolicies(p, backgroundApprovalPolicy(p))
+	return p, nil
+}
+
+func (c *Core) openAssistantToolSession(s tb.Session) (tb.Principal, error) {
+	c.muxai.policyMu.Lock()
+	defer c.muxai.policyMu.Unlock()
+	s.Grant.Policy = c.AssistantApprovalPolicy()
+	if s.Source == tb.SourceMuxAIBackground {
+		s.Grant.Policy = backgroundApprovalPolicy(s.Grant.Policy)
+	}
+	return c.muxAIBroker().Open(s)
 }
 
 // handleApprovalPolicy serves approval.policy.get and approval.policy.set.
@@ -64,19 +105,18 @@ func (c *Core) handleApprovalPolicy(method string, params json.RawMessage) (any,
 		if err != nil {
 			return nil, true, err
 		}
-		pol := c.AssistantApprovalPolicy().Clone()
-		if pol == nil {
-			pol = tb.Policy{}
-		}
-		switch {
-		case p.Policy != nil:
-			pol = p.Policy
-		case p.Group != "":
-			pol[p.Group] = p.Decision
-		default:
-			return nil, true, errors.New("give a group and decision, or a whole policy")
-		}
-		if err := c.setAssistantApprovalPolicy(pol); err != nil {
+		pol, err := c.updateAssistantApprovalPolicy(func(current tb.Policy) (tb.Policy, error) {
+			switch {
+			case p.Policy != nil:
+				return p.Policy, nil
+			case p.Group != "":
+				current[p.Group] = p.Decision
+				return current, nil
+			default:
+				return nil, errors.New("give a group and decision, or a whole policy")
+			}
+		})
+		if err != nil {
 			return nil, true, err
 		}
 		return map[string]any{"policy": pol.Full()}, true, nil
@@ -103,7 +143,11 @@ func backgroundSendable(network string) bool {
 // the interactive Send setting says and Delete always asks. autoBlock still limits background
 // sends to backgroundSendNetworks and chats outside Incognito.
 func (c *Core) BackgroundApprovalPolicy() tb.Policy {
-	p := c.AssistantApprovalPolicy().Clone()
+	return backgroundApprovalPolicy(c.AssistantApprovalPolicy())
+}
+
+func backgroundApprovalPolicy(assistant tb.Policy) tb.Policy {
+	p := assistant.Clone()
 	if p == nil {
 		p = tb.Policy{}
 	}

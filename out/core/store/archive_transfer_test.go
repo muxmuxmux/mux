@@ -82,3 +82,35 @@ func currentArchiveFixtureRows[T any](values ...T) func(func(T, error) bool) {
 		}
 	}
 }
+
+func TestArchiveTransferPinUpgradeFromV61Repeats(t *testing.T) {
+	ctx := t.Context()
+	db, err := SchemaTemplate(ctx, 61)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`
+		INSERT INTO most_current_archive (id,profile_id,imported_ts) VALUES (?,'global',1);
+		INSERT INTO most_archive_contact_decision VALUES (?,'fixture',1,'merge','{}');
+		INSERT INTO most_pin VALUES ('person:email/alice@example.com',0,3,10)
+	`, strings.Repeat("a", 64), strings.Repeat("a", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	library := New(db)
+	for range 2 {
+		if err = library.Upgrade(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var v, rows, pins int
+		var integrity string
+		err = db.QueryRow(`SELECT (SELECT version FROM most_version),
+			(SELECT count(*) FROM most_archive_contact_decision WHERE op_id='fixture' AND kind='merge'),
+			(SELECT count(*) FROM most_pin WHERE pinned=0 AND position=3 AND updated_ts=10),
+			(SELECT integrity_check FROM pragma_integrity_check)`).Scan(&v, &rows, &pins, &integrity)
+		if err != nil || v != CurrentSchemaVersion() || rows != 1 || pins != 1 || integrity != "ok" {
+			t.Fatalf("upgrade result: %d %d %d %s: %v", v, rows, pins, integrity, err)
+		}
+	}
+}

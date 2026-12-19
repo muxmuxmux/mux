@@ -280,6 +280,9 @@ func kindLabel(kind string) string {
 
 // sendMedia stores the picked file as a blob and sends it.
 func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
+	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && muxChatConversation(conv) {
+		return c.sendMuxChatAttachment(conv, p)
+	}
 	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && muxAIConversation(conv) {
 		// An attachment for the mux assistant: quoted data, never sent anywhere but its provider (mux-ai.md "Attachments").
 		return c.muxAIAttach(conv, p)

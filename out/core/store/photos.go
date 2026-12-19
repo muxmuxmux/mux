@@ -203,7 +203,7 @@ func GroupAvatar(ch *PhotoChoice, convs []*Conversation, auto string) string {
 // so notifications show the chosen photo too.
 func (s *Store) PersonAvatarOfIdentity(ctx context.Context, identityID int64) (string, error) {
 	var avatar string
-	err := s.DB.QueryRowContext(ctx, `SELECT p.avatar FROM most_person_identity pi JOIN most_person p ON p.id = pi.person_id
+	err := s.queryer().QueryRowContext(ctx, `SELECT p.avatar FROM most_person_identity pi JOIN most_person p ON p.id = pi.person_id
 		WHERE pi.identity_id = ? AND p.avatar <> '' LIMIT 1`, identityID).Scan(&avatar)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil

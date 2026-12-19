@@ -89,7 +89,7 @@ func (c *Core) runGraphTelegram(ctx context.Context, g *graph.Graph, wantStories
 	}
 	changed := false
 	for _, acc := range accounts {
-		storiesDue := wantStories && g.TelegramDue(ctx, graph.TGFetchStories, acc.ID)
+		storiesDue := wantStories && c.storyAccountEnabled(ctx, acc.ID) && g.TelegramDue(ctx, graph.TGFetchStories, acc.ID)
 		birthdaysDue := wantBirthdays && hooks.TelegramBirthdays != nil && g.TelegramDue(ctx, graph.TGFetchBirthdays, acc.ID)
 		if !storiesDue && !birthdaysDue {
 			continue
@@ -104,24 +104,26 @@ func (c *Core) runGraphTelegram(ctx context.Context, g *graph.Graph, wantStories
 			continue
 		}
 		if storiesDue {
-			// The attempt is recorded before the call, so a crash or restart cannot repeat it.
-			_ = g.TelegramStarted(ctx, graph.TGFetchStories, acc.ID)
-			start := time.Now()
-			fctx, cancel := context.WithTimeout(ctx, tgStoriesTimeout)
-			ch, n, calls, err := c.fetchTelegramStories(fctx, g, acc.ID, login, hooks)
-			cancel()
-			if err != nil {
-				c.log.Warn().Err(err).Str("account", acc.ID).Int("stories", n.stories).Int("list_calls", calls.Lists).
-					Int("downloads", calls.Downloads).Msg("Graph could not read Telegram stories")
-				if c.telegramFlood(ctx, g, err, hooks) {
-					return changed
+			storyCtx, stop, enabled := c.storyAccountContext(ctx, acc.ID)
+			if enabled {
+				// The attempt is recorded before the call, so a crash or restart cannot repeat it.
+				_ = g.TelegramStarted(ctx, graph.TGFetchStories, acc.ID)
+				start := time.Now()
+				ch, n, calls, err := c.fetchTelegramStories(storyCtx, g, acc.ID, login, hooks)
+				stop()
+				if err != nil {
+					c.log.Warn().Err(err).Str("account", acc.ID).Int("stories", n.stories).Int("list_calls", calls.Lists).
+						Int("downloads", calls.Downloads).Msg("Graph could not read Telegram stories")
+					if c.telegramFlood(ctx, g, err, hooks) {
+						return changed
+					}
+				} else {
+					c.log.Info().Str("account", acc.ID).Int("stories", n.stories).Int("people", n.people).Int("media", n.media).
+						Int("list_calls", calls.Lists).Int("downloads", calls.Downloads).Bool("changed", ch).
+						Dur("took", time.Since(start)).Msg("Graph read Telegram stories")
 				}
-			} else {
-				c.log.Info().Str("account", acc.ID).Int("stories", n.stories).Int("people", n.people).Int("media", n.media).
-					Int("list_calls", calls.Lists).Int("downloads", calls.Downloads).Bool("changed", ch).
-					Dur("took", time.Since(start)).Msg("Graph read Telegram stories")
+				changed = changed || ch
 			}
-			changed = changed || ch
 		}
 		if birthdaysDue && g.TelegramDue(ctx, graph.TGFetchBirthdays, acc.ID) {
 			_ = g.TelegramStarted(ctx, graph.TGFetchBirthdays, acc.ID)
@@ -173,8 +175,14 @@ func (c *Core) onTelegramStoryUpdate(ctx context.Context, accountID string, upda
 	if g == nil || g.State() != graph.StateOn || !g.SourceOn(ctx, graph.SourceTGStories) {
 		return
 	}
+	ctx, done, enabled := c.storyAccountContext(ctx, accountID)
+	if !enabled {
+		return
+	}
+	defer done()
 	t := &c.graphTG
 	t.storyMu.Lock()
+	defer t.storyMu.Unlock()
 	var changed bool
 	var err error
 	if update.MaxReadID > 0 {
@@ -188,7 +196,6 @@ func (c *Core) onTelegramStoryUpdate(ctx context.Context, accountID string, upda
 			t.storyRevision[accountID]++
 		}
 	}
-	t.storyMu.Unlock()
 	if err != nil {
 		c.log.Warn().Msg("Graph could not apply a Telegram story update")
 	}
@@ -215,8 +222,10 @@ func (c *Core) fetchTelegramStories(ctx context.Context, g *graph.Graph, account
 	revision := t.storyRevision[accountID]
 	t.storyMu.Unlock()
 	known := g.KnownTelegramStories(ctx, accountID)
-	stories, calls, err := hooks.TelegramStories(ctx, login, tgStoryMaxBytes, tgMaxDownloads, known)
-	if err != nil && len(stories) == 0 {
+	fctx, cancel := context.WithTimeout(ctx, tgStoriesTimeout)
+	stories, calls, err := hooks.TelegramStories(fctx, login, tgStoryMaxBytes, tgMaxDownloads, known)
+	cancel()
+	if ctx.Err() != nil || (err != nil && len(stories) == 0) {
 		return false, n, calls, err
 	}
 	in := make([]graph.TelegramStoryIn, 0, len(stories))
@@ -237,11 +246,10 @@ func (c *Core) fetchTelegramStories(ctx context.Context, g *graph.Graph, account
 	n.stories, n.people = len(in), len(people)
 	t.storyMu.Lock()
 	defer t.storyMu.Unlock()
-	if revision != t.storyRevision[accountID] {
+	if ctx.Err() != nil || revision != t.storyRevision[accountID] {
 		return false, n, calls, err
 	}
-	// Storing must not be cut short by the poll's deadline.
-	changed, ierr := g.IngestTelegramStories(c.ctx, accountID, in, !calls.Partial && err == nil)
+	changed, ierr := g.IngestTelegramStories(ctx, accountID, in, !calls.Partial && err == nil)
 	if ierr != nil {
 		return changed, n, calls, ierr
 	}
@@ -274,6 +282,11 @@ func (c *Core) loadTelegramStory(ctx context.Context, personID int64, key string
 	if !target.Stub || target.AccessHash == 0 || target.UserID <= 0 || target.StoryID <= 0 {
 		return errors.New("this story is missing its Telegram address")
 	}
+	ctx, done, enabled := c.storyAccountContext(ctx, target.AccountID)
+	if !enabled {
+		return errors.New("Stories are off for this account")
+	}
+	defer done()
 	account, err := c.reads.GetAccount(ctx, target.AccountID)
 	if err != nil {
 		return err
@@ -302,6 +315,9 @@ func (c *Core) loadTelegramStory(ctx context.Context, personID int64, key string
 	if err != nil {
 		c.telegramFlood(c.ctx, c.graph, err, hooks)
 		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	if item == nil {
 		return errors.New("Telegram did not return this story")
@@ -344,9 +360,13 @@ func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
 }
 
 // requestStoryRefresh asks each polled story tray for new stories when the app comes to the
-// foreground (graph.md "Stories and statuses"). Each tray reads once in the background under its
-// manual spacing, backoff and challenge stop; the caller does not wait for providers.
+// foreground (graph.md "Stories and statuses"). Each tray uses its own spacing and stops.
 func (c *Core) requestStoryRefresh() { storyRefresh(c) }
+
+func (c *Core) requestManualStoryRefresh() {
+	c.requestInstagramStoryRefresh(graph.InstagramRefreshManual)
+	c.requestMessengerStoryRefresh()
+}
 
 // storyRefreshWait remembers which networks' open/resume refresh found the bridge login not yet
 // ready, so the refresh runs once when that bridge reports connected instead of being dropped.
@@ -377,12 +397,20 @@ func (w *storyRefreshWait) take(network string) bool {
 
 // storyBridgeConnected runs a deferred open/resume refresh once the network's bridge connects.
 func (c *Core) storyBridgeConnected(network string) {
+	if network == "instagram" {
+		manual := c.storyRefreshWait.take("instagram-manual")
+		foreground := c.storyRefreshWait.take("instagram")
+		if manual {
+			c.requestInstagramStoryRefresh(graph.InstagramRefreshManual)
+		} else if foreground && c.appVisible() {
+			c.requestInstagramStoryRefresh(graph.InstagramRefreshForeground)
+		}
+		return
+	}
 	if !c.storyRefreshWait.take(network) {
 		return
 	}
 	switch network {
-	case "instagram":
-		c.requestInstagramStoryRefresh()
 	case "messenger":
 		c.requestMessengerStoryRefresh()
 	}
@@ -390,7 +418,7 @@ func (c *Core) storyBridgeConnected(network string) {
 
 // storyRefresh is a variable so tests can observe when the foreground asks for stories.
 var storyRefresh = func(c *Core) {
-	c.requestInstagramStoryRefresh()
+	c.requestInstagramStoryRefresh(graph.InstagramRefreshForeground)
 	c.requestMessengerStoryRefresh()
 }
 
@@ -465,7 +493,7 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 		}
 		profileID = activeProfile
 	}
-	accounts, _, err := c.reads.ProfileAccounts(c.ctx, profileID)
+	accounts, err := c.storyProfileAccounts(c.ctx, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -476,19 +504,28 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 		}
 		return nil, err
 	}
+	ctx, stop, enabled := c.storyAccountContext(c.ctx, t.AccountID)
+	if !enabled {
+		return reply(networks.WhatsAppReceiptUnavailable), nil
+	}
+	defer stop()
 	var claimed bool
 	var blocked networks.WhatsAppStoryReceipt
 	permit := func() bool {
+		if ctx.Err() != nil {
+			blocked = networks.WhatsAppReceiptUnavailable
+			return false
+		}
 		if automatic && c.checkCompareProfile(c.ctx, activeProfile) != nil {
 			blocked = networks.WhatsAppReceiptWithheld
 			return false
 		}
-		accounts, _, err := c.reads.ProfileAccounts(c.ctx, profileID)
+		accounts, err := c.storyProfileAccounts(ctx, profileID)
 		if err != nil {
 			blocked = networks.WhatsAppReceiptUnavailable
 			return false
 		}
-		current, err := c.graph.SeenTargetInAccounts(c.ctx, key, accounts)
+		current, err := c.graph.SeenTargetInAccounts(ctx, key, accounts)
 		if err != nil || current == nil || *current != *t {
 			blocked = networks.WhatsAppReceiptUnavailable
 			return false
@@ -499,7 +536,7 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 			blocked = networks.WhatsAppReceiptWithheld
 			return false
 		}
-		claimed, err = c.graph.ClaimStoryReceipt(c.ctx, key, t)
+		claimed, err = c.graph.ClaimStoryReceipt(ctx, key, t)
 		if err != nil {
 			blocked = networks.WhatsAppReceiptUnavailable
 		} else if !claimed {
@@ -514,25 +551,25 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 	}()
 	switch t.Network {
 	case "messenger":
-		outcome := c.markMessengerStorySeen(t, permit)
+		outcome := c.markMessengerStorySeen(ctx, t, permit)
 		if blocked != "" {
 			outcome = blocked
 		}
 		return reply(outcome), nil
 	case "instagram":
-		outcome := c.markInstagramStorySeen(t, permit)
+		outcome := c.markInstagramStorySeen(ctx, t, permit)
 		if blocked != "" {
 			outcome = blocked
 		}
 		return reply(outcome), nil
 	case "signal":
-		outcome := c.markSignalStorySeen(t, permit)
+		outcome := c.markSignalStorySeen(ctx, t, permit)
 		if blocked != "" {
 			outcome = blocked
 		}
 		return reply(outcome), nil
 	case "whatsapp":
-		outcome := c.markWhatsAppStatusSeen(t, permit)
+		outcome := c.markWhatsAppStatusSeen(ctx, t, permit)
 		if blocked != "" {
 			outcome = blocked
 		}
@@ -556,7 +593,7 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 		if !login.Client.IsLoggedIn() {
 			return reply(networks.WhatsAppReceiptDisconnected), nil
 		}
-		if err = networks.Graph.TelegramMarkStorySeen(c.ctx, login, t.UserID, t.AccessHash, t.StoryID, permit); err != nil {
+		if err = networks.Graph.TelegramMarkStorySeen(ctx, login, t.UserID, t.AccessHash, t.StoryID, permit); err != nil {
 			return nil, err
 		}
 		if blocked != "" {
@@ -568,7 +605,7 @@ func (c *Core) markStorySeen(key, profileID, activeProfile string, automatic boo
 	return nil, errors.New("this story cannot be marked seen")
 }
 
-func (c *Core) markWhatsAppStatusSeen(target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
+func (c *Core) markWhatsAppStatusSeen(ctx context.Context, target *graph.SeenTarget, permit networks.StoryReceiptPermit) networks.WhatsAppStoryReceipt {
 	send := networks.Graph.WhatsAppMarkStatusSeen
 	if send == nil {
 		return networks.WhatsAppReceiptUnavailable
@@ -601,5 +638,5 @@ func (c *Core) markWhatsAppStatusSeen(target *graph.SeenTarget, permit networks.
 	if err != nil || message == nil || message.Room != portal {
 		return networks.WhatsAppReceiptUnavailable
 	}
-	return send(c.ctx, login, message.ID, permit)
+	return send(ctx, login, message.ID, permit)
 }

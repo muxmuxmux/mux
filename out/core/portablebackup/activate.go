@@ -37,7 +37,7 @@ func preparePhotoRestore(ctx context.Context, parent, stage string, m manifest) 
 		return preparedRestore{}, err
 	}
 	if m.Schema < store.CurrentSchemaVersion() {
-		if err := migratePreparedDB(ctx, filepath.Join(stage, "most.db")); err != nil {
+		if err := migratePreparedDB(ctx, filepath.Join(stage, "most.db"), true); err != nil {
 			return preparedRestore{}, err
 		}
 		// The authenticated manifest describes the original document. Validate
@@ -224,7 +224,7 @@ func DiscardPhotoDocument(parent, token string) error {
 	return os.RemoveAll(stage)
 }
 
-func migratePreparedDB(ctx context.Context, filename string) error {
+func migratePreparedDB(ctx context.Context, filename string, photoOnly bool) error {
 	db, err := sql.Open("sqlite3", sqliteURI(filename, url.Values{"_journal_mode": {"delete"}}))
 	if err != nil {
 		return err
@@ -233,6 +233,12 @@ func migratePreparedDB(ctx context.Context, filename string) error {
 	if err = store.New(db).Upgrade(ctx); err != nil {
 		return err
 	}
+	if photoOnly {
+		if err = omitEmptyFollowupSequence(ctx, db, store.CurrentSchemaVersion()); err != nil {
+			return err
+		}
+	}
+
 	if err = db.Close(); err != nil {
 		return err
 	}

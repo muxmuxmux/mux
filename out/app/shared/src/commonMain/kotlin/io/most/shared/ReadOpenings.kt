@@ -24,10 +24,12 @@ data class UnreadAction(
 internal class ReadOpenings(initial: Map<Long, Long> = emptyMap()) {
     private data class Hold(val opening: Long)
     private val held = initial.mapValues { Hold(it.value) }.toMutableMap()
-    private val requests = Mutex()
+    private val requests = mutableMapOf<Long, Mutex>()
+
+    private fun requestsFor(id: Long) = requests.getOrPut(id) { Mutex() }
 
     suspend fun autoRead(opening: Long, id: Long, active: () -> Boolean, request: suspend () -> Unit) {
-        requests.withLock {
+        requestsFor(id).withLock {
             if (!active() || (held[id]?.opening ?: -1L) >= opening) return
             request()
             if ((held[id]?.opening ?: -1L) < opening) held.remove(id)
@@ -44,7 +46,7 @@ internal class ReadOpenings(initial: Map<Long, Long> = emptyMap()) {
             // A tap is still applied if the user immediately swipes away. Auto-reads already in
             // flight finish before the tap, and later requests check the hold after waiting.
             val action = withContext(NonCancellable) {
-                requests.withLock {
+                requestsFor(id).withLock {
                     runCatching { request() }.onFailure {
                         if (held[id] === hold) {
                             if (previous == null) held.remove(id) else held[id] = previous
@@ -58,7 +60,7 @@ internal class ReadOpenings(initial: Map<Long, Long> = emptyMap()) {
     }
 
     suspend fun markRead(id: Long, clearHold: Boolean, request: suspend () -> Unit) {
-        requests.withLock {
+        requestsFor(id).withLock {
             val previous = held[id]
             request()
             if (clearHold && held[id] === previous) held.remove(id)
@@ -73,18 +75,25 @@ internal class ReadOpenings(initial: Map<Long, Long> = emptyMap()) {
     }
 }
 
-internal data class ReadOpening(val state: ReadOpenings, val id: Long) {
+internal data class ReadOpening(val state: ReadOpenings, val id: Long, val profile: String = GlobalProfileId) {
     suspend fun read(api: Api, conversation: Long, active: () -> Boolean) =
-        state.autoRead(id, conversation, active) { api.markReadOnOpen(conversation) }
+        state.autoRead(id, conversation, active) {
+            api.hubUnreadChanges.read(profile, conversation) { api.markReadOnOpen(conversation) }
+        }
 
     fun markUnread(
-        conversation: Long, scope: CoroutineScope, onError: (String?) -> Unit,
+        api: Api, conversation: Long, scope: CoroutineScope, onError: (String?) -> Unit,
         result: (UnreadAction) -> Unit, request: suspend () -> UnreadAction,
-    ) = state.markUnread(id, conversation, scope, onError, result, request)
+    ) {
+        val intent = api.hubUnreadChanges.beginUnread(profile, conversation)
+        state.markUnread(id, conversation, scope, onError, result) { api.hubUnreadChanges.unread(intent, request) }
+    }
 }
 
 internal val LocalReadOpening = compositionLocalOf<ReadOpening?> { null }
 
 @Composable
-internal fun rememberReadOpening(): ReadOpening = LocalReadOpening.current
-    ?: remember { ReadOpening(ReadOpenings(), 0) }
+internal fun rememberReadOpening(): ReadOpening {
+    val opening = LocalReadOpening.current ?: remember { ReadOpening(ReadOpenings(), 0) }
+    return opening.copy(profile = LocalProfiles.current?.active ?: GlobalProfileId)
+}

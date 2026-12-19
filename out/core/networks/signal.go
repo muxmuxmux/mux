@@ -26,8 +26,7 @@ const SignalQRInstructions = "On your phone, open Signal, go to Settings → Lin
 
 func init() {
 	register(&Network{ID: "signal", DisplayName: "Signal", New: newSignal, Wake: wakeSignal, Reset: resetSignal,
-		// The check runs when the phone wakes and beside other networks' keepalives; Signal asks
-		// for no scheduled keepalive of its own, so linking it adds no wake-ups (battery.md).
+		// Explicit device wakes check Signal. Linking it adds no scheduled wake-ups (battery.md).
 		KeepaliveWanted: func(*bridgev2.UserLogin) bool { return false },
 		// Only the linked-device QR login: most is a secondary device, like Signal Desktop. Any
 		// flow upstream may add, such as registering most as the primary device, which would move
@@ -40,6 +39,13 @@ func init() {
 		OwnHandle:          signalOwnHandle,
 		CachedProfileAbout: signalCachedAbout,
 		CanMentionUser:     signalCanMentionUser,
+		MessageEncryption: func(_ context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal) bool {
+			if _, ok := login.Client.(*signal.SignalClient); !ok || portal.ID == "" {
+				return false
+			}
+			_, _, err := signalid.ParsePortalID(portal.ID)
+			return err == nil
+		},
 		CanKeepRevokedContent: func(metadata any) bool {
 			meta, ok := metadata.(*signalid.MessageMetadata)
 			return ok && meta != nil && !meta.ViewOnce

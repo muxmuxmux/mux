@@ -3,17 +3,20 @@ package io.most.shared
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,6 +27,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -69,6 +77,9 @@ suspend fun Api.connectPerson(personId: Long, profileId: String, o: ConnectOptio
 @Composable
 expect fun rememberAddToPhoneContacts(): ((name: String, phones: List<String>, emails: List<String>) -> Unit)?
 
+@Composable
+internal expect fun rememberOpenNativeContact(): (suspend (key: String) -> Boolean)?
+
 /** The options the row shows: phone contacts only where the platform has an address book. */
 fun visibleConnectOptions(options: List<ConnectOption>, hasAddressBook: Boolean): List<ConnectOption> =
     options.filter { it.kind != "phone_contact" || hasAddressBook }
@@ -82,15 +93,25 @@ fun connectConfirmTitle(o: ConnectOption, name: String): String {
     }
 }
 
+internal fun connectActionLabel(option: ConnectOption): String = when {
+    option.state.isBlank() -> option.label
+    option.kind == "open_app" || option.kind == "open_phone_contact" -> "${option.label} · ${option.state}"
+    else -> "${option.displayName} · ${option.state}"
+}
+
 /**
  * The row of Connect buttons under the profile's actions. Network adds confirm first; Open in … and
  * Add to phone contacts open at once, since they change nothing by themselves.
  */
 @Composable
-fun ConnectRow(api: Api, personId: Long, personName: String, profileId: String, onError: (String) -> Unit, onDone: (String) -> Unit, onOpenConversation: (Long) -> Unit) {
+@OptIn(ExperimentalMaterial3Api::class)
+fun ConnectRow(api: Api, personId: Long, personName: String, profileId: String, onError: (String) -> Unit,
+    onDone: (String) -> Unit, onOpenConversation: (Long) -> Unit, onOpenSavedContact: suspend () -> Boolean,
+) {
     val scope = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
     val addContact = rememberAddToPhoneContacts()
+    val openContact = rememberOpenNativeContact()
     val openUrl = rememberUrlOpener(onError)
     val options by produceState(emptyList<ConnectOption>(), personId, profileId, reload) {
         value = try { api.connectOptions(personId, profileId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
@@ -104,20 +125,36 @@ fun ConnectRow(api: Api, personId: Long, personName: String, profileId: String, 
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(Glyphs.OpenExternal, contentDescription = null, modifier = Modifier.size(20.dp))
         for (o in shown) {
-            if (o.state.isNotBlank()) {
-                AssistChip(onClick = {}, enabled = false, leadingIcon = { NetworkIcon(o.network, 16) }, label = { Text(o.state) })
-            } else {
-                OutlinedButton(onClick = {
+            val label = connectActionLabel(o)
+            TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
+                OutlinedIconButton(enabled = !busy, modifier = Modifier.semantics { contentDescription = label }, onClick = {
                     when (o.kind) {
-                        "open_app" -> openUrl(o.url)
+                        "open_app" -> if (o.url.isNotBlank()) openUrl(o.url) else onError("An exact ${o.displayName} link is unavailable.")
+                        "open_phone_contact" -> scope.launch {
+                            val opened = try {
+                                val key = if (openContact != null) api.exactNativeContactKey(personId, profileId) else null
+                                key != null && openContact?.invoke(key) == true
+                            } catch (e: Exception) {
+                                e.rethrowCancellation()
+                                false
+                            }
+                            if (!opened) {
+                                val showedSaved = try { onOpenSavedContact() } catch (e: Exception) { e.rethrowCancellation(); false }
+                                if (!showedSaved) onError("An exact saved contact card is unavailable.")
+                            }
+                        }
                         "phone_contact" -> addContact?.invoke(o.name, o.phones, o.emails)
-                        else -> confirming = o
+                        else -> when {
+                            o.state.isBlank() -> confirming = o
+                            o.network == "discord" -> onError("$label. An exact Discord chat link is unavailable.")
+                            else -> onError(label)
+                        }
                     }
                 }) {
-                    NetworkIcon(o.network, 16)
-                    Spacer(Modifier.width(6.dp))
-                    Text(o.label, style = MaterialTheme.typography.labelLarge)
+                    Box(Modifier.clearAndSetSemantics {}) { NetworkIcon(o.network, 20) }
                 }
             }
         }

@@ -69,6 +69,8 @@ func (s *Store) EmailAddressTimeline(ctx context.Context, address string, accoun
 	if err != nil {
 		return nil, err
 	}
+	// This scope selects only genuine email items and owns its numbered bindings.
+	q.skipCalendarActivity = true
 	items, err := s.timelineItems(ctx, "it.id IN (SELECT id FROM ("+emailAddressItems+"))", []any{address, string(allowed)}, q)
 	if err != nil || len(items) == 0 {
 		return out, err

@@ -64,4 +64,4 @@ fun overflowDot(failingAccounts: Int, suggestionCount: Int): OverflowDot = when 
 }
 
 /** Events after which the hub reads the accounts again, for their attention. */
-val AccountListEvents = setOf("account.changed", "account.removed", "gphotos.changed", "core.ready")
+val AccountListEvents = setOf("account.changed", "account.removed", "gphotos.changed", "devicesync.changed", "core.ready")

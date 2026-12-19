@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,11 +39,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -58,6 +59,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,11 +78,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
@@ -98,7 +103,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HubScreen(
+internal fun HubScreen(
     api: Api,
     onOpenThread: (Thread, List<String>, List<String>) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
@@ -106,15 +111,15 @@ fun HubScreen(
     onOpenPerson: (Long) -> Unit,
     onOpenContactChat: (Long) -> Unit,
     onAccounts: () -> Unit,
+    onChangelog: () -> Unit,
     /** The rail's + in edit mode: New label opens the Labels screen (views.md "Channel rail"). */
     onLabels: () -> Unit = {},
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
+    onOpenFollowUp: (Long) -> Unit = {},
     onEditGroup: (Long) -> Unit,
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
-    /** Diagnostics: logs, feedback and performance (login-and-health.md "Diagnostics"). */
-    onDiagnostics: () -> Unit = {},
     /** Opens the merge suggestion cards (views.md "Top bar"). */
     onSuggestions: () -> Unit = {},
     /** Opens Connect (views.md "Connect"): the top bar's Connect button. */
@@ -126,29 +131,35 @@ fun HubScreen(
     /** Opens a destination of the rail's top section: Map or Graph (views.md "Channel rail"). */
     onRailView: (RailView) -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
-    profileSwipe: ProfileSwipe? = null,
+    homeShell: HubHomeShell? = null,
+    onOpenHomeSidebar: (() -> Unit)? = null,
+    onBackFromPage: (() -> Unit)? = null,
     onOpenProfile: (Long) -> Unit = onOpenPerson,
     onOpenMe: (() -> Unit)? = null,
     onOpenBlast: (Long) -> Unit = {},
-    onQa: (() -> Unit)? = null,
-    pendingQa: Int = 0,
     onOpenSearchDestination: ((SettingsTarget) -> Unit)? = null,
     /** Opens a chat by ID, for the floating mux button (talk-mode.md "Entering and leaving"). */
     onOpenChannel: (Long, String) -> Unit = { _, _ -> },
+    railChrome: HubChrome = chrome,
 ) {
-    val qaLabel = onQa?.let { qaPendingLabel(pendingQa) }
-    IncognitoSync(api)
+    val screenActive = LocalScreenActive.current
+    val hubVisible = screenActive || LocalWorkspaceSource.current != null
+    val hubPageActive = hubVisible && (homeShell?.active != false)
+    val workspaceDetail = LocalWorkspaceDetail.current
+    val hostedPage = LocalHostedHubPage.current
+    val ownsRail = hostedPage == null || (hostedPage.destination && homeShell != null)
+    val inHomeStrip = homeShell != null || hostedPage?.destination == false
+    if (hostedPage == null || !platformCapabilities.resizableRail) IncognitoSync(api)
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
     // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
     val snapshot = remember { Snapshot.withoutReadObservation { HubSnapshot.entry } }
-    var threads by remember { mutableStateOf<List<Thread>?>(snapshot?.threads) }
     var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
-    var answered by remember { mutableStateOf(false) }
-    LaunchedEffect(api) { LiveShares.refresh(api) } // More shows Sharing live location while one runs
+    LaunchedEffect(api, hubPageActive) { if (hubPageActive) LiveShares.refresh(api) } // More shows Sharing live location while one runs
     // Accounts that need attention, as the core decides them (views.md "Failing accounts"): read
     // again on every account or Google Photos change, every five minutes for a connection that stays
     // down, and each time the hub shows again, such as back from Accounts.
-    LaunchedEffect(api) {
+    LaunchedEffect(api, hubVisible, ownsRail) {
+        if (!hubVisible || !ownsRail) return@LaunchedEffect
         val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
         launch { api.client.events.collect { if (it.type() in AccountListEvents) again.trySend(Unit) } }
         launch { while (true) { delay(5 * 60_000L); AppForeground.await(); again.trySend(Unit) } }
@@ -167,7 +178,13 @@ fun HubScreen(
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
     val searchScope = railSearchFilter(channel)
+    val phoneRole by PhoneAppHook.role.collectAsState()
+    val dialer = rememberDialer()
+    var dialPadRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(session.searching) { if (!session.searching) dialPadRequested = false }
+    val dialPad = phoneRole == PhoneRoleState.Held && dialPadRequested
     val effectiveFilter = channel?.apply(filter) ?: filter
+    val followUpFilter = channel?.filter == RailFilter.FollowUps
     val showPins = effectiveFilter.networks.isEmpty()
     val blastGroups = rememberBlastGroups(api)
     val photos = channel?.photos == true
@@ -177,8 +194,100 @@ fun HubScreen(
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
+    val phonePage = channel.isPhonePage() && (phoneRole == PhoneRoleState.Held || dialer != null)
+    var showPhoneHistory by rememberSaveable(channel?.key, profileId) { mutableStateOf(false) }
+    var phoneQuery by rememberSaveable(channel?.key, profileId) { mutableStateOf("") }
+    val phonePadShown = phonePage && !showPhoneHistory && !session.searching
+    val dialData = rememberDialSearchData(api, profileId,
+        hubPageActive && (phoneRole == PhoneRoleState.Held || phonePadShown) && profiles?.loaded != false)
+    val chatFilter = effectiveFilter.copy(profileId = profileId)
+    val paging = remember(chrome, chatFilter) { chrome.pagesFor(chatFilter) }
+    var startupRows by remember { mutableStateOf(snapshot?.threads) }
+    val canShowStartup = ownsRail && effectiveFilter == HubFilter() && (profiles?.switches ?: 0) == 0
+    val scopedProfile = profiles?.active ?: GlobalProfileId
+    val unreadChanges by api.hubUnreadChanges.changes.collectAsState()
+    val rawThreads = paging.page?.threads ?: startupRows.takeIf { canShowStartup }
+    val threads = remember(rawThreads, scopedProfile, unreadChanges, chatFilter.unreadOnly, chatFilter.mentionsOnly) {
+        rawThreads?.map { it.withUnreadChanges(scopedProfile, unreadChanges) }?.filter {
+            (!chatFilter.unreadOnly || it.unreadCount > 0) && (!chatFilter.mentionsOnly || it.unreadMention)
+        }
+    }
+    val answered = paging.page != null
+    val chatListVisible = !photos && !calendar && !scheduled && !followUpFilter && !session.searching && !phonePadShown &&
+        channel?.filter != RailFilter.Requests
+    val followUpScope = effectiveFilter.copy(networks = effectiveFilter.networks.distinct(), accountIds = effectiveFilter.accountIds.distinct())
+    val showFollowUps = (channel == null || followUpFilter || channel.filter == null && channel.network.isNotBlank()) &&
+        followUpScope.copy(networks = emptyList(), accountIds = emptyList(), unreadOnly = false) == HubFilter()
+    val followUpQuery = if (session.searching) session.query.trim() else ""
+    val queryFollowUps = !dialPad && !phonePadShown && !photos && !calendar && !scheduled && session.type == null && showFollowUps && (!session.searching || followUpQuery.isNotBlank())
+    var activeFollowUpPage by remember(api, scopedProfile, followUpScope, followUpFilter, followUpQuery, queryFollowUps) {
+        mutableStateOf(FollowUpPageState())
+    }
+    var pastFollowUpPage by remember(api, scopedProfile, followUpScope, followUpFilter, followUpQuery, queryFollowUps) {
+        mutableStateOf(FollowUpPageState())
+    }
+    val (followUps, pastFollowUps) = remember(activeFollowUpPage.rows, pastFollowUpPage.rows) {
+        followUpSections(activeFollowUpPage.rows, pastFollowUpPage.rows)
+    }
+    var followUpsLoading by remember(api, scopedProfile, followUpScope, followUpFilter, followUpQuery, queryFollowUps) {
+        mutableStateOf(queryFollowUps)
+    }
+    var followUpsError by remember(api, scopedProfile, followUpScope, followUpFilter, followUpQuery, queryFollowUps) {
+        mutableStateOf(false)
+    }
+    val followUpPagingScope = androidx.compose.runtime.key(api, scopedProfile, followUpScope, followUpFilter, followUpQuery, queryFollowUps) {
+        rememberCoroutineScope()
+    }
+    fun pageFollowUps(past: Boolean) {
+        val page = if (past) pastFollowUpPage else activeFollowUpPage
+        val before = page.rows.lastOrNull() ?: return
+        if (!page.more || page.loading) return
+        val pending = page.copy(loading = true, failed = false)
+        if (past) pastFollowUpPage = pending else activeFollowUpPage = pending
+        followUpPagingScope.launch {
+            val next = try {
+                val incoming = api.followUps(scopedProfile, past, followUpQuery, followUpScope, before)
+                FollowUpPageState(orderFollowUps(page.rows + incoming, past), incoming.size == FollowUpPageSize)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                page.copy(failed = true)
+            }
+            if (past) {
+                if (pastFollowUpPage === pending) pastFollowUpPage = next
+            } else if (activeFollowUpPage === pending) activeFollowUpPage = next
+        }
+    }
+    LaunchedEffect(api, scopedProfile, followUpScope, followUpFilter, followUpQuery, queryFollowUps, profiles?.loaded, hubPageActive) {
+        if (!hubPageActive || !queryFollowUps || profiles?.loaded == false) return@LaunchedEffect
+        if (followUpQuery.isNotBlank()) delay(120)
+        val changes = Channel<Unit>(CONFLATED)
+        launch {
+            api.client.events.collect {
+                if (it.type() == FollowUpsChanged || it.type() in FollowUpAccessEvents) changes.trySend(Unit)
+            }
+        }
+        changes.trySend(Unit)
+        changes.receiveAsFlow().collect {
+            AppForeground.await()
+            try {
+                val active = api.followUps(scopedProfile, false, followUpQuery, followUpScope)
+                val past = if (followUpFilter) api.followUps(scopedProfile, true, followUpQuery, followUpScope) else emptyList()
+                activeFollowUpPage = FollowUpPageState(active, active.size == FollowUpPageSize)
+                pastFollowUpPage = FollowUpPageState(past, past.size == FollowUpPageSize)
+                followUpsError = false
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                activeFollowUpPage = FollowUpPageState()
+                pastFollowUpPage = FollowUpPageState()
+                followUpsError = true
+            } finally { followUpsLoading = false }
+            delay(300)
+        }
+    }
+
     val currentSearchProfile by rememberUpdatedState(profileId)
-    var suggestionCount by remember(profileId) { mutableStateOf(0) }
+    val suggestionScope = profiles.suggestionScope()
+    var suggestionCount by remember(suggestionScope) { mutableStateOf(0) }
     val profileActions = rememberProfileActions(api)
     // The hub stays alive under other screens; this also survives Android stopping the app
     // (views.md "Opening screens").
@@ -203,8 +312,8 @@ fun HubScreen(
     // A snapshot read from the file after the first frame still fills the hub, until the core answers.
     if (snapshot == null) LaunchedEffect(Unit) {
         val late = snapshotFlow { HubSnapshot.entry }.first { it != null } ?: return@LaunchedEffect
-        if (!answered && threads == null) {
-            threads = late.threads
+        if (ownsRail && !answered && startupRows == null) {
+            startupRows = late.threads
             allThreads = late.allThreads
             accounts = late.accounts
             labels = late.labels
@@ -216,56 +325,120 @@ fun HubScreen(
     val scope = rememberCoroutineScope()
     val refresh = remember { Channel<Unit>(CONFLATED) }
 
-    LaunchedEffect(api, filter, channel, profileId, railScopeRevision) {
-        // The remembered channel applies before the first load, so the hub does not flash unfiltered.
+    val railRefresh = remember { Channel<Unit>(CONFLATED) }
+    LaunchedEffect(api, profileId, suggestionScope, hubVisible, ownsRail) {
+        if (!hubVisible || !ownsRail) return@LaunchedEffect
         snapshotFlow { chrome.loaded }.first { it }
-        // The remembered profile scopes the first answer too, so an unscoped list never flashes.
         if (profiles != null && !profiles.loaded) withTimeoutOrNull(2_000) { snapshotFlow { profiles.loaded }.first { it } }
-        if (chrome.pendingChannel != null) {
-            try {
-                val accts = api.accounts()
-                val ls = api.labels()
-                if (chrome.resolvePending(railFilterChannels + PhotosChannel + ScheduledChannel + listOfNotNull(CalendarChannel.takeIf { CalendarHook.workspaceAvailable }) + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
-            } catch (e: Exception) { e.rethrowCancellation() }
-        }
         launch {
-            // scheduled.changed too, for the rows' clock mark (views.md "Hub list").
-            api.client.events.collect { evt -> if (evt.type() in HubEvents || evt.type() == "scheduled.changed") refresh.trySend(Unit) }
+            api.client.events.collect { evt -> if (evt.type() in HubEvents) railRefresh.trySend(Unit) }
         }
-        refresh.trySend(Unit)
-        refresh.receiveAsFlow().collect {
-            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+        railRefresh.trySend(Unit)
+        railRefresh.receiveAsFlow().collect {
+            AppForeground.await()
             try {
-                val effective = effectiveFilter
-                // The first answer asks for one screen of rows, which the core and the app turn
-                // around fastest, then the full list follows (views.md "Opening the app").
-                // The rows are decoded off the main thread: a full list is hundreds of them.
-                if (!answered) {
-                    threads = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId), limit = HubSnapshot.FIRST_SCREEN_ROWS) }
-                    answered = true
+                accounts = api.accounts()
+                labels = api.labels()
+                if (chrome.pendingChannel != null) {
+                    chrome.resolvePending(railFilterChannels + PhotosChannel + ScheduledChannel +
+                        listOfNotNull(CalendarChannel.takeIf { CalendarHook.workspaceAvailable }) +
+                        railRestorable(accounts) + labelRailChannels(labels) +
+                        listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))
                 }
-                val t = withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId)) }
+                // Shared sidebar metadata is queried once by its owner, never by adjacent pages.
+                allThreads = withContext(Dispatchers.Default) { api.threads(HubFilter(profileId = profileId)) }
+                if (profiles?.loaded != false) suggestionCount = api.suggestionCardCount(suggestionScope)
+            } catch (e: Exception) { e.rethrowCancellation() }
+            delay(750)
+        }
+    }
+
+    LaunchedEffect(api, paging, hubPageActive, chatListVisible, railScopeRevision, inHomeStrip) {
+        if (!hubPageActive || !chatListVisible) return@LaunchedEffect
+        snapshotFlow { chrome.loaded }.first { it }
+        if (profiles != null && !profiles.loaded) withTimeoutOrNull(2_000) { snapshotFlow { profiles.loaded }.first { it } }
+        val revisions = api.hubThreadUpdates.revisions
+        launch {
+            revisions.collect { if (!inHomeStrip || paging.needsRefresh(it)) refresh.trySend(Unit) }
+        }
+        refresh.receiveAsFlow().collect {
+            AppForeground.await()
+            val readingRevision = revisions.value
+            paging.refreshedAt = null
+            paging.refreshing = true
+            try {
+                val loaded = paging.page?.threads?.size ?: 0
+                val next = withContext(Dispatchers.Default) {
+                    var page = api.hubThreadPage(chatFilter, HubChatPageSize)
+                    while (page.threads.size < loaded) {
+                        val cursor = page.nextCursor ?: break
+                        val older = api.hubThreadPage(chatFilter, HubChatPageSize, cursor)
+                        if (older.threads.isEmpty()) break
+                        val extended = page.appendPage(older)
+                        if (extended.threads.size == page.threads.size) {
+                            page = extended
+                            break
+                        }
+                        page = extended
+                    }
+                    page
+                }
+                paging.page = next
+                paging.failed = false
                 if (loadedRailScopeRevision != railScopeRevision) {
-                    // Put the incoming list at the top even if its previous first row is still present.
                     listState.requestScrollToItem(0)
                     loadedRailScopeRevision = railScopeRevision
                 }
-                threads = t
-                pastTrips = if (channel?.network == TrackingNetwork)
-                    runCatching { withContext(Dispatchers.Default) { api.threads(effective.copy(profileId = profileId, pastOnly = true)) } }.getOrDefault(pastTrips)
-                else emptyList()
-                allThreads = if (effective == HubFilter()) t else withContext(Dispatchers.Default) { api.threads(HubFilter(profileId = profileId)) }
-                accounts = api.accounts()
-                labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
-                // Filters reset on a new start, so only the unfiltered hub is worth showing next time.
-                if (filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry.firstScreen(t, allThreads, accounts, labels))
-                if (profiles?.loaded != false) suggestionCount = api.suggestionCardCount(profileId ?: EverythingProfileId)
+                pastTrips = if (channel?.network == TrackingNetwork) {
+                    withContext(Dispatchers.Default) { api.threads(chatFilter.copy(pastOnly = true)) }
+                } else emptyList()
+                if (ownsRail && effectiveFilter == HubFilter()) {
+                    HubSnapshot.save(HubSnapshot.Entry.firstScreen(next.threads, allThreads, accounts, labels))
+                }
                 error = null
-            } catch (e: Exception) { e.rethrowCancellation();
+                paging.refreshedAt = readingRevision.takeIf { inHomeStrip }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
                 error = e.message
+            } finally {
+                paging.refreshing = false
             }
-            delay(500) // at most two refreshes a second while history is syncing
+            delay(500)
         }
+    }
+
+    suspend fun loadOlderChats(cursor: String) {
+        val current = paging.page ?: return
+        if (current.nextCursor != cursor || paging.loading || paging.refreshing) return
+        paging.loading = true
+        paging.failed = false
+        try {
+            AppForeground.await()
+            val next = withContext(Dispatchers.Default) { api.hubThreadPage(chatFilter, HubChatPageSize, cursor) }
+            if (paging.page === current) paging.page = current.appendPage(next)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            if (paging.page === current) paging.failed = true
+        } finally {
+            paging.loading = false
+        }
+    }
+
+    val chatGraph = LocalGraph.current
+    val noVisibleMomentRows = filter.momentsOnly && chatGraph?.state == "on" &&
+        liftRows(paging.page?.threads.orEmpty(), chatGraph, momentsOnly = true, showPins).isEmpty()
+    LaunchedEffect(paging, hubPageActive, chatListVisible, noVisibleMomentRows) {
+        if (!hubPageActive || !chatListVisible) return@LaunchedEffect
+        snapshotFlow {
+            val list = listState.layoutInfo
+            val page = paging.page
+            val mutedTail = !mutedOpen && !chatFilter.mutedOnly && channel?.filter == null &&
+                page?.threads?.lastOrNull()?.let { it.muted && !it.unreadMention && !it.pinned } == true
+            if (!paging.failed && !paging.refreshing && !mutedTail && (noVisibleMomentRows ||
+                nearHubListEnd(list.visibleItemsInfo.maxOfOrNull { it.index }, list.totalItemsCount))) {
+                page?.nextCursor
+            } else null
+        }.filterNotNull().collect { cursor -> loadOlderChats(cursor) }
     }
 
     fun act(block: suspend () -> Unit) {
@@ -282,7 +455,7 @@ fun HubScreen(
     ScreenNotices(snackbar)
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (channel?.requests == true || photos || scheduled) emptyList()
+        if (followUpFilter || channel?.requests == true || photos || scheduled) emptyList()
         else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !it.unreadMention && !(showPins && it.pinned) }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
@@ -332,15 +505,15 @@ fun HubScreen(
             profiles?.loaded != false && accounts.any { it.network == "steam" })
     val stripOnline = rememberOnlinePeople(api, profileId,
         chrome.loaded && unfilteredStrip && !session.searching && !selection.active && profiles?.loaded != false)
-    val showNearby = chrome.loaded && unfilteredStrip && !session.searching && !selection.active &&
-        profiles?.loaded != false && accounts.any { it.network in nearbyEndpointNetworks }
-    val stripNearby = rememberNearbyEndpoints(api, profileId, showNearby)
+    val showNearby = chrome.loaded && unfilteredStrip && !session.searching && !selection.active && profiles?.loaded != false
+    val stripNearby = rememberNearbyEndpoints(api, profileId, showNearby,
+        pollLocal = accounts.any { it.network in nearbyEndpointNetworks })
     val nearbyScope by rememberUpdatedState(profileId to showNearby)
     fun openNearby(endpoint: NearbyEndpoint) {
         scope.launch {
             try {
                 val conversation = api.openNearbyEndpoint(profileId, endpoint)
-                if (nearbyScope == (profileId to true)) onOpenConversation(conversation)
+                if (nearbyScope == (profileId to true) && (!endpoint.online || !IncognitoState.on)) onOpenConversation(conversation)
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 if (nearbyScope == (profileId to true))
@@ -367,15 +540,7 @@ fun HubScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     // Search always works: it shows the area, focuses the field and shows the keyboard, also
     // while search is already open (views.md "Search and filters").
-    // The dial pad as the empty All search while mux is the phone app (views.md "Hub search"); it
-    // opens without the keyboard, which a tap on the field brings up for letters.
-    val phoneRole by PhoneAppHook.role.collectAsState()
-    var dialPadHidden by remember(session.active) { mutableStateOf(false) }
-    // The Dial pad button opens search with the pad; Search opens it with the keyboard (views.md "Hub buttons").
-    var dialPadRequested by remember { mutableStateOf(false) }
-    LaunchedEffect(session.searching) { if (!session.searching) dialPadRequested = false }
-    val dialPad = phoneRole == PhoneRoleState.Held && dialPadRequested && !dialPadHidden && channel == null && session.type == null &&
-        (session.query.isEmpty() || isDialPadQuery(session.query))
+    // The dedicated dial mode opens without the keyboard. The field can still take a typed name.
     val dialPadNow by rememberUpdatedState(dialPad)
     fun openSearch() { search.animateTo(scope, true); session.open() }
     LaunchedEffect(session.focusRequests) {
@@ -387,13 +552,9 @@ fun HubScreen(
     }
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
     // The floating buttons and pull-to-refresh (views.md "Hub buttons").
-    val dialer = rememberDialer()
-    val talkPrefs = api.itemTextState.globalPrefs
-    LaunchedEffect(Unit) { if (talkPrefs == null) api.itemTextState.loadGlobal() }
-    val floatingMux = TalkSettings.from(talkPrefs).floating
     val canDial = platformCapabilities.dialPad && (phoneRole == PhoneRoleState.Held || dialer != null)
-    val hubButtonList = hubButtons(canDial, floatingMux)
-    val showHubButtons = !selection.active && !photos && !calendar && !scheduled
+    val hubButtonList = hubButtons(canDial)
+    val showHubButtons = !selection.active && !photos && !calendar && !scheduled && !phonePadShown
     val hubButtonsHide = remember { HubButtonsScrollHide() }
     LaunchedEffect(session.searching, channel) { hubButtonsHide.show() }
     // A button's surface in the hub (search, the dial pad) keeps the stack away until it closes.
@@ -405,15 +566,16 @@ fun HubScreen(
         DeviceRefreshHook.run(nowMillis())
         refresher.start(scope, refresh = { api.hubRefresh() }, done = { result ->
             refresh.trySend(Unit)
+            railRefresh.trySend(Unit)
             refreshFailureNote(result)?.let { note -> scope.launch { snackbar.showSnackbar(note, duration = SnackbarDuration.Short) } }
         })
     }
     val refreshHubNow by rememberUpdatedState(::refreshHub)
-    LaunchedEffect(Unit) { HubRefreshRequests.requests.collect { refreshHubNow() } }
+    LaunchedEffect(hubPageActive) { if (hubPageActive) HubRefreshRequests.requests.collect { refreshHubNow() } }
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
     var trackingChips by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(session.searching, calendar) {
-        if (calendar) return@LaunchedEffect
+    LaunchedEffect(hubPageActive, session.searching, calendar) {
+        if (!hubPageActive || calendar) return@LaunchedEffect
         trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
     }
     // Leaving search restores the hub as it was.
@@ -445,19 +607,17 @@ fun HubScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
-    val wide = LocalPersistentHubRail.current || maxWidth >= 600.dp
-    val desktopRail = if (wide && platformCapabilities.resizableRail) rememberDesktopRail() else null
-    val desktopExpanded = desktopRail?.let { desktopRailExpanded(it.value) } == true
-    val desktopWidth = desktopRail?.let { desktopRailWidth(desktopExpanded || chrome.railEdit.editing) }
+    val wide = onBackFromPage == null && (LocalPersistentHubRail.current || maxWidth >= 600.dp)
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
     val searchClosable = session.searching || (!photos && !calendar && !scheduled && search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
     // Inbox (views.md "Drafts").
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
-    val draftCount = allThreads.count { it.draft.isNotBlank() } + emailDrafts.size
+    val railRows = if (ownsRail) allThreads else threads.orEmpty()
+    val draftCount = railRows.count { it.draft.isNotBlank() } + emailDrafts.size
     val draftsLoaded = threads != null
     // Mentions hides once no unread mention is left, like Drafts (views.md "Channel rail").
-    val mentionCount = allThreads.count { it.unreadMention }
+    val mentionCount = railRows.count { it.unreadMention }
     LaunchedEffect(mentionCount, channel, threads != null) {
         if (threads != null && mentionCount == 0 && channel?.filter == RailFilter.Mentions) chrome.pick(null)
     }
@@ -465,7 +625,8 @@ fun HubScreen(
         if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
     }
     // The Send later and Snoozed badges show the pending counts (views.md "Channel rail").
-    val railCounts by rememberRailCounts(api, profileId)
+    val railCountState = rememberRailCounts(api, profileId)
+    val railCounts by railCountState
     // The rail's entries (views.md "Channel rail"): the profile's channels, in groups, with a selected
     // GitHub account's organizations and a Discord account's guilds after it; then each label.
     val railMembers = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts, allThreads), allThreads, profileId,
@@ -483,9 +644,10 @@ fun HubScreen(
         requests = railCounts.requestsShown, requestCount = railCounts.requests,
         mentions = mentionCount,
         photos = (photoStats?.people ?: 0) > 0, calendar = CalendarHook.workspaceAvailable)
-    val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
+    val railShown = railSections(railViews(railViewState), railMembers, railLabels, railChrome.railLayout)
     // A selected group follows its visible members and its layout in the active profile.
-    LaunchedEffect(railShown, channel?.key, answered) {
+    LaunchedEffect(railShown, channel?.key, answered, ownsRail) {
+        if (!ownsRail) return@LaunchedEffect
         val group = channel?.group ?: return@LaunchedEffect
         val replacement = railSelectedGroup(group, railShown.groups)
         if (replacement != null && replacement.key == channel.key) chrome.refreshSelected(listOf(replacement))
@@ -495,15 +657,17 @@ fun HubScreen(
     // rail selection to Inbox (each remembered); on Inbox Back leaves the app. It never opens or
     // closes the rail (views.md "Channel rail").
     val hubBackAction = hubBack(session.searching, searchClosable, channel,
-        parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing,
-        drawer = desktopRail == null && chrome.railLabels.open && (wide || rail.open))
-    PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
+        parent = railParent(channel, railShown.groups), editing = railChrome.railEdit.editing,
+        drawer = false)
+    PlatformBackHandler(enabled = screenActive && hubPageActive && hubBackAction != HubBack.Exit &&
+        (hostedPage == null && onOpenHomeSidebar == null && onBackFromPage == null ||
+            hubBackAction == HubBack.ExitEdit || hubBackAction == HubBack.ExitSearch)) {
         when (hubBackAction) {
-            HubBack.ExitEdit -> chrome.railEdit = RailEdit()
+            HubBack.ExitEdit -> railChrome.railEdit = RailEdit()
             HubBack.CloseDrawer -> chrome.closeRail(scope, wide)
             // The group stays expanded under its own selection (views.md "Channel rail").
             HubBack.ToGroup -> railParent(channel, railShown.groups)?.let { g ->
-                chrome.saveRailExpanded(chrome.railExpanded + g.key)
+                railChrome.saveRailExpanded(railChrome.railExpanded + g.key)
                 chrome.pick(g)
             }
             // One Back closes search, its keyboard and its area, whether the field has focus or not.
@@ -513,50 +677,46 @@ fun HubScreen(
         }
     }
     // Back ends selection first (views.md "Multi-select").
-    PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
-    HubRailLayout(rail, permanent = wide, railWidth = desktopWidth ?: RailWidth, rail = {
+    PlatformBackHandler(enabled = screenActive && hubPageActive && selection.active) { selection = HubSelection.None }
+    val railContent: @Composable () -> Unit = {
         ChannelRail(
             channels = railMembers,
             selected = channel,
+            selectedPageKey = homeShell?.selected,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { picked ->
-                if (picked?.photos == true || picked?.scheduled == true || calendar || picked?.calendar == true) leaveSearchFor { chrome.pick(picked) }
+                if (homeShell != null) homeShell.onPickChannel(picked)
+                else if (picked?.photos == true || picked?.scheduled == true || calendar || picked?.calendar == true) leaveSearchFor { chrome.pick(picked) }
                 else chrome.pick(picked)
             },
             onAddAccount = { leaveSearchFor(onAccounts) },
             labels = railLabels,
             bottomContent = railBottomContent,
             views = railViewState,
-            onOpenView = { v -> leaveSearchFor { onRailView(v) } },
-            layout = chrome.railLayout,
+            onOpenView = { v ->
+                if (homeShell != null) homeShell.onPickView(v)
+                else leaveSearchFor { onRailView(v) }
+            },
+            layout = railChrome.railLayout,
             onLayout = { updated ->
-                if (channel != null && channel.group == null && updated.hidden != chrome.railLayout.hidden &&
+                if (channel != null && channel.group == null && updated.hidden != railChrome.railLayout.hidden &&
                     railShown.showsChannel(channel.key)
                 ) {
                     val next = railSections(railViews(railViewState), railMembers, railLabels, updated)
                     if (!next.showsChannel(channel.key)) chrome.pick(null)
                 }
-                chrome.saveRailLayout(updated)
+                railChrome.saveRailLayout(updated)
             },
-            edit = chrome.railEdit,
-            onEdit = { chrome.railEdit = it },
-            expanded = chrome.railExpanded,
-            onExpanded = { chrome.saveRailExpanded(it) },
+            edit = railChrome.railEdit,
+            onEdit = { railChrome.railEdit = it },
+            expanded = railChrome.railExpanded,
+            onExpanded = { railChrome.saveRailExpanded(it) },
             onNewLabel = { leaveSearchFor(onLabels) },
-            labelFraction = if (desktopRail != null) {
-                if (desktopExpanded || chrome.railEdit.editing) 1f else 0f
-            } else chrome.railLabels.fraction,
-            headerContent = {
-                if (desktopRail != null && !chrome.railEdit.editing) {
-                    DesktopRailToggle(desktopExpanded) { desktopRail.value = desktopRailWidth(!desktopExpanded).value }
-                }
-            },
+            labelFraction = LocalHomeSidebarLabels.current,
         )
-    }, profileSwipe = profileSwipe, labels = chrome.railLabels.takeIf { desktopRail == null },
-        railGestures = desktopRail == null,
-        labelsWidth = if (chrome.railEdit.editing) 264.dp else railLabelsWidth(maxWidth),
-        onDismissRailEditor = if (desktopRail == null && chrome.railEdit.editing) ({ chrome.railEdit = RailEdit() }) else null,
-    ) {
+    }
+    val calendarHeadingActions = remember(profileId) { CalendarHeadingActions() }
+    val hubContent: @Composable () -> Unit = {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownIds.size,
             hasCustomProfile = profiles?.custom?.isNotEmpty() == true,
@@ -565,8 +725,8 @@ fun HubScreen(
                 val rows = selectedRows
                 when (action) {
                     BulkAction.SelectAll -> selection = selection.selectAll(shownIds)
-                    BulkAction.MarkRead -> bulk("Marked read") { HubBulk.markRead(api, rows) }
-                    BulkAction.MarkUnread -> bulk("Marked unread") { HubBulk.markUnread(api, rows) }
+                    BulkAction.MarkRead -> bulk("Marked read") { HubBulk.markRead(api, rows, scopedProfile) }
+                    BulkAction.MarkUnread -> bulk("Marked unread") { HubBulk.markUnread(api, rows, scopedProfile) }
                     BulkAction.Archive, BulkAction.Unarchive -> {
                         val archive = action == BulkAction.Archive
                         val targets = rows.filter { it.archived != archive }
@@ -582,8 +742,8 @@ fun HubScreen(
                     BulkAction.Pin, BulkAction.Unpin -> {
                         val pinned = action == BulkAction.Pin
                         var changed = emptyList<Thread>()
-                        bulk(if (pinned) "Pinned" else "Unpinned", undo = { HubBulk.pin(api, changed, !pinned) }) {
-                            HubBulk.pin(api, rows, pinned).also { changed = it.second }.first
+                        bulk(if (pinned) "Pinned" else "Unpinned", undo = { HubBulk.pin(api, changed, !pinned, profileId) }) {
+                            HubBulk.pin(api, rows, pinned, profileId).also { changed = it.second }.first
                         }
                     }
                     // Cancels the pending snoozes only; Undo sets each back to its time (views.md "Multi-select").
@@ -596,30 +756,29 @@ fun HubScreen(
                     BulkAction.Unsubscribe -> bulkDialog = BulkDialog(BulkDialog.Kind.Unsubscribe, rows)
                 }
             })
-        else if (calendar) TopAppBar(title = {
-            Box(Modifier.clickable(enabled = !wide) {
-                if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true)
-            }) { RailTitle(CalendarChannel) }
+        else if (calendar) TopAppBar(navigationIcon = { onBackFromPage?.let { BackIconButton(it) } }, title = {
+            Box(Modifier.clickable(enabled = onBackFromPage == null && (onOpenHomeSidebar != null || !wide), onClickLabel = "Open sidebar") {
+                if (onOpenHomeSidebar != null) onOpenHomeSidebar()
+                else if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true)
+            }) { CalendarHeadingTitle(calendarHeadingActions.dateLabel) { RailTitle(CalendarChannel) } }
         }, actions = {
             IconButton(onClick = { openSearch() }) {
                 Icon(Glyphs.Search, contentDescription = "Search calendar events")
             }
-            if (onQa != null && qaLabel != null) {
-                var overflow by remember { mutableStateOf(false) }
-                Box {
-                    HubMoreButton(qaLabel, onClick = { overflow = true })
-                    DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                        QaOverflowItem(pendingQa) {
-                            overflow = false
-                            leaveSearchFor(onQa)
-                        }
-                    }
-                }
+            CalendarHeadingMenu(chrome.calendarView, chrome::selectCalendarView,
+                onPicker = { leaveSearchFor { calendarHeadingActions.pending = CalendarHeadingAction.ChooseDate } },
+                onCalendars = { leaveSearchFor { calendarHeadingActions.pending = CalendarHeadingAction.ManageCalendars } },
+                button = { open -> HubMoreButton(label = "Calendar options", onClick = open) },
+            ) { close ->
+                ChangelogOverflowItem { close(); leaveSearchFor(onChangelog) }
             }
         })
-        else TopAppBar(title = {
+        else TopAppBar(navigationIcon = { onBackFromPage?.let { BackIconButton(it) } }, title = {
             val c = channel?.let { withSpaceName(it, allThreads) }
-            val toggleRail = Modifier.clickable(enabled = !wide) { if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true) }
+            val toggleRail = Modifier.clickable(enabled = onBackFromPage == null && (onOpenHomeSidebar != null || !wide), onClickLabel = "Open sidebar") {
+                if (onOpenHomeSidebar != null) onOpenHomeSidebar()
+                else if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true)
+            }
             Box(toggleRail) {
                 if (c != null) RailTitle(c) else Wordmark()
             }
@@ -640,18 +799,16 @@ fun HubScreen(
                     OverflowDot.Suggestions -> MaterialTheme.colorScheme.primary
                     OverflowDot.None -> null
                 }
-                HubMoreButton(qaLabel, statusDot = dot, onClick = { overflow = true })
+                HubMoreButton(statusDot = dot, onClick = { overflow = true })
                 // Only quick, frequent actions; everything else is in Settings (views.md "Top bar").
                 val scheduledCount = railCounts.scheduled
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    if (onQa != null && qaLabel != null) {
-                        QaOverflowItem(pendingQa) {
-                            overflow = false
-                            leaveSearchFor(onQa)
-                        }
-                    }
                     val liveShareCount = LiveShares.active(MinuteClock.now).size
                     for (entry in hubMenuItems(scheduledCount, suggestionCount, liveShareCount)) when (entry) {
+                        HubMenuItem.Changelog -> ChangelogOverflowItem {
+                            overflow = false
+                            leaveSearchFor(onChangelog)
+                        }
                         HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
                         HubMenuItem.Incognito -> IncognitoMenuItem {
                             overflow = false
@@ -668,8 +825,6 @@ fun HubScreen(
                         HubMenuItem.Accounts -> DropdownMenuItem(leadingIcon = menuIcon(SettingsGlyphs.Accounts),
                             text = { Text("Accounts") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
                             onClick = { overflow = false; leaveSearchFor(onAccounts) })
-                        HubMenuItem.Diagnostics -> DropdownMenuItem(leadingIcon = menuIcon(SettingsGlyphs.Logs), text = { Text("Diagnostics") },
-                            onClick = { overflow = false; leaveSearchFor(onDiagnostics) })
                         HubMenuItem.Settings -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Settings") },
                             onClick = { overflow = false; leaveSearchFor(onSettings) })
                     }
@@ -683,33 +838,30 @@ fun HubScreen(
                 HubButton.New -> onNewConversation()
                 HubButton.DialPad -> if (phoneRole == PhoneRoleState.Held) {
                     dialPadRequested = true
-                    dialPadHidden = false
+                    session.clear()
+                    session.chooseType(null)
                     openSearch()
                 } else dialer?.invoke("")
-                HubButton.Mux -> scope.launch {
-                    val id = try { api.muxAIOpen() } catch (e: Exception) { e.rethrowCancellation(); null }
-                    // Without a mux assistant account, Accounts is where one is added (mux-ai.md).
-                    if (id == null) onAccounts()
-                    else {
-                        if (floatingMux == FloatingMux.Talk) TalkLaunch.conversationId = id
-                        onOpenChannel(id, MuxAIName)
-                    }
-                }
             }
-        }, mux = { MuxAssistantAvatar(api, size = HubButtonSize.value.toInt(), badge = false) })
+        })
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
             AppUpdateCard()
             AddSourcesPrompt(api, accounts)
+            if (phonePage && showPhoneHistory && !session.searching && !selection.active) {
+                TextButton(onClick = { showPhoneHistory = false }, modifier = Modifier.align(Alignment.End).padding(horizontal = 12.dp)) {
+                    Text("Dial pad")
+                }
+            }
             if (calendar) photoHubState.SaveableStateProvider(CalendarChannel.key) {
                 if (session.searching) {
                     HubSearchBar(session, focus, onExit = { exitSearch() }, hint = "Search calendar events")
                 }
                 if (chrome.loaded && profiles?.loaded != false) CalendarScreen(
                     api, profiles?.activeProfile?.id, query.takeIf { session.searching },
-                    chrome.calendarView, chrome::selectCalendarView,
+                    chrome.calendarView, chrome::selectCalendarView, header = calendarHeadingActions,
                 ) else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
                 PhotosHubContent(api, photoStats, onOpenProfile, onOpenPhotos)
@@ -717,6 +869,15 @@ fun HubScreen(
                 if (profiles?.loaded != false) {
                     key(api, profileId) { ScheduledList(api, profileId, onOpenScheduled) }
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (phonePadShown) {
+                PhonePageDialPad(phoneQuery, onQuery = { phoneQuery = it }, onKeypadQuery = { phoneQuery = it; hideKeyboard() },
+                    onHistory = { hideKeyboard(); showPhoneHistory = true },
+                    onCall = { number, pick -> if (phoneRole == PhoneRoleState.Held) placeMuxDialCall(number, pick) else dialer?.invoke(number) },
+                    onMessage = { number -> session.edit(number); search.animateTo(scope, true); hideKeyboard() },
+                    onOpenContact = if (phoneRole == PhoneRoleState.Held) {
+                        { AppNavigation.request(NavRequest.DialContact(it)) }
+                    } else null,
+                    knownContact = rememberKnownDialContact(api, dialInput(phoneQuery), profiles), data = dialData)
             } else Box(Modifier.fillMaxSize().nestedScroll(hubButtonsHide)
                 .pullToRefresh(refreshing, refreshState, enabled = !session.searching && !selection.active) { refreshHub() }) {
             PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() },
@@ -725,11 +886,12 @@ fun HubScreen(
                 onSwipeDismiss = { exitSearch(afterSwipe = true) },
                 header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    HubSearchBar(session, focus, onExit = { exitSearch() })
+                    HubSearchBar(session, focus, onExit = { exitSearch() },
+                        hint = if (dialPad) "Search or dial a number" else "Search people, chats and messages")
                     // One chip row, the same before and while searching: the types, then the hub
                     // list's own Unread and Moments. Networks, labels and Muted are in the rail
                     // (views.md "Search and filters").
-                    SearchChipRow(ChipRow(session.type, filter.unreadOnly, filter.momentsOnly), trackingChips,
+                    if (!dialPad) SearchChipRow(ChipRow(session.type, filter.unreadOnly, filter.momentsOnly), trackingChips,
                         momentsOn = LocalGraph.current?.state == "on") { row ->
                         filter = filter.copy(unreadOnly = row.unread, momentsOnly = row.moments)
                         // Unread and Moments narrow the hub list, so with nothing typed they show it.
@@ -748,7 +910,7 @@ fun HubScreen(
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val graph = LocalGraph.current
-            val list = threads?.let { liftRows(it, graph, filter.momentsOnly, showPins) }
+            val list = if (followUpFilter) emptyList() else threads?.let { liftRows(it, graph, filter.momentsOnly, showPins) }
             val visibleBlasts = if (showBlastsInHub(effectiveFilter)) {
                 blastGroups.filter { !effectiveFilter.unreadOnly || it.unseen > 0 }.associateBy { "blast:${it.id}" }
             } else emptyMap()
@@ -758,16 +920,56 @@ fun HubScreen(
                 // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
                 session.searching && dialPad -> DialSearch(
-                    session.query, onQuery = session::edit,
-                    onMessage = { number -> dialPadHidden = true; session.edit(number) },
+                    session.query, onQuery = { number -> session.edit(number); hideKeyboard() },
+                    onMessage = { number -> dialPadRequested = false; session.edit(number) },
                     modifier = Modifier.fillMaxSize().moveWithSearchSwipe(searchDismissSwipe),
                     onOpenContact = { AppNavigation.request(NavRequest.DialContact(it)) },
-                    knownContact = rememberKnownDialContact(api, session.query, profiles),
+                    knownContact = rememberKnownDialContact(api, dialInput(session.query), profiles),
+                    data = dialData,
+                    numberInSearchField = true,
                 )
-                session.searching -> Crossfade(session.showsResults || searchScope.canBrowseContacts(), label = "search") { results ->
+                followUpFilter -> LazyColumn(Modifier.fillMaxSize(), state = listState,
+                    contentPadding = PaddingValues(bottom = if (showHubButtons) hubButtonsClearance(hubButtonList.size) else 0.dp)) {
+                    if (followUps.isNotEmpty()) item(key = "followups-ai-context") {
+                        key(scopedProfile, followUpScope, followUpQuery) {
+                            FollowUpAIContext(followUps, onOpenFollowUp)
+                        }
+                    }
+                    items(followUps, key = { "followup:${it.id}" }) { row ->
+                        Box(Modifier.openWorkspaceRow((workspaceDetail as? Screen.FollowUpDetail)?.id == row.id)) {
+                            FollowUpRow(row, api) { onOpenFollowUp(row.id) }
+                        }
+                    }
+                    if (activeFollowUpPage.more) item(key = "followups-more-active") {
+                        FollowUpLoadMore(activeFollowUpPage) { pageFollowUps(past = false) }
+                    }
+                    if (pastFollowUps.isNotEmpty() || pastFollowUpPage.more) {
+                        item(key = "followups-past-divider") { SettingsHeader("Past") }
+                        items(pastFollowUps, key = { "followup:${it.id}" }) { row ->
+                            Box(Modifier.openWorkspaceRow((workspaceDetail as? Screen.FollowUpDetail)?.id == row.id)) {
+                                FollowUpRow(row, api) { onOpenFollowUp(row.id) }
+                            }
+                        }
+                        if (pastFollowUpPage.more) item(key = "followups-more-past") {
+                            FollowUpLoadMore(pastFollowUpPage) { pageFollowUps(past = true) }
+                        }
+                    }
+                    if (followUps.isEmpty() && pastFollowUps.isEmpty()) item {
+                        if (followUpsLoading) LinearProgressIndicator(Modifier.fillMaxWidth()) else
+                        Text(if (followUpsError) "Couldn't load Matters"
+                            else if (followUpQuery.isNotBlank()) "No matching Matters" else "No Matters",
+                            Modifier.padding(16.dp))
+                    }
+                }
+                session.searching -> Crossfade(session.showsResults || followUps.isNotEmpty() || searchScope.canBrowseContacts(), label = "search") { results ->
                     if (!results) SearchStart(Modifier.dismissSearchOnSwipe(searchDismissSwipe) { exitSearch(afterSwipe = true) }
                         .moveWithSearchSwipe(searchDismissSwipe))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
+                        if (followUps.isNotEmpty()) {
+                            Text("Matters", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.titleSmall)
+                            followUps.take(3).forEach { row -> FollowUpRow(row, api) { onOpenFollowUp(row.id) } }
+                        }
                         val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
                             onOpenSearchDestination != null
                         ) {
@@ -839,7 +1041,7 @@ fun HubScreen(
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
-                list.isEmpty() && pastTrips.isEmpty() && visibleBlasts.isEmpty() && stripStories.isEmpty() &&
+                list.isEmpty() && (!queryFollowUps || followUps.isEmpty()) && pastTrips.isEmpty() && visibleBlasts.isEmpty() && stripStories.isEmpty() &&
                     stripNearby.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
@@ -856,7 +1058,12 @@ fun HubScreen(
                     fun openRow(thread: Thread) {
                         // Opening a thread whose reminder came due clears its mark (views.md).
                         if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
-                        onOpenThread(thread, scopeOf(thread), effectiveFilter.accountIds)
+                        val draftChannel = thread.visibleDraftChannel()
+                        if (draftChannel != null) {
+                            onOpenChannel(draftChannel, thread.title)
+                        } else {
+                            onOpenThread(thread, scopeOf(thread), effectiveFilter.accountIds)
+                        }
                     }
                     fun movePin(thread: Thread, delta: Int) {
                         val i = pinnedIds.indexOf(thread.id)
@@ -864,7 +1071,7 @@ fun HubScreen(
                         if (i >= 0 && j in pinnedIds.indices) {
                             val order = pinnedIds.toMutableList()
                             order[i] = order[j].also { order[j] = order[i] }
-                            act { api.reorderPins(order) }
+                            act { api.reorderPins(order, profileId) }
                         }
                     }
                     val now = MinuteClock.now
@@ -890,7 +1097,7 @@ fun HubScreen(
                                 onToggle = { selection = selection.toggle(it.id) },
                                 menu = { thread, dismiss ->
                                     DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") },
-                                        onClick = { dismiss(); act { api.unpin(thread.id) } })
+                                        onClick = { dismiss(); act { api.unpin(thread.id, profileId) } })
                                     val at = pinnedIds.indexOf(thread.id)
                                     if (at > 0) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowLeft), text = { Text("Move left") },
                                         onClick = { dismiss(); movePin(thread, -1) })
@@ -907,7 +1114,9 @@ fun HubScreen(
                                 scrollRevision = profiles?.switches ?: 0)
                         }
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
-                        val rowContent: @Composable (Thread) -> Unit = { thread -> Column {
+                        val rowContent: @Composable (Thread) -> Unit = { thread -> Column(Modifier.openWorkspaceRow(
+                            !selection.active && workspaceDetail.matchesWorkspaceRow(thread),
+                        )) {
                             val blast = visibleBlasts[thread.id]
                             if (blast != null) BlastHubRow(blast, api, enabled = !selection.active) { onOpenBlast(blast.id) }
                             else ThreadRow(
@@ -916,8 +1125,8 @@ fun HubScreen(
                                 selected = thread.id in selection,
                                 onToggle = { selection = selection.toggle(thread.id) },
                                 onClick = { openRow(thread) },
-                                onPin = { act { api.pin(thread.id) } },
-                                onUnpin = { act { api.unpin(thread.id) } },
+                                onPin = { act { api.pin(thread.id, profileId) } },
+                                onUnpin = { act { api.unpin(thread.id, profileId) } },
                                 onMerge = rowEdit(thread),
                                 onMove = { delta -> movePin(thread, delta) },
                                 canMoveUp = pinnedIds.indexOf(thread.id) > 0,
@@ -935,11 +1144,30 @@ fun HubScreen(
                         val displayedRows = interleaveBlastThreads(mainRows, visibleBlasts.values)
                         if (channel?.filter == null || channel.filter == RailFilter.Muted) {
                             val dividers = hubDayDividers(displayedRows, now, isLifted = { it.isLiftedInHub(graph) })
-                            for (thread in displayedRows) {
-                                dividers[thread.id]?.let { divider ->
-                                    item(key = "hub-day:${divider.day}") { DayDivider(divider.timestamp, now) }
+                            val feed = mergeFollowUpFeed(displayedRows, followUps.takeIf { queryFollowUps }.orEmpty()) {
+                                it.isLiftedInHub(graph) || (it.reminder?.firedTs ?: 0) > it.lastActivityTs
+                            }
+                            val shownDays = mutableSetOf<Long>()
+                            val today = localParts(now).epochDay
+                            for (entry in feed) {
+                                val thread = entry.thread
+                                val followUp = entry.followUp
+                                if (thread != null) {
+                                    dividers[thread.id]?.takeIf { shownDays.add(it.day) }?.let { divider ->
+                                        item(key = "hub-day:${divider.day}") { DayDivider(divider.timestamp, now) }
+                                    }
+                                    item(key = thread.id) { rowContent(thread) }
+                                } else if (followUp != null) {
+                                    val day = followUp.activity.takeIf { it > 0 }?.let { localParts(it).epochDay }
+                                    if (day != null && day < today && shownDays.add(day)) {
+                                        item(key = "hub-day:$day") { DayDivider(followUp.activity, now) }
+                                    }
+                                    item(key = "followup:${followUp.id}") {
+                                        Box(Modifier.openWorkspaceRow((workspaceDetail as? Screen.FollowUpDetail)?.id == followUp.id)) {
+                                            FollowUpRow(followUp, api) { onOpenFollowUp(followUp.id) }
+                                        }
+                                    }
                                 }
-                                item(key = thread.id) { rowContent(thread) }
                             }
                         } else {
                             items(displayedRows, key = { it.id }) { rowContent(it) }
@@ -949,6 +1177,15 @@ fun HubScreen(
                                 MutedDivider(mutedRows.size, mutedOpen) { mutedOpen = !mutedOpen }
                             }
                             if (mutedOpen) items(mutedRows, key = { it.id }) { rowContent(it) }
+                        }
+                        if (paging.page?.nextCursor != null) item(key = "hub-chat-page-tail") {
+                            if (paging.failed) {
+                                TextButton(onClick = { paging.page?.nextCursor?.let { cursor ->
+                                    scope.launch { loadOlderChats(cursor) }
+                                } }) { Text("Retry loading more") }
+                            } else if (paging.loading) {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            } else Spacer(Modifier.height(1.dp))
                         }
                         if (pastTrips.isNotEmpty()) {
                             item(key = "past-trips") {
@@ -967,6 +1204,11 @@ fun HubScreen(
         }
     }
     }
+    if (homeShell != null) {
+        CompositionLocalProvider(LocalHomeRailCounts provides HomeRailCounts(api, profileId, IncognitoState.on, railCountState)) {
+            homeShell.content(railShown, railContent, hubContent)
+        }
+    } else hubContent()
     threadActions.Dialogs()
     chatActions.Dialogs()
     personActions.Dialog()
@@ -1004,6 +1246,21 @@ fun HubScreen(
         }
     }
     }
+}
+
+@Composable
+private fun Modifier.openWorkspaceRow(open: Boolean): Modifier =
+    if (open) fillMaxWidth()
+        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+        .semantics { selected = true }
+    else this
+
+private fun Screen?.matchesWorkspaceRow(thread: Thread): Boolean = when (this) {
+    is Screen.Person -> thread.kind == "person" && personId == thread.personId
+    is Screen.Profile -> thread.kind == "person" && personId == thread.personId
+    is Screen.Group -> conversationId == thread.groupId
+    is Screen.Channel -> conversationId == thread.conversationId || conversationId in thread.conversationIds
+    else -> false
 }
 
 /** The "Muted (N)" row above the muted block; tapping it expands or collapses the block. */
@@ -1059,6 +1316,22 @@ fun SectionLabel(text: String) {
  * network, account or label, the row's networks (the core lists only the matching conversations'),
  * otherwise none, meaning all.
  */
+private data class FollowUpPageState(
+    val rows: List<FollowUp> = emptyList(), val more: Boolean = false,
+    val loading: Boolean = false, val failed: Boolean = false,
+)
+
+@Composable
+private fun FollowUpLoadMore(page: FollowUpPageState, onClick: () -> Unit) {
+    TextButton(enabled = !page.loading, onClick = onClick) {
+        Text(when {
+            page.loading -> "Loading…"
+            page.failed -> "Retry loading more"
+            else -> "Load more"
+        })
+    }
+}
+
 fun hubScope(filter: HubFilter, t: Thread): List<String> {
     val narrowed = filter.networks.isNotEmpty() || filter.accountIds.isNotEmpty() || filter.labelIds.isNotEmpty() ||
         filter.profileId != null
@@ -1253,13 +1526,21 @@ internal fun HubThreadRowContent(
                 }
                 if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                if (!thread.unreadMention && thread.unreadCount == 0) {
+                    // Reserve the badge's font-scaled height without narrowing the preview or drawing a badge.
+                    Text("0", fontSize = 12.sp, maxLines = 1, softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics { }.layout { measurable, constraints ->
+                            val label = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+                            layout(0, label.height) { }
+                        }.padding(vertical = 2.dp))
+                }
                 if (thread.unreadMention) {
                     // An unread mention shows through the mute, in the accent colour (views.md "Hub list").
                     Spacer(Modifier.width(6.dp))
                     Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary)
                         .semantics { contentDescription = "Mentions you" }
                         .padding(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text("@", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("@", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 if (thread.unreadCount > 0) {
@@ -1267,7 +1548,7 @@ internal fun HubThreadRowContent(
                     // A muted row's badge is grey, not the accent colour.
                     Box(Modifier.clip(CircleShape).background(if (thread.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 7.dp, vertical = 2.dp)) {
-                        Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
+                        Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1311,21 +1592,21 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
 }
 
 /** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
-enum class HubMenuItem { Search, Incognito, Scheduled, LiveShares, MergeSuggestions, Accounts, Diagnostics, Settings }
+enum class HubMenuItem { Changelog, Search, Incognito, Scheduled, LiveShares, MergeSuggestions, Accounts, Settings }
 
 /**
  * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
  * Sharing live location only while a share runs, Merge suggestions only while suggestion cards
- * are open, then Accounts, Diagnostics and Settings.
+ * are open, then Accounts and Settings.
  */
 fun hubMenuItems(scheduledCount: Int, suggestionCount: Int, liveShareCount: Int = 0): List<HubMenuItem> = buildList {
+    add(HubMenuItem.Changelog)
     add(HubMenuItem.Search)
     add(HubMenuItem.Incognito)
     if (scheduledCount > 0) add(HubMenuItem.Scheduled)
     if (liveShareCount > 0) add(HubMenuItem.LiveShares)
     if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
     add(HubMenuItem.Accounts)
-    add(HubMenuItem.Diagnostics)
     add(HubMenuItem.Settings)
 }
 
@@ -1356,28 +1637,26 @@ private fun CountBadge(b: MenuBadge) {
 }
 
 @Composable
-private fun HubMoreButton(qaLabel: String?, statusDot: Color? = null, onClick: () -> Unit) {
+private fun HubMoreButton(statusDot: Color? = null, label: String = "More", onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         Box {
             Icon(
                 Glyphs.More,
-                contentDescription = qaLabel?.let { "More, $it" } ?: "More",
+                contentDescription = label,
                 modifier = Modifier.size(22.dp),
             )
-            val dot = statusDot ?: MaterialTheme.colorScheme.primary.takeIf { qaLabel != null }
-            if (dot != null) {
-                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dot))
+            if (statusDot != null) {
+                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(statusDot))
             }
         }
     }
 }
 
 @Composable
-private fun QaOverflowItem(pending: Int, onClick: () -> Unit) {
+private fun ChangelogOverflowItem(onClick: () -> Unit) {
     DropdownMenuItem(
         leadingIcon = menuIcon(Glyphs.Megaphone),
-        text = { Text(WhatsNewTitle) },
-        trailingIcon = { Text("$pending new", color = MaterialTheme.colorScheme.tertiary) },
+        text = { Text(ChangelogTitle) },
         onClick = onClick,
     )
 }

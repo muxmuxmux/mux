@@ -19,13 +19,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,23 +48,25 @@ import kotlinx.coroutines.delay
 val LocalAudioPlayer = staticCompositionLocalOf<AudioPlayer?> { null }
 
 @Composable
-private fun blobPath(api: Api, item: Item): String? {
-    val path by produceState<String?>(null, item.blobRef) {
-        value = if (item.blobRef.isBlank()) null else runCatching { api.mediaPath("mxc://most.local/${item.blobRef}") }.getOrNull()
-    }
-    return path
+internal fun rememberBlobPath(api: Api, blobRef: String): ContentLoad<String> {
+    if (blobRef.isBlank()) return ContentLoad.Unavailable
+    return rememberContentLoad(api, blobRef) { api.mediaPath("mxc://most.local/$blobRef") }.value
 }
 
 /** Pictures fill the bubble edge to edge; videos and GIFs show their first frame and open on tap. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BubbleMedia(api: Api, item: Item, onLongClick: (() -> Unit)? = null, onError: (String) -> Unit = {}) {
-    val path = blobPath(api, item)
+    val file = rememberBlobPath(api, item.blobRef)
+    val path = file.contentOrNull()
     val open = rememberFileOpener(onError)
-    val frame by produceState<ImageBitmap?>(null, path) {
-        value = path?.let { if (item.isPicture()) decodeImageFile(it, 720) else decodeVideoFrame(it, 720) }
+    val frame = path?.let {
+        rememberContentLoad(it, item.isPicture()) {
+            if (item.isPicture()) decodeImageFile(it, 720) else decodeVideoFrame(it, 720)
+        }.value
     }
-    val img = frame
+    val img = frame?.contentOrNull()
+    val loading = file == ContentLoad.Loading || frame == ContentLoad.Loading
     // Known proportions fix the height before the picture loads, so the list does not shift (the
     // unread divider stays put). Very tall pictures are cropped at 260 by 360.
     val ratio = item.aspectRatio()?.coerceAtLeast(260f / 360f)
@@ -81,7 +82,7 @@ fun BubbleMedia(api: Api, item: Item, onLongClick: (() -> Unit)? = null, onError
     }
     val touch = if (onLongClick == null) Modifier.clickable(enabled = path != null, onClick = openMedia)
     else Modifier.combinedClickable(
-        onClickLabel = "Open photo".takeIf { path != null }, onClick = openMedia,
+        onClickLabel = "Open media".takeIf { path != null }, onClick = openMedia,
         onLongClickLabel = "Message actions", onLongClick = onLongClick,
     )
     // A sticker moves in the bubble (chat-networks.md "Animated emoji and stickers").
@@ -109,9 +110,19 @@ fun BubbleMedia(api: Api, item: Item, onLongClick: (() -> Unit)? = null, onError
                 modifier = sized ?: Modifier.fillMaxWidth().heightIn(max = 360.dp))
         } else {
             Box((sized ?: Modifier.fillMaxWidth().height(160.dp)).background(
-                if (item.isVideo()) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.surfaceDim))
+                if (item.isVideo()) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.surfaceDim),
+                contentAlignment = Alignment.Center) {
+                if (loading) ContentLoadingIndicator(
+                    if (item.isVideo()) "Loading video" else "Loading image",
+                    color = if (item.isVideo()) Color.White else MaterialTheme.colorScheme.primary,
+                ) else if (path == null || !item.isVideo()) Icon(
+                    if (item.isVideo()) Glyphs.Video else Glyphs.Gallery,
+                    contentDescription = if (item.isVideo()) "Video unavailable" else "Image preview unavailable",
+                    tint = if (item.isVideo()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        if (item.isVideo()) {
+        if (item.isVideo() && path != null && !loading) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
                 Text(if (item.isGif()) "GIF" else "▶", color = Color.White, fontSize = if (item.isGif()) 13.sp else 20.sp, fontWeight = FontWeight.Bold)
             }
@@ -129,7 +140,8 @@ fun BubbleMedia(api: Api, item: Item, onLongClick: (() -> Unit)? = null, onError
 /** A voice note: play or pause, the waveform with progress, and the length. */
 @Composable
 fun VoiceNotePlayer(api: Api, item: Item) {
-    val path = blobPath(api, item)
+    val file = rememberBlobPath(api, item.blobRef)
+    val path = file.contentOrNull()
     val player = LocalAudioPlayer.current ?: rememberAudioPlayer()
     val (duration, wave) = item.voiceInfo()
     var playing by remember { mutableStateOf(false) }
@@ -147,7 +159,11 @@ fun VoiceNotePlayer(api: Api, item: Item) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(accent).clickable(enabled = path != null) {
             path?.let { player.toggle(it); playing = player.isPlaying(it) }
         }, contentAlignment = Alignment.Center) {
-            Text(if (playing) "❚❚" else "▶", color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp)
+            when (file) {
+                ContentLoad.Loading -> ContentLoadingIndicator("Loading audio", size = 18.dp, color = MaterialTheme.colorScheme.onPrimary)
+                ContentLoad.Unavailable -> Icon(MenuGlyphs.Warning, "Audio unavailable", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                is ContentLoad.Ready -> Text(if (playing) "❚❚" else "▶", color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp)
+            }
         }
         val bars = wave.ifEmpty { List(40) { 300 } }
         val progress = if (duration > 0) position.intValue.toFloat() / duration else 0f
@@ -168,7 +184,8 @@ fun VoiceNotePlayer(api: Api, item: Item) {
 /** A file or audio file: its name, opening in the system viewer on tap. */
 @Composable
 fun FileChip(api: Api, item: Item, onError: (String) -> Unit = {}) {
-    val path = blobPath(api, item)
+    val file = rememberBlobPath(api, item.blobRef)
+    val path = file.contentOrNull()
     val open = rememberFileOpener(onError)
     Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp).clip(RoundedCornerShape(10.dp))
         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
@@ -180,11 +197,12 @@ fun FileChip(api: Api, item: Item, onError: (String) -> Unit = {}) {
             item.msgType() == "m.audio" -> "🎵"
             else -> "📄"
         }
-        Text(glyph, fontSize = 20.sp)
+        if (file == ContentLoad.Loading) ContentLoadingIndicator("Loading attachment", size = 20.dp)
+        else Text(glyph, fontSize = 20.sp)
         Column(Modifier.padding(start = 8.dp)) {
             Text(item.fileName().ifBlank { "File" }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-            Text(if (path == null) "Not on this device" else "Tap to open", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (file != ContentLoad.Loading) Text(if (path == null) "Not on this device" else "Tap to open",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -202,4 +220,4 @@ fun CardLink(item: Item, openUrl: String) {
 }
 
 /** Whether a bubble shows a file chip: files and audio that are not voice notes, stored here. */
-fun Item.hasFileChip(): Boolean = !redacted && blobRef.isNotBlank() && !isEventFile() && (msgType() == "m.file" || (msgType() == "m.audio" && !isVoiceNote(this)))
+fun Item.hasFileChip(): Boolean = !redacted && !isEventFile() && (msgType() == "m.file" || (msgType() == "m.audio" && !isVoiceNote(this)))

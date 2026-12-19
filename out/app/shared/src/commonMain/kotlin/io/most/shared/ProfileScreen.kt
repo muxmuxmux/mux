@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -144,6 +147,7 @@ internal fun ProfileScreen(
     onVoiceClone: (Long) -> Unit = {},
 ) {
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val lookupProfileId = LocalProfiles.current?.active ?: GlobalProfileId
     var person by remember(personId, profileId) { mutableStateOf<PersonDetail?>(null) }
     var devices by remember(personId, profileId) { mutableStateOf<List<NearbyDeviceProfile>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -153,7 +157,9 @@ internal fun ProfileScreen(
     var choosingName by remember(personId, profileId) { mutableStateOf(false) }
     var editingPhoneName by remember(personId, profileId) { mutableStateOf(false) }
     val saveContact = LocalSaveContact.current
-    var choosingPhoto by remember(personId, profileId) { mutableStateOf(false) }
+    val photoTarget = "$profileId:$personId"
+    var photoPickerTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val choosingPhoto = photoPickerTarget == photoTarget
     var translating by remember(personId) { mutableStateOf(false) }
     var showingRemoteImages by remember { mutableStateOf(false) }
     var loadsRemoteImages by remember(personId) { mutableStateOf(false) }
@@ -227,24 +233,29 @@ internal fun ProfileScreen(
         }
     }
     val active = LocalScreenActive.current
-    val importedLinkedIn = person?.takeUnless { it.isSelf }?.identities.orEmpty()
-        .any { it.network == "linkedin" && it.nativeId.startsWith("owner/") }
-    var linkedInStatus by remember(personId, profileId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(api, personId, profileId, active, importedLinkedIn) {
-        if (!active || !importedLinkedIn) return@LaunchedEffect
-        linkedInStatus = "checking"
-        val result = try {
-            api.openLinkedInProfile(personId, profileId)
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            LinkedInOpenResult("unavailable")
-        }
-        linkedInStatus = result.state
-        if (result.state == "available" && result.personId > 0) {
-            if (result.personId != personId) onPersonRegrouped(result.personId) else {
+    val connections = rememberProfileConnections(api, personId, profileId, person?.avatar.orEmpty(),
+        enabled = graphOn && person?.isSelf == false, active = active)
+    LaunchedEffect(photoTarget, active, gone) {
+        if (!active || gone || photoPickerTarget != photoTarget) photoPickerTarget = null
+    }
+    val canCheckLinkedProfiles = active && person?.let { it.id == personId && !it.isSelf } == true
+    var checkingLinkedProfiles by remember(api, personId, lookupProfileId) { mutableStateOf(false) }
+    var linkedInResolved by remember(api, personId, lookupProfileId) { mutableStateOf(false) }
+    LaunchedEffect(api, personId, lookupProfileId, canCheckLinkedProfiles) {
+        if (!canCheckLinkedProfiles) return@LaunchedEffect
+        checkingLinkedProfiles = true
+        try {
+            val checked = api.openPersonProfile(personId, lookupProfileId)
+            linkedInResolved = checked.linkedInResolved
+            if (checked.personId > 0 && checked.personId != personId) onPersonRegrouped(checked.personId)
+            else {
                 load()
                 loadFacts()
             }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        } finally {
+            checkingLinkedProfiles = false
         }
     }
     fun act(block: suspend () -> Unit) {
@@ -325,7 +336,9 @@ internal fun ProfileScreen(
         p?.identities?.any { it.id == id && it.isNearbyDeviceIdentity() } == true
     }
     val clipboard = LocalClipboardManager.current
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, floatingActionButton = {
+        ReportMuxPageSelection(muxAIPersonPage(p, MuxAIPage.PersonProfile))
+    }, topBar = {
         TopAppBar(
             title = { Text(if (p?.isSelf == true) "My profile" else "Contact") },
             navigationIcon = { BackIconButton(onBack) },
@@ -348,8 +361,8 @@ internal fun ProfileScreen(
                     }) { a ->
                         val chatIds = p.channels.filter { it.network !in EmailNetworks }.map { it.id }
                         when (a) {
-                            ProfileAction.Pin -> act { api.pin(p.threadId) }
-                            ProfileAction.Unpin -> act { api.unpin(p.threadId) }
+                            ProfileAction.Pin -> act { api.pin(p.threadId, profileId) }
+                            ProfileAction.Unpin -> act { api.unpin(p.threadId, profileId) }
                             ProfileAction.AllActivity -> onAllActivity(p.id)
                             ProfileAction.ChooseName -> choosingName = true
                             ProfileAction.SaveToPhone -> saveContact?.invoke(SaveContactRequest(
@@ -359,7 +372,7 @@ internal fun ProfileScreen(
                                 phone = p.identities.firstNotNullOfOrNull { it.phones.firstOrNull() }.orEmpty(),
                                 email = p.identities.firstNotNullOfOrNull { it.emails.firstOrNull() }.orEmpty(), existing = true))
                             ProfileAction.EditPhoneName -> editingPhoneName = true
-                            ProfileAction.ChoosePhoto -> choosingPhoto = true
+                            ProfileAction.ChoosePhoto -> photoPickerTarget = photoTarget
                             // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                             ProfileAction.Merge -> onEdit(p.id)
                             ProfileAction.Compare -> onCompare?.invoke(p.id)
@@ -402,8 +415,17 @@ internal fun ProfileScreen(
             } else Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
             return@Scaffold
         }
-        if (choosingPhoto) {
-            ProfileChoosePhoto(api, p, onReload = { scope.launch { load() } }, onDismiss = { choosingPhoto = false })
+        if (choosingPhoto && active && !gone) {
+            key(photoTarget) {
+                ProfileChoosePhoto(api, p, onReload = {
+                    try {
+                        person = api.person(personId, profileId)
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        scope.launch { load() }
+                    }
+                }, onDismiss = { photoPickerTarget = null })
+            }
         }
         if (choosingName) {
             ChooseNameDialog(p, onSave = { choice -> api.setPersonName(p.id, choice); load() },
@@ -435,22 +457,42 @@ internal fun ProfileScreen(
                 city = onOpenMap.takeIf { graphOn },
                 map = mapPreview.takeIf { graphOn && details.combinedSourcesVisible },
                 address = onOpenAddressMap,
+                discordProfile = { nativeId -> scope.launch {
+                    val identity = p.identities.singleOrNull { it.network == "discord" && it.nativeId == nativeId }
+                    val url = try {
+                        identity?.let { exact -> api.connectOptions(p.id, profileId).singleOrNull {
+                            it.network == "discord" && it.identityId == exact.id && it.url.isNotBlank()
+                        }?.url }
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        null
+                    }
+                    if (url == null) snackbar.showSnackbar("An exact Discord chat link is unavailable.")
+                    else Links.tap(url)
+                } },
             )
-            val placePredicates = setOf("photo_place", "photo_home", "lives_at", "lives_in")
-            val photoPredicates = setOf("photos", "known_since")
+            val shownDetails = details.copy(fields = details.fields.filterNot {
+                it.kind == "name" && it.value.trim().equals(p.displayName.trim(), ignoreCase = true)
+            })
+            val factsBySection = facts.groupBy { profileFactSection(it.predicate) }
+            val aboutFacts = factsBySection[ProfileSection.About].orEmpty()
+            val workFacts = factsBySection[ProfileSection.Work].orEmpty()
+            val channelFacts = factsBySection[ProfileSection.Channels].orEmpty()
+            val photoFacts = factsBySection[ProfileSection.Photos].orEmpty()
+            val placeFacts = factsBySection[ProfileSection.Places].orEmpty()
             val content = ProfileContent(
                 isSelf = p.isSelf, identityRows = rows.size,
                 reachable = p.newChats.count { it.available || it.network == "steam" }, graphOn = graphOn,
-                aboutFacts = facts.count { it.predicate !in placePredicates && it.predicate !in photoPredicates }, showContactLanguage = !p.isSelf,
-                contactFields = details.fields.mapTo(mutableSetOf()) { detailSection(it.kind) },
-                places = facts.count { it.predicate in placePredicates } + if (graphOn && details.combinedSourcesVisible) 1 else 0,
+                aboutFacts = aboutFacts.size, showContactLanguage = !p.isSelf,
+                contactFields = shownDetails.fields.mapTo(mutableSetOf()) { detailSection(it.kind) },
+                places = placeFacts.size + if (graphOn && details.combinedSourcesVisible) 1 else 0,
                 github = graphOn && p.identities.any { it.network == "github" },
+                workFacts = workFacts.isNotEmpty(), channelFacts = channelFacts.isNotEmpty(),
                 googlePhotos = details.hasPhotos,
                 hasMap = details.combinedSourcesVisible && mapPreview?.points?.isNotEmpty() == true,
             )
             val sections = profileSections(content)
-            val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses"
-            else profileSummary(facts, p.networks.map { networkLabel(it) })
+            val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses" else ""
             // One column, edge to edge on a phone and at most 720 dp wide, centred, on a wide window.
             LazyColumn(Modifier.padding(padding).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 item(key = "header") {
@@ -459,7 +501,7 @@ internal fun ProfileScreen(
                             api, p, emails, summary, stories, onStory = { storyAt = stories.getOrNull(it)?.key },
                             onName = { choosingName = true },
                             onPhoto = {
-                                if (p.avatar.isBlank()) choosingPhoto = true
+                                if (p.avatar.isBlank()) photoPickerTarget = photoTarget
                                 else scope.launch {
                                     val path = api.mediaPath(p.avatar)
                                     if (path.isNullOrBlank()) snackbar.showSnackbar("Photo unavailable")
@@ -471,24 +513,20 @@ internal fun ProfileScreen(
                         )
                         if (!p.isSelf) {
                             // The Connect row (people.md "Connect and add").
-                            androidx.compose.runtime.key(linkedInStatus == "available") {
+                            androidx.compose.runtime.key(linkedInResolved) {
                                 ConnectRow(api, p.id, p.displayName, profileId,
                                     onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
                                     onDone = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                                    onOpenConversation = { conv -> onOpenConversation(conv, p.displayName) })
+                                    onOpenConversation = { conv -> onOpenConversation(conv, p.displayName) },
+                                    onOpenSavedContact = details.onOpenSavedContact)
                             }
                         }
-                        if (importedLinkedIn) {
-                            val status = when (linkedInStatus) {
-                                "checking" -> "Checking LinkedIn…"
-                                "available" -> "Live LinkedIn details available"
-                                "unavailable" -> "Live LinkedIn details unavailable"
-                                else -> null
-                            }
-                            if (status != null) {
-                                Text(status, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (checkingLinkedProfiles) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp))
+                        }
+                        if (details.canEdit) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = details.onEdit) { Text("Edit details") }
                             }
                         }
                         marks?.takeIf { (it.hidden || it.blocked) && !p.isSelf }?.let { m ->
@@ -516,6 +554,8 @@ internal fun ProfileScreen(
                         Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                             when (section) {
                                 ProfileSection.Channels -> ProfileCard(section) {
+                                    ContactFieldRows(shownDetails, section, fieldActions)
+                                    ProfileGraphFacts(api, p.id, channelFacts, onOpenDate = onOpenDate)
                                     devices.forEach { device ->
                                         androidx.compose.runtime.key(device.identityId, device.conversationId) {
                                             NearbyDeviceIdentity(api, device, profileId,
@@ -537,19 +577,16 @@ internal fun ProfileScreen(
                                         val remaining = row.identities.filterNot { it.id in deviceIDs }
                                         if (remaining.isEmpty()) null else row.copy(identities = remaining)
                                     }
-                                    ChannelsAndIdentities(api, p, profileId, ordinaryRows, onOpenConversation, onMessageSteam, onMarkMine = { ids ->
+                                    ChannelsAndIdentities(api, p, profileId, ordinaryRows, shownDetails.fields, onOpenConversation, onMessageSteam, onMarkMine = { ids ->
                                         act { api.markSelf(identityIds = ids) }
                                     }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
                                 }
-                                ProfileSection.About -> ProfileCard(section, action = {
-                                    if (details.canEdit) TextButton(onClick = details.onEdit) { Text("Edit") }
-                                }) {
+                                ProfileSection.About -> ProfileCard(section) {
                                     details.error?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp),
                                         color = MaterialTheme.colorScheme.error) }
-                                    ContactFieldRows(details, section, fieldActions)
+                                    ContactFieldRows(shownDetails, section, fieldActions)
                                     if (!p.isSelf) ProfileLanguage(chosenLanguage, inferredLanguage, identifyingLanguage)
-                                    ProfileGraphFacts(api, p.id, facts.filter { it.predicate !in placePredicates &&
-                                        it.predicate !in photoPredicates && it.predicate != "works_at" && it.predicate != "connected_since" }, onOpenDate = onOpenDate)
+                                    ProfileGraphFacts(api, p.id, aboutFacts, onOpenDate = onOpenDate)
                                     if (!p.isSelf) SignatureSuggestions(api, p.id, profileId)
                                     if (details.combinedSourcesVisible) GraphLifeEvents(api, p.id, onOpenConversation)
                                     keep?.let { current ->
@@ -561,35 +598,35 @@ internal fun ProfileScreen(
                                         }, onCadence = { days -> changeKeep { api.graphCadence(p.id, days) } })
                                     }
                                 }
-                                ProfileSection.Contact -> ProfileCard(section) { ContactFieldRows(details, section, fieldActions) }
+                                ProfileSection.Contact -> ProfileCard(section) { ContactFieldRows(shownDetails, section, fieldActions) }
                                 ProfileSection.Work -> ProfileCard(section) {
-                                    ContactFieldRows(details, section, fieldActions)
+                                    ContactFieldRows(shownDetails, section, fieldActions)
+                                    ProfileGraphFacts(api, p.id, workFacts)
                                     GraphGitHub(api, p.id, profileId)
                                 }
                                 // Photos with <name> (google-photos.md "Photos with a person").
                                 ProfileSection.Photos -> ProfileCard(section, action = {
                                     TextButton(onClick = { onOpenPhotos(p.id, p.displayName) }) { Text("See all") }
                                 }) {
-                                    ProfileGraphFacts(api, p.id, facts.filter { it.predicate in photoPredicates })
-                                    GPhotosPersonStrip(api, p.id, p.displayName, showSummary = facts.none { it.predicate == "photos" })
+                                    ProfileGraphFacts(api, p.id, photoFacts)
+                                    GPhotosPersonStrip(api, p.id, p.displayName, showSummary = photoFacts.none { it.predicate == "photos" },
+                                        showInlineAll = false)
                                     // Phone photos that may show them (google-photos.md "May be in this photo").
                                     GPhotosNearStrip(api, p.id, p.displayName)
                                 }
                                 ProfileSection.Places -> ProfileCard(section) {
-                                    ContactFieldRows(details, section, fieldActions)
-                                    ProfileGraphFacts(api, p.id, facts.filter { it.predicate in placePredicates && (it.predicate != "lives_at" ||
-                                        details.fields.none { field -> field.kind == "postal" && field.value == it.text }) },
+                                    if (content.hasMap) mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(it) } }
+                                    ContactFieldRows(shownDetails, section, fieldActions)
+                                    ProfileGraphFacts(api, p.id, placeFacts.filter { it.predicate != "lives_at" ||
+                                        shownDetails.fields.none { field -> field.kind == "postal" && field.value == it.text } }.map { fact ->
+                                            if (fact.predicate == "photo_place") fact.copy(label = "From photos") else fact
+                                        },
                                         onMap = onOpenMap, location = graphOn && details.combinedSourcesVisible, onPickOnMap = onPickLocation,
                                         onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
                                 }
-                                ProfileSection.Map -> Column {
-                                    ProfileCard(section) {
-                                        mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(it) } }
-                                    }
-                                }
                                 ProfileSection.Connections -> Column {
                                     ProfileCard(section) {
-                                        GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile) { onOpenPersonGraph(p.id) }
+                                        GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, connections, onOpenProfile) { onOpenPersonGraph(p.id) }
                                     }
                                 }
                             }
@@ -738,7 +775,7 @@ private fun ProfileHeader(
 
 /** Choose photo for the person (views.md "Choose photo"), with their sender logos and Google Photos. */
 @Composable
-private fun ProfileChoosePhoto(api: Api, p: PersonDetail, onReload: () -> Unit, onDismiss: () -> Unit) {
+private fun ProfileChoosePhoto(api: Api, p: PersonDetail, onReload: suspend () -> Unit, onDismiss: () -> Unit) {
     // The person's sender logos: read at once, then the website icon is fetched while the picker is open.
     var logoOptions by remember(p.id) { mutableStateOf<PersonLogoOptions?>(null) }
     LaunchedEffect(p.id) {
@@ -780,6 +817,7 @@ private fun ChannelsAndIdentities(
     p: PersonDetail,
     profileId: String,
     rows: List<IdentityRow>,
+    contactFields: List<ContactField>,
     onOpenConversation: (Long, String) -> Unit,
     onMessageSteam: (Long, NewChatOption) -> Unit,
     onMarkMine: (List<Long>) -> Unit,
@@ -804,7 +842,7 @@ private fun ChannelsAndIdentities(
             val routes = rowRoutes(row)
             val inline = routes.singleOrNull()
             val remove: (() -> Unit)? = if (detachable(row)) ({ detaching = row }) else null
-            IdentityRowItem(p, row, onMarkMine, onCopy, remove, inline, inline?.channel == p.defaultChannel,
+            IdentityRowItem(p, row, profileIdentityHandles(row, contactFields), onMarkMine, onCopy, remove, inline, inline?.channel == p.defaultChannel,
                 onSetDefault = inline?.let { route -> { changeDefault(route) } })
             if (inline == null) {
                 for (route in routes) ProfileDefaultRouteRow(route, p.defaultChannel == route.channel, { changeDefault(route) }, remove)
@@ -836,7 +874,8 @@ private fun ChannelsAndIdentities(
 /** A compact identity row: glyph, name, handles and how it is linked, with its own ⋮. */
 @Composable
 private fun IdentityRowItem(
-    p: PersonDetail, row: IdentityRow, onMarkMine: (List<Long>) -> Unit, onCopy: (String) -> Unit, onRemove: (() -> Unit)?,
+    p: PersonDetail, row: IdentityRow, visibleHandles: List<String>, onMarkMine: (List<Long>) -> Unit,
+    onCopy: (String) -> Unit, onRemove: (() -> Unit)?,
     route: PersonDefaultRoute?, isDefault: Boolean, onSetDefault: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -845,7 +884,7 @@ private fun IdentityRowItem(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(row.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val handles = row.handles.joinToString(", ").takeIf { it.isNotBlank() && it != row.name }
+            val handles = visibleHandles.joinToString(", ").takeIf { it.isNotBlank() && it != row.name }
             Text(listOfNotNull(networkLabel(row.network), handles).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (route != null) {

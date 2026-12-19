@@ -1105,25 +1105,26 @@ type applyOpts struct {
 
 // row is a stored tracking.
 type row struct {
-	id     int64
-	convID int64
-	kind   string
-	card   trk.Details
-	svc    string
-	ref    string
+	id        int64
+	convID    int64
+	kind      string
+	card      trk.Details
+	cardJSON  string
+	updatedTS int64
+	svc       string
+	ref       string
 }
 
 func (e *Engine) loadRow(ctx context.Context, id int64) (*row, error) {
 	r := &row{id: id}
-	var card string
-	err := e.st().DB.QueryRowContext(ctx, `SELECT conversation_id, kind, card, service, service_ref FROM most_tracking WHERE id = ?`, id).
-		Scan(&r.convID, &r.kind, &card, &r.svc, &r.ref)
+	err := e.st().DB.QueryRowContext(ctx, `SELECT conversation_id,kind,card,service,service_ref,updated_ts FROM most_tracking WHERE id=?`, id).
+		Scan(&r.convID, &r.kind, &r.cardJSON, &r.svc, &r.ref, &r.updatedTS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
-	_ = json.Unmarshal([]byte(card), &r.card)
+	_ = json.Unmarshal([]byte(r.cardJSON), &r.card)
 	return r, nil
 }
 
@@ -1582,29 +1583,46 @@ func (e *Engine) link(ctx context.Context, id int64, s *source, f trk.Finding, a
 	return true, nil
 }
 
-// recompute folds a tracking's card from its authenticated sources and stores it with its title.
+var errTrackingCardChanged = errors.New("Tracking card changed while folding evidence")
+
+// recompute folds authenticated evidence, retrying if an approval or another fold published
+// a different card after this fold read its starting state.
 func (e *Engine) recompute(ctx context.Context, id int64) (before, after trk.Details, err error) {
+	for range 3 {
+		before, after, err = e.recomputeCurrent(ctx, id)
+		if !errors.Is(err, errTrackingCardChanged) {
+			return before, after, err
+		}
+	}
+	return before, after, err
+}
+
+func (e *Engine) recomputeCurrent(ctx context.Context, id int64) (before, after trk.Details, err error) {
 	st := e.st()
 	r, err := e.loadRow(ctx, id)
 	if err != nil || r == nil {
 		return before, after, err
 	}
 	before = r.card
-	rows, err := st.DB.QueryContext(ctx, `SELECT ts, finding FROM most_tracking_source WHERE tracking_id = ? AND authenticated = 1 ORDER BY ts, item_native_id`, id)
+	rows, err := st.DB.QueryContext(ctx, `SELECT ts,item_native_id,finding FROM most_tracking_source WHERE tracking_id=? AND authenticated=1 ORDER BY ts,item_native_id`, id)
 	if err != nil {
 		return before, after, err
 	}
 	var ev []trk.Evidence
 	for rows.Next() {
 		var ts int64
-		var fj string
-		if rows.Scan(&ts, &fj) != nil {
+		var nativeID, fj string
+		if rows.Scan(&ts, &nativeID, &fj) != nil {
 			continue
 		}
 		var f trk.Finding
 		if json.Unmarshal([]byte(fj), &f) == nil {
-			ev = append(ev, trk.Evidence{TS: ts, Finding: f})
+			ev = append(ev, trk.Evidence{TS: ts, SourceID: nativeID, Finding: f})
 		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return before, after, err
 	}
 	rows.Close()
 	if len(ev) == 0 {
@@ -1623,9 +1641,16 @@ func (e *Engine) recompute(ctx context.Context, id int64) (before, after trk.Det
 	}
 	cj, _ := json.Marshal(after)
 	next := e.nextPoll(ctx, &after, r)
-	if _, err = st.DB.ExecContext(ctx, `UPDATE most_tracking SET card = ?, status = ?, start_ts = ?, end_ts = ?, done_ts = ?, next_poll_ts = ?, updated_ts = ? WHERE id = ?`,
-		string(cj), after.Status, start, end, done, next, e.o.Now().UnixMilli(), id); err != nil {
+	res, err := st.DB.ExecContext(ctx, `UPDATE most_tracking SET card=?,status=?,start_ts=?,end_ts=?,done_ts=?,next_poll_ts=?,updated_ts=?
+		WHERE id=? AND card=? AND updated_ts=?`, string(cj), after.Status, start, end, done, next, e.o.Now().UnixMilli(),
+		id, r.cardJSON, r.updatedTS)
+	if err != nil {
 		return before, after, err
+	}
+	if changed, err := res.RowsAffected(); err != nil {
+		return before, after, err
+	} else if changed != 1 {
+		return before, after, errTrackingCardChanged
 	}
 	if t := trk.Title(&after); t != trk.Title(&before) || before.Kind == "" {
 		_ = st.SetConversationTitle(ctx, r.convID, t)

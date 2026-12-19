@@ -74,6 +74,7 @@ func (c *Core) listProfiles(ctx context.Context) (*profileList, error) {
 // profilesChanged tells the UI that profiles, and so every scoped list, changed, and re-arms the
 // timer for summary edges.
 func (c *Core) profilesChanged() {
+	c.calendarReminderAvatarGeneration.Add(1)
 	c.publish(map[string]any{"type": "profiles.changed"})
 	c.publishHubChanged()
 	c.publishNextTimer()

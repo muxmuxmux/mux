@@ -94,6 +94,10 @@ enum MacNativeSourcesTests {
         precondition(rows[1]["files"] as? [String] == ["Memo.txt"])
         let resumed = try source.page(after: 3)
         precondition((resumed["rows"] as? [[String: Any]])?.isEmpty == true)
+        let historical = try source.page(after: 0, through: 2)
+        let historicalRows = historical["rows"] as! [[String: Any]]
+        precondition(historical["through"] as? Int64 == 2 && historicalRows.count == 1)
+        precondition(historicalRows[0]["guid"] as? String == "im")
         print("Mac Contacts permission and cancellation, and read-only Messages snapshot, scope and resume fixtures passed.")
     }
 }

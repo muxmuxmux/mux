@@ -284,8 +284,10 @@ A person's profile offers **Follow** for their GitHub login (see
 [people.md](people.md#connect-and-add)) only on a signed-in account whose token GitHub lists with
 `user` or `user:follow` in `X-OAuth-Scopes`; `mux` never asks for that scope itself, so on other
 accounts the profile offers **Open on GitHub**. Follow is one `PUT /user/following/{login}` on the
-user's confirmed tap, paced like the other writes and logged in the person's history. Opening a
-profile makes no GitHub call, so **Following** shows mux's own last confirmed follow.
+user's confirmed tap, paced like the other writes and logged in the person's history. **Following**
+shows mux's own last confirmed follow. Opening the contact profile can refresh public fields for the
+exact login when the connected account participated in a shared discussion in the active profile.
+This uses that account's existing lookup budget and cooldown.
 
 ## Rendering
 

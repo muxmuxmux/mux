@@ -162,7 +162,7 @@ private fun CalendarEventCalendarLabel(name: String, accent: Color) {
 
 @Composable
 internal fun CalendarCompactEvent(
-    event: CalendarOccurrence, zone: String, calendarName: String, accent: Color,
+    api: Api, event: CalendarOccurrence, members: List<AvatarMember>, zone: String, calendarName: String, accent: Color,
     onOpen: (() -> Unit)?, meetingAction: (() -> Unit)?, meetingLabel: String,
 ) {
     val shape = RoundedCornerShape(18.dp)
@@ -175,13 +175,8 @@ internal fun CalendarCompactEvent(
                 else Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open event details", onClick = onOpen)
             Row(openCard.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val occasion = remember(event.title) { calendarOccasion(event.title) }
-                if (occasion != null) CalendarEventArtwork(occasion, Modifier.size(58.dp).clip(RoundedCornerShape(12.dp)))
-                else Box(Modifier.size(44.dp).background(accent.copy(alpha = .16f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Glyphs.Event, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-                }
+                CalendarEventPicture(members, api, title = event.title, eventType = event.eventType,
+                    allDay = event.allDay, pictureUri = event.pictureUri)
                 Column(Modifier.weight(1f)) { CalendarEventHeading(event, zone, calendarName, accent, compact = true) }
             }
             if (meetingAction != null) TextButton(onClick = meetingAction) { Text(meetingLabel) }
@@ -210,7 +205,13 @@ internal fun CalendarEventDetailContent(api: Api, detail: CalendarEventDetail) {
     val calendar = detail.calendar
     val name = calendar?.label ?: detail.calendarName
     val accent = if (calendar == null) detail.color ?: MaterialTheme.colorScheme.primary else calendarColor(calendar)
-    val occasion = remember(event.title) { calendarOccasion(event.title) }
+    val occasion = remember(event.title, event.eventType) {
+        if (event.eventType == "birthday") EventOccasion.Birthday else calendarOccasion(event.title)
+    }
+    val payload = detail.avatarItem?.eventPayload()
+    val participants = remember(event.organizer, detail.details) { calendarParticipants(event.organizer, detail.details) }
+    val contacts = rememberCalendarParticipantContacts(api, event.key, participants, detail.avatarItem)
+    val members = remember(participants, contacts) { calendarParticipantFaces(participants, contacts) }
     val openUrl = rememberUrlOpener {}
     val sourceOpener = LocalCalendarOpenSource.current
     val snapshotMeetingUrl = detail.meetingUrl.takeUnless { detail.native }.orEmpty()
@@ -226,7 +227,8 @@ internal fun CalendarEventDetailContent(api: Api, detail: CalendarEventDetail) {
         }
         Row(Modifier.fillMaxWidth().padding(top = if (occasion == null) 8.dp else 20.dp, bottom = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.padding(top = 10.dp).size(10.dp).background(accent, CircleShape))
+            CalendarEventPicture(members, api, title = event.title, eventType = event.eventType,
+                allDay = event.allDay, pictureUri = event.pictureUri.ifBlank { payload?.pictureUri.orEmpty() })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 CalendarEventHeading(event, detail.zone, name, accent, compact = false)
                 if (!event.allDay && event.zone.isNotBlank() && event.zone != detail.zone) {
@@ -249,8 +251,8 @@ internal fun CalendarEventDetailContent(api: Api, detail: CalendarEventDetail) {
         if (event.location.isNotBlank() && event.location != meeting?.second) {
             EventSection(Glyphs.Place) { CalendarLocation(event.location) }
         }
-        if (calendarParticipants(event.organizer, detail.details).isNotEmpty()) {
-            EventSection(Glyphs.Group) { CalendarParticipants(api, event.organizer, detail.details) }
+        if (participants.isNotEmpty()) {
+            EventSection(Glyphs.Group) { CalendarParticipantCards(api, participants, contacts) }
         }
         detail.details?.reminders?.takeIf { it.isNotEmpty() }?.let { alerts ->
             EventSection(Glyphs.Snooze) {

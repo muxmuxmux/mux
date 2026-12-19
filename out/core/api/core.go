@@ -49,12 +49,17 @@ const Version = "0.1.0"
 
 // Config is the JSON passed to most_init.
 type Config struct {
+	analyzerEngine     analyzerLocalEngine
+	analyzerConditions func() analyzerHostConditions
 	// InstagramArchiveCookies resolves the current WebView session for one approved download URL.
 	InstagramArchiveCookies func(location, profile string) (string, bool) `json:"-"`
 	MacHost                 bool                                          `json:"mac_host,omitempty"`
-	SteamAndroid            bool                                          `json:"steam_android,omitempty"`
-	DataDir                 string                                        `json:"data_dir"`
-	CacheDir                string                                        `json:"cache_dir,omitempty"`
+	// AndroidHost is set by the native library. Steam support is a separate capability.
+	AndroidHost          bool   `json:"-"`
+	SteamAndroid         bool   `json:"steam_android,omitempty"`
+	DataDir              string `json:"data_dir"`
+	CacheDir             string `json:"cache_dir,omitempty"`
+	AnalyzerOwnershipDir string `json:"analyzer_ownership_dir,omitempty"`
 	// Networks to run; empty means every linked network.
 	Networks         []string `json:"networks,omitempty"`
 	LogLevel         string   `json:"log_level,omitempty"`
@@ -113,6 +118,7 @@ type bridgeHandle struct {
 type Core struct {
 	avatarSelected   chan selectedAvatar
 	avatarVisible    chan avatarDemand
+	avatarWake       chan struct{}
 	rootLock         *os.File
 	callMu           sync.Mutex
 	callWG           sync.WaitGroup
@@ -120,6 +126,7 @@ type Core struct {
 	shutdownOnce     sync.Once
 	historyMu        sync.Mutex
 	historyRunning   bool
+	metaArchiveWork  metaArchiveWork
 	encHist          encHistoryRuntime
 	steamMu          sync.Mutex
 	muxai            muxAIState
@@ -166,6 +173,7 @@ type Core struct {
 	unsub                  unsubHooks
 	emailReportMu          sync.Mutex
 	chatBlockingMu         sync.Mutex
+	networkExpiryMu        sync.Mutex
 	calendarReplyTransport func(accountID string) calendarReplyTransport
 
 	ctx    context.Context
@@ -217,8 +225,12 @@ type Core struct {
 	people *people.Engine
 	// peopleReads answers people search over the read pool, so search never waits for a
 	// recomputation or another writer (architecture.md "The UI's reads").
-	peopleReads *people.Engine
-	peopleDirty chan struct{}
+	peopleReads     *people.Engine
+	peopleDirty     chan struct{}
+	searchIndexWake chan struct{}
+	searchIndexWG   sync.WaitGroup
+	// A prepared Calendar reminder picture cannot outlive its participant or profile evidence.
+	calendarReminderAvatarGeneration atomic.Uint64
 	// graphSettle publishes graph.changed once people changes settle (graphPeopleChanged).
 	graphSettleMu        sync.Mutex
 	graphSettleFirst     time.Time
@@ -229,14 +241,19 @@ type Core struct {
 	suggestionSettingsMu sync.Mutex
 
 	// Native sources (email.md): credentials and the running Gmail accounts.
-	secrets             secrets.Store
-	archiveMu           sync.Mutex
-	archiveReviews      map[string]*archiveTransferReview
-	archiveScratchReady bool
-	gmail               map[string]*gmailHandle
-	gmailServers        gmailServers
-	genericMailMu       sync.Mutex
-	sourcesWG           sync.WaitGroup
+	secrets              secrets.Store
+	analyzerOwnerMu      sync.Mutex
+	analyzerOwnerAnchors map[string]analyzerOwnerAnchor
+	archiveMu            sync.Mutex
+	archiveReviews       map[string]*archiveTransferReview
+	archiveScratchReady  bool
+	gmail                map[string]*gmailHandle
+	gmailServers         gmailServers
+	genericMailMu        sync.Mutex
+	sourcesWG            sync.WaitGroup
+	analyzerWorking      atomic.Pointer[analyzerOpportunity]
+	nativeAnalyzer       AnalyzerNativeHost
+	nativeAnalyzerSample atomic.Pointer[analyzerHostConditions]
 	// tracking is the Tracking source (tracking.md); trk its scan and poll state.
 	tracking *srctracking.Engine
 	trk      trackingState
@@ -257,6 +274,8 @@ type Core struct {
 	bitchat bitchatRuntime
 	// localsend is the opt-in LocalSend peer on the local network (localsend.go).
 	localsend localsendRuntime
+	// deviceSync owns the opt-in paired history transport.
+	deviceSync *deviceSyncRuntime
 	// kdeconnect is the opt-in KDE Connect device (kdeconnect.go).
 	kdeconnect kdeconnectRuntime
 	// nearbyHealth drives LocalSend's and KDE Connect's checks from events (nearby_health.go).
@@ -268,10 +287,12 @@ type Core struct {
 	drafts       drafts
 	reminderWake chan struct{}
 	// refresher paces the hub's pull-to-refresh (hub_refresh.go).
-	refresher        hubRefresher
-	reminderMu       sync.Mutex
-	summaryMu        sync.Mutex // one profile-summary pass at a time
-	noticeCategoryMu sync.Mutex
+	refresher                 hubRefresher
+	reminderMu                sync.Mutex
+	summaryMu                 sync.Mutex // one profile-summary pass at a time
+	desktopNotificationGrants desktopNotificationGrants
+	matterNotices             matterNotices
+	noticeCategoryMu          sync.Mutex
 
 	// graph is Graph (graph.go, graph.md): optional, in its own graph.db; nil only if it failed to open.
 	graph *graph.Graph
@@ -280,14 +301,18 @@ type Core struct {
 	// graphFetching is set while Graph's calendar feeds are fetched (graph.go).
 	graphFetching atomic.Bool
 	// graphTG schedules Graph's Telegram story and birthday polls (graphstories.go).
-	profileReadMu   sync.Mutex
-	lastProfileRead time.Time
-	graphTG         graphTelegram
-	graphInstagram  sync.Mutex
+	profileReadMu         sync.Mutex
+	lastProfileRead       time.Time
+	graphTG               graphTelegram
+	graphInstagramRefresh sync.Mutex
+	instagramStories      instagramStoryRequests
+	instagramSessionMu    sync.Mutex // serializes explicit Instagram sign-in, logout and reconnect
+	storyViewers          storyViewers
 	// storyRefreshWait holds open/resume story refreshes until a bridge connects.
 	storyRefreshWait storyRefreshWait
 	graphMessenger   sync.Mutex
 	storyPrefetch    storyPrefetch
+	accountStories   accountStoryRequests
 	// graphTGLogin replaces bridgeLogin for Graph's Telegram polls in tests.
 	graphTGLogin func(*store.Account) (*bridgev2.UserLogin, error)
 
@@ -346,11 +371,13 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	c := &Core{rootLock: rootLock, cfg: cfg, startedAt: time.Now(), bridges: map[string]*bridgeHandle{}, logins: map[string]*loginSession{}, gmail: map[string]*gmailHandle{},
-		avatarSelected: make(chan selectedAvatar, searchAvatarLimit),
-		avatarVisible:  make(chan avatarDemand, 64),
-		reminderWake:   make(chan struct{}, 1),
-		encHist:        encHistoryRuntime{wake: make(chan struct{}, 1)},
-		broadcastWake:  make(chan struct{}, 1)}
+		avatarSelected:  make(chan selectedAvatar, searchAvatarLimit),
+		avatarVisible:   make(chan avatarDemand, 64),
+		avatarWake:      make(chan struct{}, 1),
+		reminderWake:    make(chan struct{}, 1),
+		encHist:         encHistoryRuntime{wake: make(chan struct{}, 1)},
+		broadcastWake:   make(chan struct{}, 1),
+		searchIndexWake: make(chan struct{}, 1)}
 	c.keeper = newLoginKeeper(c.restartLogin)
 	// The mux assistant reaches ChatGPT sign-ins through the registry that owns their refresh lock.
 	c.muxai.chatgpt = c.chatgptForInference
@@ -381,6 +408,10 @@ func New(cfg Config) (*Core, error) {
 		_ = c.db.Close()
 		c.closeLog()
 		return nil, fmt.Errorf("upgrade store: %w", err)
+	}
+	// Reconcile reached Calendar activity before the Inbox can read a saved sort time.
+	if _, err = c.Store.RefreshEventActivity(c.ctx, c.now().UnixMilli()); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to initialize event activity")
 	}
 	if err = c.Store.ClearDiscordPresence(c.ctx); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to clear cached Discord presence")
@@ -434,6 +465,11 @@ func New(cfg Config) (*Core, error) {
 		c.closeLog()
 		return nil, fmt.Errorf("open secret store: %w", err)
 	}
+	if err = c.loadAnalyzerOwnerAnchors(); err != nil {
+		c.closeDB()
+		c.closeLog()
+		return nil, fmt.Errorf("open Analyzer ownership anchors: %w", err)
+	}
 	c.reclaimExpiredStatusMedia()
 	c.openGraph()
 	c.startPeople()
@@ -462,6 +498,7 @@ func New(cfg Config) (*Core, error) {
 	if cfg.OnEvent != nil {
 		c.SetEventHandler(cfg.OnEvent)
 	}
+	c.startDeviceSync()
 	c.startWG.Add(1)
 	go func() {
 		defer c.startWG.Done()
@@ -617,6 +654,16 @@ func (c *Core) SetEventHandler(fn func([]byte)) {
 }
 
 func (c *Core) publish(evt map[string]any) {
+	switch evt["type"] {
+	case "profiles.changed":
+		c.cancelAnalyzerOpportunity("analyzer_access_changed")
+	case "prefs.changed":
+		if evt["key"] == "profile.active" {
+			c.cancelAnalyzerOpportunity("active_profile_changed")
+		}
+	case "item.changed", "conversation.removed", "conversation.deleted":
+		c.analyzerSourceChanged(evt)
+	}
 	fn := c.emit.Load()
 	if fn == nil {
 		return
@@ -687,6 +734,9 @@ func (c *Core) startAll() {
 	c.ready = true
 	c.mu.Unlock()
 	c.publish(map[string]any{"type": "core.ready"})
+	// Initial bridge startup has first use of the shared SQLite writer. Repair requests queue
+	// on searchIndexWake until the worker starts here, including when no bridges are configured.
+	c.startSearchIndexMaintenance()
 	// The reply bank's first build, or a rebuild after a model update, in the background
 	// (suggested-replies.md "Backfill and Rebuild").
 	// It loads a downloaded language model first, so it runs on its own goroutine.
@@ -737,6 +787,9 @@ func (c *Core) startBridge(networkID string) error {
 	settings := c.settings
 	c.mu.Unlock()
 	settings.MatrixPickleKey = c.matrixPickleKey
+	settings.InstagramLogoutIdentity = func(ctx context.Context, loginID networkid.UserLoginID) (string, error) {
+		return c.Store.InstagramLogoutIdentity(ctx, localmx.AccountID("instagram", loginID))
+	}
 	settings.Secrets = c.secrets
 	settings.ProfileAbout = c.onProfileAbout
 	settings.ContactPresence = c.onContactPresence
@@ -770,6 +823,7 @@ func (c *Core) startBridge(networkID string) error {
 	mx.PostConfirmed = c.postConfirmed
 	mx.InvitesAsRequests = h.net.InvitesAsRequests
 	mx.StoriesChanged = c.storiesChanged
+	mx.StoryContext = c.storyAccountContext
 	if source, ok := connector.(interface {
 		SetTelegramStoryUpdates(func(context.Context, networkid.UserLoginID, networks.TelegramStoryUpdate))
 	}); ok {
@@ -810,7 +864,22 @@ func (c *Core) startBridge(networkID string) error {
 		// Before the logins connect, so While most is open connections know (irc.md).
 		h.net.AppVisible(br, c.nearbyOn())
 	}
-	if err = br.Start(c.ctx); err != nil {
+	if networkID == "instagram" {
+		// Recovery finishes credential removal for a retained login before any client can connect.
+		err = br.StartConnectors(c.ctx)
+		if err == nil {
+			err = c.Store.ScrubLoggedOutInstagram(c.ctx)
+		}
+		if err == nil {
+			err = br.StartLogins(c.ctx)
+			if err == nil {
+				go br.PostStart(c.ctx)
+			}
+		}
+	} else {
+		err = br.Start(c.ctx)
+	}
+	if err != nil {
 		c.setStartErr(h, err.Error())
 		c.publishNetwork(networkID)
 		return err
@@ -862,6 +931,9 @@ func (c *Core) publishAccount(accountID string) {
 }
 
 func (c *Core) publishNetwork(networkID string) {
+	if networkID == MuxAINetwork {
+		c.analyzerProviderChanged()
+	}
 	c.publish(map[string]any{"type": "network.changed", "network": c.networkInfo(networkID)})
 }
 
@@ -891,8 +963,12 @@ func (c *Core) shutdown() {
 	c.callsClosed = true
 	c.callMu.Unlock()
 	c.closeMCP()
+	c.nativeAnalyzer.close()
 	c.cancel()
 	c.callWG.Wait()
+	if c.deviceSync != nil {
+		c.deviceSync.Close()
+	}
 	for token := range c.archiveReviews {
 		c.discardArchiveTransfer(token)
 	}
@@ -919,6 +995,7 @@ func (c *Core) shutdown() {
 		br.StopWithTimeout(5 * time.Second)
 	}
 	c.peopleWG.Wait()
+	c.searchIndexWG.Wait()
 	// A pending Tracking kick must not start a scan while the sources are being waited for.
 	if t := c.trk.kickTimer.Swap(nil); t != nil {
 		t.Stop()

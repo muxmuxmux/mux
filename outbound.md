@@ -5,14 +5,25 @@ are P2. Their tables are listed in [data-model.md](data-model.md).
 
 ## Failed chat sends
 
+An open chat on a connected messaging bridge lets the user submit their own text through that
+chat's exact account, including when the chat belongs to another profile. The active profile still
+scopes discovery, recipient selection, forwarding, broadcasts and assistant actions. The account
+and conversation shown in the composer must still match the saved route when Send runs.
+
 A confirmed Send from a chat keeps the submitted message and attachments in its timeline, including
 when the selected route is offline. Definite failures show **Failed** on the message after later
 sends and restarts. A failure whose delivery cannot be ruled out shows **Unconfirmed**. Input
 validation and unsupported or unauthorized destinations stay in the composer.
 
+Picking files only fills the selected chat's composer. Send submits the reviewed files in order
+and binds the draft text and reply to that same route. The composer removes accepted items and
+keeps definite validation failures for correction. It does not turn an unconfirmed submission into
+a retry. Send later continues to schedule text and does not dispatch attached files immediately.
+
 A definite failure offers **Retry** on that message when its original route can be used. Retry
-reuses the saved content and destination, checks the original account and current profile access,
-and cannot dispatch twice while that message is in flight. The same timeline item reflects the
+reuses the saved content and destination, checks the original account and submission profile, and
+uses the same exact open-chat check for typed text sent across profiles. The attempt can only be
+dispatched once while in flight. The same timeline item reflects the
 new attempt. An unconfirmed attempt and a failure without saved proof of non-delivery are
 ineligible. Portable backup and restore carry no pending dispatch or retry authorization.
 

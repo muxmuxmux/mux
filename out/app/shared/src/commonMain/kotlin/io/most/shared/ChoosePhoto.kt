@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,8 +70,11 @@ expect fun loadImageUpright(path: String, maxSize: Int): ImageBitmap?
 
 /**
  * Writes the square crop of the upright image at [path] (fractions of its width and height) as a
- * JPEG of [outPx] px next to it, and returns its path, or null when it cannot.
+ * temporary JPEG at most [outPx] px on a side, or returns null on failure.
  */
+internal expect val profileCameraAvailable: Boolean
+internal expect fun removeAvatarCrop(path: String)
+
 expect fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, height: Float, outPx: Int): String?
 
 /**
@@ -197,7 +201,7 @@ data class CropRect(val left: Float, val top: Float, val width: Float, val heigh
  */
 fun cropRect(w: Int, h: Int, view: Float, zoom: Float, ox: Float, oy: Float): CropRect {
     val scale = view / minOf(w, h) * zoom
-    val side = view / scale
+    val side = (view / scale).coerceAtMost(minOf(w, h).toFloat())
     val left = (w / 2f - (view / 2f + ox) / scale).coerceIn(0f, w - side)
     val top = (h / 2f - (view / 2f + oy) / scale).coerceIn(0f, h - side)
     return CropRect(left / w, top / h, side / w, side / h)
@@ -299,7 +303,7 @@ fun googlePhotoLabel(g: GPhotosLocalPhoto): String {
 }
 
 /** A photo open on the crop screen: the faces found, the one it starts framed on, and whether the faces are ringed. */
-private data class Cropping(val path: String, val faces: List<FaceBox> = emptyList(), val start: FaceBox? = null, val rings: Boolean = false)
+internal data class Cropping(val path: String, val faces: List<FaceBox> = emptyList(), val start: FaceBox? = null, val rings: Boolean = false)
 
 /**
  * The Choose photo screen. [current] is the chosen candidate key, "" for Automatic, or null with
@@ -329,11 +333,14 @@ fun ChoosePhotoDialog(
 ) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
-    var cropping by remember { mutableStateOf<Cropping?>(null) }
+    var pickedPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var googleCrop by remember { mutableStateOf<Cropping?>(null) }
+    var nativePickerOpen by rememberSaveable { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     fun run(block: suspend () -> Unit) {
-        if (busy) return
+        if (busy || nativePickerOpen) return
+        error = null
         busy = true
         scope.launch {
             try { block(); onDismiss() } catch (e: Exception) { e.rethrowCancellation(); error = e.message ?: "Could not set the photo" }
@@ -341,30 +348,61 @@ fun ChoosePhotoDialog(
         }
     }
     val pick = rememberPicker(onPicked = { _, f ->
-        when {
-            f == null -> {}
-            !f.mime.startsWith("image/") -> error = "Pick a photo, not a video."
-            else -> cropping = Cropping(f.path)
+        nativePickerOpen = false
+        if (f != null) pickedPath = f.path
+    }, onError = {
+        nativePickerOpen = false
+        error = it
+    }, imagesOnly = true)
+    fun launchPicker(source: PickSource) {
+        if (busy || nativePickerOpen) return
+        error = null
+        nativePickerOpen = true
+        pick(source)
+    }
+    fun closeCrop() {
+        pickedPath = null
+        googleCrop = null
+        error = null
+    }
+    val crop = googleCrop ?: pickedPath?.let { Cropping(it) }
+    val back: () -> Unit = {
+        if (!busy) {
+            if (crop != null) closeCrop() else onDismiss()
         }
-    }, onError = { error = it })
+    }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
-            val crop = cropping
             if (crop != null) {
-                CropPhoto(crop, title, onCancel = { cropping = null }, onDone = { out -> cropping = null; run { onOwn(out) } }, onError = { error = it; cropping = null })
+                CropPhoto(crop, title, busy = busy, saveError = error, onCancel = back, onSave = { rect ->
+                    run {
+                        var temporary: String? = null
+                        try {
+                            val out = withContext(Dispatchers.Default) {
+                                writeSquareCrop(crop.path, rect.left, rect.top, rect.width, rect.height, 512)
+                                    .also { temporary = it }
+                            } ?: throw IllegalStateException("Could not crop this photo")
+                            onOwn(out)
+                        } finally {
+                            temporary?.let(::removeAvatarCrop)
+                        }
+                    }
+                })
                 return@Surface
             }
             Scaffold(topBar = {
                 TopAppBar(
                     title = { Text("Choose photo") },
-                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+                    navigationIcon = { IconButton(onClick = back, enabled = !busy) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
                 )
             }) { padding ->
                 Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 12.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                        OutlinedButton(onClick = { pick(PickSource.Gallery) }, enabled = !busy) { Text("Choose from gallery…") }
-                        OutlinedButton(onClick = { pick(PickSource.Camera) }, enabled = !busy) { Text("Take photo") }
+                        OutlinedButton(onClick = { launchPicker(PickSource.Gallery) }, enabled = !busy && !nativePickerOpen) { Text("Choose from gallery…") }
+                        if (profileCameraAvailable) {
+                            OutlinedButton(onClick = { launchPicker(PickSource.Camera) }, enabled = !busy && !nativePickerOpen) { Text("Take photo") }
+                        }
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 6.dp)) }
                     LazyVerticalGrid(GridCells.Adaptive(96.dp), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -378,7 +416,7 @@ fun ChoosePhotoDialog(
                                     Avatar(o.candidate.label, o.candidate.network, o.candidate.avatar, api, size = 72)
                                 }
                                 is PhotoOption.Logo -> LogoTileView(api, title, o.tile, current) { run { onPick(o.key) } }
-                                PhotoOption.Own -> Tile("Your photo", selected = true, onClick = onDismiss) { Avatar(title, "", ownPhoto, api, size = 72) }
+                                PhotoOption.Own -> Tile("Your photo", selected = true, onClick = back) { Avatar(title, "", ownPhoto, api, size = 72) }
                                 // What Automatic gives now: the best network picture, else the Google Photos picture.
                                 PhotoOption.Automatic -> Tile("Automatic", selected = current == "", onClick = { run { onPick("") } }) {
                                     GroupPicture(title, automatic, groupMembers.orEmpty(), api, size = 72)
@@ -391,16 +429,22 @@ fun ChoosePhotoDialog(
                                 // Every photo of the person on the phone (google-photos.md "Avatars"), copied for
                                 // cropping: a solo photo framed on its face, a group photo's faces ringed to pick from.
                                 is PhotoOption.GooglePhoto -> Tile(googlePhotoLabel(o.photo), selected = false, onClick = {
-                                    if (!busy) scope.launch {
+                                    if (!busy && !nativePickerOpen) {
                                         busy = true
-                                        try {
-                                            val g = o.photo
-                                            val copy = withContext(Dispatchers.Default) { copyContentPhoto(g.uri) }
-                                            if (copy == null) error = "Could not open this photo" else {
-                                                val faces = findFaces(copy)
-                                                cropping = Cropping(copy, faces, faceForPicture(g.tagged, faces), rings = g.group && faces.size > 1)
-                                            }
-                                        } finally { busy = false }
+                                        error = null
+                                        scope.launch {
+                                            try {
+                                                val g = o.photo
+                                                val copy = withContext(Dispatchers.Default) { copyContentPhoto(g.uri) }
+                                                if (copy == null) error = "Could not open this photo" else {
+                                                    val faces = findFaces(copy)
+                                                    googleCrop = Cropping(copy, faces, faceForPicture(g.tagged, faces), rings = g.group && faces.size > 1)
+                                                }
+                                            } catch (e: Exception) {
+                                                e.rethrowCancellation()
+                                                error = "Could not open this photo"
+                                            } finally { busy = false }
+                                        }
                                     }
                                 }) { Avatar(o.photo.city, "", "mxc://most.local/" + o.photo.uri, api, size = 72) }
                                 is PhotoOption.ShowAll -> TextButton(onClick = { showAll = true }) { Text("Show all (${o.total})") }
@@ -456,84 +500,99 @@ private fun Tile(label: String, selected: Boolean, onClick: () -> Unit, picture:
     }
 }
 
+private sealed interface PhotoPreview {
+    data object Loading : PhotoPreview
+    data object Unreadable : PhotoPreview
+    data class Ready(val image: ImageBitmap) : PhotoPreview
+}
+
 /**
  * The crop screen: drag to move, pinch to zoom, a square frame with a circle guide. It starts framed
  * on [crop]'s start face; with rings, a group photo's faces are drawn and tapping one frames it.
  */
 @Composable
-private fun CropPhoto(crop: Cropping, name: String, onCancel: () -> Unit, onDone: (String) -> Unit, onError: (String) -> Unit) {
+internal fun CropPhoto(
+    crop: Cropping, name: String, busy: Boolean, saveError: String?, onCancel: () -> Unit, onSave: (CropRect) -> Unit,
+) {
     val path = crop.path
     val face = crop.start
-    val image by produceState<ImageBitmap?>(null, path) { value = withContext(Dispatchers.Default) { loadImageUpright(path, 2048) } }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var ox by remember { mutableFloatStateOf(0f) }
-    var oy by remember { mutableFloatStateOf(0f) }
-    var viewPx by remember { mutableFloatStateOf(0f) }
+    val preview by produceState<PhotoPreview>(PhotoPreview.Loading, path) {
+        value = try {
+            withContext(Dispatchers.Default) { loadImageUpright(path, 2048) }
+                ?.let { PhotoPreview.Ready(it) } ?: PhotoPreview.Unreadable
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            PhotoPreview.Unreadable
+        }
+    }
+    var zoom by remember(crop) { mutableFloatStateOf(1f) }
+    var ox by remember(crop) { mutableFloatStateOf(0f) }
+    var oy by remember(crop) { mutableFloatStateOf(0f) }
+    var viewPx by remember(crop) { mutableFloatStateOf(0f) }
     var picked by remember(crop) { mutableStateOf(crop.faces.indexOf(face).takeIf { it >= 0 && crop.rings }) }
     val ringColor = MaterialTheme.colorScheme.primary
-    val scope = rememberCoroutineScope()
     PlatformBackHandler(enabled = true, onBack = onCancel)
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        val img = image
+        val img = (preview as? PhotoPreview.Ready)?.image
         if (img == null) {
-            Text("Loading…")
+            if (preview == PhotoPreview.Loading) ContentLoadingIndicator("Loading photo")
+            else Text("Could not open this photo. Choose another image.", color = MaterialTheme.colorScheme.error)
         } else {
-            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds()) {
-                // A detected face starts framed; the user can still move and zoom.
-                val viewWidth = constraints.maxWidth.toFloat()
-                androidx.compose.runtime.LaunchedEffect(img, face, viewWidth) {
-                    if (face != null && viewWidth > 0f) {
-                        val (z, x, y) = faceFraming(img.width, img.height, viewWidth, face)
-                        zoom = z; ox = x; oy = y
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false), contentAlignment = Alignment.Center) {
+                val side = minOf(maxWidth, maxHeight)
+                BoxWithConstraints(Modifier.size(side).clipToBounds()) {
+                    // A detected face starts framed; the user can still move and zoom.
+                    val viewWidth = constraints.maxWidth.toFloat()
+                    androidx.compose.runtime.LaunchedEffect(img, face, viewWidth) {
+                        if (face != null && viewWidth > 0f) {
+                            val (z, x, y) = faceFraming(img.width, img.height, viewWidth, face)
+                            zoom = z; ox = x; oy = y
+                        }
                     }
-                }
-                Canvas(Modifier.fillMaxSize().pointerInput(img) {
-                    detectTransformGestures { _, pan, gestureZoom, _ ->
-                        zoom = (zoom * gestureZoom).coerceIn(1f, 6f)
-                        val mx = maxOffset(img.width, img.height, size.width.toFloat(), zoom)
-                        val my = maxOffset(img.height, img.width, size.width.toFloat(), zoom)
-                        ox = (ox + pan.x).coerceIn(-mx, mx)
-                        oy = (oy + pan.y).coerceIn(-my, my)
-                    }
-                }.pointerInput(img, crop) {
-                    // A group photo: tapping a ringed face frames the crop on it.
-                    if (crop.rings) detectTapGestures { tap ->
-                        val view = size.width.toFloat()
-                        val i = faceAt(img.width, img.height, view, zoom, ox, oy, crop.faces, tap.x, tap.y) ?: return@detectTapGestures
-                        val (z, x, y) = faceFraming(img.width, img.height, view, crop.faces[i])
-                        zoom = z; ox = x; oy = y; picked = i
-                    }
-                }) {
-                    viewPx = size.width
-                    val scale = size.width / minOf(img.width, img.height) * zoom
-                    val w = img.width * scale
-                    val h = img.height * scale
-                    drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
-                        dstOffset = IntOffset((size.width / 2 + ox - w / 2).toInt(), (size.height / 2 + oy - h / 2).toInt()),
-                        dstSize = IntSize(w.toInt(), h.toInt()))
-                    // The circle the avatar shows, over a light dim outside it.
-                    drawCircle(Color.White, radius = size.width / 2 - 2f, center = Offset(size.width / 2, size.height / 2), style = Stroke(width = 3f))
-                    if (crop.rings) crop.faces.forEachIndexed { i, f ->
-                        val r = faceRing(img.width, img.height, size.width, zoom, ox, oy, f)
-                        drawCircle(if (i == picked) ringColor else Color.White.copy(alpha = 0.8f), radius = r.r, center = Offset(r.x, r.y),
-                            style = Stroke(width = if (i == picked) 5f else 3f))
+                    Canvas(Modifier.fillMaxSize().onSizeChanged { viewPx = it.width.toFloat() }.pointerInput(img) {
+                        detectTransformGestures { _, pan, gestureZoom, _ ->
+                            zoom = (zoom * gestureZoom).coerceIn(1f, 6f)
+                            val mx = maxOffset(img.width, img.height, size.width.toFloat(), zoom)
+                            val my = maxOffset(img.height, img.width, size.width.toFloat(), zoom)
+                            ox = (ox + pan.x).coerceIn(-mx, mx)
+                            oy = (oy + pan.y).coerceIn(-my, my)
+                        }
+                    }.pointerInput(img, crop) {
+                        // A group photo: tapping a ringed face frames the crop on it.
+                        if (crop.rings) detectTapGestures { tap ->
+                            val view = size.width.toFloat()
+                            val i = faceAt(img.width, img.height, view, zoom, ox, oy, crop.faces, tap.x, tap.y) ?: return@detectTapGestures
+                            val (z, x, y) = faceFraming(img.width, img.height, view, crop.faces[i])
+                            zoom = z; ox = x; oy = y; picked = i
+                        }
+                    }) {
+                            val scale = size.width / minOf(img.width, img.height) * zoom
+                        val w = img.width * scale
+                        val h = img.height * scale
+                        drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
+                            dstOffset = IntOffset((size.width / 2 + ox - w / 2).toInt(), (size.height / 2 + oy - h / 2).toInt()),
+                            dstSize = IntSize(w.toInt(), h.toInt()))
+                        // The circle the avatar shows, over a light dim outside it.
+                        drawCircle(Color.White, radius = size.width / 2 - 2f, center = Offset(size.width / 2, size.height / 2), style = Stroke(width = 3f))
+                        if (crop.rings) crop.faces.forEachIndexed { i, f ->
+                            val r = faceRing(img.width, img.height, size.width, zoom, ox, oy, f)
+                            drawCircle(if (i == picked) ringColor else Color.White.copy(alpha = 0.8f), radius = r.r, center = Offset(r.x, r.y),
+                                style = Stroke(width = if (i == picked) 5f else 3f))
+                        }
                     }
                 }
             }
             Spacer(Modifier.height(16.dp))
             Text(if (crop.rings) "Tap the face of $name, or drag to move and pinch to zoom." else "Drag to move, pinch to zoom.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = onCancel) { Text("Cancel") }
-            Button(enabled = img != null && viewPx > 0f, onClick = {
+            TextButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
+            Button(enabled = img != null && viewPx > 0f && !busy, onClick = {
                 val i = img ?: return@Button
-                val r = cropRect(i.width, i.height, viewPx, zoom, ox, oy)
-                scope.launch {
-                    val out = withContext(Dispatchers.Default) { writeSquareCrop(path, r.left, r.top, r.width, r.height, 512) }
-                    if (out == null) onError("Could not crop this photo") else onDone(out)
-                }
-            }) { Text("Use photo") }
+                onSave(cropRect(i.width, i.height, viewPx, zoom, ox, oy))
+            }) { Text(if (busy) "Saving…" else "Use photo") }
         }
     }
 }

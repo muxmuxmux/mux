@@ -144,13 +144,17 @@ func instagramReadOnce(ctx context.Context, client *instameow.Client, method, en
 	if diagnostic != nil {
 		diagnostic.contentType = instagramContentType(response.Header.Get("Content-Type"))
 	}
-	if response.StatusCode == http.StatusTooManyRequests {
-		return response.StatusCode, nil, InstagramStoryBackoff{Wait: instagramRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+	wait := InstagramRetryAfter(response.Header.Get("Retry-After"), time.Now())
+	if response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusServiceUnavailable && wait > 0) {
+		return response.StatusCode, nil, InstagramStoryBackoff{Wait: wait}
 	}
 	const responseLimit = 4 << 20
 	body, err := io.ReadAll(io.LimitReader(response.Body, responseLimit+1))
 	if err != nil || len(body) > responseLimit {
 		return response.StatusCode, nil, ErrInstagramStoryResponse
+	}
+	if wait > 0 && errors.Is(instagramResponseError(response.StatusCode, instagramJSONBody(body)), ErrInstagramStoryRateLimit) {
+		return response.StatusCode, nil, InstagramStoryBackoff{Wait: wait}
 	}
 	return response.StatusCode, body, nil
 }
@@ -203,7 +207,8 @@ func instagramContentType(value string) string {
 	}
 }
 
-func instagramRetryAfter(value string, now time.Time) time.Duration {
+func InstagramRetryAfter(value string, now time.Time) time.Duration {
+	value = strings.TrimSpace(value)
 	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds > 0 {
 		return time.Duration(seconds) * time.Second
 	}

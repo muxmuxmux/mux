@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/mattn/go-sqlite3"
+
+	tb "most/core/toolbroker"
 )
 
 const startupFixtureDriver = "mcp-storage-startup-fixture"
@@ -77,7 +79,8 @@ func TestMCPStorageFullPreservesConfigAndAuthenticatedReads(t *testing.T) {
 	if got := e.s.Status(); got.Config != cfg || got.URL != st.URL {
 		t.Fatalf("failed save changed running config: %+v", got)
 	}
-	e.s.statusEntry(c.ID, strings.Repeat("fixture", 16<<10))
+	e.s.Observe(tb.Activity{Source: tb.SourceMCPClient, SessionID: c.ID, Time: time.Now(), Phase: tb.PhaseRequest,
+		Tool: "mux.search_chats", Args: json.RawMessage(`{"query":"` + strings.Repeat("fixture", 16<<10) + `"}`)})
 	if got := e.s.Status(); got.StorageError != storageWriteNotice {
 		t.Fatalf("failed activity write was not visible: %+v", got)
 	}

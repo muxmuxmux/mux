@@ -15,13 +15,17 @@ import (
 )
 
 const muxAILinkPrefix = "mux-local://v1/"
+const muxAIFollowupReceiptKind = "followup_receipt"
 
 type muxAILink struct {
-	Profile string `json:"p"`
-	Account string `json:"a"`
-	Chat    int64  `json:"c"`
-	Kind    string `json:"k"`
-	Target  int64  `json:"t,omitempty"`
+	Profile          string `json:"p"`
+	Account          string `json:"a"`
+	Chat             int64  `json:"c"`
+	Kind             string `json:"k"`
+	Target           int64  `json:"t,omitempty"`
+	FollowupSource   string `json:"f,omitempty"`
+	FollowupAnchor   string `json:"fa,omitempty"`
+	FollowupRevision int64  `json:"fr,omitempty"`
 }
 
 // Keep the signing key with the local Store so existing replies work across Core restarts.
@@ -53,6 +57,13 @@ func (c *Core) muxAILinkKey(ctx context.Context, create bool) []byte {
 	}
 	c.muxai.linkKey = key
 	return key
+}
+
+// Follow-up links bind row IDs to native source identity so a reused row cannot retarget a link.
+func followupSourceFingerprint(chatNativeID, itemNativeID string) string {
+	raw, _ := json.Marshal([2]string{chatNativeID, itemNativeID})
+	hash := sha256.Sum256(raw)
+	return base64.RawURLEncoding.EncodeToString(hash[:])
 }
 
 func muxAILinkMAC(key []byte, token string) string {
@@ -117,17 +128,17 @@ func muxAILinkItemMatches(cv *store.Conversation, it *store.Item, kind string) b
 }
 
 func (c *Core) muxAILinkEventSurfaced(ctx context.Context, it *store.Item) bool {
-	page, err := c.reads.ChannelTimeline(ctx, it.ConversationID, store.TimelineQuery{
-		AfterTS: it.TS, AfterID: it.ID, Limit: 1,
-	})
-	return err == nil && len(page) == 1 && page[0].ID == it.ID
+	event, err := c.reads.SurfacedCalendarItem(ctx, it.ConversationID, it.ID, it.TS, c.now().UnixMilli())
+	return err == nil && event != nil
 }
 
 type muxAILinkDestination struct {
-	ConversationID int64       `json:"conversation_id,omitempty"`
-	Title          string      `json:"title,omitempty"`
-	Item           *store.Item `json:"item,omitempty"`
-	PersonID       int64       `json:"person_id,omitempty"`
+	ConversationID   int64       `json:"conversation_id,omitempty"`
+	Title            string      `json:"title,omitempty"`
+	Item             *store.Item `json:"item,omitempty"`
+	PersonID         int64       `json:"person_id,omitempty"`
+	TrackingSourceID int64       `json:"tracking_source_id,omitempty"`
+	FollowupID       int64       `json:"followup_id,omitempty"`
 }
 
 var errMuxAILinkUnavailable = errors.New("This Mux link is no longer available in the active profile.")
@@ -151,8 +162,16 @@ func (c *Core) resolveMuxAILink(ctx context.Context, raw json.RawMessage) (any, 
 	}
 	data, err := base64.RawURLEncoding.DecodeString(token)
 	var link muxAILink
-	if err != nil || json.Unmarshal(data, &link) != nil ||
-		link.Profile == "" || link.Profile != p.Profile || link.Account == "" || link.Chat <= 0 {
+	if err != nil || json.Unmarshal(data, &link) != nil || link.Profile == "" || link.Profile != p.Profile {
+		return nil, errMuxAILinkUnavailable
+	}
+	if link.Kind == muxAIFollowupReceiptKind {
+		return c.openMuxAIFollowupReceipt(ctx, link)
+	}
+	if link.FollowupAnchor != "" {
+		return c.openTypedFollowupLink(ctx, link)
+	}
+	if link.Account == "" || link.Chat <= 0 {
 		return nil, errMuxAILinkUnavailable
 	}
 
@@ -164,6 +183,18 @@ func (c *Core) resolveMuxAILink(ctx context.Context, raw json.RawMessage) (any, 
 	if err != nil || cv == nil || cv.AccountID != link.Account || !members.In(cv, p.Profile) {
 		return nil, errMuxAILinkUnavailable
 	}
+	if link.FollowupSource != "" {
+		if c.checkCompareProfile(ctx, link.Profile) != nil || c.receiptPolicy().Incognito {
+			return nil, errMuxAILinkUnavailable
+		}
+		if link.Kind == "event" {
+			if allowed, err := analyzerSourceAllowed(ctx, c.reads, members, link.Profile, cv); err != nil || !allowed {
+				return nil, errMuxAILinkUnavailable
+			}
+		} else if !c.followupConversationAllowed(cv, members, link.Profile) {
+			return nil, errMuxAILinkUnavailable
+		}
+	}
 	account, err := c.reads.GetAccount(ctx, link.Account)
 	if err != nil || account == nil || account.Network != cv.Network {
 		return nil, errMuxAILinkUnavailable
@@ -171,13 +202,20 @@ func (c *Core) resolveMuxAILink(ctx context.Context, raw json.RawMessage) (any, 
 	dest := muxAILinkDestination{ConversationID: cv.ID, Title: cv.Title}
 	switch link.Kind {
 	case "chat":
-		if link.Target == 0 && chatDomain(cv) == tb.ScopeChats {
+		if link.Target == 0 && (link.FollowupSource == "" || link.FollowupSource == followupSourceFingerprint(cv.NativeID, "")) && (chatDomain(cv) == tb.ScopeChats || link.FollowupSource != "" && chatDomain(cv) == tb.ScopeEmail) {
 			return dest, nil
 		}
 	case "email", "message", "event":
-		it, err := c.reads.GetItem(ctx, link.Target)
+		var it *store.Item
+		var err error
+		if link.FollowupSource != "" {
+			it, err = c.reads.AnalyzerUnredactedItem(ctx, link.Target)
+		} else {
+			it, err = c.reads.GetItem(ctx, link.Target)
+		}
 		if err == nil && muxAILinkItemMatches(cv, it, link.Kind) &&
-			(link.Kind != "event" || c.muxAILinkEventSurfaced(ctx, it)) {
+			(link.FollowupSource == "" || link.FollowupSource == followupSourceFingerprint(cv.NativeID, it.NativeID)) &&
+			(link.Kind != "event" || link.FollowupSource != "" || c.muxAILinkEventSurfaced(ctx, it)) {
 			// The native timeline loads the body and surrounding rows by exact item ID/time.
 			dest.Item = &store.Item{ID: it.ID, Kind: it.Kind, ConversationID: it.ConversationID, TS: it.TS}
 			return dest, nil

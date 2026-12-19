@@ -67,6 +67,15 @@ suspend fun Api.forward(nativeId: String, toConversationId: Long, profileId: Str
     })
 }
 
+private data class OpenChatInfo(
+    val conversationId: Long,
+    val accountId: String,
+    val profile: String,
+    val state: ChatState,
+    val savingExpiry: Boolean = false,
+    val expiryError: Boolean = false,
+)
+
 /** The chat actions of hub rows and chat headers, with the delete confirmation they share. */
 class ChatActions internal constructor(private val api: Api, private val scope: CoroutineScope, private val onDeleted: (Long) -> Unit) {
     var error by mutableStateOf<String?>(null)
@@ -74,7 +83,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     private val blocking = ChatBlockingActions(api, scope)
     private var deleting by mutableStateOf<Pair<Long, String>?>(null)
     private var incognitoChoice by mutableStateOf<IncognitoChatChoice?>(null)
-    private var chatInfo by mutableStateOf<ChatState?>(null)
+    private var chatInfo by mutableStateOf<OpenChatInfo?>(null)
     // The inbox and search keep their existing results when the user changes this preference.
     private val updatedIncognito = mutableStateMapOf<Long, Boolean>()
 
@@ -112,6 +121,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
     @Composable
     fun RowItems(thread: Thread, dismiss: () -> Unit) {
         val profileId = LocalProfiles.current?.scopeId
+        val activeProfile = LocalProfiles.current?.active ?: GlobalProfileId
         for (show in listOf(true, false)) {
             val choices = incognitoTargets(thread, show, updatedIncognito)
             if (choices.isNotEmpty()) IncognitoConversationMenuItem(show) {
@@ -125,7 +135,10 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
         DropdownMenuItem(leadingIcon = menuIcon(if (thread.muted) MenuGlyphs.Bell else Glyphs.BellOff), text = { Text(if (thread.muted) "Unmute" else "Mute") },
             onClick = { dismiss(); act { api.muteChats(thread.conversationIds.ifEmpty { listOf(thread.conversationId) }, !thread.muted) } })
         if (thread.unreadCount == 0 && thread.conversationId != 0L) {
-            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread") }, onClick = { dismiss(); act { api.markChatUnread(thread.conversationId) } })
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread") }, onClick = {
+                dismiss()
+                act { api.hubUnreadChanges.unread(activeProfile, thread.conversationId) { api.markChatUnread(thread.conversationId) } }
+            })
         }
         if (thread.conversationIds.size <= 1 && thread.conversationId != 0L) {
             DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
@@ -145,7 +158,7 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread" + if (features.networkMarkUnread) "" else local) },
                 onClick = {
                     dismiss()
-                    reading.markUnread(conv.id, scope, { error = it }, onMarkedUnread) { api.markChatUnread(conv.id) }
+                    reading.markUnread(api, conv.id, scope, { error = it }, onMarkedUnread) { api.markChatUnread(conv.id) }
                 })
         }
         if (features.readReceipts || features.typing || features.showInIncognito) {
@@ -157,21 +170,50 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
             }
         }
         val profileScope = LocalProfiles.current?.scopeId
-        val state by produceState<ChatState?>(null, conv.id) {
+        val activeProfile = LocalProfiles.current?.active ?: GlobalProfileId
+        val state by produceState<ChatState?>(null, conv.id, profileScope) {
             value = try { api.chatState(conv.id, profileScope) } catch (e: Exception) { e.rethrowCancellation(); null }
         }
         state?.takeUnless { it.isEmpty }?.let { info ->
-            DropdownMenuItem(text = { Text("Chat info") }, onClick = { dismiss(); chatInfo = info })
+            DropdownMenuItem(text = { Text("Chat info") }, onClick = {
+                dismiss()
+                chatInfo = OpenChatInfo(conv.id, conv.accountId, activeProfile, info)
+            })
         }
         DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },
             onClick = { dismiss(); deleting = conv.id to conv.title })
         blocking.ChannelItem(conv, features, dismiss)
     }
 
+    private fun changeMessageExpiry(opened: OpenChatInfo, duration: Long) {
+        if (chatInfo !== opened || opened.savingExpiry) return
+        val pending = opened.copy(savingExpiry = true, expiryError = false)
+        chatInfo = pending
+        scope.launch {
+            try {
+                val expiry = api.setNetworkMessageExpiry(pending.conversationId, pending.accountId, pending.profile, duration)
+                if (chatInfo === pending) chatInfo = opened.copy(state = opened.state.withExpiry(expiry), expiryError = false)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                val current = try { api.chatState(pending.conversationId, pending.profile) } catch (stateError: Exception) {
+                    stateError.rethrowCancellation()
+                    opened.state.copy(networkExpiry = null)
+                }
+                if (chatInfo === pending) chatInfo = opened.copy(state = current, expiryError = true)
+            }
+        }
+    }
+
     @Composable
     fun Dialogs() {
         blocking.Dialog()
-        chatInfo?.let { ChatInfoDialog(it) { chatInfo = null } }
+        val activeProfile = LocalProfiles.current?.active ?: GlobalProfileId
+        chatInfo?.let { opened ->
+            if (opened.profile == activeProfile) {
+                ChatInfoDialog(opened.state, opened.savingExpiry, opened.expiryError,
+                    onExpiry = { changeMessageExpiry(opened, it) }, onDismiss = { chatInfo = null })
+            } else LaunchedEffect(opened) { chatInfo = null }
+        }
         val profileId = LocalProfiles.current?.scopeId
         incognitoChoice?.let { choice ->
             if (choice.profileId == profileId) {

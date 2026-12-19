@@ -265,6 +265,11 @@ func (c *Core) directoryTargets() []directory.Target {
 				continue
 			}
 			t := &bridgeTarget{network: network, accountID: localmx.AccountID(h.mx.BridgeID, l.ID), bridgeID: h.mx.BridgeID, login: l}
+			if network == "instagram" {
+				if a, err := c.Store.GetAccount(c.ctx, t.accountID); err != nil || a != nil && a.LoggedOutLocally() {
+					continue
+				}
+			}
 			// Every network's search avatar can be kept for the result the user then opens
 			// (directory.md "Live search").
 			t.rememberAvatar = c.rememberSearchAvatar

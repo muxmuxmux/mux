@@ -432,6 +432,38 @@ object Glyphs {
         }
     }
 
+    val EventBirthday: ImageVector = glyph("event-birthday") {
+        stroked(1.8f) {
+            moveTo(4f, 20f); lineTo(4f, 13f); lineTo(20f, 13f); lineTo(20f, 20f); close()
+            moveTo(4f, 16f); lineTo(20f, 16f)
+            moveTo(8f, 13f); lineTo(8f, 8f)
+            moveTo(12f, 13f); lineTo(12f, 6f)
+            moveTo(16f, 13f); lineTo(16f, 8f)
+            moveTo(8f, 5f); lineTo(8f, 4f)
+            moveTo(12f, 3f); lineTo(12f, 2f)
+            moveTo(16f, 5f); lineTo(16f, 4f)
+        }
+    }
+
+    val EventAnniversary: ImageVector = glyph("event-anniversary") {
+        stroked(1.8f) {
+            moveTo(12f, 20f)
+            curveTo(9f, 17f, 3.5f, 14f, 3.5f, 9f)
+            curveTo(3.5f, 4.5f, 9f, 3f, 12f, 7f)
+            curveTo(15f, 3f, 20.5f, 4.5f, 20.5f, 9f)
+            curveTo(20.5f, 14f, 15f, 17f, 12f, 20f)
+            close()
+        }
+    }
+
+    val EventHoliday: ImageVector = glyph("event-holiday") {
+        stroked(1.8f) {
+            moveTo(12f, 3f); lineTo(14.7f, 8.5f); lineTo(21f, 9.5f)
+            lineTo(16.5f, 14f); lineTo(17.5f, 20.5f); lineTo(12f, 17.5f)
+            lineTo(6.5f, 20.5f); lineTo(7.5f, 14f); lineTo(3f, 9.5f); lineTo(9.3f, 8.5f); close()
+        }
+    }
+
     /** Emoji: a smiley outline, never an emoji character. */
     val Smiley: ImageVector = glyph("smiley") {
         stroked(1.8f) {
@@ -837,7 +869,7 @@ fun networkGlyph(network: String): ImageVector = when (networkIconSource(network
     "email", "imap", "pop3", "smtp", "emailsig" -> Glyphs.Mail
     "androidcontacts", "maccontacts", "qrcontacts" -> Glyphs.Contact
     "androidcalllog" -> Glyphs.Phone
-    MuxAINetwork -> MuxNetworkMark
+    MuxAINetwork, "muxchat" -> MuxNetworkMark
     "androidsms" -> Glyphs.Chat
     "imessage" -> Glyphs.AppleMessages
     "macphotos" -> Glyphs.Gallery

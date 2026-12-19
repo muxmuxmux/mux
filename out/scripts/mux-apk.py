@@ -87,7 +87,10 @@ def check_metadata(args, apk):
     package_lines = [line for line in badging.splitlines() if line.startswith("package:")]
     if len(package_lines) != 1:
         raise ValueError("APK has no unique package metadata")
-    fields = dict(re.findall(r"(\w+)='([^']*)'", package_lines[0]))
+    entries = re.findall(r"(\w+)='([^']*)'", package_lines[0])
+    fields = dict(entries)
+    if len(fields) != len(entries):
+        raise ValueError("APK package metadata has duplicate fields")
     expected = dict(name=PACKAGE, versionCode=args.version_code, versionName=args.version_name)
     if any(fields.get(key) != value for key, value in expected.items()) or "split" in fields:
         raise ValueError("APK package, version or split status does not match the release")
@@ -95,6 +98,7 @@ def check_metadata(args, apk):
         raise ValueError("debuggable APK rejected")
     if "application-label:'mux'" not in badging.splitlines():
         raise ValueError("APK default application label must be mux")
+    return fields
 
 
 def payload(apk, *, signed):
@@ -102,6 +106,8 @@ def payload(apk, *, signed):
         entries = archive.infolist()
         if len({entry.filename for entry in entries}) != len(entries):
             raise ValueError("APK contains duplicate ZIP entries")
+        if any(entry.filename.lower().endswith(".gguf") for entry in entries):
+            raise ValueError("APK must not bundle GGUF model weights")
         hashes = {}
         for entry in entries:
             if SIGNATURE_ENTRY.fullmatch(entry.filename):
@@ -152,13 +158,13 @@ def verify(args, record):
     record["unsignedSha256"] = file_digest(unsigned)
     if json.loads((args.stage / "build.json").read_text()) != record:
         raise ValueError("staged APK does not match the reviewed-source build record")
-    check_metadata(args, args.apk)
+    fields = check_metadata(args, args.apk)
     certificates = run(
         args.build_tools / "apksigner", "verify", "--print-certs", args.apk, capture=True
     )
-    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)$",
-                         certificates, re.M)
-    if [value.lower() for value in signers] != [args.cert_sha256]:
+    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([^\n]*)$", certificates, re.M)
+    signers = [value.lower() for value in signers]
+    if signers != [args.cert_sha256]:
         raise ValueError("APK signer differs from the approved app signing certificate")
     if args.cert_sha256 == DEBUG_CERT or re.search(
         r"^Signer #\d+ certificate DN: .*\bCN=Android Debug\b", certificates, re.M | re.I
@@ -166,8 +172,21 @@ def verify(args, record):
         raise ValueError("Android debug signing certificate rejected")
     if payload(unsigned, signed=False) != payload(args.apk, signed=True):
         raise ValueError("signed APK payload differs from the staged build")
-    print(f"App signing certificate SHA-256 {args.cert_sha256}")
-    print(f"{file_digest(args.apk)}  {args.apk.name}")
+    apk_digest = file_digest(args.apk)
+    if args.verification_record:
+        with args.verification_record.open("x") as stream:
+            json.dump({
+                "androidPackage": fields["name"],
+                "androidVariant": "release",
+                "androidSigningCertSha256": signers[0],
+                "version": fields["versionName"],
+                "androidVersionCode": int(fields["versionCode"]),
+                "apkSha256": apk_digest,
+                "sourceSha256": args.source_sha256,
+            }, stream, indent=2)
+            stream.write("\n")
+    print(f"App signing certificate SHA-256 {signers[0]}")
+    print(f"{apk_digest}  {args.apk.name}")
     print(f"{args.source_sha256}  {args.source.name}")
 
 
@@ -184,6 +203,7 @@ def main():
         options.add_argument("--stage", type=Path, required=True)
     commands.choices["verify"].add_argument("--apk", type=Path, required=True)
     commands.choices["verify"].add_argument("--cert-sha256", type=fingerprint, required=True)
+    commands.choices["verify"].add_argument("--verification-record", type=Path)
     args = parser.parse_args()
     if not re.fullmatch(r"[1-9][0-9]{0,9}", args.version_code):
         parser.error("--version-code must be a positive decimal integer")

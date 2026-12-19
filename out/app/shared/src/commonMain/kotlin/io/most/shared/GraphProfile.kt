@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -471,10 +472,9 @@ internal fun StoryViewer(api: Api, personId: Long, name: String, stories: List<G
     val settled = stories.getOrNull(pager.settledPage)
     val receipts = remember { mutableStateMapOf<String, WhatsAppStoryReceiptState>() }
     val presented = remember { mutableSetOf<String>() }
-    val autoLoadAttempted = remember { mutableSetOf<String>() }
     val privateViewing = IncognitoState.privacy.storiesPrivate
-    var note by remember(settled?.key) { mutableStateOf<String?>(null) }
-    var loadingStory by remember(settled?.key) { mutableStateOf(false) }
+    var loadRetry by remember(settled?.key, settled?.personId) { mutableIntStateOf(0) }
+    var loadFailure by remember(api, activeProfile) { mutableStateOf<StoryLoadFailure?>(null) }
     val dismissDistance = with(LocalDensity.current) { 80.dp.toPx() }
     // Playback of the current story (graph.md "Stories and statuses"): its bar, the still timer and holds.
     var held by remember { mutableStateOf(false) }
@@ -483,25 +483,6 @@ internal fun StoryViewer(api: Api, personId: Long, name: String, stories: List<G
     var stillElapsed by remember(settled?.key, restart) { mutableStateOf(0L) }
     var videoPosition by remember(settled?.key, restart) { mutableStateOf(0L) }
     var videoDuration by remember(settled?.key, restart) { mutableStateOf(0L) }
-    fun loadStory(story: GraphStory) {
-        if (loadingStory) return
-        loadingStory = true
-        scope.launch {
-            try {
-                api.client.request<Unit>("graph.story.load", buildJsonObject {
-                    put("person_id", story.personId)
-                    put("key", story.key)
-                    if (profileId != null) put("profile_id", profileId)
-                })
-                note = null
-            } catch (e: Exception) {
-                e.rethrowCancellation()
-                note = "Couldn’t load this story"
-            } finally {
-                loadingStory = false
-            }
-        }
-    }
     fun requestReceipt(story: GraphStory, automatic: Boolean) {
         if (!story.canMarkSeen || story.stub || story.receiptRequested || receipts[story.key]?.canSubmit == false) return
         receipts[story.key] = WhatsAppStoryReceiptState.Sending
@@ -555,13 +536,11 @@ internal fun StoryViewer(api: Api, personId: Long, name: String, stories: List<G
             cache.retain(neighbours + listOfNotNull(currentMedia))
             if (mayPrepare) cache.prepare(api, neighbours)
         }
-        // Opening a Messenger or Instagram story loads its media from the provider (graph.md).
-        val pendingMessengerStory = settled?.takeIf {
-            (it.network == "messenger" || it.network == "instagram") && it.stub && !pager.isScrollInProgress &&
-                (window.isWindowFocused || platformCapabilities.macSystemSources)
-        }
-        LaunchedEffect(pendingMessengerStory?.key) {
-            pendingMessengerStory?.takeIf { autoLoadAttempted.add(it.key) }?.let { loadStory(it) }
+        val loadRequest = settled?.takeIf { mayPrepare && !pager.isScrollInProgress }
+            ?.providerLoadTarget()?.let { StoryLoadRequest(it, loadRetry) }
+        val latestLoadRequest by rememberUpdatedState(loadRequest)
+        LaunchedEffect(api, activeProfile, profileId) {
+            watchStoryLoad(api.client, activeProfile, profileId, snapshotFlow { latestLoadRequest }) { loadFailure = it }
         }
         fun onPresented(story: GraphStory) {
             if ((!window.isWindowFocused && !platformCapabilities.macSystemSources) || pager.isScrollInProgress ||
@@ -676,8 +655,10 @@ internal fun StoryViewer(api: Api, personId: Long, name: String, stories: List<G
                         Icon(MenuGlyphs.ArrowRight, "Next story", tint = Color.White.copy(alpha = if (canGoNext) 1f else 0.35f))
                     }
                 }
-                if (s.stub) TextButton(enabled = !loadingStory, onClick = { loadStory(s) }) {
-                    Text(if (loadingStory) "Loading…" else "Load story", color = Color.White)
+                val issue = loadFailure?.takeIf { it.request == loadRequest }
+                if (loadRequest != null && loadRequest.target == s.providerLoadTarget()) {
+                    if (issue == null) ContentLoadingIndicator("Loading story", size = 18.dp, color = Color.White)
+                    else if (issue.canRetry) TextButton(onClick = { loadRetry++ }) { Text("Retry", color = Color.White) }
                 }
                 if (privateViewing) {
                     if (s.network != "instagram" && s.canMarkSeen && !s.stub && !s.receiptRequested && (receipt == null || receipt.canSubmit)) {
@@ -697,7 +678,7 @@ internal fun StoryViewer(api: Api, personId: Long, name: String, stories: List<G
                         Text(message, color = Color.White, fontSize = 12.sp, textAlign = TextAlign.Center)
                     }
                 }
-                note?.let { Text(it, color = Color.White, fontSize = 12.sp) }
+                issue?.message?.let { Text(it, color = Color.White, fontSize = 12.sp) }
             }
         }
     }
@@ -734,7 +715,7 @@ internal fun StoryBody(
         if (diagnoseVideo && active) LaunchedEffect(story.key) {
             logStoryVideoFailure(StoryVideoFailure.NoBlob, null, story.mime, null, null)
         }
-        Text(if (story.stub) "Story media hasn’t been loaded" else "Story media unavailable", color = Color.White)
+        if (story.providerLoadTarget() == null) Text("Story media unavailable", color = Color.White)
         return
     }
     key(api, story.blobRef, story.kind) {
@@ -751,7 +732,7 @@ internal fun StoryBody(
             logStoryVideoFailure(failedLookup, null, story.mime, null, null)
         }
         when {
-            resolved == null -> Text("Loading story…", color = Color.White)
+            resolved == null -> ContentLoadingIndicator("Loading story", color = Color.White)
             story.kind == "video" && path != null -> if (keepVideoMounted) {
                 StoryVideoBody(path, active, videoPlayback, story.mime.takeIf { diagnoseVideo }, onProgress, onEnded, onPresented)
             }
@@ -843,48 +824,92 @@ fun GraphLifeEvents(api: Api, personId: Long, onOpenConversation: (Long, String)
     why?.let { m -> WhyDialog(m.line, m.why, onDismiss = { why = null }) }
 }
 
-/**
- * The profile's connections graph (graph.md "Connections" on the profile): the person in the
- * centre, their strongest links around them, line thickness by weight. Tapping someone shows how
- * they are connected, with Open profile to walk on.
- */
+internal class ProfileConnectionRead {
+    var links by mutableStateOf<List<GraphConnection>>(emptyList())
+    val pictures = mutableStateMapOf<String, ImageBitmap?>()
+    val refreshes = Channel<Unit>(Channel.CONFLATED)
+    var avatarRevision by mutableStateOf(0)
+    val changedPictures = mutableSetOf<String>()
+}
+
 @Composable
-fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String, onOpenProfile: (Long) -> Unit, onOpenGraph: () -> Unit) {
-    val on = LocalGraph.current?.state == "on"
-    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
-    var links by remember(api, personId, profileId) { mutableStateOf<List<GraphConnection>>(emptyList()) }
-    var pickedId by remember(personId, profileId) { mutableStateOf<Long?>(null) }
-    var edit by remember(personId, profileId) { mutableStateOf<ManualConnectionEdit?>(null) }
-    var remove by remember(personId, profileId) { mutableStateOf<Pair<GraphPerson, GraphManualRelationship>?>(null) }
-    var removing by remember(personId, profileId) { mutableStateOf(false) }
-    var error by remember(personId, profileId) { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val refreshes = remember(api, personId, profileId) { Channel<Unit>(Channel.CONFLATED) }
-    LaunchedEffect(api, personId, profileId, on) {
-        if (!on) {
-            links = emptyList()
+internal fun rememberProfileConnections(api: Api, personId: Long, profileId: String, avatar: String,
+    enabled: Boolean, active: Boolean,
+): ProfileConnectionRead {
+    val data = remember(api, personId, profileId) { ProfileConnectionRead() }
+    val currentAvatar by rememberUpdatedState(avatar)
+    LaunchedEffect(data, enabled, active) {
+        if (!enabled) {
+            data.links = emptyList()
+            data.pictures.clear()
+            data.changedPictures.clear()
             return@LaunchedEffect
         }
-        refreshes.trySend(Unit)
+        if (!active) return@LaunchedEffect
+        data.refreshes.trySend(Unit)
         launch {
             api.client.events.collect { event ->
                 val ids = event.changedAvatarPeople()
-                if (event.type() in setOf("graph.changed", "discovery.changed", "people.changed", "profiles.changed") ||
-                    (ids.isNotEmpty() && links.any { it.person.id in ids })) {
-                    refreshes.trySend(Unit)
+                if (ids.isNotEmpty()) {
+                    val affected = data.links.filter { it.person.id in ids }.map { it.person.avatar }.toMutableSet()
+                    if (personId in ids) affected += currentAvatar
+                    affected.remove("")
+                    if (affected.isNotEmpty()) {
+                        data.changedPictures.addAll(affected)
+                        data.avatarRevision++
+                    }
+                }
+                if (event.type() in setOf("core.ready", "graph.changed", "discovery.changed", "people.changed", "profiles.changed") ||
+                    personId in ids || data.links.any { it.person.id in ids }) {
+                    data.refreshes.trySend(Unit)
                 }
             }
         }
-        for (ignored in refreshes) {
+        for (ignored in data.refreshes) {
             try {
-                links = api.graphAllConnections(personId, 14, profileId)
+                data.links = api.graphAllConnections(personId, 14, profileId)
             } catch (e: Exception) {
                 e.rethrowCancellation()
             }
             delay(300)
         }
     }
-    if (!on) return
+    val avatarUris = remember(avatar, data.links) {
+        (listOf(avatar) + data.links.map { it.person.avatar }).filter { it.isNotBlank() }.toSet()
+    }
+    LaunchedEffect(data, enabled, active, avatarUris, data.avatarRevision) {
+        if (!enabled || !active) return@LaunchedEffect
+        data.pictures.keys.filter { it !in avatarUris }.forEach { data.pictures.remove(it) }
+        data.changedPictures.retainAll(avatarUris)
+        for (uri in avatarUris) {
+            val changed = uri in data.changedPictures
+            if (changed || uri !in data.pictures) {
+                data.pictures[uri] = try {
+                    if (changed) api.mediaPath(uri)?.let { decodeImageFile(it, 96) } else avatarBitmap(api, uri, 96)
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    data.pictures[uri]
+                }
+                data.changedPictures.remove(uri)
+            }
+        }
+    }
+    return data
+}
+
+/** The profile's connections graph and the evidence for each relationship. */
+@Composable
+internal fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String,
+    data: ProfileConnectionRead, onOpenProfile: (Long) -> Unit, onOpenGraph: () -> Unit,
+) {
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val links = data.links
+    var pickedId by remember(personId, profileId) { mutableStateOf<Long?>(null) }
+    var edit by remember(personId, profileId) { mutableStateOf<ManualConnectionEdit?>(null) }
+    var remove by remember(personId, profileId) { mutableStateOf<Pair<GraphPerson, GraphManualRelationship>?>(null) }
+    var removing by remember(personId, profileId) { mutableStateOf(false) }
+    var error by remember(personId, profileId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (LocalShowSectionTitle.current) Text("Connections", style = MaterialTheme.typography.titleSmall)
         val forceNodes = remember(links, personId, name, avatar) {
@@ -894,7 +919,7 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
         }
         val forceLinks = remember(links, personId) { links.map { ForceLink(personId, it.person.id, it.weight.toFloat()) } }
         ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(if (links.isEmpty()) 144.dp else 300.dp),
-            pinnedId = personId, pannable = false) { tapped ->
+            pinnedId = personId, pannable = false, retainedPictures = data.pictures) { tapped ->
             if (tapped.id != personId) pickedId = tapped.id
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -942,7 +967,7 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
     edit?.let { draft ->
         GraphConnectionEditor(api, profileId, personId, draft, onDismiss = { edit = null }, onSaved = {
             edit = null
-            refreshes.trySend(Unit)
+            data.refreshes.trySend(Unit)
         })
     }
     remove?.let { (person, relationship) ->
@@ -961,7 +986,7 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
                             api.changeGraphConnection(profileId, personId, person.id, relationship.id, "", remove = true)
                             pickedId = null
                             remove = null
-                            refreshes.trySend(Unit)
+                            data.refreshes.trySend(Unit)
                         } catch (e: Exception) {
                             e.rethrowCancellation()
                             error = e.message ?: "Couldn't remove connection"

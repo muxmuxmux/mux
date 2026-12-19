@@ -1,13 +1,15 @@
 # most deps.lock: the pinned upstream mautrix release set (architecture.md).
 #
-# Every bridge connector in one build shares one mautrix-go version, so all connectors are pinned to
-# the same monthly release (tag v0.2611.0, released 2026-11-16). The Go module proxy supplies upstream
-# connectors and the documented forks. core/go.sum holds their content hashes.
+# Every bridge connector in one build shares one mautrix-go version. The monthly baseline is
+# v0.2611.0 (released 2026-11-16), with interim commits that retain its login and JSON interfaces.
+# The v0.2612.0 set requires updated Mux forks for the v0.34.0 interfaces. The Go module proxy
+# supplies upstream connectors and the documented forks. core/go.sum holds their content hashes.
 #
 # release_set: v0.2611.0
+# bridge_reviewed_at: 2026-12-18
 # format: <module> <version> <git commit> <repository>
 
-go.mau.fi/mautrix-whatsapp   v0.2611.0  64e67416013b475d29e80e0a736d2b9afeb6e8cc  https://github.com/mautrix/whatsapp
+go.mau.fi/mautrix-whatsapp   v0.2611.1-0.20261124181641-56978c6c0187  56978c6c01877e6153fb8b7fad392ec10a5de0b3  https://github.com/mautrix/whatsapp
 # Telegram story updates, poll results, group read ticks, paid reactions skipped instead of
 # failing a message's reaction sync, groups', channels' and DMs' theme and wallpaper colours, phone call states (mux/incoming-calls, a signed merge of
 # mux/chat-customizations), RemoveConnection (contacts.deleteContacts, mux/person-actions, a signed merge of mux/incoming-calls)
@@ -25,7 +27,7 @@ github.com/muxmuxmux/telegram  v0.2611.1-0.20261203140902-1c379c113b43  1c379c11
 # secure-storage PIN restore of encrypted Messenger history (mux/secure-history-pin, which merges
 # mux/voice-without-ffmpeg), and Facebook friends as facebook-degree:1 identifiers.
 go.mau.fi/mautrix-meta => github.com/muxmuxmux/meta v0.2611.1-0.20261203125355-aa5b29fe9178  aa5b29fe91785feb5eeb51da8ad43d15b2de842e  https://github.com/muxmuxmux/meta
-go.mau.fi/mautrix-gmessages  v0.2611.0  3c3a87849d0a1bebc415493927be0314ec7e245b  https://github.com/mautrix/gmessages
+go.mau.fi/mautrix-gmessages  v0.2611.1-0.20261123155105-cdbe4a46c333  cdbe4a46c33314a720d08e6e2b63fa3237f9a26f  https://github.com/mautrix/gmessages
 # Member headline and pronouns on ghost profiles, members' public profile slugs as
 # linkedin-public: identifiers, first-degree participants as linkedin-degree:1, and the public
 # profile slug read for an explicitly opened member, forked from mautrix/linkedin v0.2611.0 (c79135a23c50358d3b4547c2ae4712099ea0158a).
@@ -36,10 +38,10 @@ go.mau.fi/mautrix-slack => github.com/muxmuxmux/slack v0.2611.1-0.20261202212937
 go.mau.fi/mautrix-signal     v0.2611.1-0.20261202192907-c6699245a66e  c6699245a66e74882138b24e9ededb2255c8aed9  https://github.com/muxmuxmux/signal
 
 # Shared libraries resolved by that release set:
-maunium.net/go/mautrix       v0.33.0                             548c01e53afbe2d4a42cd3d2485b3a373f016ec2  https://github.com/mautrix/go
+maunium.net/go/mautrix       v0.33.1-0.20261124142044-1555ca7c54c6  1555ca7c54c60ff19e39b491110e6bce0110a1da  https://github.com/mautrix/go
 go.mau.fi/whatsmeow          v0.0.0-20261116172437-19d61352436f  19d61352436f3aeb21ad2cf93c2e3599ac409415  https://github.com/tulir/whatsmeow
-go.mau.fi/util               v0.11.1                             c30d50a1b7f2d91b7b770bf45ccd80a2d67ed4b6  https://github.com/mautrix/go-util
-github.com/mattn/go-sqlite3  v1.14.53                            93c7e0a2ec6762a38ab371755d49a2b3f4a12e67  https://github.com/mattn/go-sqlite3
+go.mau.fi/util               v0.12.0                             f556207dad8ddbbf60bab5f600cc299f588a594c  https://github.com/mautrix/go-util
+github.com/mattn/go-sqlite3  v1.14.55                            b6d58bda59ecdf82b18cb99f23cdc8ddbf9e870f  https://github.com/mattn/go-sqlite3
 
 # Replace directive required by mautrix-meta (replace directives in dependencies do not propagate):
 github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260925135712-b49593750e56  b49593750e568c42d33e2cec1de78f31efcca804  https://github.com/beeper/req
@@ -51,27 +53,23 @@ github.com/slack-go/slack => github.com/muxmuxmux/slackgo v0.0.0-20261201170328-
 # of mautrix-discord has no release, so one commit of its branch is pinned. bump-release.sh keeps it
 # unless DISCORD_COMMIT names another.
 # branch_pin: go.mau.fi/mautrix-discord megadiscord
-go.mau.fi/mautrix-discord  v0.7.6-0.20261123104031-c0ade76546d2  c0ade76546d261d7348195913ba9ae1e7773debc  https://github.com/mautrix/discord
+go.mau.fi/mautrix-discord  v0.7.6-0.20261124182305-f6955f09bd13  f6955f09bd1324d025d6e2e3cf630ebbcd354919  https://github.com/mautrix/discord
 
 # mux Discord gateway fork adds an ordered observer atop Beeper db8398b15663.
 github.com/bwmarrin/discordgo => github.com/muxmuxmux/discordgo v0.0.0-20261201171334-6a7fc374189c  6a7fc374189c23758f5c7d56bb860481ba03956f  https://github.com/muxmuxmux/discordgo
 
-# Main-commit pin, outside the monthly release set (chat-networks.md "X"): mautrix-twitter's last
-# release (v0.2609.0, 2026-09-16) lags 94 commits of X Chat fixes, including moving to the GraphQL
-# operation IDs X's web client now uses and no longer logging key and plaintext bytes. The pinned
-# commit is the last one of main that still builds on mautrix-go v0.33.0: the next ("dependencies:
-# update", 31b7d59) requires a mautrix-go pseudo-version past v0.33.0, which would move every other
-# connector off the release set. bump-release.sh keeps it unless TWITTER_COMMIT names another.
+# Main-commit pin, outside the monthly release set (chat-networks.md "X"). The pinned fork base
+# includes updates to X Chat GraphQL operation IDs and removes key and plaintext logging. Later
+# upstream releases require preserving the fork's profile and call-state changes on the shared
+# mautrix-go version. bump-release.sh keeps the pin unless TWITTER_COMMIT names another.
 # branch_pin: go.mau.fi/mautrix-twitter main
 # Bio, location and verified mark on ghost profiles, forked from that main commit (e388dd1f370cf77186e495270085bec61523fa5f).
 go.mau.fi/mautrix-twitter => github.com/muxmuxmux/twitter v0.2609.1-0.20261202202543-5d5eb21baeb4  5d5eb21baeb419a8028f7f27fd208279c96db662  https://github.com/muxmuxmux/twitter
 
 # Main-commit pin, outside the monthly release set (chat-networks.md "LINE"): Beeper's LINE
 # connector (MIT) has no Go module tags; its 1.2.0 release (2026-05-17) lags six months of fixes.
-# The pinned commit (1941271, 2026-11-19) is the last one of main that builds on mautrix-go v0.33.0:
-# the next ("Revert ... cut off long messages", 33625fa) requires a mautrix-go pseudo-version past
-# v0.33.0, which would move every other connector off the release set. Fixes after it that most
-# lacks until the release set moves: no password re-login when a token refresh fails (d94e2b4),
+# The fork is based on 1941271 (2026-11-19). Later upstream fixes include no password re-login when
+# a token refresh fails (d94e2b4),
 # Letter Sealing readiness before plain-text sends (a037325), logging out of LINE when a login is
 # removed (332d8cb). bump-release.sh keeps it unless LINE_COMMIT names another.
 # mux fork of upstream 1941271 adds read-only contact status messages.
@@ -84,7 +82,7 @@ github.com/muxmuxmux/line  v0.0.0-20261201170412-2734316a9881  2734316a9881172a8
 # is Python on master, and its Go megabridge branch has had no commit since 2025-04-30). The pinned
 # commit (5eeada1, 2026-10-28) is main's head: release v0.2609.2 (2026-09-30) plus three commits that
 # change only docs and comments. It requires mautrix-go v0.31.0 and go.mau.fi/util v0.10.1 and
-# builds unmodified on the release set's v0.33.0 and v0.11.1; it adds no other module. Its logins'
+# builds unmodified on the shared mautrix-go and util pins; it adds no other module. Its logins'
 # cookies are kept in the secret store by most's core (core/loginseal). bump-release.sh keeps it
 # unless GOOGLECHAT_COMMIT names another.
 # branch_pin: github.com/Deniel9204/mautrix-googlechat main
@@ -92,7 +90,7 @@ github.com/Deniel9204/mautrix-googlechat  v0.2609.3-0.20261028200540-5eeada18f6e
 
 # Community connector, outside the release set (xmpp.md "XMPP"): keplersj/mautrix-xmpp (MIT), a
 # bridgev2 connector on mellium.im/xmpp. Its release requires mautrix-go v0.32.0 and builds
-# unmodified on the release set's v0.33.0; it raises github.com/mattn/go-isatty to v0.0.24 and pulls
+# unmodified on the shared mautrix-go pin; it raises github.com/mattn/go-isatty to v0.0.24 and pulls
 # in github.com/prometheus/client_golang v1.25.0 (Apache-2.0) for its metrics, which most leaves off.
 # Moving it is a deliberate step with its own build and tests. mux uses the muxmuxmux fork of v0.2.1,
 # which adds the Incognito gate (quiet sessions, gated delivery receipts), contact presence, XEP-0191
@@ -222,3 +220,8 @@ github.com/srwiley/rasterx  v0.0.0-20210519020934-456a8d69b780  456a8d69b780dc66
 in.dragonbra:javasteam  1.8.0  7ead3b704575571f78dfb6450370dbe154c1c58b  https://github.com/Longi94/JavaSteam
 # The Android CM WebSocket class uses the upstream OkHttp implementation.
 # JavaSteam OkHttp transport commit a9c0b1778eb1d126a55cefe52cea68f9132dc273
+
+# Optional shared Analyzer backend (mux-ai.md "Shared llama.cpp worker"). MIT.
+github.com/ggml-org/llama.cpp  v1.1.0  171527522610996f5f0acf12334e185156ca8f44  https://github.com/ggml-org/llama.cpp
+# License: https://github.com/ggml-org/llama.cpp/blob/171527522610996f5f0acf12334e185156ca8f44/LICENSE
+# A separately approved, hash-pinned GGUF model and its license are required for activation.

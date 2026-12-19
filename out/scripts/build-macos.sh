@@ -2,6 +2,7 @@
 # Build a local ad-hoc signed Apple Silicon app image.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
+python3 "$root/scripts/sync-prompts.py" --check
 output="$root/build/macos"
 app="$root/app/desktop/build/compose/binaries/main/app/mux.app"
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo "Use an Apple Silicon Mac."; exit 1; }
@@ -24,21 +25,26 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     -Xlinker -rpath -Xlinker @executable_path -o "$output/mux-host" "$root/mac/Host.swift" \
     "$root/mac/MacContactsSource.swift" "$root/mac/MacContactsWrites.swift" "$root/mac/MacCalendarSource.swift" \
     "$root/mac/MacMessagesSource.swift" "$root/mac/MacSystemSources.swift" \
-    "$root/mac/MacPhotosSource.swift" "$root/mac/MacPhoneTools.swift" "$root/mac/MacRequestNotifications.swift" "$root/mac/SecretStoreKey.swift"
+    "$root/mac/MacPhotosSource.swift" "$root/mac/MacPhoneTools.swift" "$root/mac/MacRequestNotifications.swift" \
+    "$root/mac/HostNotificationPermission.swift" "$root/mac/MacNotificationCenter.swift" "$root/mac/SecretStoreKey.swift"
 
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -D MUX_AUTH_SELF_TEST \
     -o "$output/mux-auth" "$root/mac/CookieAuth.swift"
 
-for source in MacEmailWebView MacProviderBrowser MacWindowSharing MacQrCapture MacMediaActions; do
+for source in MacEmailWebView MacProviderBrowser MacWindowSharing MacQrCapture MacMediaActions MacWindowNotificationsJNI; do
     xcrun clang -target arm64-apple-macos13.0 -fobjc-arc -c \
         -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/darwin" \
         -o "$output/$source.o" "$root/mac/$source.m"
 done
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -emit-library \
+    -import-objc-header "$root/mac/HostNotifications.h" -I "$output" \
     -Xlinker -install_name -Xlinker @rpath/libmux-email-webkit.dylib \
     -o "$output/libmux-email-webkit.dylib" "$root/mac/CookieAuth.swift" \
+    "$root/mac/HostNotificationPermission.swift" "$root/mac/MacNotificationCenter.swift" "$root/mac/MacWindowNotifications.swift" \
+    "$root/mac/MacNotificationPreviewWire.swift" \
     "$output/MacEmailWebView.o" "$output/MacProviderBrowser.o" "$output/MacWindowSharing.o" "$output/MacQrCapture.o" "$output/MacMediaActions.o" \
-    -framework AVFoundation -framework Vision -framework CoreImage -framework CoreVideo -framework CoreMedia -framework CoreGraphics
+    "$output/HostNotifications.o" "$output/MacWindowNotificationsJNI.o" -framework UserNotifications \
+    -framework AVFoundation -framework Vision -framework CoreImage -framework CoreVideo -framework CoreMedia -framework CoreGraphics -framework ImageIO
 
 (cd "$root/app" && ./gradlew --no-daemon --max-workers=2 -PmuxDesktopOnly :desktop:createDistributable)
 /usr/libexec/PlistBuddy -c "Merge '$root/mac/SystemSourcesInfo.plist'" "$app/Contents/Info.plist"
@@ -49,6 +55,8 @@ codesign --force --sign - "$app/Contents/MacOS/libmost.dylib"
 codesign --force --sign - "$app/Contents/MacOS/libmux-email-webkit.dylib"
 codesign --force --sign - "$app/Contents/MacOS/mux-host"
 codesign --force --sign - "$app/Contents/MacOS/mux-auth"
+"$root/scripts/macos-mustache-license.sh" stage "$app"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
+"$root/scripts/macos-mustache-license.sh" verify "$app"
 echo "$app"

@@ -470,6 +470,16 @@ func collectOrphanIdentities(ctx context.Context, db execer) (int, error) {
 // SearchIdentityIDs returns the IDs of identities whose name or handle matches the typed words, and
 // of identities with a phone key containing the query's digits (at least 3), up to limit.
 func (s *Store) SearchIdentityIDs(ctx context.Context, query string, limit int) ([]int64, error) {
+	digits := digitsOnly(query)
+	pattern := ""
+	if len(digits) >= 3 && len(digits)*2 >= len(strings.TrimSpace(query)) {
+		pattern = "%" + digits + "%"
+	}
+	return s.SearchIdentityIDsWithPhone(ctx, query, "", pattern, limit)
+}
+
+// SearchIdentityIDsWithPhone accepts separately prepared canonical and partial phone criteria.
+func (s *Store) SearchIdentityIDsWithPhone(ctx context.Context, query, exactPhone, phonePattern string, limit int) ([]int64, error) {
 	if limit <= 0 {
 		limit = 200
 	}
@@ -492,14 +502,18 @@ func (s *Store) SearchIdentityIDs(ctx context.Context, query string, limit int) 
 		}
 		return rows.Err()
 	}
+	if exactPhone != "" {
+		if err := add(s.DB.QueryContext(ctx, `SELECT DISTINCT identity_id FROM most_identity_key WHERE type = 'phone' AND value = ? LIMIT ?`, exactPhone, limit)); err != nil {
+			return nil, err
+		}
+	}
 	if m := s.ftsMatch(query); m != "" {
 		if err := add(s.DB.QueryContext(ctx, `SELECT rowid FROM most_identity_fts WHERE most_identity_fts MATCH ? LIMIT ?`, m, limit)); err != nil {
 			return nil, err
 		}
 	}
-	digits := digitsOnly(query)
-	if len(digits) >= 3 && len(digits)*2 >= len(strings.TrimSpace(query)) {
-		if err := add(s.DB.QueryContext(ctx, `SELECT DISTINCT identity_id FROM most_identity_key WHERE type = 'phone' AND value LIKE ? LIMIT ?`, "%"+digits+"%", limit)); err != nil {
+	if phonePattern != "" {
+		if err := add(s.DB.QueryContext(ctx, `SELECT DISTINCT identity_id FROM most_identity_key WHERE type = 'phone' AND value LIKE ? LIMIT ?`, phonePattern, limit)); err != nil {
 			return nil, err
 		}
 	}

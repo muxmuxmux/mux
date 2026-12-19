@@ -16,6 +16,7 @@ import (
 
 	"most/core/feedback"
 	"most/core/muxai"
+	"most/core/prompts"
 	"most/core/sources/gmail"
 	"most/core/store"
 	tb "most/core/toolbroker"
@@ -98,25 +99,16 @@ func (c *Core) mcpSendFeedback(ctx context.Context, accountID, subject string, r
 }
 
 func (c *Core) registerMuxFeedbackTool(b *tb.Broker) {
+	sendFeedbackPrompt := prompts.MustTool("mux__send_feedback")
 	b.MustRegister(tb.RegistryMux, tb.Tool{
 		Name: "mux.send_feedback", Group: tb.GroupSend, Title: "Send feedback",
-		Description: "Sends the user's feedback or bug report to the mux developers (" + feedback.Address + ") as a redacted " +
-			"report ZIP, from one of the user's email accounts that can send. Pass from_account only as the user chose it; if it " +
-			"is missing or cannot send, the call fails and lists the accounts that can send, so ask the user which one. " +
-			"Send follows the user's approval settings. Report only the outcome the result gives: queued is not delivered.",
+		Description: sendFeedbackPrompt.Description,
 		// Only the mux assistant, in a foreground turn: MCP clients and background turns never see it.
 		Interactive: true,
 		Scopes:      []tb.Scope{muxai.ScopeFeedbackSend},
 		Approval:    tb.ApprovalAlways,
 		Annotations: tb.Annotations{OpenWorld: true},
-		Input: schema(pProfile+`,"message":{"type":"string","minLength":1,"description":"What happened, in the user's words."},`+
-			`"from_account":{"type":"string","description":"Account ID of the user's email account to send from."},`+
-			`"subject":{"type":"string","description":"Defaults to \"`+feedback.Subject+`\"."},`+
-			`"recent_logs":{"type":"boolean","default":true},"diagnostics_snapshot":{"type":"boolean","default":true},`+
-			`"device_os":{"type":"boolean","default":true},"app_version":{"type":"boolean","default":true,"description":"Always included."},`+
-			`"account_health":{"type":"boolean","default":true},"screenshot":{"type":"boolean","default":true},`+
-			`"include_personal_data":{"type":"boolean","default":false},"request_id":{"type":"string"}`,
-			"profile_id", "message"),
+		Input:       sendFeedbackPrompt.Input,
 		Prepare: func(ctx context.Context, call *tb.Call) (*tb.Review, error) {
 			card, err := c.resolveFeedback(ctx, call)
 			if err != nil {
@@ -131,25 +123,25 @@ func (c *Core) registerMuxFeedbackTool(b *tb.Broker) {
 		},
 		Execute: func(ctx context.Context, call *tb.Call, review *tb.Review) (*tb.Result, error) {
 			if !call.Approved {
-				return nil, tb.Errorf(tb.ErrApprovalRequired, "the user has not approved this")
+				return nil, mcpToolFailure("mux__send_feedback", tb.ErrApprovalRequired, "approval_required", nil)
 			}
 			var card feedbackCard
 			if err := json.Unmarshal(review.Detail, &card); err != nil {
-				return nil, tb.Errorf(tb.ErrStaleReview, "the report changed; ask again")
+				return nil, mcpToolFailure("mux__send_feedback", tb.ErrStaleReview, "report_changed_ask_again", nil)
 			}
 			if call.AutoApproved && card.PersonalData == "included" {
-				return nil, tb.Errorf(tb.ErrDenied, "set Send messages and replies to Ask to review a feedback report that includes personal data")
+				return nil, mcpToolFailure("mux__send_feedback", tb.ErrDenied, "set_send_messages_and_replies", nil)
 			}
 			rep := c.takeFeedbackReport(feedbackKey(call), card.ReportSHA256)
 			if rep == nil {
-				return nil, tb.Errorf(tb.ErrStaleReview, "the report changed; ask again")
+				return nil, mcpToolFailure("mux__send_feedback", tb.ErrStaleReview, "report_changed_ask_again", nil)
 			}
 			// One attempt only: a failed or uncertain send is never retried here.
 			it, err := c.mcpSendFeedback(store.WithNativeSendProfile(c.ctx, chatSendProfile(call.Profile)), card.AccountID, card.Subject, rep)
 			if err != nil {
-				return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the feedback was not sent")
+				return nil, mcpToolFailure("mux__send_feedback", tb.ErrTemporarilyUnavailable, "feedback_was_not_sent", nil)
 			}
-			data := map[string]any{"status": "queued", "note": "Queued is not delivered.", "to": feedback.Address,
+			data := map[string]any{"status": "queued", "to": feedback.Address,
 				"from": card.From, "attachment": card.Attachment, "attachment_size": card.SizeLabel}
 			if it != nil {
 				data["message_id"] = idStr(it.ID)
@@ -158,7 +150,7 @@ func (c *Core) registerMuxFeedbackTool(b *tb.Broker) {
 				}
 			}
 			r := &tb.Result{}
-			return r, r.SetData(data)
+			return r, mcpToolData(r, "mux__send_feedback", "success", data)
 		},
 	})
 }
@@ -175,11 +167,8 @@ func feedbackSummary(card *feedbackCard) string {
 	if card.PersonalData == "included" {
 		parts = append(parts, "personal data")
 	}
-	s := "Send feedback to " + feedback.Address + " from " + card.From
-	if len(parts) > 0 {
-		s += " · " + strings.Join(parts, ", ")
-	}
-	return s + " · " + card.SizeLabel
+	return mcpToolReview("mux__send_feedback", map[string]any{"to": feedback.Address, "from": card.From,
+		"has_included": len(parts) > 0, "included": strings.Join(parts, ", "), "size": card.SizeLabel})
 }
 
 func boolArg(p *bool, def bool) bool {
@@ -213,13 +202,13 @@ func (c *Core) resolveFeedback(ctx context.Context, call *tb.Call) (*feedbackCar
 	a := feedbackArgs{message: strings.TrimSpace(in.Message), accountID: strings.TrimSpace(in.FromAccount),
 		subject: strings.TrimSpace(in.Subject), screenshot: boolArg(in.Screenshot, true)}
 	if a.message == "" || !utf8.ValidString(a.message) || len([]rune(a.message)) > mcpDraftMax {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "message must be 1 to %d characters", mcpDraftMax)
+		return nil, mcpToolFailure("mux__send_feedback", tb.ErrInvalidArgument, "message_length", map[string]any{"limit": mcpDraftMax})
 	}
 	if a.subject == "" {
 		a.subject = feedback.Subject
 	}
 	if strings.ContainsAny(a.subject, "\r\n") || len([]rune(a.subject)) > 300 {
-		return nil, tb.Errorf(tb.ErrInvalidArgument, "invalid subject")
+		return nil, mcpToolFailure("mux__send_feedback", tb.ErrInvalidArgument, "invalid_subject", nil)
 	}
 	a.choices = feedback.Choices{Logs: boolArg(in.Logs, true), Diagnostics: boolArg(in.Diagnostics, true),
 		Device: boolArg(in.Device, true), Health: boolArg(in.Health, true), Screenshot: a.screenshot,
@@ -232,7 +221,7 @@ func (c *Core) resolveFeedback(ctx context.Context, call *tb.Call) (*feedbackCar
 	key := feedbackKey(call)
 	rep, err := c.feedbackReportFor(ctx, key, a)
 	if err != nil {
-		return nil, tb.Errorf(tb.ErrTemporarilyUnavailable, "the report could not be built")
+		return nil, mcpToolFailure("mux__send_feedback", tb.ErrTemporarilyUnavailable, "report_could_not_be_built", nil)
 	}
 	card := &feedbackCard{Action: "send_feedback", AccountID: a.accountID, From: from, To: feedback.Address,
 		Subject: a.subject, Message: feedback.Redact(a.message, a.choices.IncludePersonal), Included: rep.included,
@@ -256,7 +245,7 @@ func (c *Core) resolveFeedback(ctx context.Context, call *tb.Call) (*feedbackCar
 func (c *Core) feedbackSender(ctx context.Context, call *tb.Call, accountID string) (string, error) {
 	senders, err := c.mcpEmailSenders(chatSendProfile(call.Profile))
 	if err != nil {
-		return "", tb.Errorf(tb.ErrTemporarilyUnavailable, "email accounts are unavailable")
+		return "", mcpToolFailure("mux__send_feedback", tb.ErrTemporarilyUnavailable, "email_accounts_are_unavailable", nil)
 	}
 	var eligible []string
 	from := ""
@@ -274,13 +263,10 @@ func (c *Core) feedbackSender(ctx context.Context, call *tb.Call, accountID stri
 		return from, nil
 	}
 	if len(eligible) == 0 {
-		return "", tb.Errorf(tb.ErrInvalidArgument, "no email account can send in this profile, so feedback cannot be sent from mux")
+		return "", mcpToolFailure("mux__send_feedback", tb.ErrInvalidArgument, "no_email_account_can_send", nil)
 	}
-	what := "from_account is required"
-	if accountID != "" {
-		what = "that account cannot send email in this profile"
-	}
-	return "", tb.Errorf(tb.ErrInvalidArgument, "%s; ask the user which account to send from: %s", what, strings.Join(eligible, ", "))
+	return "", mcpToolFailure("mux__send_feedback", tb.ErrInvalidArgument, "choose_sender", map[string]any{
+		"account_supplied": accountID != "", "accounts": strings.Join(eligible, ", ")})
 }
 
 // feedbackKey identifies one exact call: the same profile and arguments reuse one report.

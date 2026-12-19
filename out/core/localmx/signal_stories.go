@@ -35,6 +35,15 @@ func (c *Connector) ReceiveSignalStory(ctx context.Context, client *signal.Signa
 	}
 	login := client.UserLogin
 	account := AccountID(c.BridgeID, login.ID)
+	if c.StoryContext != nil {
+		var done func()
+		var enabled bool
+		ctx, done, enabled = c.StoryContext(ctx, account)
+		if !enabled {
+			return nil
+		}
+		defer done()
+	}
 	if existing, err := c.Store.GetAccount(ctx, account); err != nil {
 		return err
 	} else if existing == nil {
@@ -98,6 +107,9 @@ func (c *Connector) ReceiveSignalStory(ctx context.Context, client *signal.Signa
 		}
 		if closeErr != nil {
 			return closeErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		blob, err = c.Blobs.PutFile(tmp.Name())
 		if err != nil {

@@ -40,8 +40,9 @@ func TestUpgradeFromV1(t *testing.T) {
 		t.Fatalf("upgrade: %v", err)
 	}
 	var v int
-	if err = db.QueryRow(`SELECT version FROM most_version`).Scan(&v); err != nil || v != schemaVersion {
-		t.Fatalf("version %d, %v", v, err)
+	want := CurrentSchemaVersion()
+	if err = db.QueryRow(`SELECT version FROM most_version`).Scan(&v); err != nil || v != want {
+		t.Fatalf("version %d, %v; want %d", v, err, want)
 	}
 	var self, include int
 	if err = db.QueryRow(`SELECT is_self, include_groups FROM most_person WHERE id = 7`).Scan(&self, &include); err != nil || self != 0 || include != 1 {

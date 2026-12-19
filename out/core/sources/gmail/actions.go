@@ -179,7 +179,7 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 		case ActionRead:
 			p.Seen = true
 		case ActionUnread:
-			p.Seen = false
+			p.Seen, p.ContactHistory = false, false
 		case ActionStar:
 			p.Starred = true
 		case ActionUnstar:
@@ -203,12 +203,11 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 		}
 		a.queue(o, uids, validity)
 	}
+	var receiptErr error
 	if removed {
 		st.MarkThreadsDirty()
 		// A later Report on one of these shows where it went (email.md, Report an email).
-		if err = recordRemoved(ctx, st, a.opts.AccountID, marks); err != nil {
-			return err
-		}
+		receiptErr = recordRemoved(ctx, st, a.opts.AccountID, marks)
 	}
 	switch action {
 	case ActionUnread:
@@ -234,11 +233,11 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 		}
 	}
 	a.log.Info().Str("action", action).Bool("thread", thread).Int("messages", len(pick)).Msg("Email action")
-	if err = a.finishConversationsLocked(ctx, map[int64]bool{convID: true}); err != nil {
-		return err
+	err = a.finishConversationsLocked(ctx, map[int64]bool{convID: true})
+	if err == nil || removed {
+		a.Kick()
 	}
-	a.Kick()
-	return nil
+	return errors.Join(receiptErr, err)
 }
 
 func with(list []string, v string) []string {

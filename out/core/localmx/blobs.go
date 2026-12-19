@@ -29,10 +29,15 @@ func (b *Blobs) path(hash string) string {
 	return filepath.Join(b.Dir, hash[:2], hash)
 }
 
+// BlobContentHash returns the address of data without storing it.
+func BlobContentHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 // Put stores data and returns its SHA-256 hex.
 func (b *Blobs) Put(data []byte) (string, error) {
-	sum := sha256.Sum256(data)
-	hash := hex.EncodeToString(sum[:])
+	hash := BlobContentHash(data)
 	p := b.path(hash)
 	if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() && info.Size() == int64(len(data)) {
 		return hash, nil

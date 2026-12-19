@@ -14,6 +14,19 @@ class AppNavigationTest {
     }
 
     @Test
+    fun aMatterNotificationCannotOpenAnUnresolvedRoute() {
+        val link = "mux-local://v1/fixture." + "a".repeat(43)
+        val request = matterNotificationRequest(link) ?: error("Expected the local-link request")
+        val stack = BackStack(Screen.Hub, Screen.Person(7))
+        applyNavRequest(stack, request)
+        assertEquals(Screen.Person(7), stack.top.screen)
+        assertNull(matterNotificationRequest("most://matter/41"))
+        assertNull(matterNotificationRequest("https://example.org/"))
+        applyNavRequest(stack, NavRequest.MuxLink(link, MuxAILinkDestination(followUpId = 41), GlobalProfileId))
+        assertEquals(Screen.FollowUpDetail(41), stack.top.screen)
+    }
+
+    @Test
     fun aConversationOpensOnTopOfWhateverIsShown() {
         val stack = BackStack(Screen.Hub, Screen.Person(7))
         applyNavRequest(stack, NavRequest.Conversation(42, "Nadja"))

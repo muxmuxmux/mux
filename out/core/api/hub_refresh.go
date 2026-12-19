@@ -193,7 +193,7 @@ func (c *Core) refreshTargets() []refreshTarget {
 	}
 	quick("github", "github", refreshEvery, c.wakeGitHub)
 	quick("requests", "requests", refreshEvery, c.pollRequests)
-	quick("stories", "stories", refreshEveryCautious, c.requestStoryRefresh)
+	quick("stories", "stories", refreshEveryCautious, c.requestManualStoryRefresh)
 	quick("tracking", "tracking", refreshEvery, c.pollTracking)
 	if peer, _ := c.localsendPeer(); peer != nil {
 		quick("localsend", "localsend", refreshEvery, peer.Refresh)

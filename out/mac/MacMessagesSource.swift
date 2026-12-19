@@ -9,7 +9,7 @@ enum MacMessagesError: Error {
 struct MacMessagesSource {
     let database: URL
 
-    func page(after: Int64) throws -> [String: Any] {
+    func page(after: Int64, through upperBound: Int64 = Int64.max) throws -> [String: Any] {
         var db: OpaquePointer?
         let rc = sqlite3_open_v2(database.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil)
         defer { if let db { sqlite3_close(db) } }
@@ -25,7 +25,7 @@ struct MacMessagesSource {
         let attributedBody = hasAttributedBody ? "CASE WHEN length(m.attributedBody) <= 65536 THEN m.attributedBody END" : "NULL"
         let query = """
             WITH page AS (
-                SELECT ROWID FROM message WHERE ROWID > ? ORDER BY ROWID LIMIT 60
+                SELECT ROWID FROM message WHERE ROWID > ? AND ROWID <= ? ORDER BY ROWID LIMIT 60
             )
             SELECT m.ROWID, m.guid, c.guid, coalesce(c.display_name, ''), c.style,
                    coalesce(sender.id, ''), m.is_from_me, m.date,
@@ -39,7 +39,7 @@ struct MacMessagesSource {
             """
         var rows: [[String: Any]] = []
         var through = after
-        try statement(db, query, after) { s in
+        try statement(db, query, after, upperBound) { s in
             var count = 0
             while try step(s) {
                 count += 1
@@ -73,7 +73,7 @@ struct MacMessagesSource {
         return ["after": after, "through": through, "region": Locale.current.region?.identifier ?? "", "rows": rows]
     }
 
-    private func statement(_ db: OpaquePointer, _ query: String, _ value: Int64,
+    private func statement(_ db: OpaquePointer, _ query: String, _ value: Int64, _ upperBound: Int64? = nil,
                            read: (OpaquePointer) throws -> Void) throws {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK, let statement else {
@@ -81,6 +81,9 @@ struct MacMessagesSource {
         }
         defer { sqlite3_finalize(statement) }
         guard sqlite3_bind_int64(statement, 1, value) == SQLITE_OK else { throw MacSourceError.provider }
+        if let upperBound, sqlite3_bind_int64(statement, 2, upperBound) != SQLITE_OK {
+            throw MacSourceError.provider
+        }
         try read(statement)
     }
 

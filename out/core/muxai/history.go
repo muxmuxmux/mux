@@ -110,7 +110,7 @@ func (h *History) clock() time.Time {
 // from the Store and so from the payload; redacted ones are hidden.
 func (h *History) Items(ctx context.Context) ([]Item, error) {
 	rows, err := h.Store.DB.QueryContext(ctx, `
-		SELECT id, payload, relation_type FROM most_item
+		SELECT ts, payload FROM most_item
 		WHERE conversation_id = ? AND kind IN (?, ?) AND relation_type = ''
 		ORDER BY ts, id`, h.ConvID, StoreKindMessage, StoreKindCard)
 	if err != nil {
@@ -119,19 +119,36 @@ func (h *History) Items(ctx context.Context) ([]Item, error) {
 	defer rows.Close()
 	var out []Item
 	for rows.Next() {
-		var id int64
+		var ts int64
 		var raw []byte
-		var rel string
-		if err := rows.Scan(&id, &raw, &rel); err != nil {
+		if err := rows.Scan(&ts, &raw); err != nil {
 			return nil, err
 		}
 		var p payload
 		if json.Unmarshal(raw, &p) != nil || p.MuxAI.Kind == "" {
 			continue
 		}
+		p.MuxAI.TS = ts
 		out = append(out, p.MuxAI)
 	}
 	return out, rows.Err()
+}
+
+// CompactionSummary returns a saved marker's exact text while its source items are available.
+func (h *History) CompactionSummary(ctx context.Context, id string) (*string, error) {
+	items, err := h.Items(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]Item, len(items))
+	for _, item := range items {
+		byID[item.ID] = item
+	}
+	summary := byID[id]
+	if summary.Kind != KindCompaction || summary.Trust != TrustModelSummary || !(new(Turn)).compactionValid(summary, byID) {
+		return nil, nil
+	}
+	return &summary.Text, nil
 }
 
 // Append stores one history item. User and assistant text are messages; everything else is a
@@ -247,6 +264,8 @@ func cardSummary(it Item) string {
 			return it.Tool + " did not run"
 		}
 		return it.Tool + " finished"
+	case KindReasoningSummary:
+		return ""
 	case KindCompaction:
 		return "Earlier messages summarized for the model"
 	}

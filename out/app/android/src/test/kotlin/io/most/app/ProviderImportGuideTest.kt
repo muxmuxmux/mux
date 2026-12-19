@@ -1,5 +1,6 @@
 package io.most.app
 
+import io.most.shared.AccountExportGuide
 import io.most.shared.providerImportProblem
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -9,6 +10,39 @@ class ProviderImportGuideTest {
         account = ProviderActionAccount.Verified,
         listingState = ProviderExportState.Ready,
     )
+
+    @Test
+    fun browserTitleAndGuidanceRenderTheProviderName() {
+        for (guide in AccountExportGuide.entries) {
+            val copy = ProviderBrowserCopy(guide)
+            val provider = guide.provider
+            assertEquals("$provider exports", copy.title)
+            assertEquals(ProviderImportGuide.Instruction("Opening $provider…"), providerImportGuide(
+                ready, ExportRunPhase.Ready, "", "", pageMessage = copy.opening,
+            ))
+            assertEquals(ProviderImportGuide.Instruction("Checking the linked $provider account…"), providerImportGuide(
+                ready.copy(account = ProviderActionAccount.Verifying), ExportRunPhase.Ready, "", copy.verifyingAccount,
+            ))
+            assertEquals(ProviderImportGuide.Instruction("Sign in on the provider page with the linked $provider account."),
+                providerImportGuide(ready.copy(account = ProviderActionAccount.WrongAccount), ExportRunPhase.Ready, "", copy.wrongAccount))
+        }
+    }
+
+    @Test
+    fun protectedExportStepSurfacesOnlyItsCurrentAction() {
+        val page = io.most.shared.PageControl(1, "button", "Export to device")
+        val step = GuidedExportStep.Click("meta-device", "Choosing a device export", AccountExportOption(page, emptySet()))
+        val next = pausedExportInstruction(step)
+        assertEquals("Choose Continue export to select Export to device.", next)
+        assertEquals(ProviderImportGuide.Instruction(next, ProviderGuideAction.ContinueRequest),
+            providerImportGuide(ready, ExportRunPhase.Ready, next, "Sign in", requestInProgress = true, canContinueRequest = true))
+        assertEquals(ProviderImportGuide.Instruction(FACEBOOK_PROFILE_SELECTION_GUIDANCE, ProviderGuideAction.BackToExports),
+            providerImportGuide(ready, ExportRunPhase.Review, FACEBOOK_PROFILE_SELECTION_GUIDANCE, "Sign in",
+                requestInProgress = true, profileChoiceVisible = true))
+        assertEquals(ProviderImportGuide.Instruction("Complete the security check on the provider page."),
+            providerImportGuide(ready.copy(prompt = ProviderActionPrompt.Security), ExportRunPhase.Ready, next, "Sign in",
+                requestInProgress = true, canContinueRequest = true))
+    }
 
     @Test
     fun verifiedReadyListYieldsToPasswordAndPinnedFileGuidance() {

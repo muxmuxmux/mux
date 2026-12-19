@@ -75,7 +75,9 @@ private val memberAvatarDecodes = Semaphore(3)
 
 /** A single accessible avatar, with each neighbor taking its turn in front around the ring. */
 @Composable
-internal fun MemberAvatarCollage(title: String, members: List<AvatarMember>, api: Api, size: Int = 40) {
+internal fun MemberAvatarCollage(
+    title: String, members: List<AvatarMember>, api: Api, size: Int = 40, prioritizeMissing: Boolean = true,
+) {
     val people = remember(members) { orderedAvatarMembers(members) }
     val circles = remember(people.size) { memberAvatarCircles(people.size) }
     if (circles.isEmpty()) {
@@ -83,7 +85,7 @@ internal fun MemberAvatarCollage(title: String, members: List<AvatarMember>, api
         return
     }
     val faceDp = circles.first().radius * 2 * size
-    if (faceDp >= 10f) {
+    if (prioritizeMissing && faceDp >= 10f) {
         for (person in people) {
             if (person.avatar.isBlank()) key(person.personId) { PrioritizeAvatar(api, person.personId) }
         }
@@ -164,14 +166,14 @@ internal fun GroupPicture(
 
 @Composable
 internal fun ThreadPicture(thread: Thread, title: String, api: Api, size: Int = 44, networks: List<String> = badgeNetworks(thread)) {
-    if (thread.avatar.isBlank()) {
+    if (thread.avatar.isBlank() && thread.conversationKind != "event") {
         PrioritizeAvatar(api, thread.personId, thread.conversationId)
     }
     when {
         thread.kind != "person" && thread.conversationKind == "email_thread" ->
             EmailThreadPicture(title, thread.avatarMembers, api, size, networks)
         thread.kind == "standalone" && thread.conversationKind == "event" ->
-            CalendarEventPicture(thread.avatarMembers, api, size, networks)
+            CalendarEventPicture(thread.avatarMembers, api, size, networks, title = title, allDay = thread.previewEvent?.allDay == true)
         thread.kind != "person" && thread.conversationKind == "thread" && "github" in thread.networks ->
             GitHubThreadPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
         else -> GroupPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)

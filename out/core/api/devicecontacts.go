@@ -10,6 +10,7 @@ import (
 	"most/core/graph"
 	"most/core/people"
 	"most/core/sources/devicecontacts"
+	"most/core/store"
 )
 
 // handleDeviceContacts answers contacts.device_sync (contacts.md "Phone contacts on Android"): the
@@ -37,6 +38,25 @@ func (c *Core) handleDeviceContacts(method string, params json.RawMessage) (resu
 		}
 		c.publishAccount(devicecontacts.AccountID(p.Network))
 		return nil, true, nil
+	}
+	if method == "contacts.dial_numbers" {
+		p, err := parse[struct {
+			ProfileID      string `json:"profile_id"`
+			DeviceContacts bool   `json:"device_contacts"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		rows, err := c.reads.DialContactNumbers(c.ctx, p.ProfileID, p.DeviceContacts)
+		if err != nil {
+			return nil, true, err
+		}
+		region := people.DefaultRegion()
+		matches := make([]dialContactNumber, len(rows))
+		for i, row := range rows {
+			matches[i] = dialContactNumber{row, people.NationalPhoneSearchDigits(row.Number, region)}
+		}
+		return matches, true, nil
 	}
 	if method == "contacts.person_by_phone" {
 		// The dial pad's live match (phone.md "Placing a call"): one indexed key lookup.
@@ -145,6 +165,11 @@ type dialContactMatch struct {
 	PersonID  int64  `json:"person_id"`
 	Name      string `json:"name"`
 	Ambiguous bool   `json:"ambiguous"`
+}
+
+type dialContactNumber struct {
+	store.DialNumber
+	NationalSearch string `json:"national_search,omitempty"`
 }
 
 // personByPhone checks the identity that holds the number, even if the person

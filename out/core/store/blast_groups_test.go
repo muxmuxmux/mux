@@ -74,13 +74,9 @@ func TestBlastDeferredAddressBindsOnlyExactAccountAndFollowsMailboxThread(t *tes
 
 func TestBlastReviewMigrationAndAttempts(t *testing.T) {
 	ctx := context.Background()
-	s := openTest(t)
+	s := openTestAt(t, 33)
 	legacyID, err := s.CreateBroadcast(ctx, "Legacy", []*BroadcastRecipient{{ConversationID: 99, Network: "telegram", Text: "Legacy"}})
 	if err != nil {
-		t.Fatal(err)
-	}
-	// The version marker can lag behind a completed upgrade. Replaying v34 must preserve data.
-	if _, err := s.DB.Exec(`UPDATE most_version SET version = 33`); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Upgrade(ctx); err != nil {

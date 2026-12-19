@@ -176,6 +176,18 @@ func TestBrokerActionScopesFromArguments(t *testing.T) {
 	}
 }
 
+func TestActionReceiptSourcesStayOutOfModelToolResult(t *testing.T) {
+	result := convertResult(&toolbroker.Result{Data: json.RawMessage(`{"status":"queued"}`),
+		ReceiptSources: []toolbroker.Record{{Kind: "chat", Subject: "Fixture destination", LocalLink: "mux-local://fixture"}}})
+	if string(result.Data) != `{"data":{"status":"queued"}}` || len(result.ReceiptSources) != 1 {
+		t.Fatalf("receipt crossed into model data or was lost: %+v", result)
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil || strings.Contains(string(encoded), "Fixture destination") {
+		t.Fatalf("receipt was serialized by the registry: %s, %v", encoded, err)
+	}
+}
+
 func TestSensitiveResultsAreRestricted(t *testing.T) {
 	r := convertResult(&toolbroker.Result{Tool: "phone.location.current", Data: json.RawMessage(`{"lat":45}`), Sensitive: true})
 	if !r.Restricted || strings.Contains(string(r.Receipt), "45") || !strings.Contains(string(r.Data), "45") {
@@ -316,5 +328,68 @@ func TestAllowAllListsGroupOfToolsAllowedAndGateCardsSayWhy(t *testing.T) {
 	r, _ := reg.Invoke(context.Background(), Principal{}, "mux.message_action", json.RawMessage(`{"profile_id":"p1","action":"react","on":"discord"}`), nil)
 	if r.Pending == nil || r.Pending.Group != "" || r.Pending.Reason != "Discord can ban accounts for automated sends, so mux always asks here" || sent != 1 {
 		t.Fatalf("gate card: %+v sent=%d", r.Pending, sent)
+	}
+}
+
+func TestBrokerUsesPolicySavedDuringModelResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after toolbroker.Decision
+		wantCard      bool
+	}{
+		{"Ask to Allow", toolbroker.DecisionAsk, toolbroker.DecisionAllow, false},
+		{"Allow to Ask", toolbroker.DecisionAllow, toolbroker.DecisionAsk, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBrokerFixture(t)
+			m := newMockAPI(t,
+				reply{calls: []scriptedCall{{"c1", "mux__send_email", `{"profile_id":"p1","to":"alice@example.com","text":"See you at noon"}`}}},
+				reply{text: "Done."})
+			s := &memSession{}
+			const prompt = "Reply to Alice saying see you at noon"
+			s.user(prompt)
+			turn := f.turnWithPolicy(t, adapters(m)["responses"], s, prompt, false, toolbroker.Policy{toolbroker.GroupSend: tc.before})
+			turn.Hooks.OnModelResponse = func() {
+				f.b.SetAssistantPolicies(toolbroker.Policy{toolbroker.GroupSend: tc.after}, nil)
+			}
+			ctx := context.Background()
+			res := turn.Run(ctx)
+			if tc.wantCard {
+				if res.Status != StatusAwaiting || res.Pending == nil || res.Pending.Proposal == nil || len(f.sent) != 0 {
+					t.Fatalf("new Ask decision = %s, review %+v, writes %v, err %v", res.Status, res.Pending, f.sent, res.Err)
+				}
+				res = turn.Resume(ctx, *res.Pending, Approve)
+			}
+			if res.Status != StatusCompleted || len(f.sent) != 1 {
+				t.Fatalf("live policy result = %s, writes %v, err %v", res.Status, f.sent, res.Err)
+			}
+			for _, item := range s.items {
+				if item.Kind == KindToolResult && item.IsError {
+					t.Fatalf("executed action was reported as a failure: %s", item.Result)
+				}
+			}
+		})
+	}
+}
+
+func TestBrokerRefreshesOfferedToolsOnTheNextModelRequest(t *testing.T) {
+	f := newBrokerFixture(t)
+	m := newMockAPI(t,
+		reply{calls: []scriptedCall{{"c1", "mux__search_email", `{"profile_id":"p1"}`}}},
+		reply{text: "Done."})
+	s := &memSession{}
+	const prompt = "Reply to Alice saying see you at noon"
+	s.user(prompt)
+	turn := f.turnWithPolicy(t, adapters(m)["responses"], s, prompt, false, toolbroker.Policy{toolbroker.GroupSend: toolbroker.DecisionNever})
+	turn.Hooks.OnModelResponse = func() {
+		f.b.SetAssistantPolicies(toolbroker.Policy{toolbroker.GroupSend: toolbroker.DecisionAllow}, nil)
+	}
+	if res := turn.Run(context.Background()); res.Status != StatusCompleted {
+		t.Fatalf("turn = %+v", res)
+	}
+	reqs := m.requests()
+	if len(reqs) != 2 || strings.Contains(mustJSON(reqs[0]["tools"]), "mux__send_email") ||
+		!strings.Contains(mustJSON(reqs[1]["tools"]), "mux__send_email") {
+		t.Fatalf("the offered tool list did not reflect the saved policy")
 	}
 }

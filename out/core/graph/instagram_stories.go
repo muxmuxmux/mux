@@ -2,9 +2,12 @@ package graph
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 )
 
@@ -177,7 +180,7 @@ func (g *Graph) InstagramStoryForLoad(ctx context.Context, personID int64, key s
 		return "", InstagramStory{}, err
 	}
 	for _, story := range stories {
-		if story.Key != key || story.Network != "instagram" || !story.Stub {
+		if story.Key != key || story.Network != "instagram" {
 			continue
 		}
 		var account string
@@ -197,7 +200,15 @@ func (g *Graph) InstagramStoryForLoad(ctx context.Context, personID int64, key s
 	return "", InstagramStory{}, sql.ErrNoRows
 }
 
-func (g *Graph) InstagramRefreshStart(ctx context.Context, account string, manual bool) (bool, error) {
+type InstagramRefreshTrigger uint8
+
+const (
+	InstagramRefreshPoll InstagramRefreshTrigger = iota
+	InstagramRefreshForeground
+	InstagramRefreshManual
+)
+
+func (g *Graph) InstagramRefreshStart(ctx context.Context, account string, trigger InstagramRefreshTrigger) (bool, error) {
 	now := g.now()
 	if now.Before(g.metaTime(ctx, "ig/stop/"+account)) {
 		return false, nil
@@ -208,9 +219,12 @@ func (g *Graph) InstagramRefreshStart(ctx context.Context, account string, manua
 	last := g.metaTime(ctx, key)
 	first := g.metaTime(ctx, firstKey)
 	spacing := time.Hour
-	if manual {
+	switch trigger {
+	case InstagramRefreshManual:
 		spacing = manualSpacing
-	} else {
+	case InstagramRefreshForeground:
+		spacing = 30 * time.Minute
+	case InstagramRefreshPoll:
 		if first.IsZero() {
 			// Older versions used the refresh marker for both scheduling and attempts.
 			return false, g.setMetaTime(ctx, firstKey, now)
@@ -234,6 +248,15 @@ func (g *Graph) InstagramRefreshStart(ctx context.Context, account string, manua
 	return true, g.setMetaTime(ctx, key, now)
 }
 
+func (g *Graph) InstagramNotesStart(ctx context.Context, account string) (bool, error) {
+	now := g.now()
+	key := "ig/notes/" + account
+	if !g.InstagramReadAllowed(ctx, account) || now.Before(g.metaTime(ctx, key).Add(time.Hour)) {
+		return false, nil
+	}
+	return true, g.setMetaTime(ctx, key, now)
+}
+
 func (g *Graph) InstagramReadAllowed(ctx context.Context, account string) bool {
 	return !g.now().Before(g.metaTime(ctx, "ig/stop/"+account))
 }
@@ -242,20 +265,71 @@ func (g *Graph) InstagramStoryMediaDelay(ctx context.Context, account string) ti
 	return g.metaTime(ctx, "ig/media/"+account).Add(storyMediaSpacing).Sub(g.now())
 }
 
-func (g *Graph) InstagramMediaReadStart(ctx context.Context, account string) (bool, error) {
+func (g *Graph) InstagramMediaReadStart(ctx context.Context, account, storyKey string) (bool, error) {
 	now := g.now()
 	key := "ig/media/" + account
 	if !g.InstagramReadAllowed(ctx, account) || now.Before(g.metaTime(ctx, key).Add(storyMediaSpacing)) {
 		return false, nil
 	}
-	return true, g.setMetaTime(ctx, key, now)
+	db, err := g.conn(true)
+	if err != nil {
+		return false, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	routesKey := "ig/media_routes/" + account
+	raw, err := metaGetTx(ctx, tx, routesKey)
+	if err != nil {
+		return false, err
+	}
+	// Only entries from the past 30 seconds affect admission. Account pacing bounds this map.
+	const retrySpacing = 30 * time.Second
+	recent := map[string]int64{}
+	if raw != "" {
+		if err = json.Unmarshal([]byte(raw), &recent); err != nil {
+			return false, err
+		}
+	}
+	digest := sha256.Sum256([]byte(storyKey))
+	route := hex.EncodeToString(digest[:])
+	if now.Before(time.UnixMilli(recent[route]).Add(retrySpacing)) {
+		return false, nil
+	}
+	for key, when := range recent {
+		if !now.Before(time.UnixMilli(when).Add(retrySpacing)) {
+			delete(recent, key)
+		}
+	}
+	if recent == nil {
+		recent = map[string]int64{}
+	}
+	recent[route] = now.UnixMilli()
+	encoded, err := json.Marshal(recent)
+	if err != nil {
+		return false, err
+	}
+	if err = metaSetTx(ctx, tx, routesKey, string(encoded)); err != nil {
+		return false, err
+	}
+	if err = metaSetTx(ctx, tx, key, strconv.FormatInt(now.UnixMilli(), 10)); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 func (g *Graph) InstagramStop(ctx context.Context, account string, delay time.Duration) error {
 	if delay <= 0 {
 		return errors.New("invalid Instagram backoff")
 	}
-	return g.setMetaTime(ctx, "ig/stop/"+account, g.now().Add(delay))
+	key := "ig/stop/" + account
+	until := g.now().Add(delay)
+	if until.Before(g.metaTime(ctx, key)) {
+		return nil
+	}
+	return g.setMetaTime(ctx, key, until)
 }
 
 func (g *Graph) RemoveInstagramStoryStub(ctx context.Context, account, key string) error {

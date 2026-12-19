@@ -45,10 +45,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -164,6 +167,8 @@ data class SearchResponse(
     /** Hub search's one ranked list. */
     val results: List<RankedResult> = emptyList(),
     val nextOffset: Int = 0,
+    @Transient val partial: Boolean = false,
+    @Transient val failed: Boolean = false,
 )
 
 /** The hub's type chips (views.md "Search and filters"): core type to label. */
@@ -203,13 +208,17 @@ data class LiveResult(
 )
 
 suspend fun Api.searchQuery(query: String, scope: String, live: Boolean = true, limit: Int = 30, profileId: String? = null,
-    types: List<String> = emptyList(), rail: HubFilter? = null, offset: Int = 0): SearchResponse =
+    types: List<String> = emptyList(), rail: HubFilter? = null, offset: Int = 0,
+    omitLegacyMessages: Boolean = false, searchId: String? = null, progressive: Boolean = false): SearchResponse =
     client.request("search.query", buildJsonObject {
         put("query", query); put("scope", scope); put("live", live); put("limit", limit)
         profileId?.let { put("profile_id", it) }
         if (types.isNotEmpty()) put("types", JsonArray(types.map { JsonPrimitive(it) }))
         rail?.let { put("rail", railJson(it)) }
         if (offset > 0) put("offset", offset)
+        if (omitLegacyMessages) put("omit_legacy_messages", true)
+        searchId?.let { put("search_id", it) }
+        if (progressive) put("progressive", true)
     })
 
 /** The channel rail's filter as search.query takes it (views.md "Search and filters"). */
@@ -228,6 +237,9 @@ fun railJson(f: HubFilter): JsonObject = buildJsonObject {
     if (f.snoozedOnly) put("snoozed_only", true)
     if (f.trackingTypes.isNotEmpty()) put("tracking_types", strs(f.trackingTypes))
 }
+
+private suspend fun Api.reserveSearch(): String? =
+    client.request<Map<String, String>>("search.reserve")["search_id"]?.takeIf { it.isNotBlank() }
 
 suspend fun Api.searchCancel(searchId: String) {
     client.call("search.cancel", buildJsonObject { put("search_id", searchId) })
@@ -249,6 +261,8 @@ suspend fun Api.triggerDirectory(kind: String, accountId: String = "") {
 /** The live part of one search, per account, in arrival order. */
 @Stable
 class LiveSearchState {
+    // The reserved ID is known even while the query is still inside Core.
+    internal var requestedSearchId: String? = null
     var searchId by mutableStateOf("")
     var query by mutableStateOf("")
     val pending = mutableStateMapOf<String, LiveSearching>()
@@ -284,61 +298,100 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
     types: List<String> = emptyList(), rail: HubFilter? = null): Pair<SearchResponse?, LiveSearchState> {
     val browseContacts = query.isBlank() && scope == "hub" && types.isEmpty() && rail.canBrowseContacts()
     val q = query.trim()
-    var scopedResponse by remember(api) { mutableStateOf<Pair<PeopleSearchScope, SearchResponse>?>(null) }
+    var scopedResponse by remember(api) { mutableStateOf<Pair<Any, SearchResponse>?>(null) }
+    var progressScope by remember(api) { mutableStateOf<Any?>(null) }
     var rosterRevision by remember(api) { mutableIntStateOf(0) }
     var avatarRevision by remember(api) { mutableIntStateOf(0) }
     val criteria = PeopleSearchScope(scope, profileId, types, rail, browseContacts, q)
+    // Leaving these criteria and then returning creates a new response owner.
+    val queryScope = remember(api, criteria) { Any() }
     val watchingRoster by rememberUpdatedState(browseContacts)
     val live = remember(api) { LiveSearchState() }
     val idle = remember { LiveSearchState() }
+    suspend fun cancelRequestedSearch() {
+        progressScope = null
+        val id = live.requestedSearchId ?: return
+        live.requestedSearchId = null
+        withContext(NonCancellable) { runCatching { api.searchCancel(id) } }
+    }
     LaunchedEffect(api) {
         try {
             api.client.events.collect { evt ->
                 val type = evt.type()
                 if (watchingRoster && type in setOf("people.changed", "directory.changed")) rosterRevision++
                 if (evt.changedAvatarPeople().isNotEmpty() || type == "conversation.changed") avatarRevision++
+                if (type == "search.progress") {
+                    val id = (evt["search_id"] as? JsonPrimitive)?.content ?: return@collect
+                    val owner = progressScope ?: return@collect
+                    if (id != live.requestedSearchId) return@collect
+                    val payload = evt["results"] as? JsonArray ?: return@collect
+                    val batch = runCatching { MostJson.decodeFromJsonElement<List<RankedResult>>(payload) }.getOrNull()
+                        ?: return@collect
+                    if (batch.isEmpty()) return@collect
+                    val earlier = scopedResponse?.takeIf { it.first === owner }?.second?.results.orEmpty()
+                    val results = (earlier + batch).associateBy { SearchRow.Local(it).key }.values.toList()
+                    scopedResponse = owner to SearchResponse(searchId = id, results = results, partial = true)
+                    return@collect
+                }
                 if (type != "search.results") return@collect
                 val r = (evt["result"] as? JsonObject)?.let { MostJson.decodeFromJsonElement<LiveResult>(it) } ?: return@collect
                 live.accept(r)
             }
         } finally {
-            withContext(NonCancellable) {
-                if (live.searchId.isNotBlank()) runCatching { api.searchCancel(live.searchId) }
-            }
+            cancelRequestedSearch()
         }
     }
     LaunchedEffect(api, criteria, rosterRevision.takeIf { browseContacts }) {
-        if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
+        cancelRequestedSearch()
         if (q.isEmpty() && types.isEmpty() && !browseContacts) {
             scopedResponse = null
             live.reset("", "", emptyList())
             return@LaunchedEffect
         }
         delay(200)
-        // Type chips find messages only, so no network is asked.
+        // An older or unavailable Core can still answer the local query.
+        val searchId = if (q.isNotEmpty() && types.isEmpty()) {
+            try { api.reserveSearch() } catch (e: Exception) { e.rethrowCancellation(); null }
+        } else null
+        currentCoroutineContext().ensureActive()
+        live.requestedSearchId = searchId
+        val progressive = searchId != null && scope == "hub"
+        if (progressive) progressScope = queryScope
         val res = try {
-            api.searchQuery(q, scope, live = q.isNotEmpty() && types.isEmpty(),
+            api.searchQuery(q, scope, live = searchId != null,
                 limit = if (browseContacts) SearchContactPageSize else 30,
-                profileId = profileId, types = types, rail = rail)
+                profileId = profileId, types = types, rail = rail, omitLegacyMessages = scope == "hub", searchId = searchId,
+                progressive = progressive)
         }
-            catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
+            catch (e: Exception) { e.rethrowCancellation(); null }
+        currentCoroutineContext().ensureActive()
+        progressScope = null
+        if (res == null) {
+            if (progressive) {
+                val earlier = scopedResponse?.takeIf { it.first === queryScope }?.second
+                    ?: SearchResponse(searchId = searchId.orEmpty())
+                scopedResponse = queryScope to earlier.copy(partial = false, failed = true)
+            }
+            return@LaunchedEffect
+        }
         live.reset(res.searchId.takeIf { q.isNotEmpty() }.orEmpty(), q, res.live)
-        scopedResponse = criteria to res
+        scopedResponse = queryScope to res
     }
     LaunchedEffect(api, criteria, avatarRevision) {
-        val current = scopedResponse?.takeIf { it.first == criteria }?.second ?: return@LaunchedEffect
+        val current = scopedResponse?.takeIf { it.first === queryScope && !it.second.partial && !it.second.failed }
+            ?.second ?: return@LaunchedEffect
         if (avatarRevision == 0) return@LaunchedEffect
         delay(200)
         val refreshed = try {
             api.searchQuery(q, scope, live = false, limit = if (browseContacts) SearchContactPageSize else 30,
-                profileId = profileId, types = types, rail = rail)
+                profileId = profileId, types = types, rail = rail, omitLegacyMessages = scope == "hub")
         } catch (e: Exception) { e.rethrowCancellation(); return@LaunchedEffect }
         if (scopedResponse?.second === current) {
-            scopedResponse = criteria to refreshed.copy(searchId = current.searchId, live = current.live)
+            scopedResponse = queryScope to refreshed.copy(searchId = current.searchId, live = current.live)
         }
     }
-    val current = scopedResponse?.takeIf { it.first == criteria }?.second
-    return current to (if (current == null) idle else live)
+    val current = scopedResponse?.takeIf { it.first === queryScope }?.second
+    return current to (if (current == null || current.partial || current.failed) idle else live)
 }
 
 /** The People section: each person with how they are known and where they can be reached. */

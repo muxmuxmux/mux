@@ -34,7 +34,9 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -274,10 +276,11 @@ internal fun ReplyComposer(
     multiHasContent: Boolean = false,
     onTalkSend: (suspend (String, ChatMentionContext?) -> Unit)? = null,
     talkTextLimit: Int = 0,
+    messageExpiryAvailable: Boolean = true,
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, draftMentions,
     onMentionDraft, allowMentions, extraEntries, leading,
     emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, contextBar,
-    onSchedule, translate, onSentInMode, api, pending, multi, multiHasContent, onTalkSend, talkTextLimit, p.defaultRoutes)
+    onSchedule, translate, onSentInMode, api, pending, multi, multiHasContent, onTalkSend, talkTextLimit, messageExpiryAvailable, p.defaultRoutes)
 
 /**
  * The composer (views.md "Composer"): a context bar, a slim toolbar of extra buttons, an optional
@@ -288,7 +291,8 @@ internal fun ReplyComposer(
 internal fun ReplyComposer(
     channels: List<PersonChannel>,
     newChats: List<NewChatOption>,
-    selected: ReplyTarget,
+    /** Null is a local text turn with an explicit submit callback and no provider route. */
+    selected: ReplyTarget?,
     sending: Boolean,
     onPick: (ReplyTarget) -> Unit,
     draft: String,
@@ -326,6 +330,7 @@ internal fun ReplyComposer(
     multiHasContent: Boolean = false,
     onTalkSend: (suspend (String, ChatMentionContext?) -> Unit)? = null,
     talkTextLimit: Int = 0,
+    messageExpiryAvailable: Boolean = true,
     defaultRoutes: List<PersonDefaultRoute> = emptyList(),
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel, defaultRoutes = defaultRoutes)
@@ -344,6 +349,7 @@ internal fun ReplyComposer(
     // The source language: an explicit choice is never overridden by detection; null = detect.
     var translateFrom by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<TranslatePreview?>(null) }
+    var previewFor by remember { mutableStateOf("") }
     var previewAttempt by remember { mutableStateOf(0) }
     val draftNow = androidx.compose.runtime.rememberUpdatedState(draft)
     LaunchedEffect(translateTo, translateFrom, previewAttempt) {
@@ -353,11 +359,21 @@ internal fun ReplyComposer(
         @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         androidx.compose.runtime.snapshotFlow { draftNow.value.trim() }
             .debounce(300)
-            .mapLatest { text -> if (text.isEmpty()) null else texts.translatePreview(text, to, translateFrom) }
-            .collect { preview = it }
+            .mapLatest { text -> text to if (text.isEmpty()) null else texts.translatePreview(text, to, translateFrom) }
+            .collect { (text, result) -> previewFor = text; preview = result }
     }
 
-    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val profiles = LocalProfiles.current
+    val profileId = profiles?.scopeId ?: EverythingProfileId
+    val active = LocalScreenActive.current
+    val mediaRoute = selected.attachmentRouteKey().takeIf { allowMentions && emailReply == null && multi?.active != true }
+    val attachmentOwner = remember(api, profiles?.active, profileId) { ComposerAttachmentOwner() }
+    val attachments = attachmentOwner.select(mediaRoute)
+    DisposableEffect(attachments) { onDispose { attachments.discard() } }
+    val hasAttachments = attachments.files.isNotEmpty()
+    val sameUnconfirmedText = draft.trim().isNotEmpty() && draft.trim() == attachments.unconfirmedText
+    val liveDraft by rememberUpdatedState(draft)
+    val liveOnDraft by rememberUpdatedState(onDraft)
     val mentionScope = (selected as? ReplyTarget.Existing)?.channel?.takeIf {
         it.kind in listOf("dm", "group") && emailReply == null && onMentionDraft != null && allowMentions &&
             later == null && translateTo == null && multi?.active != true
@@ -367,10 +383,54 @@ internal fun ReplyComposer(
 
     // Send, in whichever modes are on.
     fun sendNow() {
-        if (mentionsBlocked || modeBusy) return
+        if (!active || sending || mentionsBlocked || modeBusy || sameUnconfirmedText) return
         val timing = later
         val to = translateTo
         when {
+            hasAttachments -> {
+                val submit = attachments.submit ?: run {
+                    attachments.error = "This chat’s attachment permissions aren’t ready."
+                    return
+                }
+                if (timing != null) return
+                if (draftMentions != null) return
+                if (attachments.files.any { it.unconfirmed }) return
+                val always = translate?.alwaysLang?.takeIf { tr.available && draft.isNotBlank() }
+                if (to == null && always != null) {
+                    translateFrom = translate?.lastFrom
+                    translateTo = always
+                    return
+                }
+                val original = draft
+                val translated = if (to != null && original.isNotBlank()) {
+                    (preview as? TranslatePreview.Ready)?.takeIf { previewFor == original.trim() } ?: return
+                } else null
+                val body = (translated?.text ?: original).trim()
+                val files = attachments.files
+                attachments.busy = true
+                modeBusy = true
+                attachments.error = null
+                scope.launch {
+                    try {
+                        val result = submit(files, body)
+                        if (attachments.submit == null) return@launch
+                        if (result.textItem != null) {
+                            if (liveDraft == original) liveOnDraft("")
+                            if (translated != null) st?.recordTranslatedSend(result.textItem, original, translated.from, translated.to,
+                                translate?.conversationId, always != null, translated.engine)
+                            preview = null
+                        }
+                        if (result.textUnconfirmed) attachments.unconfirmedText = original.trim()
+                        attachments.error = result.error
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        if (attachments.submit != null) attachments.error = e.message ?: "Couldn’t submit the attachments."
+                    } finally {
+                        attachments.busy = false
+                        modeBusy = false
+                    }
+                }
+            }
             timing != null && onSchedule != null -> {
                 // With translate mode on too, the translation is scheduled, never the original.
                 val translating = to != null && translate != null
@@ -412,6 +472,7 @@ internal fun ReplyComposer(
 
     suspend fun submitTalk(body: String, base: String): String? {
         val submit = onTalkSend ?: return "Talk cannot send to this composer"
+        if (hasAttachments || sameUnconfirmedText) return "Review the attachments in the composer before sending."
         if (modeBusy || sending || draft != base) return "The composer changed. Review the draft and try again."
         val text = body.trim()
         val mentions = draftMentions?.updated(base, body)?.forSending(body)
@@ -457,10 +518,24 @@ internal fun ReplyComposer(
         }
     }
 
+    val expiryChannel = (selected as? ReplyTarget.Existing)?.channel?.takeIf {
+        messageExpiryAvailable && multi?.active != true && emailReply == null &&
+            it.accountId.isNotBlank() && it.kind == "dm" && it.network == "telegram"
+    }
+    val expiryProfile = profiles?.active ?: GlobalProfileId
+    val expiryControl = if (api != null && expiryChannel != null && selected != null) {
+        key(api, expiryChannel.id, expiryChannel.accountId, expiryProfile, profiles?.scopeId) {
+            val route = replyLabel(p, selected)
+            val title = expiryChannel.title
+            messageExpiryComposerEntry(api, expiryChannel, expiryProfile, profiles?.scopeId,
+                if (title.isBlank() || route.endsWith(" · $title")) route else "$route · $title")
+        }
+    } else null
+
     // The dropdown's top entries, above the channels (views.md "Composer").
     val modeEntries = buildList {
         // Each mode leaves the other as it is, so a translation can be scheduled.
-        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock, enabled = draftMentions == null) {
+        if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock, enabled = draftMentions == null && !hasAttachments) {
             if (later == null) later = SendLaterTiming(defaultSendLaterTime(nowMillis(), localZoneId()))
         })
         if (translate != null && api != null && tr.available) {
@@ -471,6 +546,7 @@ internal fun ReplyComposer(
                 translateTo = t?.ifBlank { null } ?: "en"
             })
         }
+        if (messageExpiryAvailable && selected != null) add(expiryControl?.entry ?: unavailableMessageExpiryEntry())
     }
     // The other features' entries, below the channels.
     val otherEntries = buildList {
@@ -483,7 +559,7 @@ internal fun ReplyComposer(
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp).animateContentSize()) {
             CompositionLocalProvider(LocalReplyChipComposerIdle provides {
-                replyChipComposerIdle(later != null, translateTo != null, modeBusy, pending?.editing != null,
+                replyChipComposerIdle(later != null, translateTo != null, modeBusy || hasAttachments || sameUnconfirmedText, pending?.editing != null,
                     draftMentions != null || mentionsBlocked, multi?.active == true)
             }) { contextBar() }
             emailReply?.let { r ->
@@ -537,11 +613,19 @@ internal fun ReplyComposer(
             }
             modeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 8.dp)) }
+            attachments.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 8.dp)) }
+            if (sameUnconfirmedText && attachments.error == null) Text("Check the conversation before sending this text again.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 8.dp))
+            if (hasAttachments && later != null) Text("Remove the attachments or turn off Send later.",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
             if (draftMentions != null) {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(when {
                         mentionsBlocked -> "Mentions can only be sent in their original chat."
                         bypassAutoTranslation -> "Mentions will send in the original language."
+                        hasAttachments -> "Attachments need a plain-text caption."
                         else -> "Send later and translation need plain text."
                     }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = { onMentionDraft?.invoke(draft, null) }) { Text("Use as text") }
@@ -557,7 +641,7 @@ internal fun ReplyComposer(
             val cursor = remember { intArrayOf(-1) }
             val sendFromVoice by rememberUpdatedState<() -> Unit>({ sendNow() })
             val submitFromTalk by rememberUpdatedState<suspend (String, String) -> String?>({ body, base -> submitTalk(body, base) })
-            val voiceHost = remember {
+            val voiceHost = remember(selected == null, hasAttachments, sameUnconfirmedText) {
                 ComposerVoiceHost(
                     draft = { currentDraft },
                     cursor = { cursor[0].takeIf { it in 0..currentDraft.length } ?: currentDraft.length },
@@ -565,18 +649,28 @@ internal fun ReplyComposer(
                         val handler = currentOnMentionDraft
                         if (handler != null) handler(text, currentMentions?.updated(currentDraft, text)) else currentOnDraft(text)
                     },
-                    send = { sendFromVoice() },
-                    submitTalk = { body, base -> submitFromTalk(body, base) },
+                    send = if (selected == null || hasAttachments || sameUnconfirmedText) null else ({ sendFromVoice() }),
+                    submitTalk = if (selected == null) null else ({ body, base -> submitFromTalk(body, base) }),
                 )
             }
+            val clipboard = remember(profileId, selected, multi?.active, emailReply, allowMentions) { ComposerClipboardHost() }
+            val clipboardEnabled = selected != null && !sending && !modeBusy && allowMentions && emailReply == null && later == null &&
+                translateTo == null && multi?.active != true && LocalScreenActive.current
+            val floating = LocalFloatingMuxAI.current
+            val toolbarHeight = if (floating != null && !floating.state.chatOpen) 0.dp else 32.dp
             Row(
                 // Bounded width, so the toolbar can tell which icons fit and overflow the rest into "+".
-                Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                Modifier.fillMaxWidth().heightIn(min = toolbarHeight),
                 verticalAlignment = Alignment.CenterVertically,
-            ) { CompositionLocalProvider(LocalComposerVoice provides voiceHost) { leading() } }
+            ) { CompositionLocalProvider(
+                LocalComposerVoice provides voiceHost,
+                LocalComposerClipboard provides clipboard.takeIf { clipboardEnabled },
+                LocalComposerAttachments provides attachments.takeIf { mediaRoute != null && active },
+            ) { leading() } }
             val voiceActive = voiceHost.active.value
             // Talk mode is the whole composer: no subject, field or Send (talk-mode.md "The talk area").
             if (voiceHost.talk.value) return@Column
+            ComposerAttachmentStrip(attachments, enabled = !modeBusy && !sending)
             val multiple = multi?.active == true
             if (multi?.active == true && multi.selected.any { it.email }) {
                 Text("Email subject", style = MaterialTheme.typography.labelSmall,
@@ -587,19 +681,25 @@ internal fun ReplyComposer(
             }
             // The field and Send share one shape, the same radius on every corner, with a small gap.
             Row(verticalAlignment = Alignment.Bottom) {
-                MentionField(api, mentionScope.takeUnless { mentionsBlocked }, draft, draftMentions,
-                    onMentionDraft ?: { text, _ -> onDraft(text) }, Modifier.weight(1f), onCursor = { cursor[0] = it })
+                val field = Modifier.weight(1f).composerClipboardKeys(clipboard).floatingMuxAIInput(floating?.state)
+                ComposerClipboardMenu(clipboard) { contextMenu ->
+                    MentionField(api, mentionScope.takeUnless { mentionsBlocked }, draft, draftMentions,
+                        onMentionDraft ?: { text, _ -> onDraft(text) }, field.then(contextMenu), onCursor = { cursor[0] = it })
+                }
                 if (voiceActive) return@Row
                 Spacer(Modifier.width(4.dp))
                 val canSend = when {
-                    mentionsBlocked -> false
+                    mentionsBlocked || sameUnconfirmedText -> false
                     multiple -> multiHasContent
+                    hasAttachments -> later == null && draftMentions == null && attachments.files.none { it.unconfirmed } &&
+                        (translateTo == null || draft.isBlank() || preview is TranslatePreview.Ready && previewFor == draft.trim())
                     translateTo != null -> preview is TranslatePreview.Ready
                     else -> draft.isNotBlank()
                 }
                 SendButton(p, emails, selected, sending || modeBusy, canSend, emailReply != null,
                     ::sendNow, onPick,
-                    modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = later != null),
+                    modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = later != null,
+                        expiryDurationMs = expiryControl?.activeDurationMs),
                     multi = multi?.takeIf { it.active || (draftMentions == null && translateTo == null && later == null) })
             }
         }
@@ -659,7 +759,7 @@ private fun RoundedFieldDecoration(isEmpty: Boolean, placeholder: String, shape:
 private fun SendButton(
     p: PersonDetail,
     emails: List<EmailAddressOption>,
-    selected: ReplyTarget,
+    selected: ReplyTarget?,
     sending: Boolean,
     hasText: Boolean,
     replyingToEmail: Boolean,
@@ -694,6 +794,7 @@ private fun SendButton(
             if (networkMarks) MultiSendNetworkMarks(selectedNetworks)
             else SendIcon(state, label, onPrimary.copy(alpha = if (enabled) 1f else 0.55f))
         }
+        if (selected == null) return@Row
         if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty() && multi == null) return@Row
         Box {
             // Just the network icon: compact, no chevron, still opening the menu (views.md "Composer").
@@ -716,7 +817,7 @@ private fun SendButton(
                     text = { Text(x.label) },
                     onClick = { menu = false; x.onClick() },
                 )
-                // Send later… and Translate… first, then a divider (views.md "Composer").
+                // Composer actions first, then the available send routes.
                 for (x in modeEntries) Feature(x)
                 if (modeEntries.isNotEmpty()) HorizontalDivider()
                 val headingPadding = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -817,6 +918,7 @@ private fun SendIcon(state: SendIconState, description: String, tint: androidx.c
         ) { Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(10.dp)) }
         if (state.translateBadge) Badge(Glyphs.Translate, Alignment.TopEnd)
         if (state.clockBadge) Badge(Glyphs.Clock, Alignment.BottomEnd)
+        if (state.expiryDurationMs != null) Badge(Glyphs.Clock, Alignment.TopStart)
     }
 }
 

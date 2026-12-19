@@ -72,7 +72,7 @@ func TestEmailRemoteImageConsent(t *testing.T) {
 		return result
 	}
 	if got := render(unmapped, false); got.Allowed || got.ApprovalSender != 0 || !got.Rendered.RemoteImages {
-		t.Fatal("unmapped automated email must offer one-time loading only")
+		t.Fatal("unmapped automated email must be blocked and ineligible for sender approval")
 	}
 	if got := render(matching, false); got.Allowed || got.ApprovalSender != sender {
 		t.Fatal("a mapped and exact sender should be eligible without pre-approval")
@@ -111,5 +111,77 @@ func TestEmailRemoteImageConsent(t *testing.T) {
 	call(t, c, "email.remote_images", map[string]any{"item_ids": []int64{matching}, "sender_identity_id": sender, "always": true})
 	if !render(matching, false).Always || render(mismatch, false).Allowed || render(different, false).Allowed {
 		t.Fatal("permanent approval must load only the exact sender's images")
+	}
+}
+
+func TestEmailRemoteImagesThreadScope(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const account = "gmail:reader@example.invalid"
+	const otherAccount = "gmail:other@example.invalid"
+	must(c.Store.UpsertAccount(ctx, &store.Account{ID: account, Network: "gmail", Kind: "email"}))
+	must(c.Store.UpsertAccount(ctx, &store.Account{ID: otherAccount, Network: "gmail", Kind: "email"}))
+	conversation, _, err := c.Store.EnsureConversation(ctx, "gmail:remote-thread", account, "email_thread")
+	must(err)
+	otherThread, _, err := c.Store.EnsureConversation(ctx, "gmail:other-thread", account, "email_thread")
+	must(err)
+	otherAccountThread, _, err := c.Store.EnsureConversation(ctx, "gmail:other-account-thread", otherAccount, "email_thread")
+	must(err)
+	work, err := c.Store.CreateProfile(ctx, "Fixture Work", "", "")
+	must(err)
+	must(c.Store.SetAccountMember(ctx, work.ID, account, true))
+	must(c.Store.SetPref(ctx, "", "profile.active", work.ID))
+	request := func(conversationID int64, acc, profile string, always *bool) bool {
+		t.Helper()
+		resp := call(t, c, "email.remote_images_thread", remoteImagesThreadParams{
+			ConversationID: conversationID, AccountID: acc, ProfileID: profile, Always: always,
+		})
+		var status struct {
+			Always bool `json:"always_remote"`
+		}
+		must(json.Unmarshal(resp, &status))
+		return status.Always
+	}
+	allow, block := true, false
+	if request(conversation, account, work.ID, nil) || !request(conversation, account, work.ID, &allow) ||
+		!request(conversation, account, work.ID, nil) || request(otherThread, account, work.ID, nil) {
+		t.Fatal("thread approval should persist only for the exact thread")
+	}
+	for _, bad := range []remoteImagesThreadParams{
+		{ConversationID: conversation, AccountID: otherAccount, ProfileID: work.ID, Always: &allow},
+		{ConversationID: otherAccountThread, AccountID: otherAccount, ProfileID: work.ID, Always: &allow},
+		{ConversationID: conversation, AccountID: account, ProfileID: store.EverythingProfile, Always: &allow},
+	} {
+		params, err := json.Marshal(bad)
+		must(err)
+		if _, handled, err := c.handleEmail("email.remote_images_thread", params); !handled || err == nil {
+			t.Fatal("forged account, hidden thread and inactive profile must reject the write")
+		}
+	}
+	assigned, err := c.Store.GetConversation(ctx, otherAccountThread)
+	must(err)
+	if assigned == nil {
+		t.Fatal("missing thread to assign")
+	}
+	must(c.Store.AssignThread(ctx, store.ThreadIDOf(assigned), work.ID))
+	if request(otherAccountThread, otherAccount, work.ID, nil) ||
+		!request(otherAccountThread, otherAccount, work.ID, &allow) {
+		t.Fatal("an individually assigned thread should accept only its own explicit choice")
+	}
+	must(c.Store.SetPref(ctx, "", "profile.active", store.EverythingProfile))
+	if request(conversation, account, store.EverythingProfile, nil) ||
+		request(otherAccountThread, otherAccount, store.EverythingProfile, nil) {
+		t.Fatal("approval must not transfer to another profile or account")
+	}
+	must(c.Store.SetPref(ctx, "", "profile.active", work.ID))
+	if !request(conversation, account, work.ID, nil) || request(conversation, account, work.ID, &block) ||
+		request(conversation, account, work.ID, nil) {
+		t.Fatal("stopping always-load should clear the exact persisted choice")
 	}
 }

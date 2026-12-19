@@ -25,6 +25,13 @@ private struct Request: Decodable {
     let url: URL
     let fields: [Field]
     var waitForUrlPattern: String?
+    var stepId: String?
+    var discordVerificationScript: String?
+    var discordVerificationUserAgent: String?
+
+    var isDiscordVerification: Bool { network == "discord" && stepId == "fi.mau.discord.captcha" }
+    private static let discordVerificationURL = URL(string: "https://discord.com/company-information")!
+    private static let discordVerificationField = "captcha_token"
 
     var domains: [String] {
         switch network {
@@ -34,6 +41,7 @@ private struct Request: Decodable {
         case "reddit": return ["reddit.com"]
         case "slack": return ["slack.com"]
         case "linkedin": return ["linkedin.com"]
+        case "discord": return isDiscordVerification ? ["discord.com"] : []
         default: return []
         }
     }
@@ -44,12 +52,23 @@ private struct Request: Decodable {
     }
 
     func permits(_ url: URL) -> Bool {
-        url.scheme == "https" && url.user == nil && url.password == nil && (url.port ?? 443) == 443 &&
+        if isDiscordVerification { return url == Self.discordVerificationURL }
+        return url.scheme == "https" && url.user == nil && url.password == nil && (url.port ?? 443) == 443 &&
             (url.host.map(includes) ?? false)
     }
 
     var valid: Bool {
         let pattern = waitForUrlPattern ?? ""
+        if isDiscordVerification {
+            guard permits(url), pattern.isEmpty, fields.count == 1, let field = fields.first,
+                  field.id == Self.discordVerificationField, field.required,
+                  field.sources.count == 1, let source = field.sources.first,
+                  source.type == "special", source.name == field.id, source.domain.isEmpty,
+                  let script = discordVerificationScript, !script.isEmpty, script.utf8.count <= 48_000,
+                  let agent = discordVerificationUserAgent, !agent.isEmpty, agent.utf8.count <= 512,
+                  agent.rangeOfCharacter(from: .controlCharacters) == nil else { return false }
+            return field.pattern.isEmpty || (try? NSRegularExpression(pattern: field.pattern)) != nil
+        }
         return (pattern.isEmpty || (try? NSRegularExpression(pattern: pattern)) != nil) && permits(url) && !fields.isEmpty && fields.count <= 32 && Set(fields.map(\.id)).count == fields.count &&
             fields.allSatisfy { field in
                 !field.id.isEmpty && !field.sources.isEmpty && field.sources.allSatisfy {
@@ -64,6 +83,14 @@ private struct Request: Decodable {
                         ($0.domain.isEmpty || includes($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))))
                 }
             }
+    }
+
+    func discordVerificationValues(from value: Any, at page: URL) -> [String: String]? {
+        guard isDiscordVerification, permits(page), let field = fields.first,
+              let values = value as? [String: String], values.count == 1,
+              let answer = values[Self.discordVerificationField], answer.utf8.count < 12_000,
+              field.accepts(answer) else { return nil }
+        return values
     }
 
     func values(from cookies: [HTTPCookie], at page: URL, slackToken: String? = nil, linkedIn: LinkedInRequest? = nil) -> [String: String]? {
@@ -268,6 +295,7 @@ private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelega
                           styleMask: [.titled, .closable, .resizable],
                           backing: .buffered, defer: false)
         super.init()
+        if request.isDiscordVerification { web.customUserAgent = request.discordVerificationUserAgent }
         window.title = "mux account sign-in"
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -367,6 +395,18 @@ private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelega
         }
     }
 
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if request.isDiscordVerification, navigationResponse.isForMainFrame,
+           navigationResponse.response.url.map(request.permits) != true {
+            navigationError = "Discord verification opened a different page. Return to Mux to try again."
+            invalidateReadiness()
+            decisionHandler(.cancel)
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         linkedInRequest = nil
         navigationError = nil
@@ -423,6 +463,7 @@ private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelega
     }
 
     private var waitingMessage: String {
+        if request.isDiscordVerification { return "Complete Discord’s verification here." }
         if request.network == "slack" { return "Sign in and open the Slack workspace you want to link." }
         if request.network == "linkedin" { return "Finish LinkedIn’s checks and wait for the feed to load." }
         return "Finish signing in with the provider."
@@ -471,7 +512,7 @@ private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelega
                 self.proceed.isEnabled = encoded != nil
                 self.notice.stringValue = unsupported
                     ? "Slack reports that this browser is unsupported. Return to mux to choose another available method."
-                    : encoded != nil ? "Sign-in ready. Click Continue to link this account." : self.waitingMessage
+                    : encoded != nil ? self.readyMessage : self.waitingMessage
             }
             if self.needsCheck {
                 self.needsCheck = false
@@ -480,11 +521,33 @@ private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelega
         }
     }
 
+    private var readyMessage: String {
+        request.isDiscordVerification ? "Verification ready. Click Continue to finish the QR sign-in."
+            : "Sign-in ready. Click Continue to link this account."
+    }
+
     private func isCurrent(_ page: URL, revision: Int) -> Bool {
         result == nil && generation == revision && navigation == nil && navigationError == nil && web.url == page
     }
 
     private func evaluate(at page: URL, revision: Int, completion: @escaping (Data?, Bool) -> Void) {
+        if request.isDiscordVerification, let script = request.discordVerificationScript {
+            // This step is provided by the pinned Discord connector. Keep its human challenge
+            // on the exact provider page and collect only the answer for this sign-in attempt.
+            web.callAsyncJavaScript("return await (" + script + ");", arguments: [:], in: nil, in: .page) { [weak self] result in
+                guard let self, self.isCurrent(page, revision: revision) else { completion(nil, false); return }
+                if case let .success(value) = result,
+                   let values = self.request.discordVerificationValues(from: value, at: page),
+                   let encoded = try? JSONEncoder().encode(values), encoded.count < 12_000 {
+                    completion(encoded, false)
+                } else {
+                    self.navigationError = "Discord verification did not complete. Return to Mux and open verification again."
+                    self.invalidateReadiness()
+                    completion(nil, false)
+                }
+            }
+            return
+        }
         func validate(_ token: String?) {
             guard isCurrent(page, revision: revision) else { completion(nil, false); return }
             cookies.getAllCookies { [weak self] cookies in
@@ -543,6 +606,28 @@ private final class SignInWindow: NSObject, WKNavigationDelegate, NSWindowDelega
 }
 
 #if MUX_AUTH_SELF_TEST
+private func discordVerificationSelfTest() -> Bool {
+    let fixture = #"""
+    {"network":"discord","stepId":"fi.mau.discord.captcha","url":"https://discord.com/company-information",
+     "discordVerificationUserAgent":"fixture","discordVerificationScript":"Promise.resolve({captcha_token:'fixture'})",
+     "fields":[{"id":"captcha_token","required":true,"pattern":"", "sources":[{"type":"special","name":"captcha_token","domain":""}]}]}
+    """#
+    guard var request = try? JSONDecoder().decode(Request.self, from: Data(fixture.utf8)), request.valid else {
+        return false
+    }
+    let answer = ["captcha_token": "fixture"]
+    let foreign = URL(string: "https://discord.com.example.org/company-information")!
+    let otherPage = URL(string: "https://discord.com/login")!
+    guard request.discordVerificationValues(from: answer, at: request.url) == answer,
+          request.discordVerificationValues(from: answer, at: foreign) == nil,
+          request.discordVerificationValues(from: answer, at: otherPage) == nil,
+          request.discordVerificationValues(from: ["captcha_token": ""], at: request.url) == nil,
+          request.discordVerificationValues(from: ["captcha_token": "fixture", "other": "fixture"], at: request.url) == nil,
+          request.values(from: [], at: request.url) == nil else { return false }
+    request.stepId = "fi.mau.discord.cookies"
+    return !request.valid
+}
+
 private func linkedInSelfTest() -> Bool {
     let page = URL(string: "https://www.linkedin.com/feed/")!
     let endpoint = "https://www.linkedin.com/voyager/api/graphql"
@@ -605,7 +690,7 @@ private func selfTest() -> Bool {
     let signedIn = URL(string: "https://www.instagram.com/inbox/")!
     request.waitForUrlPattern = #"^https://www\.instagram\.com/inbox/"#
     let cookies = [cookie(".instagram.com")]
-    return linkedInSelfTest() && request.valid &&
+    return discordVerificationSelfTest() && linkedInSelfTest() && request.valid &&
         request.values(from: cookies, at: signedIn) == ["session": "fixture"] &&
         request.values(from: cookies, at: request.url) == nil &&
         request.values(from: [cookie("example.org")], at: signedIn) == nil &&

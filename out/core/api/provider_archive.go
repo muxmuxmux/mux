@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +26,8 @@ type providerArchiveRequest struct {
 	ManifestDigest           string `json:"manifest_digest"`
 	PartIndex                int    `json:"part_index"`
 	PartCount                int    `json:"part_count"`
+	OperationKey             string `json:"operation_key"`
+	Profile                  string `json:"profile"`
 	AccountID                string `json:"account_id"`
 	ArchiveKey               string `json:"archive_key"`
 	KeepWaiting              bool   `json:"keep_waiting"`
@@ -217,19 +218,46 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			return map[string]string{"issue": "account"}, nil
 		}
 	}
+	bound := p.OperationKey != "" || p.Profile != ""
 	if p.CollectionKey != "" {
-		if kind != fileimport.Facebook && kind != fileimport.Instagram {
-			return map[string]string{"issue": "archive"}, nil
-		}
-		collection, err := c.Store.MetaArchiveCollection(c.ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)
-		if err != nil || p.PartIndex < 1 || p.PartIndex > collection.PartCount {
+		if !metaKind || p.PartIndex < 1 || p.PartIndex > p.PartCount || p.PartCount > 1000 {
 			return map[string]string{"issue": "collection"}, nil
 		}
-	} else if p.ManifestDigest != "" || p.PartIndex != 0 || p.PartCount != 0 {
+		slot := metaArchivePartSlot{p.AccountID, p.CollectionKey, p.PartIndex}
+		release, ok := c.metaArchiveWork.admit(slot)
+		if !ok {
+			return map[string]string{"issue": "busy"}, nil
+		}
+		defer release()
+		if bound {
+			binding := metaArchiveBinding{p.AccountID, p.Profile, p.OperationKey, p.ManifestDigest, p.PartCount}
+			if binding.key() != p.CollectionKey || p.ArchiveKey != "" && p.ArchiveKey != p.CollectionKey {
+				return map[string]string{"issue": "collection"}, nil
+			}
+			resolved, err := c.resolveMetaArchiveBinding(binding, false)
+			if err != nil || !resolved.Found {
+				return map[string]string{"issue": "collection"}, nil
+			}
+			if part := resolved.Collection.Parts[p.PartIndex-1]; metaPartVerified(part) {
+				result := metaPartResult(*resolved.Collection, p.PartIndex)
+				result["already_verified"] = "true"
+				return result, nil
+			}
+		} else {
+			c.metaArchiveWork.commit.Lock()
+			_, err := c.Store.MetaArchiveCollection(c.ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)
+			c.metaArchiveWork.commit.Unlock()
+			if err != nil {
+				return map[string]string{"issue": "collection"}, nil
+			}
+		}
+	} else if bound || p.ManifestDigest != "" || p.PartIndex != 0 || p.PartCount != 0 {
 		return map[string]string{"issue": "collection"}, nil
 	}
 	partFailure := func(issue string) map[string]string {
 		if p.CollectionKey != "" {
+			c.metaArchiveWork.commit.Lock()
+			defer c.metaArchiveWork.commit.Unlock()
 			_ = c.Store.SetMetaArchivePartIssue(c.ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount, p.PartIndex, issue)
 			c.fileExportStatusChanged(p.AccountID)
 		}
@@ -283,7 +311,7 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 				issue = "sign_in"
 			case errors.Is(err, exports.ErrArchiveUnavailable):
 				issue = "unavailable"
-			case delivery && errors.Is(err, exports.ErrUntrustedURL):
+			case (delivery || kind == fileimport.LinkedIn) && errors.Is(err, exports.ErrUntrustedURL):
 				issue = "link_origin"
 			}
 			if delivery && issue == "sign_in" {
@@ -335,6 +363,21 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 			c.log.Info().Str("stage", "parse_result").Str("result", "instagram_archive_sign_in").Msg("Provider archive")
 			return partFailure("instagram_archive_sign_in"), nil
 		}
+		if kind == fileimport.Facebook && errors.Is(err, fileimport.ErrNoSupportedEntries) {
+			if owner, ownerErr := fileimport.ReadFacebookOwnerProfile(archive); ownerErr != nil {
+				return parseFailure(ownerErr), nil
+			} else if owner != nil {
+				if owner.NumericID != "" && !c.verifyMetaExportProfile(p.AccountID, metaExportProfileDigest("messenger", owner.NumericID)) {
+					return partFailure("account"), nil
+				}
+				// An owned export can verify a profile-only part, but storing these
+				// details is a separate explicit private profile review.
+				if p.CollectionKey == "" {
+					return map[string]string{"issue": "profile_review"}, nil
+				}
+				stats.Files++
+			}
+		}
 		if p.CollectionKey != "" && errors.Is(err, fileimport.ErrNoSupportedEntries) {
 			records, err = []fileimport.Record{}, nil
 		}
@@ -367,8 +410,26 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 					key = digest
 				}
 				release := watch.hold()
-				_, changed, err := c.Store.ApplyReadyMetaArchive(ctx, p.AccountID, entries,
-					store.MetaArchiveReceipt{Key: key, ContentDigest: digest, CollectionKey: p.CollectionKey, ManifestDigest: p.ManifestDigest, PartIndex: p.PartIndex, PartCount: p.PartCount}, p.Incremental || p.CollectionKey != "")
+				var changed bool
+				func() {
+					if p.CollectionKey != "" {
+						c.metaArchiveWork.commit.Lock()
+						defer c.metaArchiveWork.commit.Unlock()
+					}
+					if bound && !c.verifyMetaExportProfile(p.AccountID, p.Profile) {
+						err = store.ErrMetaArchiveCollection
+						return
+					}
+					_, changed, err = c.Store.ApplyReadyMetaArchive(ctx, p.AccountID, entries,
+						store.MetaArchiveReceipt{Key: key, ContentDigest: digest, CollectionKey: p.CollectionKey, ManifestDigest: p.ManifestDigest, PartIndex: p.PartIndex, PartCount: p.PartCount}, p.Incremental || p.CollectionKey != "")
+					if err == nil {
+						if changed {
+							c.fileImportChanged(p.AccountID)
+						}
+						// The standard last step updates the import counts.
+						_, _ = c.matchImport(p.AccountID)
+					}
+				}()
 				release()
 				if err != nil {
 					if errors.Is(err, store.ErrMetaArchiveCollection) {
@@ -377,22 +438,13 @@ func (c *Core) importProviderArchive(p providerArchiveRequest) (map[string]strin
 					c.log.Info().Str("stage", "store_result").Str("result", "save").Msg("Provider archive")
 					return partFailure("save"), nil
 				}
-				if changed {
-					c.fileImportChanged(p.AccountID)
-				}
-				// The standard last step of an import; its counts land on the import's status.
-				_, _ = c.matchImport(p.AccountID)
 				result := map[string]string{"status": "imported", "archive_key": key}
 				if p.CollectionKey != "" {
-					row, err := c.Store.MetaArchiveCollection(ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)
-					if err != nil {
+					row, found, err := c.Store.LookupMetaArchiveCollection(c.ctx, p.AccountID, p.CollectionKey, p.ManifestDigest, p.PartCount)
+					if err != nil || !found {
 						return map[string]string{"issue": "collection"}, nil
 					}
-					result["archive_key"] = p.CollectionKey
-					result["collection_state"] = row.State
-					result["completed_parts"] = strconv.Itoa(row.CompletedParts)
-					result["part_count"] = strconv.Itoa(row.PartCount)
-					result["part_state"] = row.Parts[p.PartIndex-1].State
+					result = metaPartResult(row, p.PartIndex)
 				}
 				return result, nil
 			}

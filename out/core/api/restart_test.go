@@ -404,32 +404,34 @@ func TestReplyBankBuildsOnce(t *testing.T) {
 // further start does not repeat it.
 func TestEventReminderAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
-	now := time.Now().UnixMilli()
+	clock := newTestClock(time.Now())
+	now := clock.Now().UnixMilli()
 	const minute = int64(60_000)
-	c1 := openCore(t, dir, nil, nil)
+	c1 := openCore(t, dir, clock, nil)
 	req := devicecalendar.Request{
 		Network: "androidcalendar", WindowStart: now - 24*60*minute, WindowEnd: now + 24*60*minute,
 		Calendars: []devicecalendar.Calendar{
 			{ID: "1", AccountName: "alice@example.com", AccountType: "com.google", Name: "Personal", Owner: "alice@example.com", Access: 700, Visible: true},
 		},
 		Instances: []devicecalendar.Instance{
-			// Its 5-minute reminder came due 2 minutes ago.
-			{EventID: "1", CalendarID: "1", Begin: now + 3*minute, End: now + 30*minute, Title: "Standup"},
+			// This reminder becomes due three minutes after the first core stops.
+			{EventID: "1", CalendarID: "1", Begin: now + 8*minute, End: now + 30*minute, Title: "Standup"},
 			// Ended while the core was off: its reminder is not shown late.
-			{EventID: "2", CalendarID: "1", Begin: now - 10*minute, End: now - minute, Title: "Coffee"},
+			{EventID: "2", CalendarID: "1", Begin: now + 2*minute, End: now + 3*minute, Title: "Coffee"},
 		},
 		Reminders: map[string][]int{"1": {5}, "2": {1}},
 	}
 	call(t, c1.Core, "calendar.device_sync", req)
 	// Leave the global reminder choice unset to exercise the default on startup.
-	// The core last fired reminders 20 minutes ago, then stopped.
-	if err := c1.Store.SetPref(c1.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-20*minute)); err != nil {
+	// The clock stays fixed until shutdown, so the running core cannot claim these reminders.
+	if err := c1.Store.SetPref(c1.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now)); err != nil {
 		t.Fatal(err)
 	}
 	c1.Shutdown()
+	clock.Advance(5 * time.Minute)
 
 	reminded := func(e map[string]any) bool { return e["type"] == "event.reminder" }
-	c2 := openCore(t, dir, nil, nil)
+	c2 := openCore(t, dir, clock, nil)
 	c2.waitFor(t, "event.reminder", reminded)
 	c2.fireCalendar()
 	var titles []any
@@ -443,7 +445,7 @@ func TestEventReminderAcrossRestart(t *testing.T) {
 	}
 	c2.Shutdown()
 
-	c3 := openCore(t, dir, nil, nil)
+	c3 := openCore(t, dir, clock, nil)
 	defer c3.Shutdown()
 	c3.fireCalendar()
 	if n := c3.count(reminded); n != 0 {

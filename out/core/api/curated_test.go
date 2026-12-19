@@ -22,6 +22,11 @@ func newBareCore(t testing.TB) (*Core, func() []map[string]any) {
 // newBareCoreWith is newBareCore on a given clock and time zone (nil for the real ones).
 func newBareCoreWith(t testing.TB, now func() time.Time, loc *time.Location) (*Core, func() []map[string]any) {
 	t.Helper()
+	return newBareCoreAt(t, t.TempDir(), now, loc)
+}
+
+func newBareCoreAt(t testing.TB, dir string, now func() time.Time, loc *time.Location) (*Core, func() []map[string]any) {
+	t.Helper()
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))
 	var mu sync.Mutex
@@ -39,7 +44,7 @@ func newBareCoreWith(t testing.TB, now func() time.Time, loc *time.Location) (*C
 			ready <- struct{}{}
 		}
 	}
-	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"}, Now: now, Location: loc, OnEvent: onEvent})
+	c, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"none"}, Now: now, Location: loc, OnEvent: onEvent})
 	if err != nil {
 		t.Fatal(err)
 	}

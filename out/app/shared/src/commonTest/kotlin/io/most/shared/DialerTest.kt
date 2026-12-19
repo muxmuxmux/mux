@@ -10,39 +10,70 @@ import kotlin.test.assertTrue
 class DialerTest {
     @Test
     fun t9MatchesWordStartsWithAccentsFolded() {
+        val index = DialSearchIndex(listOf(
+            DialNumber("Alice Example", "+16135550101", 1),
+            DialNumber("Ľubica Šťastná", "+16135550102", 2),
+            DialNumber("Bob", "+16135550103", 3),
+        ))
         assertEquals("25423", t9Word("Alice"))
-        assertTrue(t9NameMatches("Alice Example", "254"))
-        assertTrue(t9NameMatches("Alice Example", "3926"))
-        assertTrue(t9NameMatches("Ľubica Šťastná", "582"))
-        assertTrue(t9NameMatches("Ľubica Šťastná", "7827"))
-        assertFalse(t9NameMatches("Alice Example", "99"))
-        assertFalse(t9NameMatches("Bob", ""))
-        assertFalse(t9NameMatches("Bob", "2*"))
+        for (query in listOf("254", "3926")) assertEquals(1L, index.search(query).single().contact.personId)
+        for (query in listOf("582", "7827")) assertEquals(2L, index.search(query).single().contact.personId)
+        for (query in listOf("99", "", "2*")) assertTrue(index.search(query).isEmpty())
     }
 
     @Test
     fun numberMatchesDigitsAnywhere() {
-        assertTrue(numberMatches("+1 613 555 0101", "5550"))
-        assertTrue(numberMatches("+1 613 555 0101", "+1613"))
-        assertFalse(numberMatches("+1 613 555 0101", "999"))
-        assertFalse(numberMatches("+1 613 555 0101", "+"))
+        val index = DialSearchIndex(listOf(DialNumber("Alice", "+1 613 555 0101", 1)))
+        assertTrue(index.search("5550").single().byNumber)
+        assertTrue(index.search("+1613").single().byNumber)
+        assertTrue(index.search("999").isEmpty())
+        assertTrue(index.search("+").isEmpty())
     }
 
     @Test
-    fun dialMatchesPutNumbersBeforeNames() {
-        val people = listOf(
-            "Alice Example" to listOf("+1 613 555 0101"),
-            "Bob Example" to listOf("+1 613 555 0102", "+1 613 555 0262"),
-            "No Number" to emptyList(),
-        )
-        val byDigits = dialMatches(people, "262")
-        assertEquals(listOf(DialMatch("Bob Example", "+1 613 555 0262", true)), byDigits)
-        val byName = dialMatches(people, "262")
-        assertTrue(byName.none { it.name == "No Number" })
-        val alice = dialMatches(people, "2542")
-        assertEquals("Alice Example", alice.single().name)
-        assertFalse(alice.single().byNumber)
-        assertEquals(emptyList(), dialMatches(people, ""))
+    fun formattedNumbersUseExactInternationalAndNationalMatchesWithoutRewritingTheDialString() {
+        val seattle = DialNumber("Alice", "+12065550109", 1, "2065550109")
+        val otherArea = DialNumber("Bob", "+14255550109", 2, "4255550109")
+        val london = DialNumber("Carol", "+442079460109", 3, "02079460109")
+        val index = DialSearchIndex(listOf(otherArea, london, seattle, DialNumber("Alice", "(206) 555-0109", 1)))
+        assertEquals(1L, index.search("(206) 555\u20110109").single().contact.personId)
+        assertEquals(seattle, index.search("00 1 (206) 555-0109").single().contact)
+        assertEquals(seattle, index.search("+1 206 555-0109").single().contact)
+        assertEquals(london, index.search("020 7946 0109").single().contact)
+        assertEquals(london, index.search("0044 20 7946 0109").single().contact)
+        assertEquals(setOf(1L, 2L), index.search("555-0109").map { it.contact.personId }.toSet())
+        assertTrue(index.search("+555-0109").isEmpty())
+        assertEquals("2065550109", dialInput("(206) 555\u20110109"))
+        assertEquals("0012065550109", dialInput("00 1 (206) 555-0109"))
+        assertEquals("02079460109", dialInput("020 7946 0109"))
+    }
+
+    @Test
+    fun dialMatchesPutNumbersBeforeNamesAndKeepOnlyCallableContacts() {
+        val dialable = DialNumber("Bob Example", "+1 613 555 0262", 2)
+        val byName = DialNumber("Ana Jones", "+1 613 555 0101", 1)
+        val index = DialSearchIndex(listOf(
+            byName, DialNumber("Bob Example", "+1 613 555 0102", 2), dialable,
+            DialNumber("No Number", "", 3), DialNumber("Ana Jones", "+1 613 555 0103", 4),
+        ))
+        assertEquals(listOf(DialMatch(dialable, true), DialMatch(byName, false),
+            DialMatch(DialNumber("Ana Jones", "+1 613 555 0103", 4), false)), index.search("262"))
+        assertEquals(listOf(1L, 4L), index.search("An Jo").map { it.contact.personId })
+        assertTrue(index.search("No Number").isEmpty())
+        assertTrue(index.search("").isEmpty())
+    }
+
+    @Test
+    fun dialIndexFindsNarrowMatchesInLargeRosterAndCapsBroadMatches() {
+        val roster = List(5_000) { n ->
+            DialNumber("Fictional ${n.toString().padStart(4, '0')}", "555${n.toString().padStart(4, '0')}", n.toLong() + 1)
+        }
+        val index = DialSearchIndex(roster)
+        assertEquals(30, index.search("555").size)
+        assertEquals(30, index.search("fictional", limit = 100).size)
+        val match = index.search("fictional 4999").single().contact
+        assertEquals(roster.last(), match)
+        assertEquals(match, index.search("554999").single().contact)
     }
 
     @Test
@@ -51,10 +82,10 @@ class DialerTest {
         assertEquals("*#06#", dialable("*#06#"))
         assertEquals("123", dialable("1+23"))
         assertEquals("555,1;2", dialable("555,1;2"))
-        assertTrue(isDialPadQuery("+1613"))
-        assertTrue(isDialPadQuery("*#06#"))
-        assertFalse(isDialPadQuery("alice"))
-        assertFalse(isDialPadQuery(""))
+        assertEquals("+1613", dialInput("+1613"))
+        assertEquals("*#06#", dialInput("*#06#"))
+        assertEquals("", dialInput("alice 123"))
+        assertEquals("", dialInput(""))
     }
 
     private val two = listOf(SimInfo("a", "Personal"), SimInfo("b", "Work", "+1 613 555 0100"))

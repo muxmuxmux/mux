@@ -9,6 +9,7 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/id"
 
 	"most/core/networks/matrix"
 )
@@ -27,6 +28,10 @@ func init() {
 		RecommendReason: "Works on most servers",
 		LiveLocation:    &LiveSender{Start: matrixLiveStart, Update: matrixLiveUpdate, Stop: matrixLiveStop},
 		Requests:        matrixRequests,
+		MessageEncryption: func(ctx context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal) bool {
+			client, ok := login.Client.(*matrix.MatrixClient)
+			return ok && client.RoomUsesMessageEncryption(ctx, id.RoomID(portal.ID))
+		},
 	})
 	matrixEncryption = func(ctx context.Context, login *bridgev2.UserLogin) (any, bool, error) {
 		c, ok := login.Client.(*matrix.MatrixClient)

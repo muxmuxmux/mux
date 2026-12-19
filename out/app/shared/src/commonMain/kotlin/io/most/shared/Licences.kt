@@ -49,9 +49,13 @@ const val SOURCE_URL = "https://github.com/muxmuxmux/mux/releases"
 data class AppBuildInfo(val versionName: String, val versionCode: Long, val commit: String?) {
     val line: String get() = buildString {
         append(versionName.ifBlank { "unknown version" })
-        append(" (build ").append(versionCode)
-        if (!commit.isNullOrBlank()) append(", ").append(commit)
-        append(")")
+        if (versionCode > 0) {
+            append(" (build ").append(versionCode)
+            if (!commit.isNullOrBlank()) append(", ").append(commit)
+            append(")")
+        } else if (!commit.isNullOrBlank()) {
+            append(" (").append(commit).append(")")
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package muxai
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,20 +21,24 @@ type ToolSpec struct {
 
 // Request is one model call: host instructions, the payload items, the tools and an output budget.
 type Request struct {
-	Instructions string
-	Items        []Item
-	Tools        []ToolSpec
-	Model        string
-	MaxOutput    int
+	Instructions       string
+	Items              []Item
+	Tools              []ToolSpec
+	Model              string
+	MaxOutput          int
+	Compaction         bool   // a summary request carrying quoted history and its host-written task
+	ReasoningSummary   bool   // request a display summary for an interactive chat call
+	StandaloneEvidence string // one quoted evidence payload for a request with no history or tools
 }
 
 // EventType is the type of a streamed provider event.
 type EventType string
 
 const (
-	EventTextDelta EventType = "text_delta"
-	EventToolCall  EventType = "tool_call"
-	EventDone      EventType = "done"
+	EventTextDelta        EventType = "text_delta"
+	EventReasoningSummary EventType = "reasoning_summary" // the latest display text, as a snapshot
+	EventToolCall         EventType = "tool_call"
+	EventDone             EventType = "done"
 )
 
 // Event is one streamed provider event. Tool calls arrive once complete.
@@ -75,11 +80,14 @@ type ProviderError struct {
 	Param    string
 	Message  string
 	ResetsAt string
+	cause    error
 }
 
 func (e *ProviderError) Error() string {
 	return fmt.Sprintf("provider %s (%d %s): %s", e.Class, e.Status, e.Code, e.Message)
 }
+
+func (e *ProviderError) Unwrap() error { return e.cause }
 
 // IsClass reports whether err is a ProviderError of class c.
 func IsClass(err error, c ErrorClass) bool {
@@ -169,7 +177,8 @@ type Endpoint struct {
 	OmitSystemRole bool
 	// SubscriptionPreview: the ChatGPT sign-in preview rejects max_output_tokens, temperature,
 	// top_p, truncation, metadata, user and previous_response_id, so none is sent.
-	SubscriptionPreview bool
+	SubscriptionPreview     bool
+	RequestReasoningSummary bool // public OpenAI API key endpoint only
 	// Extra headers, never credentials.
 	Headers map[string]string
 }
@@ -207,7 +216,12 @@ func (e Endpoint) post(ctx context.Context, path string, body any) (*http.Respon
 	}
 	resp, err := e.client().Do(req)
 	if err != nil {
-		return nil, &ProviderError{Class: ErrUnavailable, Message: "the provider could not be reached"}
+		message := "the provider could not be reached"
+		var verification *tls.CertificateVerificationError
+		if errors.As(err, &verification) {
+			message = "the provider's HTTPS certificate could not be verified. Use Test in Edit endpoint to review it"
+		}
+		return nil, &ProviderError{Class: ErrUnavailable, Message: message, cause: err}
 	}
 	if resp.StatusCode/100 != 2 {
 		defer resp.Body.Close()

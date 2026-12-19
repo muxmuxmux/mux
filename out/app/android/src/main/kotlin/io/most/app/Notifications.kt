@@ -702,7 +702,7 @@ object Notifications {
      * An event reminder (calendar-meetings.md "Event reminders"): "Team sync in 10 min", with Join
      * when the event has a meeting link; tapping it opens the event's conversation.
      */
-    fun onEventReminder(context: Context, evt: JsonObject) {
+    fun onEventReminder(context: Context, evt: JsonObject, preparedPicture: Bitmap? = null) {
         if (!NotificationCategoryPolicy.allows(NoticeCategory.Calendar, NotificationCategoryPolicy.timeOf(evt)) || !canPost(context)) return
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val title = str("title").ifBlank { "An event" }
@@ -732,6 +732,11 @@ object Notifications {
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .apply {
+                val avatar = preparedPicture ?: runCatching {
+                    val kind = io.most.shared.calendarEventAvatarKind(title, allDay = str("all_day") == "true")
+                    NotificationIcons.calendarAvatar(kind, 64)
+                }.getOrNull()
+                if (avatar != null) setLargeIcon(avatar)
                 if (joinUrl.isNotBlank()) {
                     val join = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(joinUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     addAction(0, io.most.shared.joinLabel(str("join_kind")),
@@ -911,7 +916,9 @@ object Notifications {
     private fun newTap() = java.util.UUID.randomUUID().toString()
 
     /** Where a tapped intent goes, or null when it is not a notification's. */
-    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "multi_send_failure" &&
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "matter_notification")
+        io.most.shared.matterNotificationRequest(intent.getStringExtra(MatterNotifications.EXTRA_LINK))
+        else if (intent.getStringExtra(EXTRA_SCREEN) == "multi_send_failure" &&
         intent.getLongExtra(EXTRA_PERSON, 0) > 0 && !intent.getStringExtra(EXTRA_PROFILE).isNullOrBlank())
         io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0), intent.getStringExtra(EXTRA_PROFILE))
         else if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
@@ -1282,6 +1289,9 @@ object Notifications {
     private fun notificationNight(context: Context): Boolean =
         (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /** Called only by the separate reminder artwork worker, after checking the stored MXC reference. */
+    internal fun prepareCalendarReminderPicture(context: Context, uri: String): Bitmap? = cachedAvatar(context, uri)
 
     private fun cachedAvatar(context: Context, uri: String): Bitmap? {
         if (uri.isBlank()) return null

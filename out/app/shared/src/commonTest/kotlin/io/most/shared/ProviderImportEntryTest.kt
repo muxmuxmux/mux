@@ -2,6 +2,7 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ProviderImportEntryTest {
     @Test
@@ -23,6 +24,17 @@ class ProviderImportEntryTest {
     fun passwordReturnReusesPendingProviderBrowser() {
         assertEquals(AccountExportMode.Resume,
             providerImportEntryMode(FileImportStatus(exportIssue = "reauth_required")))
+    }
+
+    @Test
+    fun directBrowserUsesOnlyTheExactLinkedProviderOwner() {
+        val linked = Account(id = "linkedin:fixture", network = "linkedin")
+        assertEquals(AccountExportGuide.LinkedIn, linkedProviderExportGuide(linked, "linkedin"))
+        assertEquals(AccountExportGuide.Facebook, linkedProviderExportGuide(linked.copy(network = "messenger"), "messenger"))
+        assertEquals(AccountExportGuide.Instagram, linkedProviderExportGuide(linked.copy(network = "instagram"), "instagram"))
+        assertNull(linkedProviderExportGuide(linked, "instagram"))
+        assertNull(linkedProviderExportGuide(linked.copy(importedPlaceholder = true), "linkedin"))
+        assertNull(linkedProviderExportGuide(linked.copy(peerDeviceId = "fixture-peer"), "linkedin"))
     }
 
     @Test

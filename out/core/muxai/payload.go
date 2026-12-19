@@ -2,14 +2,34 @@ package muxai
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
+
+	"most/core/prompts"
 )
 
-// Wire names: OpenAI function names allow only [A-Za-z0-9_-], so the registry's dotted names map
-// one-to-one onto double-underscore names ("mux.search_chats" <-> "mux__search_chats").
+// Provider names use double underscores in place of dots. Calendar names also distinguish the
+// model's operations while preserving the broker names used in approvals and stored history.
+func wireName(name string) string {
+	switch name {
+	case "mux.calendar_create":
+		return "mux__calendar_event_create"
+	case "mux.calendar_create_local":
+		return "mux__calendar_create"
+	}
+	return strings.ReplaceAll(name, ".", "__")
+}
 
-func wireName(name string) string  { return strings.ReplaceAll(name, ".", "__") }
-func registryName(w string) string { return strings.ReplaceAll(w, "__", ".") }
+func registryName(w string) string {
+	name := strings.ReplaceAll(w, "__", ".")
+	switch name {
+	case "mux.calendar_event_create":
+		return "mux.calendar_create"
+	case "mux.calendar_create":
+		return "mux.calendar_create_local"
+	}
+	return name
+}
 
 // Host-generated pseudo tools. History items that are data but have no model-issued call (a
 // compaction summary, a host card, quoted data the user attached) are sent as a completed call
@@ -38,18 +58,54 @@ type wireMessage struct {
 // dataEnvelope is how every non-instruction text reaches the model. JSON encoding escapes quotes,
 // markup and control characters, so data cannot close the envelope or pose as another role.
 type dataEnvelope struct {
-	Trust   Trust           `json:"trust"`
-	Kind    string          `json:"kind,omitempty"`
-	Text    string          `json:"text,omitempty"`
-	Data    json.RawMessage `json:"data,omitempty"`
-	Sources []string        `json:"sources,omitempty"`
-	Model   string          `json:"written_by_model,omitempty"`
-	Error   bool            `json:"error,omitempty"`
+	Trust   Trust
+	Kind    string
+	Text    string
+	Data    json.RawMessage
+	Sources []string
+	Model   string
+	Error   bool
 }
 
 func envelope(e dataEnvelope) string {
-	b, _ := json.Marshal(e)
+	values := map[string]any{"trust": e.Trust}
+	if e.Kind != "" {
+		values["kind"] = e.Kind
+	}
+	if e.Text != "" {
+		values["text"] = e.Text
+	}
+	if len(e.Data) != 0 {
+		values["data"] = e.Data
+	}
+	if len(e.Sources) != 0 {
+		values["sources"] = e.Sources
+	}
+	if e.Model != "" {
+		values["model"] = e.Model
+	}
+	if e.Error {
+		values["error"] = true
+	}
+	b, _ := prompts.JSON("tool-runtime/responses/wire-envelope.mustache", values)
 	return string(b)
+}
+
+var errStandaloneEvidenceMix = errors.New("standalone evidence requires host instructions and no history, tools or reasoning summary")
+
+func (r Request) validateStandaloneEvidence() error {
+	if r.StandaloneEvidence != "" && (r.Instructions == "" || len(r.Items) != 0 || len(r.Tools) != 0 || r.ReasoningSummary) {
+		return errStandaloneEvidenceMix
+	}
+	return nil
+}
+
+func (r Request) wireMessages() []wireMessage {
+	if r.StandaloneEvidence != "" {
+		quoted := envelope(dataEnvelope{Trust: TrustUntrustedData, Kind: "quoted", Text: r.StandaloneEvidence})
+		return []wireMessage{{role: "user", text: quoted}}
+	}
+	return buildWire(r.Items)
 }
 
 // buildWire turns payload items into wire messages. Only TrustUserInstruction user items become
@@ -58,6 +114,16 @@ func buildWire(items []Item) []wireMessage {
 	var out []wireMessage
 	for _, it := range items {
 		switch it.Kind {
+		case KindEvidence:
+			if it.Trust == TrustUntrustedData {
+				out = append(out, wireMessage{role: "user", text: envelope(dataEnvelope{Trust: TrustUntrustedData,
+					Kind: "incoming_evidence", Data: nonEmptyJSON(it.Result)})})
+			}
+		case KindPersonalInstructions:
+			if it.Trust == TrustQuotedData {
+				out = append(out, pseudoPair(it.ID, pseudoQuoted, envelope(dataEnvelope{
+					Trust: TrustQuotedData, Kind: "personal_instructions", Data: nonEmptyJSON(it.Result)}))...)
+			}
 		case KindUser:
 			if it.Attachment != nil && it.Trust != TrustUserInstruction {
 				out = append(out, attachmentWire(it)...)

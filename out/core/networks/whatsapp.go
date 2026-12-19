@@ -23,7 +23,23 @@ func init() {
 	OwnPresence.WhatsAppSend = WhatsAppSendPresence
 	OwnPresence.WhatsAppSubscribe = WhatsAppSubscribePresence
 	register(&Network{ID: "whatsapp", DisplayName: "WhatsApp", New: newWhatsApp, Wake: wakeWhatsApp, Reset: resetWhatsApp,
-		Recommended: "qr", RecommendReason: "Most reliable"})
+		Recommended: "qr", RecommendReason: "Most reliable", MessageEncryption: whatsAppMessageEncryption})
+}
+
+func whatsAppMessageEncryption(_ context.Context, login *bridgev2.UserLogin, portal *bridgev2.Portal) bool {
+	if _, ok := login.Client.(*whatsapp.WhatsAppClient); !ok {
+		return false
+	}
+	jid, err := waid.ParsePortalID(portal.ID)
+	if err != nil || jid.User == "" || jid.IsBot() || jid == types.PSAJID {
+		return false
+	}
+	switch jid.Server {
+	case types.DefaultUserServer, types.HiddenUserServer, types.GroupServer:
+		return true
+	default:
+		return false
+	}
 }
 
 func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {

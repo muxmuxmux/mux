@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the packaged host with disposable data and no provider requests."""
 import json
+import os
 import pathlib
+import pwd
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -14,6 +17,43 @@ APP = pathlib.Path(sys.argv[1]).resolve()
 HOST = APP / "Contents/MacOS/mux-host"
 CHECK_WINDOW = "--window" in sys.argv[2:]
 SCREENSHOTS = APP.parent / "smoke-screenshots"
+
+
+def fixture_directory():
+    configured = os.environ.get("MUX_MACOS_FIXTURE_SCRATCH")
+    if not configured:
+        return tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp")
+    scratch = pathlib.Path(configured)
+    home = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
+    if (not scratch.is_absolute() or str(scratch.resolve(strict=True)) != configured
+            or scratch.parts[-4:] != ("out", "build", "mux-coordinator", "scratch")
+            or not scratch.parents[3].is_relative_to(home) or scratch.parents[3] == home):
+        raise ValueError("Use canonical Git-ignored coordinator scratch under the primary checkout")
+    for folder in (scratch, *scratch.parents):
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.getuid()) or info.st_mode & 0o022:
+            raise ValueError("An ancestor of the coordinator fixture scratch is not a trusted directory")
+    info = scratch.lstat()
+    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError("The coordinator fixture scratch must be owned by you with mode 0700")
+    checkout = scratch.parents[3]
+    metadata = checkout / ".git"
+    for folder in (metadata, metadata / "objects"):
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise ValueError("The coordinator fixture scratch must belong to a primary Git checkout")
+    head = (metadata / "HEAD").lstat()
+    ignore = checkout / "out/.gitignore"
+    ignore_info = ignore.lstat()
+    if (not stat.S_ISREG(head.st_mode) or head.st_uid != os.getuid() or head.st_mode & 0o022
+            or not stat.S_ISREG(ignore_info.st_mode) or ignore_info.st_uid != os.getuid() or ignore_info.st_mode & 0o022
+            or not 1 <= ignore_info.st_size <= 4096):
+        raise ValueError("The coordinator fixture checkout is missing its Git metadata or build ignore rule")
+    with ignore.open(encoding="utf-8") as file:
+        rules = [line.strip() for line in file.read(4097).splitlines()]
+    if "build/" not in rules or any(rule.startswith("!") for rule in rules):
+        raise ValueError("The coordinator fixture scratch must be Git-ignored")
+    return tempfile.TemporaryDirectory(prefix="mux-test.", dir=scratch)
 
 
 def connect(path, method, **params):
@@ -236,7 +276,7 @@ def verify_window(root):
 
 def verify_notification_startup():
     for mode, expected in (("notifications", True), ("notifications-unavailable", False)):
-        with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
+        with fixture_directory() as directory:
             root = pathlib.Path(directory)
             host = start(root, mode)
             try:
@@ -250,10 +290,34 @@ def verify_notification_startup():
                 host.wait(timeout=10)
 
 
+def verify_fixture_root_rejections(root):
+    session = "d764ab8b-6557-43cb-9a7e-222cf542a556"
+    for mode, argument in (("--synthetic", "offline"), ("--archive-fixture", session), ("--archive-review-fixture", session)):
+        alias = root.with_name(root.name + "-alias")
+        alias.symlink_to(root, target_is_directory=True)
+        try:
+            missing = root.with_name(root.name + "-missing")
+            for path in (alias, root / ".." / root.name, root / "mux-test.outside1", missing):
+                rejected = subprocess.run([HOST, mode, path, argument], input="", capture_output=True, text=True, timeout=5)
+                assert rejected.returncode != 0 and "fixture directory" in rejected.stderr, rejected.stderr
+            assert not missing.exists()
+            root.chmod(0o755)
+            try:
+                rejected = subprocess.run([HOST, mode, root, argument], input="", capture_output=True, text=True, timeout=5)
+                assert rejected.returncode != 0 and "fixture directory" in rejected.stderr, rejected.stderr
+            finally:
+                root.chmod(0o700)
+        finally:
+            alias.unlink()
+    assert not any(root.iterdir())
+
+
 if __name__ == "__main__":
     verify_notification_startup()
-    with tempfile.TemporaryDirectory(prefix="mux-test.", dir="/private/tmp") as directory:
+    with fixture_directory() as directory:
         root = pathlib.Path(directory)
+        if os.environ.get("MUX_MACOS_FIXTURE_SCRATCH"):
+            verify_fixture_root_rejections(root)
         host = start(root)
         call(root / "core.sock", "desktop.stop")
         assert host.wait(timeout=10) == 0
