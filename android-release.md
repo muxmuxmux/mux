@@ -11,6 +11,25 @@ Routine app upgrades use the existing rollback APK and skip pre-install data
 copies. Arrange a protected snapshot separately when an approved data migration
 or a requested recovery rehearsal calls for one.
 
+## Protected handset upgrades
+
+Foreground use does not defer a coordinated install. Preserve existing checks for active
+calls, archive or backup activity, and outbound work that cannot safely survive a restart.
+Pending first-party Mux direct text can stay queued through the install if the installed and
+candidate builds preserve the same peer route, message ID, wire content, and recipient-side
+receipt deduplication. A repeated message ID with the same content returns the existing receipt.
+
+At the final pre-stop check, reconcile the whole outbound count with the read-only
+[replay probe](out/scripts/release-handset/MuxReplayQueue.java). Only matching fingerprints
+for exact pending text rows on a first-party direct route are eligible. A queued attachment
+without verified blob custody or a provider attempt still requires the original protection.
+Keep the verified rollback APK and an intact cold snapshot. Record the fingerprints privately,
+verify the exact rows on the cold Store and both migration passes, and read them back after
+launch. A pending row may advance through a normal acknowledgement. The install leaves the
+queue and delivery state to Mux.
+
+## Public APK staging
+
 Prepare a flat ZIP of the exact integrated, branded source tree in a private
 location. If exporting from Git, export a tree object (`commit^{tree}`) to
 avoid embedding the private commit ID. Review the complete distributable

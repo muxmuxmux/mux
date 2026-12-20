@@ -453,25 +453,39 @@ func (n *Node[T]) peerCallFrom(ctx context.Context, identity tls.Certificate, pe
 	return nil
 }
 
-type peerRouteError string
+type peerRouteError struct {
+	status     string
+	dialFailed bool
+}
 
 func (e peerRouteError) Error() string { return ErrUnavailable.Error() }
 func (e peerRouteError) Unwrap() error { return ErrUnavailable }
 
 func peerDialError(err error) error {
+	var op *net.OpError
 	var transport net.Error
+	route := peerRouteError{
+		status:     peerDisconnected,
+		dialFailed: errors.As(err, &op) && op.Op == "dial",
+	}
 	switch {
 	case errors.Is(err, ErrUntrusted):
 		return ErrUntrusted
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return peerRouteError("peer_refused")
+		route.status = "peer_refused"
 	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
-		return peerRouteError("peer_no_route")
+		route.status = "peer_no_route"
 	case errors.As(err, &transport) && transport.Timeout():
-		return peerRouteError("peer_timed_out")
-	default:
+		route.status = "peer_timed_out"
+	case !route.dialFailed:
 		return ErrUnavailable
 	}
+	return route
+}
+
+func peerConnectionFailed(err error) bool {
+	var route peerRouteError
+	return errors.As(err, &route) && route.dialFailed
 }
 
 func peerFailureStatus(err error) string {
@@ -480,7 +494,7 @@ func peerFailureStatus(err error) string {
 	case errors.Is(err, ErrUntrusted):
 		return "peer_untrusted"
 	case errors.As(err, &route):
-		return string(route)
+		return route.status
 	case errors.Is(err, ErrInvalidResponse):
 		return incompatibleState
 	default:

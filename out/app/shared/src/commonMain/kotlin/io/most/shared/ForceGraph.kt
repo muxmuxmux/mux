@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlin.math.PI
@@ -179,6 +180,7 @@ class ForceSim(nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId: Lon
     var theta = 0.9f
     private val fx = FloatArray(n)
     private val fy = FloatArray(n)
+    private val motion = Channel<Unit>(Channel.CONFLATED)
     /** Whether this picture continues an earlier one (a filter change) rather than starting a tangle. */
     var warm = false
         private set
@@ -313,7 +315,14 @@ class ForceSim(nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId: Lon
     val active: Boolean get() = alpha > AlphaMin || held >= 0
 
     /** Wakes the picture up, as when a person is grabbed. */
-    fun reheat(to: Float = 0.3f) { alpha = max(alpha, to) }
+    fun reheat(to: Float = 0.3f) {
+        alpha = max(alpha, to)
+        motion.trySend(Unit)
+    }
+
+    internal suspend fun awaitFrameWork(finalizingLayout: Boolean) {
+        while (!finalizingLayout && !active) motion.receive()
+    }
 
     /** One step of the simulation. */
     fun tick() {
@@ -1081,6 +1090,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         frame++
         var saved = restored && !resumed
         while (true) {
+            sim.awaitFrameWork(finalizingLayout = !saved || phase < 1f)
             waitUntilActive()
             withFrameNanos { }
             if (!currentActive) continue

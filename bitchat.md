@@ -112,6 +112,9 @@ on in Always mode and the Bluetooth permissions are granted.
 - Scanning is continuous only while the app is on screen. Otherwise, in Always mode and in the
   grace period after leaving the app, it is duty-cycled: 5 seconds on, 10 seconds off. Advertising
   uses the low-power mode whenever the app is not on screen.
+  If Android cannot start a scan, Mux replaces the normal scan timer with one retry after a
+  minute. Retuning an active radio keeps that retry. Turning off Bitchat, Bluetooth, or the
+  nearby grace cancels it. Only callbacks from the current scan affect discovery.
 - At most 6 links are kept; a peer's frames are only processed, never logged.
 - The battery cost of Always mode is measured on the test phone before it is recommended.
 

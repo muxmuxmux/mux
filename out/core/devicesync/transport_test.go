@@ -7,12 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"most/core/followupsync"
 )
 
 const testAddress = "127.0.0.1"
@@ -216,12 +221,13 @@ func TestPairedPeerStatusUsesFixedTransportFailures(t *testing.T) {
 	for _, test := range []struct {
 		err  error
 		want string
+		dial bool
 	}{
-		{syscall.ECONNREFUSED, "peer_refused"},
-		{syscall.EHOSTUNREACH, "peer_no_route"},
-		{context.DeadlineExceeded, "peer_timed_out"},
-		{ErrUntrusted, "peer_untrusted"},
-		{errors.New("private socket detail"), peerDisconnected},
+		{syscall.ECONNREFUSED, "peer_refused", true},
+		{syscall.EHOSTUNREACH, "peer_no_route", true},
+		{context.DeadlineExceeded, "peer_timed_out", true},
+		{ErrUntrusted, "peer_untrusted", false},
+		{errors.New("private socket detail"), peerDisconnected, true},
 	} {
 		wrapped := peerDialError(&net.OpError{Op: "dial", Err: test.err})
 		if !errors.Is(wrapped, ErrUnavailable) && !errors.Is(wrapped, ErrUntrusted) {
@@ -230,9 +236,79 @@ func TestPairedPeerStatusUsesFixedTransportFailures(t *testing.T) {
 		if got := peerFailureStatus(wrapped); got != test.want || !canRetryPeerRoute(got) {
 			t.Errorf("retry status for %v = %q; want %q", test.err, got, test.want)
 		}
+		if peerConnectionFailed(wrapped) != test.dial {
+			t.Errorf("dial classification for %v should be %v", test.err, test.dial)
+		}
 	}
 	if canRetryPeerRoute(incompatibleState) || peerFailureStatus(ErrInvalidResponse) != incompatibleState {
 		t.Fatal("invalid history should not be treated as network route loss")
+	}
+	if peerConnectionFailed(peerDialError(&net.OpError{Op: "read", Err: context.DeadlineExceeded})) ||
+		peerConnectionFailed(peerDialError(context.DeadlineExceeded)) {
+		t.Fatal("a request timeout without a known dial failure must leave other datasets eligible")
+	}
+}
+
+func TestPairedSyncSkipsOtherDatasetsOnlyAfterFailedDial(t *testing.T) {
+	var contactRequests, followupRequests atomic.Int64
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A reachable older peer can reject chat or history and still answer other datasets.
+		switch r.URL.Path {
+		case contactsPath:
+			contactRequests.Add(1)
+			http.NotFound(w, r)
+		case followupsPath:
+			followupRequests.Add(1)
+			http.NotFound(w, r)
+		default:
+			http.Error(w, "fixture dataset unavailable", http.StatusServiceUnavailable)
+		}
+	}))
+	t.Cleanup(server.Close)
+	cert, seed, err := newIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := parseIdentity(cert, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reachable := netip.MustParseAddrPort(server.Listener.Addr().String())
+	unreachable := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.2"), reachable.Port())
+	record := peerRecord{ID: fingerprint(server.Certificate()), Name: "Fixture peer", Address: unreachable.String(), Purpose: purposeBoth}
+	var cursorReads, contactsChecks int
+	node := &Node[string]{
+		ctx: t.Context(), identity: identity, allowLoopback: true, peers: make(map[string]*peerState),
+		opts: Options[string]{
+			Chat: (&chatFixture{}).options(),
+			Cursor: func(context.Context, string) (int64, error) {
+				cursorReads++
+				return 0, nil
+			},
+			Contacts: &ContactOptions{Enabled: func(context.Context, string, string) (bool, error) {
+				contactsChecks++
+				return true, nil
+			}},
+			Followups: &FollowupOptions{Request: func(context.Context, string, string) (followupsync.Request, error) {
+				return followupsync.Request{Version: 1, Coordinator: record.ID}, nil
+			}},
+		},
+	}
+	peer := node.newPeer(record)
+	t.Cleanup(peer.cancel)
+	node.peers[record.ID] = peer
+	node.pull(record.ID, false)
+	if peer.status.Connected || !canRetryPeerRoute(peer.status.Error) || peer.status.ContactStatus != "unavailable" ||
+		peer.status.FollowupStatus != "unavailable" || cursorReads != 0 || contactsChecks != 0 {
+		t.Fatalf("failed dial repeated dataset work: %+v, history=%d, contacts=%d", peer.status, cursorReads, contactsChecks)
+	}
+
+	peer.peerRecord.Address = reachable.String()
+	node.pull(record.ID, true)
+	if peer.status.Error != incompatibleState || peer.status.ContactStatus != "waiting" || peer.status.FollowupStatus != "waiting" ||
+		cursorReads != 1 || contactsChecks != 1 || contactRequests.Load() != 1 || followupRequests.Load() != 1 {
+		t.Fatalf("reachable peer did not check independent datasets: %+v, history=%d, contacts=%d, requests=%d/%d",
+			peer.status, cursorReads, contactsChecks, contactRequests.Load(), followupRequests.Load())
 	}
 }
 

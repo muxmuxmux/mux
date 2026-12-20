@@ -20,6 +20,11 @@ the devices use a VPN or different LANs, use a fresh verified invitation with th
 Incognito pauses endpoint recovery as well as transfer. Revoking a pairing stops future transfers
 and leaves the saved copy readable.
 
+If the TCP connection to a peer fails to open, the current sync pass reports the route problem
+and skips the other datasets on that address. A later scheduled, manual or recovered-route check
+resumes from the existing cursors and retries pending messages. Errors from an individual
+dataset on a reachable device leave the other datasets eligible to sync.
+
 On Android, automatic invitation address selection uses eligible private addresses from the
 system's currently connected local networks. You can also enter a local address manually.
 

@@ -1083,9 +1083,10 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   steps). The first untangle is shown slowly so it can be enjoyed: one step every 2.5 frames, with
   the picture drawn smoothly between steps, so it lasts about 20 seconds at 60 frames a second; a
   settle after a drag runs a step a frame. There is no hidden warm-up, except a short one (20
-  steps) for more than 1,500 people. It always cools to a
-  stop and then draws nothing new, so a settled picture costs no battery. While it settles the
-  view follows it so everyone stays on screen, until the user pans or zooms. Dragging a person pulls
+  steps) for more than 1,500 people. After the final draw and layout save, a settled simulation
+  stops requesting display frames until a drag, a grouping change, or a layout setting wakes it.
+  Panning and zooming still update the view. While it settles the view follows it so everyone
+  stays on screen, until the user pans or zooms. Dragging a person pulls
   them and, through their links, their neighbours along; letting go lets the picture settle again.
   Dragging the background pans, and a pinch zooms around the fingers (on this page; the small
   graph on a profile neither pans nor zooms, see [On the profile](#on-the-profile)). With the system's
