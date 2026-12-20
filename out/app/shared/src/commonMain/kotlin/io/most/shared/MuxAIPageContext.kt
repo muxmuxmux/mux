@@ -9,6 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 @Serializable
 internal enum class MuxAIPage {
@@ -38,6 +40,7 @@ internal data class MuxAIPageContext(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val placeLabel: String? = null,
+    val viewport: MuxAIMapViewport? = null,
     @SerialName("page_id") val pageId: String? = null,
 )
 
@@ -49,12 +52,15 @@ internal data class MuxAIPagePreview(val context: MuxAIPageContext, val label: S
 @Serializable
 internal data class MuxAIPageTurn(val conversationId: Long, val turnId: String, val itemId: String)
 
-internal suspend fun Api.askMuxAIFromPage(profileId: String, context: MuxAIPageContext, text: String): MuxAIPageTurn =
-    client.request("muxai.ask_from_page", buildJsonObject {
-        put("profile_id", profileId)
-        put("text", text)
-        put("context", MostJson.encodeToJsonElement(context))
-    })
+@OptIn(ExperimentalEncodingApi::class)
+internal suspend fun Api.askMuxAIFromPage(
+    profileId: String, context: MuxAIPageContext, text: String, image: MuxAIMapImage? = null,
+): MuxAIPageTurn = client.request("muxai.ask_from_page", buildJsonObject {
+    put("profile_id", profileId)
+    put("text", text)
+    put("context", MostJson.encodeToJsonElement(context))
+    if (image != null) put("map_png", Base64.encode(image.png))
+})
 
 private val MuxAIExcludedContextNetworks = setOf(MuxAINetwork, PhoneNetwork, ArrivalsNetwork, TrackingNetwork)
 

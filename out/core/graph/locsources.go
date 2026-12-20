@@ -101,7 +101,6 @@ func cardCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locatio
 	if err != nil {
 		return nil, err
 	}
-	describeEvidence(claims, in.people)
 	var keys []string
 	if in.scope != nil {
 		keys = []string{}
@@ -119,6 +118,10 @@ func cardCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locatio
 		if p == nil {
 			continue
 		}
+		sources := mapAddressSources(c, in)
+		if len(sources) == 0 {
+			continue
+		}
 		place, precision, ok := placeOfCardClaim(c)
 		if !ok {
 			continue
@@ -131,12 +134,12 @@ func cardCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locatio
 				place.ExactLat, place.ExactLon, precision = pt.lat, pt.lon, PrecisionExact
 			}
 		}
-		ev := "Phone contact card"
-		if len(c.evidence) > 0 {
-			ev = c.evidence[0].Label
+		ev := sources[0].Label
+		if sources[0].CardName != "" {
+			ev += fmt.Sprintf(" card '%s'", sources[0].CardName)
 		}
 		out = append(out, LocationCandidate{PersonID: p.ID, Anchor: c.subject, Source: SourceContacts, Kind: LocCard,
-			Place: place, Precision: precision, Certainty: certCard, Evidence: ev, TS: c.observed})
+			Place: place, Precision: precision, Certainty: certCard, Evidence: ev, TS: c.observed, addressSources: sources})
 	}
 	return out, nil
 }

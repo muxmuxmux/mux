@@ -905,8 +905,8 @@ pairing test (see [roadmap.md](roadmap.md)) decides where gmessages runs:
 ### Native SMS fallback (Android)
 
 **Accounts → Phone SMS → Add** opts in to reading the phone’s sent and received SMS. Android asks
-for `READ_SMS` from that tap. Phone SMS is available in the private debug APK when its installer
-allows that restricted permission. Google Messages stays the default SMS app. Phone SMS reads
+for `READ_SMS` and optional `RECEIVE_SMS` from that tap. Phone SMS is available in the private debug
+APK when its installer allows those restricted permissions. Google Messages stays the default SMS app. Phone SMS reads
 message text only from sent and received SMS. It checks the row IDs and types of unfinished
 SMS to catch them when the provider marks them sent, even if newer messages arrived in the
 meantime. It checks existing rows once when upgrading an older import and skips copies it already has.
@@ -916,7 +916,8 @@ When Google Messages is unavailable, Phone SMS imports in batches from `Telephon
 for changes while the service runs. Imported copies are quiet and do not repeat carrier app alerts.
 They keep the phone’s timestamp and are grouped with people by a normalized phone number when
 available. A phone copy is removed only when an existing Google Messages item matches its number,
-exact timestamp, direction and text unambiguously. Other copies stay on this device. Remove Phone
+exact timestamp, direction and text unambiguously. Eligible stored copies can sync under
+[Device Sync](sync.md#live-sms). Remove Phone
 SMS from Accounts to stop the import and remove its copies in mux. It leaves the phone’s SMS
 provider alone.
 

@@ -235,6 +235,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         dirty.trySend(Unit)
                         if (features.channelThreads) threadRevision++
                     }
+                    "devicesync.history.changed" -> if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)
                     "calendar.changed" -> if (conv?.kind == "event") dirty.trySend(Unit)
                     "conversation.removed", "conversation.deleted" ->
                         if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)

@@ -729,6 +729,12 @@ A world map of where people live.
   zoom. It anchors to their recorded city, region, or country, and at zoom 11 or closer uses the
   exact address when available. Tapping a face selects the person and opens their map card
   (see [Directions](#directions)).
+  The world Map shows each distinct address on that person's eligible contact cards. Tapping
+  its marker opens that address and lists the cards that supplied it, with their original
+  Home, Work, Other or custom label when available. An address shared by multiple cards keeps
+  each source. Distinct addresses can share the same city point until exact coordinates are
+  available. The active profile and contact source determine which cards can appear. Looking at
+  the Map uses the saved points and the existing exact-address setting.
   World views at zoom 2 and wider use 9 dp faces before selection emphasis. The standard
   face size returns smoothly by zoom 4. Packing uses the face size, and the map still picks
   the nearest face within the tap area.
@@ -883,6 +889,20 @@ the source. The candidates are then combined into one place per person with one 
 
   The row keeps **On the map** and **Directions**; Directions to a place coarser than an exact
   address says "Approximate".
+
+### Map filters
+
+**Mine only** keeps the device location and activities verified as yours, and hides other people’s
+markers, live positions and person search results. The Photos layer remains a separate choice.
+**Upcoming and recent** is the default activity view. **Past** shows older activities, with more
+available as the user loads older results. Both filters preserve the map’s position and zoom.
+See [Tracking on the Map](tracking.md#on-the-map) for ownership and the time windows.
+
+Tracking pins distinguish parcels, flights, rides and stays. Tapping a pin opens the Map’s detail
+pane with the activity’s date, its available points and its source. Pins that are close together
+offer each activity in that pane. When the two resolved endpoints differ, the map connects them
+with a direct line. The line marks the endpoints, while the map offers the source conversation for
+the underlying itinerary or update. Shared map pictures omit these activities.
 
 ### Layers
 

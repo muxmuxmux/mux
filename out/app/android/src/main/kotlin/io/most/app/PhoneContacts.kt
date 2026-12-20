@@ -46,7 +46,7 @@ object PhoneContacts {
     // Part of the fingerprint: raising it makes the first start after an update sync in full, so cards
     // pick up what a newer core keeps of them (2: numbers that are not E.164, kept as written;
     // 3: numbers read in a country the contact's address or person hints; 6: contact labels).
-    private const val SYNC_FORMAT = 6
+    private const val SYNC_FORMAT = 7
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -385,7 +385,7 @@ object PhoneContacts {
                     }
                     PhoneContactField.PostalAddress -> {
                         val a = CardAddress(value, c.getString(10)?.trim().orEmpty(), c.getString(11)?.trim().orEmpty(),
-                            c.getString(13)?.trim().orEmpty(), customLabel?.trim().orEmpty())
+                            c.getString(13)?.trim().orEmpty(), label)
                         if (a.formatted.isNotEmpty() || a.city.isNotEmpty() || a.country.isNotEmpty()) e.addresses += a
                         val parts = (7..13).map(c::getString)
                         e.detail(field, contactPostalValue(value, parts), label, region)

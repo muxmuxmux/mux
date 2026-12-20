@@ -136,6 +136,24 @@ func most_desktop_notification_preview(token *C.char) *C.char {
 	return result(api.Response{OK: true, Result: preview})
 }
 
+//export most_desktop_sms_code
+func most_desktop_sms_code(token *C.char) *C.char {
+	if token == nil || C.strlen(token) != 32 {
+		return nil
+	}
+	mu.Lock()
+	c := core
+	mu.Unlock()
+	if c == nil {
+		return nil
+	}
+	code := c.ConsumeDesktopSMSCode(C.GoString(token))
+	if code == nil {
+		return nil
+	}
+	return result(api.Response{OK: true, Result: code})
+}
+
 //export most_set_event_callback
 func most_set_event_callback(fn C.most_event_cb) {
 	cbMu.Lock()

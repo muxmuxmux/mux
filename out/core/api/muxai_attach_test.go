@@ -48,7 +48,7 @@ func TestMuxAIAttachmentsThroughTheCore(t *testing.T) {
 	}
 	png := []byte("\x89PNG\r\n\x1a\nsynthetic")
 	call(t, c, "channel.send_media", map[string]any{"conversation_id": conv, "kind": "image",
-		"path": write("photo.png", png), "mime": "image/png", "name": "photo.png", "width": 4, "height": 3})
+		"path": write("photo.png", png), "mime": "application/octet-stream", "name": "photo.png", "width": 4, "height": 3})
 	call(t, c, "channel.send_media", map[string]any{"conversation_id": conv, "kind": "file",
 		"path": write("clip.mp4", []byte("synthetic-video")), "mime": "video/mp4", "name": "clip.mp4"})
 	call(t, c, "channel.send_location", map[string]any{"conversation_id": conv, "lat": 45.4215, "lng": -75.6972,
@@ -58,7 +58,7 @@ func TestMuxAIAttachmentsThroughTheCore(t *testing.T) {
 	if len(items) != 4 {
 		t.Fatalf("items %+v", items)
 	}
-	if a := items[0].Attachment; a == nil || items[0].Trust != muxai.TrustQuotedData || a.Kind != "image" || a.Blob == "" || a.Width != 4 {
+	if a := items[0].Attachment; a == nil || items[0].Trust != muxai.TrustQuotedData || a.Kind != "image" || a.Mime != "image/png" || a.Blob == "" || a.Width != 4 {
 		t.Fatalf("image %+v", items[0])
 	}
 	if items[2].Kind != muxai.KindCard || items[2].Text != "This model can't read video files" ||
@@ -110,6 +110,23 @@ func TestMuxAIAttachmentsThroughTheCore(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("request lacks %s:\n%s", want, body)
+		}
+	}
+}
+
+func TestMuxAIImageMimeOnlyUsesSupportedObservedImageBytes(t *testing.T) {
+	for _, test := range []struct {
+		declared string
+		prefix   string
+		want     string
+	}{
+		{"image/jpeg", "\x89PNG\r\n\x1a\n", "image/png"},
+		{"image/png", "<html><body>", "application/octet-stream"},
+		{"image/heic", "ftypheic", "image/heic"},
+		{"text/markdown", "# Example", "text/markdown"},
+	} {
+		if got := muxAIImageMime(test.declared, []byte(test.prefix)); got != test.want {
+			t.Errorf("declared %s, got %s, want %s", test.declared, got, test.want)
 		}
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 )
 
 // Entity types (graph.md "Entities").
@@ -65,10 +67,11 @@ type Observation struct {
 	Extractor        string
 	ExtractorVersion int
 	Raw              any
+	currentSnapshot  bool
 }
 
-// addObservation stores an observation unless the same one exists; it returns its ID and whether
-// it is new.
+// addObservation returns an existing observation for a duplicate. A current snapshot only
+// matches the newest observation so a source can return to a previously recorded state.
 func addObservation(ctx context.Context, db execer, o *Observation) (int64, bool, error) {
 	raw, err := json.Marshal(o.Raw)
 	if err != nil {
@@ -77,12 +80,27 @@ func addObservation(ctx context.Context, db execer, o *Observation) (int64, bool
 	sum := sha256.Sum256(raw)
 	hash := hex.EncodeToString(sum[:16])
 	var id int64
-	err = db.QueryRowContext(ctx, `SELECT id FROM g_observation WHERE source = ? AND source_ref = ? AND extractor = ? AND raw_hash = ?`,
-		o.Source, o.SourceRef, o.Extractor, hash).Scan(&id)
-	if err == nil {
-		return id, false, nil
+	if o.currentSnapshot {
+		var currentHash string
+		err = db.QueryRowContext(ctx, `SELECT id, raw_hash FROM g_observation WHERE source = ? AND source_ref = ?
+			AND extractor = ? ORDER BY id DESC LIMIT 1`, o.Source, o.SourceRef, o.Extractor).Scan(&id, &currentHash)
+		if err == nil {
+			current, _, _ := strings.Cut(currentHash, ":")
+			if current == hash {
+				return id, false, nil
+			}
+			// Qualify changed snapshots with their predecessor so a later repeat stays
+			// independent of the earlier observation and keeps the old claim history.
+			hash += ":" + strconv.FormatInt(id, 10)
+		}
+	} else {
+		err = db.QueryRowContext(ctx, `SELECT id FROM g_observation WHERE source = ? AND source_ref = ? AND extractor = ? AND raw_hash = ?`,
+			o.Source, o.SourceRef, o.Extractor, hash).Scan(&id)
+		if err == nil {
+			return id, false, nil
+		}
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, false, err
 	}
 	handling := o.Handling

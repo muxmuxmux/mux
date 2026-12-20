@@ -287,3 +287,24 @@ func TestAttachedTextCannotWidenTheIntent(t *testing.T) {
 		}
 	}
 }
+
+func TestInlineMapImageReachesResponsesWithoutPersisting(t *testing.T) {
+	m := newMockAPI(t, reply{text: "Done.", model: "m"})
+	s := &memSession{items: []Item{{ID: "question", Kind: KindUser, Trust: TrustUserInstruction, Text: "Read the map"}}}
+	turn := newTurn(adapters(m)["responses"], s, &fakeRegistry{t: t}, "Read the map")
+	turn.ContextItems = func(context.Context) ([]Item, error) {
+		return []Item{{ID: "view", Kind: KindUser, Trust: TrustQuotedData, Attachment: InlinePageImage("Map view.png", pngBytes)}}, nil
+	}
+	if res := turn.Run(context.Background()); res.Status != StatusCompleted {
+		t.Fatalf("%s %v", res.Status, res.Err)
+	}
+	wire := mustJSON(m.requests()[0]["input"])
+	if !strings.Contains(wire, `"type":"input_image"`) || !strings.Contains(wire, dataURL("image/png", pngBytes)) {
+		t.Fatal("Responses did not receive image bytes")
+	}
+	for _, item := range s.items {
+		if item.ID == "view" || item.Attachment != nil {
+			t.Fatal("transient context was written to history")
+		}
+	}
+}

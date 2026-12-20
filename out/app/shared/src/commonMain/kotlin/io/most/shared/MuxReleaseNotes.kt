@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.105", "2026-12-20", "Show contact addresses and tracked activities on Map, share the visible map with Mux AI, and sync paired Phone SMS to desktop."),
     release("1.0.104", "2026-12-20", "Reduce background Bluetooth retries and Device Sync work, and pause Graph animation when its layout settles."),
     release("1.0.103", "2026-12-19", "Hide the message author’s own avatar from its read receipts."),
     release("1.0.102", "2026-12-18", "Give the floating Phone keypad even side and bottom spacing on narrow screens."),

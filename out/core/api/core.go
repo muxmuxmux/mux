@@ -291,6 +291,8 @@ type Core struct {
 	reminderMu                sync.Mutex
 	summaryMu                 sync.Mutex // one profile-summary pass at a time
 	desktopNotificationGrants desktopNotificationGrants
+	desktopSMSCodeGrants      desktopSMSCodeGrants
+	smsLivePermission         atomic.Bool
 	matterNotices             matterNotices
 	noticeCategoryMu          sync.Mutex
 

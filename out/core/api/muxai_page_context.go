@@ -1,9 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"math"
 	"strings"
 	"time"
@@ -14,7 +16,11 @@ import (
 	"most/core/toolbroker"
 )
 
-const muxAIPageGroupLimit = 24
+const (
+	muxAIPageGroupLimit = 24
+	muxAIMapImageLimit  = 4 << 20
+	muxAIMapImageSide   = 1536
+)
 
 var errMuxAIPageUnavailable = errors.New("the selected page context is no longer available in this profile")
 
@@ -23,6 +29,17 @@ type muxAIPageOccurrence struct {
 	CalendarID string `json:"calendar_id"`
 	EventID    string `json:"event_id"`
 	Start      *int64 `json:"start"`
+}
+
+type muxAIMapViewport struct {
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	Zoom      *float64 `json:"zoom"`
+}
+
+func (v muxAIMapViewport) valid() bool {
+	return v.Latitude != nil && v.Longitude != nil && v.Zoom != nil &&
+		math.Abs(*v.Latitude) <= 90 && math.Abs(*v.Longitude) <= 180 && *v.Zoom >= 0 && *v.Zoom <= 24
 }
 
 type muxAIPageReference struct {
@@ -40,6 +57,7 @@ type muxAIPageReference struct {
 	Latitude        *float64             `json:"latitude"`
 	Longitude       *float64             `json:"longitude"`
 	PlaceLabel      string               `json:"place_label"`
+	Viewport        *muxAIMapViewport    `json:"viewport,omitempty"`
 }
 
 func (p muxAIPageReference) validate() error {
@@ -100,6 +118,9 @@ func (p muxAIPageReference) validate() error {
 	}
 	if (p.Latitude == nil) != (p.Longitude == nil) || (p.Latitude != nil &&
 		(math.IsNaN(*p.Latitude) || math.IsNaN(*p.Longitude) || math.Abs(*p.Latitude) > 90 || math.Abs(*p.Longitude) > 180)) {
+		return invalid
+	}
+	if p.Viewport != nil && (p.Page != "map" || !p.Viewport.valid()) {
 		return invalid
 	}
 	if len(p.PlaceID) > 256 || len(p.PlaceLabel) > 1024 || (p.PlaceID != "" && p.PersonID == 0) {
@@ -185,6 +206,12 @@ func (c *Core) resolveMuxAIPage(ctx context.Context, profile string, page muxAIP
 		}
 	}
 	if page.Page == "map" {
+		if page.Viewport != nil {
+			if !c.appVisible() {
+				return attachment, errMuxAIPageUnavailable
+			}
+			data["map_viewport"] = page.Viewport
+		}
 		location := map[string]any{}
 		if page.PlaceID != "" {
 			if c.graph == nil {
@@ -341,10 +368,14 @@ func (c *Core) muxAIPageGroup(ctx context.Context, members *store.Membership, pr
 }
 
 func (c *Core) handleMuxAIAskFromPage(ctx context.Context, raw json.RawMessage) (any, error) {
+	if len(raw) > (muxAIMapImageLimit+2)/3*4+(64<<10) {
+		return nil, errors.New("the Mux AI page attachment is too large")
+	}
 	p, err := parse[struct {
 		ProfileID string          `json:"profile_id"`
 		Text      string          `json:"text"`
 		Context   json.RawMessage `json:"context"`
+		MapPNG    []byte          `json:"map_png,omitempty"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -358,6 +389,20 @@ func (c *Core) handleMuxAIAskFromPage(ctx context.Context, raw json.RawMessage) 
 	}
 	if err := page.validate(); err != nil {
 		return nil, err
+	}
+	if (page.Viewport != nil) != (len(p.MapPNG) > 0) {
+		return nil, errors.New("a map image needs its exact visible viewport")
+	}
+	var image *muxai.Attachment
+	if len(p.MapPNG) > 0 {
+		if len(p.MapPNG) > muxAIMapImageLimit {
+			return nil, errors.New("the map image is too large for Mux AI")
+		}
+		config, err := png.DecodeConfig(bytes.NewReader(p.MapPNG))
+		if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > muxAIMapImageSide || config.Height > muxAIMapImageSide {
+			return nil, errors.New("Mux AI couldn't read the captured map image")
+		}
+		image = muxai.InlinePageImage("Map view.png", p.MapPNG)
 	}
 	if page.Page == "generic" {
 		fields, err := parse[map[string]json.RawMessage](p.Context)
@@ -373,7 +418,11 @@ func (c *Core) handleMuxAIAskFromPage(ctx context.Context, raw json.RawMessage) 
 	if err != nil {
 		return nil, err
 	}
-	turnID, itemID, err := c.startMuxAIWithContext(history, p.ProfileID, p.Text, false, func(turn *muxai.Turn) {
+	var imageSelection muxAISelection
+	if image != nil {
+		_, imageSelection = c.muxAIProviders()
+	}
+	turnID, itemID, err := c.startMuxAIWithContext(history, p.ProfileID, p.Text, false, image != nil, func(turn *muxai.Turn) {
 		turn.ValidateScope = func(ctx context.Context) error {
 			current, err := c.resolveMuxAIPage(ctx, p.ProfileID, page)
 			if err != nil {
@@ -382,16 +431,31 @@ func (c *Core) handleMuxAIAskFromPage(ctx context.Context, raw json.RawMessage) 
 			if current.identity != attachment.identity {
 				return errMuxAIPageUnavailable
 			}
+			if image != nil {
+				_, currentSelection := c.muxAIProviders()
+				if currentSelection != imageSelection {
+					return errors.New("The selected Mux AI provider changed. Review the map and send again.")
+				}
+			}
 			return nil
 		}
 		previous := turn.ContextItems
 		turn.ContextItems = func(ctx context.Context) ([]muxai.Item, error) {
-			items, err := previous(ctx)
-			if err != nil {
-				return nil, err
+			var items []muxai.Item
+			if previous != nil {
+				var err error
+				items, err = previous(ctx)
+				if err != nil {
+					return nil, err
+				}
 			}
-			return append(items, muxai.Item{ID: turn.Principal.TurnID + "_page", Kind: muxai.KindUser,
-				Trust: muxai.TrustQuotedData, Text: attachment.text}), nil
+			items = append(items, muxai.Item{ID: turn.Principal.TurnID + "_page", Kind: muxai.KindUser,
+				Trust: muxai.TrustQuotedData, Text: attachment.text})
+			if image != nil {
+				items = append(items, muxai.Item{ID: turn.Principal.TurnID + "_map_image", Kind: muxai.KindUser,
+					Trust: muxai.TrustQuotedData, Attachment: image})
+			}
+			return items, nil
 		}
 	})
 	if err != nil {

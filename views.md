@@ -2995,6 +2995,9 @@ code where it can be used at once. The research and the options weighed are in
   rule or below the threshold is never copied. The banner and the notification then say "Copied".
   `mux` does not clear the clipboard afterwards: it cannot tell from the background whether the
   user copied something since. Android clears it on its own.
+- On Mac, the same switch enables automatic copying for eligible live SMS received through
+  [Device Sync](sync.md#live-sms). Mux marks the copy transient and concealed. On expiry it
+  clears only the clipboard entry it wrote, leaving any subsequent copy alone.
 - **Privacy:** codes are never logged. The message itself is kept, previewed and searchable like
   any other message. The recent detections keep only a masked code ("•••• 56").
 - **Settings → Notifications → One-time codes** (see [Notification settings](#notification-settings)),

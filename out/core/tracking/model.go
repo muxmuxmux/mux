@@ -266,7 +266,8 @@ func (k Key) Strong() bool { return k.Type != "pnr" && k.Type != "fnum" }
 // Finding is one thing one message says about one tracked thing.
 type Finding struct {
 	Details
-	Method string `json:"method"`
+	Method string       `json:"method"`
+	Map    *MapEvidence `json:"map,omitempty"`
 	// Line is the one-line change it brings, for the chat's item ("Shipped").
 	Line string `json:"line,omitempty"`
 	// Hint is set on a text's delivery stage without a tracking number: what says which delivery

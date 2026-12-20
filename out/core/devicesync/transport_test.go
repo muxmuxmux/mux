@@ -32,6 +32,7 @@ type testProjection struct {
 	allowed     atomic.Bool
 	block       atomic.Pointer[func(context.Context) error]
 	beforeApply atomic.Pointer[func(context.Context, Batch[string]) error]
+	liveText    *LiveTextOptions[string]
 }
 
 func testHistory(source ...string) *testProjection {
@@ -73,6 +74,7 @@ func (p *testProjection) openWithDatasets(t *testing.T, chat *ChatOptions, conta
 	}
 	node, err := newNode(t.Context(), Options[string]{
 		Chat: chat, Contacts: contacts, OwnDeviceChats: own, Followups: followups, AnalyzerOwnership: analyzer, ChatPins: pinOptions,
+		LiveText: p.liveText,
 		Load: func() ([]byte, error) {
 			p.mu.Lock()
 			defer p.mu.Unlock()

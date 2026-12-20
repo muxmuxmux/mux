@@ -80,6 +80,14 @@ func storeOf(in *Input, merchant string) (name, key string) {
 func parcelFinding(m map[string]any, order map[string]any, in *Input) Finding {
 	f := Finding{Method: MethodMarkup}
 	f.Kind = KindDelivery
+	if in.Domain != "" {
+		f.Map = mapEvidence(MapEvidence{
+			Origin:      mapPostalAddress(obj(m, "originAddress")),
+			Destination: mapPostalAddress(obj(m, "deliveryAddress")),
+			Checkpoint:  mapPlace(obj(obj(m, "deliveryStatus"), "location")),
+			ActorEmail:  mapRoleEmail(obj(m, "recipient")),
+		})
+	}
 	if order == nil {
 		order = obj(m, "partOfOrder")
 	}
@@ -264,6 +272,9 @@ func flightFinding(m map[string]any, in *Input) (Finding, bool) {
 		f.AirlineName = a.Name
 	}
 	dep, arr := obj(fl, "departureAirport"), obj(fl, "arrivalAirport")
+	if in.Domain != "" {
+		f.Map = mapEvidence(MapEvidence{Origin: mapPlace(dep), Destination: mapPlace(arr), ActorEmail: mapRoleEmail(obj(m, "underName"))})
+	}
 	f.From = Place{Code: strings.ToUpper(str(dep, "iataCode")), Name: str(dep, "name"), Terminal: str(fl, "departureTerminal"), Gate: str(fl, "departureGate")}
 	f.To = Place{Code: strings.ToUpper(str(arr, "iataCode")), Name: str(arr, "name"), Terminal: str(fl, "arrivalTerminal"), Gate: str(fl, "arrivalGate")}
 	f.Depart = parseISO(str(fl, "departureTime"), AirportZone(f.From.Code), in.Zone)
@@ -309,6 +320,10 @@ func lodgingFinding(m map[string]any, in *Input) Finding {
 	h := obj(m, "reservationFor")
 	f.Name = str(h, "name")
 	f.Address = address(h)
+	if in.Domain != "" {
+		f.Map = mapEvidence(MapEvidence{Stay: mapPlace(h), ActorEmail: mapRoleEmail(obj(m, "underName")),
+			Airbnb: domainIs(in.Domain, "airbnb.com") || domainIs(in.Domain, "airbnb.ca")})
+	}
 	f.Start = parseISO(str(m, "checkinTime", "checkinDate"), nil, in.Zone)
 	f.End = parseISO(str(m, "checkoutTime", "checkoutDate"), nil, in.Zone)
 	f.ManageURL = safeLink(in, str(m, "modifyReservationUrl", "url"), "")
@@ -506,7 +521,11 @@ var _ = time.Second
 func taxiFinding(m map[string]any, in *Input) Finding {
 	f := reservationBase(m, KindRide)
 	f.Company = firstNonEmpty(str(obj(m, "provider"), "name"), str(obj(m, "reservationFor"), "provider"), "Taxi")
-	pick := obj(m, "pickupLocation")
+	pick, drop := obj(m, "pickupLocation"), obj(m, "dropoffLocation")
+	if in.Domain != "" {
+		f.Map = mapEvidence(MapEvidence{Origin: mapPlace(pick), Destination: mapPlace(drop), ActorEmail: mapRoleEmail(obj(m, "underName"))})
+	}
+	f.To = Place{Code: strings.ToUpper(str(drop, "iataCode")), Name: firstNonEmpty(str(drop, "name"), address(drop))}
 	f.From = Place{Code: strings.ToUpper(str(pick, "iataCode")), Name: firstNonEmpty(str(pick, "name"), address(pick))}
 	f.Start = parseISO(str(m, "pickupTime"), AirportZone(f.From.Code), in.Zone)
 	if f.Status == StatusConfirmed {

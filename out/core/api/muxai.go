@@ -456,7 +456,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string, rea
 	if conv.ID != h.ConvID {
 		return nil, errors.New("not the mux assistant conversation")
 	}
-	_, id, err := c.startMuxAIWithContext(h, profileID, text, readOnly, nil)
+	_, id, err := c.startMuxAIWithContext(h, profileID, text, readOnly, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -464,13 +464,16 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string, rea
 }
 
 func (c *Core) startMuxAI(session muxai.Session, profileID, text string) (string, string, error) {
-	return c.startMuxAIWithContext(session, profileID, text, false, nil)
+	return c.startMuxAIWithContext(session, profileID, text, false, false, nil)
 }
 
-func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text string, readOnly bool, bindContext func(*muxai.Turn)) (string, string, error) {
+func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text string, readOnly, requireImages bool, bindContext func(*muxai.Turn)) (string, string, error) {
 	prov, provider, model, err := c.muxAISelected()
 	if err != nil {
 		return "", "", err
+	}
+	if requireImages && !muxai.CapsOf(provider).Images {
+		return "", "", errors.New("The selected Mux AI provider cannot read map images. Choose an image-capable provider or ask from the main chat.")
 	}
 	localText := prov.Kind == muxAIGraniteKind
 	if localText && !c.muxAIGraniteInstalled() {

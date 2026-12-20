@@ -41,6 +41,9 @@ type Attachment struct {
 	Height   int       `json:"height,omitempty"`
 	Location *Location `json:"location,omitempty"`
 
+	// A page image lives only in the running turn and is never stored on an item.
+	inline []byte
+
 	// For one request only: how the adapter reads it and the loaded bytes.
 	support Support
 	data    []byte
@@ -188,6 +191,11 @@ func AttachmentNote(s Support, a Attachment) string {
 	return ""
 }
 
+// InlinePageImage builds a transient image for authorized page context.
+func InlinePageImage(name string, png []byte) *Attachment {
+	return &Attachment{Kind: AttachImage, Name: name, Mime: "image/png", Size: int64(len(png)), inline: png}
+}
+
 // AttachmentLoader reads up to limit bytes of an attachment's stored file.
 type AttachmentLoader func(ctx context.Context, a Attachment, limit int64) ([]byte, error)
 
@@ -218,10 +226,15 @@ func prepareAttachments(ctx context.Context, p Provider, items []Item, load Atta
 		if limit > 0 {
 			var data []byte
 			var err error
-			if load != nil && a.Blob != "" {
+			switch {
+			case len(a.inline) > 0 && int64(len(a.inline)) == limit && a.support == SupportImage:
+				data = a.inline
+			case load != nil && a.Blob != "":
 				data, err = load(ctx, a, limit)
+			default:
+				a.support = SupportNone
 			}
-			if load == nil || a.Blob == "" || err != nil || (len(data) == 0 && a.support != SupportText) {
+			if err != nil || (len(data) == 0 && a.support != SupportText) {
 				a.support = SupportNone
 			} else {
 				a.data = data

@@ -86,7 +86,8 @@ class MainActivity : ComponentActivity() {
         val blocked = !granted && instant && !shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CALL_LOG)
         CallHistory.start(this, blocked = blocked)
     }
-    private val smsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    private val smsPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val granted = PhoneSms.granted(this)
         PhoneSms.refresh(this, enable = granted, denied = !granted)
     }
     // Quick Share arrivals: one folder, picked only after a "Use Quick Share arrivals" tap (nearby-share.md).
@@ -301,8 +302,9 @@ class MainActivity : ComponentActivity() {
         }
         if (PhoneSms.available(this)) {
             io.most.shared.PhoneSmsHook.request = {
-                if (PhoneSms.granted(this)) PhoneSms.refresh(this, enable = true)
-                else smsPermission.launch(Manifest.permission.READ_SMS)
+                val needed = PhoneSms.permissionsNeeded(this)
+                if (needed.isEmpty()) PhoneSms.refresh(this, enable = true)
+                else smsPermission.launch(needed.toTypedArray())
             }
             io.most.shared.PhoneSmsHook.openAppSettings = CallHistoryHook.openAppSettings
         }

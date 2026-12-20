@@ -1,7 +1,11 @@
 package api
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -188,5 +192,76 @@ func TestMuxAIPageContextCalendarResolvesTheExactSavedGridOccurrence(t *testing.
 	got, err = c.resolveMuxAIPage(c.ctx, store.GlobalProfile, page)
 	if err != nil || !strings.Contains(got.text, `"displayed_date":"2026-12-12"`) || strings.Contains(got.text, "event_ref") {
 		t.Fatalf("unavailable occurrence should yield date only: %v", err)
+	}
+}
+
+func TestMuxAIPageMapImageIsVisionInputOnlyForThatTurn(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.github.mu.Lock()
+	c.github.foreground = true
+	c.github.mu.Unlock()
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	script := &muxAIScript{replies: []func(http.ResponseWriter){sseText("fixture", "Map reply"), sseText("fixture", "Normal reply")}}
+	srv := httptest.NewServer(http.HandlerFunc(script.serve))
+	defer srv.Close()
+	call(t, c, "muxai.add_endpoint", map[string]string{"label": "Test", "base_url": srv.URL + "/v1", "model": "fixture", "key": "sk-test"})
+	latitude, longitude, zoom := 40.1, -74.2, 9.2
+	mapPage := muxAIPageReference{Page: "map", Viewport: &muxAIMapViewport{Latitude: &latitude, Longitude: &longitude, Zoom: &zoom}}
+	request := func(profile string, page muxAIPageReference, image []byte) json.RawMessage {
+		body, err := json.Marshal(map[string]any{"profile_id": profile, "text": "Read this map", "context": page, "map_png": image})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	for _, bad := range []json.RawMessage{
+		request(store.GlobalProfile, mapPage, nil),
+		request(store.GlobalProfile, mapPage, []byte("not a PNG")),
+		request(store.GlobalProfile, muxAIPageReference{Page: "map"}, picture.Bytes()),
+		request(store.EverythingProfile, mapPage, picture.Bytes()),
+	} {
+		if _, err := c.handleMuxAIAskFromPage(c.ctx, bad); err == nil {
+			t.Fatal("an unavailable map image request was accepted")
+		}
+	}
+	if len(muxAIItems(t, c)) != 0 {
+		t.Fatal("a refused image request changed chat history")
+	}
+	if _, err := c.handleMuxAIAskFromPage(c.ctx, request(store.GlobalProfile, mapPage, picture.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the map reply", func() bool {
+		items := muxAIItems(t, c)
+		return len(items) == 2 && items[1].Text == "Map reply"
+	})
+	for _, item := range muxAIItems(t, c) {
+		if item.Attachment != nil || strings.Contains(item.Text, "map_viewport") {
+			t.Fatal("page capture leaked into history")
+		}
+	}
+	until(t, "the map turn to finish", func() bool {
+		c.muxai.mu.Lock()
+		defer c.muxai.mu.Unlock()
+		return c.muxai.running == nil
+	})
+	h, err := c.muxAIHistory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "channel.send", map[string]any{"conversation_id": h.ConvID, "text": "Different question", "profile_id": store.GlobalProfile})
+	until(t, "ordinary reply", func() bool { return len(muxAIItems(t, c)) == 4 })
+	script.mu.Lock()
+	defer script.mu.Unlock()
+	if len(script.bodies) != 2 {
+		t.Fatalf("unexpected call count %d", len(script.bodies))
+	}
+	url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(picture.Bytes())
+	if !strings.Contains(script.bodies[0], url) || !strings.Contains(script.bodies[0], "map_viewport") ||
+		!strings.Contains(script.bodies[0], "quoted_data") || strings.Contains(script.bodies[1], url) ||
+		strings.Contains(script.bodies[1], "map_viewport") {
+		t.Fatal("map pixels and coordinates did not remain scoped to the map turn")
 	}
 }

@@ -21,7 +21,7 @@ type mapFocusResult struct {
 }
 
 func (c *Core) personMapFocus(personID int64, photoLimit int, profileID string) (*mapFocusResult, error) {
-	person, places, err := c.graph.FocusMapPerson(c.ctx, personID)
+	person, places, err := c.graph.FocusMapPersonInProfile(c.ctx, personID, profileID)
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,9 +58,30 @@ func (c *Core) muxAIAttach(conv *store.Conversation, p *mediaParams) (*store.Ite
 	att := &muxai.Attachment{Kind: p.Kind, Name: name, Mime: mt, Size: st.Size(), Width: p.Width, Height: p.Height}
 	return c.muxAIStoreAttachment(conv, p.ProfileID, att, p.Caption, func() error {
 		hash, err := c.copyIntoBlobs(p.Path)
+		if err != nil {
+			return err
+		}
 		att.Blob = hash
-		return err
+		header, err := c.muxAILoadAttachment(c.ctx, *att, 512)
+		if err != nil {
+			return err
+		}
+		att.Mime = muxAIImageMime(att.Mime, header)
+		return nil
 	})
+}
+
+// Identify supported images from the stored bytes, regardless of the picker metadata.
+func muxAIImageMime(declared string, prefix []byte) string {
+	detected := http.DetectContentType(prefix)
+	caps := muxai.AttachmentCaps{Images: true}
+	if muxai.SupportFor(caps, muxai.Attachment{Mime: detected}) == muxai.SupportImage {
+		return detected
+	}
+	if muxai.SupportFor(caps, muxai.Attachment{Mime: declared}) == muxai.SupportImage {
+		return "application/octet-stream"
+	}
+	return declared
 }
 
 // muxAILocation stores a shared point as an attachment.

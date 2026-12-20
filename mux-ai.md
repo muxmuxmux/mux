@@ -330,7 +330,7 @@ A **Stop** control cancels a running turn. The rule list and the scheduled follo
 
 ### Ask Mux AI from a page
 
-The [Floating Mux AI](#floating-mux-ai) control opens a composer inside the Mux window.
+The [Floating Mux AI](#floating-mux-ai) bubble opens the current Mux AI chat inside the Mux window.
 The current Mux route can supply a reference. Typing opens the existing Mux AI timeline
 above the composer, and the request submits only when the user sends.
 
@@ -445,6 +445,8 @@ and becomes part of the history the next turn sends to the provider.
   [Prompt-injection safety](#prompt-injection-safety)).
 - **Photos and images.** The image goes to the model as an image input: an `input_image` part
   with a base64 `data:` URL on the Responses API, an `image_url` part on Chat Completions.
+  For a picked photo, Mux checks the file's supported image type even when the picker sends a
+  generic or missing type. The selected provider and model remain in use.
 - **PDF files.** On the Responses API a PDF goes as an `input_file` part with its file name and a
   base64 `data:` URL. Chat Completions endpoints get no PDF input.
 - **Text files.** Plain text, Markdown, CSV, TSV, JSON, XML, YAML, HTML, logs, calendar events
@@ -1654,15 +1656,24 @@ internal system prompts nor unrelated messages.
 
 ### Floating Mux AI
 
-**Settings → Mux AI → Floating Mux AI** enables one control inside the Mux window. It stays
-with the app while navigating, drags between its side edges, and can tuck halfway behind an edge.
-The collapsed handle shows the same Mux AI avatar as the assistant chat. Tapping or pulling out
-the handle opens the composer. Typing or choosing Talk opens the existing
-assistant thread above it. Close or Back returns to the handle. The panel fits the app viewport
-and leaves the current page in place.
+**Settings → Mux AI → Floating Mux AI** enables a round bubble inside the Mux window. It stays
+visible while navigating and can move to either edge. Tap the bubble to open or close the existing
+Mux AI chat. The panel opens beside the bubble when there is space and above or below it in a
+narrow window. The bubble remains visible in either state. Back closes the panel and leaves the
+current page in place. Opening the chat does not start recording or open the keyboard.
 
-The control uses Mux's normal microphone consent and the shared Talk composer. Leaving the app
-collapses the composer and stops capture. The app clears page context when it loses foreground.
+The chat uses Mux's normal microphone consent and the shared Talk composer. Leaving the app
+collapses the chat and stops capture. The app clears page context when it loses foreground.
 The shared route supplies a fixed page identifier and, where available, a typed selection in
 the active Mux profile. A route or profile change replaces that selection. Existing Incognito,
 read policy, confirmations and action receipts also apply here.
+
+From Map the floating chat marks that sending includes the visible map. An explicit Send captures
+the rendered Map viewport with its center and zoom and the usual authorized selected location, if
+there is one. The captured pixels are limited to the Map drawing, excluding app chrome, the chat,
+and the separate current-location indicator. A viewport centered on the device rounds the center
+coordinates. Capture does not run from viewing the map or opening the chat. The selected image-capable
+provider receives the PNG and viewport data as quoted inputs for that turn. Mux keeps the image
+only in memory for that turn and does not save it as a chat attachment. If the screen or scope
+changes during capture or the selected provider cannot accept images, the request reports the
+problem and the draft stays available.

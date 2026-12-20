@@ -24,6 +24,7 @@ const (
 	Inbox              = 1
 	Sent               = 2
 	BatchSize          = 128
+	LiveBatchSize      = 32
 )
 
 // Row is one sent or received plain SMS as Android reports it.
@@ -200,6 +201,52 @@ func SyncProvider(ctx context.Context, st *store.Store, region string, rows []Ro
 	return status, items, err
 }
 
+type LiveItem struct {
+	Item     *store.Item
+	Inserted bool
+	Received bool
+}
+
+// SyncLive copies newly observed Inbox rows ahead of the history scan. It leaves both old
+// cursor types intact. The normal scan can reach the same native ID without inserting twice.
+func SyncLive(ctx context.Context, st *store.Store, region string, rows []Row, received []int64, observedAt int64) ([]LiveItem, error) {
+	status, err := State(ctx, st)
+	if err != nil || !status.Active {
+		return nil, err
+	}
+	if len(rows) > LiveBatchSize || len(received) > LiveBatchSize {
+		return nil, errors.New("live SMS page is too large")
+	}
+	var items []LiveItem
+	for _, row := range rows {
+		proven := slices.Contains(received, row.ID)
+		if row.Type != Inbox || row.ID <= 0 || (row.ID <= status.AfterID && !proven) ||
+			row.Date < observedAt-20_000 || row.Date > observedAt+5_000 {
+			continue
+		}
+		item, err := insert(ctx, st, row, region)
+		if err != nil {
+			return items, err
+		}
+		if item != nil {
+			items = append(items, LiveItem{Item: item, Inserted: true, Received: proven})
+		} else if proven {
+			item, err := st.ItemByNativeID(ctx, rowNativeID(row))
+			if err != nil {
+				return items, err
+			}
+			if item != nil && item.AccountID == AccountID && !item.FromMe && item.Summary == row.Body {
+				items = append(items, LiveItem{Item: item, Received: true})
+			}
+		}
+	}
+	return items, nil
+}
+
+func rowNativeID(row Row) string {
+	return Network + "/message/" + strconv.FormatInt(row.ID, 10) + "/" + strconv.FormatInt(row.Date, 10)
+}
+
 func advanceScan(current ScanState, page ScanPage, rows []Row) (*ScanState, error) {
 	invalid := errors.New("invalid SMS scan page")
 	if page.Through < page.Base || len(page.Recheck) > BatchSize || len(page.Waiting) > BatchSize {
@@ -245,7 +292,7 @@ func insert(ctx context.Context, st *store.Store, row Row, region string) (*stor
 	if key == "" {
 		return nil, nil
 	}
-	native := Network + "/message/" + strconv.FormatInt(row.ID, 10) + "/" + strconv.FormatInt(row.Date, 10)
+	native := rowNativeID(row)
 	if existing, err := st.ItemByNativeID(ctx, native); err != nil || existing != nil {
 		return nil, err
 	}

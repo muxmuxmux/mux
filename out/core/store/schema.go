@@ -1255,6 +1255,8 @@ DROP TRIGGER IF EXISTS most_message_expiry_accept;`,
 	`CREATE INDEX most_item_channel_thread_idx ON most_item
 		(conversation_id, account_id, ` + channelThreadRootSQL + `, ts, id)
 		WHERE ` + channelThreadItemSQL + `;`,
+	// v77: add opted-in native Phone SMS to the existing Device Sync history stream.
+	deviceSyncNativeSMSSchema,
 }
 
 // personMarksSchema is the user-curated person marks, forgotten identities and the person action

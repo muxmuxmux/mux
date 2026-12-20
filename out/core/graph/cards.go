@@ -95,7 +95,7 @@ func (g *Graph) IngestCards(ctx context.Context, network, accountID string, card
 		}
 		raw := normalizeCard(c)
 		obsID, isNew, err := addObservation(ctx, tx, &Observation{Source: SourceContacts, AccountID: accountID, SourceRef: anchor,
-			ObservedTS: nowMS, Extractor: cardExtractor, ExtractorVersion: cardExtractorVersion, Raw: raw})
+			ObservedTS: nowMS, Extractor: cardExtractor, ExtractorVersion: cardExtractorVersion, Raw: raw, currentSnapshot: true})
 		if err != nil {
 			return res, err
 		}
@@ -142,8 +142,11 @@ func (g *Graph) IngestCards(ctx context.Context, network, accountID string, card
 		}
 		res.Removed++
 	}
+	if err = tx.Commit(); err != nil {
+		return res, err
+	}
 	g.dropMoments()
-	return res, tx.Commit()
+	return res, nil
 }
 
 // normalizeCard is the observation's raw payload: trimmed, with dates parsed and lists sorted, so

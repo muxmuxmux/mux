@@ -188,6 +188,8 @@ func (n *Node[T]) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == analyzerOwnershipPath {
 		r.Body = http.MaxBytesReader(w, r.Body, analyzerOwnershipLimit)
+	} else if r.URL.Path == liveTextPath {
+		r.Body = http.MaxBytesReader(w, r.Body, maxLiveTextBytes)
 	} else if r.URL.Path != messagePath {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	}
@@ -196,6 +198,8 @@ func (n *Node[T]) serve(w http.ResponseWriter, r *http.Request) {
 		n.acceptPair(w, r)
 	case historyPath:
 		n.serveHistory(w, r)
+	case liveTextPath:
+		n.serveLiveText(w, r)
 	case messagePath:
 		n.serveChat(w, r)
 	case rendezvousPath:
@@ -283,6 +287,9 @@ func (n *Node[T]) serveHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n.observePeerAddress(peer, r.RemoteAddr)
+	if r.Header.Get(liveTextHeader) == "1" {
+		n.recordLiveTextReady(peer, "")
+	}
 	data, batch, err := n.historyPage(ctx, query.After)
 	if err != nil || !n.allowed() || ctx.Err() != nil || peer.ctx.Err() != nil {
 		http.Error(w, "history is unavailable", http.StatusServiceUnavailable)
@@ -294,6 +301,9 @@ func (n *Node[T]) serveHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	if n.opts.ChatPins != nil {
 		w.Header().Set(chatPinsHeader, "1")
+	}
+	if n.opts.LiveText != nil && n.opts.LiveText.Receive != nil {
+		w.Header().Set(liveTextHeader, "1")
 	}
 	if _, err = w.Write(data); err == nil {
 		n.recordSendingHistory(peer, batch)
@@ -412,6 +422,9 @@ func (n *Node[T]) peerCallFrom(ctx context.Context, identity tls.Certificate, pe
 		return ErrInvalidAddress
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if path == historyPath && n.opts.LiveText != nil && n.opts.LiveText.Receive != nil {
+		req.Header.Set(liveTextHeader, "1")
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return peerDialError(err)
@@ -448,6 +461,14 @@ func (n *Node[T]) peerCallFrom(ctx context.Context, identity tls.Certificate, pe
 		batch.Progress = res.Header.Get(historyProgressHeader)
 		if n.opts.ChatPins != nil && peer.Purpose == purposeBoth {
 			n.recordChatPinSupport(peer, res.Header.Get(chatPinsHeader) == "1")
+		}
+		if res.Header.Get(liveTextHeader) == "1" {
+			n.mu.Lock()
+			current := n.peers[peer.ID]
+			n.mu.Unlock()
+			if current != nil {
+				n.recordLiveTextReady(current, peer.Address)
+			}
 		}
 	}
 	return nil

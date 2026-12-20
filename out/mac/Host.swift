@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Darwin
 import Foundation
 import IOKit.ps
@@ -93,6 +94,11 @@ private final class Host {
     private var screenObservers: [NSObjectProtocol] = []
     // Phone tools for the on-device agent (phone-tools.md "Mac"); the desktop app shows approvals.
     private let phoneTools = MacPhoneTools()
+    // Main-queue state for the native pasteboard and session.
+    private var latestSMSCodeDate: Int64 = 0
+    private var recentSMSCode: (digest: SHA256.Digest, expiresAt: Int64)?
+    private var smsClipboardScope: UInt64 = 0
+    private var smsScreenLocked = false
     private var sleepObserver: NSObjectProtocol?
     private var heartbeat: DispatchSourceTimer?
     private var analyzerAwake = true
@@ -242,6 +248,10 @@ private final class Host {
                     forName: Notification.Name(name), object: nil, queue: nil
                 ) { [weak self] _ in
                     if locked { self?.endPhoneTools() }
+                    DispatchQueue.main.async { [weak self] in
+                        self?.smsScreenLocked = locked
+                        self?.smsClipboardScope &+= 1
+                    }
                     self?.publish(Data((locked ? #"{"type":"desktop.screen","locked":true}"#
                         : #"{"type":"desktop.screen","locked":false}"#).utf8))
                 })
@@ -722,6 +732,16 @@ private final class Host {
                 self.broadcast(data)
                 return
             }
+            if event["type"] as? String == "desktop.sms_code_ready" {
+                if !self.synthetic, !self.subscribers.isEmpty, let token = event["token"] as? String {
+                    self.copyPairedSMSCode(token)
+                }
+                return
+            }
+            if event["type"] as? String == "settings.changed" ||
+                (event["type"] as? String == "prefs.changed" && event["key"] as? String == "profile.active") {
+                DispatchQueue.main.async { self.smsClipboardScope &+= 1 }
+            }
             if event["type"] as? String == "matter.notification" {
                 if !self.synthetic, let request = MacMessageNotifications.matterRequest(for: event) {
                     self.deliverNotification(request)
@@ -747,6 +767,67 @@ private final class Host {
                 return
             }
             self.deliverNotification(MacMessageNotifications.request(for: event, id: item.id, kind: item.kind))
+        }
+    }
+
+    private func smsClipboardUnlocked() -> Bool {
+        guard !smsScreenLocked,
+              let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session[kCGSessionOnConsoleKey as String] as? Bool == true,
+              session[kCGSessionLoginDoneKey as String] as? Bool == true else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool != true
+    }
+
+    private struct SMSCodeReply: Decodable {
+        struct Value: Decodable {
+            let code: String
+            let expires_at: Int64
+            let message_ts: Int64
+        }
+
+        let ok: Bool
+        let result: Value
+    }
+
+    private func copyPairedSMSCode(_ token: String) {
+        guard token.utf8.count == 32, token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return }
+        DispatchQueue.main.async {
+            guard self.smsClipboardUnlocked() else { return }
+            let clipboardVersion = NSPasteboard.general.changeCount
+            let scope = self.smsClipboardScope
+            self.events.async {
+                guard !self.subscribers.isEmpty,
+                      let data = callABI(Data(token.utf8), most_desktop_sms_code),
+                      let reply = try? JSONDecoder().decode(SMSCodeReply.self, from: data), reply.ok else { return }
+                DispatchQueue.main.async {
+                    self.writePairedSMSCode(reply.result, clipboardVersion: clipboardVersion, scope: scope)
+                }
+            }
+        }
+    }
+
+    private func writePairedSMSCode(_ value: SMSCodeReply.Value, clipboardVersion: Int, scope: UInt64) {
+        let now = Int64(Date().timeIntervalSince1970 * 1_000)
+        let board = NSPasteboard.general
+        guard smsClipboardUnlocked(), scope == smsClipboardScope, board.changeCount == clipboardVersion,
+              value.expires_at > now, value.message_ts >= latestSMSCodeDate,
+              value.message_ts > now - 45_000, value.message_ts <= now + 5_000,
+              (4...10).contains(value.code.utf8.count),
+              value.code.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) }) else { return }
+        let digest = SHA256.hash(data: Data(value.code.utf8))
+        if let recentSMSCode, recentSMSCode.expiresAt > now, recentSMSCode.digest == digest { return }
+        guard SystemMacPhoneDevice.writeConcealed(value.code, to: board, localOnly: true) else { return }
+        latestSMSCodeDate = value.message_ts
+        let expiry = value.expires_at
+        recentSMSCode = (digest, expiry)
+        let writtenVersion = board.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(expiry - now) / 1_000) {
+            if board.changeCount == writtenVersion {
+                board.clearContents()
+            }
+            if self.recentSMSCode?.expiresAt == expiry && self.recentSMSCode?.digest == digest {
+                self.recentSMSCode = nil
+            }
         }
     }
 }

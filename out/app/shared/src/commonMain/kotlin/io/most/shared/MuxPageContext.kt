@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,7 @@ class MuxPageContext internal constructor(
     val pageId: String,
     val profileId: String,
     internal val selection: MuxAIPageContext?,
+    internal val mapCapture: MuxAIMapCapture? = null,
 ) {
     internal fun reference() = selection ?: MuxAIPageContext(MuxAIPage.Generic, pageId = pageId)
 }
@@ -44,6 +46,7 @@ object FloatingMuxAIPage {
 
 internal class MuxPageRoute {
     val selections = mutableStateMapOf<Any, MuxAIPageContext>()
+    val mapCaptures = mutableStateListOf<MuxAIMapCapture>()
     val nestedPages = mutableStateMapOf<Any, String>()
     fun selection(): MuxAIPageContext? = selections.values.maxByOrNull {
         when {

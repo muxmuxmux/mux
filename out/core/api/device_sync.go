@@ -98,6 +98,11 @@ func (c *Core) startDeviceSync() {
 			c.publish(map[string]any{"type": "devicesync.history.changed", "peer_id": peerID})
 		},
 	}
+	if c.cfg.MacHost {
+		options.LiveText = &devicesync.LiveTextOptions[store.DeviceSyncChange]{Receive: c.receiveDeviceSyncLiveText}
+	} else {
+		options.LiveText = &devicesync.LiveTextOptions[store.DeviceSyncChange]{Export: c.exportDeviceSyncLiveText}
+	}
 	node, err := devicesync.New(c.ctx, options)
 	if err != nil {
 		options.OwnDeviceChats(nil)

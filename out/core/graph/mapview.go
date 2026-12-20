@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"most/core/graph/geo"
+	"most/core/store"
 )
 
 // The world map (graph.md "Map"): people grouped by country, region, city and person, built once
@@ -104,6 +105,8 @@ func (g *Graph) SetMapPhotosOn(ctx context.Context, on bool) error {
 
 type mapCache struct {
 	profileID string
+	addresses bool
+	accounts  map[string]bool
 	at        time.Time
 	gen       int64
 	excluded  map[int64]bool
@@ -145,7 +148,7 @@ func (g *Graph) MapPeopleInProfile(ctx context.Context, profileID string) (map[s
 func (g *Graph) readMapProjection(ctx context.Context, full bool, profileID string) (*MapResult, error) {
 	const maxAttempts = 3
 	for attempt := 1; ; attempt++ {
-		res, err := g.mapProjection(ctx, full, nil, 0, profileID)
+		res, err := g.mapProjection(ctx, full, nil, 0, profileID, false)
 		if !errors.Is(err, errMapProjectionChanged) || attempt == maxAttempts {
 			return res, err
 		}
@@ -155,7 +158,7 @@ func (g *Graph) readMapProjection(ctx context.Context, full bool, profileID stri
 	}
 }
 
-func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarkerBounds, continuingRevision int64, profileID string) (*MapResult, error) {
+func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarkerBounds, continuingRevision int64, profileID string, includeAddresses bool) (*MapResult, error) {
 	res := &MapResult{State: g.State(), Bands: map[string][]MapCluster{}, People: map[string]MapPerson{}, Unplaced: []MapPerson{}}
 	if res.State != StateOn {
 		return res, nil
@@ -164,8 +167,17 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 	defer g.mapMu.Unlock()
 	gen := g.gen.Load()
 	excluded := g.DiscoveryHidden(ctx)
+	var accounts map[string]bool
+	if includeAddresses {
+		var err error
+		accounts, _, err = store.New(g.main).ProfileAccounts(ctx, profileID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var openingRevision int64
-	if c := g.mapC; c != nil && c.profileID == profileID && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute &&
+	if c := g.mapC; c != nil && c.profileID == profileID && c.addresses == includeAddresses && c.gen == gen &&
+		maps.Equal(c.accounts, accounts) && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute &&
 		(!c.partial || continuingRevision == c.res.revision) {
 		if (!c.res.opening && (!full || c.full)) || (c.res.opening && opening != nil && opening.hasVisible(c.res.markers)) {
 			if g.gen.Load() != gen || g.State() != StateOn {
@@ -181,9 +193,19 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 	if err != nil {
 		return nil, err
 	}
-	in, err := g.placeablePersons(ctx, hidden)
+	peopleProfile := ""
+	if includeAddresses {
+		peopleProfile = profileID
+	}
+	in, err := g.placeablePersonsInProfile(ctx, hidden, peopleProfile)
 	if err != nil {
 		return nil, err
+	}
+	if includeAddresses {
+		if !maps.Equal(in.contactAccounts, accounts) {
+			return nil, errMapProjectionChanged
+		}
+		in.mapAddresses = make(map[int64][]LocationCandidate)
 	}
 	archive, err := g.archiveProjection(ctx, profileID, hidden, excluded)
 	if err != nil {
@@ -205,7 +227,8 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 				return nil, errMapProjectionChanged
 			}
 			res.markers, res.opening = markers, true
-			g.mapC = &mapCache{profileID: profileID, at: g.now(), gen: gen, excluded: excluded, partial: in.sourceFailed, res: res}
+			g.mapC = &mapCache{profileID: profileID, addresses: includeAddresses, accounts: accounts, at: g.now(), gen: gen,
+				excluded: excluded, partial: in.sourceFailed, res: res}
 			return res, nil
 		}
 	}
@@ -257,7 +280,7 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 		pl := l.Place
 		mp := mapPersonAt(p, l)
 		res.People[fmt.Sprint(pid)] = mp
-		res.markers = append(res.markers, markerFromPerson(mp))
+		res.markers = append(res.markers, mapMarkersForPerson(mp, in.mapAddresses[pid])...)
 		if !full {
 			continue
 		}
@@ -338,7 +361,8 @@ func (g *Graph) mapProjection(ctx context.Context, full bool, opening *MapMarker
 	if g.gen.Load() != gen || g.State() != StateOn {
 		return nil, errMapProjectionChanged
 	}
-	g.mapC = &mapCache{profileID: profileID, at: g.now(), gen: gen, excluded: excluded, full: full, partial: in.sourceFailed, res: res}
+	g.mapC = &mapCache{profileID: profileID, addresses: includeAddresses, accounts: accounts, at: g.now(), gen: gen,
+		excluded: excluded, full: full, partial: in.sourceFailed, res: res}
 	return res, nil
 }
 

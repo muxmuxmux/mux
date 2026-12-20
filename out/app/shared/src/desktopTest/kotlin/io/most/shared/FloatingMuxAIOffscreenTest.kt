@@ -6,16 +6,11 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import java.awt.Canvas
-import java.awt.event.KeyEvent as AwtKeyEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,25 +30,24 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class FloatingMuxAIOffscreenTest {
-    @Test fun appRootHandleTypingAndBackKeepTheSameConversation() =
+    @Test fun appRootBubbleOpensTheChatAndRemainsVisible() =
         exerciseAppRoot(LayoutDirection.Ltr)
 
-    @Test fun rtlRootKeepsTheHandleOnThePhysicalRightAndClipsTheTuck() =
+    @Test fun rtlRootKeepsTheBubbleOnThePhysicalRight() =
         exerciseAppRoot(LayoutDirection.Rtl)
 
     @Test fun fullWidthNativeEmailOnlyYieldsWhenItIntersectsTheAssistant() {
-        val frame = FloatingMuxDock().frame(1000, 800, 56, 52, 360, 520, false)
-        assertEquals(FloatingMuxFrame(948, 471, 52, 52), frame)
-        val footprint = FloatingMuxAIFootprint().apply { bounds = Rect(948f, 471f, 1000f, 523f) }
+        val footprint = FloatingMuxAIFootprint().apply { bubble = Rect(948f, 471f, 1000f, 523f) }
         assertTrue(footprint.overlaps(Rect(0f, 380f, 1000f, 740f)))
         assertFalse(footprint.overlaps(Rect(0f, 380f, 948f, 740f)))
         assertFalse(footprint.overlaps(Rect(0f, 100f, 1000f, 471f)))
-        footprint.bounds = null
+        footprint.bubble = null
         assertFalse(footprint.overlaps(Rect(0f, 380f, 1000f, 740f)))
     }
 
@@ -107,61 +101,42 @@ class FloatingMuxAIOffscreenTest {
             }
 
             frame()
-            val dock = FloatingMuxDock()
-            val handle = dock.frame(360, 520, 56, 52, 360, 104, false)
-            val top = handle.y.toFloat()
-            val bottom = (handle.y + handle.height).toFloat()
-            assertTrue(footprint.overlaps(Rect(0f, top, 360f, bottom)))
-            assertFalse(footprint.overlaps(Rect(0f, top, handle.x.toFloat(), bottom)))
-            tap(handle.x + 26f, handle.y + 26f)
+            val bubble = assertNotNull(footprint.bubble)
+            tap(bubble.center.x, bubble.center.y)
             assertTrue(state.expanded)
-            assertFalse(state.chatOpen)
+            assertTrue(state.chatOpen)
             assertFalse(state.wantsFocus)
             assertEquals(1, opened)
+            val panel = assertNotNull(footprint.panel)
+            assertTrue(panel.bottom < bubble.top)
+            assertEquals(bubble, footprint.bubble)
+            assertTrue(footprint.overlaps(panel))
+            assertTrue(footprint.overlaps(bubble))
 
-            // Material text field vertical placement follows configured density and insets.
-            val composer = dock.frame(360, 520, 56, 52, 360, 104, true)
-            assertTrue(footprint.overlaps(Rect(0f, composer.y.toFloat(), 20f, top)))
-            for (y in 54..94 step 8) {
-                tap(100f, composer.y + y.toFloat())
-                if (state.wantsFocus) break
-            }
-            assertTrue(state.wantsFocus)
-            val typed = AwtKeyEvent(Canvas(), AwtKeyEvent.KEY_TYPED, 160, 0, AwtKeyEvent.VK_UNDEFINED, 'x')
-            assertTrue(scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, 'x'.code, nativeEvent = typed)))
-            repeat(4) { frame() }
-            assertTrue(state.chatOpen)
-
-            assertEquals(1, opened)
             DesktopBackActions.back()
             repeat(4) { frame() }
             assertFalse(state.expanded)
             assertFalse(state.wantsFocus)
+            assertNull(footprint.panel)
+            assertEquals(bubble, footprint.bubble)
 
             if (direction == LayoutDirection.Rtl) {
-                val y = handle.y + 26f
-                tap(26f, y)
-                assertFalse(state.expanded, "RTL must not move the physical right handle to the left")
-                scene.sendPointerEvent(PointerEventType.Press, Offset(315f, y), type = PointerType.Touch)
-                for (x in listOf(334f, 346f, 359f)) {
-                    scene.sendPointerEvent(PointerEventType.Move, Offset(x, y), type = PointerType.Touch)
-                    frame()
-                }
-                scene.sendPointerEvent(PointerEventType.Release, Offset(359f, y), type = PointerType.Touch)
-                repeat(4) { frame() }
-                tap(320f, y)
-                assertFalse(state.expanded, "Only the visible half of the tucked handle should accept input")
-                tap(347f, y)
-            } else {
-                tap(handle.x + 26f, handle.y + 26f)
+                tap(26f, bubble.center.y)
+                assertFalse(state.expanded)
             }
+            tap(bubble.center.x, bubble.center.y)
             assertTrue(state.expanded)
+            tap(bubble.center.x, bubble.center.y)
+            assertFalse(state.expanded)
+            tap(bubble.center.x, bubble.center.y)
             FloatingMuxAIPage.setMuxForeground(false)
             repeat(4) { frame() }
             assertFalse(state.expanded)
+            assertEquals(bubble, footprint.bubble)
         } finally {
             scene.close()
-            assertNull(footprint.bounds)
+            assertNull(footprint.bubble)
+            assertNull(footprint.panel)
         }
     }
 }
