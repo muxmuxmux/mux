@@ -260,6 +260,20 @@ func (g *Graph) geocodedPoints(ctx context.Context, keys ...string) map[string]*
 	return c
 }
 
+// CachedMapAddresses resolves only addresses already in the local contact geocode cache.
+func (g *Graph) CachedMapAddresses(ctx context.Context, keys []string) map[string][2]float64 {
+	if len(keys) == 0 || !g.SourceOn(ctx, SourceContacts) {
+		return nil
+	}
+	out := make(map[string][2]float64)
+	for key, p := range g.geocodedPoints(ctx, keys...) {
+		if p != nil {
+			out[key] = [2]float64{p.lat, p.lon}
+		}
+	}
+	return out
+}
+
 // mapGeocodePreferences reads the exact-address gate without scanning eligible addresses.
 func (g *Graph) mapGeocodePreferences(ctx context.Context) GeocodeStatus {
 	st := GeocodeStatus{}

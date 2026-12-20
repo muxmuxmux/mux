@@ -55,6 +55,14 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 
 @Serializable
+internal data class MapAddressSource(
+    val id: String, val source: String, val label: String, val cardName: String = "", val addressLabel: String = "",
+) {
+    fun description(): String = listOf(label, addressLabel.takeIf { it.isNotBlank() }?.let { "$it address" }.orEmpty())
+        .filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+@Serializable
 internal data class PersonMapPlace(
     val id: String, val label: String, val lat: Double, val lon: Double,
     val city: String = "", val region: String = "", val country: String = "",
@@ -65,6 +73,7 @@ internal data class PersonMapPlace(
     val supportingEvidence: List<GraphEvidence> = emptyList(),
     val hasPhotoEvidence: Boolean = false,
     val address: String = "",
+    val addressSources: List<MapAddressSource> = emptyList(),
 )
 
 @Serializable
@@ -229,6 +238,10 @@ internal fun homeMarkerCard(person: GraphMapPerson, exactShown: Boolean): MapPer
 internal fun PersonMapPlace.detail(): MapLocationDetail {
     val title = label.ifBlank { city.ifBlank { "$lat, $lon" } }
     val level = if (approximate) "Approximate ${precision.ifBlank { "location" }}" else "Exact address"
+    if (addressSources.isNotEmpty()) {
+        return MapLocationDetail(address.ifBlank { title }, level,
+            MapsTarget(lat, lon, label = if (approximate) city else title, approximate = approximate))
+    }
     val provenance = evidence.ifBlank { source.replace('_', ' ').replaceFirstChar { it.uppercase() } }
     val notes = listOf(if (primary) "Home" else "Other place", level, tier.replaceFirstChar { it.uppercase() }, provenance) +
         supportingEvidence.map { it.label }
@@ -374,7 +387,7 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, onOpenMap: () ->
 }
 
 internal sealed interface MapCardSelection {
-    data class Place(val id: String) : MapCardSelection
+    data class Place(val id: String, val requireAddressSource: Boolean = false) : MapCardSelection
     data class Location(val detail: MapLocationDetail) : MapCardSelection
     data class Photos(val keys: Set<String>, val photos: List<GPhotosPersonPhoto>? = null) : MapCardSelection
 }
@@ -412,15 +425,26 @@ internal fun PersonMapCard(
             }
             Column(if (person == null) Modifier else Modifier.height(bodyHeight)) {
                 when (selection) {
-                    is MapCardSelection.Place -> focus?.markerPlaces?.firstOrNull { it.id == selection.id }?.let { place ->
+                    is MapCardSelection.Place -> focus?.markerPlaces?.firstOrNull {
+                        it.id == selection.id && (!selection.requireAddressSource || it.addressSources.isNotEmpty())
+                    }?.let { place ->
                         val detail = place.detail()
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             MapLocationRow(detail, expanded = true) { onExternal(detail.target) }
+                            place.addressSources.forEach { source ->
+                                Column(Modifier.padding(start = 28.dp, bottom = 6.dp)) {
+                                    Text(source.description(), style = MaterialTheme.typography.bodyMedium)
+                                    if (source.cardName.isNotBlank()) Text(source.cardName,
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                             if (place.hasPhotoEvidence && !focus.archived) androidx.compose.runtime.key(focus.personId, place.id, evidenceRevision) {
                                 PlacePhotoEvidence(api, focus.personId, place.id)
                             }
                         }
-                    }
+                    } ?: if (selection.requireAddressSource && focus == null) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                    } else Unit
                     is MapCardSelection.Location -> MapLocationRow(selection.detail) { onExternal(selection.detail.target) }
                     is MapCardSelection.Photos -> {
                         val photos = selection.photos

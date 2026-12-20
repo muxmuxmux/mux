@@ -69,19 +69,55 @@ END;
 	deviceSyncRescanTriggers("most_request_chat")
 
 func deviceSyncItemTrigger(name, event, row, affected string) string {
+	return deviceSyncItemTriggerForAccount(name, event, row, affected, "a.kind='chat'", "")
+}
+
+func deviceSyncItemTriggerForAccount(name, event, row, affected, account, when string) string {
 	return `
 CREATE TRIGGER most_device_sync_item_` + name + " " + event + ` most_item
-WHEN EXISTS (SELECT 1 FROM most_device_sync_stream) AND ` + row + `.account_id NOT LIKE 'device-sync:%'
+WHEN ` + when + `EXISTS (SELECT 1 FROM most_device_sync_stream) AND ` + row + `.account_id NOT LIKE 'device-sync:%'
 	AND ` + row + `.relation_type IN ('', 'edit', 'redaction') BEGIN
 	INSERT OR REPLACE INTO most_device_sync_journal(account_id, conversation_native, item_native)
 	SELECT it.account_id, c.native_id, it.native_id FROM most_item it
 	JOIN most_conversation c ON c.id=it.conversation_id AND c.account_id=it.account_id
 	JOIN most_account a ON a.id=it.account_id
-	WHERE it.id IN (` + affected + `) AND it.kind='message' AND it.relation_type='' AND a.kind='chat'
+	WHERE it.id IN (` + affected + `) AND it.kind='message' AND it.relation_type='' AND ` + account + `
 		AND it.account_id NOT LIKE 'device-sync:%';
 END;
 `
 }
+
+const deviceSyncNativeSMSAccount = "a.kind='sms' AND a.id='androidsms:device' AND a.network='androidsms'"
+
+var deviceSyncNativeSMSSchema = deviceSyncItemTriggerForAccount("sms_ai", "AFTER INSERT ON", "new",
+	affectedSearchItems("new"), deviceSyncNativeSMSAccount, "new.account_id='androidsms:device' AND ") +
+	deviceSyncItemTriggerForAccount("sms_au", "AFTER UPDATE OF id, account_id, conversation_id, kind, native_id, event_type, sender_identity_id, from_me, ts, summary, payload, blob_ref, relation_type, relates_to, send_status ON",
+		"new", affectedSearchItems("old")+" UNION "+affectedSearchItems("new"), deviceSyncNativeSMSAccount, "new.account_id='androidsms:device' AND ") +
+	deviceSyncItemTriggerForAccount("sms_ad", "BEFORE DELETE ON", "old", affectedSearchItems("old"), deviceSyncNativeSMSAccount, "old.account_id='androidsms:device' AND ") + `
+CREATE TRIGGER most_device_sync_sms_au_old AFTER UPDATE OF account_id,conversation_id,native_id,kind,relation_type ON most_item
+WHEN EXISTS (SELECT 1 FROM most_device_sync_stream) AND old.account_id='androidsms:device'
+	AND old.kind='message' AND old.relation_type='' AND
+	(old.account_id<>new.account_id OR old.conversation_id<>new.conversation_id OR old.native_id<>new.native_id
+		OR old.kind<>new.kind OR old.relation_type<>new.relation_type) BEGIN
+	INSERT OR REPLACE INTO most_device_sync_journal(account_id,conversation_native,item_native)
+	SELECT old.account_id,c.native_id,old.native_id FROM most_conversation c
+	WHERE c.id=old.conversation_id AND c.account_id=old.account_id;
+END;
+INSERT OR IGNORE INTO most_device_sync_journal(account_id,conversation_native,item_native)
+SELECT i.account_id,c.native_id,i.native_id FROM most_item i
+JOIN most_conversation c ON c.id=i.conversation_id AND c.account_id=i.account_id
+JOIN most_account a ON a.id=i.account_id AND ` + deviceSyncNativeSMSAccount + `
+WHERE i.kind='message' AND i.relation_type='' AND EXISTS (SELECT 1 FROM most_device_sync_stream);
+CREATE TABLE most_device_sync_live_sms (
+	peer_id TEXT NOT NULL REFERENCES most_device_sync_peer(id) ON DELETE CASCADE,
+	item_native TEXT NOT NULL,
+	sequence INTEGER NOT NULL,
+	seen_ts INTEGER NOT NULL,
+	code_offered INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (peer_id, item_native)
+);
+CREATE INDEX most_device_sync_live_sms_seen ON most_device_sync_live_sms(seen_ts);
+`
 
 func deviceSyncRescanTriggers(table string) string {
 	return `

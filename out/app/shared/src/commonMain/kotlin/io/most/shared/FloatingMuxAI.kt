@@ -1,13 +1,19 @@
 package io.most.shared
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,7 +44,10 @@ class FloatingMuxAIState {
     var wantsFocus by mutableStateOf(false)
         private set
 
-    fun open() { expanded = true }
+    fun open() {
+        expanded = true
+        chatOpen = true
+    }
     fun collapse() {
         wantsFocus = false
         stopTalk()
@@ -109,10 +118,21 @@ internal class FloatingMuxAIContent(
         check(FloatingMuxAIPage.foreground.value && FloatingMuxAIPage.profile.value == profileId && !IncognitoState.on) {
             "The active Mux profile changed. Review the message and try again."
         }
-        val page = FloatingMuxAIPage.current.value
-        val selection = page?.takeIf { state.mayUsePageContext && it.profileId == profileId }?.reference()
-        if (selection != null) {
-            api.askMuxAIFromPage(profileId, selection, text)
+        val page = FloatingMuxAIPage.current.value?.takeIf { state.mayUsePageContext && it.profileId == profileId }
+        if (page != null) {
+            val capture = page.mapCapture
+            val reference = page.reference()
+            if (capture == null) {
+                api.askMuxAIFromPage(profileId, reference, text)
+            } else {
+                val map = capture.snapshot() ?: error("The map view isn't ready. Wait for the map and try again.")
+                check(FloatingMuxAIPage.foreground.value && FloatingMuxAIPage.current.value === page &&
+                    FloatingMuxAIPage.profile.value == profileId && !IncognitoState.on) {
+                    "The map changed while capturing it. Check the visible map and try again."
+                }
+                val selection = reference.takeIf { it.page == MuxAIPage.Map } ?: MuxAIPageContext(MuxAIPage.Map)
+                api.askMuxAIFromPage(profileId, selection.copy(viewport = map.viewport), text, image = map)
+            }
             return null
         }
         return api.sendMessage(conversationId, text, profileId = profileId)
@@ -122,19 +142,22 @@ internal class FloatingMuxAIContent(
 internal val LocalFloatingMuxAI = compositionLocalOf<FloatingMuxAIContent?> { null }
 
 @Composable
-internal fun FloatingMuxAI(
-    api: Api,
-    state: FloatingMuxAIState,
-    onClose: () -> Unit,
-    handleModifier: Modifier = Modifier,
-) {
-    if (!state.expanded) {
-        FloatingActionButton(onClick = state::open, modifier = handleModifier.semantics {
-            contentDescription = "Open Mux AI"
-        }) { MuxAssistantAvatar(api, size = 40, badge = false) }
-        return
+internal fun FloatingMuxAIButton(api: Api, expanded: Boolean, action: () -> Unit, modifier: Modifier = Modifier) {
+    FloatingActionButton(
+        onClick = action,
+        modifier = modifier.semantics { contentDescription = if (expanded) "Close Mux AI" else "Open Mux AI" },
+        shape = CircleShape,
+        containerColor = if (expanded) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        if (expanded) Icon(Glyphs.Close, contentDescription = null, modifier = Modifier.size(24.dp))
+        else MuxAssistantAvatar(api, size = 40, badge = false)
     }
+}
+
+@Composable
+internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> Unit) {
     val profile by FloatingMuxAIPage.profile.collectAsState()
+    val page by FloatingMuxAIPage.current.collectAsState()
     val profiles by FloatingMuxAIPage.profileState.collectAsState()
     val focus = LocalFocusManager.current
     val close = {
@@ -142,7 +165,11 @@ internal fun FloatingMuxAI(
         state.collapse()
         onClose()
     }
-    Surface(Modifier.fillMaxSize(), shape = MaterialTheme.shapes.large) {
+    Surface(
+        Modifier.fillMaxSize(), shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         val current = profile
         if (IncognitoState.on || current == null) {
             FloatingMuxAIStatus(if (IncognitoState.on) "Mux AI is paused in Incognito." else "Waiting for Mux…", close)
@@ -168,15 +195,25 @@ internal fun FloatingMuxAI(
                         AppNavigation.request(NavRequest.MuxLink(link, destination, current, sourceProfile))
                     },
                 ) {
-                    ChannelScreen(api, conversation, MuxAIName, onBack = close,
-                        onOpenMuxSettings = {
-                            close()
-                            AppNavigation.request(NavRequest.Settings("mux-ai"))
-                        },
-                        onOpenMuxLink = { link, destination ->
-                            close()
-                            AppNavigation.request(NavRequest.MuxLink(link, destination, current))
-                        })
+                    Column(Modifier.fillMaxSize()) {
+                        if (page?.profileId == current && page?.mapCapture != null && state.mayUsePageContext) {
+                            Text("Sending includes the visible map", Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Box(Modifier.weight(1f)) {
+                            ChannelScreen(
+                                api, conversation, MuxAIName, onBack = close,
+                                onOpenMuxSettings = {
+                                    close()
+                                    AppNavigation.request(NavRequest.Settings("mux-ai"))
+                                },
+                                onOpenMuxLink = { link, destination ->
+                                    close()
+                                    AppNavigation.request(NavRequest.MuxLink(link, destination, current))
+                                },
+                            )
+                        }
+                    }
                 }
                 failed -> FloatingMuxAIStatus("Mux AI chat is unavailable.", close)
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -214,7 +214,12 @@ fun OneTimeCodesPage(api: Api) {
         CodesRow("One-time codes", "Verification codes from texts, emails and chats, with a Copy button") {
             Switch(checked = p.otpCodes, onCheckedChange = { setCodes(codes = it) })
         }
-        CodesRow("Copy codes automatically", if (p.otpCodes) "Only while the phone is unlocked; the copy is marked sensitive" else "Turn on One-time codes first") {
+        val autoCopyHint = when {
+            !p.otpCodes -> "Turn on One-time codes first"
+            platformCapabilities.macSystemSources -> "Copy codes from live paired SMS while this Mac is unlocked"
+            else -> "Only while the phone is unlocked; the copy is marked sensitive"
+        }
+        CodesRow("Copy codes automatically", autoCopyHint) {
             Switch(checked = p.otpAutoCopy && p.otpCodes, enabled = p.otpCodes, onCheckedChange = { setCodes(autoCopy = it) })
         }
         CodesHeader("Never a code from")

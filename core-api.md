@@ -562,6 +562,10 @@ It also offers the actions the hub, person view and merge screens need:
   import is active and its provider cursor, and `sms.sync` to apply one page. The optional `scan`
   member carries `base`, `through`, `recheck` and `waiting` row IDs. `sms.status` returns the saved
   scan cursor and waiting IDs in `scan`. An inactive source accepts no rows and advances no cursor.
+  `sms.live` accepts one bounded set of Inbox rows from an active Android source after a provider
+  change or protected received-SMS signal. It can insert a recent row ahead of `sms.sync` without
+  moving the provider cursor. Only a row with exact live arrival evidence can carry code eligibility
+  to an already paired Mac. The ordinary provider scan still owns history and de-duplicates the row.
   The channel offers an external compose link.
 - one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
   its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
@@ -776,6 +780,12 @@ It also offers the actions the hub, person view and merge screens need:
   Continue with the returned revision and offset. If the projection changes, start a fresh read.
   The response contains no address text or legacy bands. Exact coordinates still obey the existing
   address opt-in. The address offer and its counts use `graph.geocode.status` separately.
+  Request `include_contact_addresses: true` on every page to include individual contact addresses
+  from the supplied profile. These markers carry the original person `id`, a stable distinct
+  `marker_id`, and the `place_id` for the details returned by `graph.map.person` in that profile.
+  The same normalized address within a locality has one marker per person. The place detail's
+  `address_sources` includes the contact platform, card name and original address label when
+  available. Changing the profile or marker options restarts marker paging.
 - person Map focus: `graph.map.person` takes `person_id` and an optional bounded
   `photo_limit`. It returns the person, their mapped places with the current home first, a
   bounded set of linked geotagged photo previews, and `photo_total` and `photo_bounds` for all

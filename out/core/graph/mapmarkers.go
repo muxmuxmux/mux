@@ -29,6 +29,8 @@ func (g *Graph) MapSettings(ctx context.Context) MapSettings {
 // MapMarker carries only display fields for the interactive map, including its gated point.
 type MapMarker struct {
 	ID        int64   `json:"id"`
+	MarkerID  string  `json:"marker_id,omitempty"`
+	PlaceID   string  `json:"place_id,omitempty"`
 	Name      string  `json:"name"`
 	Avatar    string  `json:"avatar,omitempty"`
 	Archived  bool    `json:"archived,omitempty"`
@@ -109,6 +111,9 @@ func (g *Graph) openingMapMarkers(ctx context.Context, in *LocationInput, exclud
 	if g.SourceOn(ctx, SourceContacts) {
 		claims, _ := g.activeClaims(ctx, []string{PredLivesAt}, nil)
 		for _, c := range claims {
+			if in.contactAccounts != nil && len(mapAddressSources(c, in)) == 0 {
+				continue
+			}
 			if place, _, ok := placeOfCardClaim(c); ok {
 				prioritize(c.subject, place)
 			}
@@ -127,7 +132,8 @@ func (g *Graph) openingMapMarkers(ctx context.Context, in *LocationInput, exclud
 		return ids[i] < ids[j]
 	})
 	ids = ids[:openingMapScope]
-	scope := &LocationInput{Persons: make(map[int64]*Person, len(ids)), people: in.people, scope: ids}
+	scope := &LocationInput{Persons: make(map[int64]*Person, len(ids)), people: in.people, scope: ids,
+		contactAccounts: in.contactAccounts, mapAddresses: in.mapAddresses}
 	for _, id := range ids {
 		scope.Persons[id] = in.Persons[id]
 	}
@@ -139,9 +145,10 @@ func (g *Graph) openingMapMarkers(ctx context.Context, in *LocationInput, exclud
 	markers := make([]MapMarker, 0, len(locations))
 	for _, id := range ids {
 		if location := locations[id]; location != nil {
-			marker := markerFromPerson(mapPersonAt(scope.Persons[id], location))
-			if bounds.visible(marker) {
-				markers = append(markers, marker)
+			for _, marker := range mapMarkersForPerson(mapPersonAt(scope.Persons[id], location), scope.mapAddresses[id]) {
+				if bounds.visible(marker) {
+					markers = append(markers, marker)
+				}
 			}
 		}
 	}
@@ -149,11 +156,12 @@ func (g *Graph) openingMapMarkers(ctx context.Context, in *LocationInput, exclud
 }
 
 type MapMarkerQuery struct {
-	ProfileID string           `json:"profile_id"`
-	Bounds    *MapMarkerBounds `json:"bounds,omitempty"`
-	Revision  int64            `json:"revision"`
-	Offset    int              `json:"offset"`
-	Limit     int              `json:"limit"`
+	ProfileID               string           `json:"profile_id"`
+	Bounds                  *MapMarkerBounds `json:"bounds,omitempty"`
+	Revision                int64            `json:"revision"`
+	Offset                  int              `json:"offset"`
+	Limit                   int              `json:"limit"`
+	IncludeContactAddresses bool             `json:"include_contact_addresses"`
 }
 
 type MapMarkerPage struct {
@@ -171,7 +179,7 @@ func (g *Graph) MapMarkers(ctx context.Context, q MapMarkerQuery) (MapMarkerPage
 	if q.Revision == 0 && q.Offset == 0 {
 		opening = q.Bounds
 	}
-	res, err := g.mapProjection(ctx, false, opening, q.Revision, q.ProfileID)
+	res, err := g.mapProjection(ctx, false, opening, q.Revision, q.ProfileID, q.IncludeContactAddresses)
 	if errors.Is(err, errMapProjectionChanged) {
 		return MapMarkerPage{Restart: true}, nil
 	}

@@ -32,7 +32,7 @@ internal class MapPeopleLayout(people: Collection<GraphMapPerson>, exact: Boolea
 
     init {
         val world = tilePx * 2.0.pow(zoom)
-        val anchors = people.sortedBy { it.id }.map { person ->
+        val anchors = people.sortedWith(compareBy<GraphMapPerson> { it.id }.thenBy { it.stableKey }).map { person ->
             val pin = exact && person.exact
             val lat = if (pin) person.exactLat else person.lat
             val lon = if (pin) person.exactLon else person.lon

@@ -23,7 +23,7 @@ class FloatingMuxAITest {
         val state = FloatingMuxAIState()
         state.open()
         assertTrue(state.expanded)
-        assertFalse(state.chatOpen)
+        assertTrue(state.chatOpen)
         assertFalse(state.wantsFocus)
         assertFalse(state.takeTalk())
 
@@ -193,10 +193,15 @@ class FloatingMuxAITest {
         assertEquals(0, writes)
     }
 
-    @Test fun dockShowsHalfAHandleAndKeepsExpandedPanelInTheRootViewport() {
-        val right = FloatingMuxDock(right = true, height = 1f, tucked = true)
-        assertEquals(FloatingMuxFrame(374, 748, 52, 52), right.frame(400, 800, 56, 52, 360, 520, false))
-        assertEquals(FloatingMuxFrame(-26, 748, 52, 52), right.copy(right = false).frame(400, 800, 56, 52, 360, 520, false))
-        assertEquals(FloatingMuxFrame(0, 56, 250, 244), right.frame(250, 300, 56, 52, 360, 520, true))
+    @Test fun panelFitsBesideOrAboveTheFullyVisibleBubble() {
+        val right = FloatingMuxDock(right = true, height = 1f)
+        val wide = right.bubble(800, 600, 56, 56, 8)
+        assertEquals(FloatingMuxFrame(736, 536, 56, 56), wide)
+        assertEquals(FloatingMuxFrame(348, 72, 380, 520), right.panel(wide, 800, 600, 56, 8, 380, 520, 300))
+        val narrow = right.bubble(320, 450, 56, 56, 8)
+        assertEquals(FloatingMuxFrame(8, 64, 304, 314), right.panel(narrow, 320, 450, 56, 8, 380, 520, 300))
+        val left = right.copy(right = false, height = 0f)
+        val upper = left.bubble(320, 450, 56, 56, 8)
+        assertEquals(FloatingMuxFrame(8, 128, 304, 314), left.panel(upper, 320, 450, 56, 8, 380, 520, 300))
     }
 }

@@ -172,15 +172,22 @@ final class SystemMacPhoneDevice: MacPhoneDevice {
 
     func copyConcealed(_ text: String) -> Bool {
         DispatchQueue.main.sync {
-            let board = NSPasteboard.general
-            board.clearContents()
-            let item = NSPasteboardItem()
-            item.setString(text, forType: .string)
-            // The nspasteboard.org markers that clipboard managers honour.
-            item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-            item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
-            return board.writeObjects([item])
+            Self.writeConcealed(text, to: .general)
         }
+    }
+
+    static func writeConcealed(_ text: String, to board: NSPasteboard, localOnly: Bool = false) -> Bool {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        // The nspasteboard.org markers that clipboard managers honour.
+        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+        if localOnly {
+            board.prepareForNewContents(with: .currentHostOnly)
+        } else {
+            board.clearContents()
+        }
+        return board.writeObjects([item])
     }
 
     func clockApp() -> URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.clock") }

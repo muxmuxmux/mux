@@ -67,6 +67,7 @@ type Options[T any] struct {
 	Chat              *ChatOptions
 	Contacts          *ContactOptions
 	ChatPins          *ChatPinOptions
+	LiveText          *LiveTextOptions[T]
 	Followups         *FollowupOptions
 	AnalyzerOwnership *AnalyzerOwnershipOptions
 	// OwnDeviceChats receives certificate pins from committed combined pairing grants.
@@ -130,6 +131,9 @@ type peerState struct {
 	observed        observedPeerAddress
 	chatSending     bool
 	chatPinSupport  bool
+	liveTextReady   bool
+	liveTextRetry   time.Time
+	liveTexts       []LiveTextRef
 	status          Peer
 }
 
@@ -152,6 +156,7 @@ type Node[T any] struct {
 	revoking      map[string]bool
 	queued        map[string]bool
 	wake          chan struct{}
+	liveTextWake  chan struct{}
 	chatSlots     chan struct{}
 	allowLoopback bool
 	rendezvous    rendezvousState
@@ -199,6 +204,11 @@ func newNode[T any](parent context.Context, opts Options[T], allowLoopback bool)
 			cancel()
 			return nil, err
 		}
+	}
+	if opts.LiveText != nil && opts.LiveText.Export != nil {
+		n.liveTextWake = make(chan struct{}, 1)
+		n.wg.Add(1)
+		go n.runLiveText()
 	}
 	n.reportOwnDeviceChats()
 	n.wg.Add(1)
@@ -589,6 +599,10 @@ func (n *Node[T]) savePeerLocked(record peerRecord) (Peer, error) {
 	}
 	if previous != nil {
 		// Retain one admission counter per identity while an explicit re-pair updates its address.
+		if previous.Address != record.Address {
+			previous.liveTextReady = false
+			previous.liveTextRetry = time.Time{}
+		}
 		previous.peerRecord = record
 		previous.status.Name = record.Name
 		previous.status.Address = record.Address
@@ -734,6 +748,9 @@ func (n *Node[T]) pull(id string, manual bool) {
 		return
 	}
 	updated := peer.status
+	if routeUnavailable {
+		peer.liveTextReady = false
+	}
 	updated.Connected = connected
 	updated.ReceivingHistory = receiving
 	updated.ChatError = chatPeerFailureStatus(chatErr)

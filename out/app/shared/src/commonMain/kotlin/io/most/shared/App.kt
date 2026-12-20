@@ -349,7 +349,10 @@ fun App(
         else -> stack.top.screen.muxPageId()
     }
     val pageSelection = pageRoute.selection().takeUnless { IncognitoState.on }
-    val publishedPage = remember(pageId, profiles.active, pageSelection) { MuxPageContext(pageId, profiles.active, pageSelection) }
+    val mapCapture = if (stack.top.screen is Screen.GraphMap && !IncognitoState.on) pageRoute.mapCaptures.lastOrNull() else null
+    val publishedPage = remember(pageId, profiles.active, pageSelection, mapCapture) {
+        MuxPageContext(pageId, profiles.active, pageSelection, mapCapture)
+    }
     androidx.compose.runtime.SideEffect {
         FloatingMuxAIPage.publish(
             publishedPage.takeIf { profiles.loaded && !IncognitoState.on },
@@ -722,7 +725,8 @@ fun App(
                     WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
                         photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor,
                         focusPerson = s.focusPerson, focusPlace = s.focusPlace, preview = preview,
-                        onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
+                        onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
+                        onOpenActivitySource = { push(Screen.Channel(it.conversationId, "")) })
                 }
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
                     onNotifications = { push(settingsRouteScreen("notifications")) },

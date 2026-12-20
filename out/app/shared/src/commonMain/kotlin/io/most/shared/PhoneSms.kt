@@ -29,8 +29,10 @@ object PhoneSmsHook {
 fun PhoneSmsPrompt() {
     val access by PhoneSmsHook.access.collectAsState()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("Read the phone’s sent and received SMS while Google Messages is unavailable. Copies stay on this phone.",
+        Text("Read the phone’s sent and received SMS while Google Messages is unavailable. Eligible texts can sync to your paired devices.",
             style = MaterialTheme.typography.bodySmall)
+        Text("Allow Receive SMS to let a paired Mac copy codes from newly received texts.",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         if (access == PhoneSmsAccess.NeedsAccess) {
             Text("Allow SMS in app permissions. Android may require an installer that allows SMS access for this build.",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))

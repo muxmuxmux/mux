@@ -908,6 +908,47 @@ window again with them.
 - Removing the Tracking account deletes its chats, its keys and its stored findings; the emails
   and texts stay. Adding it again from **Add a network** turns it back on and runs the backfill.
 
+## On the Map
+
+The Map can show recognized parcel deliveries, flights, rides and stays, including Airbnb. It
+uses the local Tracking record for each parcel, flight segment, ride or booking, with a link to
+a verified original email or text. The activity is available only while Tracking and Graph are
+on and the original evidence can be opened in the current profile. Hidden, excluded, redacted,
+cancelled and unverifiable items are excluded. **Mine only** additionally requires an explicit
+traveler, booker, rider or recipient address from the confirmation that matches an address of
+the user. Mailbox delivery or a forwarded confirmation alone is insufficient.
+
+An activity can have a named origin, destination, recorded parcel checkpoint or stay. Mux reads
+the role and location only from the matching structured fields or the existing Tracking rules.
+For an IATA airport it looks up the airport's published latitude and longitude in a local
+subset of the December 20, 2026 [OurAirports public-domain airport data](https://ourairports.com/data/).
+The bundled subset is about 90 KB. It includes scheduled airports and the airports already used by
+Tracking's time-zone resolver. When the snapshot assigns the same code to more than one entry,
+including a closed one, Mux omits it from the lookup.
+It can also use coordinates explicitly supplied for that location or a matching phone contact
+address already resolved in the local exact-address cache while that setting is on. This does
+not send travel or delivery addresses to a geocoder. The Map draws a straight line between two
+distinct resolved endpoints, or keeps the available points. The line represents the endpoints
+and does not show the actual route. A parcel checkpoint is the recorded location, never a live
+position. A stay has a single pin.
+
+By default the Map shows activities in progress, upcoming in the next 90 days, or finished
+within the last seven days. **Past** pages through older tracked activities still retained on
+the device, newest first. It uses the event's relevant dates or, for deliveries lacking a dated
+estimate or completion, the date of the latest verified tracking update. Records with no
+resolvable location stay available in Tracking. Viewing the Map does not rescan mail, fetch
+provider data or create new Tracking records.
+
+`graph.map.activities` accepts `profile_id`, `mine_only`, optional `period` (`upcoming_recent`
+or `past`) and an optional opaque `cursor`. It returns `activities` and, while more candidates
+remain, `next_cursor`. Each activity contains an opaque `id`, `kind`, `title`,
+`start` and `end` in Unix milliseconds, `status` (`upcoming`, `recent` or `past`), `owned`,
+`source_label`, resolved `points` and a `source` pointer. A point has a `lat`, `lon`, `label`
+and `role` (`origin`, `destination`, `current` or `stay`). The pointer gives
+`conversation_id` and `item_id`. `graph.map.activity_source` accepts the same profile, Mine
+only and period filters with an activity `id` and rechecks visibility and evidence before
+returning the source pointer.
+
 ## In search
 
 Hub search finds tracked items (see [views.md](views.md#hub-search)):

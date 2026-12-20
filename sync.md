@@ -97,6 +97,29 @@ archive file, its import receipts and settings, and separate provider export lib
 their device. Synced history creates no provider writes, receipts, notifications or automation
 on the receiving device.
 
+### Live SMS
+
+Eligible Phone SMS and Google Messages text appears in the ordinary read-only account history.
+A combined pairing can deliver an eligible new incoming text as soon as it arrives, independently
+of older pages. The live delivery uses the same paired identity, account, conversation and message
+as history sync. History still owns the cursor, edits and removals. Older peers and devices
+returning after a disconnect catch up through ordinary history. Live delivery is bounded and
+resumes on an authenticated route without polling for new messages.
+
+On Mac, **Copy codes automatically** can copy a fresh, high-confidence code from a live,
+eligible SMS in Global when Mux is showing Global or All and the user's desktop session is
+unlocked. Mux applies the ordinary sender, chat and code checks. It never copies codes from
+history, imports, startup catch-up or a second delivery of the same message. The code itself is
+extracted on the Mac from the existing text projection. It is kept out of the event feed and
+notification previews. This setting is local to the Mac.
+
+Phone SMS can use Android's protected incoming-SMS signal on developer builds when the user
+grants the optional **Receive SMS** permission in the existing Phone SMS setup. Mux matches
+the signal to one fresh Inbox record before offering automatic copy. A general change notification
+still wakes the history copy, without treating restored messages as newly received codes.
+Google Messages can supply code evidence from its verified live SMS conversations. Live RCS
+or a conversation whose transport is unknown still syncs as text.
+
 For an iMessage with an attachment, eligible history includes the original text when Apple
 Messages supplied it separately. Attachment filenames and bytes stay on the Mac. An
 attachment-only message adds no text to history. Existing iMessage attachment captions join the

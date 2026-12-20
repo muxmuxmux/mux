@@ -361,7 +361,6 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 				}
 			}
 		}
-		payload = prepareAttachments(ctx, t.Provider, payload, t.LoadAttachment)
 		if t.ContextItems != nil {
 			contextItems, err := t.ContextItems(ctx)
 			if err != nil {
@@ -369,6 +368,7 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 			}
 			payload = append(contextItems, payload...)
 		}
+		payload = prepareAttachments(ctx, t.Provider, payload, t.LoadAttachment)
 		instructions := t.instructions()
 		req := Request{Instructions: instructions, Items: payload, Tools: wire,
 			Model: t.Model, MaxOutput: t.MaxOutput, ReasoningSummary: t.Hooks.OnReasoningSummary != nil}

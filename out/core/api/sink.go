@@ -37,6 +37,9 @@ func (s *sink) QuietIncoming(ctx context.Context, item *store.Item) {
 	}
 	cv, err := c.reads.GetConversation(ctx, item.ConversationID)
 	if err == nil && cv != nil {
+		if cv.Network == "gmessages" {
+			c.queueDeviceSyncLiveText(item, c.now().UnixMilli(), false)
+		}
 		if err := c.enqueueAnalyzerItem(ctx, item, cv, false); err != nil && ctx.Err() == nil {
 			c.log.Warn().Msg("Analyzer could not queue a live source")
 		}
@@ -63,6 +66,9 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	}
 	if conv.Network == "gmessages" && it.Kind == "message" && it.RelationType == "" {
 		c.reconcileGoogleMessagesItem(ctx, it.NativeID)
+		if notify {
+			c.queueDeviceSyncLiveText(it, c.now().UnixMilli(), true)
+		}
 	}
 	// Block in mux: a blocked person's messages and calls never notify (people.md "Block in mux").
 	if notify && !it.FromMe && it.SenderIdentityID != nil {

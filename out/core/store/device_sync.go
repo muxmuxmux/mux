@@ -200,7 +200,7 @@ func scanDeviceSyncHistory(ctx context.Context, tx *sql.Tx, after int64, limit i
 		CROSS JOIN most_conversation c ON c.id=i.conversation_id AND c.account_id=i.account_id
 		LEFT JOIN most_account a ON a.id=i.account_id`+deviceSyncArchiveSourceSQL+`
 		WHERE i.id>? AND i.id<=? AND i.kind='message' AND i.relation_type=''
-		AND ((a.kind='chat' AND i.account_id NOT LIKE 'device-sync:%')
+		AND (((a.kind='chat' OR (a.kind='sms' AND a.id='androidsms:device' AND a.network='androidsms')) AND i.account_id NOT LIKE 'device-sync:%')
 			OR (imported.profile_id=? AND `+deviceSyncArchiveNotPeerSQL+`))
 		ORDER BY i.id LIMIT ?`, start, through, GlobalProfile, limit)
 	if err != nil {
@@ -265,7 +265,7 @@ func readDeviceSyncChange(ctx context.Context, tx *sql.Tx, snapshot *Store, memb
 		)
 		FROM most_item i
 		JOIN most_conversation c ON c.id=i.conversation_id AND c.account_id=i.account_id
-		JOIN most_account a ON a.id=i.account_id AND a.kind='chat'
+		JOIN most_account a ON a.id=i.account_id AND (a.kind='chat' OR (a.kind='sms' AND a.id='androidsms:device' AND a.network='androidsms'))
 		LEFT JOIN most_identity sender ON sender.id=i.sender_identity_id
 		WHERE i.native_id=? AND c.native_id=? AND a.id=? AND i.kind='message' AND i.event_type='m.room.message'
 			AND i.relation_type='' AND i.send_status IN ('','sent','delivered','read')
@@ -437,9 +437,21 @@ func (s *Store) DeviceSyncApply(ctx context.Context, peerID string, batch Device
 	if batch.After != cursor {
 		return ErrDeviceSyncCursor
 	}
-	for _, change := range batch.Changes {
-		if err := applyDeviceSyncChange(ctx, tx, peerID, batch.Generation, change); err != nil {
+	if len(batch.Changes) != 0 {
+		early, err := deviceSyncLiveSMSSequences(ctx, tx, peerID, cursor)
+		if err != nil {
 			return err
+		}
+		for _, change := range batch.Changes {
+			if len(early) != 0 {
+				_, _, item := deviceSyncProjectionIDs(peerID, batch.Generation, change)
+				if early[item] > change.Sequence {
+					continue
+				}
+			}
+			if err := applyDeviceSyncChange(ctx, tx, peerID, batch.Generation, change); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE most_device_sync_peer SET generation=?,cursor=? WHERE id=?`,
@@ -449,10 +461,14 @@ func (s *Store) DeviceSyncApply(ctx context.Context, peerID string, batch Device
 	return tx.Commit()
 }
 
+func deviceSyncProjectionIDs(peerID, generation string, change DeviceSyncChange) (account, chat, item string) {
+	return deviceSyncProjectedAccountID(peerID, generation, change.Account),
+		"device-sync-chat/" + deviceSyncHash(peerID, generation, change.Account, change.Chat),
+		"device-sync-item/" + deviceSyncHash(peerID, generation, change.Account, change.Chat, change.Item)
+}
+
 func applyDeviceSyncChange(ctx context.Context, tx *sql.Tx, peerID, generation string, change DeviceSyncChange) error {
-	account := deviceSyncProjectedAccountID(peerID, generation, change.Account)
-	chat := "device-sync-chat/" + deviceSyncHash(peerID, generation, change.Account, change.Chat)
-	item := "device-sync-item/" + deviceSyncHash(peerID, generation, change.Account, change.Chat, change.Item)
+	account, chat, item := deviceSyncProjectionIDs(peerID, generation, change)
 	if change.Removed {
 		result, err := tx.ExecContext(ctx, `DELETE FROM most_item WHERE native_id=? AND account_id=?
 			AND conversation_id IN (SELECT id FROM most_conversation WHERE native_id=? AND account_id=?)`, item, account, chat, account)

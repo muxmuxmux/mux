@@ -3,10 +3,51 @@ package api
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"most/core/sources/androidsms"
 	"most/core/store"
 )
+
+func TestAndroidSMSLiveIngressPreservesScanAndRejectsStaleProof(t *testing.T) {
+	c, events := newBareCore(t)
+	timestamp := time.Now().UnixMilli()
+	call(t, c, "sms.access", map[string]any{"enable": true, "granted": true, "live_granted": true})
+	live := []androidsms.Row{
+		{ID: 111, Type: androidsms.Inbox, Date: timestamp - 60_000, Address: "FIXTURE", Body: "Old fixture"},
+		{ID: 112, Type: androidsms.Sent, Date: timestamp, Address: "FIXTURE", Body: "Sent fixture"},
+		{ID: 113, Type: androidsms.Inbox, Date: timestamp, Address: "FIXTURE", Body: "Live fixture"},
+	}
+	for range 2 {
+		call(t, c, "sms.live", map[string]any{"region": "CA", "received": []int64{111, 113}, "observed_at": timestamp, "rows": live})
+	}
+	status, err := androidsms.State(c.ctx, c.Store)
+	if err != nil || status.AfterID != 0 {
+		t.Fatalf("live ingress advanced provider cursor: %+v %v", status, err)
+	}
+	liveEvents := 0
+	for _, evt := range events() {
+		if evt["type"] == "item.added" {
+			liveEvents++
+			if evt["notify"] != false || evt["otp"] != nil {
+				t.Fatal("native SMS fallback changed the phone notification path")
+			}
+		}
+	}
+	if liveEvents != 1 {
+		t.Fatalf("live events = %d, want one", liveEvents)
+	}
+	call(t, c, "sms.sync", map[string]any{"region": "CA", "rows": live})
+	status, err = androidsms.State(c.ctx, c.Store)
+	if err != nil || status.AfterID != 113 {
+		t.Fatalf("ordinary scan did not catch up: %+v %v", status, err)
+	}
+	var total int
+	err = c.Store.DB.QueryRowContext(c.ctx, `SELECT COUNT(*) FROM most_item WHERE account_id=?`, androidsms.AccountID).Scan(&total)
+	if err != nil || total != len(live) {
+		t.Fatalf("ordinary scan duplicated live ingress: %d %v", total, err)
+	}
+}
 
 func TestAndroidSMSRequiresOptInAndPausesForGoogleMessages(t *testing.T) {
 	c, events := newBareCore(t)

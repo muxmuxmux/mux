@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"time"
 
+	"most/core/devicesync"
 	"most/core/sources/androidsms"
 )
 
@@ -18,12 +20,14 @@ func (c *Core) handleAndroidSMS(method string, raw json.RawMessage) (any, error)
 	case "sms.access":
 		p, err := parse[struct {
 			Grant         bool `json:"granted"`
+			LiveGrant     bool `json:"live_granted"`
 			Enable        bool `json:"enable"`
 			ProviderError bool `json:"provider_error"`
 		}](raw)
 		if err != nil {
 			return nil, err
 		}
+		c.smsLivePermission.Store(p.Grant && p.LiveGrant && !p.ProviderError)
 		if p.Enable && p.Grant {
 			if err = androidsms.Enable(ctx, c.Store); err != nil {
 				return nil, err
@@ -65,6 +69,43 @@ func (c *Core) handleAndroidSMS(method string, raw json.RawMessage) (any, error)
 			c.publish(map[string]any{"type": "hub.changed"})
 		}
 		return status, nil
+	case "sms.live":
+		p, err := parse[struct {
+			Region     string           `json:"region"`
+			Rows       []androidsms.Row `json:"rows"`
+			ObservedAt int64            `json:"observed_at"`
+			Received   []int64          `json:"received"`
+		}](raw)
+		if err != nil {
+			return nil, err
+		}
+		now := c.now()
+		if !devicesync.LiveTextFresh(p.ObservedAt, now, 30*time.Second) || len(p.Received) > androidsms.LiveBatchSize {
+			return nil, nil
+		}
+		if !c.smsLivePermission.Load() {
+			p.Received = nil
+		}
+		items, err := androidsms.SyncLive(ctx, c.Store, p.Region, p.Rows, p.Received, p.ObservedAt)
+		var added bool
+		for _, result := range items {
+			c.reconcileSMSOverlap(ctx, result.Item.NativeID)
+			current, lookupErr := c.Store.ItemByNativeID(ctx, result.Item.NativeID)
+			if lookupErr != nil || current == nil {
+				continue
+			}
+			c.queueDeviceSyncLiveText(current, p.ObservedAt, result.Received)
+			if result.Inserted {
+				(*sink)(c).ItemAdded(ctx, current, false)
+				(*sink)(c).QuietIncoming(ctx, current)
+				added = true
+			}
+		}
+		if added {
+			c.markPeopleDirty()
+			c.publish(map[string]any{"type": "hub.changed"})
+		}
+		return nil, err
 	}
 	return nil, nil
 }

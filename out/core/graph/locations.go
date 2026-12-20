@@ -105,6 +105,8 @@ type LocationCandidate struct {
 	Evidence string `json:"evidence"`
 	// TS is when it was last seen, 0 when not dated.
 	TS int64 `json:"ts,omitempty"`
+
+	addressSources []MapAddressSource
 }
 
 // LocationSource computes candidates when asked.
@@ -124,6 +126,9 @@ type LocationInput struct {
 	people       *people
 	scope        []int64
 	sourceFailed bool
+	// A nil account set allows the legacy unscoped contact projection.
+	contactAccounts map[string]bool
+	mapAddresses    map[int64][]LocationCandidate
 }
 
 // scopedPeople adds a person/identity restriction for a single focused location read.
@@ -338,15 +343,24 @@ func clamp01(f float64) float64 {
 
 // placeablePersons uses the same known-person admission as Graph before resolving map places.
 func (g *Graph) placeablePersons(ctx context.Context, hidden map[string]bool, scope ...int64) (*LocationInput, error) {
+	return g.placeablePersonsInProfile(ctx, hidden, "", scope...)
+}
+
+func (g *Graph) placeablePersonsInProfile(ctx context.Context, hidden map[string]bool, profileID string, scope ...int64) (*LocationInput, error) {
 	ps, err := g.loadPeople(ctx, scope, nil)
 	if err != nil {
 		return nil, err
 	}
-	known, err := store.New(g.main).GraphKnownPeople(ctx, "", g.SourceOn(ctx, SourceGitHub))
+	main := store.New(g.main)
+	known, err := main.GraphKnownPeople(ctx, profileID, g.SourceOn(ctx, SourceGitHub))
 	if err != nil {
 		return nil, err
 	}
-	in := &LocationInput{Persons: map[int64]*Person{}, people: ps, scope: scope}
+	accounts, _, err := main.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	in := &LocationInput{Persons: map[int64]*Person{}, people: ps, scope: scope, contactAccounts: accounts}
 	for id, p := range ps.byID {
 		if known[id] && !p.self && !p.hidden(hidden) {
 			in.Persons[id] = p
@@ -383,6 +397,9 @@ func (g *Graph) locationCandidatesForFocus(ctx context.Context, in *LocationInpu
 			}
 			if focus != nil {
 				*focus = append(*focus, c)
+			}
+			if in.mapAddresses != nil && len(c.addressSources) != 0 {
+				in.mapAddresses[c.PersonID] = append(in.mapAddresses[c.PersonID], c)
 			}
 			k := fmt.Sprint(c.PersonID) + "\x00" + c.Key
 			if i, ok := seen[k]; ok {

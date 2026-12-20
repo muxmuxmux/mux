@@ -30,6 +30,26 @@ class WorldMapLoadingTest {
     }
 
     @Test
+    fun differentAddressesForTheSamePersonSurvivePaginationAndSamePointPacking() = runTest {
+        val home = GraphMapPerson(1, "Alice", lat = 45.0, lon = -75.0)
+        val work = home.copy(markerId = "1:address:work", placeId = "address:work")
+        val other = home.copy(markerId = "1:address:other", placeId = "address:other")
+        var end = emptyMap<String, GraphMapPerson>()
+        assertTrue(readWorldMarkers(null, fetch = { revision, _, _, _ ->
+            if (revision == 0L) WorldMarkerPage("on", 2, next = 1, markers = listOf(home, work))
+            else WorldMarkerPage("on", 2, markers = listOf(work, other))
+        }) { _, markers, _ -> end = markers })
+        val display = distinctWorldMapPeople(end, exact = false)
+        assertEquals(setOf(work.stableKey, other.stableKey), display.keys)
+        val projection = MapProjection(GeoCamera(45.0, -75.0, 12), 256.0, 400.0, 400.0)
+        val face = mapPersonDp(12.0)
+        val markers = MapPeopleLayout(display.values, false, 12.0, 256.0, 1f).visible(projection, face, 0f)
+        assertEquals(2, markers.map { it.slot }.toSet().size)
+        for (marker in markers) assertEquals(marker.person.placeId,
+            hitMapPerson(markers, marker.slot, face / 2) { markers[it].slot }?.placeId)
+    }
+
+    @Test
     fun restartReplacesOldGenerationOnlyWhenComplete() = runTest {
         val stale = GraphMapPerson(1, "Alice")
         val current = GraphMapPerson(2, "Bob")

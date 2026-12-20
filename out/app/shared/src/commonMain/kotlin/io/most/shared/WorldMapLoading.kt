@@ -18,6 +18,7 @@ internal suspend fun Api.worldMapSettings(): GraphMapData = client.request("grap
 
 internal suspend fun Api.worldMarkerPage(
     revision: Long, offset: Int, limit: Int, viewport: PhotoCellQuery?, includeGuesses: Boolean, profileId: String = GlobalProfileId,
+    includeContactAddresses: Boolean = false,
 ): WorldMarkerPage =
     withContext(Dispatchers.Default) {
         client.request("graph.map.markers", buildJsonObject {
@@ -25,6 +26,7 @@ internal suspend fun Api.worldMarkerPage(
             put("revision", revision)
             put("offset", offset)
             put("limit", limit)
+            if (includeContactAddresses) put("include_contact_addresses", true)
             if (viewport != null) putJsonObject("bounds") {
                 fun longitude(degrees: Double) = ((degrees + 180) % 360 + 360) % 360 - 180
                 put("south", viewport.south)
@@ -58,7 +60,7 @@ internal suspend fun readWorldMarkers(
             if (!first && (page.revision != revision || (next != null && next <= offset))) return false
             val changed = withContext(Dispatchers.Default) {
                 var added = false
-                for (marker in page.markers) if (accumulated.put(marker.id.toString(), marker) != marker) added = true
+                for (marker in page.markers) if (accumulated.put(marker.stableKey, marker) != marker) added = true
                 when {
                     next == null -> accumulated.toMap()
                     added -> previous + accumulated
