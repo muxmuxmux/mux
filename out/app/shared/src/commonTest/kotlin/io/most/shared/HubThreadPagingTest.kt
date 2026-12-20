@@ -1,0 +1,80 @@
+package io.most.shared
+
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class HubThreadPagingTest {
+    @Test
+    fun anotherPageExtendsRowsWithoutDuplicatingAThreadThatMoved() {
+        val first = HubThreadPage(listOf(Thread("a"), Thread("b")), "first")
+        val second = first.appendPage(HubThreadPage(listOf(Thread("b"), Thread("c")), "second"))
+        assertEquals(listOf("a", "b", "c"), second.threads.map { it.id })
+        assertEquals("second", second.nextCursor)
+        assertNull(second.appendPage(HubThreadPage(emptyList(), "second")).nextCursor)
+    }
+
+    @Test
+    fun aPageLoadsBeforeItsLastRowBecomesVisible() {
+        assertFalse(nearHubListEnd(null, 40))
+        assertFalse(nearHubListEnd(31, 40))
+        assertTrue(nearHubListEnd(32, 40))
+        assertTrue(nearHubListEnd(1, 2))
+    }
+
+    @Test
+    fun returningToAnUnchangedHomeKeepsLoadedPagesAndCursor() {
+        val paging = HubThreadPaging()
+        val page = HubThreadPage(List(200) { Thread(it.toString()) }, "older")
+        assertTrue(paging.needsRefresh(4))
+        paging.page = page
+        paging.refreshedAt = 4
+
+        repeat(3) { assertFalse(paging.needsRefresh(4)) }
+        assertSame(page, paging.page)
+        assertEquals("older", paging.page?.nextCursor)
+        assertTrue(paging.needsRefresh(5))
+
+        paging.failed = true
+        assertTrue(paging.needsRefresh(4))
+    }
+
+    @Test
+    fun eventsAndForegroundResumeInvalidateRowsWhileHomeIsAway() = runTest {
+        val events = MutableSharedFlow<JsonObject>()
+        val foreground = MutableStateFlow(true)
+        val updates = HubThreadUpdates()
+        backgroundScope.launch { updates.observe(events, foreground) }
+        testScheduler.runCurrent()
+
+        val paging = HubThreadPaging()
+        val readingRevision = updates.revisions.value
+        paging.page = HubThreadPage(listOf(Thread("inbox")), "older")
+        paging.refreshedAt = readingRevision
+        events.emit(JsonObject(mapOf("type" to JsonPrimitive("typing.changed"))))
+        testScheduler.runCurrent()
+        assertFalse(paging.needsRefresh(updates.revisions.value))
+
+        events.emit(JsonObject(mapOf("type" to JsonPrimitive("item.changed"))))
+        testScheduler.runCurrent()
+        assertTrue(paging.needsRefresh(updates.revisions.value))
+        paging.refreshedAt = updates.revisions.value
+        assertFalse(paging.needsRefresh(updates.revisions.value))
+
+        foreground.value = false
+        testScheduler.runCurrent()
+        assertFalse(paging.needsRefresh(updates.revisions.value))
+        foreground.value = true
+        testScheduler.runCurrent()
+        assertTrue(paging.needsRefresh(updates.revisions.value))
+    }
+}

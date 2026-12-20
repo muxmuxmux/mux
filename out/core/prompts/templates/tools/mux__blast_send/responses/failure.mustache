@@ -1,0 +1,30 @@
+{{#approval_required}}
+{{>includes/replies/approval-required.mustache}}
+{{/approval_required}}
+{{#blast_has_no_members}}
+this Blast has no members
+{{/blast_has_no_members}}
+{{#blast_revision_mismatch}}
+the Blast changed; read it again
+{{/blast_revision_mismatch}}
+{{#blast_was_not_sent}}
+the Blast was not sent
+{{/blast_was_not_sent}}
+{{#blasts_are_unavailable}}
+Blasts are unavailable
+{{/blasts_are_unavailable}}
+{{#body_length}}
+body must be 1 to {{{limit}}} characters
+{{/body_length}}
+{{#inaccessible_blast_recipients}}
+this Blast includes chats outside this client's access
+{{/inaccessible_blast_recipients}}
+{{#message_cannot_be_used_for}}
+the message cannot be used for this Blast
+{{/message_cannot_be_used_for}}
+{{#no_such_blast}}
+no such Blast
+{{/no_such_blast}}
+{{#recipient_cannot_receive}}
+a member of this Blast cannot receive it now; review the Blast in Mux
+{{/recipient_cannot_receive}}
