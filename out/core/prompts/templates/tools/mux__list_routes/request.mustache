@@ -1,0 +1,21 @@
+{
+  "description": "Lists a person’s granted chat routes and marks the eligible saved default. For a message to the person, pass person_id to mux_send_message to resolve the default, or use an exact route_ref for a user-selected chat.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "person_id": {
+        "type": "string"
+      },
+      "account_id": {
+        "type": "string"
+      },
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id",
+      "person_id"
+    ]
+  }
+}
