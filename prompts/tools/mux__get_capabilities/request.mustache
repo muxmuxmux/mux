@@ -1,0 +1,18 @@
+{
+  "description": "Returns what Mux can do on a granted account's network, with the reason for each unsupported feature, and whether a chat can take a reviewed message.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "account_id": {
+        "type": "string"
+      },
+      {{>includes/tool-parameters/chat.mustache}}
+    },
+    "required": [
+      "profile_id",
+      "account_id"
+    ]
+  }
+}
