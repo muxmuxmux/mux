@@ -37,20 +37,49 @@ class ChatReadPresentationTest {
 
     @Test
     fun oldReadersRemainAtTheirOwnMessagesAndAlbumReceiptsRemainVisible() {
-        val photoOne = incoming.copy(id = 4, ts = 40)
-        val photoTwo = incoming.copy(id = 5, ts = 41)
+        val photoOne = incoming.copy(id = 4, senderIdentityId = 15, ts = 40)
+        val photoTwo = photoOne.copy(id = 5, ts = 41)
         val album = Album(listOf(photoOne, photoTwo))
         val albums = AlbumIndex(mapOf(photoOne.id to album, photoTwo.id to album))
         val old = GroupReadPosition(first.conversationId, first.id, 11, name = "Alice")
         val next = GroupReadPosition(second.conversationId, photoTwo.id, 12, name = "Bob")
+        val photoAuthor = next.copy(identityId = 15)
         val sameReaderOtherAccount = GroupReadPosition(second.conversationId, incoming.id, 11, name = "Alice")
         val wrongSource = GroupReadPosition(first.conversationId, second.id, 13, name = "Wrong")
         val missing = GroupReadPosition(first.conversationId, 123, 14, name = "Outside the page")
-        val visible = visibleChatReadPositions(listOf(old, next, sameReaderOtherAccount, wrongSource, missing),
+        val visible = visibleChatReadPositions(listOf(old, photoAuthor, next, sameReaderOtherAccount, wrongSource, missing),
             listOf(first, second, incoming, photoOne, photoTwo), albums)
         assertEquals(mapOf(first.id to listOf(old), photoOne.id to listOf(next),
             incoming.id to listOf(sameReaderOtherAccount)), visible)
         assertNotNull(visible[first.id])
         assertEquals(photoTwo.id, visible[photoOne.id]?.single()?.itemId)
+    }
+
+    @Test
+    fun authorReceiptLeavesOtherReadersInOrderWithoutAddingARowOrOverflow() {
+        val author = incoming.copy(senderIdentityId = 15, senderName = "Alice")
+        val next = author.copy(id = 4, senderIdentityId = 16, ts = 31)
+        val participants = (10L..14L).map { GroupReadPosition(author.conversationId, author.id, it, name = "Alice") }
+        val selfOnFirst = participants.first().copy(identityId = 15)
+        val selfOnNext = selfOnFirst.copy(itemId = next.id, identityId = 16)
+        val rows = chatTimelineRows(listOf(author, next), "signal", null,
+            listOf(selfOnFirst) + participants + selfOnNext)
+        assertEquals(mapOf(author.id to participants), rows.readers)
+    }
+
+    @Test
+    fun exactAuthorMatchAndMissingSenderPreserveDirectRecipientAndDelivery() {
+        val sent = second.copy(sendStatus = "read", senderIdentityId = 11)
+        val sender = GroupReadPosition(sent.conversationId, sent.id, 11)
+        val recipient = sender.copy(identityId = 12)
+        val otherChat = sender.copy(conversationId = first.conversationId)
+        val rows = chatTimelineRows(listOf(sent), "signal", null, listOf(sender, recipient, otherChat))
+        assertEquals(mapOf(sent.id to listOf(recipient)), rows.readers)
+        val delivered = assertNotNull(chatDeliveryItem(rows.deliveryTail, sent, rows.albums))
+        assertEquals(DeliveryLabel.Seen, messageDeliveryLabel(delivered))
+
+        val unknownAuthor = sent.copy(senderIdentityId = null)
+        val unknownRows = chatTimelineRows(listOf(unknownAuthor), "signal", null, listOf(sender, recipient))
+        assertEquals(mapOf(sent.id to listOf(sender, recipient)), unknownRows.readers)
     }
 }

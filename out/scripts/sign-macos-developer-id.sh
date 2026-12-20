@@ -23,6 +23,9 @@ sign=(/usr/bin/codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runti
 if [[ -n ${MUX_MACOS_SIGNING_KEYCHAIN:-} ]]; then
     sign+=(--keychain "$MUX_MACOS_SIGNING_KEYCHAIN")
 fi
+if [[ ${2:-} == --prepare-public-notarization ]]; then
+    python3 "$root/scripts/sign-macos-skiko.py" "$app/Contents/app" "$APPLE_TEAM_ID" "${sign[@]}"
+fi
 
 # The Compose JVM loads JNI libraries extracted from its JARs and runs JIT code. Its launcher
 # alone receives JVM exceptions. The app and native host carry source privacy entitlements.

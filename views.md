@@ -2762,11 +2762,12 @@ accounts. See [Message encryption](chat-networks.md#message-encryption).
   [Incognito settings](#incognito) apply. In a merged view, each conversation's own selection
   determines its behavior. Once an outgoing message has been posted, supported earlier receipts
   go out on that conversation.
-- Small reader avatars sit at the bottom right below their message, including incoming messages
-  with exact receipt targets. Readers at different messages appear at different points. An album
-  shows receipts for its photos and videos together. A newer receipt moves the reader's avatar
-  within that source conversation. A merged timeline keeps each conversation's positions separate
-  and follows the account and network filter.
+- Small reader avatars sit at the bottom right below the messages they read, including incoming
+  messages with exact receipt targets. Each message is already read by its author, so the author's
+  own avatar is omitted from its reader list and count. The remaining avatars stay at their
+  reported positions. An album shows receipts for its photos and videos together. A newer receipt
+  moves the reader's avatar within that source conversation. A merged timeline keeps each
+  conversation's positions separate and follows the account and network filter.
 - Group avatars require a provider receipt with an identified reader and message. In a direct chat
   with one established remote participant, that person's avatar can also mark the latest outgoing
   message the provider reports as read. An aggregate group status or delivery alone gives no

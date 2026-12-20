@@ -289,9 +289,10 @@ def github_draft(args, expected, release, source):
     if missing:
         subprocess.run(["gh", "release", "upload", tag, "--repo", PUBLIC_REPO, *missing], check=True)
     # The unchanged title proves Contents write access, even on a complete draft from an earlier run.
-    # Omitting the draft flag ensures this edit cannot change publication state.
+    # Send the intended draft state and tag explicitly so GitHub preserves the draft's binding.
     result = json.loads(output("gh", "api", "--method", "PATCH", f"repos/{PUBLIC_REPO}/releases/{release['id']}",
-                               "-f", f"name={release['name']}"))
+                               "-F", "draft=true", "-f", f"name={release['name']}",
+                               "-f", f"tag_name={tag}", "-f", f"target_commitish={source}"))
     verify_github_draft(args, expected, release["id"], result)
     require(result["target_commitish"] == source, "GitHub draft target changed")
     return release["id"]
@@ -311,7 +312,8 @@ def publish_github(args, expected, release_id, source):
             "GitHub draft assets changed before publication")
     if current["draft"]:
         result = json.loads(output("gh", "api", "--method", "PATCH", f"repos/{PUBLIC_REPO}/releases/{release_id}",
-                                   "-F", "draft=false", "-f", "make_latest=true"))
+                                   "-F", "draft=false", "-f", "make_latest=true",
+                                   "-f", f"tag_name={tag}", "-f", f"target_commitish={source}"))
         require(verify_github_release(args, result, expected) == expected
                 and result["id"] == release_id and not result["draft"], "GitHub publication did not read back")
     check_release_tag(tag, source, required=True)
