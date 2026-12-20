@@ -68,6 +68,7 @@ class PublishTest(unittest.TestCase):
         self.play_digest = self.module["sha256"](self.args.directory / "mux-play.aab")
         self.release = None
         self.events = []
+        self.github_patches = []
         self.allow_draft_edit = True
         self.play_published = False
         self.commit_response_lost = False
@@ -118,12 +119,12 @@ class PublishTest(unittest.TestCase):
             return json.dumps([[self.release] if self.release else []])
         if "PATCH" not in cmd:
             return json.dumps(self.release)
+        self.github_patches.append(cmd[5:])
         if "draft=false" in cmd:
             self.assertEqual(self.play_published, self.expect_play)
             self.release["draft"] = False
             self.events.append("github-published")
         else:
-            self.assertNotIn("draft=true", cmd)
             if not self.allow_draft_edit:
                 raise subprocess.CalledProcessError(1, "github fixture")
             self.events.append("github-write-proved")
@@ -195,6 +196,15 @@ class PublishTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_publish()
         self.assertNotIn("play-upload", self.events)
+
+    def test_github_edits_carry_the_verified_tag_and_frozen_source(self):
+        self.release = self.draft(self.expected)
+        self.run_publish()
+        binding = ("-f", "tag_name=v1.0.0", "-f", f"target_commitish={self.source}")
+        self.assertEqual(self.github_patches, [
+            ("-F", "draft=true", "-f", "name=Mux 1.0.0", *binding),
+            ("-F", "draft=false", "-f", "make_latest=true", *binding),
+        ])
 
     def test_partial_upload_resumes_without_overwriting(self):
         self.interrupt_upload = True

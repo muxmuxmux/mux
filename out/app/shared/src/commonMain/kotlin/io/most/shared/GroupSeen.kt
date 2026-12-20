@@ -125,6 +125,7 @@ internal fun visibleChatReadPositions(
         if (item.conversationId != pos.conversationId || item.kind != "message" || item.redacted || item.systemLine() != null) {
             return@mapNotNull null
         }
+        if (pos.identityId > 0 && pos.identityId == item.senderIdentityId) return@mapNotNull null
         albums.visibleRowId(item) to pos
     }.groupBy({ it.first }, { it.second }).mapValues { (_, readers) -> readers.distinctBy { it.conversationId to it.identityId } }
 }

@@ -40,7 +40,7 @@ if [[ -n "$bundled_weights" ]]; then
     echo "Mac release must not bundle GGUF model weights." >&2
     exit 1
 fi
-"$root/scripts/sign-macos-developer-id.sh" "$app"
+"$root/scripts/sign-macos-developer-id.sh" "$app" --prepare-public-notarization
 notary=(--keychain-profile "$MUX_MACOS_NOTARY_PROFILE")
 if [[ -n ${MUX_MACOS_SIGNING_KEYCHAIN:-} ]]; then
     notary+=(--keychain "$MUX_MACOS_SIGNING_KEYCHAIN")
