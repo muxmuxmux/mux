@@ -139,7 +139,7 @@ func copyPhotoRows(ctx context.Context, db *sql.DB, schema int) error {
 	if sourceVersion != schema {
 		return errors.New("source database schema unsupported for snapshot")
 	}
-	if err = omitEmptyFollowupSequence(ctx, tx, schema); err != nil {
+	if err = omitEmptyPhotoSequences(ctx, tx, schema); err != nil {
 		return err
 	}
 	for _, statement := range photoProjection {
@@ -150,18 +150,22 @@ func copyPhotoRows(ctx context.Context, db *sql.DB, schema int) error {
 	return tx.Commit()
 }
 
-// Omit the zero sequence seeded by the Follow-up history migration on an empty
-// photo projection. A received photo database must pass validation before this
-// applies to its independently migrated copy.
-func omitEmptyFollowupSequence(ctx context.Context, db interface {
+// Omit migration-created zero counters for empty, device-only tables in a local
+// photo projection. A received document must pass validation before migration.
+func omitEmptyPhotoSequences(ctx context.Context, db interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }, schema int) error {
 	if schema < 66 {
 		return nil
 	}
-	_, err := db.ExecContext(ctx, `DELETE FROM main.sqlite_sequence
+	if _, err := db.ExecContext(ctx, `DELETE FROM main.sqlite_sequence
 		WHERE name = 'most_followup_entry' AND seq = 0
-		AND NOT EXISTS (SELECT 1 FROM main.most_followup_entry)`)
+		AND NOT EXISTS (SELECT 1 FROM main.most_followup_entry)`); err != nil || schema < 77 {
+		return err
+	}
+	_, err := db.ExecContext(ctx, `DELETE FROM main.sqlite_sequence
+		WHERE name = 'most_device_sync_journal' AND seq = 0
+		AND NOT EXISTS (SELECT 1 FROM main.most_device_sync_journal)`)
 	return err
 }
 

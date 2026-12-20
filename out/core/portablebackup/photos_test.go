@@ -160,6 +160,8 @@ func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
 		"CREATE TABLE connector_session (secret TEXT)",
 		"INSERT INTO most_gphotos_takeout (export_id, handed_ts, expires_ts) VALUES ('pending', 1, 2)",
 		"INSERT INTO sqlite_sequence (name, seq) VALUES ('most_followup_entry', 0)",
+		"INSERT INTO sqlite_sequence (name, seq) VALUES ('most_device_sync_journal', 0)",
+		"INSERT INTO sqlite_sequence (name, seq) VALUES ('most_device_sync_journal', 23)",
 	} {
 		dir := t.TempDir()
 		db, err := sql.Open("sqlite3", filepath.Join(dir, "most.db"))
@@ -170,12 +172,12 @@ func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
 			db.Close()
 			t.Fatal(err)
 		}
-		var m manifest
+		m := manifest{Files: []entry{{Name: "most.db"}}}
 		if err = db.QueryRow("SELECT version FROM most_version").Scan(&m.Schema); err != nil {
 			db.Close()
 			t.Fatal(err)
 		}
-		if err = omitEmptyFollowupSequence(ctx, db, m.Schema); err != nil {
+		if err = omitEmptyPhotoSequences(ctx, db, m.Schema); err != nil {
 			db.Close()
 			t.Fatal(err)
 		}
@@ -187,6 +189,64 @@ func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
 		if err := validatePhotoStage(ctx, dir, m); !errors.Is(err, errInvalid) {
 			t.Fatalf("accepted data outside photo scope: %v", err)
 		}
+	}
+}
+
+func TestPhotoUpgradeOmitsOnlyEmptyDeviceSyncSequence(t *testing.T) {
+	ctx := t.Context()
+	for _, test := range []struct {
+		name string
+		seed string
+		seq  int
+		rows int
+	}{
+		{name: "empty"},
+		{name: "existing_journal", seq: 23, rows: 1, seed: `INSERT INTO most_device_sync_journal
+			(sequence,account_id,conversation_native,item_native) VALUES (23,'fixture','chat','message')`},
+		{name: "allocated_sequence", seq: 23, seed: `INSERT INTO sqlite_sequence (name,seq)
+			VALUES ('most_device_sync_journal',23)`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source, err := store.SchemaTemplate(ctx, 76)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer source.Close()
+			if test.seed != "" {
+				if _, err := source.ExecContext(ctx, test.seed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			filename := filepath.Join(t.TempDir(), "most.db")
+			if _, err := source.ExecContext(ctx, "VACUUM INTO ?", filename); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := migratePreparedDB(ctx, filename, true); err != nil {
+					t.Fatal(err)
+				}
+				db, err := sql.Open("sqlite3", filename)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var count, seq, rows, version int
+				err = db.QueryRowContext(ctx, `SELECT count(*),coalesce(max(seq),0),
+					(SELECT count(*) FROM most_device_sync_journal),
+					(SELECT version FROM most_version)
+					FROM sqlite_sequence WHERE name='most_device_sync_journal'`).Scan(&count, &seq, &rows, &version)
+				integrity := checkSQLite(ctx, db)
+				db.Close()
+				wantCount := 0
+				if test.seq != 0 {
+					wantCount = 1
+				}
+				if err != nil || integrity != nil || count != wantCount || seq != test.seq ||
+					rows != test.rows || version != store.CurrentSchemaVersion() {
+					t.Fatalf("repeated photo migration: sequences=%d highest=%d rows=%d version=%d read=%v integrity=%v",
+						count, seq, rows, version, err, integrity)
+				}
+			}
+		})
 	}
 }
 
@@ -253,7 +313,7 @@ func photoDocumentForSchema(t *testing.T, actual, declared int) ([]byte, string,
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := omitEmptyFollowupSequence(t.Context(), db, actual); err != nil {
+	if err := omitEmptyPhotoSequences(t.Context(), db, actual); err != nil {
 		t.Fatal(err)
 	}
 
