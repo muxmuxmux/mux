@@ -234,7 +234,7 @@ func migratePreparedDB(ctx context.Context, filename string, photoOnly bool) err
 		return err
 	}
 	if photoOnly {
-		if err = omitEmptyFollowupSequence(ctx, db, store.CurrentSchemaVersion()); err != nil {
+		if err = omitEmptyPhotoSequences(ctx, db, store.CurrentSchemaVersion()); err != nil {
 			return err
 		}
 	}
