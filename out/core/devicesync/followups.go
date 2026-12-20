@@ -143,7 +143,7 @@ func (n *Node[T]) serveFollowups(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Follow-up sync unavailable", http.StatusServiceUnavailable)
 }
 
-func (n *Node[T]) pullFollowups(peer *peerState, identity tls.Certificate, record peerRecord) string {
+func (n *Node[T]) pullFollowups(peer *peerState, identity tls.Certificate, record peerRecord, routeUnavailable bool) string {
 	if n.opts.Followups == nil || record.Purpose != purposeBoth {
 		return ""
 	}
@@ -158,12 +158,15 @@ func (n *Node[T]) pullFollowups(peer *peerState, identity tls.Certificate, recor
 		if n.opts.Followups.Defaults == nil {
 			return ""
 		}
+		if routeUnavailable {
+			return "unavailable"
+		}
 		if status := n.negotiateFollowupDefault(ctx, peer, identity, record); status != "" {
 			return status
 		}
 		query, err = n.opts.Followups.Request(ctx, device, record.ID)
 	}
-	if err != nil || !query.Valid() {
+	if err != nil || !query.Valid() || routeUnavailable {
 		return "unavailable"
 	}
 	if !n.allowed() {

@@ -1,5 +1,8 @@
 package io.most.shared
 
+import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -13,6 +16,60 @@ import kotlin.test.assertTrue
 
 /** The live graph's simulation (graph.md "Graph page"). People and links are made up. */
 class ForceGraphTest {
+    @Test
+    fun settledGraphAwaitsADragWhileTheCameraCanStillPanAndZoom() = runTest {
+        val sim = ForceSim(listOf(ForceNode(1, "A"), ForceNode(2, "B")), listOf(ForceLink(1, 2)))
+        sim.settle(600)
+        assertFalse(sim.active)
+        var frameRequested = false
+        launch {
+            sim.awaitFrameWork(finalizingLayout = false)
+            frameRequested = true
+        }
+        testScheduler.runCurrent()
+        assertFalse(frameRequested)
+
+        val camera = ForceGraphController()
+        assertTrue(camera.backgroundGesture(Offset(24f, 0f), 2f, Offset.Zero, Offset.Zero, 24f))
+        assertEquals(Offset(24f, 0f), camera.pan)
+        assertEquals(2f, camera.scale)
+        testScheduler.runCurrent()
+        assertFalse(frameRequested)
+
+        sim.held = 0
+        sim.reheat()
+        testScheduler.runCurrent()
+        assertTrue(frameRequested)
+    }
+
+    @Test
+    fun coolingGraphFinalizesTheLayoutAndWaitsForNewSettings() = runTest {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
+        val links = listOf(ForceLink(1, 2))
+        val sim = ForceSim(nodes, links)
+        sim.awaitFrameWork(finalizingLayout = false)
+        sim.settle(600)
+        assertFalse(sim.active)
+
+        sim.awaitFrameWork(finalizingLayout = true)
+        val key = ForceLayoutKey("profile-a", nodes, links, null, sim.params, sim.spacing)
+        val snapshot = assertNotNull(SettledForcePositions.capture(sim, 1f)).encode(key)
+        val reopened = ForceSim(nodes, links)
+        assertNotNull(SettledForcePositions.decode(key, snapshot)).restore(reopened)
+        assertFalse(reopened.active)
+
+        var frameRequested = false
+        launch {
+            reopened.awaitFrameWork(finalizingLayout = false)
+            frameRequested = true
+        }
+        testScheduler.runCurrent()
+        assertFalse(frameRequested)
+        assertTrue(reopened.applySpacing(1.5f))
+        testScheduler.runCurrent()
+        assertTrue(frameRequested)
+    }
+
     @Test
     fun circleRegroupRedrawsTheSameLayoutFromTheLastVisibleFrame() {
         val nodes = listOf(ForceNode(1, "A", group = 1), ForceNode(2, "B", group = 1), ForceNode(3, "C", group = 1))

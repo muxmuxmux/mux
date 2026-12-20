@@ -697,7 +697,11 @@ func (n *Node[T]) pull(id string, manual bool) {
 	if hasChat {
 		chatErr = n.sendChat(ctx, identity, peer, record)
 	}
-	if hasHistory {
+	if hasHistory && peerConnectionFailed(chatErr) {
+		// All datasets share the peer's TCP endpoint. Only a failed dial
+		// rules it out for this pass. A request or response error does not.
+		historyErr = chatErr
+	} else if hasHistory {
 		applied, receiving, historyErr = n.pullBatches(ctx, identity, record)
 	}
 
@@ -715,8 +719,9 @@ func (n *Node[T]) pull(id string, manual bool) {
 		}
 		stateCancel()
 	}
-	contacts := n.pullContacts(peer, identity, record)
-	followups := n.pullFollowups(peer, identity, record)
+	routeUnavailable := peerConnectionFailed(historyErr)
+	contacts := n.pullContacts(peer, identity, record, routeUnavailable)
+	followups := n.pullFollowups(peer, identity, record, routeUnavailable)
 	chatPins := n.pullChatPins(peer, identity, record, historyErr)
 	if opts := n.opts.AnalyzerOwnership; opts != nil && opts.Observe != nil &&
 		historyErr == nil && chatErr == nil && record.Purpose == purposeBoth {

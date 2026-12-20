@@ -5,9 +5,9 @@ import android.database.sqlite.SQLiteDatabase;
  * Read-only handset release probe, run as the app with app_process.
  *
  * "queue" prints the Store version and the number of outbound sends that are still unsettled.
- * The release idle gate stops Mux only when that number is zero. A Blast route whose single
- * message ended as uncertain is settled: by contract it is never retried, so stopping the app
- * cannot resend or duplicate it.
+ * MuxReplayQueue can reconcile the unsettled total with protected first-party text replay.
+ * A Blast route whose single message ended as uncertain is settled: by contract it is never
+ * retried, so stopping the app cannot resend or duplicate it.
  */
 public final class MuxReleaseState {
     static final String UNSETTLED_SENDS = """
@@ -30,6 +30,11 @@ public final class MuxReleaseState {
                        SELECT 1 FROM most_blast_route br
                        WHERE br.recipient_id=r.id AND br.account_id<>it.account_id
                      )))
+            + (SELECT count(*) FROM most_item it
+               JOIN most_account a ON a.id=it.account_id
+               WHERE a.network='muxchat' AND it.from_me=1
+                 AND it.kind='message' AND it.relation_type=''
+                 AND it.send_status IN ('pending','sending'))
             + (SELECT count(*) FROM most_scheduled_send
                WHERE status='sending' OR (status='pending' AND COALESCE(error,'')=''
                  AND due_ts <= CAST(strftime('%s','now') AS INTEGER)*1000 + 180000))

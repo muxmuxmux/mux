@@ -16,6 +16,7 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -62,12 +63,14 @@ object BitchatRadio {
     private const val RETRY_AFTER_MS = 15_000L
     private const val WRITE_TIMEOUT_MS = 2_000L
     private const val MAX_QUEUE = 256
-    // Duty cycle in the background (Always mode): scan 5 s, pause 10 s.
-    private const val SCAN_ON_MS = 5_000L
-    private const val SCAN_OFF_MS = 10_000L
-
     private val thread = HandlerThread("bitchat").apply { start() }
     private val h = Handler(thread.looper)
+    private val scanCycle = BitchatScanCycle(
+        schedule = { task, delay -> h.postDelayed(task, delay) },
+        cancel = h::removeCallbacks,
+        startScan = ::startScan,
+        stopScan = ::stopScan,
+    )
     private lateinit var app: Context
 
     @Volatile private var status = BitchatStatus()
@@ -85,7 +88,7 @@ object BitchatRadio {
     private var server: BluetoothGattServer? = null
     private var serverChar: BluetoothGattCharacteristic? = null
     private var advertising = false
-    private var scanning = false
+    private var activeScan: RadioScanCallback? = null
     private val links = HashMap<String, Link>()
     private val recentlyTried = HashMap<String, Long>()
 
@@ -185,8 +188,7 @@ object BitchatRadio {
             // Retune advertising and scanning for the foreground or the background.
             runningVisible = onScreen
             stopAdvertising(); startAdvertising()
-            h.removeCallbacks(dutyCycle)
-            stopScan(); startScan()
+            scanCycle.update(running = true, visible = runningVisible)
         }
     }
 
@@ -197,14 +199,13 @@ object BitchatRadio {
         Log.i(TAG, "Bitchat radio on")
         openServer()
         startAdvertising()
-        startScan()
+        scanCycle.update(running = true, visible = runningVisible)
     }
 
     private fun stop() {
         running = false
         Log.i(TAG, "Bitchat radio off")
-        h.removeCallbacks(dutyCycle)
-        stopScan()
+        scanCycle.update(running = false, visible = false)
         stopAdvertising()
         for (l in links.values.toList()) dropLink(l)
         links.clear()
@@ -508,10 +509,10 @@ object BitchatRadio {
         try { adapter()?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) } catch (_: Exception) {}
     }
 
-    private val scanCallback = object : ScanCallback() {
+    private class RadioScanCallback(val scanner: BluetoothLeScanner) : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
-            h.post { if (running) connect(device) }
+            h.post { if (activeScan === this) connect(device) }
         }
 
         override fun onBatchScanResults(results: MutableList<ScanResult>) {
@@ -519,43 +520,34 @@ object BitchatRadio {
         }
 
         override fun onScanFailed(errorCode: Int) {
-            Log.w(TAG, "Bitchat: scan failed ($errorCode)")
-            h.post { scanning = false }
-        }
-    }
-
-    private val dutyCycle = object : Runnable {
-        override fun run() {
-            if (!running) return
-            if (scanning) {
-                stopScan()
-                h.postDelayed(this, SCAN_OFF_MS)
-            } else {
-                startScan()
+            h.post {
+                if (activeScan !== this) return@post
+                Log.w(TAG, "Bitchat: scan failed ($errorCode)")
+                scanCycle.failed()
             }
         }
     }
 
-    private fun startScan() {
-        val scanner = adapter()?.bluetoothLeScanner ?: return
-        if (scanning) return
-        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
-        val settings = ScanSettings.Builder()
-            .setScanMode(if (onScreen) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED).build()
+    private fun startScan(visible: Boolean): Boolean {
         try {
-            scanner.startScan(listOf(filter), settings, scanCallback)
-            scanning = true
+            val scanner = adapter()?.bluetoothLeScanner ?: return false
+            val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
+            val settings = ScanSettings.Builder()
+                .setScanMode(if (visible) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED).build()
+            val callback = RadioScanCallback(scanner)
+            activeScan = callback
+            scanner.startScan(listOf(filter), settings, callback)
+            return true
         } catch (e: Exception) {
+            stopScan()
             Log.w(TAG, "Bitchat: could not scan", e)
-            return
+            return false
         }
-        // On screen it scans continuously; in the background it duty-cycles.
-        if (!onScreen) h.postDelayed(dutyCycle, SCAN_ON_MS)
     }
 
     private fun stopScan() {
-        if (!scanning) return
-        scanning = false
-        try { adapter()?.bluetoothLeScanner?.stopScan(scanCallback) } catch (_: Exception) {}
+        val callback = activeScan ?: return
+        activeScan = null
+        try { callback.scanner.stopScan(callback) } catch (_: Exception) {}
     }
 }

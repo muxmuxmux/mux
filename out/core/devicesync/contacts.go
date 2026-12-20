@@ -86,9 +86,15 @@ func (n *Node[T]) serveContacts(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "contact decisions unavailable", http.StatusServiceUnavailable)
 }
 
-func (n *Node[T]) pullContacts(peer *peerState, identity tls.Certificate, record peerRecord) string {
+func (n *Node[T]) pullContacts(peer *peerState, identity tls.Certificate, record peerRecord, routeUnavailable bool) string {
 	if n.opts.Contacts == nil || record.Purpose != purposeBoth {
 		return ""
+	}
+	if routeUnavailable {
+		if !n.allowed() {
+			return "paused"
+		}
+		return "unavailable"
 	}
 	ctx, cancel := context.WithTimeout(peer.ctx, requestTimeout)
 	defer cancel()
