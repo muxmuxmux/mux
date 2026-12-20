@@ -1,0 +1,13 @@
+{
+  "description": "Queue one optional plain-text draft suggestion for the exact latest incoming message supplied in this batch. The suggestion appears in that chat only after the batch succeeds. This tool sends nothing and changes no composer draft.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "conversation_id": {"type": "integer", "minimum": 1},
+      "item_id": {"type": "integer", "minimum": 1},
+      "text": {"type": "string", "minLength": 1, "maxLength": 420}
+    },
+    "required": ["conversation_id", "item_id", "text"],
+    "additionalProperties": false
+  }
+}
