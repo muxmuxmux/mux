@@ -1,0 +1,32 @@
+{
+  "description": "Archives, unarchives or sets a reminder on a chat in Mux. These are Mux's own chat states, not provider actions. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      {{>includes/tool-parameters/chat.mustache}},
+      "action": {
+        "type": "string",
+        "enum": [
+          "archive",
+          "unarchive",
+          "remind"
+        ]
+      },
+      "remind_at": {
+        "type": "string",
+        "format": "date-time",
+        "description": "RFC 3339 time for action remind."
+      },
+      "request_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "chat_id",
+      "action"
+    ]
+  }
+}

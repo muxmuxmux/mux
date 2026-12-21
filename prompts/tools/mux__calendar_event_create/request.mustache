@@ -1,0 +1,53 @@
+{
+  "description": "Creates one event, meeting, appointment, or all-day entry without guests in an existing writable calendar. Find the destination with mux.list_calendars when its calendar_ref is unknown. This tool never creates the calendar itself. It returns the provider's event ID or an unknown outcome that must not be retried. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "calendar_ref": {
+        "type": "string",
+        "description": "Exact reference of an existing writable calendar from mux.list_calendars."
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Name of the event, meeting, or appointment."
+      },
+      "start": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Event start, RFC 3339 with UTC offset."
+      },
+      "end": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Event end, later than start, RFC 3339 with UTC offset."
+      },
+      "timezone": {
+        "type": "string",
+        "description": "IANA time zone for the event."
+      },
+      "all_day": {
+        "type": "boolean"
+      },
+      "location": {
+        "type": "string"
+      },
+      "notes": {
+        "type": "string"
+      },
+      "request_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "calendar_ref",
+      "title",
+      "start",
+      "end",
+      "timezone"
+    ]
+  }
+}
