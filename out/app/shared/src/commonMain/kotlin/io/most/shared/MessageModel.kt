@@ -107,6 +107,8 @@ data class MediaFeatures(
     val liveLocation: Boolean = false,
     /** Until I stop is offered: the network keeps a live location with no end. */
     val liveLocationUntilStopped: Boolean = false,
+    val localPreparation: Boolean = false,
+    val videoThumbnail: Boolean = false,
 ) {
     /** Whether the list has anything the composer can offer. */
     val offersAny: Boolean get() = kinds.isNotEmpty() || location

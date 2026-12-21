@@ -20,6 +20,10 @@ class GallerySubmissionTest {
         val requests = mutableListOf<JsonObject>()
 
         override suspend fun call(method: String, params: JsonObject): JsonObject {
+            if (method == "channel.features") {
+                assertEquals(JsonPrimitive(42), params["conversation_id"])
+                return JsonObject(emptyMap())
+            }
             assertEquals("channel.send_media", method)
             requests += params
             return MostJson.encodeToJsonElement(send(requests.size)) as JsonObject

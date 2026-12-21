@@ -495,6 +495,20 @@ takes it. Each is sent only after the user picks or records it and taps Send.
   only the kinds the network takes. Before sending, it applies the same checks bridgev2 does: the
   kind exists, the file type is not rejected, and the size, duration and caption fit. A file that
   fails gets an error and is not sent; it never appears as a failed message.
+- When Send submits a photo or video to a linked chat, Mux checks the file and the selected
+  conversation's current media limits. A compatible original within those limits goes through
+  unchanged. If needed and supported by that chat, Mux makes a local, smaller still image or
+  H.264/AAC MP4 video, checks that the result fits, and submits it through the same chat. The
+  copy preserves orientation and aspect ratio and keeps the video's sound. An image with
+  transparency keeps it when the route supports PNG. Animated images, documents and files
+  sent through **File** keep their original format and bytes. Mux reports files it cannot fit
+  in the composer. It does not send them as another kind or over a different account.
+- The pinned Messenger connector allows 8 MB for photos and 25 MB for videos on its ordinary
+  transport, and advertises up to 100 MB per attachment for encrypted conversations. Its
+  encrypted video message also needs a preview drawn from the actual clip. The pinned
+  WhatsApp connector advertises a 2,000 MiB ceiling and supplies its own media format
+  capabilities. These are the connector's reported limits. The native apps' own upload
+  settings and limits differ.
 - A chat with no conversation yet (a "new chat" channel, see
   [views.md](views.md#reply-channel)) offers what the network takes in a 1:1: the room features of
   one of the account's existing 1:1s, or the connector's 1:1 features when it has none. The same
@@ -503,8 +517,8 @@ takes it. Each is sent only after the user picks or records it and taps Send.
 
 | Kind | Matrix event | Sent as |
 |---|---|---|
-| Photo (camera or gallery) | `m.image`, caption in `body` with `filename` | JPEG or the picked file |
-| Video | `m.video` | the picked file |
+| Photo (camera or gallery) | `m.image`, caption in `body` with `filename` | the picked file, or a locally fitted photo |
+| Video | `m.video` | the picked file, or a locally fitted MP4 |
 | GIF | `m.video` with `fi.mau.gif` (MP4), or `m.image` (`image/gif`) where the network takes it | the picked file |
 | Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | recorded on the device: Ogg Opus (48 kHz mono, 32 kbit/s) where the chat's voice kind takes `audio/ogg`, else AAC in MP4 (`audio/mp4`) where it takes that; a chat whose voice kind takes neither cannot be sent a recorded voice note |
 | Audio file | `m.audio` | the picked file |

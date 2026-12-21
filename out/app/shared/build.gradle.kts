@@ -59,6 +59,8 @@ kotlin {
         }
         androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.10.1")
+            // Local H.264/AAC fitting for chat attachments.
+            implementation("androidx.media3:media3-transformer:1.9.0")
             implementation("androidx.webkit:webkit:1.14.0")
             // Links open in Chrome Custom Tabs (links.md "Tap and long-press").
             implementation("androidx.browser:browser:1.10.0")

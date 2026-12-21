@@ -2478,6 +2478,11 @@ The composer has an attachment button and an emoji button in channel, group and 
   can also insert images through their image action. On Mac, Command+V pastes an image-only clip,
   and **Paste image** in the context menu or attachment controls can pick the image from a mixed
   clipboard. Paste does not send or start a chat.
+- On Mac, drop local photos, videos or files from Finder onto the active chat pane to add them
+  to its composer in drop order. Mixed selections use the chat’s existing attachment capabilities.
+  The composer keeps its text and shows the same previews and removal buttons as the picker.
+  Dropping leaves the originals in place and waits for Send. An unreadable or unsupported file
+  leaves the draft unchanged, and a drop for a route that has since closed is discarded.
 - Picked photos, videos, GIFs and files appear above the existing message field, with a preview or
   filename and a removal button for each item. The message field holds their caption or accompanying
   text. Picking, pasting, reviewing and removing an attachment do not send it.

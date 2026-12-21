@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -234,7 +233,7 @@ fun GroupScreen(
             },
         )
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+        ChatThreadBody(padding) {
             val emailImages = rememberRemoteImages("group:$conversationId")
             EmailImagesBanner(api, emailImages)
             if (chatSearch.open && ChatSearchPanel(
@@ -259,7 +258,7 @@ fun GroupScreen(
                             rowKeys.awaitIndex(personRowKey(target), since)?.let { listState.scrollToItem(it) }
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
-                }) return@Column
+                }) return@ChatThreadBody
             if (active && loadingLatest) ChatHistoryProgress()
             // A call row in a merged group opens its chat in the network's app (views.md "Bubbles").
             val rowLinks = rememberOpenInApp(api, g?.conversations.orEmpty())

@@ -356,6 +356,8 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 		f.NetworkRemoveConnection = removeConnectionLabel(r.conv.Network)
 	}
 	f.Media = mediaFeatures(caps)
+	// The pinned encrypted Messenger connector consumes a local video frame when FFmpeg is absent.
+	f.Media.VideoThumbnail = conv.Network == "messenger" && strings.Contains(caps.ID, "+e2e")
 	if !f.Media.offersAny() {
 		// A chat whose own features list nothing gets its network's 1:1 media (chat-networks.md
 		// "Sending media"), so the composer is not left with emoji alone.

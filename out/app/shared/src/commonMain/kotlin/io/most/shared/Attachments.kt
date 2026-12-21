@@ -26,26 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 // The composer's attachment, emoji and voice buttons and their sheets (views.md "Attachments and
 // emoji"). Screens add them with one call to ComposerMediaButtons.
-
-suspend fun Api.sendMedia(conversationId: Long, kind: String, file: PickedFile, caption: String = "",
-    replyTo: String? = null, profileId: String? = null): Item =
-    client.request("channel.send_media", buildJsonObject {
-        put("conversation_id", conversationId); put("kind", kind); put("path", file.path); put("mime", file.mime)
-        put("name", file.name); put("caption", caption)
-        profileId?.let { put("profile_id", it) }
-        if (!replyTo.isNullOrBlank()) put("reply_to", replyTo)
-        if (file.width > 0) put("width", file.width)
-        if (file.height > 0) put("height", file.height)
-        if (file.durationMs > 0) put("duration_ms", file.durationMs)
-        if (file.waveform.isNotEmpty()) put("waveform", JsonArray(file.waveform.map { JsonPrimitive(it) }))
-    })
 
 suspend fun Api.sendLocation(conversationId: Long, lat: Double, lng: Double, name: String = ""): Item =
     client.request("channel.send_location", buildJsonObject {
@@ -78,15 +63,17 @@ fun composerMedia(target: ReplyTarget, loaded: (Long) -> ChatFeatures): MediaFea
 /** The kind a picked file is sent as, or null when the network takes none that fits. */
 fun sendKind(source: PickSource, file: PickedFile, media: MediaFeatures): String? {
     val m = file.mime
-    fun ok(kind: String) = media.kinds[kind]?.let { it.takes(m) || it.mimeTypes.isEmpty() } == true
+    fun ok(kind: String) = media.kinds[kind]?.let {
+        it.takes(m) || it.mimeTypes.isEmpty() || (media.localPreparation && it.canFit(kind) && m != "image/gif")
+    } == true
     return when (source) {
         PickSource.Camera -> "image".takeIf { ok(it) }
         PickSource.Gallery -> when {
             m == "image/gif" && ok("gif") -> "gif"
             m.startsWith("video/") -> "video".takeIf { ok(it) }
             m.startsWith("image/") -> "image".takeIf { ok(it) }
-            else -> null
-        } ?: "file".takeIf { ok(it) }
+            else -> "file".takeIf { ok(it) }
+        } ?: "file".takeIf { !media.localPreparation && ok(it) }
         PickSource.File, PickSource.Contact, PickSource.Event -> "file".takeIf { media.kinds.containsKey(it) }
     }
 }
@@ -242,7 +229,9 @@ fun ComposerMediaButtons(
         }
         val result = submitComposerAttachments(destination, entries, text, reply, textAfterFiles, ::current,
             sendFile = { entry, caption, quoted ->
-                val sendFile: suspend () -> Item = { api.sendMedia(destination, entry.kind, entry.file, caption, quoted, profileId) }
+                val sendFile: suspend () -> Item = {
+                    api.sendMedia(destination, entry.kind, entry.file, caption, quoted, profileId, stillCurrent = ::current)
+                }
                 entry.clipboard?.send(sendFile) ?: sendFile()
             },
             sendText = { api.sendMessage(destination, it, profileId = profileId) },
@@ -306,24 +295,28 @@ fun ComposerMediaButtons(
         }
     }
 
-    fun addPicked(source: PickSource, files: List<PickedFile>) {
-        val owner = pickerOwner
-        pickerOwner = null
-        awaitingGalleryBatch = false
-        if (files.isEmpty()) return
+    fun addFiles(owner: ComposerAttachments?, source: PickSource, files: List<PickedFile>): Boolean {
+        if (files.isEmpty()) return false
         if (owner == null || owner !== currentDraft || !currentFileEnabled || owner.busy) {
             onError("The chat changed. Select the files again.")
-            return
+            return false
         }
         val route = currentMedia ?: offered
         val picked = files.map { file -> file to route?.let { sendKind(source, file, it) } }
         if (picked.any { it.second == null }) {
             onError("This chat does not take one or more of these files")
-            return
+            return false
         }
         for ((file, kind) in picked) owner.add(source, file, checkNotNull(kind))
         owner.error = null
         onError(null)
+        return true
+    }
+    fun addPicked(source: PickSource, files: List<PickedFile>) {
+        val owner = pickerOwner
+        pickerOwner = null
+        awaitingGalleryBatch = false
+        addFiles(owner, source, files)
     }
     val pick = rememberPicker(
         onPicked = { source, file -> addPicked(source, listOfNotNull(file)) },
@@ -340,6 +333,23 @@ fun ComposerMediaButtons(
         pick(source)
     }
 
+    val dropHost = LocalChatFileDrop.current
+    if (dropHost != null && attachmentDraft != null) {
+        val ready by rememberUpdatedState {
+            currentDraft === attachmentDraft && currentFileEnabled && !attachmentDraft.busy &&
+                (profiles?.active ?: GlobalProfileId) == draftProfile && profiles?.scopeId == profileId &&
+                pickerOwner == null && !voiceOpen && !talk && pending == null &&
+                currentMedia?.kinds?.keys?.any { it == "file" || it == "image" || it == "gif" || it == "video" } == true
+        }
+        val receive by rememberUpdatedState<(List<PickedFile>) -> Boolean> { addFiles(attachmentDraft, PickSource.Gallery, it) }
+        val report by rememberUpdatedState(onError)
+        DisposableEffect(dropHost, attachmentDraft, draftProfile, profileId) {
+            val receiver = ChatFileDropReceiver({ ready() }, { receive(it) }, { report(it) })
+            dropHost.receiver = receiver
+            onDispose { if (dropHost.receiver === receiver) dropHost.receiver = null }
+        }
+    }
+
     // Share targets enqueue paths for review only after this chat’s media capabilities arrive.
     LaunchedEffect(shareKey, draftProfile, mediaKnown, canSend, attachmentDraft, attachmentDraft?.busy, ShareLaunch.revision) {
         val draft = attachmentDraft ?: return@LaunchedEffect
@@ -352,18 +362,21 @@ fun ComposerMediaButtons(
         draft.error = null
     }
     val pasteLimits = media.kinds.filterKeys { it in setOf("image", "gif", "file") }.values
+    val pasteByteLimit = if (pasteLimits.any { it.maxSize <= 0 }) Long.MAX_VALUE else pasteLimits.maxOfOrNull { it.maxSize } ?: 0
+    val fitClipboardImage = media.localPreparation && media.kinds["image"]?.canFit("image") == true
     val pasteImage = rememberComposerImagePaste(
         enabled = attachmentDraft != null && !attachmentDraft.busy && canAttach && mediaKnown && !sending && !voiceOpen && !talk &&
             pending == null && pasteLimits.isNotEmpty(),
-        maxBytes = if (pasteLimits.any { it.maxSize <= 0 }) Long.MAX_VALUE else pasteLimits.maxOfOrNull { it.maxSize } ?: 0,
+        maxBytes = if (fitClipboardImage) maxOf(pasteByteLimit, 32L * 1024 * 1024) else pasteByteLimit,
         onError = onError,
     ) { file ->
         val draft = attachmentDraft
         val route = currentMedia
         val kind = route?.let { sendKind(PickSource.Gallery, file.file, it) }
         val maxSize = kind?.let { route?.kinds?.get(it)?.maxSize } ?: 0
+        val canFitImage = kind == "image" && route?.localPreparation == true && route.kinds["image"]?.canFit("image") == true
         if (draft == null || currentDraft !== draft || draft.busy || !currentFileEnabled) false
-        else if (kind == null || (maxSize > 0 && file.bytes > maxSize)) {
+        else if (kind == null || (!canFitImage && maxSize > 0 && file.bytes > maxSize)) {
             onError(if (kind == null) "This chat does not take this kind of image" else "The image is too large for this chat")
             false
         } else {
