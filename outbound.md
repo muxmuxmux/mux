@@ -20,6 +20,11 @@ and binds the draft text and reply to that same route. The composer removes acce
 keeps definite validation failures for correction. It does not turn an unconfirmed submission into
 a retry. Send later continues to schedule text and does not dispatch attached files immediately.
 
+Photo and video preparation runs on the device before the attachment enters the chat send queue.
+The selected route supplies the limits. Mux keeps the source and gives the queue only the verified
+bytes to submit. Retry reuses those bytes. If the route changes while a copy is being prepared,
+Mux keeps the remaining items in the composer.
+
 A definite failure offers **Retry** on that message when its original route can be used. Retry
 reuses the saved content and destination, checks the original account and submission profile, and
 uses the same exact open-chat check for typed text sent across profiles. The attempt can only be

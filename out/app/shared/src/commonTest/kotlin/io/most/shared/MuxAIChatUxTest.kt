@@ -105,6 +105,7 @@ class MuxAIChatUxTest {
         override val events = MutableSharedFlow<JsonObject>()
         val requests = mutableListOf<JsonObject>()
         override suspend fun call(method: String, params: JsonObject): JsonObject {
+            if (method == "channel.features") return JsonObject(emptyMap())
             requests += params
             return MostJson.encodeToJsonElement(Item(requests.size.toLong())) as JsonObject
         }

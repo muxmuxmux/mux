@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -22,7 +24,15 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun ChatThreadBody(insets: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.padding(insets).fillMaxSize().imePadding(), content = content)
+    val pane = Modifier.padding(insets).fillMaxSize().imePadding()
+    if (platformCapabilities.macSystemSources) {
+        val fileDrop = remember { ChatFileDropHost() }
+        CompositionLocalProvider(LocalChatFileDrop provides fileDrop) {
+            Column(pane.then(chatFileDropModifier(fileDrop)), content = content)
+        }
+    } else {
+        Column(pane, content = content)
+    }
 }
 
 @Composable

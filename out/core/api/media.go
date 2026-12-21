@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/jpeg"
 	"io"
 	"os"
 	"strconv"
@@ -64,6 +66,9 @@ type MediaFeatures struct {
 	// LiveLocationUntilStopped is whether Until I stop is offered: the network keeps a live
 	// location with no end.
 	LiveLocationUntilStopped bool `json:"live_location_until_stopped,omitempty"`
+	// LocalPreparation exposes bridge room media limits to the attachment encoder.
+	LocalPreparation bool `json:"local_preparation,omitempty"`
+	VideoThumbnail   bool `json:"video_thumbnail,omitempty"`
 }
 
 // mediaKinds maps the UI's kinds to bridgev2's capability message types.
@@ -76,7 +81,10 @@ func mediaFeatures(caps *event.RoomFeatures) *MediaFeatures {
 	if caps == nil {
 		return &MediaFeatures{Kinds: map[string]*MediaKind{}}
 	}
-	mf := &MediaFeatures{Kinds: map[string]*MediaKind{}, Location: caps.LocationMessage.Partial()}
+	mf := &MediaFeatures{
+		Kinds: map[string]*MediaKind{}, Location: caps.LocationMessage.Partial(),
+		LocalPreparation: len(caps.File) > 0,
+	}
 	for kind, capType := range mediaKinds {
 		ff := caps.File[capType]
 		if ff == nil {
@@ -175,6 +183,7 @@ type mediaParams struct {
 	Height         int    `json:"height"`
 	DurationMS     int    `json:"duration_ms"`
 	Waveform       []int  `json:"waveform"`
+	ThumbnailPath  string `json:"thumbnail_path"`
 }
 
 // mediaContent builds the Matrix content of a file message; url is filled in once it is stored.
@@ -303,6 +312,9 @@ func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = c.chatSendAccess(conv, chatSendProfile(p.ProfileID)); err != nil {
+		return nil, err
+	}
 	st, err := os.Stat(p.Path)
 	if err != nil {
 		return nil, fmt.Errorf("the file cannot be read: %w", err)
@@ -322,6 +334,20 @@ func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 			return nil, err
 		}
 	}
+	if p.ThumbnailPath != "" {
+		if p.Kind != "video" || f.Media == nil || !f.Media.VideoThumbnail {
+			return nil, errors.New("this chat does not use the supplied video preview")
+		}
+		data, info, err := readVideoThumbnail(p.ThumbnailPath)
+		if err != nil {
+			return nil, err
+		}
+		thumb, err := c.blobs.Put(data)
+		if err != nil {
+			return nil, err
+		}
+		content.Info.ThumbnailURL, content.Info.ThumbnailInfo = c.blobs.URI(thumb), info
+	}
 	hash, err := c.copyIntoBlobs(p.Path)
 	if err != nil {
 		return nil, err
@@ -331,6 +357,34 @@ func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(p.ReplyTo))
 	}
 	return c.sendDirectBridgeEvent(conv, p.ProfileID, localmx.MessageEvent(id.RoomID(conv.NativeID), content, sticker))
+}
+
+// readVideoThumbnail bounds the local preview independently of the video and verifies decoded
+// dimensions before exposing the blob to the connector.
+func readVideoThumbnail(path string) ([]byte, *event.FileInfo, error) {
+	const maxBytes, maxSide = 1_000_000, 640
+	invalid := errors.New("the video preview could not be read")
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() < 1 || st.Size() > maxBytes {
+		return nil, nil, invalid
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		return nil, nil, invalid
+	}
+	defer in.Close()
+	data, err := io.ReadAll(io.LimitReader(in, maxBytes+1))
+	if err != nil || len(data) > maxBytes {
+		return nil, nil, invalid
+	}
+	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width > maxSide || config.Height > maxSide {
+		return nil, nil, invalid
+	}
+	if _, err = jpeg.Decode(bytes.NewReader(data)); err != nil {
+		return nil, nil, invalid
+	}
+	return data, &event.FileInfo{MimeType: "image/jpeg", Width: config.Width, Height: config.Height, Size: len(data)}, nil
 }
 
 // copyIntoBlobs copies the app's file into the blob store; the app keeps (and deletes) its own copy.

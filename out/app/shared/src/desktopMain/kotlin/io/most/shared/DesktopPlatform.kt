@@ -108,15 +108,16 @@ private fun browse(url: String): String? = runCatching {
             val gallery = onGalleryPicked.takeIf { source == PickSource.Gallery }
             dialog.isMultipleMode = gallery != null
             dialog.isVisible = true
-            fun picked(file: File): PickedFile =
-                PickedFile(file.absolutePath, Files.probeContentType(file.toPath()) ?: "application/octet-stream", file.name)
-            if (gallery != null) gallery(dialog.files.map(::picked))
-            else onPicked(source, dialog.files.firstOrNull()?.let(::picked))
+            if (gallery != null) gallery(dialog.files.map(::desktopPickedFile))
+            else onPicked(source, dialog.files.firstOrNull()?.let(::desktopPickedFile))
         } finally {
             dialog.dispose()
         }
     }.onFailure { onError(it.localizedMessage ?: "Could not open the file picker.") }
 }
+
+internal fun desktopPickedFile(file: File): PickedFile =
+    PickedFile(file.absolutePath, Files.probeContentType(file.toPath()) ?: "application/octet-stream", file.name)
 
 actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
     runCatching { ImageIO.read(bytes.inputStream())?.toComposeImageBitmap() }.getOrNull()
