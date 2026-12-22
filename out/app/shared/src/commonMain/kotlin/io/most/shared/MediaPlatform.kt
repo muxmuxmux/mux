@@ -51,7 +51,7 @@ interface VoiceRecorder {
     /** Talk keeps captured speech in temporary storage independently of inference speed. */
     fun startTalk(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) =
         start(format, onStarted, onError)
-    /** For opening Talk from the bubble, keep an existing recording intact. */
+    /** For starting Talk with one tap, keep an existing recording intact. */
     fun startTalkWhenIdle(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) {
         if (captureInProgress) onError("The microphone is already in use.")
         else startTalk(format, onStarted, onError)

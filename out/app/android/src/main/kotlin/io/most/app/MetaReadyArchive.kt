@@ -321,8 +321,8 @@ internal object MetaReadyPickup {
         }
         entry.uncertainPart = failed
         entry.manualOnly = true
-        entry.trustedFilesOnly = true
-        return MetaReadyResult.Failure("link_timeout", fileGuidance(entry))
+        return MetaReadyResult.Failure("link_timeout",
+            "${multipartProgress(collection, acquisition)}. Tap Download for file $failed to retry.")
     }
 
     private suspend fun readSignal(entry: Pending, signal: ArchiveDownloadSignal,
@@ -361,11 +361,14 @@ internal object MetaReadyPickup {
             entry.fileSelection = null
             entry.rejectedSelection = null
             entry.deferredSignal = null
+            // This file reached the exact background transfer queue. A failed
+            // transfer can require one new tap without changing later files' trust rules.
+            entry.manualOnly = entry.trustedFilesOnly
             entry.gestureRecovery.clear()
             recoverFailedAcquisition(entry, current, acquisition)?.let { return it }
             val next = acquisition.next(current.page.parts.map { it.index }, current.completed)
                 ?: return MetaReadyResult.Queued
-            onStatus("${acquisition.queued} files queued · Waiting for file $next…")
+            onStatus("${multipartProgress(current, acquisition)} · Waiting for file $next…")
             return if (entry.manualOnly) MetaReadyResult.Failure("link_timeout", fileGuidance(entry)) else null
         }
         onStatus(if (current == null) "Importing the ready archive…"
@@ -496,13 +499,20 @@ internal object MetaReadyPickup {
             entry.acquisition?.next(page.parts.map { it.index }, completed)
         } else page.parts.firstOrNull { it.index !in completed }?.index
         if (next == null) return null
+        val progress = entry.acquisition?.let { acquisition ->
+            entry.collection?.let { multipartProgress(it, acquisition) }
+        } ?: "${completed.size} of ${page.parts.size} files imported"
         if (entry.selectedPart != null && entry.gestureRecovery.retried)
-            return "${completed.size} of ${page.parts.size} files imported. File $next has not arrived yet."
-        if (entry.selectedPart == null && entry.trustedFilesOnly && entry.uncertainPart != null)
-            return "${completed.size} of ${page.parts.size} files imported. Tap Download for file $next on the provider page."
+            return "$progress. File $next has not arrived yet."
+        if (entry.selectedPart == null && entry.manualOnly && entry.uncertainPart != null)
+            return "$progress. Tap Download for file $next on the provider page."
+        if (entry.acquisition != null) return "$progress. The provider hasn’t delivered file $next."
         return metaFileGestureGuidance(next, page.parts.size, completed.size)
     }
 
+    private fun multipartProgress(collection: MetaArchiveCollection, acquisition: MetaMultipartAcquisition?): String =
+        acquisition?.progress(collection.page.parts.size, collection.completed, MetaArchiveRunner.states.value)
+            ?: collection.progress()
 
     /** Failed navigations do not generate DownloadListener callbacks. Keep their exact selected URL. */
     fun httpPartFailure(web: WebView, url: String, status: Int): String? {
@@ -813,11 +823,13 @@ internal object MetaReadyPickup {
                                     handoffDeadline = SystemClock.elapsedRealtime() + 20_000L
                                 }
                             }
+                            val progress = multipartProgress(current, acquisition)
                             onStatus(when {
-                                blockedFile != null -> "${current.progress()} · Waiting for ${entry.guide.provider} to enable Download for file $blockedFile…"
-                                entry.gestureRecovery.offered -> fileGuidance(entry) ?: "${current.progress()} · Waiting for the provider…"
-                                else -> entry.selectedPart?.let { "${current.progress()} · Waiting for file $it…" }
-                                    ?: fileGuidance(entry) ?: "${current.progress()} · Checking the next file…"
+                                blockedFile != null -> "$progress · Waiting for ${entry.guide.provider} to enable Download for file $blockedFile…"
+                                entry.gestureRecovery.offered -> fileGuidance(entry) ?: "$progress · Waiting for the provider…"
+                                entry.selectedPart != null -> "$progress · Waiting for file ${entry.selectedPart}…"
+                                entry.manualOnly -> fileGuidance(entry) ?: progress
+                                else -> "$progress · Checking the next file…"
                             })
                         } else if (verifyingFiles && session?.profile == entry.profile && entry.selectedPart == null) {
                             onStatus("Waiting for ${entry.guide.provider} to finish listing the archive files…")

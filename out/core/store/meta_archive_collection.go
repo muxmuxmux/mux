@@ -41,8 +41,48 @@ func (s *Store) LookupMetaArchiveCollection(ctx context.Context, owner, key, man
 			return FileArchiveHistory{}, false, ErrMetaArchiveCollection
 		}
 	}
+	if _, err = recoverObservedMetaArchiveState(&row); err != nil {
+		return FileArchiveHistory{}, false, err
+	}
 
 	return row, true, nil
+}
+
+// Earlier builds could replace a stored collection's state with a ready-card
+// observation. Recover it only from its own numbered parts and durable receipts.
+func recoverObservedMetaArchiveState(row *FileArchiveHistory) (bool, error) {
+	if row.State != "ready" {
+		return false, nil
+	}
+	if !validMetaCollection(row.Key, row.ManifestDigest, row.PartCount) || len(row.Parts) != row.PartCount {
+		return false, ErrMetaArchiveCollection
+	}
+	completed := 0
+	for index, part := range row.Parts {
+		if part.Index != index+1 {
+			return false, ErrMetaArchiveCollection
+		}
+		switch part.State {
+		case "imported", "checked":
+			if part.ImportedAt <= 0 || !validLinkedInDigest(part.ContentDigest) {
+				return false, ErrMetaArchiveCollection
+			}
+			completed++
+		default:
+			if part.ImportedAt != 0 || part.ContentDigest != "" {
+				return false, ErrMetaArchiveCollection
+			}
+		}
+	}
+	allParts := completed == row.PartCount
+	if row.CompletedParts != completed || (row.ImportedAt > 0) != allParts || row.ImportedAt < 0 {
+		return false, ErrMetaArchiveCollection
+	}
+	row.State = "partial"
+	if allParts {
+		row.State = "complete"
+	}
+	return true, nil
 }
 
 // MetaArchiveCollection starts or reads an immutable collection. Callers without a provider
@@ -93,6 +133,15 @@ func (s *Store) metaArchiveCollection(ctx context.Context, owner, key, manifest 
 	if row.ManifestDigest != "" {
 		if row.ManifestDigest != manifest || row.PartCount != count || create && row.OperationBinding != operation {
 			return FileArchiveHistory{}, ErrMetaArchiveCollection
+		}
+		recovered, err := recoverObservedMetaArchiveState(&row)
+		if err != nil {
+			return FileArchiveHistory{}, err
+		}
+		if recovered && create {
+			if err = saveArchiveHistory(ctx, tx, id, row); err != nil {
+				return FileArchiveHistory{}, err
+			}
 		}
 	} else {
 		if row.ImportedAt != 0 {

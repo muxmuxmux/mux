@@ -265,31 +265,39 @@ fun ComposerMediaButtons(
             voiceDraft = null
         }
     }
-    // Talk mode (talk-mode.md): the floating mux button can open a chat with it on.
     val floating = LocalFloatingMuxAI.current
     var talk by remember { mutableStateOf(TalkLaunch.take(conversationId)) }
-    var listenOnEntry by remember(conversationId) { mutableStateOf(false) }
-    val launcherProfile = floating?.state?.launcherListeningProfile
-    LaunchedEffect(launcherProfile, talkMux) {
-        if (launcherProfile == null || !talkMux || floating == null ||
-            !floating.state.takeLauncherListening(floating.profileId)) return@LaunchedEffect
-        if (!FloatingMuxAIPage.foreground.value || FloatingMuxAIPage.profile.value != floating.profileId ||
-            IncognitoState.on || !recorder.available || talk || voice != null) return@LaunchedEffect
-        if (recorder.captureInProgress || AppBusy.kinds().any { it == "Talk" || it == "voice note" }) {
-            floating.state.finishLauncherTalk("The microphone is already in use.")
-            return@LaunchedEffect
-        }
-        if (floating.state.startLauncherTalk()) {
-            listenOnEntry = true
-            talk = true
-        }
+    var listeningProfile by remember(conversationId) { mutableStateOf<String?>(null) }
+
+    fun muxTalkProfile(): String? = FloatingMuxAIPage.profile.value?.takeIf { active ->
+        talkMux && FloatingMuxAIPage.foreground.value && !IncognitoState.on &&
+            (floating == null || active == floating.profileId)
     }
-    val floatingTalk = floating?.state?.talkRequest ?: 0
-    LaunchedEffect(floatingTalk) {
-        if (floatingTalk > 0 && talkMux && recorder.available && floating?.state?.takeTalk() == true) {
-            voice?.close()
-            talk = true
+
+    fun muxTalkFailure(message: String) {
+        talk = false
+        listeningProfile = null
+        if (floating != null) floating.state.finishTalkWithError(message) else onError(message)
+    }
+
+    fun startMuxTalk() {
+        val active = muxTalkProfile()
+        if (active == null || !recorder.available) {
+            floating?.state?.stopTalk()
+            return
         }
+        if (talk) return
+        if (recorder.captureInProgress || voice != null || AppBusy.kinds().any { it == "Talk" || it == "voice note" }) {
+            muxTalkFailure("The microphone is already in use.")
+            return
+        }
+        listeningProfile = active
+        talk = true
+    }
+
+    val floatingTalk = floating?.state?.talkRequest ?: 0
+    LaunchedEffect(floatingTalk, talkMux) {
+        if (floatingTalk > 0 && talkMux && floating?.state?.takeTalk() == true) startMuxTalk()
     }
     var talkFor by remember { mutableStateOf(conversationId) }
     // Without a recorder (desktop) there is no talk area, so the composer stays as it is.
@@ -518,18 +526,19 @@ fun ComposerMediaButtons(
                 if (floating != null) floating.send(api, target, text)
                 else api.sendMessage(target, text, replyTo(), profileId = profileId)
             }.also { if (it == null) onSent() } },
-            onExit = { talk = false; listenOnEntry = false; floating?.state?.stopTalk() },
+            onExit = { talk = false; listeningProfile = null; floating?.state?.stopTalk() },
             onSettings = { openTalkSettings?.invoke() },
-            listenOnEntry = listenOnEntry,
+            listenOnEntry = listeningProfile != null,
             consumeListeningRequest = {
-                listenOnEntry = false
-                floating != null && FloatingMuxAIPage.foreground.value &&
-                    FloatingMuxAIPage.profile.value == floating.profileId && !IncognitoState.on
+                val allowed = listeningProfile != null && listeningProfile == muxTalkProfile()
+                listeningProfile = null
+                if (!allowed) {
+                    talk = false
+                    floating?.state?.stopTalk()
+                }
+                allowed
             },
-            onLauncherCaptureFailure = { message ->
-                talk = false
-                floating?.state?.finishLauncherTalk(message)
-            })
+            onInitialCaptureFailure = ::muxTalkFailure)
         return
     }
 
@@ -572,8 +581,14 @@ fun ComposerMediaButtons(
             if (overflow.isNotEmpty()) tool(Glyphs.Add, "More attachments") { sheet = true }
             tool(Glyphs.Smiley, "Emoji") { pending = Pending.Emoji }
             if (mic) tool(Glyphs.Talk, "Talk mode") {
-                voice?.close()
-                if (floating != null) floating.talk() else talk = true
+                when {
+                    floating != null -> floating.talk()
+                    talkMux -> startMuxTalk()
+                    else -> {
+                        voice?.close()
+                        talk = true
+                    }
+                }
             }
             if (mic) tool(Glyphs.Mic, "Record voice") {
                 if (voice == null) {

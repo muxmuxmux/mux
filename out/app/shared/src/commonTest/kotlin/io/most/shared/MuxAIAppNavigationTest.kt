@@ -1,6 +1,12 @@
 package io.most.shared
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,6 +25,64 @@ class MuxAIAppNavigationTest {
             put("item_id", "reply")
             put("text", text)
         }
+
+    @Test fun ordinaryAndSettingsPagesUseActualSharedRoutes() {
+        assertEquals(Screen.Settings, MuxAIAppDestination("settings").screen())
+        for (section in SettingsSection.entries) {
+            assertEquals(section.target.screen(), MuxAIAppDestination("settings", key = section.key).screen())
+        }
+        assertNull(MuxAIAppDestination("settings", key = "https://example.com").screen())
+        assertNull(MuxAIAppDestination("calendar_date", day = 0).screen(calendarAvailable = false))
+        assertEquals(Screen.CalendarDate(0), MuxAIAppDestination("calendar_date", day = 0).screen(calendarAvailable = true))
+        assertEquals(Screen.HubChannel(CalendarChannel), MuxAIAppDestination("calendar").screen(calendarAvailable = true))
+        assertEquals(Screen.GraphNetwork(), MuxAIAppDestination("graph").screen())
+        assertEquals(Screen.HubChannel(RailFilter.FollowUps.channel), MuxAIAppDestination("matters").screen())
+        assertEquals(Screen.AccountSettings("fixture-account"), MuxAIAppDestination("account", key = "fixture-account").screen())
+        assertEquals(Screen.FollowUpDetail(9), MuxAIAppDestination("matter", 9).screen())
+        assertEquals(Screen.GraphMap(focusPerson = 9), MuxAIAppDestination("person_map", 9).screen())
+        assertNull(MuxAIAppDestination("account").screen())
+        assertNull(MuxAIAppDestination("login").screen())
+    }
+
+    @Test fun futureEventRequiresOneExactVisibleOccurrenceBeforeNavigation() = runTest {
+        val start = 1_800_000_000_000L
+        val target = MuxAIAppCalendarEvent("fixture-account", "7", "e1", 9, start, start, start + 60_000)
+        val destination = MuxAIAppDestination("calendar_event", id = 11, event = target)
+        val expected = CalendarOccurrence("e1", "7", start, start + 60_000)
+        val oldAccess = CalendarHook.access.value
+        val oldOccurrences = CalendarHook.occurrences
+        var workspace = WorkspaceCalendar("7", accountId = target.accountId, shown = true)
+        var occurrences = emptyList<CalendarOccurrence>()
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("calendar.workspace", method)
+                assertEquals(JsonPrimitive("work"), params["profile_id"])
+                return MostJson.encodeToJsonElement(CalendarWorkspace(listOf(workspace)))
+            }
+        })
+        try {
+            CalendarHook.access.value = CalendarAccess.On
+            CalendarHook.occurrences = { ids, _, _, _ ->
+                assertEquals(setOf("7"), ids)
+                occurrences
+            }
+            occurrences = listOf(expected.copy(providerStart = start + 1))
+            assertNull(destination.verifiedScreen(api, "work", "work"))
+            occurrences = listOf(expected, expected)
+            assertNull(destination.verifiedScreen(api, "work", "work"))
+            occurrences = listOf(expected)
+            workspace = workspace.copy(shown = false)
+            assertNull(destination.verifiedScreen(api, "work", "work"))
+            workspace = workspace.copy(shown = true)
+            assertEquals(Screen.CalendarEventDetails("work",
+                CalendarEventReference.Occurrence(expected, target.accountId, localZoneId())),
+                destination.verifiedScreen(api, "work", "work"))
+        } finally {
+            CalendarHook.access.value = oldAccess
+            CalendarHook.occurrences = oldOccurrences
+        }
+    }
 
     @Test fun fullChatHandsTheSameRunningConversationToFloatingWithoutListening() {
         val chat = MuxAIChatState().apply { bind(42) }

@@ -134,7 +134,11 @@ func (s *Store) ObserveFileArchive(ctx context.Context, owner string, observatio
 	if err != nil {
 		return err
 	}
-	row.State = observation.State
+	if row.ManifestDigest == "" {
+		row.State = observation.State
+	} else if _, err = recoverObservedMetaArchiveState(&row); err != nil {
+		return err
+	}
 	if observation.Requested != "" {
 		row.Requested = observation.Requested
 	}

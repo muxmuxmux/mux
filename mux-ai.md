@@ -1656,11 +1656,20 @@ internal system prompts nor unrelated messages.
 
 ### Opening screens from Mux AI
 
-Ask Mux AI to open a conversation, a known person's profile, or Map. It can use
-local search to find the exact destination in the active profile. If a name
-matches several destinations, it asks which one to open. Navigation is available
-to your direct requests in the open Mux AI chat. Content from another person,
-a webpage, a tool result, or background processing cannot request navigation.
+Ask Mux AI to open a conversation, a contact's profile or activity, a Calendar
+date or event, Map, Graph, Settings, or another ordinary view such as Inbox,
+Photos, Matters, Accounts, People, or a named filter or Settings section.
+Mux AI uses current-profile lookups for an exact saved conversation, person,
+Matter or account. Calendar event navigation requires the exact event and
+calendar from that lookup. The app verifies the occurrence again when opening
+it. If a name matches several destinations, Mux AI asks which one to open.
+An unavailable view does not fall back to a different destination.
+
+Navigation is available to your direct requests in the open Mux AI chat with
+a tool-capable provider. Content from another person, a webpage, a tool result,
+or background processing cannot request navigation. Opening a page does not
+enter a login or pairing flow, open an editor for a new action, grant access,
+or change a setting.
 
 When a request opens a screen from the full chat, that screen replaces the chat
 view and the same Mux AI conversation opens beside it in the floating panel.
@@ -1672,14 +1681,14 @@ leaves the current screen in place. Navigation stays inside Mux.
 ### Floating Mux AI
 
 **Settings → Mux AI → Floating Mux AI** enables a round bubble inside the Mux window. It stays
-visible while navigating and can move to either edge. Tap the bubble to open or close the existing
-Mux AI chat. The panel opens beside the bubble when there is space and above or below it in a
+visible while navigating and can move to either edge. Its single-color chat icon opens
+the existing Mux AI chat and changes to a close icon while the panel is open. The panel opens beside the bubble when there is space and above or below it in a
 narrow window. The bubble remains visible in either state. Back closes the panel and leaves the
-current page in place. On a device with a recorder, tapping a closed bubble opens Talk
-and starts listening with the usual microphone permission. Tap the Talk area to send
-what you said, or cancel to discard it. The text composer is available when you leave
-Talk, when the microphone is unavailable, or while another recording is in use.
-Opening the chat through a navigation handoff or restoring the app does not start recording.
+current page in place. Opening the panel leaves the microphone off. On a device
+with a recorder, tap the **Talk mode** icon in the Mux AI composer to start
+listening with the usual microphone permission. Tap the Talk
+area to send what you said or cancel to discard it. The text composer is
+available when you leave Talk or when the microphone is unavailable.
 
 The chat uses Mux's normal microphone consent and the shared Talk composer. Leaving the app
 collapses the chat and stops capture. The app clears page context when it loses foreground.

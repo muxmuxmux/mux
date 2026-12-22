@@ -112,3 +112,120 @@ func TestMetaCollectionRejectsUnacceptedUnknownAndUnboundParts(t *testing.T) {
 		t.Fatalf("unattempted collection became public import history: %+v %v", rows, err)
 	}
 }
+
+func TestMetaCollectionProviderObservationKeepsImportState(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t)
+	owner := "messenger:provider-observation-fixture"
+	if err := s.UpsertAccount(ctx, &Account{ID: owner, Network: "messenger", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AcceptFileExport(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	key, manifest := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if _, err := s.MetaArchiveCollection(ctx, owner, key, manifest, 2); err != nil {
+		t.Fatal(err)
+	}
+	observation := FileArchiveHistory{Key: key, State: "ready", Requested: "2026-01-02"}
+	if err := s.ObserveFileArchive(ctx, owner, observation); err != nil {
+		t.Fatal(err)
+	}
+	// The runner reads this exact collection before making its first network request.
+	row, err := s.InspectMetaArchiveCollection(ctx, owner, key, manifest, 2)
+	if err != nil || row.State != "partial" || row.CompletedParts != 0 || row.Requested != observation.Requested {
+		t.Fatalf("pending parts after provider ready observation: %+v %v", row, err)
+	}
+	receipt := MetaArchiveReceipt{CollectionKey: key, ManifestDigest: manifest, PartIndex: 1, PartCount: 2, ContentDigest: strings.Repeat("c", 64)}
+	observeResult := make(chan error, 1)
+	go func() { observeResult <- s.ObserveFileArchive(ctx, owner, observation) }()
+	_, _, importErr := s.ApplyReadyMetaArchive(ctx, owner, []DirectoryEntry{}, receipt, true)
+	if observeErr := <-observeResult; importErr != nil || observeErr != nil {
+		t.Fatalf("concurrent observation and import: %v %v", observeErr, importErr)
+	}
+	row, err = s.InspectMetaArchiveCollection(ctx, owner, key, manifest, 2)
+	if err != nil || row.State != "partial" || row.CompletedParts != 1 ||
+		row.Parts[0].ContentDigest != receipt.ContentDigest || row.Parts[1].State != "pending" {
+		t.Fatalf("one part after overlapping observation: %+v %v", row, err)
+	}
+	receipt.PartIndex, receipt.ContentDigest = 2, strings.Repeat("d", 64)
+	if _, _, err = s.ApplyReadyMetaArchive(ctx, owner, []DirectoryEntry{}, receipt, true); err != nil {
+		t.Fatal(err)
+	}
+	observation.State, observation.Expires = "unavailable", "2026-01-03"
+	if err = s.ObserveFileArchive(ctx, owner, observation); err != nil {
+		t.Fatal(err)
+	}
+	row, err = s.InspectMetaArchiveCollection(ctx, owner, key, manifest, 2)
+	if err != nil || row.State != "complete" || row.CompletedParts != 2 ||
+		row.Expires != observation.Expires || row.Parts[1].ContentDigest != receipt.ContentDigest {
+		t.Fatalf("completed collection after availability observation: %+v %v", row, err)
+	}
+}
+
+func TestMetaCollectionRecoversExactLegacyReadyRow(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t)
+	owner := "messenger:legacy-ready-fixture"
+	if err := s.UpsertAccount(ctx, &Account{ID: owner, Network: "messenger", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AcceptFileExport(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	key, manifest := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if _, err := s.MetaArchiveCollection(ctx, owner, key, manifest, 2); err != nil {
+		t.Fatal(err)
+	}
+	id := FileImportAccountID(owner)
+	markObserved := func() {
+		t.Helper()
+		if _, err := s.DB.ExecContext(ctx, "UPDATE most_source_state SET value=json_set(value,'$.state','ready') WHERE account_id=? AND key=?",
+			id, fileArchiveHistoryPrefix+key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	markObserved()
+	row, err := s.InspectMetaArchiveCollection(ctx, owner, key, manifest, 2)
+	if err != nil || row.State != "partial" || row.CompletedParts != 0 {
+		t.Fatalf("legacy zero-receipt collection: %+v %v", row, err)
+	}
+	raw, err := archiveHistoryRow(ctx, s.queryer(), id, key)
+	if err != nil || raw.State != "ready" {
+		t.Fatalf("inspection wrote to history: %+v %v", raw, err)
+	}
+	receipt := MetaArchiveReceipt{CollectionKey: key, ManifestDigest: manifest, PartIndex: 1, PartCount: 2, ContentDigest: strings.Repeat("c", 64)}
+	if _, _, err = s.ApplyReadyMetaArchive(ctx, owner, []DirectoryEntry{}, receipt, true); err != nil {
+		t.Fatal(err)
+	}
+	markObserved()
+	if _, err = s.InspectMetaArchiveCollection(ctx, owner, key, strings.Repeat("d", 64), 2); err != ErrMetaArchiveCollection {
+		t.Fatalf("changed manifest was admitted: %v", err)
+	}
+	row, found, err := s.LookupMetaArchiveCollection(ctx, owner, key, manifest, 2)
+	if err != nil || !found || row.State != "partial" || row.CompletedParts != 1 ||
+		row.Parts[0].ContentDigest != receipt.ContentDigest || row.Parts[1].State != "pending" {
+		t.Fatalf("legacy partial lookup: %+v %v %v", row, found, err)
+	}
+	receipt.PartIndex, receipt.ContentDigest = 2, strings.Repeat("e", 64)
+	if _, _, err = s.ApplyReadyMetaArchive(ctx, owner, []DirectoryEntry{}, receipt, true); err != nil {
+		t.Fatal(err)
+	}
+	markObserved()
+	row, err = s.MetaArchiveCollection(ctx, owner, key, manifest, 2)
+	if err != nil || row.State != "complete" || row.CompletedParts != 2 || row.ImportedAt == 0 {
+		t.Fatalf("legacy completed collection: %+v %v", row, err)
+	}
+	raw, err = archiveHistoryRow(ctx, s.queryer(), id, key)
+	if err != nil || raw.State != "complete" || raw.Parts[1].ContentDigest != receipt.ContentDigest {
+		t.Fatalf("exact reopening did not preserve completed receipt: %+v %v", raw, err)
+	}
+	markObserved()
+	if _, err = s.DB.ExecContext(ctx, "UPDATE most_source_state SET value=json_set(value,'$.parts[1].content_digest','bad') WHERE account_id=? AND key=?",
+		id, fileArchiveHistoryPrefix+key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.InspectMetaArchiveCollection(ctx, owner, key, manifest, 2); err != ErrMetaArchiveCollection {
+		t.Fatalf("malformed receipt was promoted to complete: %v", err)
+	}
+}

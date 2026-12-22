@@ -37,27 +37,29 @@ class FloatingMuxAITest {
         assertFalse(state.chatOpen)
     }
 
-    @Test fun onlyManualActivationRequestsListeningOnceForItsOwnProfile() {
+    @Test fun openingTheBubbleAndNavigationStayQuietUntilTalkIsTapped() {
         val state = FloatingMuxAIState()
-        state.openFromLauncher("work")
-        assertTrue(state.expanded)
-        assertTrue(state.takeLauncherListening("work"))
-        assertFalse(state.takeLauncherListening("work"))
-        // An already open panel does not request another capture.
-        state.openFromLauncher("work")
-        assertFalse(state.takeLauncherListening("work"))
-
-        state.collapse()
-        state.openFromLauncher("work")
-        assertFalse(state.takeLauncherListening("other"))
-        assertFalse(state.takeLauncherListening("work"))
-
-        state.collapse()
-        state.openFromLauncher("work")
-        state.collapse()
-        assertFalse(state.takeLauncherListening("work"))
-        state.openFromNavigation(42)
-        assertFalse(state.takeLauncherListening("work"))
+        val panel = FloatingMuxAIContent(state, "work")
+        try {
+            FloatingMuxAIPage.setMuxForeground(true)
+            FloatingMuxAIPage.publish(null, "work")
+            state.open()
+            assertFalse(state.takeTalk())
+            state.collapse()
+            state.openFromNavigation(42)
+            assertFalse(state.takeTalk())
+            FloatingMuxAIContent(state, "other").talk()
+            assertFalse(state.takeTalk())
+            panel.talk()
+            assertTrue(state.takeTalk())
+            assertFalse(state.takeTalk())
+            panel.talk()
+            state.collapse()
+            assertFalse(state.takeTalk())
+        } finally {
+            FloatingMuxAIPage.setMuxForeground(false)
+            FloatingMuxAIPage.publish(null, null)
+        }
     }
 
     @Test fun talkExpandsTheSamePanelAndIsConsumedOnlyOnce() {

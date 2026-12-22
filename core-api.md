@@ -247,8 +247,11 @@ response or event carries a credential.
 - `muxai.take_navigation` is the app's single-use readback for a foreground Mux AI navigation
   request. It takes `conversation_id`, `profile_id` and `turn_id` from the corresponding event.
   Core rechecks the active profile, privacy, foreground, and destination identity. It returns
-  `kind` (`conversation`, `person`, or `map`) with the exact local `id` and title when applicable,
-  or null if no matching request is available. It does not accept a caller-supplied destination.
+  a typed `kind` with the exact local `id` and title when applicable. A Settings
+  section or account includes its stable `key`, a Calendar date includes `day`
+  (days since the Unix epoch), and an event includes its exact account,
+  calendar, native event and occurrence time. A missing or expired request
+  returns null. It does not accept a caller-supplied destination.
 - `muxai.resolve_link` takes the assistant's signed `local_link` and the active `profile_id`.
   It validates the exact source account, conversation and target against current local data, then
   returns a `person_id`, or a `conversation_id` and title with an item anchor when applicable.

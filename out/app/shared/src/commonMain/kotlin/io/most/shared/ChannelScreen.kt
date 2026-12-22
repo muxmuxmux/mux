@@ -590,25 +590,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         CompositionLocalProvider(LocalAudioPlayer provides rememberAudioPlayer()) {
         ChatThreadBody(padding) {
-            if (floating != null) {
-                val talkAvailable = rememberVoiceRecorder().available
-                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = floating::talk,
-                        enabled = talkAvailable && conv != null && features.known && !features.incognito &&
-                            !floating.state.talkPending && !floating.state.showingTalk) {
-                        Text(if (talkAvailable) "Talk" else "Talk unavailable")
-                    }
-                    TextButton(onClick = onBack) { Text("Close") }
-                }
-                floating.state.talkStatus?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp))
-                }
+            floating?.state?.talkStatus?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp))
             }
             if (channelUnavailable && !loadingLatest && latestLoadError == null) {
                 Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("This conversation is no longer available.", style = MaterialTheme.typography.bodyLarge)
-                    TextButton(onClick = onBack) { Text("Back") }
+                    if (floating == null) TextButton(onClick = onBack) { Text("Back") }
                 }
                 return@ChatThreadBody
             }
