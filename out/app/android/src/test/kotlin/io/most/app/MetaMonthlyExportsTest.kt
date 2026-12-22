@@ -1,6 +1,7 @@
 package io.most.app
 
 import io.most.shared.AccountExportGuide
+import io.most.shared.PageControl
 import io.most.shared.PageSnapshot
 import java.time.Instant
 import java.time.LocalDate
@@ -56,6 +57,65 @@ class MetaMonthlyExportsTest {
         assertFalse(MetaCoreExportStatus("", "").canSubmit)
         assertFalse(MetaCoreExportStatus("complete", "sign_in").canSubmit)
         assertFalse(MetaCoreExportStatus("waiting", "error").canSubmit)
+    }
+
+    @Test fun confirmedOneTimeReceiptKeepsSameOwnerMonthlyProgressAndActiveImport() {
+        val previous = schedule.copy(
+            attempt = MetaMonthlyAttempt("2026-02-27", "2026-02-28", 1_000L),
+            lastRequested = MetaRequestedExport("2026-01-31", "2026-01-01", "2026-01-30"),
+            importedReadyOperation = "earlier-import",
+        )
+        val explicitFriends = schedule.copy(
+            session = "rotated", allInformation = false, coveredThrough = "2026-03-01", nextRequest = "2026-04-02",
+            lastRequested = MetaRequestedExport("2026-03-02", null, "2026-03-02"),
+        )
+        val activeImport = MetaCoreExportStatus("waiting", "reauth_required", "earlier-import")
+        val plan = planMetaConfirmedReceipt(previous, explicitFriends, activeImport)
+        assertEquals(MetaConfirmedReceiptPlan(previous.copy(session = "rotated"), acceptSetup = false), plan)
+        assertEquals(plan, planMetaConfirmedReceipt(requireNotNull(plan).schedule, explicitFriends, activeImport))
+        assertFalse(requireNotNull(planMetaConfirmedReceipt(previous, explicitFriends,
+            MetaCoreExportStatus("complete", ""))).acceptSetup)
+        assertNull(planMetaConfirmedReceipt(previous.copy(providerProfile = "another-profile"), explicitFriends, activeImport))
+        assertNull(planMetaConfirmedReceipt(previous.copy(owner = "another-owner"), explicitFriends, activeImport))
+    }
+
+    @Test fun firstConfirmedReceiptEnablesSetupOnlyUntilCoreRecordsIt() {
+        val connected = schedule.copy(monthlyEnabled = false, coveredThrough = "", nextRequest = "")
+        val first = planMetaConfirmedReceipt(connected, schedule, MetaCoreExportStatus("connected", ""))
+        assertEquals(MetaConfirmedReceiptPlan(schedule, acceptSetup = true), first)
+        assertEquals(MetaConfirmedReceiptPlan(schedule, acceptSetup = false),
+            planMetaConfirmedReceipt(requireNotNull(first).schedule, schedule, MetaCoreExportStatus("waiting", "")))
+    }
+
+    @Test fun currentActivityFriendsReceiptCanBeRetriedAfterControlsRerender() {
+        val card = """
+            Alice Example (Facebook)
+            Friends
+            Export to Device · Once · JSON
+            Requested on 2/28/26
+            Cancel
+        """.trimIndent()
+        val preparing = "Your information is being prepared for export."
+        val page = PageSnapshot(
+            listOf(PageControl(3, "button", "Create export"), PageControl(4, "button", "Cancel")),
+            "Export your information\nCurrent activity\nRequested\n$preparing\n$card",
+            facebook.url, dialogOpen = true, facebookExportActivity = true,
+        )
+        val rerender = page.copy(controls = page.controls.map { it.copy(i = it.i + 10) })
+        assertTrue(isNewFacebookExportReceipt("Alice Example", page, LocalDate.parse("2026-02-27")))
+        assertTrue(sameMetaRequestedReceipt(facebook, "Alice Example", page, rerender))
+        assertFalse(sameMetaRequestedReceipt(facebook, "Alice Example", page,
+            rerender.copy(text = rerender.text.replace("Friends", "Messages"))))
+        assertFalse(sameMetaRequestedReceipt(facebook, "Alice Example", page,
+            rerender.copy(text = rerender.text.replace("2/28/26", "2/27/26"))))
+        assertFalse(sameMetaRequestedReceipt(facebook, "Alice Example", page,
+            rerender.copy(text = rerender.text.replace("Alice Example", "Bob Example"))))
+        val reopened = scanProviderExports(facebook, "Alice Example", ProviderExportDocument(
+            1, rerender, listOf(ProviderExportCardSnapshot(card, "Requested", listOf(14), preparing)),
+        ))
+        assertEquals(ProviderExportState.Processing, reopened.state)
+        assertTrue(reopened.hasPendingRequest)
+        assertEquals(null, reopened.entries.single().control)
     }
 
     @Test fun receiptUsesExactProfileFormatAndDateOnProviderPage() {

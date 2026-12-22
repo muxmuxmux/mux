@@ -90,6 +90,23 @@ internal data class MetaCoreExportStatus(val state: String, val issue: String, v
     val canSubmit: Boolean get() = (state == "waiting" || state == "complete") && issue.isEmpty()
 }
 
+internal data class MetaConfirmedReceiptPlan(val schedule: MetaMonthlySchedule, val acceptSetup: Boolean)
+
+internal fun planMetaConfirmedReceipt(
+    previous: MetaMonthlySchedule?, firstSetup: MetaMonthlySchedule, status: MetaCoreExportStatus,
+): MetaConfirmedReceiptPlan? {
+    if (previous != null && (previous.owner != firstSetup.owner || previous.network != firstSetup.network ||
+            previous.providerProfile != firstSetup.providerProfile)) return null
+    val schedule = if (previous?.monthlyEnabled == true && status.hasConsent)
+        previous.copy(session = firstSetup.session) else firstSetup
+    return MetaConfirmedReceiptPlan(schedule, status.state !in setOf("waiting", "complete"))
+}
+
+private enum class MetaReceiptSaveIssue {
+    receipt_account, receipt_date, receipt_scope, receipt_other_owner, receipt_status,
+    receipt_schedule, receipt_core, receipt_observation,
+}
+
 internal data class MetaSession(val profile: String, val session: String)
 
 private fun metaDigest(value: String): String =
@@ -131,7 +148,11 @@ internal fun parseMetaReceiptDate(date: String): LocalDate? =
         runCatching { LocalDate.parse(date, formatter) }.getOrNull()
     }
 
-internal fun metaRequestedDate(guide: AccountExportGuide, accountName: String, page: PageSnapshot): LocalDate? {
+private data class MetaRequestedReceipt(val date: LocalDate, val information: String)
+
+private fun metaRequestedReceipt(
+    guide: AccountExportGuide, accountName: String, page: PageSnapshot,
+): MetaRequestedReceipt? {
     if (accountName.isBlank() || !exportPolicy(guide).acceptsSetup(page.url)) return null
     val lines = page.text.lineSequence().map { it.metaLine() }.filter(String::isNotEmpty).toList()
     val profile = "${accountName.metaLine()} (${guide.provider})"
@@ -140,9 +161,21 @@ internal fun metaRequestedDate(guide: AccountExportGuide, accountName: String, p
     }
     val card = lines.indices.singleOrNull { lines[it] == profile } ?: return null
     if (lines.getOrNull(card + 2) != "Export to Device · Once · JSON") return null
+    val information = lines.getOrNull(card + 1) ?: return null
     val date = lines.getOrNull(card + 3)?.takeIf { it.startsWith("Requested on ") }?.removePrefix("Requested on ")
         ?: return null
-    return parseMetaReceiptDate(date)
+    return parseMetaReceiptDate(date)?.let { MetaRequestedReceipt(it, information) }
+}
+
+internal fun metaRequestedDate(guide: AccountExportGuide, accountName: String, page: PageSnapshot): LocalDate? =
+    metaRequestedReceipt(guide, accountName, page)?.date
+
+internal fun sameMetaRequestedReceipt(
+    guide: AccountExportGuide, accountName: String, original: PageSnapshot, current: PageSnapshot,
+): Boolean {
+    if (original.url != current.url || original.account != current.account) return false
+    val confirmed = metaRequestedReceipt(guide, accountName, original) ?: return false
+    return metaRequestedReceipt(guide, accountName, current) == confirmed
 }
 
 private fun isMetaSignIn(guide: AccountExportGuide, url: String): Boolean =
@@ -215,36 +248,60 @@ internal object MetaMonthlyExports {
         allInformation: Boolean,
         page: PageSnapshot,
     ): Boolean = lock.withLock {
-        if (accountId.isBlank() || guide == AccountExportGuide.LinkedIn) return@withLock false
-        val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } ?: return@withLock false
-        if (!verifyMetaExportProfile(accountId, session.profile)) return@withLock false
-        val date = metaRequestedDate(guide, accountName, page) ?: return@withLock false
+        fun failed(issue: MetaReceiptSaveIssue): Boolean {
+            providerExportLog(guide.network, "provider page detection detector=Receipt result=SaveFailed issue=${issue.name}")
+            return false
+        }
+        if (accountId.isBlank() || guide == AccountExportGuide.LinkedIn)
+            return@withLock failed(MetaReceiptSaveIssue.receipt_account)
+        val session = withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) }
+            ?: return@withLock failed(MetaReceiptSaveIssue.receipt_account)
+        val verified = try { verifyMetaExportProfile(accountId, session.profile) }
+        catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            false
+        }
+        if (!verified) return@withLock failed(MetaReceiptSaveIssue.receipt_account)
+        val date = metaRequestedDate(guide, accountName, page) ?: return@withLock failed(MetaReceiptSaveIssue.receipt_date)
         val today = LocalDate.now()
-        if (date < today.minusDays(1) || date > today) return@withLock false
+        if (date < today.minusDays(1) || date > today) return@withLock failed(MetaReceiptSaveIssue.receipt_date)
         val storage = preferences(context)
         val previous = storage.schedule(accountId)
-        if (previous != null && (previous.network != guide.network || previous.providerProfile != session.profile)) return@withLock false
-        if (previous?.monthlyEnabled == true && exportStatus(accountId)?.hasConsent == true) return@withLock false
-        for (other in storage.schedules()) {
-            if (other.owner != accountId && other.providerProfile == session.profile &&
-                exportStatus(other.owner)?.hasConsent == true
-            ) return@withLock false
-        }
-        // Include the request day in the first follow-up, since the first export may cover part of it.
-        val schedule = MetaMonthlySchedule(
+        val status = exportStatus(accountId) ?: return@withLock failed(MetaReceiptSaveIssue.receipt_status)
+        // Include the request day in the first follow-up, since its export may cover part of it.
+        val firstSetup = MetaMonthlySchedule(
             guide.network, accountId, accountName, session.profile, session.session, allInformation,
             date.minusDays(1).toString(), date.plusMonths(1).toString(),
             lastRequested = MetaRequestedExport(date.toString(), null, date.toString()),
         )
-        if (!storage.save(schedule)) return@withLock false
+        val plan = planMetaConfirmedReceipt(previous, firstSetup, status)
+            ?: return@withLock failed(MetaReceiptSaveIssue.receipt_scope)
+        for (other in storage.schedules()) {
+            if (other.owner == accountId || other.providerProfile != session.profile) continue
+            val otherStatus = exportStatus(other.owner) ?: return@withLock failed(MetaReceiptSaveIssue.receipt_status)
+            if (otherStatus.hasConsent) return@withLock failed(MetaReceiptSaveIssue.receipt_other_owner)
+        }
+        if (withContext(Dispatchers.Main.immediate) { currentMetaSession(guide) } != session)
+            return@withLock failed(MetaReceiptSaveIssue.receipt_account)
+        if (plan.schedule != previous && !storage.save(plan.schedule))
+            return@withLock failed(MetaReceiptSaveIssue.receipt_schedule)
+        if (plan.acceptSetup) {
+            try {
+                AndroidCore.call("directory.accept_export", buildJsonObject { put("account_id", accountId) })
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                val observed = exportStatus(accountId)
+                if (observed == null || observed.state != "waiting" || observed.issue.isNotEmpty())
+                    return@withLock failed(MetaReceiptSaveIssue.receipt_core)
+            }
+        }
         try {
-            AndroidCore.call("directory.accept_export", buildJsonObject { put("account_id", accountId) })
+            val requested = date.toString()
+            observeProviderArchive(accountId, metaReadyKey(guide, accountName, requested), "pending", requested)
             true
         } catch (failure: Exception) {
-            // Keep the schedule if the Core call was cancelled while committing its acceptance.
             if (failure is CancellationException) throw failure
-            if (previous == null) storage.removeSchedule(accountId) else storage.save(previous)
-            false
+            failed(MetaReceiptSaveIssue.receipt_observation)
         }
     }
 

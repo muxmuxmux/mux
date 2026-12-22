@@ -342,8 +342,12 @@ internal class AccountExportRun(
             val freshReady = if (page != null && guide == AccountExportGuide.LinkedIn)
                 (linkedInArchiveAction(page, Instant.now()) as? LinkedInArchiveAction.Ready)?.archiveKey
                     ?.let { it != requestStartArchiveKey } == true else false
+            val sameConfirmedReceipt = retry == null || page != null && when (guide) {
+                AccountExportGuide.LinkedIn -> retry.page == page
+                else -> sameMetaRequestedReceipt(guide, accountName, retry.page, page)
+            }
             if (page == null || !accountVerified() || step == null || step.ready && !freshReady ||
-                !freshReceipt(page, freshReady) || retry != null && retry.page != page) {
+                !freshReceipt(page, freshReady) || !sameConfirmedReceipt) {
                 diagnose(ProviderExportDetectorStage.Receipt, ProviderExportDetectorResult.Rejected)
                 requestAuthorized = false
                 requestUncertain = true
