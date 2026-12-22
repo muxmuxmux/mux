@@ -70,3 +70,21 @@ func TestProviderFilePageDetectionLogsOnlyShape(t *testing.T) {
 		t.Fatalf("file data leaked: %s", line)
 	}
 }
+
+func TestProviderReceiptDiagnosticsKeepFixedSaveReason(t *testing.T) {
+	var out bytes.Buffer
+	c := &Core{log: zerolog.New(&out)}
+	c.logExportEvent(exportEvent{Network: "messenger", Event: "provider_page_detection", Fields: map[string]string{
+		"detector": "Receipt", "result": "SaveFailed", "issue": "receipt_core",
+		"account": "ExampleAccount", "page_text": "ExampleText",
+	}})
+	line := out.String()
+	for _, want := range []string{`"detector":"Receipt"`, `"result":"SaveFailed"`, `"issue":"receipt_core"`} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %s in %s", want, line)
+		}
+	}
+	if strings.Contains(line, "Example") {
+		t.Fatalf("provider data leaked: %s", line)
+	}
+}

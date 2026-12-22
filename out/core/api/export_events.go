@@ -35,6 +35,8 @@ var (
 		"issue": {"none", "page", "parse", "ambiguous", "changed_account", "changed_card", "confirmation", "conflicting_export",
 			"conflicting_empty_state", "duplicate_card_controls", "duplicate_controls", "duplicate_exports", "duplicate_pending_status",
 			"observer_error", "observer_issue", "page_limit", "past_activity", "profile_chooser", "scoped_cards_required",
+			"receipt_account", "receipt_date", "receipt_scope", "receipt_other_owner", "receipt_status",
+			"receipt_schedule", "receipt_core", "receipt_observation",
 			"unrecognized_export", "unrecognized_exports", "unrecognized_page", "unscoped_export_control",
 			"unsupported_version", "unverified_dialog", "activity_loading"},
 		"scope": {"activity_dialog", "other_dialog", "document"},

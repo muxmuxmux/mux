@@ -333,10 +333,13 @@ linked profile with **Export to device**, **JSON**, **All time**, and the suppor
 account. Facebook selects **Friends** and Instagram selects **Followers and following**.
 When the provider shows the new request in its list, Mux saves the receipt itself and the guide
 shows that the provider is preparing the export and that Mux will check back. While any export is
-processing and none is ready, the guide shows that same message in place of the rows. The saved
-receipt is accepted like **Save confirmed request**: the background export check looks at the
-provider list again later and imports the export when it is ready. For Facebook and Instagram it
-also schedules the monthly follow-up requests described below. LinkedIn offers no recurring export
+processing and none is ready, the guide shows that same message in place of the rows. **Retry**
+after provider confirmation saves only that receipt. Reopening the provider list shows the same
+pending export and offers import once it is ready. The background export check looks at the
+provider list again later and imports the export when it is ready. Saving the first verified
+Facebook or Instagram request also sets up monthly follow-ups as described below. A confirmed
+one-time receipt can be saved with an existing monthly schedule. Its dates, scope and pending
+monthly attempt are preserved. LinkedIn offers no recurring export
 and Mux does not re-request it in the background, so its accepted request is watched until the
 archive is imported.
 
@@ -392,7 +395,7 @@ shows which profile, format, date, information, final control or receipt it is w
 revalidates the current page and matching account before every click. A control or receipt that
 cannot be verified within the deadline stops the operation with guidance to check the existing
 exports. Mux saves the first verified receipt for a request and the bottom pane
-shows that the provider is preparing it. When Mux saves a verified Facebook or Instagram
+shows that the provider is preparing it. When Mux saves the first verified Facebook or Instagram
 export in Android setup, mux also schedules monthly follow-up requests for the same provider
 profile and category selection. Each follow-up uses a Custom start and end date based on the
 last confirmed request. Mux checks both fields again after saving and verifies the exact range,
