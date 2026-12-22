@@ -1,7 +1,12 @@
 package io.most.shared
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -29,38 +34,54 @@ class DeviceSyncHistoryTest {
     fun peerChangeReplacesLoadedPagesAndIgnoresOtherNotifications() = runTest {
         val core = HistoryCore()
         val history = DeviceSyncHistoryRead(Api(core), PeerChat, "example-profile")
-        backgroundScope.launch { history.observe() }
-        runCurrent()
+        // Forward snapshot changes to the flow without a Compose scene driving frames.
+        val notifications = Snapshot.registerGlobalWriteObserver {
+            launch { Snapshot.sendApplyNotifications() }
+        }
+        val observing = launch { history.observe() }
+        suspend fun awaitHistory() {
+            snapshotFlow { history.busy }.first { !it }
+        }
+        try {
+            awaitHistory()
 
-        assertEquals(11L, history.rows.first().id)
-        assertTrue(history.hasOlder)
-        history.loadOlder()
-        runCurrent()
-        assertEquals(1L, history.rows.first().id)
-        assertFalse(history.hasOlder)
+            assertEquals(11L, history.rows.first().id)
+            assertTrue(history.hasOlder)
+            history.loadOlder()
+            awaitHistory()
+            assertEquals(1L, history.rows.first().id)
+            assertFalse(history.hasOlder)
 
-        core.messages = core.messages.filterNot { it.id in setOf(1L, 49L) }.map { row ->
-            if (row.id == 4L) row.copy(summary = "Edited") else row
-        } + Item(61L, ts = 60, summary = "Just arrived")
-        val before = core.reads
-        core.signal("archive.current.changed")
-        core.signal("devicesync.history.changed", "other-peer")
-        runCurrent()
-        assertEquals(before, core.reads)
+            core.messages = core.messages.filterNot { it.id in setOf(1L, 49L) }.map { row ->
+                if (row.id == 4L) row.copy(summary = "Edited") else row
+            } + Item(61L, ts = 60, summary = "Just arrived")
+            val before = core.reads
+            core.signal("archive.current.changed")
+            core.signal("devicesync.history.changed", "other-peer")
+            runCurrent()
+            assertEquals(before, core.reads)
 
-        core.signal("devicesync.history.changed", "test-peer")
-        runCurrent()
-        assertEquals(before + 2, core.reads)
-        assertEquals(2L, history.rows.first().id)
-        assertEquals(61L, history.rows.last().id)
-        assertEquals("Edited", history.rows.single { it.id == 4L }.summary)
-        assertFalse(history.rows.any { it.id == 49L })
+            val reloadStarted = CompletableDeferred<Unit>()
+            core.nextReadStarted = reloadStarted
+            core.signal("devicesync.history.changed", "test-peer")
+            reloadStarted.await()
+            awaitHistory()
+            assertEquals(before + 2, core.reads)
+            assertEquals(2L, history.rows.first().id)
+            assertEquals(61L, history.rows.last().id)
+            assertEquals("Edited", history.rows.single { it.id == 4L }.summary)
+            assertFalse(history.rows.any { it.id == 49L })
+        } finally {
+            notifications.dispose()
+            observing.cancelAndJoin()
+        }
     }
 
     private class HistoryCore : CoreClient {
         override val events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 4)
         var messages = (1L..60L).map { Item(it, ts = if (it == 11L) 10L else it, summary = "Example message") }
         var reads = 0
+        var nextReadStarted: CompletableDeferred<Unit>? = null
 
         suspend fun signal(type: String, peer: String? = null) {
             events.emit(buildJsonObject {
@@ -80,6 +101,8 @@ class DeviceSyncHistoryTest {
                 assertEquals(JsonPrimitive("example-profile"), params["profile_id"])
                 assertEquals(12L, params.long("conversation_id"))
                 reads++
+                nextReadStarted?.complete(Unit)
+                nextReadStarted = null
                 val ts = params.long("before_ts")
                 val id = params.long("before_id")
                 val visible = messages.filter { ts == null || it.ts < ts || it.ts == ts && it.id < checkNotNull(id) }

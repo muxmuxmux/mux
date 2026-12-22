@@ -1,8 +1,8 @@
 package io.most.shared
 
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import kotlin.test.*
@@ -61,9 +61,10 @@ class SuggestedReplyChatTypesTest {
             var failure: String? = null
             var accepted = 0
             val turn = chip.turn
-            ReplyChipSubmission().submit(this, chipApi, ReplyChipActivation(route, "work", turn.id, turn.replyTurnHash()),
-                "On my way", { true }, { conv, text -> chipApi.sendMessage(conv, text, profileId = "work") }, { accepted++ }, { failure = it })
-            runCurrent()
+            coroutineScope {
+                ReplyChipSubmission().submit(this, chipApi, ReplyChipActivation(route, "work", turn.id, turn.replyTurnHash()),
+                    "On my way", { true }, { conv, text -> chipApi.sendMessage(conv, text, profileId = "work") }, { accepted++ }, { failure = it })
+            }
             // The composer's Send of the same text in the same chat.
             val typed = Fake(route, features)
             Api(typed).sendMessage(route.id, "On my way", profileId = "work")
@@ -90,9 +91,10 @@ class SuggestedReplyChatTypesTest {
             val api = Api(core)
             var failure: String? = null
             val turn = core.turn
-            ReplyChipSubmission().submit(this, api, ReplyChipActivation(route, "work", turn.id, turn.replyTurnHash()),
-                "On my way", { true }, { conv, text -> api.sendMessage(conv, text, profileId = "work") }, {}, { failure = it })
-            runCurrent()
+            coroutineScope {
+                ReplyChipSubmission().submit(this, api, ReplyChipActivation(route, "work", turn.id, turn.replyTurnHash()),
+                    "On my way", { true }, { conv, text -> api.sendMessage(conv, text, profileId = "work") }, {}, { failure = it })
+            }
             assertTrue(core.sends().isEmpty(), "${route.network} cannot send")
             assertEquals("Reply not sent. $reason", failure)
         }

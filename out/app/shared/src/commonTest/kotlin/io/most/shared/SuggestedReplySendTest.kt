@@ -1,9 +1,9 @@
 package io.most.shared
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import kotlin.test.*
@@ -20,6 +20,7 @@ class SuggestedReplySendTest {
         var membership = true
         var latest = turn
         var failSend = false
+        val sendStarted = CompletableDeferred<Unit>()
         var sendWait: CompletableDeferred<Unit>? = null
         var onRead: (() -> Unit)? = null
         override suspend fun call(method: String, params: JsonObject): JsonElement {
@@ -37,6 +38,7 @@ class SuggestedReplySendTest {
                 "channel.items" -> MostJson.encodeToJsonElement(listOf(latest))
                 "channel.features" -> MostJson.encodeToJsonElement(ChatFeatures(chat = true, send = true))
                 "channel.send" -> {
+                    sendStarted.complete(Unit)
                     sendWait?.await()
                     if (failSend) throw CoreError("Fictional transport result is uncertain")
                     MostJson.encodeToJsonElement(Item(12, conversationId = route.id, fromMe = true, summary = "Sure!"))
@@ -53,11 +55,15 @@ class SuggestedReplySendTest {
         assertTrue(core.sends().isEmpty())
         val submission = ReplyChipSubmission(); var accepted = 0; var failure: String? = null
         val context = activation(); val text = "  Sure!  "
-        repeat(3) { submission.submit(this, api, context, text, { true }, { conv, body -> api.sendMessage(conv, body) }, { accepted++ }, { failure = it }) }
-        runCurrent()
-        submission.submit(this, api, context.copy(channel = route.copy(unreadCount = 1, title = "Updated title")), text,
-            { true }, { conv, body -> api.sendMessage(conv, body) }, { accepted++ }, { failure = it })
-        runCurrent()
+        coroutineScope {
+            repeat(3) {
+                submission.submit(this, api, context, text, { true }, { conv, body -> api.sendMessage(conv, body) }, { accepted++ }, { failure = it })
+            }
+        }
+        coroutineScope {
+            submission.submit(this, api, context.copy(channel = route.copy(unreadCount = 1, title = "Updated title")), text,
+                { true }, { conv, body -> api.sendMessage(conv, body) }, { accepted++ }, { failure = it })
+        }
         assertEquals(1, core.sends().size)
         assertEquals(buildJsonObject { put("conversation_id", 7); put("text", text) }, core.sends().single().second,
             "exact plain send has no quote, mentions, attachment or translation")
@@ -67,8 +73,9 @@ class SuggestedReplySendTest {
     fun personAndGroupReadBackExactSelectedRouteAndProfile() = runTest {
         for (context in listOf(activation(person = 42), activation(group = 70))) {
             val core = Recorder(); val api = Api(core)
-            ReplyChipSubmission().submit(this, api, context, "Sure!", { true }, { conv, text -> api.sendMessage(conv, text) }, {}, {})
-            runCurrent()
+            coroutineScope {
+                ReplyChipSubmission().submit(this, api, context, "Sure!", { true }, { conv, text -> api.sendMessage(conv, text) }, {}, {})
+            }
             assertEquals(7L, core.sends().single().second.long("conversation_id"))
             assertTrue(core.calls.filter { it.first in setOf("conversation.get", "person.get", "person.timeline") }.all { it.second["profile_id"].toString() == "\"work\"" })
             assertFalse(core.calls.any { it.first.contains("start") || it.first.contains("multi") || it.first.contains("mark_read") })
@@ -80,22 +87,32 @@ class SuggestedReplySendTest {
             val core = Recorder(); val api = Api(core); var current = true
             when (failure) { 0 -> core.available = false; 1 -> core.membership = false; 2 -> core.latest = turn.copy(id = 99); 3 -> core.onRead = { current = false }; 4 -> core.conversationAccount = "whatsapp:other-fictional"; 5 -> core.membership = false; 6 -> core.latest = turn.copy(summary = "Changed fictional context") }
             var error: String? = null; val submission = ReplyChipSubmission()
-            submission.submit(this, api, if (failure == 5) activation(group = 70) else activation(person = 42), "Sure!", { current }, { conv, text -> api.sendMessage(conv, text) }, {}, { error = it })
-            runCurrent()
+            coroutineScope {
+                submission.submit(this, api, if (failure == 5) activation(group = 70) else activation(person = 42), "Sure!", { current },
+                    { conv, text -> api.sendMessage(conv, text) }, {}, { error = it })
+            }
             assertTrue(core.sends().isEmpty(), "stale/unavailable route $failure cannot send anywhere")
             assertNotNull(error); assertEquals("Sure!", submission.failureText)
         }
     }
     @Test
     fun failedOrInFlightSendPreservesCustomDraftAndNeverRetries() = runTest {
-        val core = Recorder(); val api = Api(core); core.sendWait = CompletableDeferred(); core.failSend = true
+        val core = Recorder(); val api = Api(core); val sendWait = CompletableDeferred<Unit>()
+        core.sendWait = sendWait; core.failSend = true
         val submission = ReplyChipSubmission(); var draft = ""; var failure: String? = null
-        submission.submit(this, api, activation(), "Sure!", { draft.isEmpty() }, { conv, text -> api.sendMessage(conv, text) }, {}, { failure = it })
-        runCurrent(); draft = "My separate custom draft"
-        repeat(2) { submission.submit(this, api, activation(), "Sure!", { true }, { conv, text -> api.sendMessage(conv, text) }, {}, {}) }
-        core.sendWait!!.complete(Unit); runCurrent()
-        submission.submit(this, api, activation(), "Sure!", { true }, { conv, text -> api.sendMessage(conv, text) }, {}, {})
-        runCurrent()
+        coroutineScope {
+            submission.submit(this, api, activation(), "Sure!", { draft.isEmpty() }, { conv, text -> api.sendMessage(conv, text) }, {}, { message ->
+                failure = message
+                if (message != null) core.sendStarted.completeExceptionally(AssertionError(message))
+            })
+            core.sendStarted.await()
+            draft = "My separate custom draft"
+            repeat(2) { submission.submit(this, api, activation(), "Sure!", { true }, { conv, text -> api.sendMessage(conv, text) }, {}, {}) }
+            sendWait.complete(Unit)
+        }
+        coroutineScope {
+            submission.submit(this, api, activation(), "Sure!", { true }, { conv, text -> api.sendMessage(conv, text) }, {}, {})
+        }
         assertEquals(1, core.sends().size); assertEquals("My separate custom draft", draft)
         assertEquals("Sure!", submission.failureText); assertTrue(failure.orEmpty().contains("Check this chat")); assertFalse(submission.busy)
     }
@@ -107,9 +124,10 @@ class SuggestedReplySendTest {
             fun idle() = replyChipComposerIdle(state[0], state[1], state[2], state[3], state[4], state[5])
             val core = Recorder(); val api = Api(core)
             core.onRead = { state[mode] = true }
-            ReplyChipSubmission().submit(this, api, activation(), "Sure!", ::idle,
-                { conv, text -> api.sendMessage(conv, text) }, {}, {})
-            runCurrent()
+            coroutineScope {
+                ReplyChipSubmission().submit(this, api, activation(), "Sure!", ::idle,
+                    { conv, text -> api.sendMessage(conv, text) }, {}, {})
+            }
             assertFalse(idle(), "custom mode $mode blocks chips")
             assertTrue(core.sends().isEmpty(), "opening custom mode $mode during validation cannot send")
         }
