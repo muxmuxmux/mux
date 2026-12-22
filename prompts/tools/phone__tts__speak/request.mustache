@@ -1,0 +1,20 @@
+{
+  "description": "Speaks up to 500 characters aloud with an offline voice after the user sees and approves the text. Returns the playback status.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "locale": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  }
+}
