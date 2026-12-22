@@ -1,0 +1,17 @@
+{
+  "description": "Returns a person and their granted identities and chat IDs, including their saved default chat when available.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "person_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "person_id"
+    ]
+  }
+}

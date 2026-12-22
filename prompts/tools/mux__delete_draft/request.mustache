@@ -1,0 +1,21 @@
+{
+  "description": "Deletes one of this client's drafts at the expected revision.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "draft_id": {
+        "type": "string"
+      },
+      "expected_revision": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "profile_id",
+      "draft_id",
+      "expected_revision"
+    ]
+  }
+}
