@@ -298,6 +298,7 @@ func (c *Core) setPrivacy(p privacyParams) error {
 	}
 	if p.Incognito != nil {
 		if *p.Incognito {
+			c.invalidateMuxAINavigation()
 			c.cancelAnalyzerOpportunity("incognito")
 		}
 		c.ownPresenceChanged("")

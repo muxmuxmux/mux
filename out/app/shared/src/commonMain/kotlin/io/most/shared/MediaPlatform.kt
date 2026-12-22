@@ -40,6 +40,8 @@ expect fun rememberPicker(
 interface VoiceRecorder {
     /** Whether this platform can record at all; the microphone button shows only then. */
     val available: Boolean
+    /** Whether a voice recorder in this app is already capturing audio. */
+    val captureInProgress: Boolean get() = false
     /**
      * Starts recording. [format] is the voice note's container, or null to keep only the speech
      * audio (a chat that takes no voice notes). [onStarted] runs once the permission is granted and
@@ -49,6 +51,11 @@ interface VoiceRecorder {
     /** Talk keeps captured speech in temporary storage independently of inference speed. */
     fun startTalk(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) =
         start(format, onStarted, onError)
+    /** For opening Talk from the bubble, keep an existing recording intact. */
+    fun startTalkWhenIdle(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) {
+        if (captureInProgress) onError("The microphone is already in use.")
+        else startTalk(format, onStarted, onError)
+    }
     val recordingError: String? get() = null
     fun pause()
     fun resume()

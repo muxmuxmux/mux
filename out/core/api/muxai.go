@@ -61,9 +61,11 @@ type muxAISelection struct {
 }
 
 type muxAIRun struct {
-	turnID string
-	cancel context.CancelFunc
-	done   chan struct{}
+	turnID         string
+	cancel         context.CancelFunc
+	done           chan struct{}
+	navigation     muxAINavigationKey
+	navigationUsed bool
 }
 
 // muxAIPending is a turn waiting on an approval card.
@@ -77,6 +79,8 @@ type muxAIPending struct {
 type muxAIState struct {
 	followupTools    sync.Once
 	instructionTools sync.Once
+	navigationTools  sync.Once
+	navigation       *muxAINavigationRequest
 	followupPrompts  []followupTurnPrompt
 	followupTargets  map[string]int64
 	providersMu      sync.Mutex // serializes provider edits and legacy selection migration
@@ -483,6 +487,9 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 	if localText && matterThread {
 		return "", "", errors.New("Granite supports plain text chat. Follow-up chat tools are unavailable with this provider")
 	}
+	history, ordinaryChat := session.(*muxai.History)
+	navigation := ordinaryChat && !readOnly && !localText && muxAIDirectNavigation(text) &&
+		c.muxAINavigationAvailable(c.ctx, profileID)
 	s := &c.muxai
 	s.mu.Lock()
 	if s.running != nil {
@@ -492,6 +499,10 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 	turnID := "turn_" + newMuxAIRandom()
 	ctx, cancel := context.WithTimeout(c.ctx, muxAITurnTimeout)
 	run := &muxAIRun{turnID: turnID, cancel: cancel, done: make(chan struct{})}
+	if navigation {
+		run.navigation = muxAINavigationKey{TurnID: turnID, ProfileID: profileID, ConversationID: history.ConvID}
+	}
+	s.navigation = nil
 	s.running = run
 	s.mu.Unlock()
 
@@ -537,9 +548,14 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 		actionScopes = append(actionScopes, c.muxAIPhoneScopes()...)
 	}
 	intent := muxai.ForegroundIntent(actionScopes)
+	scopes := append(slices.Clone(toolbroker.ReadScopes), actionScopes...)
+	if navigation {
+		s.navigationTools.Do(c.registerMuxAINavigationTool)
+		scopes = append(scopes, muxAINavigationScope)
+	}
 	bp, err := c.openAssistantToolSession(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
 		ReadOnly: readOnly, MatterThread: matterThread, Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
-			Scopes: append(slices.Clone(toolbroker.ReadScopes), actionScopes...)}})
+			Scopes: scopes}})
 	if err == nil {
 		err = c.muxAIBroker().SetIntent(bp, actionScopes)
 	}
@@ -714,23 +730,23 @@ func (c *Core) wireMuxAIHooks(turn *muxai.Turn) {
 		},
 		OnDelta: func(itemID, text string) {
 			c.publish(map[string]any{"type": "muxai.delta", "conversation_id": convID,
-				"turn_id": turn.Principal.TurnID, "item_id": itemID, "text": text})
+				"turn_id": turn.Principal.TurnID, "profile_id": turn.Principal.Profile, "item_id": itemID, "text": text})
 		},
 		OnReasoningSummary: func(itemID, text string) {
 			c.publish(map[string]any{"type": "muxai.reasoning", "conversation_id": convID,
-				"turn_id": turn.Principal.TurnID, "item_id": itemID, "text": text})
+				"turn_id": turn.Principal.TurnID, "profile_id": turn.Principal.Profile, "item_id": itemID, "text": text})
 		},
 		OnStatus: func(st muxai.TurnStatus) {
-			c.publishMuxAIStatus(convID, turn.Principal.TurnID, st, c.muxAIStatusTitle(turn.Principal.Profile, st))
+			c.publishMuxAIStatus(convID, turn.Principal.TurnID, turn.Principal.Profile, st, c.muxAIStatusTitle(turn.Principal.Profile, st))
 		},
 	}
 }
 
 // publishMuxAIStatus sends a turn's live state (core-api.md "muxai.status"). The label is built
 // from the state, the tool's name and a trusted chat title only.
-func (c *Core) publishMuxAIStatus(convID int64, turnID string, st muxai.TurnStatus, chatTitle string) {
+func (c *Core) publishMuxAIStatus(convID int64, turnID, profileID string, st muxai.TurnStatus, chatTitle string) {
 	c.publish(map[string]any{"type": "muxai.status", "conversation_id": convID, "turn_id": turnID,
-		"item_id": st.ItemID, "state": st.State, "label": muxai.StatusLabel(st.State, st.Tool, chatTitle),
+		"profile_id": profileID, "item_id": st.ItemID, "state": st.State, "label": muxai.StatusLabel(st.State, st.Tool, chatTitle),
 		"background": false})
 }
 
@@ -821,7 +837,7 @@ func (c *Core) finishMuxAITurn(run *muxAIRun, turn *muxai.Turn, bp toolbroker.Pr
 		c.endMuxAISession(turn.Principal.TurnID, bp)
 	}
 	c.publish(map[string]any{"type": "muxai.turn", "conversation_id": h.ConvID, "turn_id": turn.Principal.TurnID,
-		"status": res.Status, "provider": res.Provider, "model": res.Model, "usage": res.Usage})
+		"profile_id": turn.Principal.Profile, "status": res.Status, "provider": res.Provider, "model": res.Model, "usage": res.Usage})
 	c.endMuxAIRun(run)
 }
 
@@ -1063,7 +1079,11 @@ func (c *Core) forgetMuxAIChat(convID int64) {
 func (c *Core) muxAICancel() {
 	s := &c.muxai
 	s.mu.Lock()
+	s.navigation = nil
 	run := s.running
+	if run != nil {
+		run.navigation = muxAINavigationKey{}
+	}
 	s.mu.Unlock()
 	if run != nil {
 		run.cancel()

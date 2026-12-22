@@ -247,6 +247,7 @@ class VoiceSession(
     private val clock: TimeSource = TimeSource.Monotonic,
     private val talk: Boolean = false,
     private val captureFormat: VoiceFormat? = (sendability as? VoiceSendability.Yes)?.format,
+    private val onlyWhenIdle: Boolean = false,
 ) {
     var phase by mutableStateOf(VoicePhase.Starting)
         private set
@@ -288,8 +289,11 @@ class VoiceSession(
         transcriber.warmUp()
         val started = { if (phase == VoicePhase.Starting) phase = VoicePhase.Recording }
         val failed: (String) -> Unit = { error = it; close() }
-        if (talk) recorder.startTalk(captureFormat, started, failed)
-        else recorder.start(captureFormat, started, failed)
+        when {
+            talk && onlyWhenIdle -> recorder.startTalkWhenIdle(captureFormat, started, failed)
+            talk -> recorder.startTalk(captureFormat, started, failed)
+            else -> recorder.start(captureFormat, started, failed)
+        }
     }
 
     fun tick() {

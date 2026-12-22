@@ -658,9 +658,11 @@ func (c *Core) SetEventHandler(fn func([]byte)) {
 func (c *Core) publish(evt map[string]any) {
 	switch evt["type"] {
 	case "profiles.changed":
+		c.invalidateMuxAINavigation()
 		c.cancelAnalyzerOpportunity("analyzer_access_changed")
 	case "prefs.changed":
 		if evt["key"] == "profile.active" {
+			c.invalidateMuxAINavigation()
 			c.cancelAnalyzerOpportunity("active_profile_changed")
 		}
 	case "item.changed", "conversation.removed", "conversation.deleted":

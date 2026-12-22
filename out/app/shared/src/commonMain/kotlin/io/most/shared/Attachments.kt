@@ -268,6 +268,22 @@ fun ComposerMediaButtons(
     // Talk mode (talk-mode.md): the floating mux button can open a chat with it on.
     val floating = LocalFloatingMuxAI.current
     var talk by remember { mutableStateOf(TalkLaunch.take(conversationId)) }
+    var listenOnEntry by remember(conversationId) { mutableStateOf(false) }
+    val launcherProfile = floating?.state?.launcherListeningProfile
+    LaunchedEffect(launcherProfile, talkMux) {
+        if (launcherProfile == null || !talkMux || floating == null ||
+            !floating.state.takeLauncherListening(floating.profileId)) return@LaunchedEffect
+        if (!FloatingMuxAIPage.foreground.value || FloatingMuxAIPage.profile.value != floating.profileId ||
+            IncognitoState.on || !recorder.available || talk || voice != null) return@LaunchedEffect
+        if (recorder.captureInProgress || AppBusy.kinds().any { it == "Talk" || it == "voice note" }) {
+            floating.state.finishLauncherTalk("The microphone is already in use.")
+            return@LaunchedEffect
+        }
+        if (floating.state.startLauncherTalk()) {
+            listenOnEntry = true
+            talk = true
+        }
+    }
     val floatingTalk = floating?.state?.talkRequest ?: 0
     LaunchedEffect(floatingTalk) {
         if (floatingTalk > 0 && talkMux && recorder.available && floating?.state?.takeTalk() == true) {
@@ -502,8 +518,18 @@ fun ComposerMediaButtons(
                 if (floating != null) floating.send(api, target, text)
                 else api.sendMessage(target, text, replyTo(), profileId = profileId)
             }.also { if (it == null) onSent() } },
-            onExit = { talk = false; floating?.state?.stopTalk() },
-            onSettings = { openTalkSettings?.invoke() })
+            onExit = { talk = false; listenOnEntry = false; floating?.state?.stopTalk() },
+            onSettings = { openTalkSettings?.invoke() },
+            listenOnEntry = listenOnEntry,
+            consumeListeningRequest = {
+                listenOnEntry = false
+                floating != null && FloatingMuxAIPage.foreground.value &&
+                    FloatingMuxAIPage.profile.value == floating.profileId && !IncognitoState.on
+            },
+            onLauncherCaptureFailure = { message ->
+                talk = false
+                floating?.state?.finishLauncherTalk(message)
+            })
         return
     }
 

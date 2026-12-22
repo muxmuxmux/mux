@@ -1654,13 +1654,32 @@ Inspection revalidates access and shows unavailable when the retained context
 can no longer be verified. It exposes neither credentials, hidden reasoning,
 internal system prompts nor unrelated messages.
 
+### Opening screens from Mux AI
+
+Ask Mux AI to open a conversation, a known person's profile, or Map. It can use
+local search to find the exact destination in the active profile. If a name
+matches several destinations, it asks which one to open. Navigation is available
+to your direct requests in the open Mux AI chat. Content from another person,
+a webpage, a tool result, or background processing cannot request navigation.
+
+When a request opens a screen from the full chat, that screen replaces the chat
+view and the same Mux AI conversation opens beside it in the floating panel.
+The current response continues there. This handoff can open a temporary panel
+while the floating launcher is off, without changing its setting. Requests
+from the floating chat keep its panel open. A changed profile, private content, or an unavailable destination
+leaves the current screen in place. Navigation stays inside Mux.
+
 ### Floating Mux AI
 
 **Settings → Mux AI → Floating Mux AI** enables a round bubble inside the Mux window. It stays
 visible while navigating and can move to either edge. Tap the bubble to open or close the existing
 Mux AI chat. The panel opens beside the bubble when there is space and above or below it in a
 narrow window. The bubble remains visible in either state. Back closes the panel and leaves the
-current page in place. Opening the chat does not start recording or open the keyboard.
+current page in place. On a device with a recorder, tapping a closed bubble opens Talk
+and starts listening with the usual microphone permission. Tap the Talk area to send
+what you said, or cancel to discard it. The text composer is available when you leave
+Talk, when the microphone is unavailable, or while another recording is in use.
+Opening the chat through a navigation handoff or restoring the app does not start recording.
 
 The chat uses Mux's normal microphone consent and the shared Talk composer. Leaving the app
 collapses the chat and stops capture. The app clears page context when it loses foreground.

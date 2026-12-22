@@ -34,6 +34,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -613,32 +615,66 @@ fun muxAIApprovalStateLabel(state: String): String = when (state) {
     else -> ""
 }
 
-/** The mux assistant conversation's live state: the streamed reply, the running turn and the providers. */
+/** The live reply stays with the conversation while its full or floating view changes. */
 @Stable
 class MuxAIChatState {
     var stream by mutableStateOf(MuxAIStream())
     var providers by mutableStateOf<MuxAIProviders?>(null)
     var error by mutableStateOf<String?>(null)
+    internal var conversationId = 0L
+        private set
+    internal var lastTurn = ""
+        private set
 
     /** A turn starts when Core accepts the user's message or an approval tap. */
     fun started() { stream = stream.copy(running = true) }
+
+    internal fun bind(id: Long) {
+        if (conversationId == id) return
+        conversationId = id
+        lastTurn = ""
+        stream = MuxAIStream()
+        error = null
+    }
+
+    internal fun receive(event: JsonObject, profile: String? = null) {
+        if (conversationId == 0L || event.long("conversation_id") != conversationId ||
+            (profile != null && (event["profile_id"] as? JsonPrimitive)?.content != profile)) return
+        when (event.type()) {
+            "muxai.status", "muxai.delta", "muxai.reasoning", "muxai.turn" -> {
+                lastTurn = (event["turn_id"] as? JsonPrimitive)?.content.orEmpty()
+                stream = stream.after(event, conversationId)
+            }
+        }
+    }
 }
 
+internal val LocalMuxAIChat = compositionLocalOf<MuxAIChatState?> { null }
+
 @Composable
-fun rememberMuxAIChat(api: Api, conversationId: Long): MuxAIChatState {
-    val state = remember(conversationId) { MuxAIChatState() }
-    LaunchedEffect(api, conversationId) {
+internal fun LoadMuxAIChatProviders(api: Api, state: MuxAIChatState) {
+    LaunchedEffect(api, state) {
         suspend fun load() {
             try { state.providers = api.muxAIProviders() } catch (e: Exception) { e.rethrowCancellation() }
         }
         load()
         api.client.events.collect { evt ->
-            state.stream = state.stream.after(evt, conversationId)
             when (evt.type()) {
                 "network.changed", "account.changed", "muxai.chatgpt.changed", "core.ready" -> load()
             }
         }
     }
+}
+
+@Composable
+fun rememberMuxAIChat(api: Api, conversationId: Long): MuxAIChatState {
+    LocalMuxAIChat.current?.let { shared ->
+        SideEffect { shared.bind(conversationId) }
+        return shared
+    }
+    val state = remember(conversationId) { MuxAIChatState().apply { bind(conversationId) } }
+    LoadMuxAIChatProviders(api, state)
+    LaunchedEffect(api, state) { api.client.events.collect { state.receive(it) } }
     return state
 }
 

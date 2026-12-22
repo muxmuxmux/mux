@@ -64,6 +64,9 @@ internal fun TalkPanel(
     sendText: suspend (String) -> String?,
     onExit: () -> Unit,
     onSettings: () -> Unit,
+    listenOnEntry: Boolean = false,
+    consumeListeningRequest: () -> Boolean = { false },
+    onLauncherCaptureFailure: (String) -> Unit = {},
 ) {
     HoldAppBusy("Talk")
     val st = api.itemTextState
@@ -96,6 +99,7 @@ internal fun TalkPanel(
     }
     var synthetic by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<VoiceSession?>(null) }
+    var launcherCapture by remember { mutableStateOf(false) }
     var splice by remember { mutableStateOf<DraftSplice?>(null) }
     var busy by remember { mutableStateOf(false) }
     var finalizing by remember { mutableStateOf(false) }
@@ -174,7 +178,17 @@ internal fun TalkPanel(
         }
     }
 
-    fun start() {
+    fun handleClosedCapture(capture: VoiceSession) {
+        val failure = capture.error
+        val fromLauncher = launcherCapture
+        notice = failure
+        session = null
+        launcherCapture = false
+        splice = null
+        if (fromLauncher && failure != null) onLauncherCaptureFailure(failure)
+    }
+
+    fun start(fromLauncher: Boolean = false) {
         if (busy || session != null) return
         // A new press gives up a failed release.
         failed?.let { it.session.close(); failed = null }
@@ -185,21 +199,26 @@ internal fun TalkPanel(
         recordingMode = current.sends
         val format = (sendability as? VoiceSendability.Yes)?.format.takeUnless { recordingMode == TalkSends.Text }
         val s = VoiceSession(recorder, sendability, Long.MAX_VALUE, st.liveTranscriber, scope,
-            talk = true, captureFormat = format)
+            talk = true, captureFormat = format, onlyWhenIdle = fromLauncher)
+        launcherCapture = fromLauncher
         splice = host?.let { DraftSplice(it.draft(), it.cursor()) }
         session = s
         s.start()
-        if (s.phase == VoicePhase.Closed) {
-            notice = s.error
-            session = null
-            splice = null
-        }
+        if (s.phase == VoicePhase.Closed) handleClosedCapture(s)
+    }
+
+    LaunchedEffect(session?.phase) {
+        session?.takeIf { it.phase == VoicePhase.Closed }?.let(::handleClosedCapture)
+    }
+    LaunchedEffect(listenOnEntry) {
+        if (listenOnEntry && consumeListeningRequest()) start(fromLauncher = true)
     }
 
     fun cancel(reason: String?) {
         val s = session ?: return
         s.close()
         session = null
+        launcherCapture = false
         splice = null
         notice = reason
     }
@@ -261,9 +280,10 @@ internal fun TalkPanel(
         val s = session ?: return
         if (busy) return
         if (s.phase == VoicePhase.Starting) return cancel(null)
-        if (current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500 && s.captureError == null) {
+        if (!launcherCapture && current.press == TalkPress.Hold && s.elapsedMs < 500 && recorder.elapsedMs < 500 && s.captureError == null) {
             return cancel("Hold to talk")
         }
+        launcherCapture = false
         finish(s)
     }
 
@@ -292,12 +312,14 @@ internal fun TalkPanel(
 
     val colors = MaterialTheme.colorScheme
     val active = listening != null
+    val press = if (launcherCapture) TalkPress.Tap else settings.press
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { exit() }, modifier = Modifier.size(40.dp)) {
                 Icon(Glyphs.Talk, contentDescription = "Leave Talk mode", modifier = Modifier.size(22.dp), tint = colors.primary)
             }
             Text("Talk mode", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            if (launcherCapture && active) TextButton(onClick = { cancel("Cancelled") }) { Text("Cancel recording") }
             if (speaking) TextButton(onClick = { reader?.stop() ?: output.stop() }) { Text("Stop speaking") }
             TextButton(onClick = onSettings) { Text("Talk settings") }
         }
@@ -318,10 +340,10 @@ internal fun TalkPanel(
             busy -> "Sending…"
             active && listening?.phase == VoicePhase.Starting -> "Starting…"
             active && listening?.captureError != null -> listening?.captureError ?: "Recording failed"
-            active -> if (settings.press == TalkPress.Hold) "Listening… release to send" else "Listening… tap to send"
+            active -> if (press == TalkPress.Hold) "Listening… release to send" else "Listening… tap to send"
             speaking -> synthetic?.let { "Speaking… · Synthetic voice · $it" } ?: "Speaking…"
             // Pressing works while the model loads; the transcript follows once it's ready.
-            st.liveTranscriber.loading -> if (settings.press == TalkPress.Hold) "Loading speech… hold to talk" else "Loading speech… tap to talk"
+            st.liveTranscriber.loading -> if (press == TalkPress.Hold) "Loading speech… hold to talk" else "Loading speech… tap to talk"
             settings.press == TalkPress.Hold -> "Hold to talk"
             else -> "Tap to talk"
         }
@@ -329,10 +351,10 @@ internal fun TalkPanel(
             Modifier.fillMaxWidth().heightIn(min = 140.dp).clip(RoundedCornerShape(28.dp))
                 .background(if (active) colors.primaryContainer else colors.surfaceVariant)
                 .semantics { role = Role.Button; contentDescription = label }
-                .pointerInput(settings.press) {
+                .pointerInput(press) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        if (settings.press == TalkPress.Hold) {
+                        if (press == TalkPress.Hold) {
                             onDown()
                             val up = waitForUpOrCancellation()
                             // Lifting outside the button, or a cancelled gesture, sends nothing.
