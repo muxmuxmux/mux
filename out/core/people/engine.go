@@ -312,11 +312,10 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	if snap.ops, err = loadOps(ctx, db); err != nil {
 		return nil, err
 	}
-	remote, _, err := e.contactSyncOps(ctx, snap.ops)
+	snap.ops, _, err = e.contactSyncOps(ctx, snap.ops)
 	if err != nil {
 		return nil, err
 	}
-	snap.ops = append(remote, snap.ops...)
 	rows, err = db.QueryContext(ctx, `SELECT network, COALESCE(login_id, '') FROM most_account WHERE COALESCE(login_id, '') <> ''`)
 	if err != nil {
 		return nil, err

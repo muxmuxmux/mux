@@ -1,6 +1,8 @@
 package io.most.shared
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -21,6 +23,11 @@ interface CoreClient {
 
 suspend inline fun <reified T> CoreClient.request(method: String, params: JsonObject = JsonObject(emptyMap())): T =
     MostJson.decodeFromJsonElement(call(method, params))
+
+internal suspend inline fun <reified T> CoreClient.requestTimeline(method: String, params: JsonObject): T {
+    val result = call(method, params)
+    return withContext(Dispatchers.Default) { MostJson.decodeFromJsonElement(result) }
+}
 
 fun JsonObject.type(): String = (this["type"] as? JsonPrimitive)?.content ?: ""
 
@@ -53,9 +60,10 @@ class Api(val client: CoreClient) {
             profileId?.let { put("profile_id", it) }
         })
 
-    suspend fun items(conversationId: Long, beforeTs: Long = 0, limit: Int = 50): List<Item> =
-        client.request("channel.items", buildJsonObject {
+    suspend fun items(conversationId: Long, beforeTs: Long = 0, limit: Int = 50, profileId: String? = null): List<Item> =
+        client.requestTimeline("channel.items", buildJsonObject {
             put("conversation_id", conversationId); put("before_ts", beforeTs); put("limit", limit)
+            profileId?.let { put("profile_id", it) }
         })
 
     suspend fun send(conversationId: Long, text: String): Item =

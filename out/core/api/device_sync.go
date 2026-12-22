@@ -53,7 +53,8 @@ func (c *Core) startDeviceSync() {
 		},
 		Contacts: &devicesync.ContactOptions{
 			Enabled: c.Store.ContactSyncEnabled, Enable: c.Store.EnableContactSync, Remove: c.Store.RemoveContactSync,
-			Export: c.people.ExportContactSync, Apply: c.Store.ApplyContactSync, Change: c.markPeopleDirty,
+			Export: c.people.ExportContactSync, ExportOrdered: c.people.ExportOrderedContactSync,
+			Apply: c.Store.ApplyContactSync, Change: c.markPeopleDirty,
 		},
 		ChatPins: &devicesync.ChatPinOptions{
 			Export: c.Store.ExportDeviceChatPins, Apply: c.Store.ApplyDeviceChatPins,

@@ -16,12 +16,41 @@ internal const val HubChatPageSize = 40
 
 internal class HubThreadPaging {
     var page by mutableStateOf<HubThreadPage?>(null)
+    private var refreshingRows by mutableStateOf<List<Thread>?>(null)
+    val visibleRows: List<Thread>? get() = refreshingRows ?: page?.threads
     var refreshing by mutableStateOf(false)
     var loading by mutableStateOf(false)
     var failed by mutableStateOf(false)
     var refreshedAt: Long? = null
 
     fun needsRefresh(revision: Long): Boolean = page == null || failed || refreshedAt != revision
+
+    suspend fun refresh(load: suspend (String?) -> HubThreadPage): HubThreadPage {
+        val previous = page
+        val head = load(null)
+        if (previous == null || head.nextCursor == null || head.threads.size >= previous.threads.size) {
+            page = head
+            return head
+        }
+        val checked = head.threads.toMutableList()
+        val checkedIds = checked.mapTo(HashSet()) { it.id }
+        refreshingRows = head.threads + previous.threads.filterNot { it.id in checkedIds }
+        try {
+            var nextCursor: String? = head.nextCursor
+            while (checked.size < previous.threads.size) {
+                val cursor = nextCursor ?: break
+                val older = load(cursor)
+                if (older.threads.isEmpty()) break
+                val before = checked.size
+                older.threads.filterTo(checked) { checkedIds.add(it.id) }
+                nextCursor = older.nextCursor?.takeUnless { it == cursor }
+                if (checked.size == before) break
+            }
+            return HubThreadPage(checked, nextCursor).also { page = it }
+        } finally {
+            refreshingRows = null
+        }
+    }
 }
 
 internal fun String.isHubThreadUpdate(): Boolean = this in HubEvents || this == "scheduled.changed"

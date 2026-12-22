@@ -1,5 +1,8 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -21,6 +24,50 @@ class HubThreadPagingTest {
         assertEquals(listOf("a", "b", "c"), second.threads.map { it.id })
         assertEquals("second", second.nextCursor)
         assertNull(second.appendPage(HubThreadPage(emptyList(), "second")).nextCursor)
+    }
+
+    @Test
+    fun newestRowsAppearBeforeTheTailFinishesAndRemovedRowsDisappear() = runTest {
+        val paging = HubThreadPaging()
+        val previous = HubThreadPage(listOf(Thread("pinned"), Thread("old"), Thread("removed"), Thread("tail")), "old-cursor")
+        paging.page = previous
+        val older = CompletableDeferred<HubThreadPage>()
+        val refresh = async {
+            paging.refresh { cursor ->
+                when (cursor) {
+                    null -> HubThreadPage(listOf(Thread("pinned"), Thread("new")), "fresh-cursor")
+                    "fresh-cursor" -> older.await()
+                    else -> error("Unexpected cursor $cursor")
+                }
+            }
+        }
+        testScheduler.runCurrent()
+        assertSame(previous, paging.page)
+        assertEquals(listOf("pinned", "new", "old", "removed", "tail"), paging.visibleRows?.map { it.id })
+
+        older.complete(HubThreadPage(listOf(Thread("new"), Thread("tail"), Thread("old"))))
+        assertSame(refresh.await(), paging.page)
+        assertEquals(listOf("pinned", "new", "tail", "old"), paging.visibleRows?.map { it.id })
+        assertNull(paging.page?.nextCursor)
+    }
+
+    @Test
+    fun anInterruptedRefreshKeepsThePreviouslyVerifiedRowsAndCursor() = runTest {
+        val paging = HubThreadPaging()
+        val previous = HubThreadPage(listOf(Thread("old"), Thread("tail")), "old-cursor")
+        paging.page = previous
+        val older = CompletableDeferred<HubThreadPage>()
+        val refresh = launch {
+            paging.refresh { cursor ->
+                if (cursor == null) HubThreadPage(listOf(Thread("new")), "fresh-cursor") else older.await()
+            }
+        }
+        testScheduler.runCurrent()
+        assertEquals(listOf("new", "old", "tail"), paging.visibleRows?.map { it.id })
+
+        refresh.cancelAndJoin()
+        assertSame(previous, paging.page)
+        assertEquals(previous.threads, paging.visibleRows)
     }
 
     @Test

@@ -12,6 +12,7 @@ type TimelineQuery struct {
 	// BeforeTS ends the page before this time (0 = now); the page is the newest items before it.
 	BeforeTS             int64  `json:"before_ts,omitempty"`
 	ArchiveProfile       string `json:"-"`
+	RequirePerson        bool   `json:"-"`
 	activityNow          int64
 	skipCalendarActivity bool
 	BeforeID             int64 `json:"before_id,omitempty"`

@@ -60,6 +60,22 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 	if err := c.Store.SetAccountMember(ctx, profile.ID, "whatsapp:1", true); err != nil {
 		t.Fatal(err)
 	}
+	var saved []*store.TimelineEntry
+	if err := json.Unmarshal(call(t, c, "person.timeline", map[string]any{
+		"person_id": person, "profile_id": profile.ID, "require_person": true, "limit": 41,
+	}), &saved); err != nil || len(saved) != 1 || saved[0].Item == nil || saved[0].Item.ConversationID != wa {
+		t.Fatalf("scoped open timeline: %+v, %v", saved, err)
+	}
+	var detail personView
+	if err := json.Unmarshal(call(t, c, "person.get", map[string]any{"person_id": person, "profile_id": profile.ID}), &detail); err != nil ||
+		len(detail.Channels) != 1 || detail.Channels[0].ID != wa {
+		t.Fatalf("scoped person channels: %+v, %v", detail.PersonDetail, err)
+	}
+	if got := callErr(c, "person.timeline", map[string]any{
+		"person_id": int64(-1), "profile_id": profile.ID, "require_person": true,
+	}); got != "no such person" {
+		t.Fatalf("open timeline without a person: %q", got)
+	}
 	p := personMultiSendParams{PersonID: person, ProfileID: store.EverythingProfile, Text: "Book club", ConversationIDs: []int64{wa, tg}}
 	var routed personMultiSendPreview
 	if err := json.Unmarshal(call(t, c, "person.multi_send_routes", p), &routed); err != nil || len(routed.Routes) != 2 {

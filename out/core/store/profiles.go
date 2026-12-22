@@ -839,6 +839,32 @@ func (s *Store) ConversationLite(ctx context.Context, id int64) (*Conversation, 
 	return cs[0], nil
 }
 
+// ProfileConversationSelection checks the profile membership of the supplied conversation IDs.
+func (s *Store) ProfileConversationSelection(ctx context.Context, profileID string, ids []int64) (map[int64]bool, error) {
+	visible := make(map[int64]bool, len(ids))
+	if len(ids) == 0 {
+		return visible, nil
+	}
+	m, err := s.LoadMembership(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	conversations, err := s.liteConversations(ctx, `c.id IN (SELECT value FROM json_each(?))`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range conversations {
+		if m.In(c, profileID) {
+			visible[c.ID] = true
+		}
+	}
+	return visible, nil
+}
+
 // ProfileScope returns the conversations in a profile and the persons whose own thread has one, for
 // scoping search (views.md "Search and filters").
 func (s *Store) ProfileScope(ctx context.Context, profileID string) (convs map[int64]bool, persons map[int64]bool, err error) {

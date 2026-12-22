@@ -206,7 +206,7 @@ internal fun HubScreen(
     val canShowStartup = ownsRail && effectiveFilter == HubFilter() && (profiles?.switches ?: 0) == 0
     val scopedProfile = profiles?.active ?: GlobalProfileId
     val unreadChanges by api.hubUnreadChanges.changes.collectAsState()
-    val rawThreads = paging.page?.threads ?: startupRows.takeIf { canShowStartup }
+    val rawThreads = paging.visibleRows ?: startupRows.takeIf { canShowStartup }
     val threads = remember(rawThreads, scopedProfile, unreadChanges, chatFilter.unreadOnly, chatFilter.mentionsOnly) {
         rawThreads?.map { it.withUnreadChanges(scopedProfile, unreadChanges) }?.filter {
             (!chatFilter.unreadOnly || it.unreadCount > 0) && (!chatFilter.mentionsOnly || it.unreadMention)
@@ -215,6 +215,7 @@ internal fun HubScreen(
     val answered = paging.page != null
     val chatListVisible = !photos && !calendar && !scheduled && !followUpFilter && !session.searching && !phonePadShown &&
         channel?.filter != RailFilter.Requests
+    val canReadRailRows by rememberUpdatedState(!hubPageActive || !chatListVisible || answered || error != null)
     val followUpScope = effectiveFilter.copy(networks = effectiveFilter.networks.distinct(), accountIds = effectiveFilter.accountIds.distinct())
     val showFollowUps = (channel == null || followUpFilter || channel.filter == null && channel.network.isNotBlank()) &&
         followUpScope.copy(networks = emptyList(), accountIds = emptyList(), unreadOnly = false) == HubFilter()
@@ -307,12 +308,15 @@ internal fun HubScreen(
     // Tracking's past trips, below the active ones (tracking.md "Past trips").
     var pastTrips by remember { mutableStateOf<List<Thread>>(emptyList()) }
     var pastOpen by rememberSaveable { mutableStateOf(false) }
-    var allThreads by remember { mutableStateOf<List<Thread>>(snapshot?.allThreads.orEmpty()) }
+    var allThreads by remember(profileId) {
+        mutableStateOf(snapshot?.allThreads.orEmpty().takeIf { (profiles?.switches ?: 0) == 0 }.orEmpty())
+    }
+    var railRowsLoaded by remember(profileId) { mutableStateOf(false) }
     var labels by remember { mutableStateOf<List<Label>>(snapshot?.labels.orEmpty()) }
     // A snapshot read from the file after the first frame still fills the hub, until the core answers.
-    if (snapshot == null) LaunchedEffect(Unit) {
+    if (snapshot == null) LaunchedEffect(paging, canShowStartup) {
         val late = snapshotFlow { HubSnapshot.entry }.first { it != null } ?: return@LaunchedEffect
-        if (ownsRail && !answered && startupRows == null) {
+        if (canShowStartup && paging.page == null && startupRows == null) {
             startupRows = late.threads
             allThreads = late.allThreads
             accounts = late.accounts
@@ -346,7 +350,10 @@ internal fun HubScreen(
                         listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))
                 }
                 // Shared sidebar metadata is queried once by its owner, never by adjacent pages.
+                snapshotFlow { canReadRailRows }.first { it }
+                AppForeground.await()
                 allThreads = withContext(Dispatchers.Default) { api.threads(HubFilter(profileId = profileId)) }
+                railRowsLoaded = true
                 if (profiles?.loaded != false) suggestionCount = api.suggestionCardCount(suggestionScope)
             } catch (e: Exception) { e.rethrowCancellation() }
             delay(750)
@@ -367,23 +374,9 @@ internal fun HubScreen(
             paging.refreshedAt = null
             paging.refreshing = true
             try {
-                val loaded = paging.page?.threads?.size ?: 0
-                val next = withContext(Dispatchers.Default) {
-                    var page = api.hubThreadPage(chatFilter, HubChatPageSize)
-                    while (page.threads.size < loaded) {
-                        val cursor = page.nextCursor ?: break
-                        val older = api.hubThreadPage(chatFilter, HubChatPageSize, cursor)
-                        if (older.threads.isEmpty()) break
-                        val extended = page.appendPage(older)
-                        if (extended.threads.size == page.threads.size) {
-                            page = extended
-                            break
-                        }
-                        page = extended
-                    }
-                    page
+                val next = paging.refresh { cursor ->
+                    withContext(Dispatchers.Default) { api.hubThreadPage(chatFilter, HubChatPageSize, cursor) }
                 }
-                paging.page = next
                 paging.failed = false
                 if (loadedRailScopeRevision != railScopeRevision) {
                     listState.requestScrollToItem(0)
@@ -415,7 +408,7 @@ internal fun HubScreen(
         try {
             AppForeground.await()
             val next = withContext(Dispatchers.Default) { api.hubThreadPage(chatFilter, HubChatPageSize, cursor) }
-            if (paging.page === current) paging.page = current.appendPage(next)
+            if (!paging.refreshing && paging.page === current) paging.page = current.appendPage(next)
         } catch (e: Exception) {
             e.rethrowCancellation()
             if (paging.page === current) paging.failed = true
@@ -615,14 +608,14 @@ internal fun HubScreen(
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
     val railRows = if (ownsRail) allThreads else threads.orEmpty()
     val draftCount = railRows.count { it.draft.isNotBlank() } + emailDrafts.size
-    val draftsLoaded = threads != null
+    val railEvidenceReady = threads != null && (!ownsRail || railRowsLoaded)
     // Mentions hides once no unread mention is left, like Drafts (views.md "Channel rail").
     val mentionCount = railRows.count { it.unreadMention }
-    LaunchedEffect(mentionCount, channel, threads != null) {
-        if (threads != null && mentionCount == 0 && channel?.filter == RailFilter.Mentions) chrome.pick(null)
+    LaunchedEffect(mentionCount, channel, railEvidenceReady) {
+        if (railEvidenceReady && mentionCount == 0 && channel?.filter == RailFilter.Mentions) chrome.pick(null)
     }
-    LaunchedEffect(draftCount, channel, draftsLoaded) {
-        if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
+    LaunchedEffect(draftCount, channel, railEvidenceReady) {
+        if (railEvidenceReady && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
     }
     // The Send later and Snoozed badges show the pending counts (views.md "Channel rail").
     val railCountState = rememberRailCounts(api, profileId)
@@ -646,12 +639,12 @@ internal fun HubScreen(
         photos = (photoStats?.people ?: 0) > 0, calendar = CalendarHook.workspaceAvailable)
     val railShown = railSections(railViews(railViewState), railMembers, railLabels, railChrome.railLayout)
     // A selected group follows its visible members and its layout in the active profile.
-    LaunchedEffect(railShown, channel?.key, answered, ownsRail) {
+    LaunchedEffect(railShown, channel?.key, answered, ownsRail, railRowsLoaded) {
         if (!ownsRail) return@LaunchedEffect
         val group = channel?.group ?: return@LaunchedEffect
         val replacement = railSelectedGroup(group, railShown.groups)
         if (replacement != null && replacement.key == channel.key) chrome.refreshSelected(listOf(replacement))
-        else if (answered) chrome.pick(replacement)
+        else if (answered && railRowsLoaded) chrome.pick(replacement)
     }
     // Back: edit mode, then search (all of it at once), then a member returns to its group and any other
     // rail selection to Inbox (each remembered); on Inbox Back leaves the app. It never opens or

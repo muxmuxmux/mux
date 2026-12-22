@@ -501,10 +501,11 @@ internal fun kotlinx.serialization.json.JsonObjectBuilder.putQuery(q: TimelineQu
     if (q.accountIds.isNotEmpty()) put("account_ids", strings(q.accountIds))
 }
 
-suspend fun Api.timeline(personId: Long, q: TimelineQuery = TimelineQuery(), profileId: String? = null): List<TimelineEntry> =
-    client.request("person.timeline", buildJsonObject {
+suspend fun Api.timeline(personId: Long, q: TimelineQuery = TimelineQuery(), profileId: String? = null, requirePerson: Boolean = false): List<TimelineEntry> =
+    client.requestTimeline("person.timeline", buildJsonObject {
         put("person_id", personId)
         profileId?.let { put("profile_id", it) }
+        if (requirePerson) put("require_person", true)
         putQuery(q)
     })
 
@@ -584,7 +585,7 @@ suspend fun Api.setGroupName(conversationId: Long, name: String) {
 }
 
 suspend fun Api.groupTimeline(conversationId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
-    client.request("group.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })
+    client.requestTimeline("group.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })
 
 suspend fun Api.groupSuggestions(profileId: String): List<GroupSuggestionView> =
     client.request("groups.suggestions", buildJsonObject { put("profile_id", profileId) })
@@ -826,7 +827,7 @@ internal fun JsonObject.changedAvatarPeople(): Set<Long> {
 fun JsonObject.isPeopleEvent(): Boolean = type() in setOf("hub.changed", "people.changed", "person.avatars_changed", "archive.current.changed")
 
 internal suspend fun Api.channelTimeline(conversationId: Long, q: TimelineQuery): List<Item> =
-    client.request("channel.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })
+    client.requestTimeline("channel.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })
 
 internal suspend fun Api.activityNetworks(personId: Long, profileId: String? = null): List<String> =
     client.request("person.activity_networks", buildJsonObject {

@@ -14,6 +14,15 @@ import (
 )
 
 const contactSyncStateKey = "contact_sync.v1:"
+const orderedContactSyncStateKey = "contact_sync.v2:"
+const ContactSyncClockKey = "contact_sync.observed_clock"
+
+func contactSyncPrefix(version int) string {
+	if version == contactsync.OrderedVersion {
+		return orderedContactSyncStateKey
+	}
+	return contactSyncStateKey
+}
 
 type contactSyncState struct {
 	Device     string                `json:"device"`
@@ -70,7 +79,7 @@ func (s *Store) RemoveContactSync(ctx context.Context, peer string) error {
 	if !contactSyncPin(peer) {
 		return contactsync.ErrInvalid
 	}
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_meta WHERE key=?`, contactSyncStateKey+peer)
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_meta WHERE key IN (?,?)`, contactSyncStateKey+peer, orderedContactSyncStateKey+peer)
 	return err
 }
 
@@ -86,7 +95,34 @@ func (s *Store) ContactSyncEnabled(ctx context.Context, device, peer string) (bo
 }
 
 func (s *Store) ContactSyncPeers(ctx context.Context) ([]ContactSyncPeer, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT key,value FROM most_meta WHERE key BETWEEN ? AND ?`, contactSyncStateKey, contactSyncStateKey+"g")
+	legacy, err := s.contactSyncPeers(ctx, contactsync.Version)
+	if err != nil {
+		return nil, err
+	}
+	ordered, err := s.contactSyncPeers(ctx, contactsync.OrderedVersion)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]ContactSyncPeer, len(legacy)+len(ordered))
+	for _, peer := range legacy {
+		byID[peer.ID] = peer
+	}
+	for _, peer := range ordered {
+		if peer.Received != nil {
+			byID[peer.ID] = peer
+		}
+	}
+	peers := make([]ContactSyncPeer, 0, len(byID))
+	for _, peer := range byID {
+		peers = append(peers, peer)
+	}
+	slices.SortFunc(peers, func(a, b ContactSyncPeer) int { return strings.Compare(a.ID, b.ID) })
+	return peers, nil
+}
+
+func (s *Store) contactSyncPeers(ctx context.Context, version int) ([]ContactSyncPeer, error) {
+	prefix := contactSyncPrefix(version)
+	rows, err := s.DB.QueryContext(ctx, `SELECT key,value FROM most_meta WHERE key BETWEEN ? AND ?`, prefix, prefix+"g")
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +133,7 @@ func (s *Store) ContactSyncPeers(ctx context.Context) ([]ContactSyncPeer, error)
 		if err := rows.Scan(&key, &raw); err != nil {
 			return nil, err
 		}
-		id := strings.TrimPrefix(key, contactSyncStateKey)
+		id := strings.TrimPrefix(key, prefix)
 		if !contactSyncPin(id) {
 			continue
 		}
@@ -105,14 +141,15 @@ func (s *Store) ContactSyncPeers(ctx context.Context) ([]ContactSyncPeer, error)
 		if err != nil {
 			return nil, err
 		}
-		if state.Enabled {
+		if state.Enabled && (state.Received == nil || state.Received.Version == version) {
 			peers = append(peers, ContactSyncPeer{ID: id, Device: state.Device, Received: state.Received})
 		}
 	}
 	return peers, rows.Err()
 }
 
-func (s *Store) updateContactSync(ctx context.Context, device, peer string, change func(*contactSyncState) (bool, error)) (bool, error) {
+func (s *Store) updateContactSync(ctx context.Context, device, peer string, version int,
+	change func(*sql.Tx, *contactSyncState) (bool, error)) (bool, error) {
 	if !contactSyncPin(device) || !contactSyncPin(peer) || peer == device {
 		return false, contactsync.ErrInvalid
 	}
@@ -121,22 +158,26 @@ func (s *Store) updateContactSync(ctx context.Context, device, peer string, chan
 		return false, err
 	}
 	defer tx.Rollback()
-	key := contactSyncStateKey + peer
+	key := contactSyncPrefix(version) + peer
 	var raw string
-	if err := tx.QueryRowContext(ctx, `SELECT value FROM most_meta WHERE key=?`, key).Scan(&raw); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			err = contactsync.ErrDisabled
+	state := contactSyncState{Device: device, Enabled: true}
+	switch err = tx.QueryRowContext(ctx, `SELECT value FROM most_meta WHERE key=?`, key).Scan(&raw); {
+	case err == nil:
+		state, err = readContactSyncState(raw)
+		if err != nil {
+			return false, err
 		}
-		return false, err
-	}
-	state, err := readContactSyncState(raw)
-	if err != nil {
+	case errors.Is(err, sql.ErrNoRows):
+		if version != contactsync.OrderedVersion {
+			return false, contactsync.ErrDisabled
+		}
+	default:
 		return false, err
 	}
 	if state.Device != device {
 		return false, contactsync.ErrDisabled
 	}
-	changed, err := change(&state)
+	changed, err := change(tx, &state)
 	if err != nil || !changed {
 		return false, err
 	}
@@ -155,8 +196,16 @@ func (s *Store) updateContactSync(ctx context.Context, device, peer string, chan
 
 // ExportContactSync advances only when the complete eligible source projection changes.
 func (s *Store) ExportContactSync(ctx context.Context, device, peer string, decisions []contactsync.Decision) (contactsync.Snapshot, error) {
+	return s.exportContactSync(ctx, device, peer, contactsync.Version, decisions)
+}
+
+func (s *Store) ExportOrderedContactSync(ctx context.Context, device, peer string, decisions []contactsync.Decision) (contactsync.Snapshot, error) {
+	return s.exportContactSync(ctx, device, peer, contactsync.OrderedVersion, decisions)
+}
+
+func (s *Store) exportContactSync(ctx context.Context, device, peer string, version int, decisions []contactsync.Decision) (contactsync.Snapshot, error) {
 	var result contactsync.Snapshot
-	_, err := s.updateContactSync(ctx, device, peer, func(state *contactSyncState) (bool, error) {
+	_, err := s.updateContactSync(ctx, device, peer, version, func(_ *sql.Tx, state *contactSyncState) (bool, error) {
 		if !state.Enabled {
 			return false, contactsync.ErrDisabled
 		}
@@ -167,7 +216,7 @@ func (s *Store) ExportContactSync(ctx context.Context, device, peer string, deci
 			}
 			state.Generation = hex.EncodeToString(generation[:])
 		}
-		result = contactsync.Snapshot{Version: contactsync.Version, Generation: state.Generation, Revision: 1, Decisions: decisions}
+		result = contactsync.Snapshot{Version: version, Generation: state.Generation, Revision: 1, Decisions: decisions}
 		data, err := result.Encode()
 		if err != nil {
 			return false, err
@@ -193,9 +242,20 @@ func (s *Store) ApplyContactSync(ctx context.Context, device, peer string, next 
 	if err != nil {
 		return false, err
 	}
-	return s.updateContactSync(ctx, device, peer, func(state *contactSyncState) (bool, error) {
+	return s.updateContactSync(ctx, device, peer, next.Version, func(tx *sql.Tx, state *contactSyncState) (bool, error) {
 		if !state.Enabled {
 			return false, contactsync.ErrDisabled
+		}
+		if next.Version == contactsync.Version {
+			var hasOrdered bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_meta WHERE key=?
+				AND json_extract(value,'$.device')=? AND json_extract(value,'$.received.version')=?)`,
+				orderedContactSyncStateKey+peer, device, contactsync.OrderedVersion).Scan(&hasOrdered); err != nil {
+				return false, err
+			}
+			if hasOrdered {
+				return false, contactsync.ErrOrderedRequired
+			}
 		}
 		if previous := state.Received; previous != nil {
 			if previous.Generation != next.Generation {
@@ -209,6 +269,14 @@ func (s *Store) ApplyContactSync(ctx context.Context, device, peer string, next 
 			}
 			if next.Revision <= previous.Revision {
 				return false, nil
+			}
+		}
+		if next.Version == contactsync.OrderedVersion && len(next.Decisions) > 0 {
+			clock := next.Decisions[len(next.Decisions)-1].Clock
+			if _, err := tx.ExecContext(ctx, `INSERT INTO most_meta(key,value) VALUES(?,?)
+				ON CONFLICT(key) DO UPDATE SET value=excluded.value
+				WHERE CAST(excluded.value AS INTEGER)>CAST(most_meta.value AS INTEGER)`, ContactSyncClockKey, clock); err != nil {
+				return false, err
 			}
 		}
 		state.Received = &next

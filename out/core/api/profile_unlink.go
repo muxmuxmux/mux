@@ -20,7 +20,7 @@ func (c *Core) profileUnlinkable(ctx context.Context, person *people.PersonDetai
 			return nil, err
 		}
 	}
-	scope, err := c.newChatSelectionScope(profileID)
+	allowed, all, err := c.reads.ProfileAccounts(ctx, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func (c *Core) profileUnlinkable(ctx context.Context, person *people.PersonDetai
 			return slices.Contains(route.IdentityIDs, identity.ID)
 		})
 		card := identity.Network == "androidcontacts" || identity.Network == "maccontacts" || identity.Network == "qrcontacts"
-		manual := identity.Source == "manual" && (scope.all || identityAddressInAccounts(identity, scope.accounts))
+		manual := identity.Source == "manual" && (all || identityAddressInAccounts(identity, allowed))
 		if !accountAddress && !card && !manual {
 			continue
 		}

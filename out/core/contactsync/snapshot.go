@@ -10,16 +10,21 @@ import (
 )
 
 const (
-	Version      = 1
-	MaxBytes     = 256 << 10
-	maxDecisions = 256
-	maxRefs      = 16
+	Version             = 1
+	OrderedVersion      = 2
+	MaxBytes            = 256 << 10
+	maxDecisions        = 256
+	maxOrderedDecisions = 2048
+	maxRefs             = 16
+	MaxOrderedRefs      = 128
+	MaxClock            = 253402300799999
 )
 
 var (
-	ErrInvalid  = errors.New("invalid contact decisions snapshot")
-	ErrDisabled = errors.New("contact decision sync is disabled for this device")
-	ErrReset    = errors.New("contact decisions snapshot generation changed")
+	ErrInvalid         = errors.New("invalid contact decisions snapshot")
+	ErrDisabled        = errors.New("contact decision sync is disabled for this device")
+	ErrReset           = errors.New("contact decisions snapshot generation changed")
+	ErrOrderedRequired = errors.New("peer previously supplied ordered contact decisions")
 )
 
 // A merge joins Together. A split joins Together and keeps it apart from ApartFrom.
@@ -27,6 +32,7 @@ var (
 type Decision struct {
 	Together  []string `json:"together"`
 	ApartFrom []string `json:"apart_from,omitempty"`
+	Clock     int64    `json:"clock,omitempty"`
 }
 
 type Snapshot struct {
@@ -43,15 +49,25 @@ func validHex(value string, size int) bool {
 
 // Encode validates the complete snapshot before it can replace any saved revision.
 func (s Snapshot) Encode() ([]byte, error) {
-	if s.Version != Version || !validHex(s.Generation, 16) || s.Revision < 1 ||
-		s.Decisions == nil || len(s.Decisions) > maxDecisions {
+	limit, refs := maxDecisions, maxRefs
+	if s.Version == OrderedVersion {
+		limit, refs = maxOrderedDecisions, MaxOrderedRefs
+	}
+	if (s.Version != Version && s.Version != OrderedVersion) || !validHex(s.Generation, 16) || s.Revision < 1 ||
+		s.Decisions == nil || len(s.Decisions) > limit {
 		return nil, ErrInvalid
 	}
+	var clock int64
 	for _, d := range s.Decisions {
 		if len(d.Together) < 1 || len(d.Together)+len(d.ApartFrom) < 2 ||
-			len(d.Together)+len(d.ApartFrom) > maxRefs {
+			len(d.Together)+len(d.ApartFrom) > refs {
 			return nil, ErrInvalid
 		}
+		if (s.Version == Version && d.Clock != 0) ||
+			(s.Version == OrderedVersion && (d.Clock <= clock || d.Clock >= MaxClock)) {
+			return nil, ErrInvalid
+		}
+		clock = d.Clock
 		seen := make(map[string]bool, len(d.Together)+len(d.ApartFrom))
 		for _, refs := range [][]string{d.Together, d.ApartFrom} {
 			for _, key := range refs {

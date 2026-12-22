@@ -47,7 +47,7 @@ func answersWithin(t *testing.T, c *Core, method string, params any, limit time.
 // lock, and the hub's reads must not queue behind them.
 func TestHubAnsweredWhileWritersHoldThePool(t *testing.T) {
 	c, _ := newBareCore(t)
-	groupConversation(t, c, "!g:most.local", "Fords")
+	conv := groupConversation(t, c, "!g:most.local", "Fords")
 	ctx := context.Background()
 
 	// One writer holds the write lock; the rest of the pool waits for it (busy_timeout).
@@ -55,11 +55,12 @@ func TestHubAnsweredWhileWritersHoldThePool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer holder.Rollback()
 	if _, err = holder.ExecContext(ctx, `INSERT INTO most_meta (key, value) VALUES ('startup_test', 'x')`); err != nil {
 		t.Fatal(err)
 	}
-	waiters := make(chan struct{})
 	n := c.db.RawDB.Stats().MaxOpenConnections - 1
+	waiters := make(chan struct{}, n)
 	for range n {
 		go func() {
 			defer func() { waiters <- struct{}{} }()
@@ -81,6 +82,15 @@ func TestHubAnsweredWhileWritersHoldThePool(t *testing.T) {
 		if hc.method == "hub.threads" && !strings.Contains(string(res), `"title":"Fords"`) {
 			t.Fatalf("hub without the stored chat: %s", res)
 		}
+	}
+	channel := map[string]any{"conversation_id": conv, "limit": 5}
+	res := answersWithin(t, c, "conversation.get", channel, time.Second)
+	if !strings.Contains(string(res), `"title":"Fords"`) {
+		t.Fatalf("missing conversation title: %s", res)
+	}
+	res = answersWithin(t, c, "channel.items", channel, time.Second)
+	if !strings.Contains(string(res), `"summary":"hi"`) {
+		t.Fatalf("missing saved channel message: %s", res)
 	}
 	_ = holder.Rollback()
 	for range n {

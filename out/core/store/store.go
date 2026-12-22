@@ -1260,8 +1260,8 @@ func (s *Store) RefreshCardSummaries(ctx context.Context, summarize func(eventTy
 		return 0, err
 	}
 	type fix struct {
-		id      int64
-		summary string
+		id                                 int64
+		next, previous, eventType, payload string
 	}
 	var fixes []fix
 	for rows.Next() {
@@ -1273,19 +1273,28 @@ func (s *Store) RefreshCardSummaries(ctx context.Context, summarize func(eventTy
 			return 0, err
 		}
 		if next, ok := summarize(evtType, payload); ok && next != "" && next != summary {
-			fixes = append(fixes, fix{id, next})
+			fixes = append(fixes, fix{id, next, summary, evtType, string(payload)})
 		}
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return 0, err
 	}
+	updated := 0
 	for _, f := range fixes {
-		if _, err = s.DB.ExecContext(ctx, `UPDATE most_item SET summary = ? WHERE id = ?`, f.summary, f.id); err != nil {
-			return 0, err
+		res, err := s.DB.ExecContext(ctx, `UPDATE most_item SET summary = ?
+			WHERE id = ? AND relation_type = '' AND summary = ? AND event_type = ? AND CAST(payload AS TEXT) = ?`,
+			f.next, f.id, f.previous, f.eventType, f.payload)
+		if err != nil {
+			return updated, err
 		}
+		count, err := res.RowsAffected()
+		if err != nil {
+			return updated, err
+		}
+		updated += int(count)
 	}
-	return len(fixes), nil
+	return updated, nil
 }
 
 // RefreshPlaceholders gives every stored WhatsApp placeholder (chat-networks.md "WhatsApp messages

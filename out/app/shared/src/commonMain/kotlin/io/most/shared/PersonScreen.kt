@@ -94,6 +94,7 @@ fun PersonScreen(
     val nets = initialNetworks
     val network = nets.singleOrNull()
     val netsNow by rememberUpdatedState(nets)
+    val accountIdsNow by rememberUpdatedState(initialAccountIds)
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val profileNow by rememberUpdatedState(profileId)
     val historyProfileId = LocalProfiles.current?.active ?: GlobalProfileId
@@ -110,7 +111,9 @@ fun PersonScreen(
     var requestedEarlier by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
     var historyReady by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
     var loadingLatest by remember(api, typedEmail, personId, profileId, nets, initialAccountIds) { mutableStateOf(true) }
-    var reply by remember(personId, profileId, preferredEmail) { mutableStateOf<ReplyTarget?>(null) }
+    var reply by remember(api, typedEmail, personId, profileId, nets, initialAccountIds, preferredEmail) { mutableStateOf<ReplyTarget?>(null) }
+    var composerReady by remember(api, personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var accessRevision by remember(api, personId, profileId, nets, initialAccountIds) { mutableStateOf(0) }
     var honorSteamSelection by remember(personId, preferredSteamAccount, preferredSteamIdentity) {
         mutableStateOf(preferredSteamAccount.isNotBlank())
     }
@@ -136,7 +139,7 @@ fun PersonScreen(
     // The draft keeps an email's subject too (views.md "Composer").
     val storedDraft = if (typed) remember(api, typedEmail, profileId) { DraftState {} } else rememberDraft(api, threadId = "p:$personId")
     val draftParts = SubjectDraft(storedDraft)
-    var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
+    var emails by remember(api, typedEmail, personId, profileId, nets, initialAccountIds) { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     var typedMailAccounts by remember { mutableStateOf(emptySet<String>()) }
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
@@ -234,7 +237,7 @@ fun PersonScreen(
         }
     }
     var error by remember { mutableStateOf<String?>(null) }
-    var gone by remember { mutableStateOf(false) }
+    var gone by remember(api, typedEmail, personId, profileId) { mutableStateOf(false) }
     var loadFailed by remember(api, typedEmail, personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val blocking = remember(api, scope, personId, profileId) { ChatBlockingActions(api, scope) }
@@ -260,7 +263,9 @@ fun PersonScreen(
     }
 
     suspend fun fetchTimeline(q: TimelineQuery): List<TimelineEntry> =
-        if (typed) api.emailAddressTimeline(typedEmail, profileId, q) else api.timeline(personId, q, profileId)
+        if (typed) api.emailAddressTimeline(typedEmail, profileId, q) else api.timeline(personId, q, profileId, requirePerson = true)
+
+    fun scopeIsCurrent() = profileNow == profileId && netsNow == nets && accountIdsNow == initialAccountIds
 
     suspend fun fetchOlder(first: TimelineEntry, networks: List<String>): List<TimelineEntry> =
         fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = networks, beforeTs = first.ts,
@@ -295,6 +300,7 @@ fun PersonScreen(
         if (!activeNow || !historyReady || loadingOlder || fetchingHistory || olderFailed && !manual) return
         val first = entries.firstOrNull()
         val asked = netsNow
+        val askedAccess = accessRevision
         val local = hasOlder && first != null
         if (!local && (!canAskProvider || (earlierHistory?.failures ?: 0) > 0 && !manual)) return
         val mode = if ((earlierHistory?.failures ?: 0) > 0) PersonHistoryMode.Retry else PersonHistoryMode.Earlier
@@ -304,7 +310,7 @@ fun PersonScreen(
             try {
                 if (!local) {
                     val result = api.pullPersonHistory(personId, historyProfileId, mode, first)
-                    if (!activeNow || historyProfileNow != historyProfileId || netsNow != asked) return@launch
+                    if (!activeNow || historyProfileNow != historyProfileId || netsNow != asked || askedAccess != accessRevision) return@launch
                     earlierHistory = result
                     if (result.busy || !result.supported) {
                         olderFailed = false
@@ -315,7 +321,7 @@ fun PersonScreen(
                     refresh.trySend(Unit)
                 } else {
                     val older = fetchOlder(first, asked)
-                    if (!activeNow || profileNow != profileId ||
+                    if (!activeNow || !scopeIsCurrent() || askedAccess != accessRevision ||
                         entries.firstOrNull()?.let(::personTimelineKey) != personTimelineKey(first)) return@launch
                     prependOlder(entries, older.historyPage(MergedHistoryPage), asked, netsNow)?.let { merged ->
                         hasOlder = older.size > MergedHistoryPage && merged.size > entries.size
@@ -325,7 +331,7 @@ fun PersonScreen(
                 olderFailed = false
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                if (activeNow && historyProfileNow == historyProfileId && netsNow == asked) olderFailed = true
+                if (activeNow && historyProfileNow == historyProfileId && netsNow == asked && askedAccess == accessRevision) olderFailed = true
             } finally {
                 loadingOlder = false
             }
@@ -355,34 +361,12 @@ fun PersonScreen(
             return
         }
         val changed = changedSources.toSet()
+        val readingAccess = accessRevision
         changedSources.clear()
         val refreshAll = refreshAllDispatches.value
         refreshAllDispatches.value = false
-        // Only a person merged away or deleted closes the view; any other failure keeps it with Retry.
-        val p = try { api.person(personId, profileId) } catch (e: CoreError) {
-            if (e.isNoSuchPerson()) { gone = true; return }
-            throw e
-        }
-        person = p
-        emails = try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
-        if (honorEmailSelection) {
-            val exact = try { api.contactFieldEmailOption(personId, profileId, preferredEmail) }
-                catch (e: Exception) { e.rethrowCancellation(); null }
-            if (profileId != profileNow) return
-            val option = exact?.takeIf { it.address == preferredEmail && it.canCompose }
-            if (option != null) emails = emails.filterNot { it.address == option.address } + option
-            reply = option?.let { ReplyTarget.Email(it) }
-            if (option == null) error = "This address has no available email route."
-        }
-        // Opening: a network filter wins, then the contact's default, then the last used (views.md).
-        val composerPerson = p.forPersonComposer(accountsNow)
-        reply = when {
-            honorEmailSelection -> reply
-            honorSteamSelection -> steamReplyTarget(composerPerson, preferredSteamAccount, preferredSteamIdentity)
-            reply == null -> network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
-            else -> resolveReply(composerPerson, reply, emails)
-        }
         val page = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = MergedHistoryPage + 1))
+        if (!scopeIsCurrent() || readingAccess != accessRevision) return
         val latest = page.historyPage(MergedHistoryPage)
         val oldest = latest.firstOrNull()
         val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
@@ -400,19 +384,46 @@ fun PersonScreen(
                 refreshPersonDispatchRow(entry, TimelineQuery(accountIds = initialAccountIds, networks = nets), ::fetchTimeline)
             } catch (e: Exception) { e.rethrowCancellation(); entry }
         }
+        if (!scopeIsCurrent() || readingAccess != accessRevision) return
         entries = if (requestedEarlier) older + latest else latest
         if (!requestedEarlier) hasOlder = page.size > MergedHistoryPage
         historyReady = true
         loadingLatest = false
+
+        val p = api.person(personId, profileId)
+        var addresses = try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
+        val exactAddress = if (honorEmailSelection) {
+            val exact = try { api.contactFieldEmailOption(personId, profileId, preferredEmail) }
+                catch (e: Exception) { e.rethrowCancellation(); null }
+            exact?.takeIf { it.address == preferredEmail && it.canCompose }
+        } else null
+        if (!scopeIsCurrent() || readingAccess != accessRevision) return
+        if (exactAddress != null) addresses = addresses.filterNot { it.address == exactAddress.address } + exactAddress
+        // Opening: a network filter wins, then the contact's default, then the last used (views.md).
+        val composerPerson = p.forPersonComposer(accountsNow)
+        reply = when {
+            honorEmailSelection -> exactAddress?.let { ReplyTarget.Email(it) }
+            honorSteamSelection -> steamReplyTarget(composerPerson, preferredSteamAccount, preferredSteamIdentity)
+            reply == null -> network?.let { filterTarget(composerPerson, addresses, it) } ?: resolveReply(composerPerson, null, addresses)
+            else -> resolveReply(composerPerson, reply, addresses)
+        }
+        person = p
+        emails = addresses
+        composerReady = true
+        if (honorEmailSelection && exactAddress == null) error = "This address has no available email route."
         try {
-            multiOffered = visiblePersonMultiRoutes(api.personMultiSendOptions(personId, profileId))
+            val offered = api.personMultiSendOptions(personId, profileId)
+            if (!scopeIsCurrent() || readingAccess != accessRevision) return
+            multiOffered = visiblePersonMultiRoutes(offered)
         } catch (e: Exception) { e.rethrowCancellation() }
         // Open at the unread divider before marking read (views.md "Message bubbles").
         val counts = p.channels.associate { it.id to it.unreadCount }
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
             loadAnchors = { api.loadUnreadAnchors(counts) },
             rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
-        if (activeNow) for (c in p.channels) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
+        for (c in p.channels) if (c.unreadCount > 0 && activeNow && scopeIsCurrent() && readingAccess == accessRevision) {
+            reading.read(api, c.id) { activeNow && scopeIsCurrent() && readingAccess == accessRevision }
+        }
     }
 
     LaunchedEffect(api, typedEmail, personId, nets, initialAccountIds, profileId) {
@@ -433,8 +444,24 @@ fun PersonScreen(
                     }
                     return@collect
                 }
+                val changedAccount = if (t == "account.changed") (evt["account"] as? JsonObject)?.get("id") as? JsonPrimitive else null
+                val accountAffectsComposer = changedAccount != null && (
+                    person?.channels?.any { it.accountId == changedAccount.content } == true ||
+                        emails.any { email -> email.accounts.any { it.id == changedAccount.content } }
+                    )
+                if (t == "profiles.changed" || t == "people.changed" || accountAffectsComposer) {
+                    accessRevision++
+                    composerReady = false
+                    multiOffered = emptyList()
+                }
+                if (t == "profiles.changed") {
+                    entries = emptyList()
+                    requestedEarlier = false
+                    historyReady = false
+                }
                 if (t == "hub.changed" || t == "people.changed") refreshAllDispatches.value = true
-                if (t == "core.ready" || t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed" || t == "account.changed" ||
+                if (t == "core.ready" || t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed" ||
+                    t == "account.changed" || t == "profiles.changed" ||
                     (honorSteamSelection && t == "steam.presence.changed")) refresh.trySend(Unit)
                 if (t == "item.added" || t == "item.changed" || t == "conversation.changed") {
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")
@@ -450,10 +477,17 @@ fun PersonScreen(
         refresh.receiveAsFlow().collect {
             val completingInitialHistory = awaitingInitialHistoryPage
             loadingLatest = true
-            try { reload(); error = null; loadFailed = false } catch (e: Exception) {
+            error = null
+            try { reload(); loadFailed = false } catch (e: Exception) {
                 e.rethrowCancellation()
-                error = e.message?.takeIf { it.isNotBlank() } ?: "Could not load messages."
-                loadFailed = true
+                if (e.isNoSuchPerson()) {
+                    entries = emptyList()
+                    composerReady = false
+                    gone = true
+                } else {
+                    error = e.message?.takeIf { it.isNotBlank() } ?: "Could not load messages."
+                    loadFailed = true
+                }
             } finally {
                 loadingLatest = false
                 if (completingInitialHistory) awaitingInitialHistoryPage = false
@@ -465,7 +499,7 @@ fun PersonScreen(
     // Choosing a network makes its 1:1 the default reply channel.
     val messagesAccounts = accounts.filter { it.network == "gmessages" }.map { it.id }.toSet()
     LaunchedEffect(network, person, emails, messagesAccounts) {
-        if (typed || honorEmailSelection) return@LaunchedEffect
+        if (typed || !composerReady || honorEmailSelection) return@LaunchedEffect
         val p = person?.forPersonComposer(accountsNow) ?: return@LaunchedEffect
         val preferred = network?.takeIf { it != reply?.network }?.let { filterTarget(p, emails, it) }
         reply = if (honorSteamSelection) steamReplyTarget(p, preferredSteamAccount, preferredSteamIdentity)
@@ -582,6 +616,7 @@ fun PersonScreen(
                 ) { result ->
                     val hit = result.item ?: return@ChatSearchPanel
                     val isCurrent = chatSearch.claimPick()
+                    val askedAccess = accessRevision
                     scope.launch {
                         try {
                             val since = rowKeys.version
@@ -591,7 +626,7 @@ fun PersonScreen(
                                     personPageAround(parent?.ts ?: hit.timelineTs, parent?.cursorId ?: hit.id, nets, initialAccountIds, ::fetchTimeline)
                                 }
                             val match = page.firstOrNull { it.matchesPersonItem(hit.id) } ?: return@launch
-                            if (!isCurrent() || profileNow != profileId) return@launch
+                            if (!isCurrent() || !scopeIsCurrent() || askedAccess != accessRevision) return@launch
                             entries = page
                             requestedEarlier = true
                             hasOlder = true
@@ -860,7 +895,7 @@ fun PersonScreen(
             val attachment = multiAttachment
             val attachmentError = attachment?.let { personMultiAttachmentError(it, media, draft) }
             val canSendMulti = multi?.canSend == true && attachmentError == null && (draft.isNotBlank() || attachment != null)
-            if (p != null && target != null) {
+            if (p != null && target != null && (typed || composerReady)) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p.forPersonComposer(accounts), target, sending || multiSending || (typed && !typedDraftLoaded),
                     onPick = ::pickReply,

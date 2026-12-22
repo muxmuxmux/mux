@@ -33,7 +33,7 @@ internal suspend fun Api.emailAddressDetails(address: String, profileId: String)
     })
 
 internal suspend fun Api.emailAddressTimeline(address: String, profileId: String, q: TimelineQuery): List<TimelineEntry> =
-    client.request("email.address_timeline", buildJsonObject {
+    client.requestTimeline("email.address_timeline", buildJsonObject {
         put("address", address)
         put("profile_id", profileId)
         putQuery(q)

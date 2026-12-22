@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.108", "2026-12-21", "Alert once for a burst of messages in the same Android conversation.", "Keep merge suggestions and their scroll position stable, and sync eligible contact decisions across paired devices.", "See saved Inbox and chat content sooner, and open a person’s chats while other details load."),
     release("1.0.107", "2026-12-21", "Drop files from Finder into a Mac chat draft.", "Fit outgoing chat photos and videos to the selected chat’s media limits."),
     release("1.0.106", "2026-12-20", "Show contact addresses and tracked activities on Map, share the visible map with Mux AI, and sync paired Phone SMS to desktop."),
     release("1.0.104", "2026-12-20", "Reduce background Bluetooth retries and Device Sync work, and pause Graph animation when its layout settles."),

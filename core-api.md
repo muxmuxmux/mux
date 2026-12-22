@@ -1359,7 +1359,10 @@ cursor ID, or set `empty: true` when no row loaded. Old clients without a mode
 receive initial behavior. The result includes `supported`, `more`, legacy
 `more_mail`, `failures` and `busy`. More indicates a route can still be
 checked, including an unverified frontier. Provider exhaustion is distinct
-from an empty checked page. `person.timeline` only reads the local store.
+from an empty checked page. `person.timeline` only reads the local store. With
+`require_person: true`, the request checks that the person exists and that the
+profile can open an archive-only contact before reading the page in that same
+snapshot. A missing or inaccessible person returns `no such person`.
 
 <a id="analyzer-readback"></a>
 ### Background processing settings and historical readback

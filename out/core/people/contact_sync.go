@@ -1,6 +1,7 @@
 package people
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -24,40 +25,25 @@ func decisionRefs(op Op) (together, apart []Ref) {
 	}
 }
 
-// ExportContactSync uses only decisions in the local user log. Received decisions never enter it.
-func (e *Engine) ExportContactSync(ctx context.Context, device, peer string) (contactsync.Snapshot, error) {
-	ops, err := loadOps(ctx, e.s.DB)
-	if err != nil {
-		return contactsync.Snapshot{}, err
-	}
-	identities, err := e.s.ContactSyncIdentities(ctx)
-	if err != nil {
-		return contactsync.Snapshot{}, err
-	}
-	eligible := make(map[Ref]string, len(identities))
+func contactKeys(device, peer string, identities []store.ContactSyncIdentity) map[Ref]string {
+	keys := make(map[Ref]string, len(identities))
 	for _, i := range identities {
-		eligible[Ref{Network: i.Network, NativeID: i.NativeID}] = contactsync.IdentityKey(device, peer, i.Network, i.NativeID)
+		keys[Ref{Network: i.Network, NativeID: i.NativeID}] = contactsync.IdentityKey(device, peer, i.Network, i.NativeID)
 	}
-	keys := func(refs []Ref) ([]string, bool) {
-		var out []string
-		for _, ref := range refs {
-			key := eligible[ref]
-			if key == "" {
-				return nil, false
-			}
-			out = append(out, key)
-		}
-		slices.Sort(out)
-		return out, true
-	}
-	decisions := []contactsync.Decision{}
+	return keys
+}
+
+// An incomplete local edit makes its entire related component ineligible for export
+// and ordered peer replay. Do not export an earlier merge without its later split.
+func blockedContactRefs(ops []Op, eligible map[Ref]string, ordered bool) map[Ref]bool {
 	blocked := map[Ref]bool{}
 	for changed := true; changed; {
 		changed = false
 		for _, op := range ops {
 			together, apart := decisionRefs(op)
 			ineligible := func(ref Ref) bool { return eligible[ref] == "" || blocked[ref] }
-			if !slices.ContainsFunc(together, ineligible) && !slices.ContainsFunc(apart, ineligible) {
+			if !(ordered && len(together)+len(apart) > contactsync.MaxOrderedRefs) &&
+				!slices.ContainsFunc(together, ineligible) && !slices.ContainsFunc(apart, ineligible) {
 				continue
 			}
 			for _, refs := range [][]Ref{together, apart} {
@@ -70,17 +56,62 @@ func (e *Engine) ExportContactSync(ctx context.Context, device, peer string) (co
 			}
 		}
 	}
+	return blocked
+}
+
+func contactDecisionClock(op Op, previous int64) int64 {
+	return max(previous+1, min(max(op.TS, op.Args.ContactClock), contactsync.MaxClock-1))
+}
+
+// ExportContactSync uses only decisions in the local user log. Received decisions never enter it.
+func (e *Engine) ExportContactSync(ctx context.Context, device, peer string) (contactsync.Snapshot, error) {
+	return e.exportContactSync(ctx, device, peer, false)
+}
+
+func (e *Engine) ExportOrderedContactSync(ctx context.Context, device, peer string) (contactsync.Snapshot, error) {
+	return e.exportContactSync(ctx, device, peer, true)
+}
+
+func (e *Engine) exportContactSync(ctx context.Context, device, peer string, ordered bool) (contactsync.Snapshot, error) {
+	// A concurrent response must not assign a newer revision to an older view of the user log.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ops, err := loadOps(ctx, e.s.DB)
+	if err != nil {
+		return contactsync.Snapshot{}, err
+	}
+	identities, err := e.s.ContactSyncIdentities(ctx)
+	if err != nil {
+		return contactsync.Snapshot{}, err
+	}
+	eligible := contactKeys(device, peer, identities)
+	blocked := blockedContactRefs(ops, eligible, ordered)
+	keys := func(refs []Ref) []string {
+		var out []string
+		for _, ref := range refs {
+			out = append(out, eligible[ref])
+		}
+		slices.Sort(out)
+		return out
+	}
+	decisions := []contactsync.Decision{}
+	var clock int64
 	for _, op := range ops {
 		together, apart := decisionRefs(op)
-		isBlocked := func(ref Ref) bool { return blocked[ref] }
-		if len(together)+len(apart) < 2 || slices.ContainsFunc(together, isBlocked) || slices.ContainsFunc(apart, isBlocked) {
+		if len(together)+len(apart) < 2 {
 			continue
 		}
-		first, togetherOK := keys(together)
-		second, apartOK := keys(apart)
-		if togetherOK && apartOK {
-			decisions = append(decisions, contactsync.Decision{Together: first, ApartFrom: second})
+		if ordered {
+			clock = contactDecisionClock(op, clock)
 		}
+		isBlocked := func(ref Ref) bool { return blocked[ref] }
+		if slices.ContainsFunc(together, isBlocked) || slices.ContainsFunc(apart, isBlocked) {
+			continue
+		}
+		decisions = append(decisions, contactsync.Decision{Together: keys(together), ApartFrom: keys(apart), Clock: clock})
+	}
+	if ordered {
+		return e.s.ExportOrderedContactSync(ctx, device, peer, decisions)
 	}
 	return e.s.ExportContactSync(ctx, device, peer, decisions)
 }
@@ -98,7 +129,7 @@ func (e *Engine) ContactSyncStatus(ctx context.Context) (map[string]int, error) 
 func (e *Engine) contactSyncOps(ctx context.Context, local []Op) ([]Op, map[string]int, error) {
 	authorized := e.contactSyncAuthorized.Load()
 	if authorized == nil {
-		return nil, nil, nil
+		return local, nil, nil
 	}
 	peers, err := e.s.ContactSyncPeers(ctx)
 	if err != nil {
@@ -108,14 +139,14 @@ func (e *Engine) contactSyncOps(ctx context.Context, local []Op) ([]Op, map[stri
 		return !(*authorized)(p.Device, p.ID) || p.Received == nil || len(p.Received.Decisions) == 0
 	})
 	if len(peers) == 0 {
-		return nil, nil, nil
+		return local, nil, nil
 	}
 	identities, err := e.s.ContactSyncIdentities(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	remote, pending := resolveContactSync(local, peers, identities)
-	return remote, pending, nil
+	effective, pending := resolveContactSync(local, peers, identities)
+	return effective, pending, nil
 }
 
 type resolvedContactDecision struct {
@@ -123,32 +154,50 @@ type resolvedContactDecision struct {
 	op       Op
 	refs     []Ref
 	keys     []string
+	clock    int64
+	index    int
 	complete bool
 }
 
-// A local decision or a second peer touching a component leaves it for review. Holding the
-// whole component prevents an earlier merge from taking effect while a later split is pending.
+type orderedContactOp struct {
+	op     Op
+	origin string
+	clock  int64
+	index  int
+}
+
 func resolveContactSync(local []Op, peers []store.ContactSyncPeer, identities []store.ContactSyncIdentity) ([]Op, map[string]int) {
-	owners := map[Ref]string{}
+	if len(peers) == 0 {
+		return local, nil
+	}
+	device := peers[0].Device
+	localRefs := map[Ref]bool{}
 	for _, op := range local {
 		together, apart := decisionRefs(op)
 		for _, refs := range [][]Ref{together, apart} {
 			for _, ref := range refs {
-				owners[ref] = "local"
+				localRefs[ref] = true
 			}
 		}
 	}
-	blocked := map[Ref]bool{}
+	// The scope of a local decision is independent of the particular pairing's tag.
+	blocked := blockedContactRefs(local, contactKeys(device, peers[0].ID, identities), true)
+	type owner struct {
+		peer   string
+		legacy bool
+	}
+	owners := map[Ref]owner{}
 	var decisions []resolvedContactDecision
 	for _, peer := range peers {
 		byKey := make(map[string]Ref, len(identities))
-		for _, i := range identities {
-			if key := contactsync.IdentityKey(peer.Device, peer.ID, i.Network, i.NativeID); key != "" {
-				byKey[key] = Ref{Network: i.Network, NativeID: i.NativeID}
+		for ref, key := range contactKeys(peer.Device, peer.ID, identities) {
+			if key != "" {
+				byKey[key] = ref
 			}
 		}
-		for _, wire := range peer.Received.Decisions {
-			decision := resolvedContactDecision{peer: peer.ID, complete: true}
+		for index, wire := range peer.Received.Decisions {
+			decision := resolvedContactDecision{peer: peer.ID, complete: true, clock: wire.Clock, index: index}
+			legacy := peer.Received.Version == contactsync.Version
 			resolve := func(keys []string) []Ref {
 				var refs []Ref
 				for _, key := range keys {
@@ -160,11 +209,13 @@ func resolveContactSync(local []Op, peers []store.ContactSyncPeer, identities []
 					}
 					refs = append(refs, ref)
 					decision.refs = append(decision.refs, ref)
-					if prior := owners[ref]; prior != "" && prior != peer.ID {
+					prior := owners[ref]
+					if (legacy && localRefs[ref]) || (prior.peer != "" && prior.peer != peer.ID && (legacy || prior.legacy)) {
 						blocked[ref] = true
 					}
-					owners[ref] = peer.ID
+					owners[ref] = owner{peer: peer.ID, legacy: legacy || prior.legacy}
 				}
+				slices.SortFunc(refs, compareContactRefs)
 				return refs
 			}
 			together, apart := resolve(wire.Together), resolve(wire.ApartFrom)
@@ -186,6 +237,12 @@ func resolveContactSync(local []Op, peers []store.ContactSyncPeer, identities []
 				continue
 			}
 			d.complete = false
+			for _, ref := range d.refs {
+				if !blocked[ref] {
+					blocked[ref] = true
+					changed = true
+				}
+			}
 			for _, key := range d.keys {
 				if !blockedKeys[key] {
 					blockedKeys[key] = true
@@ -194,14 +251,42 @@ func resolveContactSync(local []Op, peers []store.ContactSyncPeer, identities []
 			}
 		}
 	}
-	var accepted []Op
+	var legacy []Op
+	var ordered []orderedContactOp
 	pending := map[string]int{}
 	for _, d := range decisions {
-		if d.complete {
-			accepted = append(accepted, d.op)
-		} else {
+		switch {
+		case !d.complete:
 			pending[d.peer]++
+		case d.clock == 0:
+			legacy = append(legacy, d.op)
+		default:
+			ordered = append(ordered, orderedContactOp{op: d.op, origin: d.peer, clock: d.clock, index: d.index})
 		}
 	}
-	return accepted, pending
+	if len(ordered) == 0 {
+		return append(legacy, local...), pending
+	}
+	var clock int64
+	for index, op := range local {
+		if op.Kind != OpMerge && op.Kind != OpSplit {
+			legacy = append(legacy, op)
+			continue
+		}
+		clock = contactDecisionClock(op, clock)
+		ordered = append(ordered, orderedContactOp{op: op, origin: device, clock: clock, index: index})
+	}
+	slices.SortFunc(ordered, func(a, b orderedContactOp) int {
+		// Exact clock ties replay merges first so an equally ordered split keeps its sides apart.
+		return cmp.Or(cmp.Compare(a.clock, b.clock), cmp.Compare(a.op.Kind, b.op.Kind),
+			cmp.Compare(a.origin, b.origin), cmp.Compare(a.index, b.index))
+	})
+	for _, op := range ordered {
+		legacy = append(legacy, op.op)
+	}
+	return legacy, pending
+}
+
+func compareContactRefs(a, b Ref) int {
+	return cmp.Or(cmp.Compare(a.Network, b.Network), cmp.Compare(a.NativeID, b.NativeID))
 }
