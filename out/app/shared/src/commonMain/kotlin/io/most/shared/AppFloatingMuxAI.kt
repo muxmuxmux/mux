@@ -248,7 +248,10 @@ internal fun AppFloatingMuxAI(
                     if (state.expanded) {
                         focus.clearFocus()
                         state.collapse()
-                    } else if (foreground) state.open()
+                    } else if (foreground) {
+                        val profile = FloatingMuxAIPage.profile.value.takeUnless { IncognitoState.on }
+                        state.openFromLauncher(profile)
+                    }
                 },
                 modifier = dragHandle.fillMaxSize(),
             )

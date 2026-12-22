@@ -244,6 +244,11 @@ response or event carries a credential.
   and `longitude`. Core checks the current profile, privacy and source identity. It returns
   `conversation_id`, `turn_id` and the stored user `item_id` in the ordinary Mux AI conversation.
   The page reference is transient quoted data. Only `text` can supply the user's instruction.
+- `muxai.take_navigation` is the app's single-use readback for a foreground Mux AI navigation
+  request. It takes `conversation_id`, `profile_id` and `turn_id` from the corresponding event.
+  Core rechecks the active profile, privacy, foreground, and destination identity. It returns
+  `kind` (`conversation`, `person`, or `map`) with the exact local `id` and title when applicable,
+  or null if no matching request is available. It does not accept a caller-supplied destination.
 - `muxai.resolve_link` takes the assistant's signed `local_link` and the active `profile_id`.
   It validates the exact source account, conversation and target against current local data, then
   returns a `person_id`, or a `conversation_id` and title with an item anchor when applicable.
@@ -358,7 +363,8 @@ Events:
   completed summary's `muxai_card` history entry with kind `reasoning_summary` has the
   same ID. It is presentation data and is never included in model requests.
 - `muxai.status` carries `conversation_id`, `turn_id`, `item_id`, `state`, `label` and
-  `background` while a turn's state changes. `state` is `thinking` before a model call's first
+  `background` while a turn's state changes. Interactive status, delta, reasoning and turn
+  events also carry the turn's `profile_id`. `state` is `thinking` before a model call's first
   token, `tool` while a tool runs, `typing` while text streams, `approval` while a proposal waits
   for its approval, `working` for a background rule turn, and `idle` when the turn completes,
   fails or is stopped. `item_id` is the history `id` the next reply text is stored under, and is
@@ -368,6 +374,9 @@ Events:
   true for a rule's background turn.
 - `muxai.turn` carries `conversation_id`, `turn_id`, `status` (`completed`, `awaiting_approval`,
   `cancelled`, `failed` or `capped`), `provider`, `model` and `usage` when a turn stops.
+- `muxai.navigation` carries only `conversation_id`, `turn_id` and `profile_id`.
+  The app receives it only for an authorized interactive navigation request, obtains the
+  destination through `muxai.take_navigation` and checks that the requesting chat is still open.
 - `muxai.rule_group` carries `rule_id`, `profile_id`, `group_by`, `key`, `window_ms`,
   `conversation_id` and `item_id`. The app folds that item's notification into one notification per
   `key`.

@@ -44,11 +44,35 @@ class FloatingMuxAIState {
     var wantsFocus by mutableStateOf(false)
         private set
 
+    internal var navigationConversation by mutableStateOf<Long?>(null)
+        private set
+
+    internal fun openFromNavigation(conversationId: Long) {
+        navigationConversation = conversationId
+        open()
+    }
+
+    internal var launcherListeningProfile by mutableStateOf<String?>(null)
+        private set
+
+    internal fun openFromLauncher(profile: String?) {
+        if (expanded) return
+        open()
+        launcherListeningProfile = profile
+    }
+
+    internal fun takeLauncherListening(profile: String): Boolean {
+        val requested = launcherListeningProfile == profile
+        launcherListeningProfile = null
+        return requested
+    }
+
     fun open() {
         expanded = true
         chatOpen = true
     }
     fun collapse() {
+        navigationConversation = null
         wantsFocus = false
         stopTalk()
         chatOpen = false
@@ -73,6 +97,17 @@ class FloatingMuxAIState {
         return true
     }
 
+    internal fun startLauncherTalk(): Boolean {
+        if (!prepareTalk()) return false
+        showingTalk = true
+        return true
+    }
+
+    internal fun finishLauncherTalk(message: String) {
+        stopTalk()
+        talkStatus = message
+    }
+
     fun resumeTalk() {
         if (!expanded || !talkPending) return
         showingTalk = true
@@ -90,6 +125,7 @@ class FloatingMuxAIState {
     }
 
     internal fun stopTalk() {
+        launcherListeningProfile = null
         talkRequest = 0
         showingTalk = false
         talkStartedOutsideMux = null
@@ -176,11 +212,14 @@ internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> U
         } else androidx.compose.runtime.key(api, current) {
             var id by remember { mutableStateOf<Long?>(null) }
             var failed by remember { mutableStateOf(false) }
-            LaunchedEffect(api) {
-                try { id = api.muxAIOpen().takeIf { it > 0 }; failed = id == null }
-                catch (e: Exception) { e.rethrowCancellation(); failed = true }
+            val carried = state.navigationConversation
+            LaunchedEffect(api, carried) {
+                if (carried == null) {
+                    try { id = api.muxAIOpen().takeIf { it > 0 }; failed = id == null }
+                    catch (e: Exception) { e.rethrowCancellation(); failed = true }
+                }
             }
-            val conversation = id
+            val conversation = carried ?: id
             when {
                 conversation != null -> CompositionLocalProvider(
                     LocalFloatingMuxAI provides FloatingMuxAIContent(state, current),

@@ -247,6 +247,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "muxai.ask_from_page":
 		return c.handleMuxAIAskFromPage(ctx, params)
 
+	case "muxai.take_navigation":
+		return c.takeMuxAINavigation(ctx, params)
+
 	case "muxai.resolve_link":
 		return c.resolveMuxAILink(ctx, params)
 

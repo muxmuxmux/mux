@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorder {
     override val available = true
+    override val captureInProgress: Boolean get() = activeCaptures.get() > 0
     var requestPermission: (() -> Unit)? = null
     private var pending: (() -> Unit)? = null
     private var permissionDenied: ((String) -> Unit)? = null
@@ -61,14 +62,24 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
     override fun startTalk(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) =
         start(format, true, onStarted, onError)
 
-    private fun start(format: VoiceFormat?, talk: Boolean, onStarted: () -> Unit, onError: (String) -> Unit) {
+    override fun startTalkWhenIdle(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) =
+        start(format, true, onStarted, onError, onlyWhenIdle = true)
+
+    private fun start(
+        format: VoiceFormat?, talk: Boolean, onStarted: () -> Unit, onError: (String) -> Unit,
+        onlyWhenIdle: Boolean = false,
+    ) {
+        fun beginAuthorized() {
+            if (onlyWhenIdle && captureInProgress) onError("The microphone is already in use.")
+            else begin(format, talk, onStarted, onError)
+        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            pending = { begin(format, talk, onStarted, onError) }
+            pending = ::beginAuthorized
             permissionDenied = onError
             requestPermission?.invoke()
             return
         }
-        begin(format, talk, onStarted, onError)
+        beginAuthorized()
     }
 
     fun permissionResult(granted: Boolean) {
@@ -155,7 +166,14 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
             levels.clear()
             speech.clear()
         }
-        worker = java.lang.Thread({ capture(r, enc) }, "mux-voice").apply { start() }
+        activeCaptures.incrementAndGet()
+        worker = java.lang.Thread({
+            try {
+                capture(r, enc)
+            } finally {
+                activeCaptures.decrementAndGet()
+            }
+        }, "mux-voice").apply { start() }
         audio.requestAudioFocus(focus)
         onStarted()
     }
@@ -288,6 +306,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
         /** 20 ms at 48 kHz. */
         const val FRAME = 960
         const val MAX_WAVEFORM_SLICES = 18_000
+        val activeCaptures = AtomicInteger()
     }
 }
 

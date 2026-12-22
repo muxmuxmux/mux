@@ -19,7 +19,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class FloatingMuxAITest {
-    @Test fun handleExpansionDoesNotFocusOrStartTalk() {
+    @Test fun programmaticExpansionDoesNotFocusOrStartTalk() {
         val state = FloatingMuxAIState()
         state.open()
         assertTrue(state.expanded)
@@ -35,6 +35,29 @@ class FloatingMuxAITest {
         assertFalse(state.expanded)
         assertFalse(state.wantsFocus)
         assertFalse(state.chatOpen)
+    }
+
+    @Test fun onlyManualActivationRequestsListeningOnceForItsOwnProfile() {
+        val state = FloatingMuxAIState()
+        state.openFromLauncher("work")
+        assertTrue(state.expanded)
+        assertTrue(state.takeLauncherListening("work"))
+        assertFalse(state.takeLauncherListening("work"))
+        // An already open panel does not request another capture.
+        state.openFromLauncher("work")
+        assertFalse(state.takeLauncherListening("work"))
+
+        state.collapse()
+        state.openFromLauncher("work")
+        assertFalse(state.takeLauncherListening("other"))
+        assertFalse(state.takeLauncherListening("work"))
+
+        state.collapse()
+        state.openFromLauncher("work")
+        state.collapse()
+        assertFalse(state.takeLauncherListening("work"))
+        state.openFromNavigation(42)
+        assertFalse(state.takeLauncherListening("work"))
     }
 
     @Test fun talkExpandsTheSamePanelAndIsConsumedOnlyOnce() {

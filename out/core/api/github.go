@@ -198,6 +198,9 @@ func (c *Core) setAppVisible(on bool) {
 	entered := on && !c.github.foreground
 	c.github.foreground = on
 	c.github.mu.Unlock()
+	if !on {
+		c.invalidateMuxAINavigation()
+	}
 	if entered {
 		c.wakeAvatarBackfill()
 	}

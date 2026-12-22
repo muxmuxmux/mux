@@ -10,8 +10,10 @@ on-device transcript (see [apps.md](apps.md#on-device-language-tools)).
 - Every composer that has the microphone also has a **Talk** button beside it: a head with sound
   waves. Tapping it turns Talk mode on for that chat; tapping it again, or Back, turns it off.
   Leaving the chat, or the app going to the background, turns it off too.
-- **Settings → Mux AI → Floating Mux AI** enables the in-app handle. Its **Talk** action opens
-  Talk below the assistant timeline, using the app's normal microphone consent.
+- **Settings → Mux AI → Floating Mux AI** enables the in-app bubble. Tapping the closed
+  bubble starts Talk below the assistant timeline on devices with a recorder. It uses the
+  same microphone permission as the composer. An already active capture keeps the
+  floating chat in text mode. A navigation handoff opens the chat without recording.
 - Talk mode can also turn itself off after a chosen number of idle minutes: no press, no speech
   and nothing read aloud.
 
@@ -30,7 +32,10 @@ something is read aloud.
 - Sliding the finger off the button before releasing cancels: nothing is sent and the recording
   and its transcript are discarded.
 - Pressing while something is being read aloud stops the reading first.
-- A send happens only on the user's release (or second tap). Talk mode never sends on its own.
+- A recording started by tapping the floating bubble sends only when you tap the Talk
+  area. **Cancel recording**, leaving Talk, and closing the panel discard that recording.
+  Afterward, the usual Hold or Tap to talk preference applies. Talk mode sends only after
+  your release or send tap.
 
 ### What a press sends
 

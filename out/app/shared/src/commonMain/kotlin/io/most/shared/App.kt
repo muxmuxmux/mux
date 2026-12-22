@@ -194,6 +194,7 @@ fun App(
 ) {
     val api = remember(client) { Api(client) }
     val floatingMuxAI = rememberFloatingMuxAIPreference(api, floatingMuxAIPreviouslyEnabled)
+    val floatingMuxAIState = remember(api) { FloatingMuxAIState() }
     MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     // Feedback (login-and-health.md "Feedback"): the sheet, and on Android the shake that opens it.
     androidx.compose.runtime.LaunchedEffect(api) { FeedbackSettings.load(api) }
@@ -233,6 +234,9 @@ fun App(
     }
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
+    val muxChat = remember(api, profiles.active, profiles.switches, IncognitoState.on) { MuxAIChatState() }
+    LoadMuxAIChatProviders(api, muxChat)
+    BindMuxAIAppNavigation(api, profiles, stack, muxChat, floatingMuxAIState)
     // The full-screen media viewer (views.md "Media viewer"); its Forward is scoped to the active profile.
     MediaViewerHost(api, profiles.scopeId)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
@@ -367,6 +371,7 @@ fun App(
         LocalMessageSpeech provides messageSpeech,
         LocalMuxPageRoute provides pageRoute,
         LocalFloatingMuxAIPreference provides floatingMuxAI,
+        LocalMuxAIChat provides muxChat,
         LocalFloatingMuxAIFootprint provides floatingFootprint,
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },
@@ -756,7 +761,7 @@ fun App(
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
                 // What another app shared: the Share to chooser, or straight to a Direct Share target.
                 ShareHost(api)
-                AppFloatingMuxAI(api, floatingMuxAI.enabled)
+                AppFloatingMuxAI(api, floatingMuxAI.enabled || floatingMuxAIState.navigationConversation != null, floatingMuxAIState)
             }
         }
     } } }

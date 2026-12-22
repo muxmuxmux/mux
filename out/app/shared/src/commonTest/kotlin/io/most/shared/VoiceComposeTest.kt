@@ -21,6 +21,7 @@ import kotlin.test.assertTrue
 
 /** A recorder driven by the test: [feed] stands in for the microphone. */
 class FakeVoiceRecorder(override val available: Boolean = true) : VoiceRecorder {
+    override var captureInProgress = false
     var format: VoiceFormat? = null
     var started = 0
     var paused = false
@@ -99,6 +100,34 @@ class VoiceComposeTest {
             CoroutineScope(StandardTestDispatcher(testScheduler)), testScheduler.timeSource)
         s.start()
         return Triple(s, recorder, transcriber)
+    }
+
+    @Test fun launcherCaptureLeavesAnExistingRecorderAlone() = runTest {
+        val recorder = FakeVoiceRecorder().apply { captureInProgress = true }
+        val session = VoiceSession(recorder, voiceSendability(ogg), Long.MAX_VALUE, FakeTranscriber(), this,
+            talk = true, onlyWhenIdle = true)
+        session.start()
+        assertEquals(VoicePhase.Closed, session.phase)
+        assertEquals("The microphone is already in use.", session.error)
+        assertEquals(0, recorder.started)
+    }
+
+    @Test fun launcherCaptureUsesOrdinaryPermissionFailureAndCloses() = runTest {
+        val underlying = FakeVoiceRecorder()
+        var answer: ((String) -> Unit)? = null
+        val recorder = object : VoiceRecorder by underlying {
+            override fun startTalkWhenIdle(format: VoiceFormat?, onStarted: () -> Unit, onError: (String) -> Unit) {
+                answer = onError
+            }
+        }
+        val session = VoiceSession(recorder, voiceSendability(ogg), Long.MAX_VALUE, FakeTranscriber(), this,
+            talk = true, onlyWhenIdle = true)
+        session.start()
+        assertEquals(VoicePhase.Starting, session.phase)
+        assertNotNull(answer).invoke("Microphone permission denied")
+        assertEquals(VoicePhase.Closed, session.phase)
+        assertEquals("Microphone permission denied", session.error)
+        assertEquals(0, underlying.started)
     }
 
     // ---- capability gating ----
