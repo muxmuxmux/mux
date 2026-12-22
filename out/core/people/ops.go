@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"most/core/contactsync"
 	"most/core/store"
 )
 
@@ -52,6 +53,16 @@ func appendOpOnID(ctx context.Context, db groupOpWriter, kind string, args OpArg
 	}
 	if ts <= last {
 		ts = last + 1
+	}
+	if kind == OpMerge || kind == OpSplit {
+		var observed int64
+		if err := db.QueryRowContext(ctx, `SELECT COALESCE((SELECT CAST(value AS INTEGER)
+			FROM most_meta WHERE key=?),0)`, store.ContactSyncClockKey).Scan(&observed); err != nil {
+			return "", err
+		}
+		if observed > 0 {
+			args.ContactClock = min(observed+1, contactsync.MaxClock-1)
+		}
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {

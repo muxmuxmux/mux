@@ -87,8 +87,13 @@ The core consists of these packages:
 - Search (hub search and the other search fields, see [views.md](views.md#search)) reads through
   the same read-only pool, people included, so it never waits for a people recomputation, a reply
   bank write or any other writer.
-- A chat's thread state (`thread.state`: archived, snooze and labels), read on every chat open,
-  uses the same read-only pool, so opening a chat never waits behind writers.
+- A chat's thread state (`thread.state`: archived, snooze and labels), conversation details, and
+  saved channel history use the same read-only pool. A chat's saved messages stay available while
+  the network connectors are writing updates. Tracking chats still gather their original messages
+  from the linked sources.
+- Recovery of interrupted sends and normalization of legacy WhatsApp placeholders run before the
+  chat bridges start. The bridges start serially against the shared pool. The historical Meta card
+  refresh follows and updates a stored message only if the content it read is still current.
 
 ### Timers and wake-ups
 

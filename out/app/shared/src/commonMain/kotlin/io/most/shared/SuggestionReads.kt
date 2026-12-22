@@ -6,11 +6,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
-internal data class SuggestionScope(val profileId: String, val activeProfileId: String)
+internal data class SuggestionScope(val profileId: String, val activeProfileId: String, val incognito: Boolean = false)
 
 internal fun ProfileState?.suggestionScope() =
-    SuggestionScope(this?.scopeId ?: EverythingProfileId, this?.active ?: GlobalProfileId)
+    SuggestionScope(this?.scopeId ?: EverythingProfileId, this?.active ?: GlobalProfileId, IncognitoState.on)
 
 private const val MaxCachedSuggestionCards = 256
 private const val SuggestionSnapshotAgeMillis = 20_000L
@@ -49,11 +51,29 @@ internal class SuggestionReads(now: () -> Long = ::nowMillis) {
     private val people = SuggestionRead<ClusterView>(now)
     private val groups = SuggestionRead<GroupSuggestionView>(now)
     val accessRevision = MutableStateFlow(0L)
+    val refreshRevision = MutableStateFlow(0L)
 
     fun invalidate(accessChanged: Boolean = false) {
         people.invalidate()
         groups.invalidate()
         if (accessChanged) accessRevision.update { it + 1 }
+    }
+
+    fun onEvent(event: JsonObject) {
+        when (event.type()) {
+            "profiles.changed", "account.removed", "core.ready", "archive.current.changed", "chat.incognito_changed",
+            "conversation.removed", "conversation.deleted" -> invalidate(accessChanged = true)
+            "account.changed" -> {
+                val account = event["account"] as? JsonObject
+                val state = account?.get("state") as? JsonPrimitive
+                invalidate(accessChanged = state?.content == "CONTACTS_OFF")
+            }
+            "people.changed", "person.avatars_changed", "conversation.changed", "discovery.changed", "directory.changed" -> invalidate()
+            // Generic hub events can come from item status. Let the page reuse recent reads.
+            "hub.changed" -> Unit
+            else -> return
+        }
+        refreshRevision.update { it + 1 }
     }
 
     fun cachedPeople(scope: SuggestionScope) = people.peek(scope)
@@ -64,14 +84,7 @@ internal class SuggestionReads(now: () -> Long = ::nowMillis) {
 }
 
 internal suspend fun Api.observeSuggestionReads() {
-    client.events.collect { event ->
-        when (event.type()) {
-            "profiles.changed", "account.changed", "core.ready", "archive.current.changed", "discovery.changed" ->
-                suggestionReads.invalidate(accessChanged = true)
-            "people.changed", "conversation.changed", "conversation.removed", "conversation.deleted" ->
-                suggestionReads.invalidate()
-        }
-    }
+    client.events.collect { suggestionReads.onEvent(it) }
 }
 
 /** Badge reads supply a scoped snapshot for the page, so opening it can reuse the same cards. */

@@ -109,7 +109,7 @@ suspend fun jumpPage(item: Item, fetch: suspend (TimelineQuery) -> List<Timeline
 }
 
 internal suspend fun Api.olderChannelItems(conversationId: Long, first: Item, limit: Int, profileId: String?): List<Item> =
-    client.request("channel.items", buildJsonObject {
+    client.requestTimeline("channel.items", buildJsonObject {
         put("conversation_id", conversationId)
         put("before_ts", first.timelineTs)
         put("before_id", first.id)

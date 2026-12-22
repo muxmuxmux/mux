@@ -86,6 +86,8 @@ func (c *Core) markPeopleDirty() {
 func (c *Core) peopleLoop() {
 	defer c.peopleWG.Done()
 	const quiet, maxWait = 400 * time.Millisecond, 3 * time.Second
+	const retryInitial, retryMax = time.Second, 30 * time.Second
+	retry := retryInitial
 	for {
 		select {
 		case <-c.ctx.Done():
@@ -121,8 +123,15 @@ func (c *Core) peopleLoop() {
 			if c.ctx.Err() == nil {
 				c.log.Err(err).Msg("Failed to regroup people")
 			}
+			// The incoming snapshot is already durable. Its next identical replay
+			// need not change storage, so preserve the failed projection's work here.
+			if !retryPeopleRebuild(c.ctx, c.peopleDirty, retry) {
+				return
+			}
+			retry = min(retry*2, retryMax)
 			continue
 		}
+		retry = retryInitial
 		c.publishPeopleChange(change)
 		if steamRosterChanged {
 			c.publish(map[string]any{"type": "directory.changed"})
@@ -132,6 +141,21 @@ func (c *Core) peopleLoop() {
 			}
 		}
 	}
+}
+
+func retryPeopleRebuild(ctx context.Context, dirty chan struct{}, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+	}
+	select {
+	case dirty <- struct{}{}:
+	default:
+	}
+	return true
 }
 
 func (c *Core) publishPeopleChange(change *people.Change) {
@@ -573,7 +597,15 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		} else if d == nil {
 			return nil, ok, errors.New("no such person")
 		}
-		def, routes, err := c.scopedPersonDefault(ctx, d, p.ProfileID)
+		scope, err := c.personChatSelectionScope(ctx, d, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		routes, err := c.personDefaultRoutesInScope(ctx, d, p.ProfileID, scope)
+		if err != nil {
+			return nil, ok, err
+		}
+		def, err := c.selectedPersonDefault(ctx, d.ID, routes)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -585,13 +617,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
-			convs, _, err := c.reads.ProfileScope(ctx, p.ProfileID)
-			if err != nil {
-				return nil, ok, err
-			}
-			d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return !convs[ch.ID] })
-		}
+		d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return !scope.conversation(ch.ID) })
 		if d.IsSelf {
 			d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return ch.Request })
 		}
@@ -707,9 +733,10 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	case "person.timeline", "person.activity":
 		// Networks, accounts and a full-text query narrow the page (views.md "Search in conversation").
 		p, err := parse[struct {
-			PersonID    int64  `json:"person_id"`
-			ProfileID   string `json:"profile_id"`
-			AfterCursor *int64 `json:"after_id"`
+			PersonID      int64  `json:"person_id"`
+			ProfileID     string `json:"profile_id"`
+			AfterCursor   *int64 `json:"after_id"`
+			RequirePerson bool   `json:"require_person"`
 			store.TimelineQuery
 		}](params)
 		if err != nil {
@@ -719,8 +746,12 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			p.AfterID, p.AfterIDSet = *p.AfterCursor, true
 		}
 		p.ArchiveProfile = c.archiveReadProfile(ctx, p.ProfileID)
+		if method == "person.timeline" && p.RequirePerson && p.ProfileID == "" {
+			p.ProfileID = p.ArchiveProfile
+		}
 		var entries []*store.TimelineEntry
 		if method == "person.timeline" && p.ProfileID != "" {
+			p.TimelineQuery.RequirePerson = p.RequirePerson
 			entries, err = c.reads.ScopedPersonTimeline(ctx, p.PersonID, p.ProfileID, p.TimelineQuery)
 		} else if method == "person.timeline" {
 			entries, err = c.Store.PersonTimeline(ctx, p.PersonID, p.TimelineQuery)

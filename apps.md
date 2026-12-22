@@ -496,6 +496,10 @@ release evidence.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
+- The first eligible message in a burst can sound immediately. Further messages and photos for the
+  same conversation and owning profile update the notification quietly while arrivals are less than
+  five seconds apart. After a five-second gap or when the conversation is read, the next eligible
+  message can alert again. Other conversations alert independently.
 - An eligible reaction to your message uses that same conversation notification and its delivery
   settings. The line describes the reaction and item kind, with a generic count on a lock screen
   that hides sensitive content. Tapping opens the original chat.

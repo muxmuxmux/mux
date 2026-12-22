@@ -507,6 +507,19 @@ func (s *Store) ScopedPersonTimeline(ctx context.Context, personID int64, profil
 		return nil, err
 	}
 	defer done()
+	if q.RequirePerson {
+		var found bool
+		if err := snapshot.queryer().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM most_person WHERE id = ?)`, personID).Scan(&found); err != nil {
+			return nil, err
+		}
+		owner, err := snapshot.ArchivePersonScope(ctx, personID)
+		if err != nil {
+			return nil, err
+		}
+		if !found || owner != "" && profileID != EverythingProfile && profileID != owner {
+			return nil, errors.New("no such person")
+		}
+	}
 	return snapshot.scopedPersonTimeline(ctx, personID, profileID, q)
 }
 

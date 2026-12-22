@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.provider.Settings
 import android.graphics.Bitmap
@@ -315,6 +316,11 @@ object Notifications {
         val conv = decode<Conversation>(evt["conversation"])?.let { if (reason.isNotEmpty()) it.copy(title = "$reason · ${it.title}") else it } ?: return
         if (item.fromMe) return
         if (appResumed && (UiState.visibleConversationId == conv.id || (blast != null && UiState.visibleBlastId == blast.id))) return
+        // Measure the delivery gap before preparing media. Provider timestamps may be historical
+        // (for example, when several recent messages arrive together after a reconnect).
+        val burstArrival = if (!held && delivery != "silent" && evt["otp"] == null &&
+            item.eventType != io.most.shared.KdePairRequestEvent && (item.kind == "message" || item.kind == "email")
+        ) SystemClock.elapsedRealtime() else null
         val senderAvatar = io.most.shared.notificationAvatar((evt["sender_avatar"] as? JsonPrimitive)?.content.orEmpty(),
             item.senderName, conv.kind, conv.avatar, conv.title).uri
         val senderKey = (evt["item"] as? JsonObject)?.get("sender_identity_id")?.let { (it as? JsonPrimitive)?.content }
@@ -348,7 +354,7 @@ object Notifications {
             // A renamed Global renames every Global notification, so they stay in one stack.
             if (owner.id.isEmpty()) owners.replaceAll { _, o -> if (o.id.isEmpty()) owner else o }
         }
-        post(context, conv.id, alert = true, silent = delivery == "silent")
+        post(context, conv.id, alert = true, silent = delivery == "silent", burstArrival = burstArrival)
     }
 
     /** Messages held for a profile's summary, per conversation, until the chat next notifies or is read. */
@@ -518,7 +524,10 @@ object Notifications {
             categoriesByConversation.remove(conversationId)
             history.remove(conversationId)
         }
-        cancelChild(context, conversationId)
+        synchronized(stackLock) {
+            messageNotificationBurst.clear(conversationId)
+            cancelChild(context, conversationId)
+        }
         forgetInRuleGroups(context, conversationId)
     }
 
@@ -935,7 +944,9 @@ object Notifications {
         intent.getLongExtra(EXTRA_CONVERSATION, 0), intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_PROFILE),
     )
 
-    private fun post(context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false) {
+    private fun post(
+        context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false, burstArrival: Long? = null,
+    ) {
         if (!canPost(context)) return
         val category = synchronized(this) { categoriesByConversation[conversationId] }
         if (!NotificationCategoryPolicy.allows(category)) return
@@ -1052,7 +1063,7 @@ object Notifications {
             .setGroup(profile.groupKey(GROUP_KEY))
             .build()
         val stackPost = newTap()
-        val n = NotificationCompat.Builder(context, channel)
+        val builder = NotificationCompat.Builder(context, channel)
             .noticeCategory(category)
             .addExtras(Bundle().apply {
                 putString(EXTRA_STACK_TITLE, blast?.name ?: emailText?.title ?: conv.title)
@@ -1068,9 +1079,6 @@ object Notifications {
             .apply { emailText?.let { setContentText(it.text) } }
             .setContentIntent(openPi)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(!alert)
-            // Delivered silently: listed, but no sound, vibration or heads-up (apps.md).
-            .setSilent(silent)
             .apply { profileColor(profile)?.let { setColor(it) } }
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAllowSystemGeneratedContextualActions(spec.allowGenerated)
@@ -1090,13 +1098,22 @@ object Notifications {
                     addAction(markRead)
                 }
             }
-            .build()
         synchronized(stackLock) {
             try {
                 if (NotificationCategoryPolicy.allows(category)) {
                     val id = notificationId(conversationId)
-                    NotificationManagerCompat.from(context).notify(id, n)
+                    val quietUpdate = burstArrival != null &&
+                        messageNotificationBurst.continues(conversationId, profile.id, burstArrival)
+                    // Silent deliveries and burst updates still post to the same conversation.
+                    val notification = builder
+                        .setOnlyAlertOnce(!alert || quietUpdate)
+                        .setSilent(silent || quietUpdate)
+                        .build()
+                    NotificationManagerCompat.from(context).notify(id, notification)
                     if (channelAllowsStack(nm, channel)) {
+                        if (burstArrival != null) {
+                            messageNotificationBurst.posted(conversationId, profile.id, burstArrival)
+                        }
                         pendingStackPosts[id] = PendingStackPost(profile.groupKey(GROUP_KEY), stackPost, category)
                     }
                     scheduleStackUpdate(context)
@@ -1109,6 +1126,7 @@ object Notifications {
 
     private data class PendingStackPost(val group: String, val token: String, val category: NoticeCategory?)
     private val stackLock = Any()
+    private val messageNotificationBurst = MessageNotificationBurst()
     private val pendingStackPosts = HashMap<Int, PendingStackPost>()
     private val stackHandler = Handler(Looper.getMainLooper())
     private var stackUpdateScheduled = false

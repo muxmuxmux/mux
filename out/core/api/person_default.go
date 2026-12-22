@@ -106,8 +106,13 @@ func (c *Core) scopedPersonDefault(ctx context.Context, person *people.PersonDet
 	if err != nil {
 		return nil, nil, err
 	}
-	want, err := c.Store.PersonDefaultChannel(ctx, person.ID)
-	return selectPersonDefault(want, routes), routes, err
+	selected, err := c.selectedPersonDefault(ctx, person.ID, routes)
+	return selected, routes, err
+}
+
+func (c *Core) selectedPersonDefault(ctx context.Context, personID int64, routes []personDefaultRoute) (*store.DefaultChannel, error) {
+	want, err := c.Store.PersonDefaultChannel(ctx, personID)
+	return selectPersonDefault(want, routes), err
 }
 
 func (c *Core) personDefaultRoutes(ctx context.Context, person *people.PersonDetail, profileID string) ([]personDefaultRoute, error) {
@@ -117,6 +122,13 @@ func (c *Core) personDefaultRoutes(ctx context.Context, person *people.PersonDet
 	scope, err := c.newChatSelectionScope(profileID)
 	if err != nil {
 		return nil, err
+	}
+	return c.personDefaultRoutesInScope(ctx, person, profileID, scope)
+}
+
+func (c *Core) personDefaultRoutesInScope(ctx context.Context, person *people.PersonDetail, profileID string, scope newChatScope) ([]personDefaultRoute, error) {
+	if person == nil || person.IsSelf {
+		return nil, nil
 	}
 	var out []personDefaultRoute
 	for _, channel := range person.Channels {

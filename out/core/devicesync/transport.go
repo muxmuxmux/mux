@@ -204,7 +204,7 @@ func (n *Node[T]) serve(w http.ResponseWriter, r *http.Request) {
 		n.serveChat(w, r)
 	case rendezvousPath:
 		n.serveRendezvous(w, r)
-	case contactsPath:
+	case contactsPath, orderedContactsPath:
 		n.serveContacts(w, r)
 	case chatPinsPath:
 		n.serveChatPins(w, r)
@@ -430,7 +430,7 @@ func (n *Node[T]) peerCallFrom(ctx context.Context, identity tls.Certificate, pe
 		return peerDialError(err)
 	}
 	defer res.Body.Close()
-	if path == contactsPath && res.StatusCode == http.StatusNotFound {
+	if (path == contactsPath || path == orderedContactsPath) && res.StatusCode == http.StatusNotFound {
 		return contactsync.ErrDisabled
 	}
 	if (path == followupsPath || path == followupDefaultPath) && res.StatusCode == http.StatusNotFound {

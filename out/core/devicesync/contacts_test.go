@@ -66,3 +66,44 @@ func TestContactSyncDefaultsToCombinedPair(t *testing.T) {
 		})
 	}
 }
+
+func TestContactSyncNegotiatesOrderedVersionWithLegacyFallback(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		ordered bool
+		want    int
+	}{{"ordered", true, contactsync.OrderedVersion}, {"legacy", false, contactsync.Version}} {
+		t.Run(test.name, func(t *testing.T) {
+			var aVersion, bVersion atomic.Int32
+			options := func(version *atomic.Int32, ordered bool) *ContactOptions {
+				export := func(v int) func(context.Context, string, string) (contactsync.Snapshot, error) {
+					return func(context.Context, string, string) (contactsync.Snapshot, error) {
+						return contactsync.Snapshot{Version: v, Generation: strings.Repeat("a", 32), Revision: 1,
+							Decisions: []contactsync.Decision{}}, nil
+					}
+				}
+				opts := &ContactOptions{
+					Enabled: func(context.Context, string, string) (bool, error) { return true, nil },
+					Enable:  func(context.Context, string, string) error { return nil },
+					Remove:  func(context.Context, string) error { return nil },
+					Export:  export(contactsync.Version),
+					Apply: func(_ context.Context, _, _ string, snapshot contactsync.Snapshot) (bool, error) {
+						version.Store(int32(snapshot.Version))
+						return false, nil
+					},
+					Change: func() {},
+				}
+				if ordered {
+					opts.ExportOrdered = export(contactsync.OrderedVersion)
+				}
+				return opts
+			}
+			a := testHistory().openWithData(t, (&chatFixture{}).options(), options(&aVersion, true))
+			b := testHistory().openWithData(t, (&chatFixture{}).options(), options(&bVersion, test.ordered))
+			pairDefaultFollowupFixtures(t, a, b)
+			await(t, func() bool {
+				return aVersion.Load() == int32(test.want) && bVersion.Load() == int32(test.want)
+			})
+		})
+	}
+}

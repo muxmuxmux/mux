@@ -74,8 +74,15 @@ func TestPersonDefaultDistinguishesWhatsAppDestinationsAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := detail(profile.ID); got.DefaultChannel != nil || len(got.DefaultRoutes) != 0 {
+	if got := detail(profile.ID); got.DefaultChannel != nil || len(got.DefaultRoutes) != 0 || len(got.UnlinkableIdentityIDs) != 0 {
 		t.Fatal("exposed a route outside the profile")
+	}
+	if err := c.Store.SetAccountMember(ctx, profile.ID, "whatsapp:1", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := detail(profile.ID); len(got.Channels) != 2 || len(got.DefaultRoutes) != 2 || len(got.UnlinkableIdentityIDs) != 2 || got.DefaultChannel == nil ||
+		got.DefaultChannel.ConversationID != seats[1].conversation || got.DefaultChannel.AccountID != "whatsapp:1" {
+		t.Fatalf("custom profile lost eligible exact routes: %+v", got)
 	}
 	if _, _, err := c.people.Split(ctx, person, []int64{seats[1].identity}); err != nil {
 		t.Fatal(err)

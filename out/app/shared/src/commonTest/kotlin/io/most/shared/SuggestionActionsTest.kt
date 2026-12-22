@@ -2,6 +2,7 @@ package io.most.shared
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -16,6 +17,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SuggestionActionsTest {
     private class TestCore(private val respond: suspend (String) -> String) : CoreClient {
         val calls = mutableListOf<Pair<String, JsonObject>>()
@@ -46,6 +48,9 @@ class SuggestionActionsTest {
         matching.seed(api)
         assertEquals(listOf("p:people"), shownSuggestionKeys(matching))
         assertFalse(matching.peopleActionsReady)
+        val incognito = SuggestionsState(this, badgeScope.profileId, badgeScope.activeProfileId, incognito = true)
+        incognito.seed(api)
+        assertEquals(0, incognito.count)
         matching.reload(api)
         assertTrue(matching.peopleActionsReady)
         assertEquals(2, core.calls.size)
@@ -53,6 +58,150 @@ class SuggestionActionsTest {
         val revoked = SuggestionsState(this, badgeScope.profileId, badgeScope.activeProfileId)
         revoked.seed(api)
         assertEquals(0, revoked.count)
+    }
+
+    @Test
+    fun aMergeAndItsEventBurstKeepOtherCardsAndShareOneFreshRead() = runTest {
+        val survivor = """{"id":"other","persons":[{"id":3},{"id":4},{"id":5}]}"""
+        val merged = CompletableDeferred<Unit>()
+        val updated = CompletableDeferred<Unit>()
+        var peopleReads = 0
+        val core = TestCore { method ->
+            when (method) {
+                "people.clusters" -> if (++peopleReads == 1) {
+                    """[{"id":"acted","persons":[{"id":1},{"id":2}]},$survivor]"""
+                } else {
+                    updated.await()
+                    "[$survivor]"
+                }
+                "groups.suggestions" -> "[]"
+                "people.cluster_review_merge" -> {
+                    merged.await()
+                    """{"person_id":1,"undo":["fixture-op"]}"""
+                }
+                else -> error(method)
+            }
+        }
+        val api = Api(core)
+        val state = SuggestionsState(this, EverythingProfileId)
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { api.observeSuggestionReads() }
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { state.watchRefreshes(api) }
+        testScheduler.runCurrent()
+        val acted = state.personCardList.first()
+        val selection = CardSelection(listOf(1, 2))
+        state.mergePersons(api, acted, selection)
+        state.mergePersons(api, acted, selection)
+        testScheduler.runCurrent()
+
+        repeat(3) {
+            for (type in listOf("hub.changed", "people.changed", "discovery.changed", "account.changed")) {
+                core.events.emit(buildJsonObject { put("type", type) })
+            }
+        }
+        testScheduler.runCurrent()
+        assertEquals(0L, api.suggestionReads.accessRevision.value)
+        assertEquals(1, peopleReads)
+        assertEquals(listOf("p:other"), shownSuggestionKeys(state))
+        assertFalse(state.initialLoading)
+
+        merged.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(2, peopleReads)
+        assertEquals(listOf("fixture-op"), state.lastUndo?.ops)
+        assertEquals(listOf("p:other"), shownSuggestionKeys(state))
+        assertFalse(state.initialLoading)
+        assertEquals(1, core.calls.count { it.first == "people.cluster_review_merge" })
+
+        updated.complete(Unit)
+        testScheduler.advanceTimeBy(500)
+        testScheduler.runCurrent()
+        assertEquals(2, peopleReads)
+        assertEquals(listOf("p:other"), shownSuggestionKeys(state))
+        assertFalse(state.initialLoading)
+    }
+
+    @Test
+    fun accessRevocationRejectsAnInFlightReadAndOldActions() = runTest {
+        val stale = CompletableDeferred<Unit>()
+        var peopleReads = 0
+        val original = """[{"id":"old","persons":[{"id":1},{"id":2}]}]"""
+        val api = Api(TestCore { method ->
+            when (method) {
+                "people.clusters" -> when (++peopleReads) {
+                    1 -> original
+                    2 -> { stale.await(); original }
+                    else -> "[]"
+                }
+                "groups.suggestions" -> "[]"
+                else -> error(method)
+            }
+        })
+        val state = SuggestionsState(this, EverythingProfileId) { api.suggestionReads.accessRevision.value == 0L }
+        state.reload(api)
+        api.suggestionReads.onEvent(buildJsonObject { put("type", "people.changed") })
+        val request = launch { state.reload(api) }
+        testScheduler.runCurrent()
+        assertEquals(2, peopleReads)
+        api.suggestionReads.onEvent(buildJsonObject {
+            put("type", "account.changed")
+            put("account", buildJsonObject { put("state", "CONTACTS_OFF") })
+        })
+        assertFalse(state.canOpenPerson())
+        assertFalse(state.canOpenGroup())
+        val current = SuggestionsState(this, EverythingProfileId)
+        current.seed(api)
+        assertEquals(0, current.count)
+        stale.complete(Unit)
+        request.join()
+        current.reload(api)
+        assertEquals(0, current.count)
+        assertFalse(current.initialLoading)
+    }
+
+    @Test
+    fun acceptedPersonDismissStaysRemovedWhenTheBackgroundReadFails() = runTest {
+        var dismissed = false
+        val core = TestCore { method ->
+            when (method) {
+                "people.clusters" -> if (dismissed) throw CoreError("People refresh failed") else
+                    """[{"id":"acted","persons":[{"id":1},{"id":2}]},{"id":"other","persons":[{"id":3},{"id":4}]}]"""
+                "groups.suggestions" -> "[]"
+                "people.cluster_dismiss" -> { dismissed = true; """{"undo":["fixture-dismiss"]}""" }
+                else -> error(method)
+            }
+        }
+        val state = SuggestionsState(this, EverythingProfileId)
+        val api = Api(core)
+        state.reload(api)
+        state.dismissPersons(api, state.personCardList.first())
+        testScheduler.runCurrent()
+        assertEquals(listOf("p:other"), shownSuggestionKeys(state))
+        assertEquals(listOf("fixture-dismiss"), state.lastUndo?.ops)
+        assertEquals("People refresh failed", state.error)
+        assertFalse(state.initialLoading)
+    }
+
+    @Test
+    fun acceptedGroupMergeStaysRemovedWhenTheBackgroundReadFails() = runTest {
+        var merged = false
+        val core = TestCore { method ->
+            when (method) {
+                "people.clusters" -> """[{"id":"other","persons":[{"id":3},{"id":4}]}]"""
+                "groups.suggestions" -> if (merged) throw CoreError("Group refresh failed") else
+                    """[{"id":"pair","exact_roster":true,"conversations":[{"id":1},{"id":2}]}]"""
+                "groups.merge_suggestions" -> { merged = true; """{"conversation_id":1}""" }
+                else -> error(method)
+            }
+        }
+        val state = SuggestionsState(this, EverythingProfileId)
+        val api = Api(core)
+        state.reload(api)
+        state.reviewGroups(checkNotNull(state.groupCardList.single().review(CardSelection(listOf(1, 2)))))
+        state.confirmGroupMerge(api)
+        assertEquals(listOf("p:other"), shownSuggestionKeys(state))
+        testScheduler.runCurrent()
+        assertEquals(listOf("p:other"), shownSuggestionKeys(state))
+        assertEquals("Group refresh failed", state.error)
     }
 
     @Test

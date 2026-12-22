@@ -224,12 +224,12 @@ func (s *Store) ChatPicture(ctx context.Context, c *Conversation) string {
 	if c == nil {
 		return ""
 	}
-	photos, err := s.PhotoChoices(ctx)
+	chosen, err := s.GroupPhoto(ctx, []string{c.NativeID})
 	if err != nil {
 		return c.Avatar
 	}
-	if pp, ok := photos["conv:"+c.NativeID]; ok {
-		return GroupAvatar(&pp.Choice, []*Conversation{c}, c.Avatar)
+	if chosen != nil {
+		return GroupAvatar(chosen, []*Conversation{c}, c.Avatar)
 	}
 	if c.Avatar == "" && c.Kind == "email_thread" {
 		if pics, err := s.emailSenderPictures(ctx, c.ID); err == nil {

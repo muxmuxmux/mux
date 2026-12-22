@@ -99,6 +99,15 @@ func TestArchiveTransferIntoOrdinaryViews(t *testing.T) {
 	if contacts, err := target.peopleDirectory(directoryQuery{ProfileID: store.GlobalProfile}); err != nil || len(contacts) != 0 {
 		t.Fatalf("contacts escaped profile: %+v %v", contacts, err)
 	}
+	personOpen := map[string]any{"person_id": contacts[0].ID, "profile_id": profile.ID, "require_person": true}
+	var personItems []*store.TimelineEntry
+	if err := json.Unmarshal(call(t, target, "person.timeline", personOpen), &personItems); err != nil || len(personItems) != 0 {
+		t.Fatalf("ordinary archive contact history: %v, %v", personItems, err)
+	}
+	personOpen["profile_id"] = store.GlobalProfile
+	if got := callErr(target, "person.timeline", personOpen); got != "no such person" {
+		t.Fatalf("other profile could open an archive contact: %q", got)
+	}
 	threads, err := target.Store.ListThreads(ctx, store.HubFilter{ProfileID: profile.ID})
 	if err != nil || len(threads) != 1 || !threads[0].ArchiveReadOnly {
 		t.Fatalf("ordinary Inbox: %+v %v", threads, err)

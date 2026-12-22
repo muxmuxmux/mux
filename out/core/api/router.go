@@ -18,6 +18,7 @@ import (
 	"most/core/networks"
 	"most/core/people"
 	"most/core/sources/github"
+	srctracking "most/core/sources/tracking"
 	"most/core/store"
 )
 
@@ -451,7 +452,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		conv, err := c.Store.GetConversation(ctx, p.ConversationID)
+		conv, err := c.reads.GetConversation(ctx, p.ConversationID)
 		if err != nil || conv == nil {
 			return conv, err
 		}
@@ -478,7 +479,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		// The same picture as the chat's hub row: a chosen photo wins (data-model.md "Chosen photo").
-		conv.Avatar = c.Store.ChatPicture(ctx, conv)
+		conv.Avatar = c.reads.ChatPicture(ctx, conv)
 		if conv.Kind == "group" && conv.Avatar == "" && !conv.ArchiveReadOnly {
 			c.queueVisibleAvatar(avatarDemand{ConversationID: conv.ID, ProfileID: p.ProfileID})
 		}
@@ -516,20 +517,33 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		conversation, err := c.reads.ConversationLite(ctx, p.ConversationID)
+		view, closeView, err := c.reads.ReadSnapshot(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if conversation != nil && conversation.ArchiveReadOnly && !c.archiveProfileAllows(ctx, p.ProfileID, conversation.ArchiveProfile) {
+		defer closeView()
+		conversation, err := view.ConversationLite(ctx, p.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if conversation == nil {
 			return []*store.Item{}, nil
 		}
+		if conversation.ArchiveReadOnly {
+			profile := archiveReadProfileIn(ctx, view, p.ProfileID)
+			if profile != store.EverythingProfile && profile != conversation.ArchiveProfile {
+				return []*store.Item{}, nil
+			}
+		}
 		// A tracking chat or trip gathers its sources from their own threads (tracking.md).
-		if c.tracking != nil {
+		if c.tracking != nil && conversation.AccountID == srctracking.AccountID {
+			closeView()
 			if items, handled, err := c.tracking.Items(ctx, p.ConversationID, p.BeforeTS, p.Limit); handled {
 				return items, err
 			}
+			return c.reads.ListItemsBefore(ctx, p.ConversationID, p.BeforeTS, p.BeforeID, p.Limit)
 		}
-		return c.Store.ListItemsBefore(ctx, p.ConversationID, p.BeforeTS, p.BeforeID, p.Limit)
+		return view.ListItemsBefore(ctx, p.ConversationID, p.BeforeTS, p.BeforeID, p.Limit)
 
 	case "channel.reveal_deleted":
 		p, err := parse[struct {

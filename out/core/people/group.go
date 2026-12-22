@@ -37,6 +37,8 @@ type Op struct {
 
 // OpArgs are the arguments of an op; which fields are set depends on the kind.
 type OpArgs struct {
+	// ContactClock records the latest observed ordered peer decision at this explicit action.
+	ContactClock int64 `json:"contact_sync_clock,omitempty"`
 	// merge: identities that belong together. rename: the person's identities.
 	Identities []Ref `json:"identities,omitempty"`
 	// split: the identities split off, and the identities they were split from.

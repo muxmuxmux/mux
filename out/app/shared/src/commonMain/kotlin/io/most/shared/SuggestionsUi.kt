@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,11 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -85,27 +88,35 @@ class SuggestionsState internal constructor(
     private val scope: CoroutineScope,
     private val profileId: String,
     activeProfileId: String = profileId,
+    incognito: Boolean = false,
+    private val scopeIsCurrent: () -> Boolean = { true },
 ) {
-    private val readScope = SuggestionScope(profileId, activeProfileId)
+    private val readScope = SuggestionScope(profileId, activeProfileId, incognito)
     var clusters by mutableStateOf<List<ClusterView>?>(null)
         internal set
     private var loadedGroupCards by mutableStateOf<List<GroupSuggestionCard>>(emptyList())
+    private var groupsLoaded by mutableStateOf(false)
     internal var peopleActionsReady by mutableStateOf(true)
         private set
     internal var groupActionsReady by mutableStateOf(true)
         private set
     internal var loading by mutableStateOf(true)
         private set
-    var error by mutableStateOf<String?>(null)
-        internal set
-    /** Account names by account ID, for a Slack candidate's workspace. */
-    var accountNames by mutableStateOf<Map<String, String>>(emptyMap())
-        internal set
+    private var initialReadSettled by mutableStateOf(false)
+    internal val initialLoading: Boolean get() = !initialReadSettled && !haveBothSections
+    internal val haveBothSections: Boolean get() = clusters != null && groupsLoaded
+    private var actionError by mutableStateOf<String?>(null)
+    private var readError by mutableStateOf<String?>(null)
+    val error: String? get() = actionError ?: readError
     private var continuations by mutableStateOf<List<PersonCardContinuation>>(emptyList())
     private var undoContinuations: List<PersonCardContinuation>? = null
     private val mergingPersonSeats = mutableStateMapOf<String, Set<PersonMergeSeat>>()
     private var mergedPersonSeats by mutableStateOf<Set<PersonMergeSeat>>(emptySet())
-    private var peopleMergeRevision = 0L
+    private var dismissedPersonCards by mutableStateOf<Set<String>>(emptySet())
+    private var peopleChangeRevision = 0L
+    private var pendingGroupPairs by mutableStateOf<Set<String>>(emptySet())
+    private var acceptedGroupPairs by mutableStateOf<Set<String>>(emptySet())
+    private var groupChangeRevision = 0L
     /** Cards taken away at once by Merge or Dismiss while saving; restored if saving fails. */
     internal val pendingRemoval = mutableStateListOf<String>()
     /** The latest card merge or dismiss that Undo can reverse (views.md "Merge suggestions page"). */
@@ -133,7 +144,7 @@ class SuggestionsState internal constructor(
 
     val personCardList: List<SuggestionCard<PersonSummary>>
         get() {
-            val cards = continuePersonCards(clusters.orEmpty(), continuations, pendingRemoval.toSet())
+            val cards = continuePersonCards(clusters.orEmpty(), continuations, pendingRemoval.toSet() + dismissedPersonCards)
             if (mergingPersonSeats.isEmpty() && mergedPersonSeats.isEmpty()) return cards
             val selected = mergingPersonSeats.values.flatten().toSet() + mergedPersonSeats
             return cards.mapNotNull { card ->
@@ -143,7 +154,11 @@ class SuggestionsState internal constructor(
         }
     internal fun mergingPersonCard(key: String) = key in mergingPersonSeats
     internal val groupCardList: List<GroupSuggestionCard>
-        get() = loadedGroupCards.filterNot { it.key in pendingRemoval }
+        get() {
+            val hidden = pendingGroupPairs + acceptedGroupPairs
+            return if (hidden.isEmpty()) loadedGroupCards
+            else groupCards(loadedGroupCards.flatMap { it.pairs }.filterNot { it.id in hidden })
+        }
 
     /** The number of open cards. */
     val count: Int get() = personCardList.size + groupCardList.size
@@ -151,26 +166,47 @@ class SuggestionsState internal constructor(
     internal fun loaded(c: List<ClusterView>, g: List<GroupSuggestionView>) {
         clusters = c
         loadedGroupCards = groupCards(g)
+        groupsLoaded = true
+        initialReadSettled = true
         peopleActionsReady = true
         groupActionsReady = true
         loading = false
-        error = null
+        readError = null
     }
 
     internal fun seed(api: Api) {
         api.suggestionReads.cachedPeople(readScope)?.let { clusters = it; peopleActionsReady = false }
-        api.suggestionReads.cachedGroups(readScope)?.let { loadedGroupCards = groupCards(it); groupActionsReady = false }
+        api.suggestionReads.cachedGroups(readScope)?.let {
+            loadedGroupCards = groupCards(it)
+            groupsLoaded = true
+            groupActionsReady = false
+        }
     }
 
     internal fun requestRecalculation() {
-        if (recalculating) return
+        if (!scopeIsCurrent() || recalculating) return
         recalculating = true
         recalculationError = null
         refresh.trySend(Unit)
     }
 
+    internal suspend fun watchRefreshes(api: Api) = coroutineScope {
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            api.suggestionReads.refreshRevision.drop(1).collect { refresh.trySend(Unit) }
+        }
+        reload(api)
+        refresh.receiveAsFlow().collect {
+            if (!recalculating) {
+                delay(300)
+                refresh.tryReceive()
+            }
+            reload(api)
+        }
+    }
+
     // Refreshes share one order, so a read started before Undo cannot replace a restored card.
     internal suspend fun reload(api: Api) = reloadLock.withLock {
+        if (!scopeIsCurrent()) return@withLock
         val force = recalculating
         loading = true
         try {
@@ -179,7 +215,8 @@ class SuggestionsState internal constructor(
                 api.suggestionReads.invalidate()
             }
             suspend fun <T> read(part: suspend () -> List<T>?, show: (List<T>) -> Unit): String? = try {
-                part()?.let(show)
+                val rows = part()
+                if (rows != null && scopeIsCurrent()) show(rows)
                 null
             } catch (e: Exception) {
                 e.rethrowCancellation()
@@ -187,40 +224,48 @@ class SuggestionsState internal constructor(
             }
             val failures = coroutineScope {
                 val people = async {
-                    val mergeRevision = peopleMergeRevision
+                    val revision = peopleChangeRevision
                     read({ api.suggestionReads.people(api, readScope) }) {
                         clusters = it
-                        // A pre-merge read may finish while the action's fresh read is queued.
-                        if (mergeRevision == peopleMergeRevision) mergedPersonSeats = emptySet()
+                        if (revision == peopleChangeRevision) {
+                            mergedPersonSeats = emptySet()
+                            dismissedPersonCards = emptySet()
+                        }
                         peopleActionsReady = true
                     }
                 }
-                val groups = async { read({ api.suggestionReads.groups(api, readScope) }) {
-                    loadedGroupCards = groupCards(it)
-                    groupActionsReady = true
-                } }
+                val groups = async {
+                    val revision = groupChangeRevision
+                    read({ api.suggestionReads.groups(api, readScope) }) {
+                        loadedGroupCards = groupCards(it)
+                        if (revision == groupChangeRevision) acceptedGroupPairs = emptySet()
+                        groupsLoaded = true
+                        groupActionsReady = true
+                    }
+                }
                 listOfNotNull(people.await(), groups.await())
             }
-            error = if (force) null else failures.firstOrNull()
             if (force) recalculationError = failures.firstOrNull()
+            else readError = failures.firstOrNull()
         } catch (e: Exception) {
             e.rethrowCancellation()
             if (force) recalculationError = e.message ?: "Couldn’t recalculate suggestions."
-            else error = e.message ?: "Couldn’t load suggestions."
+            else readError = e.message ?: "Couldn’t load suggestions."
         } finally {
+            if (haveBothSections || readError != null || recalculationError != null) initialReadSettled = true
             if (force) recalculating = false
             loading = false
         }
     }
 
     private suspend fun reloadAfterChange(api: Api) {
+        if (!scopeIsCurrent()) return
         api.suggestionReads.invalidate()
         reload(api)
     }
 
-    internal fun act(block: suspend () -> Unit) {
-        scope.launch { try { block(); refresh.trySend(Unit) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
-    }
+    internal fun canOpenPerson() = peopleActionsReady && scopeIsCurrent()
+    internal fun canOpenGroup() = groupActionsReady && scopeIsCurrent()
 
     /**
      * Merges the ticked members of a person card; the rest stay as a card while two or more
@@ -238,23 +283,24 @@ class SuggestionsState internal constructor(
     }
 
     internal fun openAlreadyLinkedPerson(api: Api, onOpen: (Long) -> Unit) {
+        if (!canOpenPerson()) return
         val linked = alreadyLinkedPerson ?: return
         alreadyLinkedPerson = null
         scope.launch {
             try {
                 val result = api.reviewMergeCluster(linked.selection.chosen, emptyList(), profileId,
                     linked.card.reviewIdentities(), linked.card.reviewRefs(), checkLinkedOnly = true)
-                if (result.alreadyLinked) onOpen(result.personId)
+                if (result.alreadyLinked && scopeIsCurrent()) onOpen(result.personId)
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 reloadAfterChange(api)
-                if (error == null) error = "The linked contact changed. Review the refreshed list."
+                actionError = "The linked contact changed. Review the refreshed list."
             }
         }
     }
 
     private fun mergePersons(api: Api, card: SuggestionCard<PersonSummary>, sel: CardSelection, confirmReviewed: Boolean) {
-        if (!peopleActionsReady || !sel.canMerge || sel.members != card.members.map { it.id } || card.key in pendingRemoval) return
+        if (!canOpenPerson() || !sel.canMerge || sel.members != card.members.map { it.id } || card.key in pendingRemoval) return
         val expected = card.reviewIdentities()
         val refs = card.reviewRefs()
         val current = personCardList.firstOrNull { it.key == card.key }
@@ -263,14 +309,16 @@ class SuggestionsState internal constructor(
             return
         }
         alreadyLinkedPerson = null
+        actionError = null
         val selectedSeats = card.members.filter { it.id in sel.chosen && it.identities.isNotEmpty() }
             .mapTo(HashSet(), PersonSummary::mergeSeat)
         mergingPersonSeats[card.key] = selectedSeats
         pendingRemoval += card.key
         scope.launch {
+            var removalPending = true
             try {
                 val result = api.reviewMergeCluster(sel.chosen, sel.rest, profileId, expected, refs, confirmReviewed)
-                peopleMergeRevision++
+                peopleChangeRevision++
                 mergedPersonSeats = mergedPersonSeats + selectedSeats
                 mergingPersonSeats.remove(card.key)
                 if (result.alreadyLinked) {
@@ -284,26 +332,29 @@ class SuggestionsState internal constructor(
                     card.members.filter { it.id in sel.rest }, result.personId, result.overflowPersonIds.toSet(), card.members.size)
                 continuations = continuations.filterNot { it.key == card.key } + next
                 lastUndo = SuggestionUndo("Merged ${sel.chosen.size} contacts", result.undo).takeIf { result.undo.isNotEmpty() }
-                error = null
+                pendingRemoval -= card.key
+                removalPending = false
                 reloadAfterChange(api)
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 when ((e as? CoreError)?.code) {
                     "suggestion_changed" -> {
                         refreshChangedPersonCard(api, card.key)
-                        if (error == null) error = "The selected contacts changed. Review the refreshed list."
+                        actionError = "The selected contacts changed. Review the refreshed list."
                     }
                     "confirm_reviewed_contacts" -> personMergeConfirmation = PersonMergeConfirmation(card, sel)
-                    "contacts_kept_apart" -> error = "Some selected contacts were split on this device. Choose other contacts, or use Merge with… in a contact profile to edit those links."
+                    "contacts_kept_apart" -> actionError = "Some selected contacts were split on this device. Choose other contacts, or use Merge with… in a contact profile to edit those links."
                     "contacts_outside_profile" -> {
                         refreshChangedPersonCard(api, card.key)
-                        if (error == null) error = "The selected contacts aren’t fully available in this profile. Suggestions refreshed."
+                        actionError = "The selected contacts aren’t fully available in this profile. Suggestions refreshed."
                     }
-                    else -> error = "Couldn’t merge the selected contacts."
+                    else -> actionError = "Couldn’t merge the selected contacts."
                 }
             } finally {
-                mergingPersonSeats.remove(card.key)
-                pendingRemoval -= card.key
+                if (removalPending) {
+                    mergingPersonSeats.remove(card.key)
+                    pendingRemoval -= card.key
+                }
             }
         }
     }
@@ -316,48 +367,60 @@ class SuggestionsState internal constructor(
 
     /** Dismisses the rest of a person card: every member against every other, at once, restored if it fails. */
     fun dismissPersons(api: Api, card: SuggestionCard<PersonSummary>) {
-        if (!peopleActionsReady || card.key in pendingRemoval) return
+        if (!canOpenPerson() || card.key in pendingRemoval) return
+        val current = personCardList.firstOrNull { it.key == card.key }
+        if (current == null || current.reviewIdentities() != card.reviewIdentities() || current.reviewRefs() != card.reviewRefs()) {
+            refresh.trySend(Unit)
+            return
+        }
+        actionError = null
         pendingRemoval += card.key
         scope.launch {
+            var removalPending = true
             try {
                 val undo = api.dismissCluster(card.members.map { it.id })
+                peopleChangeRevision++
+                dismissedPersonCards = dismissedPersonCards + card.key
                 undoContinuations = continuations
                 continuations = continuations.map {
                     if (it.key == card.key) it.copy(residual = emptyList(), overflow = emptySet()) else it
                 }
                 lastUndo = SuggestionUndo("Suggestion dismissed", undo).takeIf { undo.isNotEmpty() }
-                error = null
+                pendingRemoval -= card.key
+                removalPending = false
                 reloadAfterChange(api)
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                error = "Couldn’t dismiss. The suggestion is back."
+                actionError = "Couldn’t dismiss. The suggestion is back."
             } finally {
-                pendingRemoval -= card.key
+                if (removalPending) pendingRemoval -= card.key
             }
         }
     }
 
     /** Reverses the latest card merge or dismiss. */
     fun undoLast(api: Api) {
+        if (!scopeIsCurrent()) return
         val undo = lastUndo ?: return
         lastUndo = null
+        actionError = null
         scope.launch {
             try {
                 api.undoPeopleOps(undo.ops)
                 undoContinuations?.let { continuations = it }
                 undoContinuations = null
-                error = null
+                peopleChangeRevision++
                 reloadAfterChange(api)
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 lastUndo = undo
-                error = e.message ?: "Couldn’t undo."
+                actionError = e.message ?: "Couldn’t undo."
             }
         }
     }
 
     internal fun reviewGroups(review: GroupMergeReview) {
-        if (!groupActionsReady) return
+        if (!canOpenGroup() || mergingGroups) return
         groupReview = review
         groupReviewError = null
     }
@@ -368,36 +431,53 @@ class SuggestionsState internal constructor(
 
     internal fun confirmGroupMerge(api: Api) {
         val review = groupReview ?: return
-        if (mergingGroups) return
+        if (!canOpenGroup() || mergingGroups) return
+        val pairs = (review.suggestionIds + review.dismissSuggestionIds).toSet()
+        if (pairs.any { it in pendingGroupPairs }) return
         mergingGroups = true
+        pendingGroupPairs = pendingGroupPairs + pairs
         groupReviewError = null
         scope.launch {
             try {
                 api.mergeGroupSuggestions(profileId, review)
+                groupChangeRevision++
+                acceptedGroupPairs = acceptedGroupPairs + pairs
                 groupReview = null
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 groupReviewError = e.message ?: "Couldn’t merge the selected groups."
             } finally {
-                api.suggestionReads.invalidate()
+                pendingGroupPairs = pendingGroupPairs - pairs
                 mergingGroups = false
-                refresh.trySend(Unit)
+                reloadAfterChange(api)
             }
         }
     }
 
     /** Dismisses the displayed pair suggestions in this card. */
     internal fun dismissGroups(api: Api, card: GroupSuggestionCard) {
-        if (!groupActionsReady) return
-        act {
+        if (!canOpenGroup() || groupCardList.none { it.key == card.key && it.pairs == card.pairs }) return
+        val pairs = card.pairs.mapTo(HashSet()) { it.id }
+        pendingGroupPairs = pendingGroupPairs + pairs
+        actionError = null
+        scope.launch {
             try {
-                for (pair in card.pairs) api.dismissGroupSuggestion(pair.id, profileId)
-            } finally { api.suggestionReads.invalidate() }
+                for (pair in card.pairs) {
+                    api.dismissGroupSuggestion(pair.id, profileId)
+                    groupChangeRevision++
+                    acceptedGroupPairs = acceptedGroupPairs + pair.id
+                    api.suggestionReads.invalidate()
+                }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                actionError = e.message ?: "Couldn’t dismiss the selected groups."
+            } finally {
+                pendingGroupPairs = pendingGroupPairs - pairs
+                reloadAfterChange(api)
+            }
         }
     }
 }
-
-private val suggestionRefreshEvents = setOf("account.changed", "conversation.changed", "profiles.changed", "core.ready")
 
 @Composable
 fun rememberSuggestions(api: Api): SuggestionsState {
@@ -407,25 +487,15 @@ fun rememberSuggestions(api: Api): SuggestionsState {
     val profileReady = profiles?.loaded != false
     val accessRevision by api.suggestionReads.accessRevision.collectAsState()
     val s = remember(api, readScope, profileReady, accessRevision) {
-        SuggestionsState(scope, readScope.profileId, readScope.activeProfileId).also { state ->
+        val revision = accessRevision
+        SuggestionsState(scope, readScope.profileId, readScope.activeProfileId, readScope.incognito) {
+            profileReady && api.suggestionReads.accessRevision.value == revision && profiles.suggestionScope() == readScope
+        }.also { state ->
             if (profileReady) state.seed(api)
         }
     }
     LaunchedEffect(s, profileReady) {
-        if (!profileReady) return@LaunchedEffect
-        launch {
-            api.client.events.collect {
-                if (it.isPeopleEvent() || it.type() in suggestionRefreshEvents) s.refresh.trySend(Unit)
-            }
-        }
-        launch {
-            try { s.accountNames = api.accounts().associate { it.id to it.remoteName } } catch (e: Exception) { e.rethrowCancellation() }
-        }
-        s.refresh.trySend(Unit)
-        s.refresh.receiveAsFlow().collect {
-            s.reload(api)
-            delay(300)
-        }
+        if (profileReady) s.watchRefreshes(api)
     }
     return s
 }
@@ -460,13 +530,7 @@ fun SuggestionsScreen(
             SuggestionRecalculationStatus(s)
             SuggestionAlreadyLinked(s, api, onOpenPerson)
             s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            when {
-                s.count == 0 && s.loading -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                s.count == 0 -> if (s.error == null) Text("No suggested merges right now.", modifier = Modifier.padding(16.dp))
-                else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    suggestionCards(s, api, onOpenPerson, onOpenGroup)
-                }
-            }
+            SuggestionList(s, api, onOpenPerson, onOpenGroup)
         }
     }
 }
@@ -496,34 +560,64 @@ fun PeoplePage(
             actions = { SuggestionActions(s, api, onShowDismissed = { showDismissed = true }) },
         )
     }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (s.recalculating || s.recalculationError != null) {
-                item(key = "recalculation") { SuggestionRecalculationStatus(s) }
+        SuggestionList(s, api, onOpenPerson, onOpenGroup, Modifier.padding(padding), showHeader = true)
+    }
+}
+
+@Composable
+private fun SuggestionList(
+    state: SuggestionsState,
+    api: Api,
+    onOpenPerson: (Long) -> Unit,
+    onOpenGroup: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    showHeader: Boolean = false,
+) {
+    val accountNames = suggestionAccountNames()
+    // The keyed lazy list keeps its visible anchor across data refreshes and drops it across scopes.
+    key(state) {
+        LazyColumn(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showHeader) {
+                if (state.recalculating || state.recalculationError != null) {
+                    item(key = "recalculation") { SuggestionRecalculationStatus(state) }
+                }
+                state.error?.let { error ->
+                    item(key = "error") {
+                        Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp))
+                    }
+                }
+                if (state.alreadyLinkedPerson != null) {
+                    item(key = "already-linked") { SuggestionAlreadyLinked(state, api, onOpenPerson) }
+                }
             }
-            s.error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) } }
-            if (s.alreadyLinkedPerson != null) {
-                item(key = "already-linked") { SuggestionAlreadyLinked(s, api, onOpenPerson) }
+            val count = state.count
+            val heading = when {
+                count == 0 && state.initialLoading -> "Loading…"
+                count == 0 && state.haveBothSections && state.error == null -> "No suggested merges right now."
+                showHeader && count == 1 -> "1 suggested merge"
+                showHeader && count > 1 -> "$count suggested merges"
+                else -> null
             }
-            val n = s.count
-            if (n > 0 || s.loading || s.error == null) item(key = "header") {
+            if (heading != null) item(key = "header") {
                 Text(
-                    when {
-                        n == 0 && s.loading -> "Loading…"
-                        n == 0 -> "No suggested merges right now."
-                        n == 1 -> "1 suggested merge"
-                        else -> "$n suggested merges"
-                    },
-                    fontWeight = if (n > 0) FontWeight.Medium else FontWeight.Normal,
-                    color = if (n > 0) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    heading,
+                    fontWeight = if (count > 0) FontWeight.Medium else FontWeight.Normal,
+                    color = if (count > 0) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth()
-                        .let { if (n > 0) it.background(MaterialTheme.colorScheme.secondaryContainer) else it }
+                        .let { if (count > 0) it.background(MaterialTheme.colorScheme.secondaryContainer) else it }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             }
-            suggestionCards(s, api, onOpenPerson, onOpenGroup)
+            suggestionCards(state, api, accountNames, onOpenPerson, onOpenGroup)
             item(key = "end") { Spacer(Modifier.size(16.dp)) }
         }
     }
+}
+
+@Composable
+private fun suggestionAccountNames(): Map<String, String> {
+    val accounts = LocalAccounts.current
+    return remember(accounts) { accounts.associate { it.id to it.remoteName } }
 }
 
 @Composable
@@ -559,9 +653,10 @@ fun <G, P> visibleSuggestionCards(groups: List<G>, persons: List<P>, limit: Int 
 /** The line under the shown cards: "1 more suggestion", "6 more suggestions". */
 fun moreSuggestionsLine(more: Int): String = "$more more ${if (more == 1) "suggestion" else "suggestions"}"
 
-fun LazyListScope.suggestionCards(
+private fun LazyListScope.suggestionCards(
     state: SuggestionsState,
     api: Api,
+    accountNames: Map<String, String>,
     onOpenPerson: (Long) -> Unit,
     onOpenGroup: (Long) -> Unit,
 ) {
@@ -574,12 +669,14 @@ fun LazyListScope.suggestionCards(
             reasons = card.evidence,
             members = card.members,
             memberId = { it.id },
-            member = { c -> GroupCandidate(api, c, onOpen = if (state.groupActionsReady) ({ onOpenGroup(c.id) }) else null) },
-            onMerge = { selection -> card.review(selection)?.let(state::reviewGroups) },
-            onDismiss = { state.dismissGroups(api, card) },
+            member = { c -> GroupCandidate(api, c, onOpen = if (state.groupActionsReady) ({
+                if (state.canOpenGroup()) onOpenGroup(c.id)
+            }) else null) },
+            onMerge = { selection -> if (!state.tapGuard) card.review(selection)?.let(state::reviewGroups) },
+            onDismiss = { if (!state.tapGuard) state.dismissGroups(api, card) },
             canMerge = { card.review(it) != null },
             review = true,
-            actionsEnabled = state.groupActionsReady && !state.tapGuard,
+            actionsEnabled = state.groupActionsReady,
         )
     }
     val clusters = state.clusters.orEmpty()
@@ -593,12 +690,12 @@ fun LazyListScope.suggestionCards(
             reasons = cluster?.reasons.orEmpty(),
             members = card.members,
             memberId = { it.id },
-            member = { p -> PersonCandidate(api, p, details[p.id], state.accountNames,
-                onOpen = if (state.peopleActionsReady) ({ onOpenPerson(p.id) }) else null) },
-            onMerge = { sel -> state.mergePersons(api, card, sel) },
+            member = { p -> PersonCandidate(api, p, details[p.id], accountNames,
+                onOpen = if (state.peopleActionsReady) ({ if (state.canOpenPerson()) onOpenPerson(p.id) }) else null) },
+            onMerge = { sel -> if (!state.tapGuard) state.mergePersons(api, card, sel) },
             merging = state.mergingPersonCard(card.key),
-            onDismiss = { state.dismissPersons(api, card) },
-            actionsEnabled = state.peopleActionsReady && !state.tapGuard,
+            onDismiss = { if (!state.tapGuard) state.dismissPersons(api, card) },
+            actionsEnabled = state.peopleActionsReady,
         )
     }
     if (visible.more > 0) item(key = "more-suggestions") {
@@ -645,6 +742,7 @@ private fun SuggestionAlreadyLinked(state: SuggestionsState, api: Api, onOpen: (
 private fun PersonMergeReviewDialog(state: SuggestionsState, api: Api) {
     val review = state.personMergeConfirmation ?: return
     val people = review.card.members.filter { it.id in review.selection.chosen }
+    val accountNames = suggestionAccountNames()
     AlertDialog(
         onDismissRequest = state::closePersonMerge,
         title = { Text("Merge ${people.size} contacts?") },
@@ -654,7 +752,7 @@ private fun PersonMergeReviewDialog(state: SuggestionsState, api: Api) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Some of these matches were reviewed before. Linking them changes this contact across profiles. You can undo the merge.")
-                people.forEach { PersonCandidate(api, it, null, state.accountNames, onOpen = null) }
+                people.forEach { PersonCandidate(api, it, null, accountNames, onOpen = null) }
             }
         },
         confirmButton = {
@@ -829,9 +927,13 @@ fun shownSuggestionKeys(state: SuggestionsState): List<String> {
 fun SuggestionTapGuard(state: SuggestionsState) {
     val keys = shownSuggestionKeys(state)
     var first by remember(state) { mutableStateOf(true) }
-    LaunchedEffect(keys) {
+    val previous = remember(state) { mutableStateOf(keys) }
+    LaunchedEffect(state, keys) {
         if (first) { first = false; return@LaunchedEffect }
-        state.tapGuard = true
+        val old = previous.value
+        previous.value = keys
+        // Initial rows and value-only updates leave the controls immediately available.
+        if (old.isNotEmpty()) state.tapGuard = true
         delay(SuggestionTapGuardMillis)
         state.tapGuard = false
     }

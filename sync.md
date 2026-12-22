@@ -165,12 +165,20 @@ It never transfers a contact record, display name, account identifier, or Graph 
 Custom-profile, excluded, archived, blocked, hidden, forgotten, and self identities are out of
 scope. Another person with the same name stays separate.
 
-A received decision remains pending until every identity is eligible. A conflict with a local
-decision or another peer also remains pending. Accepted decisions affect the same Graph grouping
-as local decisions and are never exported by the receiving device. A newer complete snapshot
-carries splits and withdrawals, including when the owner undoes a decision. A failed, incomplete,
-oversize, older, or reset snapshot leaves the last verified decisions in place. Revoking the
-pairing removes that peer's decisions from local grouping.
+A received decision remains pending until every identity in its component is eligible. On
+compatible devices, overlapping eligible local and peer decisions use one deterministic order.
+A local edit made after receiving a peer decision follows it. Offline edits have the same
+order on both devices, with a split taking precedence over a merge at the same clock. A later
+split keeps its sides apart until an explicit later
+merge joins them. A decision touching an ineligible local component remains pending.
+An older peer continues using the earlier format and its overlap checks. Its snapshots cannot
+replace a verified ordered snapshot.
+
+Accepted decisions affect the same Graph grouping as local decisions and are never exported by
+the receiving device. A newer complete snapshot carries splits and withdrawals, including when
+the owner undoes a decision. A failed, incomplete, oversize, older, or reset snapshot leaves the
+last verified decisions in place. A temporary failure to refresh the Graph retries from saved
+decisions. Revoking the pairing removes that peer's decisions from local grouping.
 
 Manual group merges and splits, archive state, reminders, mute, drafts, labels, and profile
 membership stay local. The active profile and the [learned reply bank](suggested-replies.md) stay

@@ -10,14 +10,16 @@ import (
 )
 
 const contactsPath = "/mux-device-sync/v1/contact-decisions"
+const orderedContactsPath = "/mux-device-sync/v2/contact-decisions"
 
 type ContactOptions struct {
-	Enabled func(context.Context, string, string) (bool, error)
-	Enable  func(context.Context, string, string) error
-	Remove  func(context.Context, string) error
-	Export  func(context.Context, string, string) (contactsync.Snapshot, error)
-	Apply   func(context.Context, string, string, contactsync.Snapshot) (bool, error)
-	Change  func()
+	Enabled       func(context.Context, string, string) (bool, error)
+	Enable        func(context.Context, string, string) error
+	Remove        func(context.Context, string) error
+	Export        func(context.Context, string, string) (contactsync.Snapshot, error)
+	ExportOrdered func(context.Context, string, string) (contactsync.Snapshot, error)
+	Apply         func(context.Context, string, string, contactsync.Snapshot) (bool, error)
+	Change        func()
 }
 
 func (n *Node[T]) ContactSyncAuthorized(device, id string) bool {
@@ -41,7 +43,7 @@ func (n *Node[T]) ensureContacts(ctx context.Context, device, peer string) error
 }
 
 func (n *Node[T]) serveContacts(w http.ResponseWriter, r *http.Request) {
-	if n.opts.Contacts == nil {
+	if n.opts.Contacts == nil || r.URL.Path == orderedContactsPath && n.opts.Contacts.ExportOrdered == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -73,11 +75,17 @@ func (n *Node[T]) serveContacts(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "contact decisions unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	snapshot, err := n.opts.Contacts.Export(ctx, device, id)
+	export := n.opts.Contacts.Export
+	version := contactsync.Version
+	if r.URL.Path == orderedContactsPath {
+		export = n.opts.Contacts.ExportOrdered
+		version = contactsync.OrderedVersion
+	}
+	snapshot, err := export(ctx, device, id)
 	if err == nil {
 		var data []byte
 		data, err = snapshot.Encode()
-		if err == nil && n.allowed() && ctx.Err() == nil && peer.ctx.Err() == nil {
+		if err == nil && snapshot.Version == version && n.allowed() && ctx.Err() == nil && peer.ctx.Err() == nil {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(data)
 			return
@@ -106,17 +114,29 @@ func (n *Node[T]) pullContacts(peer *peerState, identity tls.Certificate, record
 		return "unavailable"
 	}
 	var received contactsync.Snapshot
-	err := n.peerCall(ctx, identity, record, contactsPath, struct{}{}, &received, contactsync.MaxBytes)
+	path, version := contactsPath, contactsync.Version
+	if n.opts.Contacts.ExportOrdered != nil {
+		path, version = orderedContactsPath, contactsync.OrderedVersion
+	}
+	err := n.peerCall(ctx, identity, record, path, struct{}{}, &received, contactsync.MaxBytes)
+	if path == orderedContactsPath && errors.Is(err, contactsync.ErrDisabled) {
+		version = contactsync.Version
+		received = contactsync.Snapshot{}
+		err = n.peerCall(ctx, identity, record, contactsPath, struct{}{}, &received, contactsync.MaxBytes)
+	}
 	if errors.Is(err, contactsync.ErrDisabled) {
 		return "waiting"
 	}
 	if err != nil || ctx.Err() != nil || !n.allowed() {
 		return "unavailable"
 	}
-	if _, err := received.Encode(); err != nil {
+	if _, err := received.Encode(); err != nil || received.Version != version {
 		return "unavailable"
 	}
 	changed, err := n.opts.Contacts.Apply(ctx, device, record.ID, received)
+	if errors.Is(err, contactsync.ErrOrderedRequired) {
+		return "waiting"
+	}
 	if errors.Is(err, contactsync.ErrReset) {
 		return "reset"
 	}

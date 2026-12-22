@@ -381,8 +381,9 @@ Everything the hub shows is stored on the device, so opening the app never waits
 - The first request after opening asks for that first screen only. Inbox and filtered chat
   lists load the next bounded page as the user approaches the end. Pages retain the selected
   profile, channel and filters, and extend the existing list without resetting its scroll position.
-  The app decodes rows off the main thread. A live refresh replaces the head and keeps the loaded
-  history available as the user scrolls.
+  The app decodes rows off the main thread. The rail's full chat read follows the first visible chat
+  list read. A live refresh displays the newest page when it arrives and keeps already loaded rows
+  visible while checking the remaining pages against the current sort and filter.
 - The core answers the hub from the store as soon as the store is open, without waiting for any
   network to start, connect or catch up (see
   [architecture.md](architecture.md#the-uis-reads)).
@@ -1562,6 +1563,12 @@ Opening a chat shows one bounded page of saved history. A merged person chat can
 make one bounded initial check for a linked source with no cached messages and no
 previous check. It remembers empty checks and provider-proven exhaustion across
 openings. Sources with saved messages do not fetch older history on open.
+
+The app decodes history pages off the main thread. In a channel, the first page of saved messages
+loads before the app checks composer features or refreshes the network theme.
+In a merged person chat, the app checks the person and the selected profile before showing the
+first saved page. The composer loads its eligible sending routes separately. Changing the profile
+clears the previous chat's results and composer choices.
 
 The current chat shows a thin horizontal bar above its timeline while loading that
 page or refreshing it on return, including in merged and read-only history views.
@@ -3619,11 +3626,14 @@ all people** opens the People directory.
 
 Settings → People & contacts → **Merge suggestions** opens the **Merge suggestions** page.
 The page can show the recent suggestions already read for that profile’s badge while it refreshes.
-People and group cards load independently. A change to profile access, accounts or the local
-contacts invalidates the saved read. The card order and confirmation checks still apply to the
-current selections. A person card includes only contacts whose identities and direct conversations
-are fully available in the current profile. The merge checks the same scope before saving. When a
-contact moves outside that scope, the page refreshes the card in the current profile.
+People and group cards load independently. Ordinary changes refresh the existing list in place,
+including during a burst of changes from a merge. Unchanged cards keep their selections and the
+list keeps its scroll anchor while that card is present. A background refresh or its failure keeps
+the last successful result for that scope. The loading message is for the first read. A profile,
+Incognito, or access change clears the previous cards and checks the new scope before showing
+results. A person card includes only contacts whose identities and direct conversations are fully
+available in the current profile. The merge checks the same scope before saving. When a contact
+moves outside that scope, the page refreshes the card in the current profile.
 
 - The top bar's **More** menu has **Force recalculate**, **Show dismissed**,
   **Suggestion settings**, and **How it works**. **Show dismissed** opens suggestion cards for
@@ -3651,6 +3661,7 @@ contact moves outside that scope, the page refreshes the card in the current pro
 - **Merge** and **Dismiss** take the card away at once and the next one moves up while mux saves.
   If saving fails, the card returns to its place with a short error. If the selected contacts have
   already changed, mux refreshes the suggestions without restoring the stale card.
+  A successful save keeps the acted suggestion removed while the fresh list is being read.
 - While a merge is saving, a refreshed card omits the same selected people even if the card's
   membership changes. After a successful merge, those stale selections stay hidden until Mux
   receives a successful People read that started after the merge completed. Other candidates stay

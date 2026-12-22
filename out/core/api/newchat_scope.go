@@ -28,6 +28,27 @@ func (c *Core) newChatSelectionScope(profileID string) (newChatScope, error) {
 	return newChatScope{conversations: conversations, people: people, accounts: accounts}, err
 }
 
+func (c *Core) personChatSelectionScope(ctx context.Context, person *people.PersonDetail, profileID string) (newChatScope, error) {
+	if profileID == "" || profileID == store.EverythingProfile {
+		return newChatScope{all: true}, nil
+	}
+	ids := make([]int64, len(person.Channels))
+	for i, channel := range person.Channels {
+		ids[i] = channel.ID
+	}
+	view, done, err := c.reads.ReadSnapshot(ctx)
+	if err != nil {
+		return newChatScope{}, err
+	}
+	defer done()
+	conversations, err := view.ProfileConversationSelection(ctx, profileID, ids)
+	if err != nil {
+		return newChatScope{}, err
+	}
+	accounts, _, err := view.ProfileAccounts(ctx, profileID)
+	return newChatScope{conversations: conversations, accounts: accounts}, err
+}
+
 func (s newChatScope) person(id int64) bool       { return s.all || s.people[id] }
 func (s newChatScope) conversation(id int64) bool { return s.all || s.conversations[id] }
 func (s newChatScope) account(id string) bool     { return s.all || s.accounts[id] }

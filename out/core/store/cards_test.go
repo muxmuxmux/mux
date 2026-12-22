@@ -35,3 +35,39 @@ func TestRefreshCardSummaries(t *testing.T) {
 		t.Fatalf("plain message changed to %q", it.Summary)
 	}
 }
+
+func TestRefreshCardSummariesPreservesConcurrentChanges(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	if _, err := s.DB.Exec(`PRAGMA journal_mode = WAL`); err != nil {
+		t.Fatal(err)
+	}
+	const account = "messenger:1"
+	if err := s.UpsertAccount(ctx, &Account{ID: account, Kind: "chat", Network: "messenger"}); err != nil {
+		t.Fatal(err)
+	}
+	conv, _, err := s.EnsureConversation(ctx, "!example:most.local", account, "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const nativeID = "$legacy"
+	if _, err = s.InsertItem(ctx, &Item{AccountID: account, ConversationID: conv, Kind: "message",
+		NativeID: nativeID, TS: 1000, EventType: "m.room.message", Summary: "Saved message",
+		Payload: []byte(`{"com.beeper.meta.full_post_title":"An old listing"}`)}, true); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.RefreshCardSummaries(ctx, func(string, []byte) (string, bool) {
+		if _, err := s.DB.ExecContext(ctx, `UPDATE most_item SET payload = '{}', summary = 'Live update' WHERE native_id = ?`, nativeID); err != nil {
+			t.Error(err)
+			return "", false
+		}
+		return "An old listing", true
+	})
+	if err != nil || n != 0 {
+		t.Fatalf("refreshed %d rows, %v", n, err)
+	}
+	got, err := s.ItemByNativeID(ctx, nativeID)
+	if err != nil || got == nil || got.Summary != "Live update" {
+		t.Fatalf("stored message after refresh: %+v, %v", got, err)
+	}
+}

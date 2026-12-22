@@ -22,7 +22,11 @@ func (c *Core) CurrentArchiveProfile(ctx context.Context, expected string) (stri
 }
 
 func (c *Core) archiveTransferProfile(ctx context.Context, expected string) (string, *store.Profile, error) {
-	prefs, err := c.reads.Prefs(ctx, "")
+	return archiveTransferProfileIn(ctx, c.reads, expected)
+}
+
+func archiveTransferProfileIn(ctx context.Context, reads *store.Store, expected string) (string, *store.Profile, error) {
+	prefs, err := reads.Prefs(ctx, "")
 	if err != nil {
 		return "", nil, err
 	}
@@ -37,7 +41,7 @@ func (c *Core) archiveTransferProfile(ctx context.Context, expected string) (str
 	if active == store.EverythingProfile {
 		destination = store.GlobalProfile
 	}
-	profile, err := c.reads.GetProfile(ctx, destination)
+	profile, err := reads.GetProfile(ctx, destination)
 	if err == nil && profile == nil {
 		err = store.ErrCurrentArchiveProfile
 	}
@@ -199,10 +203,14 @@ func (c *Core) currentArchiveRead(method string, raw json.RawMessage) (any, erro
 }
 
 func (c *Core) archiveReadProfile(ctx context.Context, requested string) string {
+	return archiveReadProfileIn(ctx, c.reads, requested)
+}
+
+func archiveReadProfileIn(ctx context.Context, reads *store.Store, requested string) string {
 	if requested != "" {
 		return requested
 	}
-	active, _, err := c.archiveTransferProfile(ctx, "")
+	active, _, err := archiveTransferProfileIn(ctx, reads, "")
 	if err != nil {
 		return store.GlobalProfile
 	}
