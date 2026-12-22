@@ -1,0 +1,26 @@
+{
+  "description": "Open one or more Follow-ups by exact ID and read their current revision and content.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minItems": 1,
+        "maxItems": 8,
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "profile_id",
+      "ids"
+    ],
+    "additionalProperties": false
+  }
+}
