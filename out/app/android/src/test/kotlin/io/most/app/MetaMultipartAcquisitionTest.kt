@@ -53,4 +53,21 @@ class MetaMultipartAcquisitionTest {
         assertTrue(acquisition.permits(5, indices, verified, 5))
         assertFalse(acquisition.permits(6, indices, verified, 5))
     }
+
+    @Test fun processingFileOneDoesNotCountAsImportedWhenFileTwoIsNext() {
+        val acquisition = MetaMultipartAcquisition()
+        val first = part(1).copy(partCount = 8)
+        val second = part(2).copy(partCount = 8)
+        acquisition.accept(first)
+        assertEquals(2, acquisition.next((1..8).toList(), emptySet()))
+        assertEquals("0 of 8 files imported · 1 processing",
+            acquisition.progress(8, emptySet(), mapOf(first to MetaArchivePartState.Downloading)))
+        acquisition.accept(second)
+        assertEquals("1 of 8 files imported · 1 processing",
+            acquisition.progress(8, setOf(1), mapOf(first to MetaArchivePartState.Committed,
+                second to MetaArchivePartState.Pending)))
+        assertEquals("1 of 8 files imported",
+            acquisition.progress(8, setOf(1), mapOf(first to MetaArchivePartState.Committed,
+                second to MetaArchivePartState.NeedsGesture)))
+    }
 }

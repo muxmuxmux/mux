@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -52,21 +51,6 @@ class FloatingMuxAIState {
         open()
     }
 
-    internal var launcherListeningProfile by mutableStateOf<String?>(null)
-        private set
-
-    internal fun openFromLauncher(profile: String?) {
-        if (expanded) return
-        open()
-        launcherListeningProfile = profile
-    }
-
-    internal fun takeLauncherListening(profile: String): Boolean {
-        val requested = launcherListeningProfile == profile
-        launcherListeningProfile = null
-        return requested
-    }
-
     fun open() {
         expanded = true
         chatOpen = true
@@ -97,13 +81,7 @@ class FloatingMuxAIState {
         return true
     }
 
-    internal fun startLauncherTalk(): Boolean {
-        if (!prepareTalk()) return false
-        showingTalk = true
-        return true
-    }
-
-    internal fun finishLauncherTalk(message: String) {
+    internal fun finishTalkWithError(message: String) {
         stopTalk()
         talkStatus = message
     }
@@ -125,7 +103,6 @@ class FloatingMuxAIState {
     }
 
     internal fun stopTalk() {
-        launcherListeningProfile = null
         talkRequest = 0
         showingTalk = false
         talkStartedOutsideMux = null
@@ -146,7 +123,8 @@ internal class FloatingMuxAIContent(
     val profileId: String,
 ) {
     fun talk() {
-        if (!FloatingMuxAIPage.foreground.value || !state.prepareTalk()) return
+        if (!FloatingMuxAIPage.foreground.value || FloatingMuxAIPage.profile.value != profileId ||
+            IncognitoState.on || !state.prepareTalk()) return
         state.resumeTalk()
     }
 
@@ -178,15 +156,15 @@ internal class FloatingMuxAIContent(
 internal val LocalFloatingMuxAI = compositionLocalOf<FloatingMuxAIContent?> { null }
 
 @Composable
-internal fun FloatingMuxAIButton(api: Api, expanded: Boolean, action: () -> Unit, modifier: Modifier = Modifier) {
+internal fun FloatingMuxAIButton(expanded: Boolean, action: () -> Unit, modifier: Modifier = Modifier) {
     FloatingActionButton(
         onClick = action,
         modifier = modifier.semantics { contentDescription = if (expanded) "Close Mux AI" else "Open Mux AI" },
         shape = CircleShape,
-        containerColor = if (expanded) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        if (expanded) Icon(Glyphs.Close, contentDescription = null, modifier = Modifier.size(24.dp))
-        else MuxAssistantAvatar(api, size = 40, badge = false)
+        Icon(if (expanded) Glyphs.Close else Glyphs.Chat, contentDescription = null, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -208,7 +186,7 @@ internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> U
     ) {
         val current = profile
         if (IncognitoState.on || current == null) {
-            FloatingMuxAIStatus(if (IncognitoState.on) "Mux AI is paused in Incognito." else "Waiting for Mux…", close)
+            FloatingMuxAIStatus(if (IncognitoState.on) "Mux AI is paused in Incognito." else "Waiting for Mux…")
         } else androidx.compose.runtime.key(api, current) {
             var id by remember { mutableStateOf<Long?>(null) }
             var failed by remember { mutableStateOf(false) }
@@ -254,10 +232,9 @@ internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> U
                         }
                     }
                 }
-                failed -> FloatingMuxAIStatus("Mux AI chat is unavailable.", close)
+                failed -> FloatingMuxAIStatus("Mux AI chat is unavailable.")
                 else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
-                    Button(onClick = close, modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp)) { Text("Close") }
                 }
             }
         }
@@ -265,12 +242,9 @@ internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> U
 }
 
 @Composable
-private fun FloatingMuxAIStatus(message: String, onClose: () -> Unit) {
-    androidx.compose.foundation.layout.Row(
-        Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(message, Modifier.weight(1f))
-        Button(onClick = onClose) { Text("Close") }
+private fun FloatingMuxAIStatus(message: String) {
+    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+        Text(message)
     }
 }
 

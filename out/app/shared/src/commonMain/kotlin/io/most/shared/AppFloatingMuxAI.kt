@@ -243,15 +243,12 @@ internal fun AppFloatingMuxAI(
             onDispose { footprint?.panel = null }
         }
         Box(position(frame).onGloballyPositioned { footprint?.bubble = it.boundsInWindow() }) {
-            FloatingMuxAIButton(api, expanded = state.expanded,
+            FloatingMuxAIButton(expanded = state.expanded,
                 action = {
                     if (state.expanded) {
                         focus.clearFocus()
                         state.collapse()
-                    } else if (foreground) {
-                        val profile = FloatingMuxAIPage.profile.value.takeUnless { IncognitoState.on }
-                        state.openFromLauncher(profile)
-                    }
+                    } else if (foreground) state.open()
                 },
                 modifier = dragHandle.fillMaxSize(),
             )

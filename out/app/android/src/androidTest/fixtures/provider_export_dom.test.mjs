@@ -236,8 +236,8 @@ function scanFiles(state) {
         state.context, { timeout: 1000 }));
 }
 
-function fileRow(panel, ordinal, control = button('Download')) {
-    const row = panel.append(new FixtureElement('div', `Alice Fixture\nFile ${ordinal}\n2.2 MB`));
+function fileRow(panel, ordinal, control = button('Download'), size = '2.2 MB') {
+    const row = panel.append(new FixtureElement('div', `Alice Fixture\nFile ${ordinal}\n${size}`));
     row.append(control);
     return control;
 }
@@ -274,4 +274,24 @@ test('Facebook multipart observation rejects ambiguous or changed file evidence'
     assert.deepEqual(scanFiles(state), { state: 'Unmatched', controls: 2 });
     second.parentElement.text = 'Alice Fixture\nFile 2 of 3\n2.2 MB';
     assert.deepEqual(scanFiles(state), { state: 'Unmatched', controls: 2 });
+});
+
+test('Facebook verifies eight mixed-size files while the second download is temporarily disabled', () => {
+    const state = fixture('Facebook');
+    const panel = state.body.append(dialog(''));
+    panel.append(new FixtureElement('h2', 'Download your files'));
+    const sizes = ['391 MB', '2.21 GB', '2.53 GB', '2.16 GB', '2.49 GB', '2.36 GB', '2.48 GB', '912 MB'];
+    const controls = sizes.map((size, index) => fileRow(panel, `${index + 1} of 8`, button('Download'), size));
+    controls[1].attributes['aria-disabled'] = 'true';
+    const blocked = scanFiles(state);
+    assert.equal(blocked.state, 'Verified');
+    assert.equal(blocked.controls, 8);
+    assert.deepEqual(blocked.page.parts.map(part => part.size_label), sizes);
+    assert.deepEqual(blocked.page.parts.filter(part => part.control.disabled).map(part => part.index), [2]);
+    delete controls[1].attributes['aria-disabled'];
+    const available = scanFiles(state);
+    assert.deepEqual(available.page.parts.map(part => part.index), [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.deepEqual(available.page.parts.map(part => part.size_label), sizes);
+    assert.ok(available.page.parts.every(part => !part.control.disabled));
+    assert.ok(controls.every(control => control.clicks === 0));
 });

@@ -22,5 +22,18 @@ internal class MetaMultipartAcquisition {
     fun permits(candidate: Int, indices: List<Int>, verified: Set<Int>, pinned: Int?): Boolean =
         candidate == (pinned ?: next(indices, verified)) && candidate !in accepted && candidate !in verified
 
+    fun progress(total: Int, verified: Set<Int>, states: Map<MetaArchivePart, MetaArchivePartState>): String {
+        val imported = verified + accepted.filterValues { states[it] == MetaArchivePartState.Committed }.keys
+        val processing = accepted.count { (index, part) ->
+            index !in imported && when (states[part]) {
+                MetaArchivePartState.Pending, MetaArchivePartState.Downloading, MetaArchivePartState.WaitingRetry,
+                MetaArchivePartState.Ready, MetaArchivePartState.Committing -> true
+                else -> false
+            }
+        }
+        val receipts = "${imported.size} of $total files imported"
+        return if (processing == 0) receipts else "$receipts · $processing processing"
+    }
+
     val queued: Int get() = accepted.size
 }

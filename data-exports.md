@@ -492,8 +492,10 @@ notification without an exact request-to-file binding cannot enqueue background 
 exports without a verified numbered file list keep their existing foreground import.
 The app process can transfer up to two authorized files at a time and commits them serially.
 Once all remaining files are queued, the browser can close. A bounded retry checks durable
-receipts before repeating an uncertain commit. **Import complete** requires verified receipts for
-every part. Provider links and authentication stay in memory. Temporary bytes stay in private
+receipts before repeating an uncertain commit. The guide distinguishes files processing from files
+with verified import receipts. Provider observations update archive dates while the verified
+collection keeps its import state and receipts. **Import complete** requires verified receipts
+for every part. Provider links and authentication stay in memory. Temporary bytes stay in private
 storage, and committed receipts and imported rows survive a stopped transfer or app exit.
 
 Core can bind a receipt for cross-session resume when the browser can prove the same linked
@@ -502,7 +504,9 @@ current Facebook browser flow uses a local collection key for the live selection
 work without a stable provider identifier. A fresh browser selection cannot adopt an older
 partial using dates, file labels, sizes, counts, or the presence of a single partial import.
 Earlier verified parts stay in **Import history**. An unbound partial can acquire more files
-only from its still-bound browser session.
+only from its still-bound browser session. After leaving that session, the user can reopen the
+same ready provider export. Mux may need to acquire its files again if it cannot prove the
+original collection. Earlier imported data is kept.
 
 An empty supported-data part can be recorded as checked without replacing earlier relationships.
 Starting a new collection marks the account's earlier failed collections that have no verified

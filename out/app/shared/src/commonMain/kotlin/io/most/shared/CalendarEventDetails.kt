@@ -120,6 +120,43 @@ internal suspend fun Api.confirmCalendarReceipt(
     return CalendarEventReference.Occurrence(event, receipt.accountId, receipt.zone)
 }
 
+internal suspend fun Api.confirmMuxAIEventNavigation(
+    id: Long, target: MuxAIAppCalendarEvent, profile: String, current: () -> Boolean,
+): CalendarEventReference? {
+    if (id <= 0 || target.conversationId <= 0 || target.timestamp <= 0 || target.start <= 0 ||
+        target.end < target.start || target.accountId.isBlank() || target.calendarId.isBlank() || target.eventId.isBlank()) return null
+    val zone = localZoneId()
+    val expected = CalendarOccurrence(target.eventId, target.calendarId, target.start, target.end, target.allDay, uid = target.uid,
+        providerStart = if (target.allDay) calendarDay(target.start, zone) * CalendarDayMs else target.start,
+        providerEnd = if (target.allDay) calendarDay(target.end, zone) * CalendarDayMs else target.end)
+    val access = CalendarHook.access.value
+    val calendar = calendarWorkspace(profile).shown.singleOrNull {
+        it.id == target.calendarId && it.accountId == target.accountId
+    } ?: return null
+    if (!current()) return null
+    if (calendar.subscription || access == CalendarAccess.On) {
+        val active = readCalendarOccurrence(expected, calendar, zone, fromTimeline = true, profile = profile)
+        val macAllDay = target.allDay && target.accountId.startsWith("maccalendar:")
+        if (current() && active != null && !active.cancelled &&
+            (if (macAllDay) active.end == expected.end else active.providerEnd == expected.providerEnd)) {
+            return CalendarEventReference.Occurrence(active, target.accountId, zone)
+        }
+    }
+    if (!current() || !target.surfaced) return null
+    val item = client.request<Item?>("calendar.timeline_occurrence", buildJsonObject {
+        put("profile_id", profile)
+        put("conversation_id", target.conversationId)
+        put("item_id", id)
+        put("start", target.timestamp)
+    })
+    val payload = item?.eventPayload() ?: return null
+    if (!current() || item.id != id || item.accountId != target.accountId || item.conversationId != target.conversationId ||
+        payload.cancelled || payload.eventId != target.eventId || payload.calendarId != target.calendarId ||
+        payload.start != target.start || maxOf(payload.start, payload.end) != target.end ||
+        (target.uid.isNotBlank() && payload.uid != target.uid)) return null
+    return CalendarEventReference.Timeline(target.conversationId, id, target.timestamp)
+}
+
 private suspend fun Api.resolveCalendarEvent(
     reference: CalendarEventReference, profile: String?, activeProfile: String, access: CalendarAccess,
 ): CalendarEventDetail? {
