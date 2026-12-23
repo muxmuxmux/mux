@@ -68,13 +68,19 @@ internal suspend fun Api.sendMedia(
     replyTo: String?,
     profileId: String?,
     stillCurrent: () -> Boolean,
+    immediate: ImmediateChatSend? = null,
+    onDispatch: () -> Unit = {},
 ): Item {
+    var submitting = false
     suspend fun send(prepared: PreparedAttachment): Item {
         currentCoroutineContext().ensureActive()
-        if (!stillCurrent()) throw CoreError("The selected chat changed. Send the attachment from that chat.")
+        if (!stillCurrent()) throw CoreError("The selected chat changed. Send the attachment from that chat.", NotQueued)
         val attachment = prepared.file
+        submitting = true
+        onDispatch()
         return client.request("channel.send_media", buildJsonObject {
             put("conversation_id", conversationId)
+            immediate?.addTo(this)
             put("kind", kind)
             put("path", attachment.path)
             put("mime", attachment.mime)
@@ -92,16 +98,22 @@ internal suspend fun Api.sendMedia(
         })
     }
 
-    if (kind != "image" && kind != "video") return send(PreparedAttachment(file))
-    val features = features(conversationId)
-    val media = features.media
-    val limits = media?.kinds?.get(kind)
-    // Use the opened room's capabilities, independently of any cached picker or new-DM estimate.
-    if (media == null || !media.localPreparation || limits == null || features.unavailableReason.isNotEmpty()) {
-        return send(PreparedAttachment(file))
+    try {
+        if (kind != "image" && kind != "video") return send(PreparedAttachment(file))
+        val features = features(conversationId)
+        val media = features.media
+        val limits = media?.kinds?.get(kind)
+        // Use the opened room's capabilities, independently of any cached picker or new-DM estimate.
+        if (media == null || !media.localPreparation || limits == null || features.unavailableReason.isNotEmpty()) {
+            return send(PreparedAttachment(file))
+        }
+        if (!stillCurrent()) throw CoreError("The selected chat changed. Send the attachment from that chat.")
+        return withPreparedAttachment(file, kind, limits, media.videoThumbnail, ::send)
+    } catch (e: Exception) {
+        e.rethrowCancellation()
+        if (!submitting) throw CoreError(e.message ?: "The attachment couldn’t be prepared.", NotQueued)
+        throw e
     }
-    if (!stillCurrent()) throw CoreError("The selected chat changed. Send the attachment from that chat.")
-    return withPreparedAttachment(file, kind, limits, media.videoThumbnail, ::send)
 }
 
 internal expect fun outboundVideoInfo(path: String): OutboundVideo?

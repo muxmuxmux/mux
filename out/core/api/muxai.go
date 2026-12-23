@@ -66,6 +66,9 @@ type muxAIRun struct {
 	done           chan struct{}
 	navigation     muxAINavigationKey
 	navigationUsed bool
+	browserEpoch   uint64
+	browserIntent  muxAIBrowserIntent
+	browserClicked bool
 }
 
 // muxAIPending is a turn waiting on an approval card.
@@ -81,6 +84,8 @@ type muxAIState struct {
 	instructionTools sync.Once
 	navigationTools  sync.Once
 	navigation       *muxAINavigationRequest
+	browserTools     sync.Once
+	browser          muxAIBrowserAccess
 	followupPrompts  []followupTurnPrompt
 	followupTargets  map[string]int64
 	providersMu      sync.Mutex // serializes provider edits and legacy selection migration
@@ -502,6 +507,10 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 	if navigation {
 		run.navigation = muxAINavigationKey{TurnID: turnID, ProfileID: profileID, ConversationID: history.ConvID}
 	}
+	if ordinaryChat && !readOnly && !localText && s.browser.profile == profileID {
+		run.browserEpoch = s.browser.epoch
+		run.browserIntent = parseMuxAIBrowserIntent(text)
+	}
 	s.navigation = nil
 	s.running = run
 	s.mu.Unlock()
@@ -539,7 +548,8 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 		c.log.Warn().Str("class", "muxai_followups").Msg("mux assistant follow-ups are unavailable")
 	}
 	var actionScopes []toolbroker.Scope
-	if !readOnly && !localText {
+	browserTurn := len(run.browserIntent.actions) > 0
+	if !readOnly && !localText && !browserTurn {
 		c.setMuxAITurnText(turnID, text)
 		c.ensureMuxAIPhone()
 		actionScopes = append(slices.Clone(toolbroker.ActionScopes), toolbroker.ScopeMatterWrite, muxai.ScopeRuleCreate, muxai.ScopeFeedbackSend,
@@ -549,13 +559,21 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 	}
 	intent := muxai.ForegroundIntent(actionScopes)
 	scopes := append(slices.Clone(toolbroker.ReadScopes), actionScopes...)
-	if navigation {
+	if browserTurn {
+		s.browserTools.Do(c.registerMuxAIBrowserTool)
+		scopes = []toolbroker.Scope{muxAIBrowserScope}
+	}
+	if navigation && !browserTurn {
 		s.navigationTools.Do(c.registerMuxAINavigationTool)
 		scopes = append(scopes, muxAINavigationScope)
 	}
+	grant := toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true, Scopes: scopes}
+	if browserTurn {
+		// Discovery and tools without required scopes also need to be excluded from Browser turns.
+		grant.Tools = []string{muxAIBrowserToolName}
+	}
 	bp, err := c.openAssistantToolSession(toolbroker.Session{Source: toolbroker.SourceMuxAI, ID: turnID,
-		ReadOnly: readOnly, MatterThread: matterThread, Grant: toolbroker.Grant{Profiles: []string{profileID}, AllAccounts: true,
-			Scopes: scopes}})
+		ReadOnly: readOnly, MatterThread: matterThread, Grant: grant})
 	if err == nil {
 		err = c.muxAIBroker().SetIntent(bp, actionScopes)
 	}

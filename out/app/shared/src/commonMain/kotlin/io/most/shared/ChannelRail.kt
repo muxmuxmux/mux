@@ -216,7 +216,7 @@ fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
  * [filter] narrow the hub in place. Photos fills the same content area with its own rows.
  */
 enum class RailView(val label: String, val filter: RailFilter? = null) {
-    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), FollowUps("Matters", RailFilter.FollowUps), Map("Map"), Network("Graph"),
+    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), FollowUps("Matters", RailFilter.FollowUps), Browser("Browser"), Map("Map"), Network("Graph"),
     /** The photo browser (google-photos.md "Photos with a person"), while there are people. */
     Photos("Photos"), Calendar("Calendar"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
@@ -253,7 +253,7 @@ fun railMapLive(s: RailViewState): Boolean = s.graphOn && s.live > 0
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
 fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
     when (it) {
-        RailView.Inbox, RailView.FollowUps, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted -> true
+        RailView.Inbox, RailView.FollowUps, RailView.Browser, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted -> true
         RailView.Drafts -> s.drafts > 0
         RailView.Map, RailView.Network -> s.graphOn
         RailView.Photos -> s.photos
@@ -667,6 +667,7 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Inbox -> Glyphs.Inbox
     RailView.Drafts -> Glyphs.Compose
     RailView.FollowUps -> Glyphs.Check
+    RailView.Browser -> BrowserGlyph
     RailView.Map -> MapGlyph
     RailView.Network -> NetworkGlyph
     RailView.Photos -> Glyphs.Gallery

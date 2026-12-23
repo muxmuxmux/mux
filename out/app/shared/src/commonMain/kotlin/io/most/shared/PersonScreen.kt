@@ -657,6 +657,11 @@ fun PersonScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
             ChatMessageTimeline(
                 state = listState, reveal = reveal,
+                outgoing = immediateChatPreviews(api, shownChannels
+                    .filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map {
+                    ImmediateChatRoute(it.id, it.accountId, profileId)
+                }, entries.mapNotNull { it.item }),
+                dismissOutgoing = api.immediateChatSends::remove,
                 modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
@@ -969,7 +974,17 @@ fun PersonScreen(
                                     toNewest()
                                 },
                                 shareKey = ShareDestination.Person(personId).key,
-                                mediaKnown = target !is ReplyTarget.Existing || timeline.featuresFor(target.channel.id).known)
+                                mediaKnown = target !is ReplyTarget.Existing || timeline.featuresFor(target.channel.id).known,
+                                immediatePreview = targetConv?.let { timeline.featuresFor(it).composerPreview } == true,
+                                immediateQuote = { timeline.replyingTo },
+                                onImmediatePreview = { quoted ->
+                                    if (timeline.replyingTo?.nativeId == quoted) timeline.replyingTo = null
+                                    toNewest()
+                                },
+                                restoreImmediateQuote = { native ->
+                                    if (timeline.replyingTo == null && native != null) timeline.replyingTo = entries
+                                        .firstNotNullOfOrNull { row -> row.item?.takeIf { it.nativeId == native && it.conversationId == targetConv } }
+                                })
                         }
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
@@ -1024,16 +1039,31 @@ fun PersonScreen(
                         val original = draft
                         val originalMentions = composerText.mentionContext
                         val text = original.trim()
+                        val immediateRoute = (target as? ReplyTarget.Existing)?.channel?.takeIf {
+                            mentions == null && emailReply == null && timeline.editing == null && timeline.featuresFor(it.id).composerPreview
+                        }?.let { ImmediateChatRoute(it.id, it.accountId, profileId) }
+                        val quote = immediateRoute?.let { route -> timeline.replyingTo?.takeIf { it.conversationId == route.conversationId } }
                         draft = ""
-                        sending = true
+                        if (immediateRoute == null) sending = true else timeline.replyingTo = null
                         scope.launch {
                             try {
-                                sendOn(target, text, mentions)
-                            } catch (e: Exception) { e.rethrowCancellation()
+                                if (immediateRoute == null) sendOn(target, text, mentions)
+                                else {
+                                    toNewest()
+                                    api.sendImmediateComposerText(immediateRoute, text, quote)
+                                    refresh.trySend(Unit)
+                                }
+                            } catch (e: Exception) {
+                                e.rethrowCancellation()
                                 error = e.message
-                                if (profileNow == profileId && draft.isEmpty()) composerText.setComposerText(original, originalMentions)
+                                if ((immediateRoute == null || (e as? CoreError)?.code == NotQueued) &&
+                                    profileNow == profileId && draft.isEmpty() && timeline.replyingTo == null
+                                ) {
+                                    composerText.setComposerText(original, originalMentions)
+                                    if (immediateRoute != null) timeline.replyingTo = quote
+                                }
                             } finally {
-                                sending = false
+                                if (immediateRoute == null) sending = false
                             }
                         }
                     },

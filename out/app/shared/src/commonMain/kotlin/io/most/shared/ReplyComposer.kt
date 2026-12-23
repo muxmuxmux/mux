@@ -388,6 +388,7 @@ internal fun ReplyComposer(
         val to = translateTo
         when {
             hasAttachments -> {
+                if (attachments.busy || attachments.recoverable != null) return
                 val submit = attachments.submit ?: run {
                     attachments.error = "This chat’s attachment permissions aren’t ready."
                     return
@@ -407,15 +408,31 @@ internal fun ReplyComposer(
                 } else null
                 val body = (translated?.text ?: original).trim()
                 val files = attachments.files
+                val immediate = attachments.immediate && translated == null
                 attachments.busy = true
-                modeBusy = true
+                attachments.previewSubmission = immediate
+                if (immediate) {
+                    attachments.detach(files)
+                    liveOnDraft("")
+                } else modeBusy = true
                 attachments.error = null
-                scope.launch {
+                var recovered = false
+                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                     try {
                         val result = submit(files, body)
                         if (attachments.submit == null) return@launch
+                        if (immediate && result.error != null) {
+                            val unsent = files.drop(result.accepted).filter { it.id != result.unconfirmedFile }
+                            val unsentText = original.takeIf { result.textItem == null && !result.textUnconfirmed }.orEmpty()
+                            if (unsent.isNotEmpty() || unsentText.isNotEmpty()) {
+                                attachments.recoverable = ComposerAttachmentRecovery(unsent, unsentText,
+                                    result.quote.takeIf { result.accepted == 0 && result.unconfirmedFile == null })
+                                recovered = true
+                            }
+                            files.firstOrNull { it.id == result.unconfirmedFile }?.clipboard?.discard()
+                        }
                         if (result.textItem != null) {
-                            if (liveDraft == original) liveOnDraft("")
+                            if (!immediate && liveDraft == original) liveOnDraft("")
                             if (translated != null) st?.recordTranslatedSend(result.textItem, original, translated.from, translated.to,
                                 translate?.conversationId, always != null, translated.engine)
                             preview = null
@@ -426,8 +443,10 @@ internal fun ReplyComposer(
                         e.rethrowCancellation()
                         if (attachments.submit != null) attachments.error = e.message ?: "Couldn’t submit the attachments."
                     } finally {
+                        if (immediate && !recovered) files.forEach { it.clipboard?.discard() }
+                        attachments.previewSubmission = false
                         attachments.busy = false
-                        modeBusy = false
+                        if (!immediate) modeBusy = false
                     }
                 }
             }
@@ -670,6 +689,20 @@ internal fun ReplyComposer(
             val voiceActive = voiceHost.active.value
             // Talk mode is the whole composer: no subject, field or Send (talk-mode.md "The talk area").
             if (voiceHost.talk.value) return@Column
+            attachments.recoverable?.let { recovery ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = draft.isBlank() && !attachments.busy && attachments.files.isEmpty(), onClick = {
+                        attachments.restore(recovery)
+                        liveOnDraft(recovery.text)
+                        attachments.error = null
+                    }) { Text("Restore unsent draft") }
+                    TextButton(onClick = {
+                        recovery.files.forEach { it.clipboard?.discard() }
+                        attachments.recoverable = null
+                        attachments.error = null
+                    }) { Text("Discard") }
+                }
+            }
             ComposerAttachmentStrip(attachments, enabled = !modeBusy && !sending)
             val multiple = multi?.active == true
             if (multi?.active == true && multi.selected.any { it.email }) {
@@ -691,7 +724,8 @@ internal fun ReplyComposer(
                 val canSend = when {
                     mentionsBlocked || sameUnconfirmedText -> false
                     multiple -> multiHasContent
-                    hasAttachments -> later == null && draftMentions == null && attachments.files.none { it.unconfirmed } &&
+                    hasAttachments -> later == null && draftMentions == null && !attachments.busy &&
+                        attachments.recoverable == null && attachments.files.none { it.unconfirmed } &&
                         (translateTo == null || draft.isBlank() || preview is TranslatePreview.Ready && previewFor == draft.trim())
                     translateTo != null -> preview is TranslatePreview.Ready
                     else -> draft.isNotBlank()

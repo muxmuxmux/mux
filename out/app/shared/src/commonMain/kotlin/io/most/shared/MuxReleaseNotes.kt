@@ -4,6 +4,8 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.114", "2026-12-23", "Open Browser from the sidebar and share a tab with Mux AI to read or navigate the page.", "Keep Home controls visible until scrolling and align the Mux AI launcher with them."),
+    release("1.0.113", "2026-12-22", "Show a countdown to the scheduled start and update the same Calendar notification for each event.", "Save all available photos and videos from an open album.", "See who reacted when the network supplies their identities, and keep composing while text or attachments send."),
     release("1.0.112", "2026-12-22", "Save confirmed Facebook export receipts for accounts that already have a monthly export schedule."),
     release("1.0.111", "2026-12-22", "Resume Facebook exports when a download has several parts.", "Ask Mux AI to open more destinations, or use Talk from its floating chat when recording is available."),
     release("1.0.110", "2026-12-21", "Ask Mux AI to open a chat, a person, or Map in the active profile.", "Tap the floating Mux AI button to start listening when microphone access is available."),

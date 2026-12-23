@@ -73,6 +73,8 @@ func toolLabel(tool, chatTitle string) string {
 		return "Looking up contacts…"
 	case tool == "mux.list_calendar_events" || tool == "mux.get_calendar_event" || tool == "mux.list_calendars":
 		return "Checking your calendar…"
+	case tool == "mux.browser":
+		return "Using Browser…"
 	case tool == "mux.search":
 		return "Searching…"
 	case tool == "mux.list_stories" || tool == "mux.get_story":

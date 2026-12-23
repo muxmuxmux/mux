@@ -26,6 +26,7 @@ import (
 
 // Features is what a conversation's connector supports, so the UI offers only those actions.
 type Features struct {
+	ComposerPreview   bool     `json:"composer_preview,omitempty"`
 	Reply             bool     `json:"reply"`
 	ChannelThreads    bool     `json:"channel_threads"`
 	CanReplyInThread  bool     `json:"can_reply_in_thread"`
@@ -205,6 +206,8 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 		return f, nil
 	}
 	f.ChannelThreads = channelThreadHistory(conv)
+	f.ComposerPreview = !conv.Request && !conv.ArchiveReadOnly && (conv.Kind == "dm" || conv.Kind == "group") &&
+		exactBridgeChat(conv, id.RoomID(conv.NativeID))
 	convID := conv.ID
 	policy, saved := c.chatPrivacy(conv)
 	f.ShowInIncognito = saved

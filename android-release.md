@@ -7,9 +7,40 @@ and verify the version name against the release. Check the app signing
 certificate against an independent trusted record, such as Play Console's app
 integrity page or the public certificate for the approved production signer.
 
-Routine app upgrades use the existing rollback APK and skip pre-install data
-copies. Arrange a protected snapshot separately when an approved data migration
-or a requested recovery rehearsal calls for one.
+## Routine handset upgrades
+
+Use an in-place update for a verified compatible release. From the two exact signed
+revisions, confirm that the Store and Graph migration definitions and SQLite
+dependencies match. Verify that both builds have the same offline schema fingerprints
+at the Store and Graph versions currently installed. Verify the installed APK and
+existing rollback APK, and confirm the candidate APK's digest, application ID,
+approved signer, release version and advancing version code.
+
+The release owner uses the existing authenticated handset route and exclusive
+release slot. Check for calls, active archive or backup work, and outbound writes
+that cannot safely survive a restart. Confirm Package Manager has no competing
+session. Give and record actual notice for the exact version and APK before
+the install can restart Mux. Recheck the target and live cutover conditions
+immediately before streaming the APK into Package Manager.
+
+```sh
+adb -s "$MUX_HANDSET_SERIAL" install -r --streaming "$MUX_VERIFIED_APK"
+```
+
+Package Manager replaces the app in place and keeps its data.
+[ADB installation options](https://developer.android.com/tools/adb#pm)
+
+Leave the Store, Graph, settings and attachments in place and
+reuse the existing rollback APK. Routine installation needs no fresh backup, cold
+copy or separate force-stop. Read back the installed APK digest and version, Core
+startup, Store and Graph versions, bridge and mail identities and readiness, and
+app roles that were already held. Record the actual install mode, notice, and
+verification result. If the install result is ambiguous, check the installed package
+before retrying.
+
+If schema or SQLite compatibility cannot be established, keep the verified package
+staged and report the specific difference. A transition that needs a protected
+cutover requires authorization for its snapshot before that cutover can proceed.
 
 ## Protected handset upgrades
 
@@ -195,6 +226,63 @@ Android version code and artifact digests. An existing public release is
 reused only when its complete verified assets and notes match. Public tags
 for new releases point to the verified source-only commit. Existing release tags
 and assets keep their existing targets and contents.
+
+### Local release scratch retirement
+
+Run local coordinated packaging and protected cutover operators through
+`out/scripts/release-coordinator.py local-run`. Supply the primary checkout, the
+shared release slot directory, and the existing physical admission target for the
+next planned phase. The wrapper looks for eligible completed output before
+starting the operator and again after a successful operator returns. The
+operator still owns and enforces all of its existing capacity and device gates.
+
+After a verified stage, the wrapper can retire declared Android Gradle or Mac
+Compose and native build leaves when the exact signed source and independent
+staged copy agree and later phases have no pin on the leaf. A declared duplicate
+development APK must also match the verified installation. For a published
+Android package, the wrapper checks the retained
+signed APK, its source and paired publication readback before retiring exact
+working APKs. Keep durable staged packages, rollback and migration evidence,
+transfer payloads, backups and live working copies. An unrecognized or still
+referenced path stays in place for the release owner. Use the existing
+`clean-now` preview for separate cache categories.
+
+The wrapper records actual free bytes around retirement. If the next phase
+still lacks its measured runway, keep its existing capacity hold and monitor.
+
+A failed package can keep its original log and test reports where the operator
+recorded them. Once the release owner confirms the build has ended and no retry
+uses its workspace, use `local-close-failure` with the exact run, non-temporary
+exit status, retained first-failure evidence and the exact generated leaves the
+owner has cleared. This keeps the original scratch manifest available for audit.
+Later `local-run` passes verify the terminal record and evidence again under
+the release lease and retire only those generated leaves. An explicitly pinned
+retry or missing evidence holds retirement for owner review.
+
+### Focused qualification workspace
+
+Start a coordinated focused test with
+`out/scripts/release-coordinator.py focus-run`. It uses the existing release
+lease and phase admission, then creates its own detached worktree at the exact
+signed revision. Put temporary compiler files in the supplied temporary
+directory. Name the unique logs, test results or proof files that need to
+survive the checkout. One compressed command log and one verified evidence
+archive preserve those bytes and the terminal command result.
+
+The focus wrapper can retire its workspace after the command ends and the
+retained evidence reads back. It checks the signed checkout and protects
+unknown or changed files. A failed or interrupted test retains its output
+and revision. An active retry or diagnosis can pin that workspace using a
+private hold record. Later coordinated release steps revisit completed focus
+records when the owner clears the hold.
+
+Use the existing release records to bind working binaries to an independent
+verified artifact before retiring duplicates. Retain one canonical artifact and
+the unique logs, test results, and receipts needed for release, replay or audit.
+`local-run` reports allocated bytes for scratch, runs and recovery alongside
+actual free space. Allocated bytes can count shared filesystem extents in more
+than one file. Capacity decisions use the measured free bytes. Recovery stays
+subject to the protected platform procedure.
 
 ### Daily GitHub release
 

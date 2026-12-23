@@ -171,6 +171,7 @@ func roomCaps(ctx context.Context, client bridgev2.NetworkAPI, p *bridgev2.Porta
 
 // mediaParams is one file the user picked or recorded.
 type mediaParams struct {
+	composerAttempt
 	ConversationID int64  `json:"conversation_id"`
 	ProfileID      string `json:"profile_id"`
 	Kind           string `json:"kind"`
@@ -288,7 +289,28 @@ func kindLabel(kind string) string {
 }
 
 // sendMedia stores the picked file as a blob and sends it.
-func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
+func (c *Core) sendMedia(p *mediaParams) (_ *store.Item, sendErr error) {
+	var attemptID id.EventID
+	committing := false
+	if p.ClientSendID != "" {
+		defer func() {
+			if sendErr != nil && !committing {
+				sendErr = composerRejected{sendErr}
+			}
+		}()
+		conv, err := c.Store.GetConversation(c.ctx, p.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		attemptID, err = p.composerAttempt.eventID(conv)
+		if err != nil {
+			return nil, err
+		}
+		if err = c.checkChatReply(conv, p.ReplyTo); err != nil {
+			return nil, err
+		}
+	}
+
 	if conv, err := c.Store.GetConversation(c.ctx, p.ConversationID); err == nil && muxChatConversation(conv) {
 		return c.sendMuxChatAttachment(conv, p)
 	}
@@ -356,7 +378,15 @@ func (c *Core) sendMedia(p *mediaParams) (*store.Item, error) {
 	if p.ReplyTo != "" && f.Reply {
 		content.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(p.ReplyTo))
 	}
-	return c.sendDirectBridgeEvent(conv, p.ProfileID, localmx.MessageEvent(id.RoomID(conv.NativeID), content, sticker))
+	evt := localmx.MessageEvent(id.RoomID(conv.NativeID), content, sticker)
+	if attemptID != "" {
+		if _, err := p.composerAttempt.eventID(conv); err != nil {
+			return nil, err
+		}
+		evt.ID = attemptID
+	}
+	committing = true
+	return c.sendDirectBridgeEvent(conv, p.ProfileID, evt)
 }
 
 // readVideoThumbnail bounds the local preview independently of the video and verifies decoded

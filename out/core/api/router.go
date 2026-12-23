@@ -79,6 +79,10 @@ func (c *Core) Call(reqJSON []byte) (out []byte) {
 	if err != nil {
 		resp.Error = err.Error()
 		resp.ErrorCode = archiveErrorCode(req.Method, err)
+		var rejected composerRejected
+		if errors.As(err, &rejected) {
+			resp.ErrorCode = "composer_not_queued"
+		}
 		if strings.HasPrefix(req.Method, "devicesync.") {
 			resp.ErrorCode = deviceSyncErrorCode(err)
 		}
@@ -249,6 +253,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 	case "muxai.take_navigation":
 		return c.takeMuxAINavigation(ctx, params)
+
+	case "muxai.browser_access":
+		return c.setMuxAIBrowserAccess(ctx, params)
+
+	case "muxai.browser_take", "muxai.browser_complete":
+		return c.handleMuxAIBrowserReply(ctx, method, params)
 
 	case "muxai.resolve_link":
 		return c.resolveMuxAILink(ctx, params)
@@ -509,6 +519,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "channel.thread_counts", "channel.thread_items", "channel.thread_send":
 		return c.handleChannelThread(ctx, method, params)
 
+	case "channel.reactions":
+		return c.channelReactions(ctx, params)
+
 	case "channel.items":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`
@@ -588,9 +601,16 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			MuxAIReadOnly   bool          `json:"mux_ai_read_only"`
 			Mentions        []mentionSpan `json:"mentions"`
 			OpenedAccountID string        `json:"opened_account_id"`
+			composerAttempt
 		}](params)
 		if err != nil {
 			return nil, err
+		}
+		if p.ClientSendID != "" {
+			if len(p.Mentions) != 0 || p.MuxAIReadOnly {
+				return nil, composerRejected{errors.New("the selected send mode changed")}
+			}
+			return c.sendComposerAttemptText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo, p.OpenedAccountID, p.composerAttempt)
 		}
 		if len(p.Mentions) > 0 {
 			return c.sendMentionText(p.ConversationID, p.ProfileID, p.Text, p.ReplyTo, p.Mentions)

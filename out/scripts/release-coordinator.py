@@ -660,9 +660,37 @@ def main():
         commands.choices[name].add_argument("--platforms", choices=RELEASE_ASSETS, default=PAIRED)
     ci_plan = commands.add_parser("ci-plan")
     ci_plan.add_argument("--directory", type=Path, required=True)
+    local_run = commands.add_parser("local-run", help="Retire completed local scratch around a release operator")
+    focus_run = commands.add_parser("focus-run", help="Qualify exact source in a managed focus worktree")
+    for local in (local_run, focus_run):
+        local.add_argument("--primary", type=Path, required=True)
+        local.add_argument("--slots", type=Path, required=True)
+        local.add_argument("--next-free-bytes", type=int, required=True)
+    local_run.add_argument("--preview", action="store_true")
+    focus_run.add_argument("--ref", required=True)
+    focus_run.add_argument("--run-id", required=True)
+    focus_run.add_argument("--evidence", type=Path, action="append", default=[])
+    focus_run.add_argument("--disposable", type=Path, action="append", default=[])
+    focus_run.add_argument("--hold-for", help="Name the active retry or investigation keeping the checkout")
+    for local in (local_run, focus_run):
+        local.add_argument("operator", nargs=argparse.REMAINDER)
+    local_storage = commands.add_parser("local-storage", help="Report local release storage without applying cleanup")
+    local_storage.add_argument("--primary", type=Path, required=True)
+    close_failure = commands.add_parser("local-close-failure", help="Record an owner-closed failed package")
+    close_failure.add_argument("--primary", type=Path, required=True)
+    close_failure.add_argument("--slots", type=Path, required=True)
+    close_failure.add_argument("--run-id", required=True)
+    close_failure.add_argument("--exit-status", type=int, required=True)
+    close_failure.add_argument("--evidence", type=Path, action="append", required=True)
+    close_failure.add_argument("--disposable", type=Path, action="append", required=True)
     args = parser.parse_args()
     try:
-        if args.command == "ci-plan":
+        local_handlers = {"local-run": "run", "focus-run": "focus_run", "local-storage": "storage_report",
+                          "local-close-failure": "close_failure"}
+        if args.command in local_handlers:
+            run_local = runpy.run_path(str(Path(__file__).with_name("release-local.py")))[local_handlers[args.command]]
+            parser.exit(run_local(args))
+        elif args.command == "ci-plan":
             plan_ci(args)
         else:
             validate(args)

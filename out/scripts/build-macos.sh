@@ -31,7 +31,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -D MUX_AUTH_SELF_TEST \
     -o "$output/mux-auth" "$root/mac/CookieAuth.swift"
 
-for source in MacEmailWebView MacProviderBrowser MacWindowSharing MacQrCapture MacMediaActions MacWindowNotificationsJNI; do
+for source in MacEmailWebView MacProviderBrowser MacBrowserWebView MacWindowSharing MacQrCapture MacMediaActions MacWindowNotificationsJNI; do
     xcrun clang -target arm64-apple-macos13.0 -fobjc-arc -c \
         -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/darwin" \
         -o "$output/$source.o" "$root/mac/$source.m"
@@ -42,7 +42,8 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -e
     -o "$output/libmux-email-webkit.dylib" "$root/mac/CookieAuth.swift" \
     "$root/mac/HostNotificationPermission.swift" "$root/mac/MacNotificationCenter.swift" "$root/mac/MacWindowNotifications.swift" \
     "$root/mac/MacNotificationPreviewWire.swift" \
-    "$output/MacEmailWebView.o" "$output/MacProviderBrowser.o" "$output/MacWindowSharing.o" "$output/MacQrCapture.o" "$output/MacMediaActions.o" \
+    "$output/MacEmailWebView.o" "$output/MacProviderBrowser.o" "$output/MacBrowserWebView.o" \
+    "$output/MacWindowSharing.o" "$output/MacQrCapture.o" "$output/MacMediaActions.o" \
     "$output/HostNotifications.o" "$output/MacWindowNotificationsJNI.o" -framework UserNotifications \
     -framework AVFoundation -framework Vision -framework CoreImage -framework CoreVideo -framework CoreMedia -framework CoreGraphics -framework ImageIO
 

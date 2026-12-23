@@ -44,7 +44,8 @@ internal fun ChatHistoryProgress() {
 @Composable
 internal fun ChatMessageTimeline(
     state: LazyListState, reveal: TimeReveal, modifier: Modifier = Modifier, topClearance: Dp = 0.dp,
-    bottomClearance: Dp = 0.dp, content: LazyListScope.() -> Unit,
+    bottomClearance: Dp = 0.dp, outgoing: List<ImmediateChatSend> = emptyList(),
+    dismissOutgoing: (ImmediateChatSend) -> Unit = {}, content: LazyListScope.() -> Unit,
 ) {
     LazyColumn(
         state = state,
@@ -52,6 +53,11 @@ internal fun ChatMessageTimeline(
         contentPadding = PaddingValues(bottom = 10.dp + bottomClearance, top = topClearance),
         modifier = modifier.padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
         verticalArrangement = Arrangement.spacedBy(4.dp),
-        content = content,
+        content = {
+            outgoing.forEach { entry ->
+                item(key = entry.nativeId) { ImmediateSendBubble(entry) { dismissOutgoing(entry) } }
+            }
+            content()
+        },
     )
 }

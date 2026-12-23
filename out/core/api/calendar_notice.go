@@ -97,7 +97,7 @@ func (c *Core) calendarNoticeEvent(item *store.Item, p *devicecalendar.Payload, 
 	}
 	return map[string]any{
 		"type": "event.reminder", "category": "calendar", "notice_key": n.key(),
-		"item_id": item.ID, "delivery": delivery.Level.String(),
+		"item_id": item.ID, "delivery": delivery.Level.String(), "profile_id": delivery.ProfileID,
 		"due_ts":          n.Start - int64(n.Minutes)*time.Minute.Milliseconds(),
 		"conversation_id": item.ConversationID, "title": p.Title, "start_ts": item.TS, "end_ts": p.End,
 		"all_day": p.AllDay, "location": p.Location, "join_url": p.JoinURL, "join_kind": p.JoinKind,

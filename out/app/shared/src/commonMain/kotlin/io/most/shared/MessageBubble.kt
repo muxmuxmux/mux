@@ -182,6 +182,13 @@ internal fun MessageRow(
     val ownFailure = item.requiresOwnDeliveryStatus()
     val retry = actions.retry
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val rosterProfile = reactionRosterProfile()
+    val rosterItems = album?.items?.map(Item::id) ?: listOf(item.id)
+    var roster by remember(item.id, rosterProfile, rosterItems) { mutableStateOf<String?>(null) }
+    val openRoster: ((String) -> Unit)? = if (rosterProfile != null) ({ roster = it }) else null
+    if (!item.redacted && rosterProfile != null) roster?.let { key ->
+        ReactionRosterSheet(api, item.conversationId, rosterItems, rosterProfile, key, onClose = { roster = null })
+    }
     RevealRow(reveal, item.ts) {
         ChatBubbleColumn(mine) {
             if (!mine && isGroup && run.startsRun && item.kind == "message") {
@@ -192,7 +199,7 @@ internal fun MessageRow(
             }
             MessageWithStatus(
                 item, source.takeIf { mine && hasSourceBadge }.orEmpty(), account, onSelectSource,
-                reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(api, shown, actions) },
+                reactions = { if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(api, shown, actions, openRoster) },
                 reactionOverlap = 8.dp,
                 showDelivery = ownFailure || deliveryItem != null && messageDeliveryLabel(deliveryItem) != DeliveryLabel.Seen,
                 deliveryItem = if (ownFailure) item else deliveryItem ?: item,
@@ -208,7 +215,7 @@ internal fun MessageRow(
                 },
             ) {
                 if (shown.isHistoricalLocalSendVerification()) HistoricalLocalSendVerification()
-                else MessageBubble(api, shown, actions, album, canRevealDeleted)
+                else MessageBubble(api, shown, actions, album, canRevealDeleted, onReactions = openRoster?.let { open -> { open("") } })
             }
             if (ownFailure && item.canRetrySend && item.chatSendProfileId == profileId && retry != null) {
                 RetryChatSendButton(item, retry)
@@ -307,7 +314,8 @@ internal fun LocalChatTextBubble(text: String, fromMe: Boolean) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album?, canRevealDeleted: Boolean) {
+private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album?, canRevealDeleted: Boolean,
+    onReactions: (() -> Unit)?) {
     item.kdePairRequest()?.let { request ->
         KdePairRequestCard(api, item, request)
         return
@@ -409,7 +417,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
                 LanguageMenuItems(api, item, close)
             },
             onForward = { menu = false; forwarding = true }, onDeleteForMe = { menu = false; confirmDeleteForMe = true },
-            onInfo = { menu = false; info = true }, onRaw = { menu = false; raw = true }, onMoreReactions = { menu = false; reactionPicker = true })
+            onInfo = { menu = false; info = true }, onRaw = { menu = false; raw = true },
+            onMoreReactions = { menu = false; reactionPicker = true }, onReactions = onReactions)
     }
     if (confirmDelete) {
         AlertDialog(
@@ -494,15 +503,21 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
 /** Reaction chips overlapping the bubble's bottom edge; tapping one toggles that reaction. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReactionChips(api: Api, item: Item, actions: MessageActions) {
+private fun ReactionChips(api: Api, item: Item, actions: MessageActions, onRoster: ((String) -> Unit)?) {
     FlowRow(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (r in item.reactions) {
             val own = r.fromMe
+            val toggle: (() -> Unit)? = if (actions.features.react) ({ actions.onReact(item, r.key) }) else null
+            val gesture = when {
+                onRoster != null -> Modifier.reactionChipActions({ onRoster(r.key) }, toggle)
+                toggle != null -> Modifier.clickable(onClick = toggle)
+                else -> Modifier
+            }
             Row(
                 Modifier.padding(end = 4.dp).clip(RoundedCornerShape(14.dp))
                     .background(if (own) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
                     .border(1.dp, if (own) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                    .clickable(enabled = actions.features.react) { actions.onReact(item, r.key) }
+                    .then(gesture)
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -524,6 +539,7 @@ private fun MessageMenu(
     onInfo: () -> Unit = {},
     onRaw: () -> Unit = {},
     onMoreReactions: () -> Unit = {},
+    onReactions: (() -> Unit)? = null,
 ) {
     val f = actions.features
     val clipboard = LocalClipboardManager.current
@@ -543,6 +559,10 @@ private fun MessageMenu(
                     .clickable { onDismiss(); onMoreReactions() }.padding(horizontal = 10.dp, vertical = 6.dp))
             }
             HorizontalDivider()
+        }
+        if (onReactions != null && item.reactions.isNotEmpty() && !item.redacted) {
+            DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Smiley), text = { Text("Reactions") },
+                onClick = { onDismiss(); onReactions() })
         }
         if (f.reply && sent && !item.redacted) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { onDismiss(); actions.onReply(item) })
         val replyInThread = actions.onReplyInThread

@@ -20,6 +20,14 @@ and binds the draft text and reply to that same route. The composer removes acce
 keeps definite validation failures for correction. It does not turn an unconfirmed submission into
 a retry. Send later continues to schedule text and does not dispatch attached files immediately.
 
+In an existing linked chat, tapping **Send** shows the outgoing text and local attachment
+previews in that chat with **Sending** immediately. The reviewed attachments, caption and reply
+belong to that submission, so the composer can take a new draft while the device prepares the
+previous one. The first durable timeline entry replaces its preview by exact submission identity.
+The network's own result still determines the delivery status. A local rejection keeps the
+unsent content available for correction. An unconfirmed submission cannot be sent again from
+its preview.
+
 Photo and video preparation runs on the device before the attachment enters the chat send queue.
 The selected route supplies the limits. Mux keeps the source and gives the queue only the verified
 bytes to submit. Retry reuses those bytes. If the route changes while a copy is being prepared,

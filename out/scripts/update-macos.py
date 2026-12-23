@@ -7,9 +7,13 @@ Set up after a verified manual install:
 
 From a clean, reviewed integration checkout, promote its signed HEAD:
   update-macos.py request
+  update-macos.py request --staged-bundle /path/to/the/verified/mux.app
 
 To switch a configured installation to stable signing, quit mux and pause its helper:
   update-macos.py adopt-developer-id SIGNED_SHA /path/to/the/verified/mux.app
+
+From the primary checkout, record an already verified coordinated protected install:
+  update-macos.py reconcile-protected /path/to/verified-installed.json
 
 To unblock a failed revision, fix the problem and promote from the same clean checkout
 again. To adopt a migration release, boot out the agent, follow the protected manual
@@ -53,6 +57,7 @@ SIGNING_ITEMS = {
     "Contents/MacOS/mux-auth": "mux-auth",
 }
 PROTECTED_RECEIPT = "protected-install.json"
+PROTECTED_SUCCESS = ("core_ready", "account_identity_fingerprint_matched", "archive_receipts_preserved")
 CDHASH = re.compile(r"[0-9a-f]{40}")
 
 
@@ -438,9 +443,7 @@ class Updater:
         lock = (self.state / "update.lock").lstat()
         if not stat.S_ISREG(lock.st_mode) or not os.path.samestat(lock, os.fstat(self._update_lock)):
             raise RuntimeError("Protected finalization requires the actual updater lock")
-        if not all(receipt.get(key) is True for key in (
-            "core_ready", "account_identity_fingerprint_matched", "archive_receipts_preserved",
-        )):
+        if not all(receipt.get(key) is True for key in PROTECTED_SUCCESS):
             raise RuntimeError("Protected cutover has not passed its terminal verification")
         slot = pathlib.Path(receipt["protected_pair"])
         binding, custody = self.protected_slot(slot)
@@ -695,7 +698,7 @@ class Updater:
                 shutil.rmtree(stale)
             self.staged.unlink()
 
-    def request(self, source):
+    def request(self, source, artifact=None):
         settings = read_json(self.config)
         if not settings:
             raise RuntimeError("Configure the installed baseline first")
@@ -712,10 +715,123 @@ class Updater:
         old = git(repo, "rev-parse", "--verify", REF)
         if command("/usr/bin/git", "-C", repo, "merge-base", "--is-ancestor", old, ref, check=False).returncode:
             raise RuntimeError("The reviewed release must descend from the current release ref")
-        git(repo, "update-ref", REF, ref, old)
+        created_stage = artifact is not None and self.stage_reviewed_bundle(repo, ref, artifact)
+        try:
+            git(repo, "update-ref", REF, ref, old)
+        except subprocess.CalledProcessError:
+            if created_stage and git(repo, "rev-parse", "--verify", REF) != ref:
+                self.discard_stage()
+            raise
         self.failed.unlink(missing_ok=True)
         atomic_file(self.pending, (ref + "\n").encode())
         self.record(f"Requested reviewed release {ref}")
+
+    def stage_reviewed_bundle(self, repo, ref, artifact):
+        if self._update_lock is None or path_exists(self.transaction):
+            raise RuntimeError("Staging needs the updater lock and no bundle swap in progress")
+        installed = private_json(self.receipt)
+        if installed is None:
+            raise RuntimeError("Staging needs a verified installed baseline")
+        self.require_compatible_source(repo, installed["ref"], ref)
+        if verified_release(self.app, installed["ref"]) != installed["digest"]:
+            raise RuntimeError("The installed app differs from its verified baseline")
+        signing = installed.get("signing")
+        require_signing(self.app, signing)
+        digest = verified_release(artifact, ref)
+        require_signing(artifact, signing)
+        if installed["ref"] == ref:
+            if installed["digest"] != digest:
+                raise RuntimeError("The installed revision already has a different verified bundle")
+            return False
+
+        self.slots.mkdir(mode=0o700, exist_ok=True)
+        self.require_private(self.slots)
+        target = self.stage_path(ref)
+        candidate = {"ref": ref, "digest": digest, "schema": installed["schema"], "signing": signing}
+        staged = private_json(self.staged)
+        if staged is not None:
+            if staged != candidate or verified_release(target, ref) != digest:
+                raise RuntimeError("A different verified bundle is already staged")
+            require_signing(target, signing)
+            return False
+        if path_exists(target):
+            raise RuntimeError("An unrecognized bundle occupies the staging path")
+        try:
+            command("/usr/bin/ditto", artifact, target)
+            if verified_release(target, ref) != digest:
+                raise RuntimeError("The copied bundle differs from the verified release")
+            require_signing(target, signing)
+            if stored_schemas(target) != candidate["schema"]:
+                raise RuntimeError("SQLite dependency or probed database schema changed; protected manual release required")
+            write_json(self.staged, candidate)
+        except BaseException:
+            if path_exists(target):
+                shutil.rmtree(target)
+            raise
+        return True
+
+    def reconcile_protected_install(self, repo, receipt_path):
+        if (self._update_lock is None or self.protected_slots == self.slots or
+                any(path_exists(path) for path in (self.transaction, self.staged))):
+            raise RuntimeError("Protected reconciliation needs the updater lock and an idle ordinary swap")
+        settings = private_json(self.config)
+        installed = private_json(self.receipt)
+        if settings is None or installed is None or pathlib.Path(settings["repo"]).resolve() != repo:
+            raise RuntimeError("Protected reconciliation needs the configured primary checkout and baseline")
+        runs = self.protected_slots.parent.parent / "runs"
+        if (receipt_path.name != "verified-installed.json" or receipt_path.parent.parent != runs or
+                receipt_path.resolve() != receipt_path):
+            raise RuntimeError("Use the verified terminal receipt from the coordinated run")
+        self.require_private(receipt_path.parent)
+        terminal = private_json(receipt_path)
+        if terminal is None or not all(terminal.get(key) is True for key in PROTECTED_SUCCESS):
+            raise RuntimeError("The protected install has no successful terminal receipt")
+        ref, digest = protected_identity(terminal.get("ref"), terminal.get("cdhash"))
+        slot = pathlib.Path(terminal["protected_pair"])
+        binding, custody = self.protected_slot(slot)
+        completed = private_json(slot / PROTECTED_RECEIPT)
+        if (completed is None or type(completed.get("version")) is not int or completed["version"] != 1 or
+                completed.get("binding") != binding or completed.get("cold_custody") != custody or
+                (ref, digest) != (binding.get("candidate_ref"), binding.get("candidate_cdhash"))):
+            raise RuntimeError("The terminal receipt does not match the completed protected pair")
+        if not all(type(record.get(key)) is int and record[key] > 0
+                   for record in (binding, terminal) for key in ("store", "graph")):
+            raise RuntimeError("Protected reconciliation requires verified Store and Graph versions")
+        prior_ref, prior_digest = protected_identity(binding.get("prior_ref"), binding.get("prior_cdhash"))
+        for revision in {installed["ref"], prior_ref, ref}:
+            if signed(revision, repo) != settings["fingerprint"]:
+                raise RuntimeError("The completed Mac release has a different Git signer")
+        requested = git(repo, "rev-parse", "--verify", REF)
+        if requested not in (installed["ref"], ref):
+            raise RuntimeError("Finish the pending ordinary Mac release before reconciling")
+        ancestry = [(prior_ref, ref)]
+        if installed["ref"] != ref:
+            ancestry.append((installed["ref"], prior_ref))
+        for before, after in ancestry:
+            if command("/usr/bin/git", "-C", repo, "merge-base", "--is-ancestor", before, after,
+                       check=False).returncode:
+                raise RuntimeError("The completed install does not descend from the enrolled release")
+
+        signing = installed.get("signing")
+        previous = slot / "previous.app"
+        bundle_location(previous, self.protected_device())
+        for app, revision, expected in ((previous, prior_ref, prior_digest), (self.app, ref, digest)):
+            if verified_release(app, revision) != expected:
+                raise RuntimeError("The installed app or protected predecessor changed")
+            require_signing(app, signing)
+        if stored_schemas(previous) != protected_schema(completed.get("prior_schema"), binding):
+            raise RuntimeError("The protected predecessor schema or SQLite dependencies changed")
+        schema = protected_schema(stored_schemas(self.app), terminal)
+        baseline = {"ref": ref, "digest": digest, "schema": schema, "signing": signing}
+        if (installed["ref"] == ref and installed != baseline) or bundle_hash(self.app) != digest:
+            raise RuntimeError("The installed app differs from the verified protected baseline")
+
+        if requested != ref:
+            git(repo, "update-ref", REF, ref, requested)
+        write_json(self.receipt, baseline)
+        atomic_file(self.pending, (ref + "\n").encode())
+        self.failed.unlink(missing_ok=True)
+        self.record(f"Reconciled completed protected release {ref}")
 
     @staticmethod
     def require_compatible_source(repo, prior, ref):
@@ -868,16 +984,26 @@ def main():
     adopt = sub.add_parser("adopt-developer-id")
     adopt.add_argument("revision")
     adopt.add_argument("artifact", type=pathlib.Path)
-    sub.add_parser("request")
+    request = sub.add_parser("request")
+    request.add_argument("--staged-bundle", type=pathlib.Path)
+    reconcile = sub.add_parser("reconcile-protected")
+    reconcile.add_argument("receipt", type=pathlib.Path)
     sub.add_parser("run")
     args = parser.parse_args()
     os.umask(0o077)
     home = pathlib.Path.home()
-    updater = Updater(home / "Library/Application Support/mux-desktop-updater", pathlib.Path("/Applications/mux.app"))
+    state = home / "Library/Application Support/mux-desktop-updater"
+    app = pathlib.Path("/Applications/mux.app")
+    updater = Updater(state, app)
     try:
+        if args.action == "reconcile-protected":
+            repo = pathlib.Path(git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel"))
+            updater = Updater.for_coordinated_install(state, app, repo)
         with updater.locked():
             if args.action == "run":
                 updater.run()
+            elif args.action == "reconcile-protected":
+                updater.reconcile_protected_install(repo, args.receipt.absolute())
             else:
                 repo = pathlib.Path(git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel"))
                 if args.action == "configure":
@@ -885,7 +1011,7 @@ def main():
                 elif args.action == "adopt-developer-id":
                     updater.adopt_developer_id(repo, args.revision, args.artifact.resolve())
                 else:
-                    updater.request(repo)
+                    updater.request(repo, args.staged_bundle)
     except BlockingIOError:
         if args.action != "run":
             parser.exit(1, "A local update is in progress. Retry after it finishes.\n")
