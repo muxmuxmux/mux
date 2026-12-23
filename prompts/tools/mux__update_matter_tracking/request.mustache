@@ -1,0 +1,36 @@
+{
+  "description": "Apply the verified local Tracking fact returned by find_matter_tracking. Supply that exact source, tracking link ID and fact revision. The tool revalidates the matched authenticated source and does not call the provider or overwrite unverified facts.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "source_item_id": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "conversation_id": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "tracking_link_id": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "fact_revision": {
+        "type": "string",
+        "minLength": 64,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "profile_id",
+      "source_item_id",
+      "conversation_id",
+      "tracking_link_id",
+      "fact_revision"
+    ],
+    "additionalProperties": false
+  }
+}
