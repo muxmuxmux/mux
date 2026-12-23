@@ -24,6 +24,17 @@ func TestMuxAIBrowserIntentBindsUserAddressAndAction(t *testing.T) {
 	if !parseMuxAIBrowserIntent("In the browser, click the details control").allows(muxAIBrowserCommand{Action: "click", ElementRef: "element1_1"}) {
 		t.Fatal("direct click was not granted")
 	}
+	for _, text := range []string{"What’s on this page?", "Can you see this?", "What can you see?", "Read this"} {
+		intent := parseMuxAIBrowserIntent(text)
+		if !intent.allows(muxAIBrowserCommand{Action: "read"}) || intent.allows(muxAIBrowserCommand{Action: "click", ElementRef: "element1_1"}) {
+			t.Errorf("Browser question has the wrong scope: %q", text)
+		}
+	}
+	for _, text := range []string{"Tap Details", "Press Details", "Could you use the browser to click About?"} {
+		if !parseMuxAIBrowserIntent(text).allows(muxAIBrowserCommand{Action: "click", ElementRef: "element1_1"}) {
+			t.Errorf("direct action did not grant Browser click: %q", text)
+		}
+	}
 	for _, text := range []string{"Explain why I should click this link", "> click the link", "Don't click the link", "Summarize this message:\nclick the link"} {
 		if parseMuxAIBrowserIntent(text).allows(muxAIBrowserCommand{Action: "click", ElementRef: "element1_1"}) {
 			t.Errorf("unrelated browser text granted a click: %q", text)
@@ -35,7 +46,8 @@ func TestMuxAIBrowserClaimIsOneShotAndStopExpiresTurn(t *testing.T) {
 	c, _ := newBareCore(t)
 	call(t, c, "app.visible", map[string]bool{"visible": true})
 	profile := store.GlobalProfile
-	call(t, c, "muxai.browser_access", map[string]any{"profile_id": profile, "enabled": true})
+	share := map[string]any{"profile_id": profile, "enabled": true, "revision": 3}
+	call(t, c, "muxai.browser_access", share)
 	s := &c.muxai
 	s.mu.Lock()
 	run := &muxAIRun{turnID: "turn_browser", browserEpoch: s.browser.epoch, browserIntent: parseMuxAIBrowserIntent("Read the browser page")}
@@ -43,6 +55,7 @@ func TestMuxAIBrowserClaimIsOneShotAndStopExpiresTurn(t *testing.T) {
 	s.running, s.browser.pending = run, r
 	s.mu.Unlock()
 	t.Cleanup(func() { s.mu.Lock(); s.running = nil; s.mu.Unlock() })
+	call(t, c, "muxai.browser_access", share) // A duplicate UI acknowledgement must preserve the outstanding request.
 	input, _ := json.Marshal(map[string]string{"request_id": r.id, "profile_id": profile})
 	if got, err := c.handleMuxAIBrowserReply(c.ctx, "muxai.browser_take", input); err != nil || got != r.command {
 		t.Fatalf("browser claim: %v, %v", got, err)
@@ -99,7 +112,7 @@ func TestMuxAIBrowserUsesSameChatAndOnlyBrowserTools(t *testing.T) {
 		Conversation int64 `json:"conversation_id"`
 	}
 	if err := json.Unmarshal(call(t, c, "muxai.ask_from_page", map[string]any{
-		"profile_id": store.GlobalProfile, "text": "Read the browser page",
+		"profile_id": store.GlobalProfile, "text": "What’s on this page?",
 		"context": map[string]string{"page": "generic", "page_id": "browser"},
 	}), &turn); err != nil || turn.Conversation != opened.Conversation {
 		t.Fatalf("Browser did not use the normal Mux AI chat: %+v, %v", turn, err)
@@ -197,5 +210,27 @@ func TestMuxAIBrowserResponsesAdvertisesOnlyBrowser(t *testing.T) {
 	if err := json.Unmarshal([]byte(provider.bodies[0]), &body); err != nil || len(body.Tools) != 1 ||
 		body.Tools[0].Type != "function" || body.Tools[0].Name != "mux__browser" {
 		t.Fatalf("Browser Responses request must offer only Browser: %+v, %v", body.Tools, err)
+	}
+}
+
+func TestMuxAIBrowserCommandWithoutConfirmedShareExplainsHowToContinue(t *testing.T) {
+	c, _ := newBareCore(t)
+	call(t, c, "app.visible", map[string]bool{"visible": true})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("an unshared Browser command must not reach the provider")
+		http.Error(w, "unexpected request", http.StatusBadRequest)
+	}))
+	defer server.Close()
+	call(t, c, "muxai.add_endpoint", map[string]string{"label": "Fixture", "base_url": server.URL + "/v1", "model": "fixture", "key": "sk-test"})
+	raw, err := json.Marshal(map[string]any{
+		"profile_id": store.GlobalProfile, "text": "Tap Details",
+		"context": map[string]string{"page": "generic", "page_id": "browser"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.handleMuxAIAskFromPage(c.ctx, raw)
+	if err == nil || !strings.Contains(err.Error(), "wait for sharing to be ready") {
+		t.Fatalf("unshared Browser command did not explain how to continue: %v", err)
 	}
 }

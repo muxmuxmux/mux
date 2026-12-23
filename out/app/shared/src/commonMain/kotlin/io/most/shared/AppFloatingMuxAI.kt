@@ -155,12 +155,13 @@ internal fun FloatingMuxDock.panel(
         return FloatingMuxFrame(if (placeLeft) bubble.x - gap - w else bubble.right + gap, y, w, h)
     }
     val above = bubble.y - top - gap * 2
-    val below = height - bubble.bottom - gap * 2
+    val belowStart = maxOf(top, bubble.bottom) + gap
+    val below = height - belowStart - gap
     val h = minOf(desiredHeight, maxOf(above, below))
     val w = minOf(desiredWidth, width - gap * 2)
     if (h <= 0 || w <= 0) return null
     return FloatingMuxFrame(if (right) width - gap - w else gap,
-        if (above >= below) bubble.y - gap - h else bubble.bottom + gap, w, h)
+        if (above >= below) bubble.y - gap - h else belowStart, w, h)
 }
 
 internal fun FloatingMuxFrame.drag(delta: Offset, width: Int, height: Int, top: Int, gap: Int): FloatingMuxFrame = copy(
@@ -227,17 +228,24 @@ internal fun AppFloatingMuxAI(
             val dock = FloatingMuxDock(right, height)
             val hubBounds = hubDock?.bounds
             val viewport = viewportOrigin
-            val awaitingHubSlot = hubDock?.attached == true && (hubBounds == null || viewport == null)
             val hubFrame = if (hubBounds != null && viewport != null) hubMuxAIFrame(hubBounds, viewport, w, h) else null
             val origin = dock.bubble(w, h, top, with(density) { HubButtonSize.roundToPx() }, gap)
             if (origin.width <= 0) return@BoxWithConstraints
             var delta by remember(w, h, dock, hubFrame != null) { mutableStateOf(Offset.Zero) }
             val frame = hubFrame ?: origin.drag(delta, w, h, top, gap)
             val panelDock = if (hubFrame == null) dock else dock.copy(right = hubFrame.x + hubFrame.width / 2 >= w / 2)
+            val onBrowser = hubDock?.browser == true
+            val compactBrowser = onBrowser && w < with(density) { 700.dp.roundToPx() }
+            val browserTop = hubDock?.browserContentTop
+            val panelTop = if (onBrowser && browserTop != null && viewport != null) {
+                maxOf(top, (browserTop - viewport.y).roundToInt()).coerceAtMost(h)
+            } else top
+            val panelHeight = with(density) { 540.dp.roundToPx() }
             val panel = if (state.expanded && foreground) panelDock.panel(
-                frame, w, h, top, gap,
-                with(density) { 380.dp.roundToPx() }, with(density) { 540.dp.roundToPx() },
-                with(density) { 300.dp.roundToPx() },
+                frame, w, h, panelTop, gap,
+                with(density) { 380.dp.roundToPx() },
+                if (compactBrowser) panelHeight.coerceAtMost((h - panelTop) / 2) else panelHeight,
+                if (compactBrowser) w else with(density) { 300.dp.roundToPx() },
             ) else null
             val dragHandle = if (state.expanded || hubFrame != null) Modifier else Modifier.pointerInput(w, h, dock) {
                 detectDragGestures(
@@ -263,21 +271,16 @@ internal fun AppFloatingMuxAI(
             DisposableEffect(footprint, panel != null) {
                 onDispose { footprint?.panel = null }
             }
-            if (!awaitingHubSlot) {
-                DisposableEffect(footprint) {
-                    onDispose { footprint?.bubble = null }
-                }
-                Box(position(frame).onGloballyPositioned { footprint?.bubble = it.boundsInWindow() }) {
-                    FloatingMuxAIButton(expanded = state.expanded,
-                        action = {
-                            if (state.expanded) {
-                                focus.clearFocus()
-                                state.collapse()
-                            } else if (foreground) state.open()
-                        },
-                        modifier = dragHandle.fillMaxSize(),
-                    )
-                }
+            Box(position(frame).onGloballyPositioned { footprint?.bubble = it.boundsInWindow() }) {
+                FloatingMuxAIButton(expanded = state.expanded,
+                    action = {
+                        if (state.expanded) {
+                            focus.clearFocus()
+                            state.collapse()
+                        } else if (foreground) state.open()
+                    },
+                    modifier = dragHandle.fillMaxSize(),
+                )
             }
         }
     }

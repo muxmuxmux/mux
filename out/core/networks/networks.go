@@ -83,7 +83,7 @@ type Settings struct {
 	OTPOff      bool `json:"otp_off,omitempty"`
 	OTPAutoCopy bool `json:"otp_auto_copy,omitempty"`
 	// Links (links.md "Settings"): the warning sheet is on unless LinkWarnOff; links open in the
-	// in-app browser unless LinkOpenBrowser; the sheets show unwrapped redirects unless
+	// Mux Browser unless LinkOpenBrowser; the sheets show unwrapped redirects unless
 	// LinkUnwrapOff; the Safe Browsing check is off unless SafeBrowsing.
 	LinkWarnOff     bool `json:"link_warn_off,omitempty"`
 	LinkOpenBrowser bool `json:"link_open_browser,omitempty"`

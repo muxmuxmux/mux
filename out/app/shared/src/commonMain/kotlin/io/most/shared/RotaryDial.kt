@@ -171,7 +171,13 @@ private const val WheelOuter = 0.97f
  * [onDigit] gets each dialled digit; [onCall] places the call, with whether to pick the SIM.
  */
 @Composable
-internal fun RotaryPhone(canCall: Boolean, onDigit: (Char) -> Unit, onCall: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+internal fun RotaryPhone(
+    canCall: Boolean,
+    onDigit: (Char) -> Unit,
+    onCall: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    controls: (@Composable () -> Unit)? = null,
+) {
     val hintSeen by DialPadStyleHook.liftHintSeen.collectAsState()
     val reducedMotion = rememberReducedMotion()
     val colors = MaterialTheme.colorScheme
@@ -181,10 +187,16 @@ internal fun RotaryPhone(canCall: Boolean, onDigit: (Char) -> Unit, onCall: (Boo
         }
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             val w = if (maxWidth < RotaryPhoneMaxWidth.dp) maxWidth else RotaryPhoneMaxWidth.dp
-            Box(Modifier.width(w).height(w * RotaryPhoneAspect)) {
-                Canvas(Modifier.size(w, w * RotaryPhoneAspect)) { drawBody(colors) }
-                Handset(canCall, onCall, reducedMotion, Modifier.align(Alignment.TopCenter).width(w * 0.94f).height(w * 0.25f))
-                RotaryWheel(onDigit, w * 0.74f, reducedMotion, Modifier.align(Alignment.BottomCenter).padding(bottom = w * 0.05f))
+            val body = Modifier.width(w)
+            Box(if (controls == null) body else body.dialProbe("floating-rotary-body")) {
+                Canvas(Modifier.matchParentSize()) { drawBody(colors, floating = controls != null) }
+                Column {
+                    Box(Modifier.fillMaxWidth().height(w * RotaryPhoneAspect)) {
+                        Handset(canCall, onCall, reducedMotion, Modifier.align(Alignment.TopCenter).width(w * 0.94f).height(w * 0.25f))
+                        RotaryWheel(onDigit, w * 0.74f, reducedMotion, Modifier.align(Alignment.BottomCenter).padding(bottom = w * 0.05f))
+                    }
+                    controls?.invoke()
+                }
             }
         }
     }
@@ -205,10 +217,11 @@ private fun LiftHintRow(canCall: Boolean, reducedMotion: Boolean) {
 }
 
 /** The body and recessed handset cradle. */
-private fun DrawScope.drawBody(colors: ColorScheme) {
+private fun DrawScope.drawBody(colors: ColorScheme, floating: Boolean) {
     val w = size.width
-    val origin = Offset(w * 0.02f, w * 0.14f)
-    val body = Size(w * 0.96f, size.height - origin.y)
+    val inset = if (floating) 0f else w * 0.02f
+    val origin = Offset(inset, w * 0.14f)
+    val body = Size(w - inset * 2, size.height - origin.y)
     val corner = CornerRadius(w * 0.10f)
     drawRoundRect(colors.surfaceContainerHigh, origin, body, corner)
     drawRoundRect(colors.outlineVariant, origin, body, corner, style = Stroke(w * 0.005f))

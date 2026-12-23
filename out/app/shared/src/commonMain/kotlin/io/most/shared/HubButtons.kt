@@ -77,18 +77,20 @@ internal fun hubButtonsShown(available: Boolean, searching: Boolean, scrolledUp:
 
 internal val LocalHubMuxAIDock = compositionLocalOf<HubMuxAIDock?> { null }
 
-/** The active Hub supplies the position of the one launcher drawn by AppFloatingMuxAI. */
+/** The active screen can supply the position of the one launcher drawn by AppFloatingMuxAI. */
 internal class HubMuxAIDock {
     private var owner: Any? = null
-    var attached by mutableStateOf(false)
+    var browser by mutableStateOf(false)
         private set
     var bounds by mutableStateOf<Rect?>(null)
         private set
+    var browserContentTop by mutableStateOf<Float?>(null)
 
-    fun attach(slot: Any) {
+    fun attach(slot: Any, browser: Boolean) {
         owner = slot
         bounds = null
-        attached = true
+        this.browser = browser
+        browserContentTop = null
     }
 
     fun position(slot: Any, rect: Rect) {
@@ -99,18 +101,19 @@ internal class HubMuxAIDock {
         if (owner !== slot) return
         owner = null
         bounds = null
-        attached = false
+        browser = false
+        browserContentTop = null
     }
 }
 
 @Composable
-private fun HubMuxAISlot(dock: HubMuxAIDock) {
+internal fun MuxAILauncherSlot(dock: HubMuxAIDock, size: Dp = HubButtonSize, browser: Boolean = false) {
     val slot = remember(dock) { Any() }
     DisposableEffect(dock, slot) {
-        dock.attach(slot)
+        dock.attach(slot, browser)
         onDispose { dock.detach(slot) }
     }
-    Box(Modifier.size(HubButtonSize).onGloballyPositioned { dock.position(slot, it.boundsInWindow()) })
+    Box(Modifier.size(size).onGloballyPositioned { dock.position(slot, it.boundsInWindow()) })
 }
 
 /** The room the list keeps below its last row so a stack of [count] buttons never covers it. */
@@ -147,7 +150,7 @@ internal fun HubButtonStack(
                 }
             }
         }
-        if (muxAIDock != null) HubMuxAISlot(muxAIDock)
+        if (muxAIDock != null) MuxAILauncherSlot(muxAIDock)
     }
 }
 

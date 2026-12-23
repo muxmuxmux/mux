@@ -1690,8 +1690,10 @@ leaves the current screen in place. Navigation stays inside Mux.
 ### Floating Mux AI
 
 **Settings → Mux AI → Floating Mux AI** enables a round bubble inside the Mux window. On Home
-it sits in its own slot under the other buttons. Away from that button area it stays visible
-while navigating and can move to either edge. Its single-color chat icon opens
+it sits in its own slot under the other buttons. In Browser it sits in the toolbar, so the
+closed bubble leaves the web page’s viewport intact. A narrow Browser window keeps part of the
+page visible below the open chat. On other screens the bubble stays visible while navigating
+and can move to either edge. Its single-color chat icon opens
 the existing Mux AI chat and changes to a close icon while the panel is open. The panel opens beside the bubble when there is space and above or below it in a
 narrow window. The bubble remains visible in either state. Back closes the panel and leaves the
 current page in place. Opening the panel leaves the microphone off. On a device

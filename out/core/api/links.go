@@ -30,7 +30,7 @@ func (c *Core) linkSettingsView() map[string]any {
 	c.mu.Lock()
 	s := c.settings
 	c.mu.Unlock()
-	openIn := "custom_tab"
+	openIn := "mux_browser"
 	if s.LinkOpenBrowser {
 		openIn = "browser"
 	}
@@ -60,8 +60,8 @@ type linkSettingsParams struct {
 }
 
 func (c *Core) setLinkSettings(p linkSettingsParams) error {
-	if p.OpenIn != nil && *p.OpenIn != "custom_tab" && *p.OpenIn != "browser" {
-		return errors.New("open_in is custom_tab or browser")
+	if p.OpenIn != nil && *p.OpenIn != "mux_browser" && *p.OpenIn != "custom_tab" && *p.OpenIn != "browser" {
+		return errors.New("open_in is mux_browser or browser")
 	}
 	if p.SafeBrowsingKey != nil {
 		if c.secrets == nil {

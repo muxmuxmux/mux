@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +158,7 @@ class DialPadFullWidthOffscreenTest {
                     val entry = assertNotNull(bounds["phone-query"])
                     assertTrue(entry.bottom <= area.top + 1f)
                     assertTrue("number" !in bounds)
+                    assertTrue("message" !in bounds, "The floating keypad has no Text row")
                     val call = bounds.getValue("call")
                     val backspace = bounds.getValue("backspace")
                     val actionInset = pad.right - backspace.right
@@ -169,6 +171,7 @@ class DialPadFullWidthOffscreenTest {
                     assertTrue(recent.top < pad.top, "The first recent number starts above the floating keypad")
                     val key = assertNotNull(bounds["key:1"])
                     assertTrue(key.height >= DialKeyMinHeight - 1f)
+                    assertEquals(actionInset, key.top - pad.top, 1f, "The keys start at the card inset")
                     val horizontalGap = bounds.getValue("key:2").left - key.right
                     val verticalGap = bounds.getValue("key:4").top - key.bottom
                     assertTrue(horizontalGap >= 11f, "Keys need breathing room at $width dp")
@@ -207,7 +210,7 @@ class DialPadFullWidthOffscreenTest {
     }
 
     @Test
-    fun phoneStylesHaveTheSameCenteredFootprintWithHistoryVisibleBesideThem() {
+    fun phoneStylesKeepCenteredGuttersAndUseTheirOwnFloatingSurface() {
         val previousStyle = DialPadStyleHook.style.value
         val previousHint = DialPadStyleHook.liftHintSeen.value
         try {
@@ -230,22 +233,47 @@ class DialPadFullWidthOffscreenTest {
                     assertTrue(card.left >= if (width >= 320) 24f else 8f, "Both gutters are visible at $width dp")
                     assertTrue(rows.any { it.left < card.left && it.right > card.right && it.top < card.bottom && it.bottom > card.top },
                         "History extends into both gutters beside $style at $width dp")
+                    assertTrue("message" !in seen)
                     if (style == DialPadStyle.Rotary) {
+                        assertTrue("floating-keypad-surface" !in seen)
+                        val body = assertNotNull(seen["floating-rotary-body"])
                         val dial = assertNotNull(seen["dial"])
+                        val switch = assertNotNull(seen["regular-style"])
+                        val backspace = assertNotNull(seen["backspace"])
+                        assertEquals(card.width, body.width, 1f)
+                        assertEquals(card.bottom, body.bottom, 1f)
                         assertEquals(dial.width, dial.height, 1f)
+                        assertTrue(body.top <= dial.top && dial.bottom <= switch.top)
+                        assertEquals(body.right - backspace.right, body.bottom - backspace.bottom, 1f)
                         assertTrue(RotaryDigits.all { "hole:$it" in seen })
                     } else {
+                        assertNotNull(seen["floating-keypad-surface"])
+                        assertTrue("floating-rotary-body" !in seen)
                         assertTrue(DialKeys.all { (key, _) -> "key:$key" in seen })
                     }
                     card
                 }
-                assertEquals(cards[0].top, cards[1].top, 1f, "Keypad and Rotary use the same height at $width dp")
                 assertEquals(cards[0].bottom, cards[1].bottom, 1f)
             }
         } finally {
             DialPadStyleHook.style.value = previousStyle
             DialPadStyleHook.liftHintSeen.value = previousHint
         }
+    }
+
+    @Test
+    fun floatingRotaryBodyKeepsAccessibleCallAndKeypadSwitch() {
+        val bounds = layout(320, 720) {
+            DialPadPanel("6135550101", onNumber = {}, onCall = { _, _ -> error("Rendering must not call") },
+                modifier = Modifier.width(PhoneDialCardWidth), style = DialPadStyle.Rotary,
+                touchExploration = true, compact = true, showNumber = false)
+        }
+        val body = assertNotNull(bounds["floating-rotary-body"])
+        val switch = assertNotNull(bounds["regular-style"])
+        val call = assertNotNull(bounds["call"])
+        assertTrue(switch.bottom <= call.top && call.bottom <= body.bottom)
+        assertEquals(body.center.x, call.center.x, 1f)
+        assertTrue("floating-keypad-surface" !in bounds && "number" !in bounds)
     }
 
     @Test

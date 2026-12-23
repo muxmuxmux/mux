@@ -422,7 +422,7 @@ func (c *Core) handleMuxAIAskFromPage(ctx context.Context, raw json.RawMessage) 
 	if image != nil {
 		_, imageSelection = c.muxAIProviders()
 	}
-	turnID, itemID, err := c.startMuxAIWithContext(history, p.ProfileID, p.Text, false, image != nil, func(turn *muxai.Turn) {
+	turnID, itemID, err := c.startMuxAIWithContext(history, p.ProfileID, p.Text, false, image != nil, page.PageID, func(turn *muxai.Turn) {
 		turn.ValidateScope = func(ctx context.Context) error {
 			current, err := c.resolveMuxAIPage(ctx, p.ProfileID, page)
 			if err != nil {

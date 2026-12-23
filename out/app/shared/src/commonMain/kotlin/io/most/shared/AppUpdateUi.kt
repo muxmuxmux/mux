@@ -18,7 +18,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -30,7 +29,6 @@ fun AppUpdateCard() {
     val offer = state.offer
     if (!state.showCard || offer == null) return
     val scope = rememberCoroutineScope()
-    val uri = LocalUriHandler.current
     Card(Modifier.fillMaxWidth().padding(12.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text("Update available: ${offer.version}", style = MaterialTheme.typography.titleSmall)
@@ -39,7 +37,7 @@ fun AppUpdateCard() {
                 Text(notes, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 4.dp).heightIn(max = 160.dp).verticalScroll(rememberScrollState()))
             } else {
-                TextButton(onClick = { runCatching { uri.openUri(offer.pageUrl) } }) { Text("Release notes") }
+                TextButton(onClick = { Links.tap(offer.pageUrl) }) { Text("Release notes") }
             }
             autoInstallNote(state)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

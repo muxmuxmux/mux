@@ -7,11 +7,11 @@ against Google Safe Browsing is off by default.
 
 ## Tap and long-press
 
-- **Tapping a link opens it right away.** A web link opens in the in-app browser (Chrome Custom Tabs)
-  or in the default browser app, as chosen in [Settings → Privacy & security → Links](#settings). When an app
-  on the phone is the verified handler of that address (Android App Links, such as YouTube for
-  `youtube.com`), the app opens instead of the browser. A `mailto:`, `tel:`, `sms:` or `geo:` link
-  opens the phone's app for it.
+- **Tapping a web link opens a new tab in Mux Browser by default.** Choose **Default browser** in
+  [Settings → Privacy & security → Links](#settings) to open web links there instead. Mux uses the
+  default browser when its own Browser cannot open the address, including on platforms without
+  isolated Browser support. Dedicated sign-in, import and app-open actions keep their own route.
+  `mailto:`, `tel:`, `sms:`, `geo:` and other non-web links still go to their normal handlers.
 - **Exceptions:**
   - A link that looks suspicious (see [Suspicious links](#suspicious-links)) shows the
     [warning sheet](#warning-sheet) first, while **Warn about suspicious links** is on.
@@ -26,9 +26,9 @@ against Google Safe Browsing is off by default.
     the wrapper's domain.
   - **Open**, **Copy link** and **Share**. Copy puts the full address on the clipboard; Share opens
     Android's share sheet with the address as text.
-  - **Open in browser app** while links open in the in-app browser, or **Open in in-app browser**
-    while they open in the browser app; and **Open in an app**, which opens the address only in a
-    non-browser app that handles it, with a note when none does. Only web links have these.
+  - **Open in default browser** or **Open in Mux Browser**, plus **Open in an app** when the URL
+    has a dedicated app handler. Browser’s toolbar can open the current page in the default browser
+    with one action. The explicit actions do not change the default.
   - **Open the target directly**, when a redirect was unwrapped, opens the target without the
     wrapper.
   - The link's warnings, when it has any, above the buttons, in the warning sheet's words.
@@ -43,17 +43,21 @@ against Google Safe Browsing is off by default.
 
 ## Browser workspace
 
-**Browser** in the left sidebar opens a web workspace inside Mux. It has an address field,
-separate tabs, Back, Forward, Reload, and a close action for each tab. A link opened through the
-ordinary chat link commands still uses the configured manual route. The workspace accepts HTTPS
+**Browser** in the left sidebar opens a web workspace inside Mux. Its toolbar stays in place
+while a page loads or redirects. It has an address field, Back, Forward, Reload, and tab pills
+with a close button inside each pill. **Open in browser** opens the current page in the system
+browser. Opening an ordinary link in Mux Browser adds a tab without sharing it with Mux AI.
+The workspace accepts HTTPS
 web addresses and stays separate from provider sign-in, import, and email viewers. Mux keeps the
 tabs within the app session and closes them on a profile switch. Each tab starts with its own
 isolated browser storage. A native host that cannot isolate
 browser data leaves the workspace unavailable on that device.
 
 The workspace offers a per-tab **Share with Mux AI** control and a visible **Stop sharing** action.
-Mux AI can open the workspace from its normal chat. With a shared tab and a direct request in the
-foreground chat, it can list, open, select and close workspace tabs, navigate to the exact HTTPS
+It shows when sharing is ready and opens the existing floating chat over Browser. A pending or ended
+share cannot silently become a general chat response to a Browser command. Mux AI can also open
+Browser from its normal chat. With a shared tab and a direct request in the active Browser chat,
+such as “What’s on this page?” or “Tap Details,” it can list, open, select and close workspace tabs, navigate to the exact HTTPS
 address the user supplied, and go back, forward, reload, scroll, or read. A direct click request
 can follow a visible HTTPS link or activate a native disclosure or popover control. A link
 that opens a new tab gets an isolated workspace tab. Sharing follows the tab's current origin. A tab on a different origin needs its
@@ -186,9 +190,8 @@ Settings → Privacy & security has a **Links** section:
 
 - **Warn about suspicious links:** on by default. Off, a tap opens every link that is not blocked
   without the warning sheet; the long-press sheet still lists the reasons.
-- **Open links in:** **In-app browser** (Chrome Custom Tabs, the default) or **Browser app**. The
-  note says the in-app browser keeps Chrome's own Safe Browsing protection and the browser's
-  sign-ins.
+- **Open links in:** **Mux Browser** is the default. Choose **Default browser** to use the browser
+  set by the operating system. Existing explicit default-browser preferences remain selected.
 - **Check links with Google Safe Browsing:** off by default, with **Safe Browsing key** under it
   and the note "Only a short piece of a scrambled fingerprint of each link is sent to Google, never
   the link. Google still sees your IP address. Needs your own API key."
@@ -206,7 +209,7 @@ What each platform offers, as of November 2026:
 | Thunderbird scam detection | Flags a link whose text is an address on another base domain (by the Mozilla eTLD service), and IP-address hosts; warns on click ([support article][tb-kb], [source][tb-src]) | none | nothing | The model for the on-device checks |
 | Gmail | Shows "Be careful with this message" banners for failed authentication and known phishing, and a click-time warning for suspicious links ([Gmail help][gmail-help]) **[unverified]** for the exact triggers | n/a | n/a | Its server-side banners are not available to `mux`; the DMARC reason reuses Gmail's own verdict |
 | Outlook Safe Links | Rewrites links to `safelinks.protection.outlook.com` and checks them when clicked ([Microsoft docs][safelinks]) | n/a | the clicked link, to Microsoft | `mux` unwraps them to show the target, and opens the wrapper so Microsoft's check still runs |
-| Chrome Custom Tabs | Opens the page in the user's browser, with Chrome's Safe Browsing protecting it ([Custom Tabs overview][cct]) | none | what Chrome's Safe Browsing sends | **Default** for opening links |
+| Chrome Custom Tabs | Opens the page in the user's browser, with Chrome's Safe Browsing protecting it ([Custom Tabs overview][cct]) | none | what Chrome's Safe Browsing sends | Prior Android link viewer |
 | WebView Safe Browsing (`WebView.startSafeBrowsing`, on by default since WebView 66) | Protects pages loaded inside a WebView ([Chromium blog][wv-sb]) | none | hash prefixes | Does not apply: email WebViews never navigate, and there is no lookup call for an arbitrary address |
 | SafetyNet Safe Browsing API (`SafetyNet.getClient().lookupUri`) | Google Play services client for the v4 local list, with a v5 `SafeBrowsingClient` described as a draft ([Android docs][safetynet-sb]) | own API key | hash prefixes after a local match | Not used: needs Play services' proprietary SafetyNet library and still the user's key; the v5 client's availability is **[unverified]** |
 | Safe Browsing v5 `hashes.search` | Real-time lookup by 4-byte SHA-256 prefixes ([reference][sb-hashes], [hashing][sb-hashing]) | own API key | 4-byte hash prefixes, the IP address | **Used**, behind the off-by-default setting |
@@ -229,5 +232,5 @@ What each platform offers, as of November 2026:
   domain, `blocked`, `reasons` with `code`, `text` and `danger`) and the link settings. With
   `reputation: true` and Safe Browsing on, it also runs the Safe Browsing check. For an email whose
   link text is not given, the core finds the link's text in the email's own HTML.
-- `settings.set_links` with any of `warn`, `open_in` (`custom_tab` or `browser`), `unwrap`,
+- `settings.set_links` with any of `warn`, `open_in` (`mux_browser` or `browser`; `custom_tab` is accepted for earlier clients), `unwrap`,
   `safe_browsing` and `safe_browsing_key`; `settings.get` returns them under `links`.
