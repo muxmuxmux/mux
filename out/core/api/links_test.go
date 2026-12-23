@@ -91,7 +91,7 @@ func TestLinkCheckEmail(t *testing.T) {
 		t.Fatalf("failed DMARC: %+v", r)
 	}
 	// Defaults (links.md "Settings").
-	if !r.Settings.Warn || r.Settings.OpenIn != "custom_tab" || !r.Settings.Unwrap || r.Settings.SafeBrowsing || r.SafeBrowsing != "off" {
+	if !r.Settings.Warn || r.Settings.OpenIn != "mux_browser" || !r.Settings.Unwrap || r.Settings.SafeBrowsing || r.SafeBrowsing != "off" {
 		t.Fatalf("defaults: %+v", r)
 	}
 }
@@ -113,6 +113,15 @@ func TestLinkSettings(t *testing.T) {
 	_ = json.Unmarshal(call(t, c, "settings.get", nil), &view)
 	if view.Links["open_in"] != "browser" {
 		t.Fatalf("settings.get: %+v", view)
+	}
+	call(t, c, "settings.set_links", map[string]any{"open_in": "mux_browser"})
+	if got := checkCall(t, c, map[string]any{"url": "https://example.com/"}).Settings.OpenIn; got != "mux_browser" {
+		t.Fatalf("internal browser preference: %q", got)
+	}
+	call(t, c, "settings.set_links", map[string]any{"open_in": "browser"})
+	call(t, c, "settings.set_links", map[string]any{"open_in": "custom_tab"})
+	if got := checkCall(t, c, map[string]any{"url": "https://example.com/"}).Settings.OpenIn; got != "mux_browser" {
+		t.Fatalf("legacy internal browser preference: %q", got)
 	}
 	raw, _ := json.Marshal(map[string]any{"method": "settings.set_links", "params": map[string]any{"open_in": "tabs"}})
 	if resp := string(c.Call(raw)); resp == "" || strings.Contains(resp, `"ok":true`) {

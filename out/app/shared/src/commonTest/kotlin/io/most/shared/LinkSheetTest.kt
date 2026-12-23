@@ -15,6 +15,27 @@ class LinkSheetTest {
             settings = LinkSettings(warn = warn, unwrap = unwrap))
 
     @Test
+    fun checkedWebTapPrefersMuxBrowserAndExplicitRoutesWin() {
+        val url = "https://example.com/document"
+        val tap = LinkAction.Open(url, LinkOpenHow.Default)
+        assertEquals("mux_browser", LinkSettings().openIn)
+        assertEquals(url, muxBrowserLinkAddress(tap, LinkSettings().openIn))
+        assertEquals(url, muxBrowserLinkAddress(tap, "custom_tab"))
+        assertNull(muxBrowserLinkAddress(tap, "browser"))
+        assertNull(muxBrowserLinkAddress(tap.copy(how = LinkOpenHow.BrowserApp), "mux_browser"))
+        assertNull(muxBrowserLinkAddress(tap.copy(how = LinkOpenHow.AppOnly), "mux_browser"))
+        assertEquals(url, muxBrowserLinkAddress(tap.copy(how = LinkOpenHow.InAppBrowser), "browser"))
+        assertEquals(LinkOpenHow.BrowserApp, externalLinkHow(tap))
+        assertEquals(LinkOpenHow.AppOnly, externalLinkHow(tap.copy(how = LinkOpenHow.AppOnly)))
+        val nonWeb = tap.copy(url = "mailto:alice@example.com")
+        assertNull(muxBrowserLinkAddress(nonWeb, "mux_browser"))
+        assertEquals(LinkOpenHow.Default, externalLinkHow(nonWeb))
+        val unsupportedAddress = tap.copy(url = "http://example.com/")
+        assertNull(muxBrowserLinkAddress(unsupportedAddress, "mux_browser"))
+        assertEquals(LinkOpenHow.BrowserApp, externalLinkHow(unsupportedAddress))
+    }
+
+    @Test
     fun aSafeTapOpensAtOnce() {
         val st = LinkSheetState()
         val a = st.checked(LinkRequest("https://example.com/"), check("https://example.com/"))

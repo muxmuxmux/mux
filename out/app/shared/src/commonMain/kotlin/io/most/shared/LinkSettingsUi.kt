@@ -63,20 +63,18 @@ fun LinkSettingsSection(api: Api) {
             v.warn, ready) { set(warn = it) }
         Text("Open links in", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
         for ((value, label, note) in listOf(
-            Triple("custom_tab", "In-app browser", "Chrome Custom Tabs, with Chrome's own Safe Browsing protection and your browser's sign-ins"),
-            Triple("browser", "Browser app", "Your default browser, outside mux"),
+            Triple("mux_browser", "Mux Browser", "Web links open in a new tab inside Mux when available"),
+            Triple("browser", "Default browser", "Web links open in your system browser"),
         )) {
             Row(Modifier.fillMaxWidth().clickable(enabled = ready) { set(openIn = value) }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = v.openIn == value, onClick = { set(openIn = value) }, enabled = ready)
+                RadioButton(selected = (v.openIn == "browser") == (value == "browser"), onClick = { set(openIn = value) }, enabled = ready)
                 Column {
                     Text(label)
                     Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        Text("Links that an app on this phone is the official handler for open in that app.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LinkSwitchRow("Check links with Google Safe Browsing", SAFE_BROWSING_NOTE, v.safeBrowsing, ready) { set(safeBrowsing = it) }
         if (v.safeBrowsing || v.hasKey) {
             if (editingKey) {

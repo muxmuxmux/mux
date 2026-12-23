@@ -18,7 +18,8 @@ const muxAIBrowserDeadline = 8 * time.Second
 
 var browserTabReference = regexp.MustCompile(`^tab[1-9][0-9]{0,9}$`)
 var browserElementReference = regexp.MustCompile(`^element[1-9][0-9]{0,9}_[1-9][0-9]?$`)
-var browserSubject = regexp.MustCompile(`\b(browser|tabs?|pages?|sites?|website|links?)\b`)
+var browserSubject = regexp.MustCompile(`\b(browser|tabs?|pages?|sites?|websites?|links?|screen)\b`)
+var browserPointer = regexp.MustCompile(`\b(this|here|visible|you see)\b`)
 
 // This grant comes only from the typed first line of the current foreground turn. A shared
 // viewport gives the assistant data, while the user's verb limits which actions the turn can take.
@@ -31,8 +32,8 @@ func parseMuxAIBrowserIntent(text string) muxAIBrowserIntent {
 	first, _, _ := strings.Cut(text, "\n")
 	line := strings.Join(strings.Fields(strings.ToLower(first)), " ")
 	mentionsBrowser := browserSubject.MatchString(line)
-	line = strings.TrimPrefix(line, "please ")
-	for _, start := range []string{"can you ", "could you ", "would you ", "please ", "in the browser, ", "in browser, "} {
+	for _, start := range []string{"please ", "can you ", "could you ", "would you ", "please ",
+		"in the browser, ", "in browser, ", "use the browser to ", "use browser to "} {
 		line = strings.TrimPrefix(line, start)
 	}
 	var address string
@@ -48,53 +49,56 @@ func parseMuxAIBrowserIntent(text string) muxAIBrowserIntent {
 		}
 	}
 	verb, _, _ := strings.Cut(line, " ")
-	if !mentionsBrowser && address == "" && verb != "click" && verb != "scroll" &&
-		!strings.HasPrefix(line, "go back") && !strings.HasPrefix(line, "go forward") {
-		return muxAIBrowserIntent{}
-	}
+	verb = strings.TrimRight(verb, "?!.:")
 	var actions []string
 	switch verb {
-	case "read", "summarize", "inspect", "describe", "show", "what", "find", "view", "list":
-		actions = []string{"tabs", "read"}
-	case "click", "follow":
+	case "read", "summarize", "inspect", "describe", "show", "what", "what's", "what’s", "whats",
+		"find", "view", "list", "see", "look", "check", "search", "tell", "explain":
+		if mentionsBrowser || browserPointer.MatchString(line) {
+			actions = []string{"tabs", "read"}
+		}
+	case "click", "tap", "press", "follow":
 		actions = []string{"tabs", "read", "click"}
 	case "open", "navigate", "visit":
-		actions = []string{"tabs", "read"}
-		if address != "" {
-			actions = append(actions, "navigate", "new_tab")
-		} else if strings.Contains(line, "tab") {
-			actions = append(actions, "new_tab", "select_tab")
-		} else if strings.Contains(line, "link") {
-			actions = append(actions, "click")
+		switch {
+		case address != "":
+			actions = []string{"tabs", "read", "navigate", "new_tab"}
+		case strings.Contains(line, "tab"):
+			actions = []string{"tabs", "read", "new_tab", "select_tab"}
+		case strings.Contains(line, "link"):
+			actions = []string{"tabs", "read", "click"}
+		}
+	case "new":
+		if strings.HasPrefix(line, "new tab") {
+			actions = []string{"tabs", "new_tab"}
 		}
 	case "switch", "select":
-		actions = []string{"tabs", "select_tab", "read"}
+		if mentionsBrowser {
+			actions = []string{"tabs", "select_tab", "read"}
+		}
 	case "close":
-		actions = []string{"tabs"}
 		if strings.Contains(line, "tab") {
-			actions = append(actions, "close_tab")
+			actions = []string{"tabs", "close_tab"}
 		}
 	case "reload", "refresh":
 		actions = []string{"reload", "read"}
 	case "scroll":
-		actions = []string{"read"}
 		if strings.Contains(line, " up") {
-			actions = append(actions, "scroll_up")
+			actions = []string{"read", "scroll_up"}
 		} else {
-			actions = append(actions, "scroll_down")
+			actions = []string{"read", "scroll_down"}
 		}
 	case "go":
-		actions = []string{"read"}
 		switch {
 		case strings.HasPrefix(line, "go back"):
-			actions = append(actions, "back")
+			actions = []string{"read", "back"}
 		case strings.HasPrefix(line, "go forward"):
-			actions = append(actions, "forward")
+			actions = []string{"read", "forward"}
 		case address != "":
-			actions = append(actions, "navigate")
+			actions = []string{"read", "navigate"}
 		}
-	default:
-		return muxAIBrowserIntent{}
+	case "back", "forward":
+		actions = []string{"read", verb}
 	}
 	intent := muxAIBrowserIntent{actions: make(map[string]bool, len(actions)), address: address}
 	for _, a := range actions {
@@ -127,9 +131,10 @@ func (i muxAIBrowserIntent) allows(cmd muxAIBrowserCommand) bool {
 }
 
 type muxAIBrowserAccess struct {
-	profile string
-	epoch   uint64
-	pending *muxAIBrowserPending
+	profile  string
+	revision uint64
+	epoch    uint64
+	pending  *muxAIBrowserPending
 }
 
 type muxAIBrowserPending struct {
@@ -164,6 +169,7 @@ func (s *muxAIBrowserAccess) reset() {
 		s.pending = nil
 	}
 	s.profile = ""
+	s.revision = 0
 	s.epoch++
 }
 
@@ -179,8 +185,9 @@ func (c *Core) registerMuxAIBrowserTool() {
 
 func (c *Core) setMuxAIBrowserAccess(ctx context.Context, raw json.RawMessage) (any, error) {
 	var in struct {
-		Profile string `json:"profile_id"`
-		Enabled bool   `json:"enabled"`
+		Profile  string `json:"profile_id"`
+		Enabled  bool   `json:"enabled"`
+		Revision uint64 `json:"revision"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
@@ -191,12 +198,13 @@ func (c *Core) setMuxAIBrowserAccess(ctx context.Context, raw json.RawMessage) (
 	s := &c.muxai
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !in.Enabled && s.browser.profile != in.Profile {
+	if (!in.Enabled && s.browser.profile != in.Profile) ||
+		(in.Enabled && s.browser.profile == in.Profile && s.browser.revision == in.Revision) {
 		return nil, nil
 	}
 	s.browser.reset()
 	if in.Enabled {
-		s.browser.profile = in.Profile
+		s.browser.profile, s.browser.revision = in.Profile, in.Revision
 	}
 	return nil, nil
 }
@@ -250,6 +258,10 @@ func (c *Core) requestMuxAIBrowser(ctx context.Context, call *tb.Call) (*tb.Resu
 	case result := <-r.result:
 		s.mu.Lock()
 		current := s.running == run && s.browser.profile == in.Profile && s.browser.epoch == run.browserEpoch
+		if current && in.Action == "click" && result != nil && result.Status == "stale_reference" {
+			// The app rejected the reference before handing anything to the browser engine.
+			run.browserClicked = false
+		}
 		s.mu.Unlock()
 		if !current || result == nil || ctx.Err() != nil || !c.muxAINavigationAvailable(ctx, in.Profile) {
 			return nil, denied
@@ -297,11 +309,23 @@ func muxAIBrowserToolResult(r *muxAIBrowserResult, action string) (*tb.Result, e
 	status := r.Status
 	switch status {
 	case "ok", "loading", "stopped", "tab_limit", "tab_unavailable", "no_history", "no_page", "share_tab",
-		"stale_document", "page_not_ready", "page_unavailable", "address_unavailable":
+		"stale_document", "stale_reference", "page_not_ready", "page_unavailable", "address_unavailable":
 	default:
 		status = "unavailable"
 	}
 	data := map[string]any{"status": status, "tabs": tabs}
+	switch status {
+	case "share_tab":
+		data["message"] = "Show the tab in Browser and choose Share with Mux AI."
+	case "page_not_ready", "loading":
+		data["message"] = "Wait for Browser to finish loading before reading or clicking."
+	case "stale_reference":
+		data["message"] = "Read the visible page again for fresh references before clicking."
+	case "stale_document":
+		data["message"] = "The document changed during this action. Check Browser before acting again."
+	case "page_unavailable":
+		data["message"] = "Keep an ordinary page visible in the shared Browser tab. Sign-in pages cannot be read."
+	}
 	if origin, err := url.Parse(r.Origin); action == "read" && err == nil && origin.Scheme == "https" &&
 		origin.Hostname() != "" && origin.User == nil && origin.Path == "" && !origin.ForceQuery && origin.RawQuery == "" && origin.Fragment == "" {
 		data["origin"] = origin.String()

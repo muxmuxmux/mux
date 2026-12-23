@@ -242,12 +242,25 @@ fun App(
     fun browserVisible() = stack.top.screen == Screen.Browser ||
         stack.top.screen == Screen.Hub && home.selected == RailView.Browser.layoutKey
     var openedBrowser by remember(api) { mutableStateOf(false) }
-    val browserFactory = if (openedBrowser || browserVisible()) rememberBrowserEngineFactory() else null
+    val browserLinks = remember(api, profiles.active, profiles.switches, IncognitoState.revision) {
+        androidx.compose.runtime.mutableStateListOf<BrowserLinkOpen>()
+    }
+    val nextBrowserLink = browserLinks.firstOrNull()
+    val browserFactory = if (openedBrowser || browserVisible() || nextBrowserLink != null) rememberBrowserEngineFactory() else null
     androidx.compose.runtime.SideEffect { if (browserVisible()) openedBrowser = true }
     val browser = remember(browserFactory, profiles.active, profiles.switches, IncognitoState.revision) {
         BrowserWorkspace(browserFactory)
     }
     androidx.compose.runtime.DisposableEffect(browser) { onDispose { browser.close() } }
+    androidx.compose.runtime.LaunchedEffect(browser, nextBrowserLink) {
+        val request = nextBrowserLink ?: return@LaunchedEffect
+        if (browserLinks.firstOrNull() != request) return@LaunchedEffect
+        browserLinks.removeAt(0)
+        if (browser.openLink(request.url)) {
+            openedBrowser = true
+            if (!browserVisible()) push(Screen.Browser)
+        } else request.fallback()
+    }
     BindMuxAIBrowser(api, profiles, browser, ::browserVisible)
     // The full-screen media viewer (views.md "Media viewer"); its Forward is scoped to the active profile.
     MediaViewerHost(api, profiles.scopeId)
@@ -352,7 +365,7 @@ fun App(
     val pageRoute = remember(stack.top.id, stack.top.screen, home.selected, profiles.active, IncognitoState.revision) {
         MuxPageRoute()
     }
-    val pageId = pageRoute.nestedPages.values.singleOrNull() ?: when {
+    val pageId = if (browserVisible()) Screen.Browser.muxPageId() else pageRoute.nestedPages.values.singleOrNull() ?: when {
         stack.top.screen == Screen.EmailReader -> stack.entries.getOrNull(stack.size - 2)?.screen?.muxPageId()
             ?: "channel"
         stack.top.screen == Screen.Hub && home.selected != HomePagerPage.Inbox -> when (home.selected) {
@@ -364,7 +377,7 @@ fun App(
         (stack.top.screen as? Screen.HubChannel)?.channel?.calendar == true -> "calendar"
         else -> stack.top.screen.muxPageId()
     }
-    val pageSelection = pageRoute.selection().takeUnless { IncognitoState.on }
+    val pageSelection = pageRoute.selection().takeUnless { IncognitoState.on || browserVisible() }
     val mapCapture = if (stack.top.screen is Screen.GraphMap && !IncognitoState.on) pageRoute.mapCaptures.lastOrNull() else null
     val publishedPage = remember(pageId, profiles.active, pageSelection, mapCapture) {
         MuxPageContext(pageId, profiles.active, pageSelection, mapCapture)
@@ -379,12 +392,13 @@ fun App(
     androidx.compose.runtime.DisposableEffect(api) { onDispose { FloatingMuxAIPage.publish(null, null) } }
     val messageSpeech = androidx.compose.runtime.remember(api) { MessageSpeechState() }
     val floatingFootprint = remember { FloatingMuxAIFootprint() }
+    val showFloatingMuxAI = floatingMuxAI.enabled || floatingMuxAIState.navigationConversation != null ||
+        browserVisible() && browser.sharing
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalMessageSpeech provides messageSpeech,
         LocalMuxPageRoute provides pageRoute,
         LocalFloatingMuxAIPreference provides floatingMuxAI,
-        LocalHubMuxAIDock provides remember(api) { HubMuxAIDock() }
-            .takeIf { floatingMuxAI.enabled || floatingMuxAIState.navigationConversation != null },
+        LocalHubMuxAIDock provides remember(api) { HubMuxAIDock() }.takeIf { showFloatingMuxAI },
         LocalMuxAIChat provides muxChat,
         LocalFloatingMuxAIFootprint provides floatingFootprint,
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
@@ -399,7 +413,7 @@ fun App(
         if (stack.top.screen is Screen.DialContactProfile) replace(profile) else push(profile)
     }) {
         Surface {
-            LinkSheetHost(api) // every link's tap and long-press (links.md)
+            LinkSheetHost(api) { url, fallback -> browserLinks += BrowserLinkOpen(url, fallback) }
             // Each stack entry gets its own state, so two person views in a row never share a filter.
             // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
             lateinit var render: @Composable (Screen) -> Unit
@@ -784,8 +798,7 @@ fun App(
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
                 // What another app shared: the Share to chooser, or straight to a Direct Share target.
                 ShareHost(api)
-                AppFloatingMuxAI(api, floatingMuxAI.enabled || floatingMuxAIState.navigationConversation != null ||
-                    browserVisible() && browser.sharing, floatingMuxAIState)
+                AppFloatingMuxAI(api, showFloatingMuxAI, floatingMuxAIState)
             }
         }
     } } }

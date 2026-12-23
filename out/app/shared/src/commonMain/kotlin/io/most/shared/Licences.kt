@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -126,14 +125,13 @@ fun AboutRows(
     row: @Composable (title: String, summary: String, onClick: (() -> Unit)?) -> Unit,
 ) {
     val build = rememberAppBuildInfo()
-    val uri = LocalUriHandler.current
     row(MuxName, "A personal, on-device unified inbox. Chats, email, contacts and calendars in one list, " +
         "grouped by person. Everything stays on your devices.", null)
     row("Version", build.line, null)
     row("Licence", "mux is free software under the GNU AGPL-3.0. Tap to read the licence.", onLicence)
-    row("Website", "getmux.app") { runCatching { uri.openUri("https://getmux.app") } }
-    row("Android downloads", "GitHub Releases") { runCatching { uri.openUri("https://github.com/muxmuxmux/mux/releases") } }
-    row("Source code on GitHub", SOURCE_URL.removePrefix("https://")) { runCatching { uri.openUri(SOURCE_URL) } }
+    row("Website", "getmux.app") { Links.tap("https://getmux.app") }
+    row("Android downloads", "GitHub Releases") { Links.tap("https://github.com/muxmuxmux/mux/releases") }
+    row("Source code on GitHub", SOURCE_URL.removePrefix("https://")) { Links.tap(SOURCE_URL) }
     // Issues go to the redacted feedback report, which every edition can send (views.md "About").
     row("Report an issue", "Send a feedback report by email") { FeedbackHost.open() }
     row("Open-source licences", "The third-party components in the app, with their licences", onOpenSource)
@@ -207,7 +205,6 @@ fun OpenSourceLicencesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
 fun LicenceTextScreen(component: Int, onBack: () -> Unit) {
     val (loaded, list) = rememberLicences()
     val c = list?.components?.getOrNull(component)
-    val uri = LocalUriHandler.current
     Scaffold(topBar = {
         TopAppBar(title = { Text(if (component < 0) "Licence" else c?.name ?: "Licence", maxLines = 1) },
             navigationIcon = { LicenceBackButton(onBack) })
@@ -225,14 +222,14 @@ fun LicenceTextScreen(component: Int, onBack: () -> Unit) {
                             if (c == null) {
                                 Text("mux is free software: you can redistribute it and/or modify it under the terms of the " +
                                     "GNU Affero General Public License, version 3. Its source code is at $SOURCE_URL.")
-                                TextButton(onClick = { runCatching { uri.openUri(SOURCE_URL) } }) { Text("Source code on GitHub") }
+                                TextButton(onClick = { Links.tap(SOURCE_URL) }) { Text("Source code on GitHub") }
                             } else {
                                 Text(listOf(c.version, c.license).filter { it.isNotBlank() }.joinToString(" · "),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (c.note.isNotBlank()) Text(c.note, style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(top = 6.dp))
                                 if (c.url.isNotBlank()) {
-                                    TextButton(onClick = { runCatching { uri.openUri(c.url) } }) {
+                                    TextButton(onClick = { Links.tap(c.url) }) {
                                         Text(c.url.removePrefix("https://"), maxLines = 1)
                                     }
                                 }

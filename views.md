@@ -558,8 +558,10 @@ to cycle profiles or hold it to pick one.
   order:
   1. **Phone**: the centered floating dial pad on devices with a dialer. Use the field above it to
      enter or edit the dialed number. Recent numbers and matching contacts scroll behind the pad
-     and remain visible above and beside it. The gap below the floating pad matches the sides
-     where space permits. **Call history** opens the filtered call list (see
+     and remain visible above and beside it. **Message** is on the list rows. When Rotary is
+     selected, the phone body itself floats over the list and holds the controls beneath the
+     wheel. The gap below the floating pad matches the sides where space permits. **Call history**
+     opens the filtered call list (see
      [phone.md](phone.md#in-the-hub)).
   2. **Chats**: the messaging networks, WhatsApp, Messenger, Telegram, Signal, Google Messages (SMS
      and RCS), Slack, Discord, Matrix, IRC, XMPP, LINE, Google Chat and any other chat network. Google Messages

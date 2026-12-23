@@ -465,7 +465,7 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string, rea
 	if conv.ID != h.ConvID {
 		return nil, errors.New("not the mux assistant conversation")
 	}
-	_, id, err := c.startMuxAIWithContext(h, profileID, text, readOnly, false, nil)
+	_, id, err := c.startMuxAIWithContext(h, profileID, text, readOnly, false, "", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -473,10 +473,10 @@ func (c *Core) muxAISubmit(conv *store.Conversation, profileID, text string, rea
 }
 
 func (c *Core) startMuxAI(session muxai.Session, profileID, text string) (string, string, error) {
-	return c.startMuxAIWithContext(session, profileID, text, false, false, nil)
+	return c.startMuxAIWithContext(session, profileID, text, false, false, "", nil)
 }
 
-func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text string, readOnly, requireImages bool, bindContext func(*muxai.Turn)) (string, string, error) {
+func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text string, readOnly, requireImages bool, pageID string, bindContext func(*muxai.Turn)) (string, string, error) {
 	prov, provider, model, err := c.muxAISelected()
 	if err != nil {
 		return "", "", err
@@ -493,6 +493,14 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 		return "", "", errors.New("Granite supports plain text chat. Follow-up chat tools are unavailable with this provider")
 	}
 	history, ordinaryChat := session.(*muxai.History)
+	var browserIntent muxAIBrowserIntent
+	if ordinaryChat && !readOnly && pageID == "browser" {
+		browserIntent = parseMuxAIBrowserIntent(text)
+	}
+	browserTurn := len(browserIntent.actions) > 0
+	if browserTurn && localText {
+		return "", "", errors.New("Choose a Mux AI provider that supports tools to control Browser.")
+	}
 	navigation := ordinaryChat && !readOnly && !localText && muxAIDirectNavigation(text) &&
 		c.muxAINavigationAvailable(c.ctx, profileID)
 	s := &c.muxai
@@ -501,15 +509,19 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 		s.mu.Unlock()
 		return "", "", errors.New("mux is still replying; stop it or wait")
 	}
+	if browserTurn && s.browser.profile != profileID {
+		s.mu.Unlock()
+		return "", "", errors.New("Share the active Browser tab and wait for sharing to be ready, then send again.")
+	}
 	turnID := "turn_" + newMuxAIRandom()
 	ctx, cancel := context.WithTimeout(c.ctx, muxAITurnTimeout)
 	run := &muxAIRun{turnID: turnID, cancel: cancel, done: make(chan struct{})}
 	if navigation {
 		run.navigation = muxAINavigationKey{TurnID: turnID, ProfileID: profileID, ConversationID: history.ConvID}
 	}
-	if ordinaryChat && !readOnly && !localText && s.browser.profile == profileID {
+	if browserTurn {
 		run.browserEpoch = s.browser.epoch
-		run.browserIntent = parseMuxAIBrowserIntent(text)
+		run.browserIntent = browserIntent
 	}
 	s.navigation = nil
 	s.running = run
@@ -548,7 +560,6 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 		c.log.Warn().Str("class", "muxai_followups").Msg("mux assistant follow-ups are unavailable")
 	}
 	var actionScopes []toolbroker.Scope
-	browserTurn := len(run.browserIntent.actions) > 0
 	if !readOnly && !localText && !browserTurn {
 		c.setMuxAITurnText(turnID, text)
 		c.ensureMuxAIPhone()

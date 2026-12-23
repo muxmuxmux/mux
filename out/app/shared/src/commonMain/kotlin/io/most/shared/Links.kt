@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -57,8 +58,8 @@ data class LinkReason(val code: String = "", val text: String = "", val danger: 
 @Serializable
 data class LinkSettings(
     val warn: Boolean = true,
-    /** "custom_tab" (the in-app browser) or "browser" (the browser app). */
-    val openIn: String = "custom_tab",
+    /** "mux_browser" or "browser". "custom_tab" is the legacy internal value. */
+    val openIn: String = "mux_browser",
     val unwrap: Boolean = true,
     val safeBrowsing: Boolean = false,
     val hasKey: Boolean = false,
@@ -111,9 +112,9 @@ suspend fun Api.setLinkSettings(
 
 /** How a link is opened. */
 enum class LinkOpenHow {
-    /** A tap: an app that is the link's verified handler, else the browser the settings chose. */
+    /** The user's configured destination for a normal web link, or the native handler for other schemes. */
     Default,
-    /** The in-app browser (Chrome Custom Tabs). */
+    /** The Mux Browser workspace. */
     InAppBrowser,
     /** The default browser app, never another app. */
     BrowserApp,
@@ -161,6 +162,17 @@ sealed class LinkAction {
     data class Copy(val url: String) : LinkAction()
     data class Share(val url: String) : LinkAction()
 }
+
+private val webLinkScheme = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+internal fun muxBrowserLinkAddress(action: LinkAction.Open, openIn: String): String? {
+    if (action.how != LinkOpenHow.InAppBrowser && (action.how != LinkOpenHow.Default || openIn == "browser")) return null
+    if (!webLinkScheme.containsMatchIn(action.url)) return null
+    return browserAddress(action.url)
+}
+
+internal fun externalLinkHow(action: LinkAction.Open): LinkOpenHow =
+    if (webLinkScheme.containsMatchIn(action.url) && action.how != LinkOpenHow.AppOnly) LinkOpenHow.BrowserApp else action.how
 
 private val blockedLocally = Regex("^\\s*(javascript|vbscript|data|file|content|blob|intent):", RegexOption.IGNORE_CASE)
 
@@ -322,15 +334,20 @@ private fun linkAt(text: AnnotatedString, layout: TextLayoutResult, pos: Offset)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LinkSheetHost(api: Api) {
+fun LinkSheetHost(api: Api, openMuxBrowser: (String, () -> Unit) -> Unit = { _, fallback -> fallback() }) {
+    val openInMux by rememberUpdatedState(openMuxBrowser)
     val platform = rememberLinkPlatform()
     val state = remember { LinkSheetState() }
     val clipboard = LocalClipboardManager.current
     var note by remember { mutableStateOf<String?>(null) }
-    var inApp by remember { mutableStateOf(true) }
+    var openIn by remember { mutableStateOf(LinkSettings().openIn) }
     fun run(action: LinkAction?) {
         when (action) {
-            is LinkAction.Open -> note = platform.open(action.url, action.how, inApp)
+            is LinkAction.Open -> {
+                val fallback = { note = platform.open(action.url, externalLinkHow(action), inAppBrowser = false) }
+                val browserUrl = muxBrowserLinkAddress(action, openIn)
+                if (browserUrl == null) fallback() else openInMux(browserUrl, fallback)
+            }
             is LinkAction.Copy -> clipboard.setText(AnnotatedString(action.url))
             is LinkAction.Share -> platform.share(action.url)
             null -> {}
@@ -339,7 +356,7 @@ fun LinkSheetHost(api: Api) {
     LaunchedEffect(api) {
         Links.requests.collect { r ->
             val check = try { api.linkCheck(r.url, r.text, r.itemId, reputation = true) } catch (e: Exception) { e.rethrowCancellation(); null }
-            check?.let { inApp = it.settings.openIn != "browser" }
+            check?.let { openIn = it.settings.openIn }
             note = null
             run(state.checked(r, check))
         }
@@ -349,7 +366,7 @@ fun LinkSheetHost(api: Api) {
         ModalBottomSheet(onDismissRequest = { state.dismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
                 if (s.warning) WarningSheet(s, run = { run(state.act(it)) }, back = { state.dismiss() })
-                else LinkActionsSheet(s, inApp, note, run = { run(state.act(it)) })
+                else LinkActionsSheet(s, openIn != "browser", note, run = { run(state.act(it)) })
             }
         }
     }
@@ -441,8 +458,10 @@ private fun LinkActionsSheet(s: LinkSheet, inApp: Boolean, note: String?, run: (
     }
     if (!blocked && (c == null || c.kind == "web")) {
         Spacer(Modifier.height(4.dp))
-        if (inApp) TextButton(onClick = { run(LinkAction.Open(url, LinkOpenHow.BrowserApp)) }) { Text("Open in browser app") }
-        else TextButton(onClick = { run(LinkAction.Open(url, LinkOpenHow.InAppBrowser)) }) { Text("Open in in-app browser") }
+        if (muxBrowserLinkAddress(LinkAction.Open(url, LinkOpenHow.InAppBrowser), "browser") != null) {
+            if (inApp) TextButton(onClick = { run(LinkAction.Open(url, LinkOpenHow.BrowserApp)) }) { Text("Open in default browser") }
+            else TextButton(onClick = { run(LinkAction.Open(url, LinkOpenHow.InAppBrowser)) }) { Text("Open in Mux Browser") }
+        }
         TextButton(onClick = { run(LinkAction.Open(url, LinkOpenHow.AppOnly)) }) { Text("Open in an app") }
         val target = c?.let { shownTarget(it) }
         if (target != null) TextButton(onClick = { run(LinkAction.Open(target, LinkOpenHow.Default)) }) { Text("Open the target directly") }

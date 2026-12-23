@@ -178,8 +178,9 @@ Without the role, everything above works as described and the phone's own dialer
   side gutters. Wide or height-limited views keep the pad close enough to the bottom for the
   list to remain visible, and short views scroll to the controls. Inside the card, the bottom
   controls have the same inset below them as at the sides. Use the editable field above the
-  list or the Hub search field
-  to enter and edit the number. The standalone dial screen shows the number above its keypad.
+  list or the Hub search field to enter and edit the number. The Phone page gives that space
+  to the list and keypad. **Message** stays on matching and recent rows, and **Text** stays in
+  Hub search. The standalone dial screen shows the number above its keypad.
   A slightly larger circular **Call** sits in the centre of the bottom row, with the contact
   button on the left and backspace on the right. The rotary wheel keeps its own shape and uses
   the same circular standalone Call control when touch exploration is on.
@@ -205,9 +206,10 @@ Without the role, everything above works as described and the phone's own dialer
 ### Rotary dial
 
 With **Dial pad style** set to **Rotary**, a compact telephone in the app's theme replaces the
-12 keys and the green **Call**. The typed number, matches, message action, contact button and ⌫
-remain available. A handset rests above a circular finger wheel. The digits follow the wheel
-as it turns and return to their starting positions afterward.
+12 keys and the green **Call**. The typed number, matches, contact button and ⌫ remain
+available. On the Phone page, the rotary phone body is the floating panel and includes its
+controls below the wheel. A handset rests above the circular finger wheel. The digits follow
+the wheel as it turns and return to their starting positions afterward.
 
 **Regular dial pad** below the rotary phone switches to Keypad for the open dial pad. The typed
 number stays in place and Keypad has no style button. Close the dial pad and reopen it to use

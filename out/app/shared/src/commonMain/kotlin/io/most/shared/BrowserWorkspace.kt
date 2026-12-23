@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 
 private const val MaxBrowserTabs = 8
 
+internal data class BrowserLinkOpen(val url: String, val fallback: () -> Unit)
+
 internal class BrowserTab(val id: String, val engine: BrowserEngine) {
     val page get() = engine.page.value
     val label get() = page.title.ifBlank { browserOrigin(page.url)?.substringAfter("https://") ?: "New tab" }
@@ -54,6 +56,7 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     var sharingRevision by mutableStateOf(0L)
         private set
     private var share by mutableStateOf<Pair<String, String>?>(null)
+    private var registeredShareRevision by mutableStateOf<Long?>(null)
     private var snapshot: BrowserSnapshot? = null
     private var nextTab = 0L
     private var nextSnapshot = 0L
@@ -61,6 +64,7 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     val supported get() = factory != null
     val canAddTab get() = supported && tabs.size < MaxBrowserTabs
     val sharing get() = share != null
+    val sharingReady get() = sharing && registeredShareRevision == sharingRevision
     fun isShared(tab: BrowserTab): Boolean = share?.first == tab.id && share?.second == browserOrigin(tab.page.url)
 
     fun addTab(): BrowserTab? {
@@ -95,6 +99,12 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
         tab.engine.close()
     }
 
+    fun openLink(url: String): Boolean {
+        val address = browserAddress(url) ?: return false
+        val tab = addTab() ?: return false
+        return go(tab, address)
+    }
+
     fun go(tab: BrowserTab, text: String): Boolean {
         if (tab !in tabs) return false
         val url = browserAddress(text)
@@ -112,16 +122,23 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
         val tab = selected ?: return false
         val origin = browserOrigin(tab.page.url) ?: return false
         if (tab.page.loading || tab.page.error != null) return false
-        share = tab.id to origin
+        val next = tab.id to origin
+        if (share == next) return true
+        share = next
         sharingRevision++
         snapshot = null
         status = null
         return true
     }
 
+    fun acknowledgeSharing(revision: Long) {
+        if (sharing && sharingRevision == revision) registeredShareRevision = revision
+    }
+
     fun stopSharing() {
         if (share == null) return
         share = null
+        registeredShareRevision = null
         sharingRevision++
         snapshot = null
         status = null
@@ -178,7 +195,7 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
                 else -> null
             }
             "share_tab" -> "Share this tab to give Mux AI access to its page."
-            "stale_document" -> "The page changed. Mux AI needs a fresh view."
+            "stale_document", "stale_reference" -> "The page changed. Mux AI needs a fresh view."
             else -> status
         }
         return outcome
@@ -209,11 +226,11 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     }
 
     private suspend fun activate(tab: BrowserTab?, ref: String, active: () -> Boolean): BrowserCommandResult {
-        val captured = snapshot ?: return BrowserCommandResult("stale_document")
+        val captured = snapshot ?: return BrowserCommandResult("stale_reference")
         if (tab == null || !isShared(tab) || tab != captured.tab || tab.page != captured.page) {
-            return BrowserCommandResult("stale_document")
+            return BrowserCommandResult("stale_reference")
         }
-        val index = captured.refs[ref] ?: return BrowserCommandResult("stale_document")
+        val index = captured.refs[ref] ?: return BrowserCommandResult("stale_reference")
         val target = captured.document.targets[index]
         snapshot = null
         if (target.kind != "link") {

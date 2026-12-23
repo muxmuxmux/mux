@@ -13,6 +13,40 @@ import kotlin.test.assertTrue
 
 class BrowserWorkspaceTest {
     @Test
+    fun shareIsReadyOnlyAfterMatchingCoreAcknowledgement() {
+        val browser = BrowserWorkspace { FixtureBrowser("https://example.com/page") }
+        assertNotNull(browser.addTab())
+        assertTrue(browser.shareSelected())
+        val first = browser.sharingRevision
+        assertFalse(browser.sharingReady)
+        assertTrue(browser.shareSelected())
+        assertEquals(first, browser.sharingRevision)
+        browser.stopSharing()
+        browser.acknowledgeSharing(first)
+        assertFalse(browser.sharingReady)
+        assertTrue(browser.shareSelected())
+        browser.acknowledgeSharing(first)
+        assertFalse(browser.sharingReady)
+        browser.acknowledgeSharing(browser.sharingRevision)
+        assertTrue(browser.sharingReady)
+    }
+
+    @Test
+    fun openingAnOrdinaryAppLinkKeepsOtherTabsAndNeverSharesNewTab() {
+        val browser = BrowserWorkspace { FixtureBrowser("https://example.com/first") }
+        val original = assertNotNull(browser.addTab())
+        assertTrue(browser.shareSelected())
+        browser.acknowledgeSharing(browser.sharingRevision)
+        assertTrue(browser.openLink("https://example.org/document"))
+        val opened = assertNotNull(browser.selected)
+        assertEquals("https://example.org/document", opened.page.url)
+        assertEquals(2, browser.tabs.size)
+        assertTrue(browser.isShared(original))
+        assertFalse(browser.isShared(opened))
+        assertFalse(BrowserWorkspace(null).openLink("https://example.com"))
+    }
+
+    @Test
     fun ordinaryAddressOnly() {
         assertEquals("https://example.com/folder", browserAddress("example.com/folder"))
         assertEquals("https://example.com", browserOrigin("HTTPS://EXAMPLE.COM:443/path?q=private"))
@@ -38,11 +72,11 @@ class BrowserWorkspaceTest {
         assertEquals("ok", browser.execute(BrowserCommand("click", elementRef = read.targets.first().ref)) { true }.status)
         assertTrue(engine.expanded)
         assertEquals(first, tab.page.url)
-        assertEquals("stale_document", browser.execute(BrowserCommand("click", elementRef = read.targets.first().ref)) { true }.status)
+        assertEquals("stale_reference", browser.execute(BrowserCommand("click", elementRef = read.targets.first().ref)) { true }.status)
         val again = browser.execute(BrowserCommand("read")) { true }
         assertEquals("New visible details", again.text)
         engine.reload()
-        assertEquals("stale_document", browser.execute(BrowserCommand("click", elementRef = again.targets[1].ref)) { true }.status)
+        assertEquals("stale_reference", browser.execute(BrowserCommand("click", elementRef = again.targets[1].ref)) { true }.status)
         browser.stopSharing()
         assertEquals("stopped", browser.execute(BrowserCommand("read")) { true }.status)
         browser.close()

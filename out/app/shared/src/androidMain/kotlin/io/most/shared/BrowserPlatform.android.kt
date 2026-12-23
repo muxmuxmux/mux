@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Message
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -16,7 +17,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -60,16 +61,16 @@ internal actual fun BrowserEngineView(engine: BrowserEngine, modifier: Modifier)
         val viewport = area?.let {
             browserViewportOutsideOverlays(it, listOfNotNull(footprint?.bubble, footprint?.panel))
         }
-        if (area == null || viewport != null) {
-            val placement = if (area != null && viewport != null) with(density) {
-                Modifier.absoluteOffset((viewport.left - area.left).toDp(), (viewport.top - area.top).toDp())
-                    .size(viewport.width.toDp(), viewport.height.toDp())
-            } else Modifier.fillMaxSize()
-            AndroidView(factory = {
-                (browser.view.parent as? ViewGroup)?.removeView(browser.view)
-                browser.view
-            }, modifier = placement)
-        }
+        val placement = if (area != null && viewport != null) with(density) {
+            Modifier.absoluteOffset((viewport.left - area.left).toDp(), (viewport.top - area.top).toDp())
+                .size(viewport.width.toDp(), viewport.height.toDp())
+        } else Modifier.size(0.dp)
+        AndroidView(factory = {
+            (browser.view.parent as? ViewGroup)?.removeView(browser.view)
+            browser.view
+        }, modifier = placement, update = {
+            it.visibility = if (viewport != null) View.VISIBLE else View.INVISIBLE
+        })
     }
 }
 

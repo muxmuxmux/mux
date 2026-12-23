@@ -220,7 +220,6 @@ private val PhoneDialInset = 16.dp
 private val PhoneDialKeyDiameter = 72.dp
 private val PhoneDialKeyGap = 12.dp
 internal val PhoneDialCardWidth = PhoneDialKeyDiameter * 3 + PhoneDialKeyGap * 2 + PhoneDialInset * 2
-private val PhoneDialBodyHeight = PhoneDialKeyDiameter * 4 + PhoneDialKeyGap * 3
 private val PhoneDialMinAreaHeight = 540.dp
 
 // On a wide viewport, keep the bottom gutter from growing taller than the Call control.
@@ -263,32 +262,78 @@ fun DialPadPanel(
     }
 
     @Composable
-    fun DialBody() {
-        if (visibleStyle == DialPadStyle.Rotary) {
-            RotaryPhone(
-                canCall = number.isNotEmpty(), onDigit = { onNumber(dialable(number + it)) },
-                onCall = { pick -> onCall(number, pick) }, modifier = sides.dialProbe("rotary"),
-            )
-        } else {
-            DialPadKeys(onKey = { onNumber(dialable(number + it)) }, modifier = sides.dialProbe("keypad"),
-                circular = true, columnSpacing = columnGap, rowSpacing = if (compact) PhoneDialKeyGap else 8.dp,
-                circularKeyDiameter = if (compact) PhoneDialKeyDiameter else DialKeyMinHeight.dp)
-        }
+    fun Keypad() {
+        DialPadKeys(onKey = { onNumber(dialable(number + it)) }, modifier = sides.dialProbe("keypad"),
+            circular = true, columnSpacing = columnGap, rowSpacing = if (compact) PhoneDialKeyGap else 8.dp,
+            circularKeyDiameter = if (compact) PhoneDialKeyDiameter else DialKeyMinHeight.dp)
     }
 
     @Composable
-    fun RegularStyle(modifier: Modifier) {
+    fun Phone(modifier: Modifier, controls: (@Composable () -> Unit)? = null) {
+        RotaryPhone(number.isNotEmpty(), onDigit = { onNumber(dialable(number + it)) },
+            onCall = { pick -> onCall(number, pick) }, modifier = modifier.dialProbe("rotary"),
+            controls = controls)
+    }
+
+    @Composable
+    fun RegularStyle(modifier: Modifier = Modifier) {
         TextButton(onClick = { useKeypad = true }, modifier = modifier.dialProbe("regular-style")) {
             Text("Regular dial pad")
         }
     }
 
-    Column(modifier.fillMaxWidth().padding(top = 8.dp, bottom = if (compact) PhoneDialInset else 8.dp)) {
-        if (showControls && compact) {
-            if (showNumber) NumberText(sides)
-            if (onMessage != null) TextButton(onClick = { onMessage(number) }, enabled = number.isNotEmpty(),
-                modifier = Modifier.align(Alignment.CenterHorizontally).dialProbe("message")) { Text("Text") }
-        } else if (showControls) Row(sides, verticalAlignment = Alignment.CenterVertically) {
+    val showCall = dialCallButtonVisible(visibleStyle, touchExploration)
+
+    @Composable
+    fun BottomControls(rotaryFallback: Boolean = false) {
+        Row(if (compact && showCall) sides.heightIn(min = DialCallDiameter.dp) else sides,
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(columnGap)) {
+            Box(Modifier.size(DialSideButton.dp), contentAlignment = Alignment.Center) {
+                if (number.any(Char::isDigit) && onOpenContact != null) {
+                    IconButton(onClick = { onOpenContact(number) }, modifier = Modifier.size(DialSideButton.dp).dialProbe("contact")) {
+                        Icon(
+                            if (knownContact) Glyphs.Contact else Glyphs.PersonAdd,
+                            contentDescription = if (knownContact) "Open contact profile" else "Add contact",
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+            }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (showCall) DialCallButton(
+                    enabled = number.isNotEmpty(), onCall = { onCall(number, false) }, onLongCall = { onCall(number, true) },
+                    modifier = Modifier.dialProbe("call"), showLabel = compact,
+                ) else if (rotaryFallback) RegularStyle()
+            }
+            DialBackspace(onDelete = { onNumber(number.dropLast(1)) }, onClear = { onNumber("") }, enabled = number.isNotEmpty(),
+                modifier = Modifier.dialProbe("backspace"))
+        }
+    }
+
+    if (compact && showControls) {
+        if (visibleStyle == DialPadStyle.Rotary) {
+            Phone(modifier) {
+                Column(Modifier.fillMaxWidth().padding(bottom = PhoneDialInset)) {
+                    // Touch exploration keeps Call and the keypad switch separately reachable.
+                    if (showCall) RegularStyle(Modifier.align(Alignment.CenterHorizontally))
+                    BottomControls(rotaryFallback = true)
+                }
+            }
+        } else {
+            Surface(modifier.dialProbe("floating-keypad-surface"), shape = RoundedCornerShape(16.dp),
+                tonalElevation = 3.dp, shadowElevation = 4.dp) {
+                Column(Modifier.fillMaxWidth().padding(vertical = PhoneDialInset)) {
+                    Keypad()
+                    Spacer(Modifier.height(PhoneDialPadGap))
+                    BottomControls()
+                }
+            }
+        }
+        return
+    }
+
+    Column(modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        if (showControls) Row(sides, verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(DialSideButton.dp))
             Box(Modifier.weight(1f)) {
                 if (showNumber) NumberText(Modifier.fillMaxWidth())
@@ -301,42 +346,10 @@ fun DialPadPanel(
         matches?.invoke(this)
         if (showControls) {
             Spacer(Modifier.height(8.dp))
-            if (compact) {
-                Column(Modifier.fillMaxWidth().heightIn(min = PhoneDialBodyHeight),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    DialBody()
-                    if (visibleStyle == DialPadStyle.Rotary) RegularStyle(Modifier)
-                }
-            } else {
-                DialBody()
-            }
-            val showCall = dialCallButtonVisible(visibleStyle, touchExploration)
-            Spacer(Modifier.height(if (compact) PhoneDialPadGap else 16.dp))
-            Row(if (compact) sides.heightIn(min = DialCallDiameter.dp) else sides,
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(columnGap)) {
-                Box(Modifier.size(DialSideButton.dp), contentAlignment = Alignment.Center) {
-                    if (number.any(Char::isDigit) && onOpenContact != null) {
-                        IconButton(onClick = { onOpenContact(number) }, modifier = Modifier.size(DialSideButton.dp).dialProbe("contact")) {
-                            Icon(
-                                if (knownContact) Glyphs.Contact else Glyphs.PersonAdd,
-                                contentDescription = if (knownContact) "Open contact profile" else "Add contact",
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-                    }
-                }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (showCall) DialCallButton(
-                        enabled = number.isNotEmpty(), onCall = { onCall(number, false) }, onLongCall = { onCall(number, true) },
-                        modifier = Modifier.dialProbe("call"), showLabel = compact,
-                    )
-                }
-                DialBackspace(onDelete = { onNumber(number.dropLast(1)) }, onClear = { onNumber("") }, enabled = number.isNotEmpty(),
-                    modifier = Modifier.dialProbe("backspace"))
-            }
-            if (!compact && visibleStyle == DialPadStyle.Rotary) {
-                RegularStyle(Modifier.align(Alignment.CenterHorizontally))
-            }
+            if (visibleStyle == DialPadStyle.Rotary) Phone(sides) else Keypad()
+            Spacer(Modifier.height(16.dp))
+            BottomControls()
+            if (visibleStyle == DialPadStyle.Rotary) RegularStyle(Modifier.align(Alignment.CenterHorizontally))
         }
     }
 }
@@ -437,15 +450,13 @@ internal fun DialSearch(
             // The tail padding lets even the last row scroll above the card.
             DialSearchResults(rows, recent, empty, onQuery, onMessage, onCall,
                 Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = reserved))
-            if (showControls) Surface(
+            if (showControls) DialPadPanel(
+                input, onNumber = onQuery, onCall = onCall, style = style,
+                onOpenContact = onOpenContact, knownContact = knownContact, compact = true, showNumber = false,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(start = PhoneDialPadGap, end = PhoneDialPadGap, bottom = bottomInset)
                     .widthIn(max = PhoneDialCardWidth).fillMaxWidth().onSizeChanged { padHeight = it.height }.dialProbe("floating-dial"),
-                shape = RoundedCornerShape(16.dp), tonalElevation = 3.dp, shadowElevation = 4.dp,
-            ) {
-                DialPadPanel(input, onNumber = onQuery, onCall = onCall, onMessage = onMessage, style = style,
-                    onOpenContact = onOpenContact, knownContact = knownContact, compact = true, showNumber = false)
-            }
+            )
         }
     } else {
         Column(modifier.fillMaxWidth()) {
