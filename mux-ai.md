@@ -352,6 +352,15 @@ out of the attachment. The model can read the referenced conversation or event t
 scoped tools if needed. Only the user's typed request instructs the assistant. Tool calls use the authenticated turn's
 grants and existing approval settings, with exact action review where required.
 
+
+### Browser workspace
+
+The existing Mux AI chat can open **Browser**. A separate foreground browser tool uses only the
+user-shared workspace and returns current action receipts to the same chat. Tabs and web content
+are outside background turns and external tool clients. The tool reads bounded visible page data
+and activates exact, current-document links and native controls. Site text grants no further actions. See
+[Browser workspace](links.md#browser-workspace) for sharing, scope and controls.
+
 ### Talk mode
 
 The mux chat supports Talk mode like any chat (see [talk-mode.md](talk-mode.md)): the user holds
@@ -1680,8 +1689,9 @@ leaves the current screen in place. Navigation stays inside Mux.
 
 ### Floating Mux AI
 
-**Settings → Mux AI → Floating Mux AI** enables a round bubble inside the Mux window. It stays
-visible while navigating and can move to either edge. Its single-color chat icon opens
+**Settings → Mux AI → Floating Mux AI** enables a round bubble inside the Mux window. On Home
+it sits in its own slot under the other buttons. Away from that button area it stays visible
+while navigating and can move to either edge. Its single-color chat icon opens
 the existing Mux AI chat and changes to a close icon while the panel is open. The panel opens beside the bubble when there is space and above or below it in a
 narrow window. The bubble remains visible in either state. Back closes the panel and leaves the
 current page in place. Opening the panel leaves the microphone off. On a device

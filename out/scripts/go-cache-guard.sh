@@ -10,6 +10,6 @@ used_kib=$(du -sk "$cache" 2>/dev/null | cut -f1)
 used_gib=$((used_kib / 1048576))
 if [ "$used_gib" -ge "$limit_gib" ]; then
     echo "warning: Go build cache $cache is ${used_gib} GiB (limit ${limit_gib} GiB)." >&2
-    echo "warning: trim it with 'go clean -cache' (regenerable) before builds fill the disk." >&2
+    echo "warning: preview stale Go objects with 'clean-now --dry-run --only caches'." >&2
 fi
 exit 0

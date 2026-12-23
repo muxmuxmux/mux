@@ -548,8 +548,11 @@ internal fun HubScreen(
     val canDial = platformCapabilities.dialPad && (phoneRole == PhoneRoleState.Held || dialer != null)
     val hubButtonList = hubButtons(canDial)
     val showHubButtons = !selection.active && !photos && !calendar && !scheduled && !phonePadShown
-    val hubButtonsHide = remember { HubButtonsScrollHide() }
-    LaunchedEffect(session.searching, channel) { hubButtonsHide.show() }
+    val foreground by AppForeground.visible.collectAsState()
+    val acceptsHubScroll = foreground && hubPageActive && showHubButtons && !session.searching
+    val hubButtonsHide = rememberHubButtonsScrollHide(acceptsHubScroll, profileId, channel?.key, workspaceDetail)
+    val muxAIDock = LocalHubMuxAIDock.current.takeIf { screenActive && hubPageActive && showHubButtons }
+    val hubButtonSpace = if (showHubButtons) hubButtonsClearance(hubButtonList.size + if (muxAIDock != null) 1 else 0) else 0.dp
     // A button's surface in the hub (search, the dial pad) keeps the stack away until it closes.
     val stackShown = hubButtonsShown(showHubButtons, session.searching, hubButtonsHide.visible)
     val refresher = remember { HubRefresher() }
@@ -825,7 +828,7 @@ internal fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (showHubButtons) HubButtonStack(hubButtonList, stackShown, onClick = { button ->
+        if (showHubButtons) HubButtonStack(hubButtonList, stackShown, muxAIDock = muxAIDock, onClick = { button ->
             when (button) {
                 HubButton.Search -> { dialPadRequested = false; openSearch() }
                 HubButton.New -> onNewConversation()
@@ -922,7 +925,7 @@ internal fun HubScreen(
                     numberInSearchField = true,
                 )
                 followUpFilter -> LazyColumn(Modifier.fillMaxSize(), state = listState,
-                    contentPadding = PaddingValues(bottom = if (showHubButtons) hubButtonsClearance(hubButtonList.size) else 0.dp)) {
+                    contentPadding = PaddingValues(bottom = hubButtonSpace)) {
                     if (followUps.isNotEmpty()) item(key = "followups-ai-context") {
                         key(scopedProfile, followUpScope, followUpQuery) {
                             FollowUpAIContext(followUps, onOpenFollowUp)
@@ -1069,7 +1072,7 @@ internal fun HubScreen(
                     }
                     val now = MinuteClock.now
                     LazyColumn(pullable, state = listState,
-                        contentPadding = PaddingValues(bottom = if (showHubButtons) hubButtonsClearance(hubButtonList.size) else 0.dp)) {
+                        contentPadding = PaddingValues(bottom = hubButtonSpace)) {
                         if (pins.isNotEmpty() || stripStories.isNotEmpty() || stripNearby.isNotEmpty() || stripSteam.isNotEmpty() ||
                             stripOnline.isNotEmpty()) item(key = "pin-strip") {
                             PinStrip(pins, api,

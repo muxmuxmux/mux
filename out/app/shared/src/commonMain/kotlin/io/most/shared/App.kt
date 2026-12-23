@@ -42,6 +42,8 @@ sealed interface Screen {
     @Serializable
     data object Accounts : Screen
     @Serializable
+    data object Browser : Screen
+    @Serializable
     data class EmailExportImport(val itemId: Long) : Screen
 
     @Serializable
@@ -237,6 +239,16 @@ fun App(
     val muxChat = remember(api, profiles.active, profiles.switches, IncognitoState.on) { MuxAIChatState() }
     LoadMuxAIChatProviders(api, muxChat)
     BindMuxAIAppNavigation(api, profiles, stack, muxChat, floatingMuxAIState)
+    fun browserVisible() = stack.top.screen == Screen.Browser ||
+        stack.top.screen == Screen.Hub && home.selected == RailView.Browser.layoutKey
+    var openedBrowser by remember(api) { mutableStateOf(false) }
+    val browserFactory = if (openedBrowser || browserVisible()) rememberBrowserEngineFactory() else null
+    androidx.compose.runtime.SideEffect { if (browserVisible()) openedBrowser = true }
+    val browser = remember(browserFactory, profiles.active, profiles.switches, IncognitoState.revision) {
+        BrowserWorkspace(browserFactory)
+    }
+    androidx.compose.runtime.DisposableEffect(browser) { onDispose { browser.close() } }
+    BindMuxAIBrowser(api, profiles, browser, ::browserVisible)
     // The full-screen media viewer (views.md "Media viewer"); its Forward is scoped to the active profile.
     MediaViewerHost(api, profiles.scopeId)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
@@ -366,11 +378,13 @@ fun App(
     }
     androidx.compose.runtime.DisposableEffect(api) { onDispose { FloatingMuxAIPage.publish(null, null) } }
     val messageSpeech = androidx.compose.runtime.remember(api) { MessageSpeechState() }
-    val floatingFootprint = remember { if (platformCapabilities.macSystemSources) FloatingMuxAIFootprint() else null }
+    val floatingFootprint = remember { FloatingMuxAIFootprint() }
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalMessageSpeech provides messageSpeech,
         LocalMuxPageRoute provides pageRoute,
         LocalFloatingMuxAIPreference provides floatingMuxAI,
+        LocalHubMuxAIDock provides remember(api) { HubMuxAIDock() }
+            .takeIf { floatingMuxAI.enabled || floatingMuxAIState.navigationConversation != null },
         LocalMuxAIChat provides muxChat,
         LocalFloatingMuxAIFootprint provides floatingFootprint,
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
@@ -404,6 +418,7 @@ fun App(
                 when (view) {
                     RailView.Map -> push(Screen.GraphMap())
                     RailView.Network -> push(Screen.GraphNetwork())
+                    RailView.Browser -> push(Screen.Browser)
                     else -> Unit
                 }
             }
@@ -514,6 +529,10 @@ fun App(
                                                 ReportMuxPageId(Screen.GraphMap().muxPageId())
                                                 render(Screen.GraphMap())
                                             }
+                                            RailView.Browser -> {
+                                                ReportMuxPageId(Screen.Browser.muxPageId())
+                                                render(Screen.Browser)
+                                            }
                                             RailView.Network -> {
                                                 ReportMuxPageId(Screen.GraphNetwork().muxPageId())
                                                 render(Screen.GraphNetwork())
@@ -558,6 +577,7 @@ fun App(
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
                             RailView.Network -> push(Screen.GraphNetwork())
+                            RailView.Browser -> push(Screen.Browser)
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
                     },
@@ -715,6 +735,9 @@ fun App(
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { openPerson(it) })
+                Screen.Browser -> BrowserScreen(browser, screenActive, onBack = {
+                    if (stack.top.screen == Screen.Browser) pop() else changeHome(home.backToHome())
+                }, onShare = floatingMuxAIState::open)
                 is Screen.GraphNetwork -> androidx.compose.runtime.key(api, profiles.active) {
                     GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
                         onOpenNameGroup = { id, title, merged ->
@@ -761,7 +784,8 @@ fun App(
                 LocalSendHost(api) { id, title -> push(Screen.Channel(id, title)) }
                 // What another app shared: the Share to chooser, or straight to a Direct Share target.
                 ShareHost(api)
-                AppFloatingMuxAI(api, floatingMuxAI.enabled || floatingMuxAIState.navigationConversation != null, floatingMuxAIState)
+                AppFloatingMuxAI(api, floatingMuxAI.enabled || floatingMuxAIState.navigationConversation != null ||
+                    browserVisible() && browser.sharing, floatingMuxAIState)
             }
         }
     } } }

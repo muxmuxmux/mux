@@ -134,6 +134,7 @@ internal fun Screen.muxPageId(): String = when (this) {
     Screen.People -> "people"
     Screen.PeopleDirectory -> "people-directory"
     Screen.GraphSettings -> "graph-settings"
+    Screen.Browser -> "browser"
     is Screen.GraphMap -> "graph-map"
     is Screen.GraphNetwork -> "graph-network"
     is Screen.GPhotosTimeline -> "gphotos-timeline"

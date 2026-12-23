@@ -6,20 +6,27 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -68,6 +75,44 @@ internal fun hubButtons(canDial: Boolean): List<HubButton> = buildList {
 internal fun hubButtonsShown(available: Boolean, searching: Boolean, scrolledUp: Boolean): Boolean =
     available && !searching && scrolledUp
 
+internal val LocalHubMuxAIDock = compositionLocalOf<HubMuxAIDock?> { null }
+
+/** The active Hub supplies the position of the one launcher drawn by AppFloatingMuxAI. */
+internal class HubMuxAIDock {
+    private var owner: Any? = null
+    var attached by mutableStateOf(false)
+        private set
+    var bounds by mutableStateOf<Rect?>(null)
+        private set
+
+    fun attach(slot: Any) {
+        owner = slot
+        bounds = null
+        attached = true
+    }
+
+    fun position(slot: Any, rect: Rect) {
+        if (owner === slot) bounds = rect
+    }
+
+    fun detach(slot: Any) {
+        if (owner !== slot) return
+        owner = null
+        bounds = null
+        attached = false
+    }
+}
+
+@Composable
+private fun HubMuxAISlot(dock: HubMuxAIDock) {
+    val slot = remember(dock) { Any() }
+    DisposableEffect(dock, slot) {
+        dock.attach(slot)
+        onDispose { dock.detach(slot) }
+    }
+    Box(Modifier.size(HubButtonSize).onGloballyPositioned { dock.position(slot, it.boundsInWindow()) })
+}
+
 /** The room the list keeps below its last row so a stack of [count] buttons never covers it. */
 internal fun hubButtonsClearance(count: Int): Dp =
     if (count == 0) 0.dp else HubButtonSize * count + HubButtonGap * (count - 1) + HubButtonMargin * 2
@@ -82,21 +127,27 @@ internal fun HubButtonStack(
     onClick: (HubButton) -> Unit,
     modifier: Modifier = Modifier,
     onPlaced: ((HubButton, Rect) -> Unit)? = null,
+    muxAIDock: HubMuxAIDock? = null,
 ) {
-    AnimatedVisibility(visible, modifier, enter = slideInVertically { it / 2 } + fadeIn(),
-        exit = slideOutVertically { it / 2 } + fadeOut()) {
-        Column(verticalArrangement = Arrangement.spacedBy(HubButtonGap), horizontalAlignment = Alignment.End) {
-            for (button in buttons.asReversed()) {
-                val placed = if (onPlaced == null) Modifier else Modifier.onGloballyPositioned { onPlaced(button, it.boundsInRoot()) }
-                FloatingActionButton(onClick = { onClick(button) }, modifier = placed.size(HubButtonSize), shape = CircleShape) {
-                    when (button) {
-                        HubButton.Search -> Icon(Glyphs.Search, contentDescription = button.label, modifier = Modifier.size(24.dp))
-                        HubButton.New -> Icon(Glyphs.Add, contentDescription = button.label, modifier = Modifier.size(24.dp))
-                        HubButton.DialPad -> Icon(Glyphs.DialPad, contentDescription = button.label, modifier = Modifier.size(24.dp))
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        AnimatedVisibility(visible, Modifier.clipToBounds(),
+            enter = slideInVertically { it / 2 } + fadeIn(),
+            exit = slideOutVertically { it / 2 } + fadeOut()) {
+            Column(Modifier.padding(bottom = if (muxAIDock == null) 0.dp else HubButtonGap),
+                verticalArrangement = Arrangement.spacedBy(HubButtonGap), horizontalAlignment = Alignment.End) {
+                for (button in buttons.asReversed()) {
+                    val placed = if (onPlaced == null) Modifier else Modifier.onGloballyPositioned { onPlaced(button, it.boundsInRoot()) }
+                    FloatingActionButton(onClick = { onClick(button) }, modifier = placed.size(HubButtonSize), shape = CircleShape) {
+                        when (button) {
+                            HubButton.Search -> Icon(Glyphs.Search, contentDescription = button.label, modifier = Modifier.size(24.dp))
+                            HubButton.New -> Icon(Glyphs.Add, contentDescription = button.label, modifier = Modifier.size(24.dp))
+                            HubButton.DialPad -> Icon(Glyphs.DialPad, contentDescription = button.label, modifier = Modifier.size(24.dp))
+                        }
                     }
                 }
             }
         }
+        if (muxAIDock != null) HubMuxAISlot(muxAIDock)
     }
 }
 
@@ -104,18 +155,27 @@ internal fun HubButtonStack(
  * Hides the stack while the list scrolls down and shows it when it scrolls up, like a standard
  * floating button. Small movements are ignored.
  */
-internal class HubButtonsScrollHide(private val threshold: Float = 8f) : NestedScrollConnection {
+internal class HubButtonsScrollHide(private val acceptsScroll: Boolean = true, private val threshold: Float = 8f) : NestedScrollConnection {
     var visible by mutableStateOf(true)
         private set
 
-    fun show() { visible = true }
-
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (!acceptsScroll || source != NestedScrollSource.UserInput) return Offset.Zero
         val dy = consumed.y
         if (dy < -threshold) visible = false
         else if (dy > threshold) visible = true
         return Offset.Zero
     }
+}
+
+@Composable
+internal fun rememberHubButtonsScrollHide(
+    acceptsScroll: Boolean,
+    profile: String?,
+    channel: String?,
+    workspaceDetail: Screen?,
+): HubButtonsScrollHide = remember(acceptsScroll, profile, channel, workspaceDetail) {
+    HubButtonsScrollHide(acceptsScroll = acceptsScroll)
 }
 
 /**

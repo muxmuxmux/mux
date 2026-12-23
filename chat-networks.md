@@ -121,6 +121,10 @@ them into the network's own action. Each one is sent only when the user taps it.
   text. A person who left the room or an unavailable sending account requires a fresh selection.
   Signal needs the person's account identifier (ACI). Telegram needs the person's access hash
   under the sending account. The picker reads these from existing sync data.
+- **Reaction details** use the reactors attached to stored native events, including bridged chats
+  and Steam. They use the original conversation, account and active profile. Device Sync and
+  archived chat projections have no reaction roster. A source that supplies only a total can show
+  that count, and the user's own reaction when confirmed by the source.
 - On a network that allows one reaction per person, a new reaction replaces the user's previous
   one; bridgev2 redacts the old reaction itself.
 - **Keep deleted messages** is local to this device. It applies to confirmed **Delete for everyone**

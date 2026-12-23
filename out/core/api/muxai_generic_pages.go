@@ -9,6 +9,7 @@ var muxAIGenericPageLabels = map[string]string{
 	"blast":                   "Blast",
 	"broadcast":               "Broadcast",
 	"broadcasts":              "Broadcasts",
+	"browser":                 "Browser",
 	"calendar":                "Calendar",
 	"calendar-date":           "Calendar date",
 	"calendar-event-details":  "Calendar event details",

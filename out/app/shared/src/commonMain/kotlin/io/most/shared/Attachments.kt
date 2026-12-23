@@ -182,6 +182,10 @@ fun ComposerMediaButtons(
     shareKey: String? = null,
     /** False while the chat's features are still loading, so shared files wait for the real ones. */
     mediaKnown: Boolean = true,
+    immediatePreview: Boolean = false,
+    immediateQuote: () -> Item? = { null },
+    onImmediatePreview: (String?) -> Unit = {},
+    restoreImmediateQuote: (String?) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val profiles = LocalProfiles.current
@@ -227,17 +231,75 @@ fun ComposerMediaButtons(
             e.rethrowCancellation()
             return ComposerAttachmentResult(error = e.message ?: "This chat couldn’t be opened.")
         }
-        val result = submitComposerAttachments(destination, entries, text, reply, textAfterFiles, ::current,
-            sendFile = { entry, caption, quoted ->
-                val sendFile: suspend () -> Item = {
-                    api.sendMedia(destination, entry.kind, entry.file, caption, quoted, profileId, stillCurrent = ::current)
+        val previews = api.immediateChatSends
+        val attempts = mutableMapOf<Long, ImmediateChatSend>()
+        val dispatching = mutableSetOf<String>()
+        val finished = mutableSetOf<String>()
+        val route = draft.route?.account?.takeIf { draft.previewSubmission && immediatePreview && conversationId != null }?.let {
+            ImmediateChatRoute(destination, it, profileId ?: EverythingProfileId)
+        }
+        if (route != null) {
+            val captionIndex = if (textAfterFiles || text.isEmpty()) -1 else entries.indexOfFirst { it.second.caption }
+            val quoteSummary = immediateQuote()?.takeIf { it.nativeId == reply }?.summary
+            try {
+                entries.forEachIndexed { index, (entry, _) ->
+                    attempts[entry.id] = previews.add(route, text.takeIf { index == captionIndex }.orEmpty(),
+                        entry.file, quoteSummary.takeIf { index == 0 })
                 }
-                entry.clipboard?.send(sendFile) ?: sendFile()
-            },
-            sendText = { api.sendMessage(destination, it, profileId = profileId) },
-            onAccepted = { draft.remove(it.id) }, onUnconfirmed = { draft.markUnconfirmed(it.id) })
+                if (text.isNotEmpty() && captionIndex < 0) attempts[0] = previews.add(route, text)
+            } catch (e: CoreError) {
+                attempts.values.forEach(previews::remove)
+                return ComposerAttachmentResult(error = e.message, quote = reply)
+            }
+            onImmediatePreview(reply)
+        }
+
+        suspend fun submitAttempt(attempt: ImmediateChatSend?, send: suspend (() -> Unit) -> Item): Item {
+            return try {
+                send { attempt?.let { dispatching.add(it.id) } }.also { item ->
+                    attempt?.let { previews.acknowledged(it, item); finished.add(it.id) }
+                }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                attempt?.let {
+                    if ((e as? CoreError)?.code == NotQueued) previews.rejected(it, e.message.orEmpty())
+                    else previews.unconfirmed(it)
+                    finished.add(it.id)
+                }
+                throw e
+            }
+        }
+
+        suspend fun sendBatch(): ComposerAttachmentResult =
+            submitComposerAttachments(destination, entries, text, reply, textAfterFiles, ::current,
+                sendFile = { entry, caption, quoted ->
+                    val sendFile: suspend () -> Item = {
+                        val attempt = attempts[entry.id]
+                        submitAttempt(attempt) { started ->
+                            api.sendMedia(destination, entry.kind, entry.file, caption, quoted, profileId,
+                                stillCurrent = ::current, immediate = attempt, onDispatch = started)
+                        }
+                    }
+                    entry.clipboard?.send(sendFile) ?: sendFile()
+                },
+                sendText = { body ->
+                    val attempt = attempts[0]
+                    submitAttempt(attempt) { started ->
+                        started()
+                        api.sendMessage(destination, body, profileId = profileId, immediate = attempt)
+                    }
+                },
+                onAccepted = { if (route == null) draft.remove(it.id) else it.clipboard?.discard() },
+                onUnconfirmed = { if (route == null) draft.markUnconfirmed(it.id) })
+        val result = try {
+            if (route == null) sendBatch() else previews.submitInOrder(route, ::sendBatch)
+        } finally {
+            attempts.values.filter { it.id !in finished }.forEach {
+                if (it.id in dispatching) previews.unconfirmed(it) else previews.remove(it)
+            }
+        }
         if (currentDraft === draft && result.accepted > 0) {
-            currentAccept?.invoke(reply, result.textItem != null) ?: currentSent()
+            currentAccept?.invoke(reply.takeIf { route == null }, result.textItem != null) ?: currentSent()
         }
         return result
     }
@@ -246,6 +308,8 @@ fun ComposerMediaButtons(
     }
     androidx.compose.runtime.SideEffect {
         attachmentDraft?.submit = if (canAttach && mediaKnown) ::submitFiles else null
+        attachmentDraft?.immediate = immediatePreview && conversationId != null && attachmentDraft?.route?.chat == conversationId
+        attachmentDraft?.restoreQuote = restoreImmediateQuote
     }
 
     // The inline voice panel (views.md "Voice"). Switching the chat or the Send channel discards it.

@@ -380,6 +380,11 @@ Events:
 - `muxai.navigation` carries only `conversation_id`, `turn_id` and `profile_id`.
   The app receives it only for an authorized interactive navigation request, obtains the
   destination through `muxai.take_navigation` and checks that the requesting chat is still open.
+- `muxai.browser_request` carries only `request_id` and `profile_id`. The Browser screen first sets
+  the profile's foreground share through `muxai.browser_access`. It claims a typed request once through
+  `muxai.browser_take` and returns its constrained result through `muxai.browser_complete`. Core ties
+  claims to the live user turn and sharing epoch. Browser page observations are untrusted, transient
+  model input. The timeline retains the action receipt.
 - `muxai.rule_group` carries `rule_id`, `profile_id`, `group_by`, `key`, `window_ms`,
   `conversation_id` and `item_id`. The app folds that item's notification into one notification per
   `key`.
@@ -1176,6 +1181,11 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   In an existing GitHub thread the response includes the saved native comment item. Its `send_status` is
   `failed` for a definite failure and `uncertain` if the post could have landed without
   an exact comment ID. A confirmed ID updates the same local item;
+- `channel.reactions` takes `conversation_id`, `profile_id` and the local `item_ids` of a message
+  or its grouped media. It returns reaction keys, counts, known names and optional saved avatars.
+  The read is scoped to the original account and conversation and excludes removed and unconfirmed
+  reactions. A bucket reports when it has reactions whose actors are unavailable. The request uses
+  stored evidence and produces no network action.
 - `channel.thread_counts` takes `conversation_id`, `profile_id` and a bounded list of local
   `item_ids`. It returns counts keyed by root native ID for these roots in the exact conversation.
   `channel.thread_items` takes the same conversation and profile, a `root_id`, and optional

@@ -262,6 +262,21 @@ item. Select **Always Allow** for the verified app if macOS offers it. Later rel
 same signing requirement. The updater leaves the Keychain item, data, and login item settings
 to macOS and the user.
 
+For a coordinated package that has already passed release verification, request the
+ordinary update from its clean, signed checkout with `update-macos.py request
+--staged-bundle /path/to/mux.app`. The updater checks the installed baseline, the
+packaged Core revision and enrolled signer, the Store and Graph migration sources,
+and the fresh offline database and SQLite dependency fingerprints before promoting
+the staged bundle. It reuses the ordinary atomic swap and previous-bundle rollback
+once the app and helper have stopped. An equivalent-schema update needs neither a
+second build nor a cold copy of the live data.
+
+If the ordinary updater still names an older release after a successful coordinated
+protected install, run `update-macos.py reconcile-protected /path/to/verified-installed.json`
+from the primary checkout. It verifies the completed pair, the signed installed
+app and its protected predecessor, and both offline schema proofs. It then records
+the installed release for ordinary updates without swapping or stopping the app.
+
 A change to the Store or Graph migration definitions, the fresh offline schema, or the
 packaged SQLite dependency requires the manual release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
 on a copy and verifies the resulting schema before adopting the new baseline.
@@ -278,6 +293,9 @@ older managed bundles of that baseline or exact copies of retained bundles. It l
 rollback slot, databases and sidecars, cold snapshots, updater files, and release evidence in place.
 The updater logs the before and after free-space readings. Slots without completion evidence and
 bundles whose identity, containment, or use is uncertain require operator review.
+Keep recovery clones on the application volume. File allocations reported across
+APFS clones can include shared blocks. Use the volume's available bytes for build
+admission and measure the change after an authorized retirement to report reclaimed space.
 
 The installer verifies that the installed bundle matches a signed source release before
 enabling updates. See [the operator commands](out/scripts/update-macos.py). The

@@ -698,6 +698,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             ) {
             ChatMessageTimeline(
                 state = listState, reveal = reveal, topClearance = if (pinned != null) TrackingPillClearance else 0.dp,
+                outgoing = immediateChatPreviews(api, conv?.let {
+                    listOf(ImmediateChatRoute(conversationId, it.accountId, profileId ?: EverythingProfileId))
+                }.orEmpty(), items),
+                dismissOutgoing = api.immediateChatSends::remove,
                 modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
             ) { keyedRows(rowKeys) {
                 val isGroup = conv?.kind != "dm"
@@ -911,7 +915,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 scope.launch { if (reloadLatest()) toNewest() }
                             },
                             talkGroup = conv?.kind == "group", talkMux = muxAI != null,
-                            shareKey = ShareDestination.Chat(conversationId).key, mediaKnown = features.known || threadWithoutFiles)
+                            shareKey = ShareDestination.Chat(conversationId).key, mediaKnown = features.known || threadWithoutFiles,
+                            immediatePreview = features.composerPreview, immediateQuote = { replyingTo },
+                            onImmediatePreview = { quoted ->
+                                if (replyingTo?.nativeId == quoted) replyingTo = null
+                                toNewest()
+                            },
+                            restoreImmediateQuote = { native ->
+                                if (replyingTo == null && native != null) replyingTo = items.firstOrNull { it.nativeId == native }
+                            })
                     }
                 },
                 talkTextLimit = features.maxTextLength,
@@ -940,6 +952,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     val replyTo = replyingTo
                     val edit = editing
                     val mail = emailReply
+                    val immediateRoute = channel.takeIf {
+                        features.composerPreview && edit == null && mail == null && floating == null && mentions == null
+                    }?.let { ImmediateChatRoute(it.id, it.accountId, profileId ?: EverythingProfileId) }
+                    var mayRestore = immediateRoute == null
                     replyingTo = null
                     editing = null
                     emailReply = null
@@ -953,6 +969,15 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                         null
                                     }
                                     floating != null -> floating.send(api, conversationId, text)
+                                    immediateRoute != null -> {
+                                        toNewest()
+                                        try {
+                                            api.sendImmediateComposerText(immediateRoute, text, replyTo, openedAccountId())
+                                        } catch (e: CoreError) {
+                                            mayRestore = e.code == NotQueued
+                                            throw e
+                                        }
+                                    }
                                     else -> api.sendMessage(conversationId, text, replyTo?.nativeId, mentions, profileId,
                                         openedAccountId = openedAccountId().takeIf { mentions == null })
                                 }
@@ -968,10 +993,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             },
                             onRejected = { message ->
                                 error = message
-                                if (draft.isEmpty()) draftState.setComposerText(original, originalMentions)
-                                replyingTo = replyTo
-                                editing = edit
-                                emailReply = mail
+                                if (mayRestore && profileNow == profileId && draft.isEmpty() &&
+                                    replyingTo == null && editing == null && emailReply == null
+                                ) {
+                                    draftState.setComposerText(original, originalMentions)
+                                    replyingTo = replyTo
+                                    editing = edit
+                                    emailReply = mail
+                                }
                             },
                         )
                     }

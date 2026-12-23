@@ -62,12 +62,15 @@ func TestCalendarReminderArtworkTracksOwnerRevisionAndInvalidation(t *testing.T)
 	if err != nil || event["avatar_key"] != initial {
 		t.Fatalf("live key = %v, want %+v (%v)", event["avatar_key"], initial, err)
 	}
+	if event["profile_id"] != initial.ProfileID {
+		t.Fatalf("notice owner = %v, want %q", event["profile_id"], initial.ProfileID)
+	}
 	raw, _ := json.Marshal(notice)
 	if err := c.Store.SetPref(c.ctx, calendarNoticeScope, notice.key(), string(raw)); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := c.pendingCalendarNotices()
-	if err != nil || len(pending) != 1 || pending[0]["avatar_key"] != initial {
+	if err != nil || len(pending) != 1 || pending[0]["avatar_key"] != initial || pending[0]["profile_id"] != initial.ProfileID {
 		t.Fatalf("pending keys = %v, want %+v (%v)", pending, initial, err)
 	}
 

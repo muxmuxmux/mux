@@ -41,6 +41,32 @@ against Google Safe Browsing is off by default.
   touches itself, a long-press is handed to the page for a moment to ask; if the page has not
   reported a link by then, nothing opens.
 
+## Browser workspace
+
+**Browser** in the left sidebar opens a web workspace inside Mux. It has an address field,
+separate tabs, Back, Forward, Reload, and a close action for each tab. A link opened through the
+ordinary chat link commands still uses the configured manual route. The workspace accepts HTTPS
+web addresses and stays separate from provider sign-in, import, and email viewers. Mux keeps the
+tabs within the app session and closes them on a profile switch. Each tab starts with its own
+isolated browser storage. A native host that cannot isolate
+browser data leaves the workspace unavailable on that device.
+
+The workspace offers a per-tab **Share with Mux AI** control and a visible **Stop sharing** action.
+Mux AI can open the workspace from its normal chat. With a shared tab and a direct request in the
+foreground chat, it can list, open, select and close workspace tabs, navigate to the exact HTTPS
+address the user supplied, and go back, forward, reload, scroll, or read. A direct click request
+can follow a visible HTTPS link or activate a native disclosure or popover control. A link
+that opens a new tab gets an isolated workspace tab. Sharing follows the tab's current origin. A tab on a different origin needs its
+own share action before the assistant can read it. Switching profile, leaving the foreground,
+closing the workspace, or pressing Stop ends access. Browser sign-in, form submission, provider
+exports and downloads are outside the assistant browser tools.
+
+A browser read returns a limited snapshot of text and accessible link names visible in the main
+document, with references for visible controls. Mux treats that content as untrusted data and keeps browser storage, form values and
+frame contents out of the snapshot. Element references are tied to the shared tab, its current
+document and latest snapshot. Mux checks the link or control again before activating it. The workspace keeps
+the browser visible while Mux AI uses it, with the running chat available in its floating panel.
+
 ## Suspicious links
 
 Every link is checked on the device when it is tapped or long-pressed. The checks are modelled on

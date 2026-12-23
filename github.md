@@ -317,6 +317,8 @@ This uses that account's existing lookup budget and cooldown.
 GitHub allows 5,000 REST requests an hour per user, a GraphQL point budget, and secondary limits on
 bursts and content creation. `mux` stays far below them:
 
+  **Reactions** shows those counts and your own recorded reactions. The synchronized GitHub
+  data supplies totals for the other reactions.
 - Every read is conditional: `If-Modified-Since` for the inbox and `If-None-Match` (ETag) for
   threads, so unchanged answers are `304` and free.
 - Requests of one account run one at a time, never in parallel.

@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
@@ -143,13 +144,15 @@ internal fun FloatingMuxDock.panel(
     desiredWidth: Int, desiredHeight: Int, minimumSideWidth: Int,
 ): FloatingMuxFrame? {
     val viewport = height - top - gap * 2
-    val beside = width - bubble.width - gap * 3
-    if (beside >= minimumSideWidth) {
-        val w = minOf(desiredWidth, beside)
+    val leftWidth = bubble.x - gap * 2
+    val rightWidth = width - bubble.right - gap * 2
+    if (maxOf(leftWidth, rightWidth) >= minimumSideWidth) {
+        val placeLeft = if (right) leftWidth >= minimumSideWidth else rightWidth < minimumSideWidth
+        val w = minOf(desiredWidth, if (placeLeft) leftWidth else rightWidth)
         val h = minOf(desiredHeight, viewport)
         if (h <= 0) return null
         val y = (bubble.bottom - h).coerceIn(top + gap, height - gap - h)
-        return FloatingMuxFrame(if (right) bubble.x - gap - w else bubble.right + gap, y, w, h)
+        return FloatingMuxFrame(if (placeLeft) bubble.x - gap - w else bubble.right + gap, y, w, h)
     }
     val above = bubble.y - top - gap * 2
     val below = height - bubble.bottom - gap * 2
@@ -169,6 +172,16 @@ internal fun FloatingMuxFrame.dock(viewportWidth: Int, viewportHeight: Int, top:
     FloatingMuxDock(x + width / 2 >= viewportWidth / 2,
         ((y - top - gap).toFloat() / (viewportHeight - top - height - gap * 2).coerceAtLeast(1)).coerceIn(0f, 1f))
 
+internal fun hubMuxAIFrame(bounds: Rect, viewport: Offset, width: Int, height: Int): FloatingMuxFrame? {
+    val x = (bounds.left - viewport.x).roundToInt()
+    val y = (bounds.top - viewport.y).roundToInt()
+    val w = bounds.width.roundToInt()
+    val h = bounds.height.roundToInt()
+    return FloatingMuxFrame(x, y, w, h).takeIf {
+        w > 0 && h > 0 && x >= 0 && y >= 0 && it.right <= width && it.bottom <= height
+    }
+}
+
 @Composable
 internal fun AppFloatingMuxAI(
     api: Api,
@@ -186,6 +199,8 @@ internal fun AppFloatingMuxAI(
     }
     if (!enabled) return
     val footprint = LocalFloatingMuxAIFootprint.current
+    val hubDock = LocalHubMuxAIDock.current
+    var viewportOrigin by remember { mutableStateOf<Offset?>(null) }
     DisposableEffect(footprint) {
         onDispose {
             footprint?.bubble = null
@@ -198,60 +213,72 @@ internal fun AppFloatingMuxAI(
     }
     var right by rememberSaveable { mutableStateOf(true) }
     var height by rememberSaveable { mutableStateOf(.75f) }
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().clipToBounds(),
-        contentAlignment = AbsoluteAlignment.TopLeft,
-    ) {
-        val w = constraints.maxWidth
-        val h = constraints.maxHeight
-        if (w <= 0 || h <= 0) return@BoxWithConstraints
-        val density = LocalDensity.current
-        val top = with(density) { 56.dp.roundToPx() }.coerceAtMost(h / 4)
-        val gap = with(density) { 8.dp.roundToPx() }.coerceAtMost(minOf(w, h - top) / 4)
-        val dock = FloatingMuxDock(right, height)
-        val origin = dock.bubble(w, h, top, with(density) { 56.dp.roundToPx() }, gap)
-        if (origin.width <= 0) return@BoxWithConstraints
-        var delta by remember(w, h, dock) { mutableStateOf(Offset.Zero) }
-        val frame = origin.drag(delta, w, h, top, gap)
-        val panel = if (state.expanded && foreground) dock.panel(
-            frame, w, h, top, gap,
-            with(density) { 380.dp.roundToPx() }, with(density) { 540.dp.roundToPx() },
-            with(density) { 300.dp.roundToPx() },
-        ) else null
-        val dragHandle = if (state.expanded) Modifier else Modifier.pointerInput(w, h, dock) {
-            detectDragGestures(
-                onDragCancel = { delta = Offset.Zero },
-                onDragEnd = {
-                    val next = origin.drag(delta, w, h, top, gap).dock(w, h, top, gap)
-                    delta = Offset.Zero
-                    right = next.right
-                    height = next.height
-                },
-            ) { change, amount ->
-                change.consume()
-                delta += amount
+    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().clipToBounds().onGloballyPositioned { viewportOrigin = it.positionInWindow() },
+            contentAlignment = AbsoluteAlignment.TopLeft,
+        ) {
+            val w = constraints.maxWidth
+            val h = constraints.maxHeight
+            if (w <= 0 || h <= 0) return@BoxWithConstraints
+            val density = LocalDensity.current
+            val top = with(density) { 56.dp.roundToPx() }.coerceAtMost(h / 4)
+            val gap = with(density) { 8.dp.roundToPx() }.coerceAtMost(minOf(w, h - top) / 4)
+            val dock = FloatingMuxDock(right, height)
+            val hubBounds = hubDock?.bounds
+            val viewport = viewportOrigin
+            val awaitingHubSlot = hubDock?.attached == true && (hubBounds == null || viewport == null)
+            val hubFrame = if (hubBounds != null && viewport != null) hubMuxAIFrame(hubBounds, viewport, w, h) else null
+            val origin = dock.bubble(w, h, top, with(density) { HubButtonSize.roundToPx() }, gap)
+            if (origin.width <= 0) return@BoxWithConstraints
+            var delta by remember(w, h, dock, hubFrame != null) { mutableStateOf(Offset.Zero) }
+            val frame = hubFrame ?: origin.drag(delta, w, h, top, gap)
+            val panelDock = if (hubFrame == null) dock else dock.copy(right = hubFrame.x + hubFrame.width / 2 >= w / 2)
+            val panel = if (state.expanded && foreground) panelDock.panel(
+                frame, w, h, top, gap,
+                with(density) { 380.dp.roundToPx() }, with(density) { 540.dp.roundToPx() },
+                with(density) { 300.dp.roundToPx() },
+            ) else null
+            val dragHandle = if (state.expanded || hubFrame != null) Modifier else Modifier.pointerInput(w, h, dock) {
+                detectDragGestures(
+                    onDragCancel = { delta = Offset.Zero },
+                    onDragEnd = {
+                        val next = origin.drag(delta, w, h, top, gap).dock(w, h, top, gap)
+                        delta = Offset.Zero
+                        right = next.right
+                        height = next.height
+                    },
+                ) { change, amount ->
+                    change.consume()
+                    delta += amount
+                }
             }
-        }
-        fun position(box: FloatingMuxFrame): Modifier = Modifier.absoluteOffset { IntOffset(box.x, box.y) }
-            .size(with(density) { box.width.toDp() }, with(density) { box.height.toDp() })
-        if (panel != null) {
-            Box(position(panel).onGloballyPositioned { footprint?.panel = it.boundsInWindow() }) {
-                FloatingMuxAI(api, state, onClose = {})
+            fun position(box: FloatingMuxFrame): Modifier = Modifier.absoluteOffset { IntOffset(box.x, box.y) }
+                .size(with(density) { box.width.toDp() }, with(density) { box.height.toDp() })
+            if (panel != null) {
+                Box(position(panel).onGloballyPositioned { footprint?.panel = it.boundsInWindow() }) {
+                    FloatingMuxAI(api, state, onClose = {})
+                }
             }
-        }
-        DisposableEffect(footprint, panel != null) {
-            onDispose { footprint?.panel = null }
-        }
-        Box(position(frame).onGloballyPositioned { footprint?.bubble = it.boundsInWindow() }) {
-            FloatingMuxAIButton(expanded = state.expanded,
-                action = {
-                    if (state.expanded) {
-                        focus.clearFocus()
-                        state.collapse()
-                    } else if (foreground) state.open()
-                },
-                modifier = dragHandle.fillMaxSize(),
-            )
+            DisposableEffect(footprint, panel != null) {
+                onDispose { footprint?.panel = null }
+            }
+            if (!awaitingHubSlot) {
+                DisposableEffect(footprint) {
+                    onDispose { footprint?.bubble = null }
+                }
+                Box(position(frame).onGloballyPositioned { footprint?.bubble = it.boundsInWindow() }) {
+                    FloatingMuxAIButton(expanded = state.expanded,
+                        action = {
+                            if (state.expanded) {
+                                focus.clearFocus()
+                                state.collapse()
+                            } else if (foreground) state.open()
+                        },
+                        modifier = dragHandle.fillMaxSize(),
+                    )
+                }
+            }
         }
     }
 }

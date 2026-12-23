@@ -707,29 +707,22 @@ object Notifications {
         }
     }
 
-    /**
-     * An event reminder (calendar-meetings.md "Event reminders"): "Team sync in 10 min", with Join
-     * when the event has a meeting link; tapping it opens the event's conversation.
-     */
+    private const val CALENDAR_REMINDER_ID = 600_000
+
+    /** An event reminder with its native countdown and, when available, a Join action. */
     fun onEventReminder(context: Context, evt: JsonObject, preparedPicture: Bitmap? = null) {
         if (!NotificationCategoryPolicy.allows(NoticeCategory.Calendar, NotificationCategoryPolicy.timeOf(evt)) || !canPost(context)) return
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val title = str("title").ifBlank { "An event" }
         val conversationId = str("conversation_id").toLongOrNull() ?: return
-        val itemId = str("item_id").toLongOrNull() ?: 0L
-        val minutes = str("minutes").toIntOrNull() ?: 0
-        val start = str("start_ts").toLongOrNull() ?: 0L
+        val occurrence = CalendarReminderOccurrence.from(evt) ?: return
+        val tag = occurrence.notificationTag
+        val allDay = str("all_day") == "true"
         val joinUrl = str("join_url")
         val now = System.currentTimeMillis()
-        val remaining = (start - now + 59_999) / 60_000
-        val text = when {
-            start < now - 60_000 -> "Started " + io.most.shared.friendlyTime(start, now)
-            remaining <= 0 -> "Starting now"
-            remaining < 60 -> "In $remaining min"
-            else -> "Starts " + io.most.shared.friendlyTime(start, now)
-        } + str("location").takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { " · $it" }.orEmpty()
-        val id = 600_000 + ((itemId * 31 + minutes).toInt() and 0xffff)
-        val open = conversationIntent(context, conversationId, title)
+        val location = str("location").takeIf { it.isNotBlank() && !it.startsWith("http") }
+        val text = listOfNotNull(occurrence.startLabel(allDay, now), location).joinToString(" · ")
+        val open = conversationIntent(context, conversationId, title).setIdentifier(tag)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .noticeCategory(NoticeCategory.Calendar)
             .setSmallIcon(R.drawable.ic_notification)
@@ -739,22 +732,28 @@ object Notifications {
             .setSilent(str("delivery") == "silent")
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setContentIntent(PendingIntent.getActivity(context, CALENDAR_REMINDER_ID, open,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .apply {
+                occurrence.countdownTarget(allDay, now)?.let { start ->
+                    setWhen(start).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                }
                 val avatar = preparedPicture ?: runCatching {
-                    val kind = io.most.shared.calendarEventAvatarKind(title, allDay = str("all_day") == "true")
+                    val kind = io.most.shared.calendarEventAvatarKind(title, allDay = allDay)
                     NotificationIcons.calendarAvatar(kind, 64)
                 }.getOrNull()
                 if (avatar != null) setLargeIcon(avatar)
                 if (joinUrl.isNotBlank()) {
                     val join = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(joinUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .setIdentifier(tag)
                     addAction(0, io.most.shared.joinLabel(str("join_kind")),
-                        PendingIntent.getActivity(context, id + 1, join, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                        PendingIntent.getActivity(context, CALENDAR_REMINDER_ID + 1, join,
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 }
             }
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(id, n)
+            NotificationManagerCompat.from(context).notify(tag, CALENDAR_REMINDER_ID, n)
         } catch (e: SecurityException) {
         }
     }

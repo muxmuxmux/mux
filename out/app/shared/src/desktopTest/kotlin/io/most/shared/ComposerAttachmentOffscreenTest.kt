@@ -16,8 +16,10 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -30,7 +32,17 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class ComposerAttachmentOffscreenTest {
     @Test
-    fun inlineRemovalAndOrdinarySendUseTheSameComposerText() = runTest {
+    fun inlineRemovalAndOrdinarySendUseTheSameComposerText() = exerciseAttachmentSend(immediate = false)
+
+    @Test
+    fun pendingPhotoAppearsAndNextMessageCanBeTypedAndSentBeforePreparationEnds() =
+        exerciseAttachmentSend(immediate = true)
+
+    private fun exerciseAttachmentSend(immediate: Boolean) = runTest {
+        val prepares = CompletableDeferred<Unit>()
+        val previews = ImmediateChatSends()
+        val route = ImmediateChatRoute(17, "fixture-account", EverythingProfileId)
+        val laterTexts = mutableListOf<String>()
         val owners = mutableSetOf<SemanticsOwner>()
         val submits = mutableListOf<Pair<List<String>, String>>()
         val platform = object : PlatformContext by PlatformContext.Empty {
@@ -63,24 +75,38 @@ class ComposerAttachmentOffscreenTest {
                         var text by remember { mutableStateOf("Existing composer text") }
                         var picked by remember { mutableStateOf(false) }
                         val channel = PersonChannel(17, "fixture-account", "signal", kind = "dm")
+                        val imageName = if (immediate) "send.png" else "send.pdf"
+                        androidx.compose.foundation.layout.Column {
+                        previews.visible(listOf(route), emptyList()).forEach { ImmediateSendBubble(it) {} }
                         ReplyComposer(listOf(channel), emptyList(), ReplyTarget.Existing(channel), false, {},
-                            text, { text = it }, onSend = { error("The text should accompany the attachment") },
+                            text, { text = it }, onSend = {
+                                check(immediate) { "The text should accompany the attachment" }
+                                laterTexts += text
+                                text = ""
+                            },
                             leading = {
                                 val draft = checkNotNull(LocalComposerAttachments.current)
                                 SideEffect {
                                     if (!picked) {
-                                        for (name in listOf("remove.pdf", "send.pdf")) {
-                                            draft.add(PickSource.File, PickedFile("/fixture/$name", "application/pdf", name), "file")
-                                        }
+                                        draft.add(PickSource.File, PickedFile("/fixture/remove.pdf", "application/pdf", "remove.pdf"), "file")
+                                        val mime = if (immediate) "image/png" else "application/pdf"
+                                        draft.add(if (immediate) PickSource.Gallery else PickSource.File,
+                                            PickedFile("/fixture/$imageName", mime, imageName), if (immediate) "image" else "file")
                                         picked = true
                                     }
+                                    draft.immediate = immediate
                                     draft.submit = { files, caption ->
                                         submits += files.map { it.file.name } to caption
-                                        files.forEach { draft.remove(it.id) }
+                                        if (immediate) {
+                                            val preview = previews.add(route, caption, files.single().file)
+                                            prepares.await()
+                                            previews.remove(preview)
+                                        } else files.forEach { draft.remove(it.id) }
                                         ComposerAttachmentResult(files.size, Item(1, conversationId = 17))
                                     }
                                 }
                             })
+                        }
                     }
                 }
                 frame()
@@ -92,12 +118,31 @@ class ComposerAttachmentOffscreenTest {
                 assertTrue(assertNotNull(remove).invoke())
                 frame()
                 assertTrue(nodes().none { it.says("Remove remove.pdf") })
-                assertTrue(nodes().any { it.says("Remove send.pdf") })
+                val fileName = if (immediate) "send.png" else "send.pdf"
+                assertTrue(nodes().any { it.says("Remove $fileName") })
                 assertTrue(submits.isEmpty())
                 val send = nodes().firstOrNull { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Send" }
                 assertTrue(assertNotNull(send?.config?.getOrNull(SemanticsActions.OnClick)?.action).invoke())
                 frame()
-                assertEquals(listOf(listOf("send.pdf") to "Existing composer text"), submits)
+                assertEquals(listOf(listOf(fileName) to "Existing composer text"), submits)
+                if (immediate) {
+                    assertTrue(nodes().none { it.says("Remove $fileName") })
+                    assertTrue(nodes().any { node ->
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Sending" }
+                    })
+                    val enter = nodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsActions.SetText)?.action }
+                    assertTrue(assertNotNull(enter).invoke(AnnotatedString("A second message")))
+                    frame()
+                    val sendNext = nodes().firstNotNullOfOrNull {
+                        it.config.getOrNull(SemanticsActions.OnClick)?.takeIf { action -> action.label == "Send" }?.action
+                    }
+                    assertTrue(assertNotNull(sendNext).invoke())
+                    assertEquals(listOf("A second message"), laterTexts)
+                    assertTrue(!prepares.isCompleted)
+                    prepares.complete(Unit)
+                    frame()
+                    assertTrue(previews.visible(listOf(route), emptyList()).isEmpty())
+                }
             } finally { scene.close() }
         }
     }

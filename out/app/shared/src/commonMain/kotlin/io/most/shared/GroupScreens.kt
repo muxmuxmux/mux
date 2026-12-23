@@ -265,13 +265,14 @@ fun GroupScreen(
             val callRowContext = remember(rowLinks) { CallRowContext(openInApp = rowLinks) }
             val aiPage = muxAIGroupPage(g, MuxAIPage.GroupChat)
             Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                state = listState, reverseLayout = true,
-                // Space between the last message and the composer (views.md "Composer").
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
-                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp).swipeToRevealTimes(reveal)
-                    .loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ChatMessageTimeline(
+                state = listState, reveal = reveal,
+                outgoing = immediateChatPreviews(api, g?.conversations.orEmpty()
+                    .filter { (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds) }
+                    .map { ImmediateChatRoute(it.id, it.accountId, profileId ?: EverythingProfileId) },
+                    entries.mapNotNull { it.item }),
+                dismissOutgoing = api.immediateChatSends::remove,
+                modifier = Modifier.fillMaxSize().loadEarlierOnScroll(listState) { loadEarlier(manual = false) },
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val items = entries.mapNotNull { it.item }
@@ -377,6 +378,16 @@ fun GroupScreen(
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
                             talkGroup = true, mediaKnown = timeline.featuresFor(target.channel.id).known,
                             supportsSeparateText = timeline.featuresFor(target.channel.id).chat,
+                            immediatePreview = timeline.featuresFor(target.channel.id).composerPreview,
+                            immediateQuote = { timeline.replyingTo },
+                            onImmediatePreview = { quoted ->
+                                if (timeline.replyingTo?.nativeId == quoted) timeline.replyingTo = null
+                                toNewest()
+                            },
+                            restoreImmediateQuote = { native ->
+                                if (timeline.replyingTo == null && native != null) timeline.replyingTo = entries
+                                    .firstNotNullOfOrNull { row -> row.item?.takeIf { it.nativeId == native && it.conversationId == target.channel.id } }
+                            },
                             onAttachmentSent = { quoted, _ ->
                                 if (timeline.replyingTo?.nativeId == quoted) timeline.replyingTo = null
                                 refresh.trySend(Unit)
@@ -418,19 +429,34 @@ fun GroupScreen(
                     val original = draft
                     val originalMentions = draftState.mentionContext
                     val text = original.trim()
+                    val channel = target.channel
+                    val immediateRoute = channel.takeIf {
+                        mentions == null && timeline.editing == null && timeline.featuresFor(it.id).composerPreview
+                    }?.let { ImmediateChatRoute(it.id, it.accountId, profileId ?: EverythingProfileId) }
+                    val quote = immediateRoute?.let { route -> timeline.replyingTo?.takeIf { it.conversationId == route.conversationId } }
                     draft = ""
-                    sending = true
+                    if (immediateRoute == null) sending = true else timeline.replyingTo = null
                     scope.launch {
                         try {
-                            timeline.send(target.channel.id, text, mentions)
+                            if (immediateRoute == null) timeline.send(channel.id, text, mentions)
+                            else {
+                                toNewest()
+                                api.sendImmediateComposerText(immediateRoute, text, quote)
+                            }
                             error = null
                             refresh.trySend(Unit)
                             toNewest()
-                        } catch (e: Exception) { e.rethrowCancellation();
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
                             error = e.message
-                            if (draft.isEmpty()) draftState.setComposerText(original, originalMentions)
+                            if ((immediateRoute == null || (e as? CoreError)?.code == NotQueued) &&
+                                profileNow == profileId && draft.isEmpty() && timeline.replyingTo == null
+                            ) {
+                                draftState.setComposerText(original, originalMentions)
+                                if (immediateRoute != null) timeline.replyingTo = quote
+                            }
                         } finally {
-                            sending = false
+                            if (immediateRoute == null) sending = false
                         }
                     }
                 })

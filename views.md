@@ -507,7 +507,8 @@ destination from a sidebar row, a chat, Settings or a Home button pushes it over
 the strip with the regular screen animation from the trailing edge. The strip is
 covered while the destination is open. Back takes each screen off that stack
 and reveals the same Home page or sidebar stop, with its scroll and filters
-preserved. Horizontal navigation does not change profiles. Tap the profile control
+preserved. **Browser** is a sidebar destination with its own tab strip and address toolbar.
+See [Browser workspace](links.md#browser-workspace). Horizontal navigation does not change profiles. Tap the profile control
 to cycle profiles or hold it to pick one.
 
 - The rail's top section holds the hub's own views, in this order:
@@ -840,20 +841,24 @@ scrolling page.
 
 ### Hub buttons
 
-- Round floating buttons are stacked at the hub's bottom right, from the corner upward, all the
-  standard floating button size (56 dp) with 12 dp between them. From the bottom:
+- Round floating buttons are stacked along the hub's trailing edge, all at the standard
+  floating button size (56 dp) with 12 dp between them. From the bottom of the ordinary controls:
   1. **Search** opens search with the field focused (see [Search and filters](#search-and-filters)).
   2. **+** opens [New chat](#new-conversation).
   3. **Dial pad** opens `mux`'s dial pad in search while `mux` is the phone app (see
      [phone.md](phone.md#default-phone-app)). Otherwise on Android it opens the phone's dialer with
      no number. It is absent where nothing can dial, such as the Mac.
-- **Floating Mux AI** is a separate app-root handle, enabled under **Settings → Mux AI**.
-- An absent button leaves no gap. The stack hides while the list scrolls down and returns when it
-  scrolls up. The list has room below its last row, so the buttons never cover it. The stack is
-  hidden while rows are selected and in Photos, Calendar and Scheduled.
-- Tapping a button hides the whole stack while the surface it opened is showing. Search and the
-  dial pad open in the hub, so the stack stays away until they close, and it never covers the dial
-  pad, its Call button or a sheet. **+** opens its own screen, and the stack is back
+- When **Floating Mux AI** is enabled, its launcher has its own bottom slot on the same edge.
+  It stays available when the ordinary controls hide on scroll. Away from the hub's button area
+  it uses its floating position.
+- An absent button leaves no gap. Opening or returning to the hub shows the available ordinary
+  controls at the saved list position. A deliberate downward scroll hides them and an upward
+  scroll shows them. Restoring or moving the list in code leaves the controls alone. The list has
+  room below its last row. The ordinary controls are hidden while rows are selected and in
+  Photos, Calendar and Scheduled.
+- Tapping an ordinary button hides the other ordinary controls while the surface it opened is
+  showing. Search and the dial pad open in the hub, so those controls stay away until they close
+  and never cover the dial pad, its Call button or a sheet. **+** opens its own screen, and the stack is back
   when the user returns to the hub.
 - Pulling the hub list down from its top is a standard pull-to-refresh: its spinner shows while
   `mux` runs the checks in [What refresh does](#what-refresh-does), then the hub reloads.
@@ -2419,6 +2424,11 @@ user taps an action.
   already the user's reaction. Where the chat has its own quick reaction on its network (see
   [chat customizations](chat-networks.md#chat-customizations)), it takes the first place instead of
   👍, and an emoji already in the row is not repeated.
+- **Reactions** opens the people and counts for each reaction on the message. Touch and hold a
+  reaction chip, or secondary-click it on Mac, to open its emoji first. A normal tap on a chip
+  still adds or removes the user's reaction where sending is available. Photos grouped in an album
+  show their combined reactions. Names and pictures come from the selected chat's saved provider
+  identities. The view marks partial or count-only results when actor names are unavailable.
 - **Reply** puts a "Replying to <sender>" bar with the quoted text above the composer, with a close
   button. The next message sent is a reply to it.
 - **Edit** (own text messages) puts the text into the composer with an "Editing" bar; sending
@@ -2626,9 +2636,10 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   item. The bubble shows the reactions of all its items together. A caption forms part of the album
   bubble. Standalone images, standalone videos, and media-only stacks have no bubble fill.
   Captions and text keep their bubble treatment. Message status sits below the bubble.
-- Long-press the album stack and choose **Save all** to export its available photos and
-  videos. The result reports how many were saved, already saved, unavailable, or failed. You can
-  retry without creating another copy of an unchanged export.
+- Choose **Save all** in the open album’s header or in the stack’s message menu to export its
+  available photos and videos. The album shows progress and reports how many were saved, already
+  saved, unavailable, or failed. Closing the album stops the remaining exports and keeps files
+  already saved. You can retry without creating another copy of an unchanged export.
 
 ### Media viewer
 

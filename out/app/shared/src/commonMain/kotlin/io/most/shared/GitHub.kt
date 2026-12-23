@@ -291,6 +291,12 @@ internal fun GitHubBubble(
     val localPost = mine && "/local-comment/" in item.nativeId
     var menu by remember(item.id) { mutableStateOf(false) }
     var picking by remember(item.id) { mutableStateOf(false) }
+    val rosterProfile = reactionRosterProfile()
+    var roster by remember(item.id, rosterProfile) { mutableStateOf<String?>(null) }
+    if (rosterProfile != null) roster?.let { key ->
+        ReactionRosterSheet(api, item.conversationId, listOf(item.id), rosterProfile, key, github = true, onClose = { roster = null })
+    }
+
     val scope = rememberCoroutineScope()
     fun react(key: String, on: Boolean) {
         scope.launch {
@@ -333,9 +339,15 @@ internal fun GitHubBubble(
                     for ((key, emoji) in GitHubReactions) {
                         val n = p.reactions[key] ?: continue
                         val own = key in p.myReactions
+                        val toggle: (() -> Unit)? = if (p.type != "review") ({ react(key, !own) }) else null
+                        val gesture = when {
+                            rosterProfile != null -> Modifier.reactionChipActions({ roster = key }, toggle)
+                            toggle != null -> Modifier.clickable(onClick = toggle)
+                            else -> Modifier
+                        }
                         Box(Modifier.clip(RoundedCornerShape(10.dp))
                             .background(if (own) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-                            .clickable(enabled = p.type != "review") { react(key, !own) }
+                            .then(gesture)
                             .padding(horizontal = 6.dp, vertical = 1.dp)) {
                             Text("$emoji $n", fontSize = 12.sp)
                         }
@@ -353,6 +365,10 @@ internal fun GitHubBubble(
             } else {
                 if (!localPost) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { menu = false; onReply(item) })
                 if (!localPost && p.type != "review") DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Smiley), text = { Text("React…") }, onClick = { picking = true })
+                if (rosterProfile != null && p.reactions.isNotEmpty()) {
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Smiley), text = { Text("Reactions") },
+                        onClick = { menu = false; roster = "" })
+                }
                 if (p.htmlUrl.isNotBlank()) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { menu = false; Links.tap(p.htmlUrl) })
             }
         }

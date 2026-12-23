@@ -51,6 +51,7 @@ data class ChatFeatures(
     /** The network's remove action ("Remove friend"), when the other person can be removed (people.md "On the network"). */
     val networkRemoveConnection: String = "",
     val chat: Boolean = false,
+    val composerPreview: Boolean = false,
     /** Whether channel.send delivers typed text here now: the composer's Send and a tapped suggested reply. */
     val send: Boolean = false,
     /** Why [send] is false, in words for the user. */
@@ -120,9 +121,10 @@ suspend fun Api.features(conversationId: Long): ChatFeatures =
 /** Sends a text message, as a reply to [replyTo] (an item's native ID) when it is set. */
 internal suspend fun Api.sendMessage(conversationId: Long, text: String, replyTo: String? = null,
     mentions: ChatMentionContext? = null, profileId: String? = null, muxAIReadOnly: Boolean = false,
-    openedAccountId: String? = null): Item =
+    openedAccountId: String? = null, immediate: ImmediateChatSend? = null): Item =
     client.request("channel.send", buildJsonObject {
         put("conversation_id", conversationId); put("text", text)
+        immediate?.addTo(this)
         if (!replyTo.isNullOrBlank()) put("reply_to", replyTo)
         (mentions?.profileId ?: profileId)?.let { put("profile_id", it) }
         openedAccountId?.let { put("opened_account_id", it) }

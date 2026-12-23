@@ -354,14 +354,19 @@ profile determines edit permissions and recurrence options from either entry poi
   the **Remind** switch for each shown calendar overrides the global **Event reminders** switch.
   The global setting shows how many shown calendars have reminders off. **Turn on for all**
   enables global reminders and returns those calendars’ saved Off overrides to the global setting.
-- When a calendar reminds, `mux` posts a reminder at each of the event's alert times ("Team sync ·
-  In 10 min"), with **Join** when the event has a link; tapping the notification opens the event's
-  conversation.
+- On Android, `mux` posts at each of the event's alert times, with **Join** when the event has a
+  meeting link. Tapping the notification opens the event's conversation. A later alert for the same
+  occurrence and owning profile updates the visible reminder quietly. If the reminder was dismissed,
+  the next scheduled alert can sound again.
+- Future timed events show the scheduled start and Android's live countdown in layouts that support
+  it. The scheduled start stays visible in other layouts. At zero the event has reached its scheduled
+  start. A reminder first posted after the start shows the actual start time without a countdown.
+  All-day events show their scheduled date. macOS does not post these native calendar-event reminders.
 - On Android, the notification's large icon uses the calendar event avatar with the owning
   profile's access. An available local picture takes precedence over the themed event icon.
   An unavailable or slow picture uses the themed icon on the first and only post. The small
   system attribution icon stays the same. Artwork never requires a network request.
-- Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
+- Reminders use the core's timer and Android's exact alarm, like chat reminders (see
   [views.md](views.md#reminders-and-snooze)). A reminder missed while the phone was off fires on the
   next start if the event has not ended. A due reminder remains in the core until the Android
   notification service handles it, including when the app starts from an alarm. Retries use the same

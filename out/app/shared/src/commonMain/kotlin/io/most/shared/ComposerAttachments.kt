@@ -42,6 +42,10 @@ internal class ComposerAttachments(val route: ComposerAttachmentRoute?) {
     var files by mutableStateOf(emptyList<ComposerAttachment>())
         private set
     var busy by mutableStateOf(false)
+    var immediate = false
+    var previewSubmission = false
+    var recoverable by mutableStateOf<ComposerAttachmentRecovery?>(null)
+    var restoreQuote: ((String?) -> Unit)? = null
     var error by mutableStateOf<String?>(null)
     var unconfirmedText by mutableStateOf<String?>(null)
     var submit: (suspend (List<ComposerAttachment>, String) -> ComposerAttachmentResult)? = null
@@ -65,7 +69,21 @@ internal class ComposerAttachments(val route: ComposerAttachmentRoute?) {
         files = files.map { if (it.id == id) it.copy(unconfirmed = true) else it }
     }
 
+    fun detach(batch: List<ComposerAttachment>) {
+        val ids = batch.mapTo(HashSet()) { it.id }
+        files = files.filterNot { it.id in ids }
+    }
+
+    fun restore(recovery: ComposerAttachmentRecovery) {
+        files = recovery.files + files
+        recoverable = null
+        restoreQuote?.invoke(recovery.quote)
+    }
+
     fun discard() {
+        recoverable?.files?.forEach { it.clipboard?.discard() }
+        recoverable = null
+        restoreQuote = null
         files.forEach { it.clipboard?.discard() }
         files = emptyList()
         submit = null
@@ -101,15 +119,20 @@ internal fun ReplyTarget?.attachmentRouteKey(): ComposerAttachmentRoute? = when 
     else -> null
 }
 
+internal data class ComposerAttachmentRecovery(val files: List<ComposerAttachment>, val text: String, val quote: String?)
+
 internal data class ComposerAttachmentResult(
     val accepted: Int = 0,
     val textItem: Item? = null,
     val error: String? = null,
     val textUnconfirmed: Boolean = false,
+    val unconfirmedFile: Long? = null,
+    val quote: String? = null,
 )
 
 private fun rejectedBeforeQueue(e: Exception): Boolean {
     if (e !is CoreError) return false
+    if (e.code == NotQueued) return true
     val message = e.message.orEmpty().lowercase()
     return message == "the file is empty" || message.startsWith("the file cannot be read") ||
         message.startsWith("this chat does not take") || message.startsWith("this chat takes") ||
@@ -135,8 +158,8 @@ internal suspend fun submitComposerAttachments(
     val captionIndex = if (textAfterFiles || text.isEmpty()) -1 else files.indexOfFirst { it.second.caption }
     var accepted = 0
     var textItem: Item? = null
-    fun error(detail: String, uncertainText: Boolean = false) = ComposerAttachmentResult(accepted, textItem,
-        if (accepted == 0) detail else "Submitted $accepted of ${files.size} attachments. $detail", uncertainText)
+    fun error(detail: String, uncertainText: Boolean = false, uncertainFile: Long? = null) = ComposerAttachmentResult(accepted, textItem,
+        if (accepted == 0) detail else "Submitted $accepted of ${files.size} attachments. $detail", uncertainText, uncertainFile, quote = reply)
     fun Item.acceptedHere(): Boolean = id > 0 && conversationId == destination
     for ((index, pair) in files.withIndex()) {
         if (!current()) return error("The chat changed before all attachments were submitted.")
@@ -146,7 +169,7 @@ internal suspend fun submitComposerAttachments(
             val item = sendFile(entry, caption, reply.takeIf { index == 0 })
             if (!item.acceptedHere()) {
                 onUnconfirmed(entry)
-                return error("Couldn’t confirm the attachment. Check the conversation before sending it again.", caption.isNotEmpty())
+                return error("Couldn’t confirm the attachment. Check the conversation before sending it again.", caption.isNotEmpty(), entry.id)
             }
             accepted++
             if (caption.isNotEmpty()) textItem = item
@@ -155,7 +178,7 @@ internal suspend fun submitComposerAttachments(
             e.rethrowCancellation()
             if (rejectedBeforeQueue(e)) return error(e.message ?: "The attachment was rejected.")
             onUnconfirmed(entry)
-            return error("Couldn’t confirm the attachment. Check the conversation before sending it again.", caption.isNotEmpty())
+            return error("Couldn’t confirm the attachment. Check the conversation before sending it again.", caption.isNotEmpty(), entry.id)
         }
     }
     if (text.isNotEmpty() && captionIndex < 0) {
@@ -170,7 +193,7 @@ internal suspend fun submitComposerAttachments(
             return error("Couldn’t confirm the accompanying text. Check the conversation before sending again.", true)
         }
     }
-    return ComposerAttachmentResult(accepted, textItem)
+    return ComposerAttachmentResult(accepted, textItem, quote = reply)
 }
 
 @Composable

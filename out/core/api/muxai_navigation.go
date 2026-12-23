@@ -140,6 +140,7 @@ func (c *Core) invalidateMuxAINavigation() {
 	s := &c.muxai
 	s.mu.Lock()
 	s.navigation = nil
+	s.browser.reset()
 	if s.running != nil {
 		s.running.navigation = muxAINavigationKey{}
 	}

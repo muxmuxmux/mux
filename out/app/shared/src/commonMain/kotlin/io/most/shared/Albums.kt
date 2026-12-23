@@ -25,9 +25,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,11 +39,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 
 // Albums (views.md "Albums", chat-networks.md "Albums").
 
@@ -170,30 +179,61 @@ private fun Badge(text: String) {
 @Composable
 fun AlbumGridHost(api: Api) {
     val album = AlbumState.open ?: return
-    Dialog(onDismissRequest = { AlbumState.open = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CloseIconButton({ AlbumState.open = null })
-                    Column(Modifier.weight(1f)) {
-                        Text(if (album.first.fromMe) "You" else album.first.senderName.ifBlank { "Album" }, fontWeight = FontWeight.SemiBold)
-                        Text("${album.items.size} items · " + friendlyTime(album.first.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall)
-                    }
+    val dismiss: () -> Unit = { if (AlbumState.open === album) AlbumState.open = null }
+    key(album) {
+        Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            AlbumGrid(api, album, dismiss, rememberGallerySaver())
+        }
+    }
+}
+
+@Composable
+internal fun AlbumGrid(api: Api, album: Album, onClose: () -> Unit, save: suspend (GalleryExport) -> GallerySave) {
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val photos = remember(album) { album.items.map { it.toViewerMedia() } }
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CloseIconButton(onClose)
+                Column(Modifier.weight(1f)) {
+                    Text(if (album.first.fromMe) "You" else album.first.senderName.ifBlank { "Album" },
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${album.items.size} items · " + friendlyTime(album.first.ts, MinuteClock.now),
+                        style = MaterialTheme.typography.labelSmall)
                 }
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val columns = if (maxWidth > 600.dp) 3 else 2
-                    LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        itemsIndexed(album.items, key = { _, it -> it.id }) { i, item ->
-                            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { MediaViewerState.openList(album.items.map { it.toViewerMedia() }, i) },
-                                contentAlignment = Alignment.Center) {
-                                AlbumThumbnail(api, item)
-                                if (item.isVideo()) {
-                                    val ms = item.voiceInfo().first
-                                    Box(Modifier.align(Alignment.BottomEnd).padding(4.dp)) {
-                                        Badge(if (ms > 0) "▶ ${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}" else "▶")
-                                    }
+                TextButton(enabled = !saving, onClick = {
+                    if (!saving) {
+                        saving = true
+                        result = null
+                        scope.launch {
+                            try {
+                                result = saveGalleryBatch(photos, resolve = { api.mediaPath("mxc://most.local/$it") }, save = save)
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                }) { Text("Save all") }
+            }
+            (if (saving) "Saving…" else result)?.let {
+                Text(it, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val columns = if (maxWidth > 600.dp) 3 else 2
+                LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    itemsIndexed(album.items, key = { _, it -> it.id }) { i, item ->
+                        Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { MediaViewerState.openList(photos, i) },
+                            contentAlignment = Alignment.Center) {
+                            AlbumThumbnail(api, item)
+                            if (item.isVideo()) {
+                                val ms = item.voiceInfo().first
+                                Box(Modifier.align(Alignment.BottomEnd).padding(4.dp)) {
+                                    Badge(if (ms > 0) "▶ ${ms / 60000}:${((ms / 1000) % 60).toString().padStart(2, '0')}" else "▶")
                                 }
                             }
                         }

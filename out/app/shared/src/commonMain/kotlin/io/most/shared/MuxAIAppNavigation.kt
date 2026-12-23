@@ -33,6 +33,7 @@ internal data class MuxAIAppDestination(
 ) {
     fun screen(calendarAvailable: Boolean = CalendarHook.workspaceAvailable): Screen? = when (kind) {
         "inbox" -> Screen.HubChannel(null)
+        "browser" -> Screen.Browser
         "drafts" -> Screen.HubChannel(RailFilter.Drafts.channel)
         "matters" -> Screen.HubChannel(RailFilter.FollowUps.channel)
         "send_later" -> Screen.HubChannel(ScheduledChannel)
