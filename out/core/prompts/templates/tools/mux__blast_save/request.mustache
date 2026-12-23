@@ -1,0 +1,36 @@
+{
+  "description": "Creates a saved Blast, or replaces an existing one's audience at its expected_revision, from exact chat routes. It sends nothing. An existing Blast can only be changed when all its members are inside this client's access. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "audience_route_refs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 100
+      },
+      "blast_id": {
+        "type": "string"
+      },
+      "expected_revision": {
+        "type": "integer"
+      },
+      "request_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "name",
+      "audience_route_refs"
+    ]
+  }
+}
