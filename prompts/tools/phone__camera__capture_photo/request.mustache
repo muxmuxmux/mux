@@ -1,0 +1,17 @@
+{
+  "description": "Opens the Android camera app so the user can take one photo. The camera app controls the lens. A photo sent to this session's model is downscaled and stripped of metadata.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "facing": {
+        "type": "string",
+        "enum": [
+          "back",
+          "front"
+        ],
+        "description": "Legacy argument accepted for compatibility. The camera app controls the lens. Omit for new calls."
+      }
+    },
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "description": "Read Tracking already matched to an exact original email, including locally verified missing facts or corrections. Use query with no source to look up an exact tracked item in interactive chat. The returned tracking link ID is the ID to attach to a Matter.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "source_item_id": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "conversation_id": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "query": {
+        "type": "string",
+        "maxLength": 128
+      }
+    },
+    "required": [
+      "profile_id"
+    ],
+    "additionalProperties": false
+  }
+}
