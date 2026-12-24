@@ -759,19 +759,40 @@ func partOfNumber(orig []rune, s, e int) bool {
 // nearestKeyword is the distance in characters to the nearest keyword, whether it is on the same
 // line, and the keyword.
 func nearestKeyword(c span, keywords []span, orig []rune) (int, bool, span) {
-	best, same, at := 1<<30, false, span{}
-	for _, k := range keywords {
-		var d, from, to int
-		if k.end <= c.start {
-			d, from, to = c.start-k.end, k.end, c.start
-		} else if k.start >= c.end {
-			d, from, to = k.start-c.end, c.end, k.start
-		} else {
-			continue // the candidate is inside the keyword
+	// gap is the text between the candidate and a keyword, and its length; ok is false for a
+	// keyword the candidate is inside.
+	gap := func(k span) (d, from, to int, ok bool) {
+		switch {
+		case k.end <= c.start:
+			return c.start - k.end, k.end, c.start, true
+		case k.start >= c.end:
+			return k.start - c.end, c.end, k.start, true
 		}
-		sl := !strings.ContainsRune(string(orig[from:to]), '\n')
-		if d < best || d == best && sl {
-			best, same, at = d, sl, k
+		return 0, 0, 0, false
+	}
+	best := 1 << 30
+	for _, k := range keywords {
+		if d, _, _, ok := gap(k); ok && d < best {
+			best = d
+		}
+	}
+	// Only the nearest keywords have their gap read: the first of them, or the last on the
+	// candidate's line.
+	same, at, found := false, span{}, false
+	for _, k := range keywords {
+		d, from, to, ok := gap(k)
+		if !ok || d != best {
+			continue
+		}
+		sl := true
+		for _, r := range orig[from:to] {
+			if r == '\n' {
+				sl = false
+				break
+			}
+		}
+		if !found || sl {
+			same, at, found = sl, k, true
 		}
 	}
 	return best, same, at
@@ -875,7 +896,8 @@ func issuer(in Input, text string, c *candidate) string {
 					d = parts[len(parts)-3] // accounts.example.co.uk
 				}
 				if d != "" {
-					return strings.ToUpper(d[:1]) + d[1:]
+					first, size := utf8.DecodeRuneInString(d)
+					return string(unicode.ToUpper(first)) + d[size:]
 				}
 			}
 		}

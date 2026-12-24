@@ -112,6 +112,9 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		sentTo[id] = true
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, false, err
+	}
 
 	// otherPersons resolves participant identities to persons, leaving out the user's own.
 	otherPersons := func(identities []int64, ownNetwork, ownLogin string) []int64 {
@@ -259,6 +262,9 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		acts = append(acts, a)
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, false, err
+	}
 	actsChanged := false
 	if len(acts) > 0 {
 		// From the activities through the item activity index, not a scan of every item.

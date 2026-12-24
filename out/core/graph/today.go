@@ -179,16 +179,29 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 	// Recently: the last 14 days' facts from text, network pointers and statuses, newest first.
 	if moments, err := g.AllMoments(ctx); err == nil {
 		var recent []Card
+		// One read for everyone a fact is about, not one per fact. The list is never nil, which
+		// would read every person.
+		factPeople := []int64{}
+		listed := map[int64]bool{}
+		for _, m := range moments {
+			if m.Kind == KindFact && !excluded[m.PersonID] && !listed[m.PersonID] {
+				listed[m.PersonID] = true
+				factPeople = append(factPeople, m.PersonID)
+			}
+		}
+		pp, err := g.loadPeople(ctx, factPeople, nil)
+		if err != nil {
+			pp = &people{}
+		}
 		for i := len(moments) - 1; i >= 0; i-- {
 			m := moments[i]
 			if m.Kind != KindFact || excluded[m.PersonID] {
 				continue
 			}
-			pp, err := g.loadPeople(ctx, []int64{m.PersonID}, nil)
-			if err != nil || pp.byID[m.PersonID] == nil {
+			p := pp.byID[m.PersonID]
+			if p == nil {
 				continue
 			}
-			p := pp.byID[m.PersonID]
 			actions := []string{"message"}
 			if m.PointerURL != "" {
 				actions = append(actions, "pointer")
@@ -374,7 +387,7 @@ func (g *Graph) dateCards(ctx context.Context, day0 time.Time, hidden map[string
 							label = "Date"
 						}
 					} else {
-						label = strings.ToUpper(label[:1]) + label[1:]
+						label = upperFirst(label)
 					}
 					card.Line = label
 					if y > 0 && date.Year() > y {

@@ -122,6 +122,7 @@ type Server struct {
 	access      map[string]accessToken    // token verifier -> access token
 	mcpSessions map[string]*mcpSession    // Mcp-Session-Id -> session
 	connected   map[string]time.Time      // client ID -> last request
+	inflight    map[string]int            // client ID -> requests being served
 	oauth       *oauthState
 	limits      *authLimiter
 	calls       chan struct{}
@@ -143,7 +144,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	}
 	s := &Server{broker: opts.Broker, db: opts.DB, sec: opts.Secrets, auditR: opts.Audit, opts: opts, now: opts.Now,
 		sessions: map[string]*brokerSession{}, access: map[string]accessToken{}, mcpSessions: map[string]*mcpSession{},
-		connected: map[string]time.Time{}, oauth: newOAuthState(), limits: newAuthLimiter(),
+		connected: map[string]time.Time{}, inflight: map[string]int{}, oauth: newOAuthState(), limits: newAuthLimiter(),
 		calls: make(chan struct{}, tb.GlobalMCPConcurrency)}
 	raw, err := s.db.meta(ctx, "config")
 	if err != nil {

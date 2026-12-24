@@ -251,7 +251,11 @@ private fun ReceivedGrid(src: StickerSource, wantStickers: Boolean, onDismiss: (
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(if (wantStickers) "Send this sticker?" else "Send this GIF?") },
-            confirmButton = { TextButton(onClick = { confirm = null; onDismiss(); src.onSendItem(item) }) { Text("Send") } },
+            confirmButton = { TextButton(onClick = {
+                // The dialog only leaves on the next frame, so a second tap before it must not send again.
+                if (confirm == null) return@TextButton
+                confirm = null; onDismiss(); src.onSendItem(item)
+            }) { Text("Send") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
     }
@@ -285,7 +289,13 @@ private fun GifTab(src: StickerSource, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(found, key = { it.id }) { g ->
                     val bmp by produceState<ImageBitmap?>(null, g.previewUrl) {
-                        value = services.download(g.previewUrl, "gif-preview.gif")?.let { decodeImageFile(it, 240) }
+                        // A result whose preview has no usable address keeps the "GIF" tile.
+                        value = try {
+                            services.download(g.previewUrl, "gif-preview.gif")?.let { decodeImageFile(it, 240) }
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            null
+                        }
                     }
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(enabled = src.media.kinds.containsKey("gif")) { confirm = g }, contentAlignment = Alignment.Center) {
@@ -312,7 +322,11 @@ private fun GifTab(src: StickerSource, onDismiss: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Send this GIF?") },
-            confirmButton = { TextButton(onClick = { confirm = null; onDismiss(); src.onSendGif(g) }) { Text("Send") } },
+            confirmButton = { TextButton(onClick = {
+                // The dialog only leaves on the next frame, so a second tap before it must not send again.
+                if (confirm == null) return@TextButton
+                confirm = null; onDismiss(); src.onSendGif(g)
+            }) { Text("Send") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
     }

@@ -235,7 +235,7 @@ func (c *Core) muxGetFollowups(ctx context.Context, call *toolbroker.Call) (*too
 		if err != nil {
 			return nil, mcpToolFailure("mux__get_followups", toolbroker.ErrNotFound, "follow_up_is_unavailable", nil)
 		}
-		links, err := c.followupContextLinks(ctx, call.Profile, row)
+		links, err := c.followupContextLinks(ctx, nil, call.Profile, row)
 		if err != nil {
 			return nil, mcpToolFailure("mux__get_followups", toolbroker.ErrNotFound, "follow_up_is_unavailable", nil)
 		}

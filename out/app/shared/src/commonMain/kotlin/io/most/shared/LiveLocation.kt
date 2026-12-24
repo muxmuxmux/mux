@@ -230,6 +230,7 @@ fun LiveSharesScreen(api: Api, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
+            AppForeground.await()
             LiveShares.refresh(api)
             kotlinx.coroutines.delay(15_000)
         }

@@ -51,6 +51,8 @@ func (s *Store) MessageReactions(ctx context.Context, conv *Conversation, itemID
 	for _, itemID := range itemIDs {
 		args = append(args, itemID)
 	}
+	// The unary pluses leave only the relation index to find a message's reactions and removals,
+	// so neither reads every item of the conversation or of the account.
 	rows, err := s.queryer().QueryContext(ctx, `SELECT target.id,
 		CASE WHEN target.kind = 'github' THEN CAST(target.payload AS TEXT) ELSE '' END,
 		COALESCE(r.summary, ''), COALESCE(r.from_me, 0), COALESCE(actor.id, 0),
@@ -58,18 +60,18 @@ func (s *Store) MessageReactions(ctx context.Context, conv *Conversation, itemID
 		CASE WHEN r.summary LIKE 'mxc://%' THEN CAST(r.payload AS TEXT) ELSE '' END
 	FROM most_item target
 	LEFT JOIN most_item r ON target.kind = 'message' AND r.relates_to <> '' AND r.relates_to = target.native_id
-		AND r.conversation_id = target.conversation_id AND r.account_id = target.account_id
+		AND +r.conversation_id = target.conversation_id AND +r.account_id = target.account_id
 		AND r.relation_type = 'reaction' AND r.send_status IN ('', 'sent', 'delivered', 'read')
 		AND NOT EXISTS (SELECT 1 FROM most_item removed WHERE removed.relates_to <> ''
 			AND removed.relates_to = r.native_id AND removed.relation_type = 'redaction'
-			AND removed.conversation_id = r.conversation_id AND removed.account_id = r.account_id
+			AND +removed.conversation_id = r.conversation_id AND +removed.account_id = r.account_id
 			AND removed.send_status IN ('', 'sent', 'delivered', 'read'))
 	LEFT JOIN most_identity actor ON actor.id = r.sender_identity_id AND actor.network = ?
 	WHERE target.conversation_id = ? AND target.account_id = ? AND target.relation_type = ''
 		AND target.kind IN ('message', 'github') AND target.id IN (`+placeholders(len(itemIDs))+`)
 		AND NOT EXISTS (SELECT 1 FROM most_item removed WHERE removed.relates_to <> ''
 			AND removed.relates_to = target.native_id AND removed.relation_type = 'redaction'
-			AND removed.conversation_id = target.conversation_id AND removed.account_id = target.account_id
+			AND +removed.conversation_id = target.conversation_id AND +removed.account_id = target.account_id
 			AND removed.send_status IN ('', 'sent', 'delivered', 'read'))
 	ORDER BY target.id, r.ts, r.id`, args...)
 	if err != nil {

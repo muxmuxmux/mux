@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"sync"
 
 	"most/core/mailparticipants"
 	"most/core/people"
@@ -84,6 +85,9 @@ func (c *Core) emailThreadParticipants(ctx context.Context, conversationID int64
 	if err != nil {
 		return empty, err
 	}
+	// Reading the hidden people replays Graph's hide log and looks each one up: once per thread,
+	// not once per email.
+	hiddenPeople := sync.OnceValues(c.emailHiddenPeople)
 	messages := make([]mailparticipants.Message, 0, len(items))
 	contacts := map[string]emailHeaderContact{}
 	ambiguous := map[string]bool{}
@@ -110,7 +114,7 @@ func (c *Core) emailThreadParticipants(ctx context.Context, conversationID int64
 				}
 			}
 		}
-		found, err := c.emailHeaderContacts(it, keys, accounts, all)
+		found, err := c.emailHeaderContactsHiding(it, keys, accounts, all, hiddenPeople)
 		if err != nil {
 			return empty, err
 		}

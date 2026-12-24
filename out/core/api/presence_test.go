@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,5 +117,61 @@ func TestSteamOnlineIsPlainOnlineOnly(t *testing.T) {
 		if got := steamOnline(tc.p); got != tc.want {
 			t.Fatalf("steamOnline(%+v) = %v", tc.p, got)
 		}
+	}
+}
+
+// TestPresenceAnnouncesContactOnlineAgainAfterExpiry covers chat-networks.md "Contact presence": a
+// row counts until its expiry, so a contact who is online again after it lapsed changes the tier.
+func TestPresenceAnnouncesContactOnlineAgainAfterExpiry(t *testing.T) {
+	start := time.Now()
+	var elapsed atomic.Int64
+	c, events := newBareCoreWith(t, func() time.Time { return start.Add(time.Duration(elapsed.Load())) }, nil)
+	ctx := context.Background()
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "messenger:m", Kind: "chat", Network: "messenger"}); err != nil {
+		t.Fatal(err)
+	}
+	bob := presencePerson(t, c, "Bob", "messenger", "1001")
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "m"}}
+	online := func() {
+		c.onContactPresence(networks.ContactPresenceEvent{Network: "messenger", Login: login, Contacts: []networks.ContactPresence{
+			{NativeID: "1001", Online: true, Expires: c.now().Add(time.Minute)}}})
+	}
+	announced := func() int {
+		n := 0
+		for _, evt := range events() {
+			if evt["type"] == "presence.changed" {
+				n++
+			}
+		}
+		return n
+	}
+	read := func() []onlineContact {
+		t.Helper()
+		var out []onlineContact
+		if err := json.Unmarshal(call(t, c, "presence.online", map[string]any{"profile_id": ""}), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	online()
+	if announced() != 1 {
+		t.Fatalf("first online row announced %d changes", announced())
+	}
+	// A newer row for a contact who still counts as online changes nothing.
+	online()
+	if announced() != 1 {
+		t.Fatalf("a renewed row announced %d changes", announced())
+	}
+	elapsed.Store(int64(2 * time.Minute))
+	if got := read(); len(got) != 0 {
+		t.Fatalf("lapsed row still online: %+v", got)
+	}
+	online()
+	if announced() != 2 {
+		t.Fatalf("online again after the row lapsed announced %d changes", announced())
+	}
+	if got := read(); len(got) != 1 || got[0].PersonID != bob {
+		t.Fatalf("online = %+v", got)
 	}
 }

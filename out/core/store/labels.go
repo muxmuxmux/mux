@@ -171,6 +171,13 @@ func (s *Store) ThreadLabels(ctx context.Context) (map[string][]int64, error) {
 		return nil, err
 	}
 	res := s.resolver()
+	keys := make([]string, len(all))
+	for i, r := range all {
+		keys[i] = r.key
+	}
+	if err = res.prime(ctx, keys); err != nil {
+		return nil, err
+	}
 	out := map[string][]int64{}
 	for _, r := range all {
 		tid, err := res.resolve(ctx, r.key)
@@ -228,6 +235,9 @@ func (s *Store) SetThreadLabels(ctx context.Context, threadID string, labelIDs [
 			have = append(have, id)
 		}
 		rows.Close()
+		if err = rows.Err(); err != nil {
+			return err
+		}
 		for _, id := range have {
 			if !want[id] {
 				if _, err = tx.ExecContext(ctx, `DELETE FROM most_label_thread WHERE thread_key = ? AND label_id = ?`, k, id); err != nil {

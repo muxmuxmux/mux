@@ -62,36 +62,42 @@ fun networkPreviews(item: Item): List<LinkCard> {
     }
 }
 
+private val youtubeLinkPatterns = listOf(
+    Regex("^https?://(?:www\\.|m\\.|music\\.)?youtube\\.com/watch\\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})"),
+    Regex("^https?://(?:www\\.|m\\.)?youtube\\.com/(?:shorts|embed|live)/([A-Za-z0-9_-]{11})"),
+    Regex("^https?://youtu\\.be/([A-Za-z0-9_-]{11})"),
+)
+
 /** A YouTube video's id from its watch, short or youtu.be link, or null. */
-fun youtubeId(url: String): String? {
-    val patterns = listOf(
-        Regex("^https?://(?:www\\.|m\\.|music\\.)?youtube\\.com/watch\\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})"),
-        Regex("^https?://(?:www\\.|m\\.)?youtube\\.com/(?:shorts|embed|live)/([A-Za-z0-9_-]{11})"),
-        Regex("^https?://youtu\\.be/([A-Za-z0-9_-]{11})"),
-    )
-    return patterns.firstNotNullOfOrNull { it.find(url)?.groupValues?.get(1) }
-}
+fun youtubeId(url: String): String? = youtubeLinkPatterns.firstNotNullOfOrNull { it.find(url)?.groupValues?.get(1) }
 
 /** "example.com" from a link. */
 fun domainOf(url: String): String = url.substringAfter("://").substringBefore('/').substringBefore('?').removePrefix("www.").lowercase()
 
-private fun unescapeHtml(s: String): String = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'")
-    .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").trim()
+// "&amp;" is decoded last, so an escaped ampersand never forms a second entity with the text after it.
+private fun unescapeHtml(s: String): String = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'")
+    .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&").trim()
+
+private val metaTagPattern = Regex("<meta\\s[^>]*>", RegexOption.IGNORE_CASE)
+private val titleTagPattern = Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE)
+private fun metaAttributePattern(name: String) = Regex("\\b$name\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", RegexOption.IGNORE_CASE)
+private val metaPropertyPattern = metaAttributePattern("property")
+private val metaNamePattern = metaAttributePattern("name")
+private val metaContentPattern = metaAttributePattern("content")
 
 /** The OpenGraph card of a page's HTML, falling back to its <title>; null when it has neither. */
 fun parseOpenGraph(html: String, url: String): LinkCard? {
     val head = html.take(256 * 1024)
     val meta = HashMap<String, String>()
-    for (tag in Regex("<meta\\s[^>]*>", RegexOption.IGNORE_CASE).findAll(head)) {
+    for (tag in metaTagPattern.findAll(head)) {
         val t = tag.value
-        fun attr(name: String) = Regex("\\b$name\\s*=\\s*(\"([^\"]*)\"|'([^']*)')", RegexOption.IGNORE_CASE).find(t)
-            ?.let { it.groupValues[2].ifEmpty { it.groupValues[3] } }
-        val key = (attr("property") ?: attr("name"))?.lowercase() ?: continue
-        val content = attr("content") ?: continue
+        fun attr(pattern: Regex) = pattern.find(t)?.let { it.groupValues[2].ifEmpty { it.groupValues[3] } }
+        val key = (attr(metaPropertyPattern) ?: attr(metaNamePattern))?.lowercase() ?: continue
+        val content = attr(metaContentPattern) ?: continue
         if (key !in meta) meta[key] = unescapeHtml(content)
     }
     val title = meta["og:title"] ?: meta["twitter:title"]
-        ?: Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(head)?.groupValues?.get(1)?.let { unescapeHtml(it) }
+        ?: titleTagPattern.find(head)?.groupValues?.get(1)?.let { unescapeHtml(it) }
     if (title.isNullOrBlank()) return null
     val image = (meta["og:image"] ?: meta["twitter:image"]).orEmpty().let {
         when {
@@ -108,6 +114,9 @@ private fun encodeCard(c: LinkCard) = listOf(c.url, c.title, c.description, c.si
 private fun decodeCard(s: String): LinkCard? = s.split("\u0001").takeIf { it.size == 5 }
     ?.let { LinkCard(it[0], it[1], it[2], it[3], imageUrl = it[4], youtubeId = youtubeId(it[0])) }
 
+/** The card cached for [link]: null for text that is no card, or the card of another link whose cache key is the same. */
+internal fun cachedLinkCard(text: String, link: String): LinkCard? = decodeCard(text)?.takeIf { it.url == link }
+
 private const val Week = 7L * 24 * 3600 * 1000
 
 /** The preview card under a message: the network's preview, or a fetched one where allowed. */
@@ -116,9 +125,11 @@ private const val Week = 7L * 24 * 3600 * 1000
 fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
     val services = rememberDeviceServices()
     val fromNetwork = remember(item.id, item.payload) { networkPreviews(item).firstOrNull() }
-    val link = remember(item.summary) { if (fromNetwork != null) null else findLinks(item.summary).firstOrNull()?.second }
+    val link = remember(item.summary, fromNetwork) { if (fromNetwork != null) null else findLinks(item.summary).firstOrNull()?.second }
     val fetch = features.fetchLinkPreviews
-    val card by produceState(fromNetwork, item.id, link, fetch) {
+    val card by produceState(fromNetwork, item.id, fromNetwork, link, fetch) {
+        // The state keeps its value when a key changes, so an edited message starts from its own preview.
+        value = fromNetwork
         if (value != null || link == null) return@produceState
         val yt = youtubeId(link)
         if (!fetch) {
@@ -127,9 +138,9 @@ fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
             return@produceState
         }
         val key = "og-" + link.hashCode().toUInt().toString(16)
-        value = services.cachedPreviewText(key, Week, valid = { decodeCard(it) != null }) {
+        value = services.cachedPreviewText(key, Week, valid = { cachedLinkCard(it, link) != null }) {
             services.fetchPage(link)?.let { parseOpenGraph(it, link) }?.let(::encodeCard)
-        }?.let { decodeCard(it) }
+        }?.let { cachedLinkCard(it, link) }
             ?: yt?.let { LinkCard(link, "YouTube video", site = "YouTube", youtubeId = it) }
     }
     val c = card ?: return

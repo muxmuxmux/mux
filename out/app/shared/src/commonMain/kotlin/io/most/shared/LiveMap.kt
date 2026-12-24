@@ -105,8 +105,9 @@ fun LiveRingsOverlay(api: Api, live: List<LivePosition>, camera: GeoCamera, onPe
     val face = 34.dp
     val facePx = with(LocalDensity.current) { face.toPx() }
     val reduced = rememberReducedMotion()
-    val pulse = if (reduced) 0.5f else rememberInfiniteTransition().animateFloat(0f, 1f,
-        infiniteRepeatable(tween(1600), RepeatMode.Restart)).value
+    // The pulse is read only while drawing, so each of its frames redraws the rings without composing the overlay again.
+    val pulse = if (reduced) null else rememberInfiniteTransition().animateFloat(0f, 1f,
+        infiniteRepeatable(tween(1600), RepeatMode.Restart))
     val ring = MaterialTheme.colorScheme.primary
     BoxWithConstraints(modifier.fillMaxSize()) {
         val w = with(LocalDensity.current) { maxWidth.toPx().toDouble() }
@@ -120,7 +121,8 @@ fun LiveRingsOverlay(api: Api, live: List<LivePosition>, camera: GeoCamera, onPe
                     .clickable { onPerson(p.personId) }, contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
                         val r = size.minDimension / 2
-                        drawCircle(ring.copy(alpha = 0.45f * (1f - pulse)), r * (0.55f + 0.45f * pulse), style = Stroke(3.dp.toPx()))
+                        val t = pulse?.value ?: 0.5f
+                        drawCircle(ring.copy(alpha = 0.45f * (1f - t)), r * (0.55f + 0.45f * t), style = Stroke(3.dp.toPx()))
                         drawCircle(ring, facePx / 2 + 2.5.dp.toPx(), style = Stroke(2.5.dp.toPx()))
                     }
                     LiveFace(api, p, face)
@@ -205,12 +207,13 @@ fun rememberLiveSharingCount(api: Api, enabled: Boolean): Int {
 @Composable
 fun RailLiveDot(modifier: Modifier = Modifier) {
     val reduced = rememberReducedMotion()
-    val pulse = if (reduced) 0f else rememberInfiniteTransition(label = "live").animateFloat(0f, 1f,
-        infiniteRepeatable(tween(1800), RepeatMode.Restart), label = "live").value
+    // The pulse is read only while drawing, so each of its frames redraws the dot without composing it again.
+    val pulse = if (reduced) null else rememberInfiniteTransition(label = "live").animateFloat(0f, 1f,
+        infiniteRepeatable(tween(1800), RepeatMode.Restart), label = "live")
     val edge = MaterialTheme.colorScheme.surfaceContainer
     Canvas(modifier.size(16.dp)) {
         val r = 4.dp.toPx()
-        if (!reduced) drawCircle(LiveGreen.copy(alpha = 0.5f * (1f - pulse)), r + 3.5.dp.toPx() * pulse, style = Stroke(1.5.dp.toPx()))
+        pulse?.value?.let { t -> drawCircle(LiveGreen.copy(alpha = 0.5f * (1f - t)), r + 3.5.dp.toPx() * t, style = Stroke(1.5.dp.toPx())) }
         drawCircle(edge, r + 1.5.dp.toPx())
         drawCircle(LiveGreen, r)
     }

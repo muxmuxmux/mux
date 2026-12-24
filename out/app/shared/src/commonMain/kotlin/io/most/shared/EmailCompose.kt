@@ -202,6 +202,8 @@ fun EmailComposeDialog(
         },
         confirmButton = {
             TextButton(enabled = !sending && body.isNotBlank() && (reply != null || split(to).isNotEmpty()), onClick = {
+                // The button only turns off on the next frame, so a second tap before it must not send again.
+                if (sending) return@TextButton
                 sending = true
                 scope.launch {
                     try {

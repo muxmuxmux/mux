@@ -294,6 +294,9 @@ func (s *Store) IdentityIDsByNative(ctx context.Context, network string, nativeI
 		if err = rows.Close(); err != nil {
 			return nil, err
 		}
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

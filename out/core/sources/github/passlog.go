@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -212,8 +213,18 @@ func (a *Account) cur() *StepStat {
 	return &a.pass.Steps[len(a.pass.Steps)-1]
 }
 
+// passCtx marks the context of the goroutine running the pass. The pass's summaries have no
+// lock: only that goroutine counts into them, and the inbox's own profile lookups, which share
+// applyProfile, count nothing.
+type passCtx struct{}
+
+func inPass(ctx context.Context) bool { return ctx.Value(passCtx{}) != nil }
+
 // skipped counts a skip of the running step.
-func (a *Account) skipped(reason string, n int) {
+func (a *Account) skipped(ctx context.Context, reason string, n int) {
+	if !inPass(ctx) {
+		return
+	}
 	if s := a.cur(); s != nil && n > 0 {
 		if s.Skips == nil {
 			s.Skips = map[string]int{}
@@ -223,7 +234,10 @@ func (a *Account) skipped(reason string, n int) {
 }
 
 // counted adds to a count of the running step.
-func (a *Account) counted(kind string, n int) {
+func (a *Account) counted(ctx context.Context, kind string, n int) {
+	if !inPass(ctx) {
+		return
+	}
 	if s := a.cur(); s != nil && n != 0 {
 		if s.Counts == nil {
 			s.Counts = map[string]int{}

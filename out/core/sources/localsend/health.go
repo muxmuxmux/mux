@@ -375,6 +375,8 @@ func (p *Peer) checkDiscovery(now time.Time, c checkSet) {
 	if p.opt.ManagedLink && !p.link.IPv4.IsValid() {
 		first := !p.waitingLink
 		p.waitingLink = true
+		// Nothing can be joined without a link, so no earlier retry stays due.
+		p.joinRetry = backoff{}
 		p.mu.Unlock()
 		if c.full || first {
 			if first {
@@ -399,6 +401,7 @@ func (p *Peer) checkDiscovery(now time.Time, c checkSet) {
 		err := p.tryRejoinLocked()
 		if err == nil && p.mc == nil {
 			// Nothing to join on (no interface yet); the next network event tries again.
+			p.joinRetry = backoff{}
 			p.mu.Unlock()
 			return
 		}

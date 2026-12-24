@@ -186,7 +186,7 @@ func matchTracking(d *trk.Details, title, fq, rawQuery string) (match, field flo
 			try(matchPrefix, fieldHandle, code)
 		}
 	}
-	if strings.Contains(people.Fold(title), matched) {
+	if strings.Contains(people.Fold(title), people.Fold(matched)) {
 		matched = ""
 	}
 	return

@@ -693,8 +693,10 @@ func (c *Core) mcpListMessages(ctx context.Context, call *tb.Call) (*tb.Result, 
 		if err != nil {
 			return nil, mcpToolFailure("mux__list_messages", tb.ErrTemporarilyUnavailable, "messages_are_unavailable", nil)
 		}
+		leftover := false
 		for _, it := range items {
 			if len(r.Records) == size {
+				leftover = true
 				break
 			}
 			q.BeforeTS, q.BeforeID, last = it.TS, it.ID, it
@@ -702,7 +704,8 @@ func (c *Core) mcpListMessages(ctx context.Context, call *tb.Call) (*tb.Result, 
 				r.Records = append(r.Records, c.muxAIItemLink(ctx, call, rec, cv, it))
 			}
 		}
-		if len(items) < q.Limit {
+		// A short batch ends the chat only when the page took all of it.
+		if !leftover && len(items) < q.Limit {
 			last = nil // exhausted
 			break
 		}

@@ -13,7 +13,8 @@ const val FEEDBACK_SUBJECT = "mux feedback"
 
 /** One file in the report: text (already redacted) or binary bytes such as the screenshot. */
 data class FeedbackFile(val name: String, val text: String? = null, val bytes: ByteArray? = null) {
-    val size: Int get() = bytes?.size ?: text!!.encodeToByteArray().size
+    /** The content's length in bytes, measured once where the file is built so drawing the list never re-encodes the logs. */
+    val size: Int = bytes?.size ?: text!!.encodeToByteArray().size
     fun content(): ByteArray = bytes ?: text!!.encodeToByteArray()
     override fun equals(other: Any?) = other is FeedbackFile && name == other.name && text == other.text &&
         (bytes?.contentEquals(other.bytes) ?: (other.bytes == null))

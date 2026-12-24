@@ -106,14 +106,20 @@ func (c *Core) scheduleDraft(key string, fn func()) {
 	if t := d.timers[key]; t != nil {
 		t.Stop()
 	}
-	d.timers[key] = time.AfterFunc(delay, func() {
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
 		d.mu.Lock()
-		delete(d.timers, key)
+		// A newer schedule may have replaced this one after it fired: leave that one tracked,
+		// so the next schedule can still stop it.
+		if d.timers[key] == timer {
+			delete(d.timers, key)
+		}
 		d.mu.Unlock()
 		if c.ctx.Err() == nil {
 			fn()
 		}
 	})
+	d.timers[key] = timer
 }
 
 // emailDraftTouched is called whenever a composer draft changes; drafts of Gmail email threads are
@@ -334,7 +340,8 @@ func (c *Core) exportStandalone(accountID, id string) {
 	if err != nil || d.AccountID != accountID {
 		return
 	}
-	if d.inGmail() && d.Hash == textHash(standaloneBody(d)) {
+	exported := textHash(standaloneBody(d))
+	if d.inGmail() && d.Hash == exported {
 		return
 	}
 	saved, err := acc.SaveDraft(c.ctx, gmail.DraftOut{To: addrs(d.To), Cc: addrs(d.Cc), Subject: d.Subject, Text: d.Body}, d.saved())
@@ -342,8 +349,22 @@ func (c *Core) exportStandalone(accountID, id string) {
 		c.log.Warn().Err(err).Msg("Failed to save a draft to Gmail")
 		return
 	}
-	d.UID, d.ThrID, d.Validity, d.MessageID, d.Hash = saved.UID, saved.ThrID, saved.Validity, saved.MessageID, textHash(standaloneBody(d))
-	_ = c.putStandalone(d)
+	// The save takes a while and the draft can change under it. Only the Gmail identity is
+	// recorded, on the draft as it is now: text typed meanwhile stays and is saved by its own
+	// export, and a draft sent or deleted meanwhile does not come back.
+	var current StandaloneDraft
+	found, err := c.Store.SourceStateJSON(c.ctx, accountID, standalonePrefix+id, &current)
+	if err != nil {
+		return
+	}
+	if !found {
+		if err = acc.DeleteDraft(c.ctx, saved); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to delete a Gmail draft")
+		}
+		return
+	}
+	current.UID, current.ThrID, current.Validity, current.MessageID, current.Hash = saved.UID, saved.ThrID, saved.Validity, saved.MessageID, exported
+	_ = c.putStandalone(&current)
 }
 
 // ---- import ----

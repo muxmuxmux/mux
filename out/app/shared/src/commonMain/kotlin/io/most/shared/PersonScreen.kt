@@ -191,9 +191,10 @@ fun PersonScreen(
         }
         standaloneReady = true
     }
-    LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId, standaloneReady, draftParts.subject, draftParts.body) {
+    LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId, standaloneReady, sending, draftParts.subject, draftParts.body) {
         val to = newEmailTo ?: return@LaunchedEffect
-        if (typed || !standaloneReady) return@LaunchedEffect
+        // A send in flight has taken the draft with it; the subject it still shows is not a new draft.
+        if (typed || !standaloneReady || sending) return@LaunchedEffect
         delay(800)
         val subj = draftParts.subject
         val body = draftParts.body

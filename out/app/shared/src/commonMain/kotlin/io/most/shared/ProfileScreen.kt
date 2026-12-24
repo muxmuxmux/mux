@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
@@ -226,11 +228,16 @@ internal fun ProfileScreen(
     LaunchedEffect(personId, profileId) {
         load()
         loadFacts()
-        api.client.events.collect {
-            if (it.isNearbyProfileEvent() || it.type() == "account.changed" ||
-                it.type() == "steam.presence.changed" || personId in it.changedAvatarPeople()) load()
-            if (it.type() in setOf("graph.changed", "gphotos.changed", "profiles.changed", "directory.changed", "people.changed")) loadFacts()
+        // Events that arrive during a read share the one read after it, so a burst costs two reads.
+        launch {
+            api.client.events.filter {
+                it.isNearbyProfileEvent() || it.type() == "account.changed" ||
+                    it.type() == "steam.presence.changed" || personId in it.changedAvatarPeople()
+            }.conflate().collect { load() }
         }
+        api.client.events.filter {
+            it.type() in setOf("graph.changed", "gphotos.changed", "profiles.changed", "directory.changed", "people.changed")
+        }.conflate().collect { loadFacts() }
     }
     val active = LocalScreenActive.current
     val connections = rememberProfileConnections(api, personId, profileId, person?.avatar.orEmpty(),

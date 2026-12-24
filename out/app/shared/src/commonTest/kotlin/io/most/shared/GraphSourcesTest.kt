@@ -1,5 +1,15 @@
 package io.most.shared
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -86,5 +96,37 @@ class GraphSourcesTest {
         assertFalse(sourcesPromptShown(listOf(gmail), "", rows))
         val allOn = rows.map { it.copy(on = true) }
         assertFalse(sourcesPromptShown(listOf(whatsappConnected), "", allOn))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun accountChangesInTheBackgroundShareOneReadOnReturn() = runTest {
+        val pushed = MutableSharedFlow<JsonObject>()
+        var reads = 0
+        val api = Api(object : CoreClient {
+            override val events = pushed
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("accounts.list", method)
+                reads++
+                return MostJson.encodeToJsonElement(ListSerializer(Account.serializer()), listOf(Account("whatsapp:$reads")))
+            }
+        })
+        var accounts = emptyList<Account>()
+        val following = launch { followAccountsList(api) { accounts = it } }
+        try {
+            runCurrent()
+            assertEquals(listOf("whatsapp:1"), accounts.map { it.id })
+            AppForeground.set(false)
+            repeat(3) { pushed.emit(buildJsonObject { put("type", "account.changed") }) }
+            runCurrent()
+            assertEquals(1, reads)
+            AppForeground.set(true)
+            runCurrent()
+            assertEquals(2, reads)
+            assertEquals(listOf("whatsapp:2"), accounts.map { it.id })
+        } finally {
+            AppForeground.set(true)
+            following.cancel()
+        }
     }
 }

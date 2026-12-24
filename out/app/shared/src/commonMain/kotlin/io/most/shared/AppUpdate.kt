@@ -1,11 +1,14 @@
 package io.most.shared
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -213,6 +216,8 @@ data class AppUpdateState(
     val notes: String? = null,
     val metered: Boolean = false,
     val error: String? = null,
+    /** Why the last check got no manifest while a found update was kept; null when the check did not fail that way. */
+    val checkError: String? = null,
     val dismissed: Boolean = false,
     /** Settings → About's "Install updates automatically". */
     val autoInstall: Boolean = true,
@@ -327,22 +332,30 @@ class AppUpdater(
         check()
     }
 
-    /** Check for updates now (the About row's tap, or a due periodic check). */
+    /**
+     * Check for updates now (the About row's tap, or a due periodic check). The check and its download
+     * finish even when the screen that started them closes, so no card stays on "Downloading…".
+     */
     suspend fun check() {
         if (!enabled) return
+        withContext(NonCancellable) { checkLocked() }
+    }
+
+    private suspend fun checkLocked() {
         mutex.withLock {
-            _state.update { it.copy(status = AppUpdateState.Status.Checking, error = null) }
+            val before = _state.value
+            _state.update { it.copy(status = AppUpdateState.Status.Checking, error = null, checkError = null) }
             val m = try {
                 AppUpdatePolicy.parse(network.fetchText(AppUpdatePolicy.FEED_URL))
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                fail("Could not reach the release feed")
+                checkFailed(before, "Could not reach the release feed")
                 return
             }
             val now = host.now()
             prefs.lastCheckMs = now
             _state.update { it.copy(lastCheckMs = now) }
-            if (m == null) { fail("The release feed could not be read"); return }
+            if (m == null) { checkFailed(before, "The release feed could not be read"); return }
             prefs.lastManifest = AppUpdateJson.encode(m)
             val notes = (AppUpdatePolicy.evaluate(m, host.installed()) as? FeedVerdict.Available)?.let { a ->
                 try { AppUpdatePolicy.parseNotes(network.fetchText(a.offer.notesUrl)) } catch (e: Exception) { e.rethrowCancellation(); null }
@@ -351,9 +364,13 @@ class AppUpdater(
         }
     }
 
-    /** The card's Download tap, on any network. */
+    /** The card's Download tap, on any network; it finishes even when the card's screen closes. */
     suspend fun download() {
         if (!enabled) return
+        withContext(NonCancellable) { downloadLocked() }
+    }
+
+    private suspend fun downloadLocked() {
         mutex.withLock {
             val m = manifest ?: return
             val offer = (AppUpdatePolicy.evaluate(m, host.installed()) as? FeedVerdict.Available)?.offer ?: return
@@ -504,6 +521,8 @@ class AppUpdater(
                         waiting = it.waiting.takeIf { _ -> it.offer?.versionCode == offer.versionCode },
                         status = AppUpdateState.Status.Available)
                 }
+                // A file left from another version is not this update: this one downloads in its place.
+                if (files.exists() && downloadedVersionCode()?.let { it != offer.versionCode } == true) files.delete()
                 when {
                     files.exists() -> verify(m, offer)
                     autoDownload && AppUpdatePolicy.autoDownload(metered) -> fetchAndVerify(m, offer)
@@ -525,10 +544,19 @@ class AppUpdater(
         verify(m, offer)
     }
 
-    /** Ready when the file passes every check; otherwise deleted, with the reason shown. */
-    private fun verify(m: ReleaseManifest, offer: UpdateOffer): Boolean {
+    /** The version code of the file on disk; null when Android cannot read one from it. */
+    private suspend fun downloadedVersionCode(): Long? =
+        withContext(Dispatchers.Default) { runCatching { files.inspect()?.versionCode }.getOrNull() }
+
+    /**
+     * Ready when the file passes every check; otherwise deleted, with the reason shown. Hashing and
+     * reading the whole APK run off the caller's thread, which for a tap is the UI thread.
+     */
+    private suspend fun verify(m: ReleaseManifest, offer: UpdateOffer): Boolean {
         val problem = try {
-            AppUpdatePolicy.verifyApk(m, offer, host.installed(), files.sha256(), files.inspect())
+            withContext(Dispatchers.Default) {
+                AppUpdatePolicy.verifyApk(m, offer, host.installed(), files.sha256(), files.inspect())
+            }
         } catch (e: Exception) {
             e.rethrowCancellation()
             "The download could not be checked"
@@ -544,6 +572,20 @@ class AppUpdater(
 
     private fun fail(reason: String) {
         _state.update { it.copy(status = AppUpdateState.Status.Failed, error = reason) }
+    }
+
+    /**
+     * A check that got no manifest says nothing about an update found [before] it: that update keeps
+     * its Download or Install, with the reason shown. With no such update the check has failed.
+     */
+    private fun checkFailed(before: AppUpdateState, reason: String) {
+        val known = before.offer != null &&
+            (before.status == AppUpdateState.Status.Available || before.status == AppUpdateState.Status.Ready)
+        _state.update {
+            val kept = known && it.status == AppUpdateState.Status.Checking
+            it.copy(status = if (kept) before.status else AppUpdateState.Status.Failed, error = reason,
+                checkError = reason.takeIf { kept })
+        }
     }
 }
 

@@ -292,17 +292,17 @@ func withAuthUser(link string, authuser int) string {
 	}
 	selected := strconv.Itoa(authuser)
 	q := u.Query()
-	if values := q["authuser"]; len(values) != 0 {
-		if len(values) != 1 || values[0] != selected {
-			return ""
-		}
-		return link
+	values := q["authuser"]
+	if len(values) > 1 || len(values) == 1 && values[0] != selected {
+		return ""
 	}
-	if _, rest, found := strings.Cut(u.Path, "/u/"); found {
-		index, _, _ := strings.Cut(rest, "/")
-		if index != selected {
+	_, rest, inPath := strings.Cut(u.Path, "/u/")
+	if inPath {
+		if index, _, _ := strings.Cut(rest, "/"); index != selected {
 			return ""
 		}
+	}
+	if len(values) == 1 || inPath {
 		return link
 	}
 	q.Set("authuser", selected)

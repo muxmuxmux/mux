@@ -181,6 +181,7 @@ fun ConnectScreen(
             picked = api.prefs()[ConnectChipPref]?.ifBlank { null }
         } catch (e: Exception) { e.rethrowCancellation() }
         while (true) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             try {
                 if (sharePersonId != null) {
                     val p = api.person(sharePersonId)

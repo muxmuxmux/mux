@@ -298,7 +298,15 @@ func (g *Graph) PersonLocation(ctx context.Context, personID int64) (*PersonLoca
 	if err != nil {
 		return nil, err
 	}
-	all, _, err := g.locations(ctx, hidden)
+	// The sources are asked about this person alone, not about everyone Graph places.
+	in, err := g.placeablePersons(ctx, hidden, personID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Persons[personID] == nil {
+		return nil, nil
+	}
+	all, err := g.resolveLocations(ctx, in)
 	if err != nil {
 		return nil, err
 	}

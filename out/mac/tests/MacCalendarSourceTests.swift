@@ -200,6 +200,24 @@ struct MacCalendarSourceTests {
         let length = (occurrence["end"] as! Int64) - (occurrence["begin"] as! Int64)
         try check(length == 23 * 3_600_000, "all-day duration crosses DST without date shift")
         try check(occurrence["tz"] as? String == zone.identifier, "floating event uses system zone")
+
+        // EventKit reports an all-day event's end as the last second of its final day.
+        var eventKit = try MacCalendarSnapshot(window: MacCalendarSnapshot.window(around: start), zone: zone, calendars: [work])
+        var single = MacCalendarOccurrence(calendarIdentifier: work.identifier, itemIdentifier: "single",
+            start: start, end: end.addingTimeInterval(-1))
+        single.allDay = true
+        try eventKit.add(single)
+        let lastDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 12))!
+        var trip = MacCalendarOccurrence(calendarIdentifier: work.identifier, itemIdentifier: "trip",
+            start: calendar.date(from: DateComponents(year: 2026, month: 3, day: 10))!,
+            end: lastDay.addingTimeInterval(86_399))
+        trip.allDay = true
+        try eventKit.add(trip)
+        let days = (try eventKit.finish(checkpoint: {}))["instances"] as! [[String: Any]]
+        let nextMidnight = try MacCalendarSnapshot.millis(end)
+        let afterTrip = try MacCalendarSnapshot.millis(lastDay.addingTimeInterval(86_400))
+        try check(days[0]["end"] as? Int64 == nextMidnight, "one all-day date ends at the next midnight")
+        try check(days[1]["end"] as? Int64 == afterTrip, "a multi-day event keeps its last day")
     }
 
     static func cancellationAndMalformedReads() throws {

@@ -279,6 +279,8 @@ class MuxAIReplyTest {
         val b = muxAIReplyLayout(stored.withStatus(null))
         assertSame(a.style, b.style)
         assertEquals(a, b)
+        assertEquals(parseMarkdown("Here is **the plan**:\n\n- one", MdFlavor.Assistant), a.blocks)
+        assertEquals(a.blocks, b.blocks)
         // Other items keep their own keys; the user's own message is not a reply.
         assertEquals(3L, Item(3, kind = "message", payload = obj("""{"body":"plain"}""")).channelRowKey())
         assertNull(Item(4, kind = "message", payload = obj("""{"muxai":{"id":"u_1","kind":"user","text":"hi"}}""")).muxAIReplyView())

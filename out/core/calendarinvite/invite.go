@@ -184,8 +184,11 @@ var unescape = strings.NewReplacer(`\n`, "\n", `\N`, "\n", `\,`, ",", `\;`, ";",
 
 const maxCalendarLine = 64 << 10
 
+// unfold returns the content lines of a calendar, or nil when it is too large, has a line that is
+// too long or is not UTF-8. A line is checked once it is whole: RFC 5545 lets a writer fold in the
+// middle of a multi-byte character.
 func unfold(raw []byte, max int) []string {
-	if len(raw) > max || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+	if len(raw) > max || bytes.IndexByte(raw, 0) >= 0 {
 		return nil
 	}
 	var lines []string
@@ -211,12 +214,18 @@ func unfold(raw []byte, max int) []string {
 			return nil
 		}
 		if haveLine {
+			if !utf8.Valid(logical) {
+				return nil
+			}
 			lines = append(lines, string(logical))
 		}
 		logical = append(logical[:0], line...)
 		haveLine = len(logical) != 0
 	}
 	if haveLine {
+		if !utf8.Valid(logical) {
+			return nil
+		}
 		lines = append(lines, string(logical))
 	}
 	return lines

@@ -11,15 +11,21 @@ import androidx.compose.runtime.produceState
 /** The logged-in accounts, provided at the app root so rows and headers can name accounts. */
 val LocalAccounts = compositionLocalOf { emptyList<Account>() }
 
+/** What changes the app-wide account list: an account's row or its removal, a Core restart and the archive on show. */
+internal val AppAccountListEvents = setOf("account.changed", "account.removed", "core.ready", "archive.current.changed")
+
+/**
+ * Reads the accounts once subscribed and again on each of [AppAccountListEvents]; a read that fails
+ * keeps the list already shown.
+ */
+internal suspend fun observeAppAccounts(api: Api, onAccounts: (List<Account>) -> Unit) =
+    observeAccountReads(api.client.events, AppAccountListEvents, read = { api.accounts() }, onValue = onAccounts, onError = {})
+
 /** Loads the accounts and keeps them current as accounts change. */
 @Composable
 fun rememberAccounts(api: Api): List<Account> {
     val accounts by produceState(emptyList<Account>(), api) {
-        suspend fun load() {
-            value = try { api.accounts() } catch (e: Exception) { e.rethrowCancellation(); value }
-        }
-        load()
-        api.client.events.collect { if (it.type() in setOf("account.changed", "core.ready", "archive.current.changed")) load() }
+        observeAppAccounts(api) { value = it }
     }
     return accounts
 }

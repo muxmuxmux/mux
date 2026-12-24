@@ -85,7 +85,7 @@ func (c *Core) maybeBackfillReplies() {
 	// the stored vectors came from.
 	if s := c.replySettings(c.ctx); s.Learned && s.LanguageModel {
 		if path := filepath.Join(c.lmDir(), replyLM.file); fileExists(path) {
-			if err := c.loadLM(path); err != nil {
+			if err := c.loadLM(c.ctx, path); err != nil {
 				c.log.Warn().Err(err).Msg("Reply language model: loading failed")
 			}
 		}
@@ -770,6 +770,10 @@ func (c *Core) handleReplies(method string, params json.RawMessage) (result any,
 			case "replies.edit_pin":
 				if g == nil {
 					return nil, errNoReplyGroup
+				}
+				// Checked before the old pin goes: a refused edit changes nothing.
+				if replies.Key(p.Text) == "" {
+					return nil, replies.ErrEmptyPhrase
 				}
 				var gone []int64
 				if b.Unpin(g) && g.ID != 0 {

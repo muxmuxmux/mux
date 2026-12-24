@@ -151,3 +151,33 @@ func TestBackgroundSlugBatchDefersWhenBudgetSpent(t *testing.T) {
 		t.Fatalf("the deferred member is no longer a candidate: %v, %v", cands, err)
 	}
 }
+
+// A batch the cap or the gap defers stops before it lists the candidates, which loads every
+// suggested person: a wake inside the gap costs one read of the batch record.
+func TestBackgroundSlugBatchDefersBeforeListingCandidates(t *testing.T) {
+	c, _ := newBareCore(t)
+	liveAndConnection(t, c)
+	target := &bridgeTarget{network: "linkedin", accountID: batchAccount}
+	fetch := func(context.Context, []string) (map[string]string, error) { return nil, nil }
+	// An unreadable member record fails the listing, so a batch that lists returns its error.
+	if err := c.Store.SetSourceState(c.ctx, batchAccount, publicHandleKey("ACoAAErin1"), "{"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.publicHandleCandidates(c.ctx, batchAccount, false); err == nil {
+		t.Fatal("fixture: listing the candidates did not fail")
+	}
+	today := c.now().Local().Format("2006-01-02")
+	for name, st := range map[string]publicHandleBatchState{
+		"daily cap": {Day: today, Count: publicHandleBatchesPerDay},
+		"gap":       {Day: today, Last: c.now().Add(-time.Minute).UnixMilli()},
+	} {
+		_ = c.Store.SetSourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, st)
+		if _, err := c.publicHandleBatch(c.ctx, target, false, fetch); !errors.Is(err, errPublicHandleDeferred) {
+			t.Errorf("%s: the deferred batch listed its candidates: %v", name, err)
+		}
+	}
+	// An import's batches are bounded by the import instead, so they still list.
+	if _, err := c.publicHandleBatch(c.ctx, target, true, fetch); err == nil || errors.Is(err, errPublicHandleDeferred) {
+		t.Errorf("import batch: %v", err)
+	}
+}

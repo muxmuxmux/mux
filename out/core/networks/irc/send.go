@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,8 +89,9 @@ func (c *IRCClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matri
 		if action {
 			text = "\x01ACTION " + line + "\x01"
 		}
+		var ps *pendingSend
 		if echo {
-			ps := &pendingSend{chat: folded, text: text, at: now}
+			ps = &pendingSend{chat: folded, text: text, at: now}
 			if i == 0 {
 				first = make(chan *parsed, 1)
 				ps.echo = first
@@ -105,6 +107,12 @@ func (c *IRCClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Matri
 			sendErr = conn.Send(command, target, text)
 		}
 		if sendErr != nil {
+			if ps != nil {
+				// The line never left, so no echo of it is coming.
+				l.mu.Lock()
+				l.pending = slices.DeleteFunc(l.pending, func(other *pendingSend) bool { return other == ps })
+				l.mu.Unlock()
+			}
 			return nil, sendErr
 		}
 	}

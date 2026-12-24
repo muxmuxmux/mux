@@ -157,6 +157,13 @@ suspend fun Api.scheduleSendNow(id: Long): ScheduledSend =
     client.request("scheduled.send_now", buildJsonObject { put("id", id) })
 
 /**
+ * The day the date picker starts on for [startMillis] in [zone]: that moment's local date, as the
+ * UTC midnight the picker works in.
+ */
+internal fun sendPickerDateMillis(startMillis: Long, zone: String): Long =
+    zoneParts(startMillis, zone).epochDay * 86_400_000L
+
+/**
  * Picks a date and then a time. [onPicked] gets the local time in milliseconds; a time in the past
  * is refused.
  */
@@ -171,7 +178,7 @@ fun SendTimePicker(
 ) {
     var day by remember { mutableStateOf<Long?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val start = initialMillis ?: (nowMillis() + 60 * 60 * 1000)
+    val start = remember { sendPickerDateMillis(initialMillis ?: (nowMillis() + 60 * 60 * 1000), localZoneId()) }
     val dateState = rememberDatePickerState(initialSelectedDateMillis = start)
     val picked = day
     if (picked == null) {

@@ -172,7 +172,9 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	s.mu.Lock()
 	s.connected[client.ID] = now
+	s.inflight[client.ID]++
 	s.mu.Unlock()
+	defer s.requestDone(client.ID)
 	s.recordStorageFailure(s.db.touchClient(r.Context(), client.ID, now))
 
 	if req.Method != "initialize" {
@@ -209,6 +211,20 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		resp.Error = &rpcError{Code: -32601, Message: "method not found"}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// requestDone ends a client's request. A call can wait minutes for the user's decision, so the
+// time the client counts as connected runs from the end of its last request.
+func (s *Server) requestDone(clientID string) {
+	now := s.now()
+	s.mu.Lock()
+	if s.inflight[clientID]--; s.inflight[clientID] <= 0 {
+		delete(s.inflight, clientID)
+	}
+	if _, ok := s.connected[clientID]; ok {
+		s.connected[clientID] = now
+	}
+	s.mu.Unlock()
 }
 
 func (s *Server) initialize(w http.ResponseWriter, c *Client, params json.RawMessage) any {

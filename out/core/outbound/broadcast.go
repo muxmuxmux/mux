@@ -204,9 +204,14 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 		tried[lane] = true
 		now := r.Now()
 		if !r.inited[rc.Network] {
+			// After a restart the throttle continues from the last send on each network. A
+			// network sends nothing until that time could be read.
+			last, err := r.Store.LastBroadcastSend(ctx, rc.Network)
+			if err != nil {
+				return next, err
+			}
 			r.inited[rc.Network] = true
-			// After a restart the throttle continues from the last send on each network.
-			if last, err := r.Store.LastBroadcastSend(ctx, rc.Network); err == nil && last > 0 {
+			if last > 0 {
 				if t := time.UnixMilli(last).Add(MinDelay); t.After(r.nextAt[rc.Network]) {
 					r.nextAt[rc.Network] = t
 				}
@@ -283,6 +288,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 					if c.failures >= AttentionChecks || now.Sub(c.first) >= AttentionAfter {
 						if r.Store.MarkRecipientNeedsAttention(ctx, rc.ID, reason) == nil {
 							r.forgetCheck(ctx, rc.ID)
+							later(now) // the next recipient on this account can go now
 							continue
 						}
 					} else {

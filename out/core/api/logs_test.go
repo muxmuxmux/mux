@@ -73,6 +73,31 @@ func TestLogsTailFilters(t *testing.T) {
 	}
 }
 
+// A single entry longer than a megabyte, such as a connector's dump at debug detail, is read like
+// any other and does not hide the entries written after it.
+func TestLogsTailReadsPastAnOversizedLine(t *testing.T) {
+	dir := t.TempDir()
+	writeTestLog(t, dir, "most.log",
+		`{"level":"info","time":"2026-11-22T10:00:01Z","message":"before"}`,
+		`{"level":"debug","time":"2026-11-22T10:00:02Z","message":"oversized","detail":"`+strings.Repeat("x", 3<<19)+`"}`,
+		`{"level":"error","time":"2026-11-22T10:00:03Z","message":"after","error":"boom"}`,
+	)
+	c := &Core{cfg: Config{DataDir: dir}}
+	got, err := c.logsTail(logsQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := messages(got); m != "before,oversized,after" {
+		t.Fatalf("entries = %q", m)
+	}
+	if len(got[1].Raw) < 3<<19 || got[2].Error != "boom" {
+		t.Fatalf("entries read incompletely: %d raw bytes, error %q", len(got[1].Raw), got[2].Error)
+	}
+	if got, _ := c.logsTail(logsQuery{MinLevel: "warn"}); messages(got) != "after" {
+		t.Fatalf("filtered entries = %q", messages(got))
+	}
+}
+
 func TestLogsTailMissingFile(t *testing.T) {
 	c := &Core{cfg: Config{DataDir: t.TempDir()}}
 	got, err := c.logsTail(logsQuery{})

@@ -42,6 +42,24 @@ class LinkPreviewTest {
     }
 
     @Test
+    fun anEscapedAmpersandIsDecodedOnce() {
+        val html = """<meta property="og:title" content="Write &amp;lt;b&amp;gt; for bold &amp;amp; &lt;i&gt; for italic">"""
+        assertEquals("Write &lt;b&gt; for bold &amp; <i> for italic", parseOpenGraph(html, "https://example.com/help")?.title)
+    }
+
+    @Test
+    fun aCachedCardOfAnotherLinkIsNotThisLinksCard() {
+        // Two links whose String hash, and so whose cache key, is the same.
+        val shown = "https://example.com/Aa"
+        val other = "https://example.com/BB"
+        assertEquals(shown.hashCode(), other.hashCode())
+        val cached = listOf(other, "Another page", "", "", "").joinToString("\u0001")
+        assertEquals("Another page", cachedLinkCard(cached, other)?.title)
+        assertNull(cachedLinkCard(cached, shown))
+        assertNull(cachedLinkCard("not a card", shown))
+    }
+
+    @Test
     fun youtubeAndDomains() {
         assertEquals("dQw4w9WgXcQ", youtubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1"))
         assertEquals("dQw4w9WgXcQ", youtubeId("https://youtu.be/dQw4w9WgXcQ"))

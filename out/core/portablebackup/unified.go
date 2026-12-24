@@ -239,6 +239,9 @@ func unifiedCoverage(ctx context.Context, db *sql.DB, settings bool, version int
 
 type portableBlobColumn struct{ table, column string }
 
+// unifiedBlobRefBatch bounds the references bound to one statement.
+const unifiedBlobRefBatch = 500
+
 var unifiedBlobColumns = []portableBlobColumn{
 	{"people", "avatar"}, {"identities", "avatar"}, {"photo_choices", "blob"}, {"google_photo_faces", "avatar"}, {"messages", "attachment"},
 }
@@ -325,6 +328,7 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 		if err != nil {
 			return nil, err
 		}
+		var unavailable, prefixed []string
 		for _, ref := range refs {
 			hash := strings.TrimPrefix(ref, localBlobPrefix)
 			found, cached := seen[hash]
@@ -355,23 +359,61 @@ func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([
 				if carried {
 					return nil, ErrArchiveIntegrity
 				}
-				hash = ""
-				// Keep explicit evidence of an unavailable history attachment without
-				// retaining a remote location or device URI.
-				if field.table == "messages" {
-					if _, err = db.ExecContext(ctx, "UPDATE messages SET attachment_unavailable=1 WHERE attachment=?", ref); err != nil {
-						return nil, err
-					}
-				}
+				unavailable = append(unavailable, ref)
+			} else if ref != hash {
+				prefixed = append(prefixed, ref)
 			}
-			if ref != hash {
-				if _, err = db.ExecContext(ctx, "UPDATE "+field.table+" SET "+field.column+"=? WHERE "+field.column+"=?", hash, ref); err != nil {
-					return nil, err
-				}
-			}
+		}
+		if err = normalizeUnifiedBlobRefs(ctx, db, field, unavailable, prefixed); err != nil {
+			return nil, err
 		}
 	}
 	return files, nil
+}
+
+// normalizeUnifiedBlobRefs clears each unavailable reference and reduces each
+// verified local URI to its hash. References are matched in bounded lists inside
+// one transaction, so the table is read once per list, not once per reference.
+func normalizeUnifiedBlobRefs(ctx context.Context, db *sql.DB, field portableBlobColumn, unavailable, prefixed []string) error {
+	if len(unavailable)+len(prefixed) == 0 {
+		return nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	update := func(assignment string, refs []string) error {
+		for len(refs) > 0 {
+			list := refs[:min(len(refs), unifiedBlobRefBatch)]
+			refs = refs[len(list):]
+			args := make([]any, len(list))
+			for i, ref := range list {
+				args[i] = ref
+			}
+			query := "UPDATE " + field.table + " SET " + assignment + " WHERE " + field.column +
+				" IN (?" + strings.Repeat(",?", len(list)-1) + ")"
+			if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	cleared := field.column + "=''"
+	if field.table == "messages" {
+		// Keep explicit evidence of an unavailable history attachment without
+		// retaining a remote location or device URI.
+		cleared += ", attachment_unavailable=1"
+	}
+	if err = update(cleared, unavailable); err != nil {
+		return err
+	}
+	// A prefixed reference is the local URI prefix followed by its verified hash.
+	hash := "substr(" + field.column + "," + strconv.Itoa(len(localBlobPrefix)+1) + ")"
+	if err = update(field.column+"="+hash, prefixed); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func assembleUnified(ctx context.Context, dir string, files []entry, summary UnifiedManifest) (manifest, error) {

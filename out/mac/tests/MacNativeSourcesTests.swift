@@ -44,6 +44,20 @@ enum MacNativeSourcesTests {
         precondition(typed.read() == text)
         var truncated = MessagesTypedText(bytes: Array(typedFixture(text).dropLast()))
         precondition(truncated.read() == nil)
+        // Foundation's own typedstream archiver, reached by name because Swift marks it deprecated.
+        // It writes the immutable and the mutable shape, with one-, two- and four-byte lengths.
+        let archiver: AnyObject = NSClassFromString("NSArchiver")!
+        for padding in [8, 240, 40_000] {
+            let body = "Hello 😃 " + String(repeating: "a", count: padding)
+            for value in [NSAttributedString(string: body), NSMutableAttributedString(string: body)] {
+                let stream = archiver.perform(NSSelectorFromString("archivedDataWithRootObject:"), with: value)?
+                    .takeUnretainedValue() as! Data
+                var archived = MessagesTypedText(bytes: Array(stream))
+                precondition(archived.read() == body)
+                var cut = MessagesTypedText(bytes: Array(stream.prefix(stream.count / 2)))
+                precondition(cut.read() == nil)
+            }
+        }
         for path in CommandLine.arguments.dropFirst() {
             let data = try Data(contentsOf: URL(fileURLWithPath: path))
             var actual = MessagesTypedText(bytes: Array(data))
@@ -89,6 +103,11 @@ enum MacNativeSourcesTests {
         let rows = page["rows"] as! [[String: Any]]
         precondition(page["through"] as? Int64 == 3 && rows.count == 2)
         precondition(rows[0]["group"] as? Bool == false)
+        // Messages counts nanoseconds from 2001; a row carries Unix milliseconds.
+        precondition(rows[0]["ts"] as? Int64 == 1_777_307_200_000 && rows[1]["ts"] as? Int64 == 1_777_307_201_000)
+        precondition(rows[0]["sender"] as? String == "alice@example.com" && rows[0]["from_me"] as? Bool == false)
+        precondition(rows[1]["sender"] as? String == "+16135550101")
+        precondition(rows[1]["members"] as? [String] == ["alice@example.com", "+16135550101"])
         precondition(rows[1]["group"] as? Bool == true)
         precondition(rows[1]["body"] as? String == "A formatted message")
         precondition(rows[1]["files"] as? [String] == ["Memo.txt"])

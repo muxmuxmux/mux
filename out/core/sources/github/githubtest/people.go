@@ -94,6 +94,11 @@ type PeopleData struct {
 	Contributions map[int][]Contribution
 	Orgs          map[string]*Org
 	Profiles      map[string]*Person
+	// Gone are logins GitHub no longer resolves (deleted or renamed): a profile query answers
+	// their alias null beside a NOT_FOUND error, as GitHub does, and still answers the others.
+	Gone map[string]bool
+	// ProfilesBroken answers that many profile queries with 502 first.
+	ProfilesBroken int
 	// Limit is X-RateLimit-Limit (5000 when 0).
 	Limit int
 }
@@ -358,8 +363,20 @@ func (s *Server) servePeopleGraphQL(w http.ResponseWriter, body []byte) {
 		}
 		writeJSON(w, 200, map[string]any{"data": map[string]any{"search": pagePRs(prs, in.Variables["after"])}})
 	case strings.Contains(q, "user(login:"):
+		if pd.ProfilesBroken > 0 {
+			pd.ProfilesBroken--
+			writeJSON(w, http.StatusBadGateway, map[string]string{"message": "Server Error"})
+			return
+		}
 		out := map[string]any{}
+		var errs []any
 		for _, m := range aliasRe.FindAllStringSubmatch(q, -1) {
+			if pd.Gone[m[2]] {
+				out["u"+m[1]] = nil
+				errs = append(errs, map[string]any{"type": "NOT_FOUND", "path": []string{"u" + m[1]},
+					"message": "Could not resolve to a User with the login of '" + m[2] + "'."})
+				continue
+			}
 			p := pd.Profiles[m[2]]
 			if p == nil {
 				out["u"+m[1]] = nil
@@ -385,7 +402,11 @@ func (s *Server) servePeopleGraphQL(w http.ResponseWriter, body []byte) {
 				out["u"+m[1]].(map[string]any)["status"] = status
 			}
 		}
-		writeJSON(w, 200, map[string]any{"data": out})
+		answer := map[string]any{"data": out}
+		if errs != nil {
+			answer["errors"] = errs
+		}
+		writeJSON(w, 200, answer)
 	default:
 		writeJSON(w, 200, map[string]any{"errors": []any{map[string]any{"message": "unsupported people query"}}})
 	}

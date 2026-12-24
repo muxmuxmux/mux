@@ -79,7 +79,9 @@ func (a *MemoryAudit) pruneLocked(now time.Time) {
 		drop++
 	}
 	if drop > 0 {
-		a.entries = append(a.entries[:0:0], a.entries[drop:]...)
+		// Reslicing drops the oldest entries without copying the ring on every append; the
+		// growth of a later append compacts it.
+		a.entries = a.entries[drop:]
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"most/core/store"
 
@@ -245,9 +246,9 @@ func (g *Graph) scanSource(ctx context.Context, src string) (int, error) {
 		var found []finding
 		switch src {
 		case SourceTextMessages, SourceTextEmail:
-			found = textFindings(it, birthdayWishes)
+			found = textFindings(it, birthdayWishes, g.loc())
 		case SourceNetworkMail:
-			found = networkMailFindings(it, names)
+			found = networkMailFindings(it, names, g.loc())
 		case SourceStatus:
 			found = statusFindings(it)
 		case SourceEventMail:
@@ -328,8 +329,9 @@ var (
 )
 
 // textFindings reads one message or email. Statements count only from the other person; the
-// user's own messages are read only for birthday wishes.
-func textFindings(it *scanItem, wishes map[string][]int64) []finding {
+// user's own messages are read only for birthday wishes. loc is the zone whose calendar day a
+// birthday said to be today falls on.
+func textFindings(it *scanItem, wishes map[string][]int64, loc *time.Location) []finding {
 	if it.bulk {
 		return nil
 	}
@@ -377,7 +379,7 @@ func textFindings(it *scanItem, wishes map[string][]int64) []finding {
 			Value: map[string]any{"kind": kind}, Method: MethodInferred, Confidence: textConfidence}})
 	}
 	if m := reMyBD.FindStringSubmatch(text); m != nil {
-		t := time.UnixMilli(it.ts)
+		t := time.UnixMilli(it.ts).In(loc)
 		out = append(out, finding{subject: who, phrase: m[0], claim: newClaim{Predicate: PredBornOn,
 			Value: map[string]any{"month": int(t.Month()), "day": t.Day()}, Method: MethodInferred, Confidence: textConfidence}})
 	}
@@ -552,7 +554,7 @@ func senderNetwork(addr string) string {
 	return ""
 }
 
-func networkMailFindings(it *scanItem, names *nameIndex) []finding {
+func networkMailFindings(it *scanItem, names *nameIndex, loc *time.Location) []finding {
 	subject, _, from, _ := it.body()
 	net := senderNetwork(from)
 	if net == "" || it.fromMe {
@@ -569,7 +571,7 @@ func networkMailFindings(it *scanItem, names *nameIndex) []finding {
 			return nil
 		}
 		c := newClaim{Method: MethodStated, Confidence: 0.9, Predicate: r.pred, Qualifiers: map[string]any{"network": net}}
-		t := time.UnixMilli(it.ts)
+		t := time.UnixMilli(it.ts).In(loc)
 		switch r.pred {
 		case PredJobChange:
 			c.Value = map[string]any{}
@@ -616,6 +618,8 @@ var (
 		regexp.MustCompile(`(?i)^order confirmation for (.+?)$`),
 		regexp.MustCompile(`(?i)^you(?:'re| are) in[!:]? (.+?)$`),
 	}
+	// facebookGoing is Facebook's "<name> is going to <event>" subject.
+	facebookGoing = regexp.MustCompile(`^` + name + ` is going to (.+?)$`)
 )
 
 // SelfAnchor is the subject of the user's own claims.
@@ -645,7 +649,7 @@ func eventMailFindings(it *scanItem, names *nameIndex) []finding {
 		return nil
 	}
 	if senderNetwork(from) == "facebook" {
-		if m := regexp.MustCompile(`^` + name + ` is going to (.+?)$`).FindStringSubmatch(subject); m != nil {
+		if m := facebookGoing.FindStringSubmatch(subject); m != nil {
 			if who := names.find(m[1]); who != "" {
 				return []finding{{subject: who, phrase: subject, pointer: networkPointer["facebook"], claim: newClaim{Predicate: PredAttends,
 					Value: map[string]any{"event": strings.TrimSpace(m[2])}, Qualifiers: map[string]any{"platform": "facebook"},
@@ -824,7 +828,11 @@ func quote(s string) string {
 		return ""
 	}
 	if len(s) > 120 {
-		s = s[:120] + "…"
+		cut := 120
+		for !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut] + "…"
 	}
 	return "“" + s + "”"
 }

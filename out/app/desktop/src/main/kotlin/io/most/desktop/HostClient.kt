@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import java.io.BufferedInputStream
@@ -38,6 +37,16 @@ internal fun messengerHistoryTimeoutMillis(method: String): Long? = when (method
  */
 internal class KeychainMissingError(message: String) : IOException(message)
 
+/** The host did not answer within the call's deadline, so the outcome of the request is unknown. */
+internal class HostDeadlineError : IOException("The Mac sync service did not respond in time.")
+
+/**
+ * Bounds one host request. A missed deadline is a failed call, so a caller that lets cancellation
+ * through still handles it. Cancellation of the caller stays a cancellation.
+ */
+internal suspend fun <T : Any> withinHostDeadline(timeoutMillis: Long, request: suspend () -> T): T =
+    withTimeoutOrNull(timeoutMillis) { request() } ?: throw HostDeadlineError()
+
 internal class HostClient(private val path: Path, private val synthetic: Boolean) : CoreClient {
     private val address = UnixDomainSocketAddress.of(path)
     private val coreEvents = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
@@ -58,7 +67,7 @@ internal class HostClient(private val path: Path, private val synthetic: Boolean
         return when (method) {
             "archive.current.preview", "archive.current.apply", "archive.current.export",
             "archive.current.verify_export" -> request()
-            else -> withTimeout(when (method) {
+            else -> withinHostDeadline(when (method) {
                 "login.wait" -> 30 * 60_000L
                 "desktop.archive.preview", "desktop.archive.apply" -> 16 * 60_000L
                 // Speech blocks until it ends; the request's own deadline bounds it.

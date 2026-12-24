@@ -2,10 +2,14 @@ package gmail
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/rs/zerolog"
+
 	"most/core/sources/gmail/gmailtest"
+	"most/core/store"
 )
 
 // TestLookbackStoresOnlyMatchesOnce: the targeted lookback searches with X-GM-RAW, stores only the
@@ -67,5 +71,52 @@ func TestOutlookLookbackUsesPlainSearch(t *testing.T) {
 	}
 	if s := h.f.Searches(); len(s) != 1 || strings.Contains(s[0], "X-GM-RAW") || !strings.Contains(s[0], "SINCE") {
 		t.Fatalf("searches: %v", s)
+	}
+}
+
+// cancelOnAdd ends the caller's context as soon as one message is stored.
+type cancelOnAdd struct {
+	*testSink
+	cancel context.CancelFunc
+}
+
+func (s cancelOnAdd) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
+	s.testSink.ItemAdded(ctx, it, notify)
+	s.cancel()
+}
+
+// TestInterruptedLookbackFinishesTheThreadsItStored: a lookback cut short after storing a message
+// still gives that message's thread its archive state, because the next lookback skips it as known.
+func TestInterruptedLookbackFinishesTheThreadsItStored(t *testing.T) {
+	h := newHarness(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.acc = New(Options{
+		Address: me, Auth: AppPassword{Username: me, Password: appPass}, Store: h.st, Blobs: &memBlobs{},
+		Sink: cancelOnAdd{h.sink, cancel}, Log: zerolog.Nop(), IMAPAddr: h.f.Addr(), Plain: true,
+	})
+	// Both matches were archived on Gmail: neither carries the Inbox label.
+	h.f.Add(&gmailtest.Msg{ThrID: 20, Raw: mkMail(`Example Air <info@air.example.com>`, me, "", "Your itinerary", "d1@air.example.com", "",
+		"Booking reference: QX7K2B")})
+	h.f.Add(&gmailtest.Msg{ThrID: 21, Raw: mkMail(`Example Shop <orders@shop.example.com>`, me, "", "Your order has shipped", "d2@shop.example.com", "",
+		"Tracking number: 1Z999AA10123456784")})
+	if _, err := h.acc.Lookback(ctx, 180, 300); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the interrupted lookback returned %v", err)
+	}
+	h.sink.mu.Lock()
+	added := len(h.sink.added)
+	h.sink.mu.Unlock()
+	if added != 1 {
+		t.Fatalf("stored %d messages before the interruption, want 1", added)
+	}
+	if conv := h.conv(20); !conv.Archived {
+		t.Fatal("the stored thread of an archived email stayed in the Inbox after the interruption")
+	}
+	again, err := h.acc.Lookback(context.Background(), 180, 300)
+	if err != nil || again.Known != 1 || again.Stored != 1 {
+		t.Fatalf("the resumed lookback: %+v %v", again, err)
+	}
+	if conv := h.conv(21); !conv.Archived {
+		t.Fatal("the resumed lookback left its thread unfinished")
 	}
 }

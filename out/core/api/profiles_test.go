@@ -153,3 +153,31 @@ func lastEvent(evts []map[string]any, typ string) map[string]any {
 	}
 	return nil
 }
+
+// A summary pass reads the quiet hours, announces, then writes the whole setting back with its
+// mark. A save in between would be undone by that write, so it waits for the pass.
+func TestQuietHoursSaveWaitsForSummaryPass(t *testing.T) {
+	c, _ := newBareCore(t)
+	req, _ := json.Marshal(map[string]any{"method": "profiles.set_quiet", "params": map[string]any{"mode": "summary",
+		"windows": []map[string]any{{"days": []int{1, 2, 3, 4, 5, 6, 7}, "start": "22:00", "end": "07:00"}}}})
+	c.summaryMu.Lock()
+	saved := make(chan []byte, 1)
+	go func() { saved <- c.Call(req) }()
+	select {
+	case <-saved:
+		c.summaryMu.Unlock()
+		t.Fatal("quiet hours were saved while a summary pass held them")
+	case <-time.After(200 * time.Millisecond):
+	}
+	c.summaryMu.Unlock()
+	var resp struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(<-saved, &resp); err != nil || !resp.OK {
+		t.Fatalf("save after the pass: %v %s", err, resp.Error)
+	}
+	if q, err := c.quiet(c.ctx); err != nil || q.Mode != "summary" || len(q.Windows) != 1 {
+		t.Fatalf("quiet hours = %+v, %v", q, err)
+	}
+}

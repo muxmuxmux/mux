@@ -88,9 +88,10 @@ func (e *Engine) SetKey(ctx context.Context, id, key string) error {
 	_ = e.st().SetSourceState(ctx, AccountID, "svc/"+id+"/error", "")
 	_ = e.st().SetSourceState(ctx, AccountID, "svc/"+id+"/hold", "")
 	if key == "" {
-		return e.o.Secrets.Delete(secretKey(id))
-	}
-	if err := e.o.Secrets.Put(secretKey(id), key); err != nil {
+		if err := e.o.Secrets.Delete(secretKey(id)); err != nil {
+			return err
+		}
+	} else if err := e.o.Secrets.Put(secretKey(id), key); err != nil {
 		return err
 	}
 	e.reschedule(ctx)
@@ -205,11 +206,18 @@ func (e *Engine) serviceFor(ctx context.Context, kind string) *Service {
 
 // nextPoll is when a tracking is next polled (tracking.md "Deliveries", "Flights"), 0 for never.
 func (e *Engine) nextPoll(ctx context.Context, d *trk.Details, r *row) int64 {
-	if e.serviceFor(ctx, d.Kind) == nil {
+	s := e.serviceFor(ctx, d.Kind)
+	if s == nil {
 		return 0
 	}
 	now := e.o.Now()
-	return pollAt(d, now, e.flightAllowance(ctx), r != nil && r.ref != "")
+	next := pollAt(d, now, e.flightAllowance(ctx), r != nil && r.ref != "")
+	if next > 0 && d.Kind == trk.KindDelivery && (r == nil || r.ref == "" || r.svc != s.ID) && e.left(ctx, s.ID) <= 0 {
+		// The parcel still has to be registered and the month's budget is used up: it waits for the
+		// next month (tracking.md "Budgets").
+		next = max(next, endOfMonth(now.In(e.o.Loc())).UnixMilli())
+	}
+	return next
 }
 
 // flightAllowance is the requests each upcoming flight may use this month.
@@ -377,7 +385,13 @@ func (e *Engine) Poll(ctx context.Context, id int64) (bool, error) {
 		return false, errors.New("no live-update service with a key is set for this")
 	}
 	if e.held(ctx, s.ID) {
-		_, _ = e.st().DB.ExecContext(ctx, `UPDATE most_tracking SET next_poll_ts = ? WHERE id = ?`, e.o.Now().Add(15*time.Minute).UnixMilli(), id)
+		// A service backing off is tried again in 15 minutes. One whose key was rejected stops
+		// until the key is replaced, which plans the polls again.
+		next := e.o.Now().Add(15 * time.Minute).UnixMilli()
+		if mustState(ctx, e.st(), "svc/"+s.ID+"/hold") == "key" {
+			next = 0
+		}
+		_, _ = e.st().DB.ExecContext(ctx, `UPDATE most_tracking SET next_poll_ts = ? WHERE id = ?`, next, id)
 		return false, errors.New(mustState(ctx, e.st(), "svc/"+s.ID+"/error"))
 	}
 	_ = e.st().SetSourceState(ctx, AccountID, fmt.Sprintf("polled/%d", id), strconv.FormatInt(e.o.Now().UnixMilli(), 10))

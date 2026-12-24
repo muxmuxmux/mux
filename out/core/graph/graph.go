@@ -77,6 +77,9 @@ type Graph struct {
 	// noticeMu guards which days have a notification to announce (moments.go).
 	noticeMu sync.Mutex
 	notices  *noticeCache
+
+	// feedMu guards each read and rewrite of the calendar feed list (ics.go).
+	feedMu sync.Mutex
 }
 
 // New makes the Graph of a data directory and opens graph.db when it exists. A Graph whose file

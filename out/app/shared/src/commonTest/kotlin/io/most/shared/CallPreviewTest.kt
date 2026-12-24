@@ -53,6 +53,18 @@ class CallPreviewTest {
     }
 
     @Test
+    fun aDurationRoundsToTheMinuteBeforeItPicksItsUnit() {
+        assertEquals("59 s", callDuration(59))
+        assertEquals("1 min", callDuration(89))
+        assertEquals("2 min", callDuration(90))
+        assertEquals("59 min", callDuration(3569))
+        assertEquals("1 h", callDuration(3570))
+        assertEquals("1 h", callDuration(3599))
+        assertEquals("1 h 59 min", callDuration(7169))
+        assertEquals("2 h", callDuration(7170))
+    }
+
+    @Test
     fun theTimelineAndTheHubShareTheArrow() {
         assertEquals("↗︎", callArrow("ended", "outgoing"))
         assertEquals("↙︎", callArrow("ended", "incoming"))

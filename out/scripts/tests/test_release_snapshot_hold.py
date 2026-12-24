@@ -3,6 +3,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 import importlib.util
+import subprocess
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "release-handset" / "snapshot_hold.py"
@@ -13,10 +14,11 @@ PKG = "io.example.app"
 
 
 class FakeAdb:
-    def __init__(self, suspended=False, refuse_suspend=False, refuse_unsuspend=False):
+    def __init__(self, suspended=False, refuse_suspend=False, refuse_unsuspend=False, suspend_reply_lost=None):
         self.suspended = suspended
         self.refuse_suspend = refuse_suspend
         self.refuse_unsuspend = refuse_unsuspend
+        self.suspend_reply_lost = suspend_reply_lost
         self.calls = []
 
     def __call__(self, *args, timeout=None, check=True):
@@ -27,6 +29,8 @@ class FakeAdb:
             if self.refuse_suspend:
                 return SimpleNamespace(returncode=1, stdout=b"")
             self.suspended = True
+            if self.suspend_reply_lost is not None:
+                raise self.suspend_reply_lost
             return SimpleNamespace(returncode=0, stdout=b"")
         if args[:3] == ("shell", "pm", "unsuspend"):
             if not self.refuse_unsuspend:
@@ -72,6 +76,17 @@ class SnapshotHoldTest(unittest.TestCase):
                 ran.append(True)
         self.assertEqual(ran, [])
         self.assertFalse(adb.suspended)
+
+    def test_releases_when_the_suspend_takes_effect_but_its_reply_is_lost(self):
+        for lost in (subprocess.TimeoutExpired("adb", 30), KeyboardInterrupt()):
+            with self.subTest(lost=type(lost).__name__):
+                adb = FakeAdb(suspend_reply_lost=lost)
+                ran = []
+                with self.assertRaises(type(lost)):
+                    with hold.hold(adb, PKG):
+                        ran.append(True)
+                self.assertEqual(ran, [])
+                self.assertFalse(adb.suspended)
 
     def test_a_stuck_suspension_is_reported_with_the_recovery_command(self):
         adb = FakeAdb(refuse_unsuspend=True)

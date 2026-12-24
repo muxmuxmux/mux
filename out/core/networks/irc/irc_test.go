@@ -551,3 +551,97 @@ func TestNickServIdentify(t *testing.T) {
 		t.Fatal("the IDENTIFY echo became a conversation")
 	}
 }
+
+// TestFailedSendLeavesNoPendingEcho sends a line the connection refuses: it must not stay as a
+// line waiting for its echo, or the same text arriving from the user's other client within two
+// minutes would be taken for that echo and never shown.
+func TestFailedSendLeavesNoPendingEcho(t *testing.T) {
+	ctx := context.Background()
+	e := startEnv(t, false)
+	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone, FieldChannels: "most"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.conversation(t, ul.ID, "#most")
+	c := ul.Client.(*IRCClient)
+	portal, err := e.br.GetExistingPortalByKey(ctx, networkid.PortalKey{ID: "#most", Receiver: ul.ID})
+	if err != nil || portal == nil {
+		t.Fatalf("no portal: %v", err)
+	}
+	l, conn, _, err := c.target(portal)
+	if err != nil || !l.hasCap(conn, "echo-message") {
+		t.Fatalf("no connection with echo-message: %v", err)
+	}
+	pending := func() (n int) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.pending)
+	}
+	waitFor(t, "no line waiting for an echo", func() bool { return pending() == 0 })
+
+	// IRC can't carry a NUL, so the connection refuses the line before writing anything.
+	msg := &bridgev2.MatrixMessage{MatrixEventBase: bridgev2.MatrixEventBase[*event.MessageEventContent]{
+		Content: &event.MessageEventContent{MsgType: event.MsgText, Body: "not\x00sent"}, Portal: portal,
+	}}
+	if _, err = c.HandleMatrixMessage(ctx, msg); err == nil {
+		t.Fatal("a line with a NUL was sent")
+	}
+	if n := pending(); n != 0 {
+		t.Fatalf("%d lines still wait for an echo after the failed send", n)
+	}
+}
+
+// TestReturnWhileClosing comes back to the app while a paused connection is still closing, on a
+// server that ignores QUIT: the connection opened on return stays open and usable when the old one
+// is dropped, instead of being closed with it and marked stopped.
+func TestReturnWhileClosing(t *testing.T) {
+	ctx := context.Background()
+	e := startEnv(t, false)
+	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone, FieldChannels: "most"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.conversation(t, ul.ID, "#most")
+	waitFor(t, "connected", func() bool { return e.state(t, ul) == status.StateConnected })
+	c := ul.Client.(*IRCClient)
+	portal, err := e.br.GetExistingPortalByKey(ctx, networkid.PortalKey{ID: "#most", Receiver: ul.ID})
+	if err != nil || portal == nil {
+		t.Fatalf("no portal: %v", err)
+	}
+	conns := func() (n int) {
+		e.fake.locked(func() { n = e.fake.conns })
+		return n
+	}
+	before := conns()
+
+	e.fake.locked(func() { e.fake.ignoreQuit = true })
+	e.ic.SetVisible(false)
+	// The link is marked stopped when its close begins. A QUIT at the server doesn't show that:
+	// the login's probe sends one too.
+	l := c.links[0]
+	waitFor(t, "the close to begin", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.stopped
+	})
+	e.ic.SetVisible(true)
+	waitFor(t, "the connection opened on return", func() bool {
+		_, _, _, err := c.target(portal)
+		return err == nil && conns() == before+1
+	})
+
+	// The close of the old connection gives QUIT 3 seconds, then drops its socket.
+	time.Sleep(3500 * time.Millisecond)
+	e.fake.locked(func() { e.fake.ignoreQuit = false })
+	if n := conns(); n != before+1 {
+		t.Fatalf("%d connections opened after the return, want 1", n-before)
+	}
+	if _, _, _, err = c.target(portal); err != nil {
+		t.Fatalf("the connection opened on return is not usable: %v", err)
+	}
+	if st := e.state(t, ul); st != status.StateConnected {
+		t.Fatalf("state = %s", st)
+	}
+}

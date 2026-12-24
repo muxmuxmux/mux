@@ -106,13 +106,15 @@ fun emailNotificationLine(item: Item, fallbackSender: String = ""): EmailNotific
     return EmailNotificationLine(sender, subject, emailNotificationBody(text))
 }
 
+private val emailBodySpaceRun = Regex("[ \\t\\u00A0]+")
+
 /**
  * An email's body for its notification: whitespace runs within a line collapsed, blank-line runs
  * kept to one, and cut at a word boundary to [max] characters with an ellipsis.
  */
 fun emailNotificationBody(text: String, max: Int = EmailNotificationBodyMax): String {
     val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        .map { it.replace(Regex("[ \\t\\u00A0]+"), " ").trim() }
+        .map { it.replace(emailBodySpaceRun, " ").trim() }
     val out = StringBuilder()
     var blank = false
     for (l in lines) {
@@ -123,7 +125,8 @@ fun emailNotificationBody(text: String, max: Int = EmailNotificationBodyMax): St
     }
     val s = out.toString()
     if (s.length <= max) return s
-    val cut = s.substring(0, max)
+    // A cut between the two halves of one character, such as an emoji, leaves the whole character out.
+    val cut = s.substring(0, if (max > 0 && s[max - 1].isHighSurrogate()) max - 1 else max)
     val space = cut.indexOfLast { it == ' ' || it == '\n' }
     return (if (space > max / 2) cut.substring(0, space) else cut).trimEnd() + "…"
 }

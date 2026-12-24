@@ -841,11 +841,12 @@ func (n *Node) secured(tc *tls.Conn, deviceID string, version int, dialer string
 		tc.Close()
 		return
 	}
-	n.wg.Add(1)
 	go l.readLoop()
 	n.opts.Events.DevicesChanged()
 }
 
+// addLink makes l the device's link. When it returns true the caller runs l.readLoop, which Stop
+// then waits for: the reader is counted here, while the node is known to be running.
 func (n *Node) addLink(l *link, b IdentityBody) bool {
 	n.mu.Lock()
 	if !n.running {
@@ -900,6 +901,7 @@ func (n *Node) addLink(l *link, b IdentityBody) bool {
 		d.cert = l.cert
 	}
 	d.link = l
+	n.wg.Add(1)
 	n.mu.Unlock()
 	if old != nil {
 		old.close()

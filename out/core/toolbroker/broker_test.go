@@ -32,7 +32,13 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	f := &fixture{clk: &clock{t: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}, audit: NewMemoryAudit(), target: "alice"}
-	f.b = New(Options{Now: f.clk.now, Audit: f.audit, Observer: func(a Activity) { f.acts = append(f.acts, a) }})
+	// A blocking call and the host's decision report activity from different goroutines.
+	var actsMu sync.Mutex
+	f.b = New(Options{Now: f.clk.now, Audit: f.audit, Observer: func(a Activity) {
+		actsMu.Lock()
+		f.acts = append(f.acts, a)
+		actsMu.Unlock()
+	}})
 	f.b.MustRegister(RegistryMux, Tool{Name: "mux.list_chats", Description: "list", Scopes: []Scope{ScopeChats}, Group: GroupRead,
 		Annotations: Annotations{ReadOnly: true},
 		Run: func(ctx context.Context, c *Call) (*Result, error) {
@@ -412,6 +418,28 @@ func TestAuditBounds(t *testing.T) {
 	a.Append(AuditEntry{Time: t0.Add(2 * time.Hour)})
 	if n := len(a.Entries("")); n != 1 {
 		t.Fatalf("aged len = %d", n)
+	}
+}
+
+func TestAuditKeepsTheNewestEntriesInOrder(t *testing.T) {
+	a := &MemoryAudit{Max: 4, MaxAge: time.Hour}
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 50 {
+		a.Append(AuditEntry{Time: t0.Add(time.Duration(i) * time.Second), ItemCount: i})
+	}
+	got := a.Entries("")
+	if len(got) != 4 {
+		t.Fatalf("len = %d", len(got))
+	}
+	for i, e := range got {
+		if e.ItemCount != 46+i {
+			t.Fatalf("entries = %+v", got)
+		}
+	}
+	a.ClearSource("")
+	a.Append(AuditEntry{Time: t0.Add(time.Minute), ItemCount: 50})
+	if got := a.Entries(""); len(got) != 1 || got[0].ItemCount != 50 {
+		t.Fatalf("after clear = %+v", got)
 	}
 }
 

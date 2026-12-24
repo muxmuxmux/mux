@@ -148,15 +148,22 @@ func (c *RedditClient) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	backoff := 2 * time.Second
 	connected := false
+	// renewed marks a session renewed for a rejected token and not yet synced with: a token
+	// rejected again right after its renewal waits like any failed sync.
+	renewed := false
 	for ctx.Err() == nil {
 		err := c.ensureSession(ctx, false)
 		if err == nil {
 			err = c.syncOnce(ctx)
-			if errors.Is(err, mautrix.MUnknownToken) {
+			if errors.Is(err, mautrix.MUnknownToken) && !renewed {
 				c.log.Info().Msg("Chat token no longer accepted, renewing")
-				err = c.ensureSession(ctx, true)
+				if err = c.ensureSession(ctx, true); err == nil {
+					renewed = true
+					continue
+				}
 			}
 		}
+		renewed = false
 		switch {
 		case ctx.Err() != nil:
 			return

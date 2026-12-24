@@ -81,7 +81,7 @@ func (c *Core) matterLinkAccountAllowed(ctx context.Context, members *store.Memb
 }
 
 func (c *Core) matterLinks(ctx context.Context, members *store.Membership, call *toolbroker.Call, row store.InboxFollowup) ([]modelFollowupLink, error) {
-	links, err := c.followupContextLinks(ctx, call.Profile, row)
+	links, err := c.followupContextLinks(ctx, members, call.Profile, row)
 	if err != nil {
 		return nil, err
 	}

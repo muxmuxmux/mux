@@ -76,3 +76,32 @@ func TestCalendarInviteUnfoldBoundsLogicalLines(t *testing.T) {
 		t.Fatalf("ordinary folding failed: %+v, %v", events, err)
 	}
 }
+
+// TestCalendarInviteUnfoldRejoinsSplitCharacter: a writer may fold a line between the bytes of one
+// character (RFC 5545 section 3.1); the unfolded line is whole again and the calendar is read.
+func TestCalendarInviteUnfoldRejoinsSplitCharacter(t *testing.T) {
+	// "ľ" is 0xC4 0xBE; the fold falls between its two bytes.
+	folded := strings.Replace(single, "SUMMARY:Studio planning", "SUMMARY:Stretnutie s riadite\xc4\r\n \xbeom", 1)
+	events := Parse([]byte(folded))
+	if len(events) != 1 || events[0].Title != "Stretnutie s riaditeľom" {
+		t.Fatalf("invitation: %+v", events)
+	}
+	feed, err := ParseFeed([]byte(folded))
+	if err != nil || len(feed) != 1 || feed[0].Title != "Stretnutie s riaditeľom" {
+		t.Fatalf("feed: %+v, %v", feed, err)
+	}
+	// Text that is not UTF-8 once unfolded is still refused.
+	for _, bad := range []string{
+		"SUMMARY:Studio \xff planning",
+		"SUMMARY:Stretnutie s riadite\xc4\r\nX-NOTE:\xbeom",
+		"SUMMARY:Stretnutie s riadite\xc4\r\n om",
+	} {
+		raw := []byte(strings.Replace(single, "SUMMARY:Studio planning", bad, 1))
+		if events := Parse(raw); events != nil {
+			t.Errorf("%q: accepted %+v", bad, events)
+		}
+		if _, err := ParseFeed(raw); err == nil {
+			t.Errorf("%q: feed accepted", bad)
+		}
+	}
+}

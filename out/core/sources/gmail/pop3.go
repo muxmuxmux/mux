@@ -242,11 +242,19 @@ func (a *Account) pollPOP3(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, errors.Join(err, a.finishConversations(ctx, touched))
 		}
-		convID, err := a.storeMessage(ctx, &meta{msgid: msg.key, labels: []string{inboxLabel}}, raw, truncated, !historical.Done, 0)
+		m := &meta{msgid: msg.key, labels: []string{inboxLabel}, size: uint32(len(raw))}
+		convID, err := a.storeMessage(ctx, m, raw, truncated, !historical.Done, 0)
+		var unreadableErr *unreadableError
+		if errors.As(err, &unreadableErr) {
+			// Retrieving it again cannot help: a placeholder lets the poll reach the mail after it.
+			err = a.quarantine(ctx, m, 0, touched)
+		} else if err == nil {
+			touched[convID] = true
+		}
 		if err != nil {
 			return false, errors.Join(err, a.finishConversations(ctx, touched))
 		}
-		touched[convID], known[identity] = true, true
+		known[identity] = true
 		processed++
 		if truncated {
 			more = true

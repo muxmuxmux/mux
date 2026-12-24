@@ -1,6 +1,13 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -28,6 +35,28 @@ class McpServerTest {
         assertEquals("Yesterday · Fixture client · Succeeded · 2 items",
             call.activityDetails("Fixture client", "Yesterday"))
         assertEquals("Authentication failed", McpAuditEntry(event = "auth_failure").activityTitle())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aLoadCancelledByTheNextOneShowsNoError() = runTest {
+        val errors = mutableListOf<String?>()
+        val pending = CompletableDeferred<Unit>()
+        val load = launch { mcpScreenLoad({ errors += it }) { pending.await() } }
+        runCurrent()
+        load.cancelAndJoin()
+        assertEquals(emptyList(), errors)
+
+        mcpScreenLoad({ errors += it }) { error("The server is off") }
+        assertEquals(listOf<String?>("The server is off"), errors)
+    }
+
+    @Test
+    fun aLoadThatTimesOutInsideItselfShowsAnError() = runTest {
+        val errors = mutableListOf<String?>()
+        mcpScreenLoad({ errors += it }) { withTimeout(1) { awaitCancellation() } }
+        assertEquals(1, errors.size)
+        assertTrue(errors.single() != null)
     }
 
     @Test

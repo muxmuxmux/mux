@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -379,6 +380,47 @@ func TestFaviconContactsOnlyTheSendersSite(t *testing.T) {
 	for _, r := range site.reqs {
 		if strings.Contains(r.URL.RawQuery, "shop.example") {
 			t.Fatalf("the domain was passed as a lookup parameter: %s", r.URL)
+		}
+	}
+}
+
+// pngICO is an ICO with one PNG entry.
+func pngICO(data []byte) []byte {
+	head := make([]byte, 6+16)
+	binary.LittleEndian.PutUint16(head[2:], 1)
+	binary.LittleEndian.PutUint16(head[4:], 1)
+	binary.LittleEndian.PutUint32(head[6+8:], uint32(len(data)))
+	binary.LittleEndian.PutUint32(head[6+12:], uint32(len(head)))
+	return append(head, data...)
+}
+
+// TestICOWithPNGEntryIsBounded: a PNG inside an ICO decodes like any icon, and one that declares
+// more pixels than a plain image may have is refused before it is decoded.
+func TestICOWithPNGEntryIsBounded(t *testing.T) {
+	d, err := DecodeAnyIcon(pngICO(rectPNG(64, 64)))
+	if err != nil || d.Width != 64 || d.Height != 64 {
+		t.Fatalf("png entry: %+v, %v", d, err)
+	}
+	// 5000 x 4000 grey pixels compress to a few kilobytes, well under the icon size limit.
+	var huge bytes.Buffer
+	if err := png.Encode(&huge, image.NewGray(image.Rect(0, 0, 5000, 4000))); err != nil {
+		t.Fatal(err)
+	}
+	if huge.Len() > maxIconBytes {
+		t.Fatalf("fixture is %d bytes", huge.Len())
+	}
+	if _, err := DecodeAnyIcon(huge.Bytes()); !errors.Is(err, ErrNoIcon) {
+		t.Fatalf("plain oversized png: %v", err)
+	}
+	if d, err := DecodeAnyIcon(pngICO(huge.Bytes())); !errors.Is(err, ErrNoIcon) {
+		t.Fatalf("oversized png entry decoded as %dx%d: %v", d.Width, d.Height, err)
+	}
+	for _, c := range []struct {
+		w, h int
+		ok   bool
+	}{{4096, 4096, true}, {8192, 2048, true}, {4097, 4096, false}, {1, 16777217, false}, {0, 10, false}, {10, -1, false}} {
+		if decodableSize(c.w, c.h) != c.ok {
+			t.Errorf("decodableSize(%d, %d) != %v", c.w, c.h, c.ok)
 		}
 	}
 }

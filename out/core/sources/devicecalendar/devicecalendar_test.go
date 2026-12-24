@@ -341,3 +341,44 @@ func TestCalendarResourcesStayInEventDetailsWithoutPeopleLinks(t *testing.T) {
 		t.Fatal("history backfill created resource identities")
 	}
 }
+
+// An event whose organizer changes keeps its stored sender and direction in line with its details.
+func TestOrganizerChangeUpdatesTheStoredSender(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	st := openStore(t)
+	sync := func(organizer string) (sender sql.NullString, fromMe bool) {
+		t.Helper()
+		req := request(now)
+		req.Instances = []Instance{{EventID: "50", CalendarID: "1", Begin: now + day, End: now + day + hour, Title: "Planning", Organizer: organizer}}
+		req.Attendees = map[string][]Attendee{"50": {
+			{Name: "Alice", Email: "alice@example.com", Status: 1, Organizer: organizer == "alice@example.com"},
+			{Name: "Bob", Email: "bob@example.com", Status: 1, Organizer: organizer == "bob@example.com"},
+			{Email: "me@gmail.com", Status: 1, Organizer: organizer == "me@gmail.com"},
+		}}
+		if _, err := Sync(ctx, st, req); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.DB.QueryRow(`SELECT (SELECT native_id FROM most_identity WHERE id = it.sender_identity_id), it.from_me
+			FROM most_item it WHERE it.kind = 'event'`).Scan(&sender, &fromMe); err != nil {
+			t.Fatal(err)
+		}
+		return sender, fromMe
+	}
+	if sender, fromMe := sync("alice@example.com"); sender.String != "alice@example.com" || fromMe {
+		t.Fatalf("a new event from Alice: sender %q, from me %v", sender.String, fromMe)
+	}
+	if sender, fromMe := sync("bob@example.com"); sender.String != "bob@example.com" || fromMe {
+		t.Fatalf("after Bob took the event over: sender %q, from me %v", sender.String, fromMe)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM most_item_identity ii JOIN most_identity i ON i.id = ii.identity_id
+		WHERE ii.role = 'from' AND i.native_id = 'bob@example.com'`); n != 1 {
+		t.Fatalf("got %d sender links to Bob, want 1", n)
+	}
+	if sender, fromMe := sync("me@gmail.com"); sender.Valid || !fromMe {
+		t.Fatalf("after the user took the event over: sender %q, from me %v", sender.String, fromMe)
+	}
+	if sender, fromMe := sync("alice@example.com"); sender.String != "alice@example.com" || fromMe {
+		t.Fatalf("after Alice took the event back: sender %q, from me %v", sender.String, fromMe)
+	}
+}

@@ -66,9 +66,9 @@ func historyHold(android bool, st *DeviceState, sig policySignals) string {
 	return ""
 }
 
-// historyNight says whether a Night job may run: from 22:00 to 07:00 local time, or on the charger.
+// historyNight says whether a Night job may run: from 22:00 to 07:00 in now's zone, or on the charger.
 func historyNight(now time.Time, charging bool) bool {
-	h := now.Local().Hour()
+	h := now.Hour()
 	return charging || h >= 22 || h < 7
 }
 
@@ -82,7 +82,8 @@ func (c *Core) historyGate(j directory.RosterJob, now time.Time) bool {
 	}
 	if j.Night {
 		st := c.lastDeviceState()
-		return historyNight(now, st != nil && st.Charging)
+		// The device's zone: Go's local zone is UTC on Android.
+		return historyNight(now.In(c.location()), st != nil && st.Charging)
 	}
 	return true
 }

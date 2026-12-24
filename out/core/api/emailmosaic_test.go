@@ -185,6 +185,39 @@ func TestLetterTile(t *testing.T) {
 	}
 }
 
+// mosaicTileInk counts the dark pixels of a sender's letter tile.
+func mosaicTileInk(t *testing.T, name string) int {
+	t.Helper()
+	data, err := letterTile(name, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ink := 0
+	for y := 0; y < letterTilePixels; y++ {
+		for x := 0; x < letterTilePixels; x++ {
+			if r, _, _, _ := img.At(x, y).RGBA(); r>>8 < 0x80 {
+				ink++
+			}
+		}
+	}
+	return ink
+}
+
+// One letter is drawn at full size whatever its encoding; only a phone number's digits are smaller.
+func TestLetterTileSizesAccentedInitialLikePlain(t *testing.T) {
+	plain, accented, digits := mosaicTileInk(t, "Emile"), mosaicTileInk(t, "Émile"), mosaicTileInk(t, "+1 613-555-0188")
+	if accented < plain {
+		t.Fatalf("an accented initial has %d dark pixels, fewer than the plain letter's %d", accented, plain)
+	}
+	if plain == 0 || digits == 0 {
+		t.Fatalf("empty tiles: letter %d, digits %d", plain, digits)
+	}
+}
+
 func TestPhoneNumberInitials(t *testing.T) {
 	for name, want := range map[string]string{
 		"+1 613-555-0123":   "123",

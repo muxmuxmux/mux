@@ -289,11 +289,19 @@ func (c *Core) fillGitHubReasons(threads []*store.Thread) {
 		if t.Kind != "standalone" || len(t.Networks) != 1 || t.Networks[0] != store.GitHubNetwork {
 			continue
 		}
-		conv, err := c.Store.GetConversation(c.ctx, t.ConversationID)
+		// One read of the row's conversation, from the read pool like the list itself
+		// (architecture.md "The UI's reads").
+		conv, err := c.reads.GetConversation(c.ctx, t.ConversationID)
 		if err != nil || conv == nil {
 			continue
 		}
-		t.GitHubReason = c.githubReason(conv)
+		acc := c.githubAccount(conv)
+		if acc == nil {
+			continue
+		}
+		if state, _, err := acc.Thread(c.ctx, conv); err == nil {
+			t.GitHubReason = github.ReasonLabel(state.Reason)
+		}
 	}
 }
 

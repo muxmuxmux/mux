@@ -32,3 +32,29 @@ func TestProfileSections(t *testing.T) {
 		t.Fatal("snoozed but still due")
 	}
 }
+
+// TestLabelsKeepNonASCIIFirstLetters: a card's own label for a date or an address is capitalised
+// by its first letter, not its first byte.
+func TestLabelsKeepNonASCIIFirstLetters(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person("Alice Example", "card", "androidcontacts/device/a")
+	f.on()
+	f.ingest(ContactCard{NativeID: "device/a",
+		Events:    []CardEvent{{Type: "other", Label: "čajovňa", Date: "2016-11-23"}},
+		Addresses: []CardAddress{{Label: "Škola", Formatted: "1 Example Street, Lisbon, Portugal", City: "Lisbon", Country: "Portugal"}}})
+	cards := f.cards(KindAnniversary)
+	if len(cards) != 1 || cards[0].Line != "Čajovňa · 10 years" {
+		t.Fatalf("anniversary cards %+v", cards)
+	}
+	facts, err := f.g.PersonFacts(f.ctx, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]bool{}
+	for _, fact := range facts {
+		labels[fact.Label] = true
+	}
+	if !labels["Čajovňa"] || !labels["Škola"] {
+		t.Fatalf("fact labels %v", labels)
+	}
+}

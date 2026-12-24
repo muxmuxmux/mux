@@ -329,6 +329,8 @@ internal fun TalkPanel(
                 Text("${formatVoiceDuration(settling.transcribedMs)} of ${formatVoiceDuration(settling.elapsedMs)} transcribed",
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = {
+                    // Once the send has started its own result stands, so Retry can never send it twice.
+                    if (!finalizing) return@TextButton
                     cancelled = true
                     settling.cancelTranscription()
                 }) { Text("Cancel") }

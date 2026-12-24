@@ -84,6 +84,21 @@ class SendLaterTimeTest {
     }
 
     @Test
+    fun theDatePickerStartsOnTheLocalDay() {
+        val dayMs = 86_400_000L
+        // 20:00 on 24 Nov in Toronto is already 25 Nov in UTC.
+        val toronto = "America/Toronto"
+        val evening = at(2026, 11, 24, 20, 0, toronto)
+        assertEquals(epochDay(2026, 11, 25), evening.floorDiv(dayMs))
+        assertEquals(epochDay(2026, 11, 24) * dayMs, sendPickerDateMillis(evening, toronto))
+        // 00:30 on 25 Jun in Berlin is still 24 Jun in UTC.
+        val afterMidnight = at(2026, 6, 25, 0, 30)
+        assertEquals(epochDay(2026, 6, 24), afterMidnight.floorDiv(dayMs))
+        assertEquals(epochDay(2026, 6, 25) * dayMs, sendPickerDateMillis(afterMidnight, berlin))
+        assertEquals(epochDay(2026, 11, 24) * dayMs, sendPickerDateMillis(at(2026, 11, 24, 12, 0), berlin))
+    }
+
+    @Test
     fun exactSchedulingIsTheDefaultAndCanBeRestored() {
         val chosen = at(2026, 11, 24, 10, 0)
         val exact = SendLaterTiming(chosen)

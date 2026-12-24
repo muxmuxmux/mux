@@ -544,8 +544,14 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 		if err = st.ClearItemIdentities(ctx, itemID); err != nil {
 			return "", err
 		}
-		if organizerIsResource && existing.SenderIdentityID != nil {
-			if _, err = st.DB.ExecContext(ctx, `UPDATE most_item SET sender_identity_id = NULL WHERE id = ?`, itemID); err != nil {
+		// The stored sender and direction follow the organizer the event has now.
+		var sender any
+		if senderID != 0 {
+			sender = senderID
+		}
+		if existing.FromMe != p.FromMe || (existing.SenderIdentityID == nil) != (senderID == 0) ||
+			existing.SenderIdentityID != nil && *existing.SenderIdentityID != senderID {
+			if _, err = st.DB.ExecContext(ctx, `UPDATE most_item SET sender_identity_id = ?, from_me = ? WHERE id = ?`, sender, p.FromMe, itemID); err != nil {
 				return "", err
 			}
 		}

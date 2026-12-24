@@ -1,5 +1,14 @@
 package io.most.shared
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -87,5 +96,38 @@ class GooglePhotosBarTest {
         assertEquals(ExportBarKind.Failed, exportBar(e, parts, stats).kind)
         kotlin.test.assertTrue(stoppedOnly(e, parts))
         kotlin.test.assertFalse(stoppedOnly(e, parts.map { if (it.index == 12) it.copy(state = "failed", error = "The connection failed") else it }))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun statusChangesInTheBackgroundShareOneReadOnReturn() = runTest {
+        val pushed = MutableSharedFlow<JsonObject>()
+        var reads = 0
+        val api = Api(object : CoreClient {
+            override val events = pushed
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("gphotos.status", method)
+                reads++
+                return MostJson.encodeToJsonElement(GPhotosStatus.serializer(), GPhotosStatus(waiting = reads))
+            }
+        })
+        val before = GPhotosState.status.value
+        val following = launch { followGPhotosStatus(api) }
+        try {
+            runCurrent()
+            assertEquals(1, GPhotosState.status.value?.waiting)
+            AppForeground.set(false)
+            repeat(3) { pushed.emit(buildJsonObject { put("type", "gphotos.changed") }) }
+            runCurrent()
+            assertEquals(1, reads)
+            AppForeground.set(true)
+            runCurrent()
+            assertEquals(2, reads)
+            assertEquals(2, GPhotosState.status.value?.waiting)
+        } finally {
+            AppForeground.set(true)
+            following.cancel()
+            GPhotosState.status.value = before
+        }
     }
 }

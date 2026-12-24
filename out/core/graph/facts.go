@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Evidence is one row of Why do I see this? (graph.md "Today").
@@ -324,13 +326,22 @@ func claimLabel(pred string, list []*claim, text string, today time.Time) string
 			continue
 		}
 		if l := c.qual("label"); l != "" {
-			return strings.ToUpper(l[:1]) + l[1:]
+			return upperFirst(l)
 		}
 		if pred == PredAnniversaryOn && c.qual("type") == "other" {
 			return "Date"
 		}
 	}
 	return predicateByID(pred).Label
+}
+
+// upperFirst capitalises a label's first letter, whatever its width in bytes.
+func upperFirst(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 var monthNames = []string{"", "January", "February", "March", "April", "May", "June", "July", "August", "September",

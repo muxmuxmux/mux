@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 
 // mux voices (talk-mode.md "mux voices"): Kristin and John, one optional download, and the routing
 // of Talk mode's speech between them and the system voices.
@@ -72,6 +73,8 @@ object MuxVoices {
     internal var io = Dispatchers.Default
     private var job: Job? = null
     private var allowMobile = false
+    /** Set by the user's Cancel and read by the download on its own thread. */
+    @Volatile
     private var cancelled = false
     private var stopWatch: (() -> Unit)? = null
 
@@ -81,6 +84,8 @@ object MuxVoices {
     fun refresh() {
         val p = platform ?: run { state = MuxVoicesState.Unavailable; return }
         if (job?.isActive == true) return
+        // A wait for Wi-Fi lasts until Wi-Fi is back or the user ends it.
+        if (state == MuxVoicesState.WaitingForWifi) return
         state = if (p.isInstalled()) MuxVoicesState.Installed(p.installedBytes()) else MuxVoicesState.NotInstalled(p.downloadedBytes())
     }
 

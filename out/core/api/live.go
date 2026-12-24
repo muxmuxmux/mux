@@ -239,7 +239,7 @@ func (c *Core) startLiveShare(convID int64, lat, lng float64, d time.Duration) (
 	}
 	login := r.login
 	if login == nil {
-		_, login, _ = c.chatLogin(r.h.net.ID, r.conv.AccountID)
+		login = c.liveAccountLogin(r.h.net.ID, r.conv.AccountID)
 	}
 	if r.h.net.LiveLocation == nil {
 		return nil, errors.New(r.h.net.DisplayName + " does not take live locations")
@@ -302,8 +302,10 @@ func (c *Core) beginLiveShare(t liveTarget, lat, lng float64, d time.Duration) (
 	return &info, nil
 }
 
-func (c *Core) forgetLiveShare(id string) *liveShare {
+// takeLiveShare takes a share out of the running ones, so it takes no more updates. Its record stays.
+func (c *Core) takeLiveShare(id string) *liveShare {
 	c.liveLoc.mu.Lock()
+	defer c.liveLoc.mu.Unlock()
 	s := c.liveLoc.shares[id]
 	if s != nil {
 		delete(c.liveLoc.shares, id)
@@ -311,7 +313,11 @@ func (c *Core) forgetLiveShare(id string) *liveShare {
 			s.timer.Stop()
 		}
 	}
-	c.liveLoc.mu.Unlock()
+	return s
+}
+
+func (c *Core) forgetLiveShare(id string) *liveShare {
+	s := c.takeLiveShare(id)
 	if s != nil {
 		_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
 	}
@@ -362,22 +368,25 @@ func (c *Core) updateLiveShare(id string, lat, lng float64) (bool, error) {
 	return true, nil
 }
 
-// stopLiveShare ends a running share on the user's Stop, sending the network's stop.
+// stopLiveShare ends a running share on the user's Stop, sending the network's stop. A share whose
+// stop the network did not take stays recorded, so the next start sends it again.
 func (c *Core) stopLiveShare(id string) error {
-	s := c.forgetLiveShare(id)
+	s := c.takeLiveShare(id)
 	if s == nil {
 		return nil
 	}
 	c.liveLoc.counts.stopped.Add(1)
 	c.log.Info().Int64("updates", c.liveLoc.counts.updated.Load()).Int64("stopped", c.liveLoc.counts.stopped.Load()).
 		Msg("Live location share stopped")
-	sender := c.liveSenderFor(s.network)
-	if sender == nil || !s.running(time.Now()) {
-		return nil
+	if sender := c.liveSenderFor(s.network); sender != nil && s.running(time.Now()) {
+		ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+		defer cancel()
+		if err := sender.Stop(ctx, s.login, s.portal, s.msg); err != nil {
+			return err
+		}
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
-	defer cancel()
-	return sender.Stop(ctx, s.login, s.portal, s.msg)
+	_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
+	return nil
 }
 
 // stopLiveSharesWhere stops every running share that match picks: those in a chat being deleted
@@ -444,8 +453,15 @@ func (c *Core) liveLoginFor(network, account string) *bridgev2.UserLogin {
 	if c.liveLoc.loginOf != nil {
 		return c.liveLoc.loginOf(network, account)
 	}
+	return c.liveAccountLogin(network, account)
+}
+
+// liveAccountLogin is the logged-in login of exactly this account, or nil. chatLogin falls back to
+// the network's first login, and a share or its stop never goes out through another account.
+func (c *Core) liveAccountLogin(network, account string) *bridgev2.UserLogin {
 	_, login, err := c.chatLogin(network, account)
-	if err != nil || login == nil || login.Client == nil || !login.Client.IsLoggedIn() {
+	if err != nil || login == nil || login.Client == nil || !login.Client.IsLoggedIn() ||
+		localmx.AccountID(network, login.ID) != account {
 		return nil
 	}
 	return login
@@ -453,7 +469,8 @@ func (c *Core) liveLoginFor(network, account string) *bridgev2.UserLogin {
 
 // stopLeftoverLiveShares sends the stop of each leftover share once its account is connected, and
 // never resumes one. A share whose account does not connect in time stays recorded for the next
-// start; one whose network no longer sends live locations is forgotten.
+// start; one whose network no longer sends live locations, or whose account was removed, is
+// forgotten.
 func (c *Core) stopLeftoverLiveShares(left map[string]liveShareRecord) {
 	deadline := time.Now().Add(liveLeftoverGiveUp)
 	for len(left) > 0 {
@@ -466,6 +483,10 @@ func (c *Core) stopLeftoverLiveShares(left map[string]liveShareRecord) {
 			}
 			login := c.liveLoginFor(r.Network, r.AccountID)
 			if login == nil {
+				if acc, err := c.Store.GetAccount(c.ctx, r.AccountID); err == nil && acc == nil {
+					_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
+					delete(left, id)
+				}
 				continue
 			}
 			ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)

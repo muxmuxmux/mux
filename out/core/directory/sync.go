@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"hash/fnv"
+	"maps"
 	"sync"
 	"time"
 
@@ -30,6 +31,8 @@ type Sync struct {
 
 	mu      sync.Mutex // one step at a time
 	running map[string]bool
+	// passes counts the RunDue calls in flight.
+	passes int
 }
 
 func (s *Sync) now() time.Time {
@@ -43,7 +46,8 @@ func (s *Sync) now() time.Time {
 func jitter(accountID string) time.Duration {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(accountID))
-	return time.Duration(int64(h.Sum32())%int64(2*Jitter)) - Jitter
+	// The hash has 32 bits, so it picks a second of the window, not a nanosecond.
+	return time.Duration(int64(h.Sum32())%int64(2*Jitter/time.Second))*time.Second - Jitter
 }
 
 // due is when an account's next scheduled step may run, or 0 for none.
@@ -58,7 +62,11 @@ func (s *Sync) due(t Target, st *State, now time.Time) int64 {
 	var next int64
 	switch {
 	case st.PassOpen:
+		// An open pass with no saved next step was interrupted during its first page; it resumes now.
 		next = st.NextTS
+		if next == 0 {
+			next = now.UnixMilli()
+		}
 	case st.Mode == ModeWeekly && st.LastFull == 0:
 		next = now.UnixMilli()
 	case st.Mode == ModeWeekly:
@@ -79,20 +87,29 @@ func (s *Sync) due(t Target, st *State, now time.Time) int64 {
 	return next
 }
 
-// NextDue is the earliest scheduled step over all accounts, or 0 when none is scheduled.
+// NextDue is the earliest scheduled step over all accounts, or 0 when none is scheduled. A step
+// that is already due is left out while a RunDue pass is running, which reaches every due account,
+// and while a request is in flight on its network, which it has to wait for: both end by saving the
+// accounts' next steps, so reporting them as due now would only make the caller spin.
 func (s *Sync) NextDue(ctx context.Context) int64 {
 	now := s.now()
+	s.mu.Lock()
+	pass, busy := s.passes > 0, maps.Clone(s.running)
+	s.mu.Unlock()
 	var best int64
 	for _, t := range s.targets() {
 		st, err := LoadState(ctx, s.Store, t.AccountID(), t.Network())
 		if err != nil {
 			continue
 		}
-		if d := s.due(t, st, now); d > 0 && (best == 0 || d < best) {
-			best = d
-		}
-		if d := s.rosterNextDue(t, st, now); d > 0 && (best == 0 || d < best) {
-			best = d
+		covered := pass || busy[t.Network()]
+		for _, d := range [2]int64{s.due(t, st, now), s.rosterNextDue(t, st, now)} {
+			if d <= 0 || (covered && d <= now.UnixMilli()) {
+				continue
+			}
+			if best == 0 || d < best {
+				best = d
+			}
 		}
 	}
 	return best
@@ -107,6 +124,14 @@ func (s *Sync) targets() []Target {
 
 // RunDue runs one step of every account whose step is due. It reports how many steps ran.
 func (s *Sync) RunDue(ctx context.Context) int {
+	s.mu.Lock()
+	s.passes++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.passes--
+		s.mu.Unlock()
+	}()
 	now := s.now()
 	ran := 0
 	for _, t := range s.targets() {
@@ -234,6 +259,7 @@ func (s *Sync) step(ctx context.Context, t Target, triggered bool) bool {
 	}
 	if _, err = s.Store.ImportIdentities(ctx, t.AccountID(), store.OriginDirectory, st.Gen, des); err != nil {
 		st.LastError = err.Error()
+		st.NextTS = now.Add(max(p.PagePause, 10*time.Minute)).UnixMilli()
 		_ = st.Save(ctx, s.Store, t.AccountID())
 		return true
 	}

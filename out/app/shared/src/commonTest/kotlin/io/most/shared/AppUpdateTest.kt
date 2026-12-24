@@ -1,5 +1,9 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,6 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** apps.md "Direct Android updates" and android-release.md "Update feed", with fictional digests. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class AppUpdateTest {
     private val certA = "a".repeat(64)
     private val certB = "b".repeat(64)
@@ -159,6 +164,10 @@ class AppUpdateTest {
         /** The report waiting to be delivered, with whether its install was automatic. */
         var pendingReport: Pair<InstallerStatus, Boolean>? = null
         val notified = mutableListOf<Pair<String, String>>()
+        /** Thrown for the feed, as a phone without a network would. */
+        var feedError: Exception? = null
+        /** While set and open, a download does not finish. */
+        var downloadGate: CompletableDeferred<Unit>? = null
         override fun installed() = installedApp
         override fun now() = clock
         override suspend fun install(automatic: Boolean): Boolean {
@@ -186,9 +195,10 @@ class AppUpdateTest {
         }
         override suspend fun fetchText(url: String): String {
             fetched += url
+            if (url == AppUpdatePolicy.FEED_URL) feedError?.let { throw it }
             return if (url == AppUpdatePolicy.FEED_URL) feed else """{"body": "Notes for Alice"}"""
         }
-        override suspend fun download(url: String) { downloads++; file = downloaded }
+        override suspend fun download(url: String) { downloads++; downloadGate?.await(); file = downloaded }
         override fun metered() = metered
         override fun exists() = file != null
         override fun sha256() = file!!.first
@@ -299,6 +309,120 @@ class AppUpdateTest {
         u.dismiss()
         assertFalse(u.state.value.showCard)
         updater(f).also { it.check() }.let { assertFalse(it.state.value.showCard) }
+    }
+
+    @Test fun failedCheckKeepsAKnownUpdateInstallable() = runTest {
+        val f = fakes()
+        val u = updater(f)
+        u.check()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        // The feed is out of reach, then answers with something that is no manifest.
+        f.feedError = IllegalStateException("offline")
+        u.check()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status, "the verified file is still installable")
+        assertEquals("Could not reach the release feed", u.state.value.error)
+        assertEquals("Could not reach the release feed", u.state.value.checkError, "the About row says why the check failed")
+        f.feedError = null
+        f.feed = "<html>Sign in to this network</html>"
+        u.check()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        assertEquals("The release feed could not be read", u.state.value.error)
+        assertEquals("The release feed could not be read", u.state.value.checkError)
+        assertTrue(u.state.value.showCard)
+        assertTrue(f.exists())
+        u.autoInstall { idle() }
+        assertEquals(1, f.installs, "the automatic install does not wait for the feed")
+
+        // A found update that was not downloaded keeps its Download button.
+        val g = fakes().apply { metered = true }
+        val v = updater(g)
+        v.check()
+        g.feedError = IllegalStateException("offline")
+        v.check()
+        assertEquals(AppUpdateState.Status.Available, v.state.value.status)
+        assertEquals("Could not reach the release feed", v.state.value.error)
+        assertEquals("Could not reach the release feed", v.state.value.checkError)
+        // After "Not now" the card is gone: the About row alone says why a check failed.
+        v.dismiss()
+        v.check()
+        assertEquals(AppUpdateState.Status.Available, v.state.value.status)
+        assertFalse(v.state.value.showCard)
+        assertEquals("Could not reach the release feed", v.state.value.checkError)
+        v.download()
+        assertEquals(AppUpdateState.Status.Ready, v.state.value.status)
+        assertNull(v.state.value.error)
+        // A check that reads the feed again has no failure left to show.
+        g.feedError = null
+        v.check()
+        assertEquals(AppUpdateState.Status.Ready, v.state.value.status)
+        assertNull(v.state.value.checkError)
+
+        // With no update known, the failed check is all there is to show.
+        val h = fakes().apply { feedError = IllegalStateException("offline") }
+        val w = updater(h)
+        w.check()
+        assertEquals(AppUpdateState.Status.Failed, w.state.value.status)
+        assertEquals("Could not reach the release feed", w.state.value.error)
+        assertNull(w.state.value.checkError)
+        assertFalse(w.state.value.showCard)
+    }
+
+    @Test fun newerReleaseReplacesTheDownloadOfAnOlderOne() = runTest {
+        val newerSha = "5678ef01".repeat(8)
+        val newerFeed = fixture.replace("2030010100", "2030010200").replace(apkSha, newerSha).replace("9.8.7", "9.8.8")
+        val f = fakes()
+        val u = updater(f)
+        u.check()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        f.feed = newerFeed
+        f.downloaded = newerSha to apk(code = 2030010200)
+        u.check()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        assertNull(u.state.value.error)
+        assertEquals(2030010200, u.state.value.offer?.versionCode)
+        assertEquals(2, f.downloads)
+        assertEquals(newerSha, f.file?.first)
+
+        // On mobile data the older file goes and the newer release waits for the Download tap.
+        val g = fakes()
+        val v = updater(g)
+        v.check()
+        g.feed = newerFeed
+        g.downloaded = newerSha to apk(code = 2030010200)
+        g.metered = true
+        v.check()
+        assertEquals(AppUpdateState.Status.Available, v.state.value.status)
+        assertNull(v.state.value.error)
+        assertFalse(g.exists())
+        assertEquals(1, g.downloads)
+        v.download()
+        assertEquals(AppUpdateState.Status.Ready, v.state.value.status)
+    }
+
+    @Test fun checkAndDownloadFinishAfterTheirScreenCloses() = runTest {
+        val f = fakes().apply { downloadGate = CompletableDeferred() }
+        val u = updater(f)
+        val tap = launch { u.check() }
+        runCurrent()
+        assertEquals(AppUpdateState.Status.Downloading, u.state.value.status)
+        tap.cancel()
+        runCurrent()
+        f.downloadGate?.complete(Unit)
+        tap.join()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status, "the card does not stay on Downloading")
+
+        val g = fakes().apply { metered = true }
+        val v = updater(g)
+        v.check()
+        g.downloadGate = CompletableDeferred()
+        val download = launch { v.download() }
+        runCurrent()
+        assertEquals(AppUpdateState.Status.Downloading, v.state.value.status)
+        download.cancel()
+        runCurrent()
+        g.downloadGate?.complete(Unit)
+        download.join()
+        assertEquals(AppUpdateState.Status.Ready, v.state.value.status)
     }
 
     // Automatic installs (apps.md "Direct Android updates").

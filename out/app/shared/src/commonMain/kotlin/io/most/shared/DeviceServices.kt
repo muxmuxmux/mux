@@ -107,7 +107,25 @@ private fun utcStamp(ms: Long): String {
 }
 
 private fun icsEscape(s: String) = s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
-private fun icsUnescape(s: String) = s.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+
+/** Reads the TEXT escapes of RFC 5545 3.3.11 in one pass, so an escaped backslash never joins the character after it. */
+private fun icsUnescape(s: String): String {
+    if ('\\' !in s) return s
+    val out = StringBuilder(s.length)
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        val next = s.getOrNull(i + 1)
+        if (c == '\\' && next != null && next in "nN\\,;") {
+            out.append(if (next == 'n' || next == 'N') '\n' else next)
+            i += 2
+        } else {
+            out.append(c)
+            i++
+        }
+    }
+    return out.toString()
+}
 
 /** An .ics file with one event. All-day events use local dates. */
 fun buildIcs(e: CalEvent, uid: String): String {
@@ -134,6 +152,7 @@ private fun parseIcsTime(params: String, value: String): Pair<Long, Boolean>? {
     val v = value.trim()
     val date = Regex("^(\\d{4})(\\d{2})(\\d{2})").find(v) ?: return null
     val (y, mo, d) = date.destructured
+    if (mo.toInt() !in 1..12 || d.toInt() !in 1..31) return null
     val dayMs = daysFromCivil(y.toInt(), mo.toInt(), d.toInt()) * 86_400_000L
     val time = Regex("T(\\d{2})(\\d{2})(\\d{2})?(Z?)").find(v)
     if (time == null || "VALUE=DATE" in params.uppercase() && "DATE-TIME" !in params.uppercase()) {
@@ -141,6 +160,7 @@ private fun parseIcsTime(params: String, value: String): Pair<Long, Boolean>? {
     }
     val (h, mi, s, z) = time.destructured
     val secs = s.ifBlank { "0" }.toInt()
+    if (h.toInt() > 23 || mi.toInt() > 59 || secs > 60) return null
     return if (z == "Z") (dayMs + h.toInt() * 3_600_000L + mi.toInt() * 60_000L + secs * 1000L) to false
     else (localDateTime(dayMs, h.toInt(), mi.toInt()) + secs * 1000L) to false
 }
@@ -150,6 +170,8 @@ fun parseIcs(text: String): CalEvent? {
     // Unfold continuation lines (RFC 5545 3.1).
     val lines = text.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "").split("\n")
     var inEvent = false
+    // Open components inside the event, such as VALARM, whose properties are not the event's.
+    var nested = 0
     var title = ""
     var location = ""
     var description = ""
@@ -161,6 +183,9 @@ fun parseIcs(text: String): CalEvent? {
             upper.startsWith("BEGIN:VEVENT") -> inEvent = true
             upper.startsWith("END:VEVENT") -> break
             !inEvent -> {}
+            upper.startsWith("BEGIN:") -> nested++
+            upper.startsWith("END:") -> if (nested > 0) nested--
+            nested > 0 -> {}
             else -> {
                 val colon = line.indexOf(':').takeIf { it > 0 } ?: continue
                 val head = line.substring(0, colon)

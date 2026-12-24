@@ -268,6 +268,7 @@ func (a *Account) PeoplePass(ctx context.Context) error {
 	}
 	a.pass = &p
 	defer func() { a.pass = nil }()
+	ctx = context.WithValue(ctx, passCtx{}, true)
 	saveProgress := func() error {
 		a.stateMu.Lock()
 		defer a.stateMu.Unlock()
@@ -540,7 +541,8 @@ func (a *Account) stepProfiles(ctx context.Context, p *passState, save func() er
 		out := map[string]*gqlUser{}
 		if err = a.pgraphql(ctx, q.String(), nil, &out); err != nil {
 			var apiErr *APIError
-			if !errors.As(err, &apiErr) {
+			if !errors.As(err, &apiErr) || apiErr.Status >= 500 {
+				// Nothing was answered: the batch is read again when the pass continues.
 				return err
 			}
 			// A login that no longer exists fails its alias; the rest still answered.
@@ -550,7 +552,7 @@ func (a *Account) stepProfiles(ctx context.Context, p *passState, save func() er
 			u := out["u"+strconv.Itoa(i)]
 			_ = a.opts.Store.SetSourceState(ctx, a.opts.AccountID, "gh/user/"+l, now)
 			if u == nil || lower(u.Login) != l {
-				a.skipped(SkipNoProfile, 1)
+				a.skipped(ctx, SkipNoProfile, 1)
 				continue
 			}
 			a.items(0, 1)

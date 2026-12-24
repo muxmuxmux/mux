@@ -69,6 +69,9 @@ func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration, emb r
 		}
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
 	if rows, err = s.DB.QueryContext(ctx, `SELECT group_id, kind, key, uses FROM most_reply_stat`); err != nil {
 		return nil, err
 	}
@@ -96,6 +99,9 @@ func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration, emb r
 		}
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
 	b := replies.NewBank(halfLife, groups)
 	if rows, err = s.DB.QueryContext(ctx, `SELECT u.item_native_id, g.norm, u.ts FROM most_reply_use u JOIN most_reply_group g ON g.id = u.group_id`); err != nil {
 		return nil, err
@@ -128,6 +134,9 @@ func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration, emb r
 		} else {
 			b.Context[k] = n
 		}
+	}
+	if err = crows.Err(); err != nil {
+		return nil, err
 	}
 	for _, g := range b.Groups {
 		b.Refresh(g)

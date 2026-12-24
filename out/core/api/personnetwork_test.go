@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"most/core/store"
 )
@@ -54,5 +55,21 @@ func TestRemoveConnectionLabels(t *testing.T) {
 		if got := removeConnectionLabel(network); got != want {
 			t.Errorf("%s: %q, want %q", network, got, want)
 		}
+	}
+}
+
+// A failed action's detail is its error's first line, cut to 200 bytes without splitting a
+// character.
+func TestPersonActionDetailKeepsWholeCharacters(t *testing.T) {
+	if got := firstLine("refused\nretry later"); got != "refused" {
+		t.Fatalf("first line = %q", got)
+	}
+	accents := strings.Repeat("é", 150)
+	if got := firstLine(accents); got != strings.Repeat("é", 100) {
+		t.Fatalf("cut on a boundary = %d bytes, valid %v", len(got), utf8.ValidString(got))
+	}
+	// One byte in, the 200th byte falls inside a character.
+	if got := firstLine("a" + accents); got != "a"+strings.Repeat("é", 99) {
+		t.Fatalf("cut inside a character = %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }

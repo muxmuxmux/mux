@@ -41,6 +41,8 @@ type fakeServer struct {
 	seq       int
 	dropPings bool
 	conns     int
+	// ignoreQuit leaves a connection open after QUIT, as a dead network path does.
+	ignoreQuit bool
 }
 
 type fakeLine struct {
@@ -395,6 +397,12 @@ func (c *fakeClient) handle(msg ircmsg.Message) bool {
 			c.write(ircmsg.MakeMessage(nil, "irc.example.net", "BATCH", "-nets"))
 		}
 	case "QUIT":
+		s.mu.Lock()
+		ignore := s.ignoreQuit
+		s.mu.Unlock()
+		if ignore {
+			return true
+		}
 		c.write(ircmsg.MakeMessage(nil, "", "ERROR", "Closing link"))
 		return false
 	}

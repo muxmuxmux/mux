@@ -25,6 +25,12 @@ private val decimal = Regex("""\b(\d+)\.(\d+)\b""")
 private val grouped = Regex("""\b\d{1,3}(?:,\d{3})+\b""")
 private val integer = Regex("""\d+""")
 
+private fun digitByDigit(digits: String): String = digits.map { c -> c.digitToIntOrNull()?.let { ones[it] } ?: c.toString() }.joinToString(" ")
+
+/** A run of digits in words; one too long for words (a phone number, a code) is read digit by digit. */
+private fun wholeNumberWords(digits: String): String =
+    digits.takeIf { it.length <= 12 }?.toLongOrNull()?.let(::numberWords) ?: digitByDigit(digits)
+
 /** Spells out times, decimals, numbers and a few symbols, so the lexicon can read them. */
 fun spellForLexicon(text: String): String {
     var s = time.replace(text) { m ->
@@ -36,12 +42,9 @@ fun spellForLexicon(text: String): String {
             else -> " " + numberWords(min)
         }
     }
-    s = decimal.replace(s) { m -> numberWords(m.groupValues[1].toLong()) + " point " + m.groupValues[2].map { ones[it - '0'] }.joinToString(" ") }
+    s = decimal.replace(s) { m -> wholeNumberWords(m.groupValues[1]) + " point " + digitByDigit(m.groupValues[2]) }
     s = grouped.replace(s) { m -> m.value.replace(",", "") }
-    s = integer.replace(s) { m ->
-        // Too long for words (a phone number, a code): read digit by digit.
-        if (m.value.length > 12) m.value.map { ones[it - '0'] }.joinToString(" ") else numberWords(m.value.toLong())
-    }
+    s = integer.replace(s) { m -> wholeNumberWords(m.value) }
     return s.replace("%", " percent").replace("&", " and ").replace("+", " plus ")
 }
 
@@ -64,7 +67,7 @@ fun speechSentences(text: String): List<String> {
     return out
 }
 
-private val word = Regex("""[A-Za-z][A-Za-z']*""")
+private val word = Regex("""\p{L}[\p{L}\p{M}']*""")
 
 /** The words of [sentence] the lexicon doesn't have ([known] gets them lower-cased). */
 fun unknownWords(sentence: String, known: (String) -> Boolean): List<String> =

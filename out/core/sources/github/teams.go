@@ -238,12 +238,13 @@ func (a *Account) TeamMentions(ctx context.Context, refresh bool) (*TeamMentions
 // teamMentionRe finds @org/team mentions; mentionRe finds @login mentions.
 var teamMentionRe = regexp.MustCompile(`(?i)(?:^|[^\w@/.-])@([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9_.-]*)`)
 
+// loginMention matches an @-mention of login.
+func loginMention(login string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)(?:^|[^\w@/.-])@` + regexp.QuoteMeta(login) + `(?:$|[^\w/-])`)
+}
+
 func mentionsLogin(body, login string) bool {
-	if login == "" {
-		return false
-	}
-	re := regexp.MustCompile(`(?i)(?:^|[^\w@/.-])@` + regexp.QuoteMeta(login) + `(?:$|[^\w/-])`)
-	return re.MatchString(body)
+	return login != "" && loginMention(login).MatchString(body)
 }
 
 // mentionedTeams lists the team slugs of org @-mentioned in body.
@@ -265,12 +266,24 @@ func readTeamEvidence(ctx context.Context, st *store.Store, convID int64, login,
 	}
 	seen := map[string]bool{}
 	ts.MentionedTeams = nil
+	// One pattern for the whole thread, not one compiled per item.
+	var mention *regexp.Regexp
+	if login != "" {
+		mention = loginMention(login)
+	}
 	for _, it := range items {
 		if it.FromMe {
 			ts.DirectInvolvement = true
 		}
 		if p, err := DecodePayload(it.Payload); err == nil {
-			if lower(p.Author) == login || mentionsLogin(p.Body, login) {
+			if lower(p.Author) == login {
+				ts.DirectInvolvement = true
+			}
+			// Both kinds of mention need an @: most bodies have none and skip the patterns.
+			if !strings.Contains(p.Body, "@") {
+				continue
+			}
+			if mention != nil && mention.MatchString(p.Body) {
 				ts.DirectInvolvement = true
 			}
 			for _, slug := range mentionedTeams(p.Body, org) {

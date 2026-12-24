@@ -95,8 +95,10 @@ func (c *Core) mcpListStories(ctx context.Context, call *tb.Call) (*tb.Result, e
 		if err != nil {
 			return nil, mcpToolFailure("mux__list_stories", tb.ErrTemporarilyUnavailable, "stories_are_unavailable", nil)
 		}
+		leftover := false
 		for _, it := range items {
 			if len(r.Records) == size {
+				leftover = true
 				break
 			}
 			cur = keysetCursor{TS: it.TS, ID: it.ID}
@@ -124,7 +126,8 @@ func (c *Core) mcpListStories(ctx context.Context, call *tb.Call) (*tb.Result, e
 			r.Records = append(r.Records, rec)
 		}
 		scanned += len(items)
-		if len(items) < 200 {
+		// A short batch ends the stories only when the page took all of it.
+		if !leftover && len(items) < 200 {
 			cur = keysetCursor{}
 			break
 		}

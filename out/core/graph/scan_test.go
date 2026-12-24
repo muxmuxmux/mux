@@ -266,3 +266,102 @@ func TestEventEmails(t *testing.T) {
 		t.Fatalf("own registration claims %d", n)
 	}
 }
+
+// TestBirthdayTodayUsesThePhoneZone: a birthday said to be today is the calendar day in the
+// phone's zone, for a message and for a network email.
+func TestBirthdayTodayUsesThePhoneZone(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		zone *time.Location
+		at   time.Time
+		day  float64
+	}{
+		{"east of UTC", time.FixedZone("UTC+14", 14*3600), time.Date(2026, 3, 14, 10, 30, 0, 0, time.UTC), 15},
+		{"west of UTC", time.FixedZone("UTC-12", -12*3600), time.Date(2026, 3, 14, 11, 30, 0, 0, time.UTC), 13},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.loc = tc.zone
+			f.now = tc.at.Add(time.Hour)
+			f.person("Alice Example", "engaged", "whatsapp/alice")
+			f.person("Bob Example", "engaged", "whatsapp/bob")
+			f.msg("dm-alice", []string{"whatsapp/alice"}, "whatsapp/alice", "It's my birthday!", tc.at)
+			f.mail("notifications-noreply@linkedin.com", "Wish Bob Example a happy birthday", "", tc.at)
+			f.on()
+			for _, source := range []string{SourceTextMessages, SourceNetworkMail} {
+				if err := f.g.SetSourceOn(f.ctx, source, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.scan()
+			db, err := f.g.conn(true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.Query(`SELECT e.key, c.value FROM g_claim c JOIN g_entity e ON e.id = c.subject
+				WHERE c.predicate = ? ORDER BY e.key`, PredBornOn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			got := map[string]map[string]float64{}
+			for rows.Next() {
+				var key, raw string
+				if err = rows.Scan(&key, &raw); err != nil {
+					t.Fatal(err)
+				}
+				value := map[string]float64{}
+				if err = json.Unmarshal([]byte(raw), &value); err != nil {
+					t.Fatal(err)
+				}
+				got[key] = value
+			}
+			if err = rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			for _, anchor := range []string{"whatsapp/alice", "whatsapp/bob"} {
+				if v := got[anchor]; v["month"] != 3 || v["day"] != tc.day {
+					t.Errorf("%s born on %v, want 3-%v (all %v)", anchor, v, tc.day, got)
+				}
+			}
+		})
+	}
+}
+
+// TestQuoteCutsOnARuneBoundary: a long phrase is shortened without splitting a letter.
+func TestQuoteCutsOnARuneBoundary(t *testing.T) {
+	got := quote(strings.Repeat("a", 119) + "šťastný deň")
+	if want := "“" + strings.Repeat("a", 119) + "…”"; got != want {
+		t.Fatalf("quote = %q, want %q", got, want)
+	}
+	if got := quote(strings.Repeat("a", 118) + "šť"); got != "“"+strings.Repeat("a", 118)+"š…”" {
+		t.Fatalf("quote = %q", got)
+	}
+}
+
+// TestRecentlyNamesEachFactsPerson: facts about several people each carry their own person, and
+// several facts about one person all carry that person.
+func TestRecentlyNamesEachFactsPerson(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person("Alice Example", "engaged", "whatsapp/alice")
+	bob := f.person("Bob Example", "engaged", "whatsapp/bob")
+	day := f.now.Add(-48 * time.Hour)
+	f.msg("dm-alice", []string{"whatsapp/alice"}, "whatsapp/alice", "I just moved to Lisbon", day)
+	f.msg("dm-alice", []string{"whatsapp/alice"}, "whatsapp/alice", "Also, we got married!", day.Add(time.Minute))
+	f.msg("dm-bob", []string{"whatsapp/bob"}, "whatsapp/bob", "I moved to Vienna", day.Add(2*time.Minute))
+	f.on()
+	if err := f.g.SetSourceOn(f.ctx, SourceTextMessages, true); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	got := map[string]int64{}
+	for _, c := range f.recent() {
+		got[c.Line] = c.Person.ID
+		if c.Title != c.Person.Name {
+			t.Errorf("card %q titled %q for %q", c.Line, c.Title, c.Person.Name)
+		}
+	}
+	if len(got) != 3 || got["Moved to Lisbon"] != alice || got["Got married"] != alice || got["Moved to Vienna"] != bob {
+		t.Fatalf("recent %v (alice %d, bob %d)", got, alice, bob)
+	}
+}

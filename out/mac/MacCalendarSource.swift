@@ -328,7 +328,14 @@ struct MacCalendarSnapshot {
         local.timeZone = zone
         // EventKit supplies floating all-day dates in the Mac's local zone.
         let start = event.allDay ? local.startOfDay(for: event.start) : event.start
-        let end = event.allDay ? local.startOfDay(for: event.end) : event.end
+        var end = event.end
+        if event.allDay {
+            end = local.startOfDay(for: event.end)
+            // EventKit ends an all-day event within its last day. The snapshot's end is the midnight after it.
+            if end < event.end, let next = local.date(byAdding: .day, value: 1, to: end) {
+                end = local.startOfDay(for: next)
+            }
+        }
         if historyOnly && (start < window.start || start >= window.end) { return }
         let begin = try Self.millis(start)
         let finish = try Self.millis(end)

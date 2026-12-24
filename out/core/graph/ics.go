@@ -107,6 +107,8 @@ func (g *Graph) AddFeed(ctx context.Context, raw string) error {
 	if err != nil {
 		return err
 	}
+	g.feedMu.Lock()
+	defer g.feedMu.Unlock()
 	fs := g.feeds(ctx)
 	for _, f := range fs {
 		if f.URL == u {
@@ -123,6 +125,8 @@ func (g *Graph) RemoveFeed(ctx context.Context, raw string) error {
 	if err != nil {
 		return err
 	}
+	g.feedMu.Lock()
+	defer g.feedMu.Unlock()
 	var keep []ICSFeed
 	for _, f := range g.feeds(ctx) {
 		if f.URL != u {
@@ -140,11 +144,20 @@ func (g *Graph) RemoveFeed(ctx context.Context, raw string) error {
 		return err
 	}
 	g.dropMoments()
-	_, err = deleteObservations(ctx, db, `source = ? AND source_ref LIKE ?`, SourceICS, "ics:"+u+"#%")
+	_, err = deleteFeedObservations(ctx, db, u)
 	return err
 }
 
+// deleteFeedObservations deletes the observations of exactly one feed. Its link is matched as
+// written: a "%" or "_" in it stands for itself, and letter case counts.
+func deleteFeedObservations(ctx context.Context, db execer, feedURL string) (int64, error) {
+	prefix := "ics:" + feedURL + "#"
+	return deleteObservations(ctx, db, `source = ? AND substr(source_ref, 1, length(?)) = ?`, SourceICS, prefix, prefix)
+}
+
 // FetchFeeds fetches every feed not fetched in the last hour. It returns whether any changed.
+// The list is not held while a feed downloads: a feed removed meanwhile stays removed with nothing
+// stored for it, and one added meanwhile stays listed.
 func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, error) {
 	if g.State() != StateOn || !g.SourceOn(ctx, SourceICS) {
 		return false, nil
@@ -152,6 +165,7 @@ func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, erro
 	fs := g.feeds(ctx)
 	now := g.now()
 	changed := false
+	fetched := map[string]*ICSFeed{}
 	for i := range fs {
 		f := &fs[i]
 		if now.Sub(time.UnixMilli(f.LastFetch)) < icsEvery {
@@ -159,6 +173,7 @@ func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, erro
 		}
 		events, notModified, lastMod, etag, err := fetchICS(ctx, client, f)
 		f.LastFetch = now.UnixMilli()
+		fetched[f.URL] = f
 		if err != nil {
 			f.Error = err.Error()
 			continue
@@ -168,20 +183,60 @@ func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, erro
 			continue
 		}
 		f.LastModified, f.ETag = lastMod, etag
-		n, err := g.storeFeed(ctx, f.URL, f.Host, events)
+		n, stored, err := g.storeFetchedFeed(ctx, f, events)
 		if err != nil {
 			return changed, err
+		}
+		if !stored {
+			continue
 		}
 		f.Events = n
 		changed = true
 	}
-	if err := g.saveFeeds(ctx, fs); err != nil {
+	if err := g.saveFetchedFeeds(ctx, fetched); err != nil {
 		return changed, err
 	}
 	if changed {
 		g.dropMoments()
 	}
 	return changed, nil
+}
+
+// sameFeed reports whether a listed feed is the subscription a fetch started from.
+func sameFeed(listed, fetched *ICSFeed) bool {
+	return listed.URL == fetched.URL && listed.AddedTS == fetched.AddedTS
+}
+
+// storeFetchedFeed stores a fetched feed's events while the feed is still subscribed. stored is
+// false when it was removed during the fetch.
+func (g *Graph) storeFetchedFeed(ctx context.Context, f *ICSFeed, events []icsEvent) (n int, stored bool, err error) {
+	g.feedMu.Lock()
+	defer g.feedMu.Unlock()
+	listed := false
+	for _, cur := range g.feeds(ctx) {
+		listed = listed || sameFeed(&cur, f)
+	}
+	if !listed {
+		return 0, false, nil
+	}
+	n, err = g.storeFeed(ctx, f.URL, f.Host, events)
+	return n, err == nil, err
+}
+
+// saveFetchedFeeds writes what a pass learned about the feeds it fetched into the current list.
+func (g *Graph) saveFetchedFeeds(ctx context.Context, fetched map[string]*ICSFeed) error {
+	if len(fetched) == 0 {
+		return nil
+	}
+	g.feedMu.Lock()
+	defer g.feedMu.Unlock()
+	current := g.feeds(ctx)
+	for i := range current {
+		if f := fetched[current[i].URL]; f != nil && sameFeed(&current[i], f) {
+			current[i] = *f
+		}
+	}
+	return g.saveFeeds(ctx, current)
 }
 
 func fetchICS(ctx context.Context, client *http.Client, f *ICSFeed) ([]icsEvent, bool, string, string, error) {
@@ -327,7 +382,7 @@ func (g *Graph) storeFeed(ctx context.Context, feedURL, host string, events []ic
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = deleteObservations(ctx, tx, `source = ? AND source_ref LIKE ?`, SourceICS, "ics:"+feedURL+"#%"); err != nil {
+	if _, err = deleteFeedObservations(ctx, tx, feedURL); err != nil {
 		return 0, err
 	}
 	now := g.now()
@@ -479,6 +534,13 @@ func (g *Graph) feedEventCards(ctx context.Context, day0 time.Time, hidden map[s
 		if f, ok := e.v["start"].(float64); ok {
 			start = int64(f)
 		}
+		allDay, _ := e.v["all_day"].(bool)
+		if allDay {
+			// An all-day event names a calendar date, kept as that date's midnight in UTC: it is
+			// the same date here, whatever the zone.
+			d := time.UnixMilli(start).UTC()
+			start = time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, day0.Location()).UnixMilli()
+		}
 		if start < day0.UnixMilli() || start >= end {
 			continue
 		}
@@ -510,7 +572,7 @@ func (g *Graph) feedEventCards(ctx context.Context, day0 time.Time, hidden map[s
 		sort.SliceStable(people, func(i, j int) bool { return people[i].Name < people[j].Name })
 		loc := day0.Location()
 		when := "All day"
-		if allDay, _ := e.v["all_day"].(bool); !allDay {
+		if !allDay {
 			when = time.UnixMilli(start).In(loc).Format("15:04")
 		}
 		line := when

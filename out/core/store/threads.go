@@ -366,7 +366,15 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 
 	phases.mark("people_pins")
-	senderPics, err := s.emailSenderPictures(ctx, 0)
+	// Only the listed threads: the newest sender of every email thread in the library is far more
+	// to read than one thread's row needs.
+	var pictureless []int64
+	for _, c := range convs {
+		if c.Kind == "email_thread" && c.Avatar == "" {
+			pictureless = append(pictureless, c.ID)
+		}
+	}
+	senderPics, err := s.emailSenderPictures(ctx, pictureless)
 	if err != nil {
 		return nil, err
 	}

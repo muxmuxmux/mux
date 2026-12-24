@@ -431,7 +431,12 @@ func (n *Node) sendOn(linkID string, p *Packet) {
 		n.opts.Send(linkID, frame)
 		return
 	}
-	chunk := min(DefaultFragmentSize, l.maxFrame-fragmentHeader-len(p.Route)*IDSize-1)
+	overhead := fragmentHeader + 1
+	if len(p.Route) > 0 {
+		// A routed packet's fragments are v2 frames: the longer header, then the hops after their count.
+		overhead += V2HeaderSize - V1HeaderSize + len(p.Route)*IDSize
+	}
+	chunk := min(DefaultFragmentSize, l.maxFrame-overhead)
 	frags, err := SplitFrame(p, frame, chunk, n.opts.Rand)
 	if err != nil {
 		return
@@ -546,6 +551,9 @@ func (n *Node) handle(linkID string, p *Packet) {
 		if err != nil || whole.Sender != p.Sender || whole.Type != f.OriginalType {
 			return
 		}
+		// The frame inside keeps the TTL it was sent with; the hops are counted on its fragments, so
+		// only a whole packet whose fragments were not relayed is heard directly.
+		whole.TTL = p.TTL
 		// The fragments were relayed already; the whole packet is only handled here.
 		if !n.seen.check(packetKey(whole), n.nowMS()) &&
 			(whole.Recipient == nil || *whole.Recipient == n.me) && whole.Type != TypeFragment {
@@ -578,9 +586,10 @@ func (n *Node) handleAnnounce(linkID string, p *Packet) {
 		n.peers[p.Sender] = q
 	}
 	returning := !q.present
-	renamed := q.info.Nickname != a.Nickname
+	nickname := sanitizeNick(a.Nickname)
+	renamed := q.info.Nickname != nickname
 	q.noiseKey, q.signingKey = a.NoiseKey, a.SigningKey
-	q.info.ID, q.info.Nickname, q.info.Fingerprint = p.Sender, sanitizeNick(a.Nickname), Fingerprint(a.NoiseKey)
+	q.info.ID, q.info.Nickname, q.info.Fingerprint = p.Sender, nickname, Fingerprint(a.NoiseKey)
 	q.lastSeen, q.present = n.opts.Now(), true
 	if p.TTL == DefaultTTL {
 		// Not relayed: the sender is on this link.
@@ -890,11 +899,18 @@ func (n *Node) handleEncrypted(p *Packet) {
 	from := p.Sender
 	s := n.sessions[from]
 	if s == nil {
+		// The peer still uses a session this node no longer has, as after a restart. A new
+		// handshake replaces it, and the peer then sends again what was not acknowledged.
+		if q := n.peers[from]; q != nil && q.present {
+			n.startHandshake(from)
+		}
 		return
 	}
 	if !s.established() {
-		// Relays jitter each packet, so one can overtake the handshake's last message.
-		if len(n.early[from]) < maxEarly {
+		// Relays jitter each packet, so one can overtake the handshake's last message. Only the
+		// responder waits for that message: what reaches an initiator before its session is ready
+		// was sealed for an older session.
+		if !s.initiator && len(n.early[from]) < maxEarly {
 			n.early[from] = append(n.early[from], p)
 		}
 		return

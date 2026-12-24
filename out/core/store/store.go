@@ -962,6 +962,9 @@ func (s *Store) ItemsByNativeIDs(ctx context.Context, ids []string) ([]*Item, er
 			out = append(out, it)
 		}
 		rows.Close()
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	if len(out) == 0 {
 		return out, nil
@@ -1385,7 +1388,8 @@ func (s *Store) RecentStickerItems(ctx context.Context, limit int, sinceTS int64
 					OR CAST(x.payload AS TEXT) LIKE '%"fi.mau.loop":true%'
 					OR CAST(x.payload AS TEXT) LIKE '%"fi.mau.autoplay":true%'
 					OR CAST(x.payload AS TEXT) LIKE '%"mimetype":"image/gif"%')))
-				AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = x.native_id AND d.relation_type = 'redaction')
+				AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to <> '' AND d.relates_to = x.native_id
+					AND d.relation_type = 'redaction')
 			GROUP BY x.blob_ref)
 		ORDER BY it.ts DESC LIMIT ?`, sinceTS, limit)
 	if err != nil {
@@ -1597,12 +1601,14 @@ func (s *Store) fillReplies(ctx context.Context, items []*Item) error {
 		target := it.Reply.NativeID
 		var fromMe, redacted bool
 		var sender, summary string
+		// relates_to <> '' lets the edit and the removal be found by the relation index, which holds
+		// only rows that relate to another; the quoted message's ID is never empty.
 		err := s.queryer().QueryRowContext(ctx, `
 			SELECT q.from_me, COALESCE(si.display_name, ''),
-				COALESCE((SELECT e.summary FROM most_item e WHERE e.relates_to = q.native_id AND e.relation_type = 'edit'
-					AND e.send_status <> 'failed' ORDER BY e.ts DESC, e.id DESC LIMIT 1), q.summary),
-				EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = q.native_id AND d.relation_type = 'redaction'
-					AND d.send_status <> 'failed')
+				COALESCE((SELECT e.summary FROM most_item e WHERE e.relates_to <> '' AND e.relates_to = q.native_id
+					AND e.relation_type = 'edit' AND e.send_status <> 'failed' ORDER BY e.ts DESC, e.id DESC LIMIT 1), q.summary),
+				EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to <> '' AND d.relates_to = q.native_id
+					AND d.relation_type = 'redaction' AND d.send_status <> 'failed')
 			FROM most_item q LEFT JOIN most_identity si ON si.id = q.sender_identity_id
 			WHERE q.native_id = ? AND q.conversation_id = ? AND q.account_id = ?`,
 			target, it.ConversationID, it.AccountID).Scan(&fromMe, &sender, &summary, &redacted)

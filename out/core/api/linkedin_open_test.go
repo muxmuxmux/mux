@@ -98,6 +98,36 @@ func TestLinkedInOpenSharesChecksAndCachesFailure(t *testing.T) {
 	}
 }
 
+// A check that panics is settled like a failed one: opens waiting on it get an answer, and the
+// contact can be checked again after the cooldown.
+func TestLinkedInOpenSettlesACheckThatPanics(t *testing.T) {
+	now := time.Now()
+	c := &Core{cfg: Config{Now: func() time.Time { return now }}}
+	key := linkedInOpenKey{"linkedin:owner", 1, "alice-fixture"}
+	unavailable := linkedInOpenResult{State: "unavailable"}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("the panic did not reach the caller")
+			}
+		}()
+		c.shareLinkedInOpen(context.Background(), key, func() linkedInOpenResult { panic("fixture connector failure") })
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if got := c.shareLinkedInOpen(ctx, key, func() linkedInOpenResult {
+		t.Error("the check ran again within the cooldown")
+		return linkedInOpenResult{}
+	}); got != unavailable || ctx.Err() != nil {
+		t.Fatalf("result after the panic = %+v, waited: %v", got, ctx.Err())
+	}
+	now = now.Add(linkedInOpenCooldown)
+	available := linkedInOpenResult{State: "available", PersonID: 1}
+	if got := c.shareLinkedInOpen(ctx, key, func() linkedInOpenResult { return available }); got != available {
+		t.Fatalf("result after the cooldown = %+v", got)
+	}
+}
+
 func TestLinkedInOpenScopesAndUsesExistingGrouping(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := c.ctx

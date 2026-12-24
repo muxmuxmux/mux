@@ -461,4 +461,15 @@ class ConnectTest {
         val bitchat = parseScan("bitchat://verify?v=1&noise=aa&sig=bb")
         assertFalse(opensProfileDirectly(bitchat, one, null))
     }
+
+    @Test
+    fun aPercentThatIsNoEscapeStaysAsWritten() {
+        assertEquals("@bob:example.org", urlDecode("%40bob%3Aexample.org"))
+        // A sign is not a hex digit, so "%+5" and "%-1" are not escapes.
+        assertEquals("50%+5", urlDecode("50%+5"))
+        assertEquals("50% 5", urlDecode("50%+5", plusIsSpace = true))
+        assertEquals("50%-1", urlDecode("50%-1"))
+        assertEquals("%zz", urlDecode("%zz"))
+        assertEquals("100%", urlDecode("100%"))
+    }
 }

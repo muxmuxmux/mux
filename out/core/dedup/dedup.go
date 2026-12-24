@@ -118,6 +118,7 @@ func ParseICS(data []byte) []ICSEvent {
 	var out []ICSEvent
 	var cur *ICSEvent
 	method := ""
+	nested := 0 // components open inside the current event, such as a reminder alarm
 	for _, line := range lines {
 		name, value, ok := strings.Cut(line, ":")
 		if !ok {
@@ -129,7 +130,7 @@ func ParseICS(data []byte) []ICSEvent {
 		case prop == "METHOD" && cur == nil:
 			method = strings.ToUpper(strings.TrimSpace(value))
 		case prop == "BEGIN" && strings.EqualFold(value, "VEVENT"):
-			cur = &ICSEvent{Method: method}
+			cur, nested = &ICSEvent{Method: method}, 0
 		case prop == "END" && strings.EqualFold(value, "VEVENT") && cur != nil:
 			cur.Cancelled = cur.Cancelled || method == "CANCEL"
 			if cur.UID != "" {
@@ -137,6 +138,11 @@ func ParseICS(data []byte) []ICSEvent {
 			}
 			cur = nil
 		case cur == nil:
+		case prop == "BEGIN":
+			nested++
+		case prop == "END":
+			nested = max(nested-1, 0)
+		case nested > 0: // a nested component's properties are its own, not the event's
 		case prop == "UID":
 			cur.UID = strings.TrimSpace(value)
 		case prop == "SUMMARY":
@@ -263,6 +269,9 @@ func Attach(ctx context.Context, s *store.Store, itemID int64, title string, sta
 			found[id] = true
 		}
 		rows.Close()
+		if err = rows.Err(); err != nil {
+			return 0, err
+		}
 	}
 	var current sql.NullInt64
 	if err = tx.QueryRowContext(ctx, `SELECT activity_id FROM most_item WHERE id = ?`, itemID).Scan(&current); errors.Is(err, sql.ErrNoRows) {

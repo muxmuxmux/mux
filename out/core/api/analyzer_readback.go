@@ -70,9 +70,11 @@ func (c *Core) NativeAnalyzerSample(flags uint32) {
 	c.callWG.Add(1)
 	c.callMu.Unlock()
 	defer c.callWG.Done()
+	// The sample's age is taken on the wall clock: Go's monotonic clock stops while the device
+	// sleeps, so a sample from before a sleep would otherwise still read as fresh after it.
 	s := &analyzerHostConditions{Known: flags&16 != 0 && flags&^uint32(127) == 0, MemoryLow: flags&32 != 0,
 		Awake: flags&1 != 0, Idle: flags&2 != 0, BatteryOkay: flags&4 != 0,
-		ThermalOkay: flags&8 != 0, NetworkOkay: flags&64 != 0, ObservedAt: c.now()}
+		ThermalOkay: flags&8 != 0, NetworkOkay: flags&64 != 0, ObservedAt: c.now().Round(0)}
 	previous := c.nativeAnalyzerSample.Swap(s)
 	if previous == nil || previous.Known != s.Known || previous.Awake != s.Awake ||
 		previous.Idle != s.Idle || previous.BatteryOkay != s.BatteryOkay ||

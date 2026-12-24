@@ -26,6 +26,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.key
@@ -591,13 +592,15 @@ private fun RailAdd(onAddAccount: () -> Unit, onNewLabel: () -> Unit) {
     }
 }
 
-/** The gentle wiggle of edit mode, in degrees; still when [on] is false (and with reduced motion). */
+/**
+ * The gentle wiggle of edit mode, in degrees; null, for still, when [on] is false (and with reduced
+ * motion). Only a tile's graphics layer reads the angle, so a frame of it recomposes nothing.
+ */
 @Composable
-private fun rememberWiggle(on: Boolean): Float {
-    if (!on) return 0f
+private fun rememberWiggle(on: Boolean): State<Float>? {
+    if (!on) return null
     val t = rememberInfiniteTransition(label = "wiggle")
-    val angle by t.animateFloat(-1.5f, 1.5f, infiniteRepeatable(tween(150), RepeatMode.Reverse), label = "wiggle")
-    return angle
+    return t.animateFloat(-1.5f, 1.5f, infiniteRepeatable(tween(150), RepeatMode.Reverse), label = "wiggle")
 }
 
 /**
@@ -763,7 +766,7 @@ private fun RailGroupButton(label: String, grouping: RailGroupControl) {
 @Composable
 private fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
     icon: ImageVector? = null, tag: String? = null, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null,
-    eye: RailEye? = null, rotation: Float = 0f, dim: Boolean = false, enabled: Boolean = true,
+    eye: RailEye? = null, rotation: State<Float>? = null, dim: Boolean = false, enabled: Boolean = true,
     header: Boolean? = null, small: Boolean = false, slot: Dp = RailWidth, live: Boolean = false,
     editing: Boolean = false, drag: RailDrag? = null, grouping: RailGroupControl? = null, onClick: () -> Unit) {
     val tile = if (small) RailMemberTile else RailTile
@@ -783,7 +786,7 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
                     contentDescription = label
                     if (header != null) stateDescription = if (header) "Expanded" else "Collapsed"
                 }
-                .graphicsLayer { rotationZ = rotation; alpha = if (dim) 0.45f else 1f },
+                .graphicsLayer { rotationZ = rotation?.value ?: 0f; alpha = if (dim) 0.45f else 1f },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.width(if (editing) minOf(slot, 44.dp) else slot), horizontalAlignment = Alignment.CenterHorizontally) {

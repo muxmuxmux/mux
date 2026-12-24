@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -408,5 +409,72 @@ func TestPeopleWithoutReadOrg(t *testing.T) {
 	}
 	if pf.relationOf(t, "bob") != store.GitHubDiscussionRelation || pf.relationOf(t, "erin") != store.GitHubDiscussionRelation {
 		t.Fatal("shared conversations still qualify without read:org")
+	}
+}
+
+// GitHub answers a login it no longer resolves (deleted or renamed) with an error for its alias
+// and the profiles of the rest: the others in the batch are still read.
+func TestPeoplePassReadsProfilesBesideAGoneLogin(t *testing.T) {
+	ctx := context.Background()
+	pf := newPeopleFixture(t)
+	pf.gh.People.Gone = map[string]bool{"dave": true}
+	if err := pf.acc.PeoplePass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if bob := pf.identity(t, "bob"); bob.DisplayName != "Bob Example" || bob.Avatar == "" {
+		t.Fatalf("bob's profile was not read beside a gone login: %+v", bob)
+	}
+	if carol := pf.identity(t, "carol"); carol.DisplayName != "Carol Example" {
+		t.Fatalf("carol's profile was not read beside a gone login: %+v", carol)
+	}
+	if dave := pf.identity(t, "dave"); dave.DisplayName == "Dave Example" {
+		t.Fatalf("a gone login got a profile: %+v", dave)
+	}
+	last := pf.acc.loadPass(ctx).Last
+	if last == nil || len(last.Steps) != 2 || last.Steps[1].Out != 3 || last.Steps[1].Skips[SkipNoProfile] != 1 {
+		t.Fatalf("profiles step = %+v", last)
+	}
+}
+
+// A server error answers nothing about a batch: the pass stops there and reads the same profiles
+// when it continues, instead of marking them read for a week.
+func TestPeoplePassReadsProfilesAgainAfterAServerError(t *testing.T) {
+	ctx := context.Background()
+	pf := newPeopleFixture(t)
+	pf.gh.People.ProfilesBroken = 1
+	err := pf.acc.PeoplePass(ctx)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != 502 {
+		t.Fatalf("pass after a 502 = %v", err)
+	}
+	if v, _ := pf.s.SourceState(ctx, pf.acc.ID(), "gh/user/bob"); v != "" {
+		t.Fatalf("a profile GitHub did not answer was marked read: %s", v)
+	}
+	if p := pf.acc.loadPass(ctx); !p.Running || p.Step != stepProfiles {
+		t.Fatalf("pass after a 502 = %+v, want it waiting at the profiles step", p)
+	}
+	if err = pf.acc.PeoplePass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if bob := pf.identity(t, "bob"); bob.DisplayName != "Bob Example" {
+		t.Fatalf("bob's profile was not read when the pass continued: %+v", bob)
+	}
+}
+
+// The pass's summaries belong to the goroutine running the pass. The inbox looks profiles up on
+// its own goroutine through the same code: beside a running pass it counts nothing into them.
+func TestInboxProfileLookupLeavesThePassSummaryAlone(t *testing.T) {
+	ctx := context.Background()
+	pf := newPeopleFixture(t)
+	pf.gh.Users["bob"] = "bob@example.com"
+	running := &passState{Running: true, Step: stepProfiles, Steps: []StepStat{{Step: stepNames[stepProfiles]}}}
+	pf.acc.pass = running
+	pf.acc.lookupProfiles(ctx, []string{"bob"}, nil)
+	pf.acc.pass = nil
+	if bob := pf.identity(t, "bob"); bob.DisplayName != "Bob" {
+		t.Fatalf("the inbox did not read bob's profile: %+v", bob)
+	}
+	if s := running.Steps[0]; len(s.Counts) != 0 || len(s.Skips) != 0 {
+		t.Fatalf("the inbox's lookup counted into the pass's step: %+v", s)
 	}
 }

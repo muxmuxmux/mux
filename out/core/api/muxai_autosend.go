@@ -134,13 +134,15 @@ func (c *Core) bgSendDest(ctx context.Context, tool string, args json.RawMessage
 	}
 	_ = json.Unmarshal(args, &in)
 	var conv *store.Conversation
+	// IDs are read the way the send tools read them, so a send the tool accepts is logged and
+	// guarded under its own chat.
 	switch tool {
 	case "mux.send_message":
-		if id, err := strconv.ParseInt(strings.TrimPrefix(in.RouteRef, "chat:"), 10, 64); err == nil {
+		if id, err := parseID(strings.TrimPrefix(in.RouteRef, "chat:"), "chat"); err == nil {
 			conv, _ = c.reads.GetConversation(ctx, id)
 		}
 	case "mux.send_email":
-		if id, err := strconv.ParseInt(in.ReplyToID, 10, 64); err == nil {
+		if id, err := parseID(in.ReplyToID, "email"); err == nil {
 			if it, err := c.reads.GetItem(ctx, id); err == nil && it != nil {
 				conv, _ = c.reads.GetConversation(ctx, it.ConversationID)
 			}

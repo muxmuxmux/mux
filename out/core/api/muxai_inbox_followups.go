@@ -60,7 +60,7 @@ func (c *Core) bindFollowupContext(turn *muxai.Turn) {
 			if err != nil {
 				return nil, err
 			}
-			links, err := c.followupContextLinks(ctx, profile, detail)
+			links, err := c.followupContextLinks(ctx, nil, profile, detail)
 			if err != nil {
 				return nil, err
 			}
@@ -108,14 +108,18 @@ type modelFollowupLink struct {
 	ConversationID int64  `json:"conversation_id,omitempty"`
 }
 
-func (c *Core) followupContextLinks(ctx context.Context, profile string, row store.InboxFollowup) ([]store.InboxFollowupLink, error) {
+// followupContextLinks resolves a row's links and sources against members, the caller's membership
+// snapshot. A nil members loads one when the row has sources.
+func (c *Core) followupContextLinks(ctx context.Context, members *store.Membership, profile string, row store.InboxFollowup) ([]store.InboxFollowupLink, error) {
 	links := append([]store.InboxFollowupLink(nil), row.Links...)
 	if len(row.Sources) == 0 {
 		return links, nil
 	}
-	members, err := c.reads.LoadMembership(ctx)
-	if err != nil {
-		return nil, err
+	if members == nil {
+		var err error
+		if members, err = c.reads.LoadMembership(ctx); err != nil {
+			return nil, err
+		}
 	}
 	for _, source := range row.Sources {
 		evidence, err := c.followupEvidence(ctx, members, profile, source, true)

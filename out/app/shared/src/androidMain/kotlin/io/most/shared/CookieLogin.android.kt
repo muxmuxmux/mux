@@ -82,7 +82,8 @@ actual fun CookieLoginView(params: CookiesParams, submitting: Boolean, failure: 
             Column {
                 Text("Finishing the login…", style = MaterialTheme.typography.bodySmall)
                 CircularProgressIndicator(Modifier.padding(8.dp))
-                AndroidView(modifier = Modifier.fillMaxWidth().height(1.dp), factory = { ctx -> collector.createWebView(ctx, onCookies) })
+                AndroidView(modifier = Modifier.fillMaxWidth().height(1.dp), factory = { ctx -> collector.createWebView(ctx, onCookies) },
+                    onRelease = { it.destroy() })
             }
             if (collector.asking) ConfirmAccountDialog(collector, params, onCookies)
         } else {
@@ -139,7 +140,9 @@ private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams,
                             Text(CookieCollector.GOOGLE_BLOCKED_HINT, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx -> collector.createWebView(ctx, onCookies) })
+                    // The page stops with its step; a web view that is only dropped keeps running it.
+                    AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx -> collector.createWebView(ctx, onCookies) },
+                        onRelease = { it.destroy() })
                     val required = params.fields.filter { it.required }
                     val have = required.count { !collector.values[it.id].isNullOrEmpty() }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {

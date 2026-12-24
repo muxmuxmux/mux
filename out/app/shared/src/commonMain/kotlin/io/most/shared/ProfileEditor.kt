@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 // Edit profiles… and a profile's editor (views.md "Profile editor", "Matches and ambiguity",
@@ -289,11 +291,10 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
     LaunchedEffect(profileId) {
         try { reload() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         // Matches follow members and other profiles (views.md "Matches and ambiguity").
-        api.client.events.collect { evt ->
-            if (evt.type() == "profiles.changed" || evt.type() == "people.changed") {
-                delay(300)
-                try { matches = api.profileMatches(profileId) } catch (e: Exception) { e.rethrowCancellation() }
-            }
+        // Events that arrive during a read share the one read after it.
+        api.client.events.filter { it.type() == "profiles.changed" || it.type() == "people.changed" }.conflate().collect {
+            delay(300)
+            try { matches = api.profileMatches(profileId) } catch (e: Exception) { e.rethrowCancellation() }
         }
     }
     if (p == null) {

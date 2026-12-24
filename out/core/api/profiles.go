@@ -256,7 +256,11 @@ func (c *Core) handleProfiles(method string, params json.RawMessage) (result any
 		if len(q.Windows) == 0 {
 			val = ""
 		}
-		if err = c.Store.SetPref(ctx, "", quietPref, val); err == nil {
+		// A summary pass writes the whole setting back with its mark, so a save waits for it.
+		c.summaryMu.Lock()
+		err = c.Store.SetPref(ctx, "", quietPref, val)
+		c.summaryMu.Unlock()
+		if err == nil {
 			c.profilesChanged()
 		}
 		return q, ok, err

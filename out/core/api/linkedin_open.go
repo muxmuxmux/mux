@@ -200,16 +200,20 @@ func (c *Core) shareLinkedInOpen(ctx context.Context, key linkedInOpenKey, run f
 	c.dir.linkedInOpens[key] = check
 	c.dir.mu.Unlock()
 
-	result := run()
-	c.dir.mu.Lock()
-	check.result = result
-	if result.State == "available" {
-		delete(c.dir.linkedInOpens, key)
-	} else {
-		check.expires = c.now().Add(linkedInOpenCooldown)
-	}
-	close(check.done)
-	c.dir.mu.Unlock()
+	// A check that panics settles as unavailable too, so later opens never wait on it.
+	result := linkedInOpenResult{State: "unavailable"}
+	defer func() {
+		c.dir.mu.Lock()
+		check.result = result
+		if result.State == "available" {
+			delete(c.dir.linkedInOpens, key)
+		} else {
+			check.expires = c.now().Add(linkedInOpenCooldown)
+		}
+		close(check.done)
+		c.dir.mu.Unlock()
+	}()
+	result = run()
 	return result
 }
 

@@ -3,6 +3,8 @@ package api
 import (
 	"testing"
 	"time"
+
+	"most/core/directory"
 )
 
 // The history pass waits on mobile data, Battery Saver, a low battery off the charger and, on
@@ -40,5 +42,21 @@ func TestHistoryNight(t *testing.T) {
 	at := func(h int) time.Time { return time.Date(2026, 12, 3, h, 30, 0, 0, time.Local) }
 	if !historyNight(at(23), false) || !historyNight(at(3), false) || historyNight(at(12), false) || !historyNight(at(12), true) {
 		t.Fatal("night window")
+	}
+}
+
+// The night window is read in the device's zone, which on Android is not the Go runtime's local
+// zone.
+func TestHistoryNightUsesDeviceZone(t *testing.T) {
+	// Twelve hours from the runtime's zone: the device's noon is the runtime's midnight.
+	_, offset := time.Date(2026, 12, 3, 12, 0, 0, 0, time.Local).Zone()
+	device := time.FixedZone("device", offset+12*3600)
+	c, _ := newBareCoreWith(t, nil, device)
+	night := directory.RosterJob{Night: true}
+	if c.historyGate(night, time.Date(2026, 12, 3, 12, 30, 0, 0, device).UTC()) {
+		t.Error("a Night job ran at the device's noon")
+	}
+	if !c.historyGate(night, time.Date(2026, 12, 3, 0, 30, 0, 0, device).UTC()) {
+		t.Error("a Night job waited at the device's midnight")
 	}
 }

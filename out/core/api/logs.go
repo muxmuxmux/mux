@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -53,10 +52,11 @@ func (c *Core) logsTail(q logsQuery) ([]LogEntry, error) {
 		return nil, err
 	}
 	entries := make([]LogEntry, 0, q.Limit)
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	for sc.Scan() {
-		line := sc.Bytes()
+	// Lines are cut from the tail itself: a line of any length is read, so one long entry never
+	// hides the newer ones after it.
+	for len(data) > 0 {
+		var line []byte
+		line, data, _ = bytes.Cut(data, []byte{'\n'})
 		var f struct {
 			Time    string `json:"time"`
 			Level   string `json:"level"`
@@ -74,7 +74,7 @@ func (c *Core) logsTail(q logsQuery) ([]LogEntry, error) {
 			continue
 		}
 		entries = append(entries, LogEntry{Time: f.Time, Level: f.Level, Network: f.Network,
-			Message: f.Message, Error: f.Error, Raw: json.RawMessage(bytes.Clone(line))})
+			Message: f.Message, Error: f.Error, Raw: json.RawMessage(line)})
 	}
 	if len(entries) > q.Limit {
 		entries = entries[len(entries)-q.Limit:]

@@ -26,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -40,18 +43,28 @@ object GPhotosState {
 /** Keeps [GPhotosState] current: at start, and whenever the core says Google Photos or mail changed. */
 @Composable
 fun GPhotosStatusSync(api: Api) {
-    LaunchedEffect(api) {
-        suspend fun load() {
+    LaunchedEffect(api) { followGPhotosStatus(api) }
+}
+
+/**
+ * Reads the status into [GPhotosState] now and after every change. Changes that arrive during a read
+ * or while the app is in the background share one read.
+ */
+internal suspend fun followGPhotosStatus(api: Api): Nothing = coroutineScope {
+    val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
+    launch {
+        for (u in again) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            again.tryReceive() // this read also covers a change that arrived during the wait
             try { GPhotosState.status.value = api.gphotosStatus() } catch (e: Exception) { e.rethrowCancellation() }
         }
-        load()
-        // New mail can bring an export email; a burst of it reloads at most every 15 seconds.
-        var lastMail = 0L
-        api.client.events.collect {
-            when (it.type()) {
-                "gphotos.changed" -> load()
-                "item.added" -> if (nowMillis() - lastMail > 15_000) { lastMail = nowMillis(); load() }
-            }
+    }
+    // New mail can bring an export email; a burst of it reloads at most every 15 seconds.
+    var lastMail = 0L
+    api.client.events.collect {
+        when (it.type()) {
+            "gphotos.changed" -> again.trySend(Unit)
+            "item.added" -> if (nowMillis() - lastMail > 15_000) { lastMail = nowMillis(); again.trySend(Unit) }
         }
     }
 }

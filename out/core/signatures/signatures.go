@@ -153,14 +153,18 @@ func (e *Engine) Pass(ctx context.Context, backfill bool, limit int) (*Result, e
 		return res, err
 	}
 	corr := map[string]bool{}
+	// A cursor moves past every email that was counted, also when the pass is cancelled or fails
+	// part way: an email read again is counted twice.
+	saved := context.WithoutCancel(ctx)
 	for _, it := range items {
 		if err = e.read(ctx, it, corr); err != nil {
+			_ = e.St.SetMeta(saved, metaLive, strconv.FormatInt(live, 10))
 			return res, err
 		}
 		live = it.id
 		res.Read++
 	}
-	if err = e.St.SetMeta(ctx, metaLive, strconv.FormatInt(live, 10)); err != nil {
+	if err = e.St.SetMeta(saved, metaLive, strconv.FormatInt(live, 10)); err != nil {
 		return res, err
 	}
 	res.More = len(items) == limit
@@ -172,6 +176,7 @@ func (e *Engine) Pass(ctx context.Context, backfill bool, limit int) (*Result, e
 		}
 		for _, it := range old {
 			if err = e.read(ctx, it, corr); err != nil {
+				_ = e.St.SetMeta(saved, metaBack, strconv.FormatInt(back, 10))
 				return res, err
 			}
 			back = it.id
@@ -180,7 +185,7 @@ func (e *Engine) Pass(ctx context.Context, backfill bool, limit int) (*Result, e
 		if len(old) < want {
 			back = 0
 		}
-		if err = e.St.SetMeta(ctx, metaBack, strconv.FormatInt(back, 10)); err != nil {
+		if err = e.St.SetMeta(saved, metaBack, strconv.FormatInt(back, 10)); err != nil {
 			return res, err
 		}
 		res.More = res.More || back > 0
@@ -608,7 +613,11 @@ func (e *Engine) dropIdentities(ctx context.Context, keep map[string]map[[2]stri
 			drop = append(drop, id)
 		}
 	}
+	err = rows.Err()
 	rows.Close()
+	if err != nil {
+		return false, err
+	}
 	for _, id := range drop {
 		if err = e.St.DeleteIdentity(ctx, id); err != nil {
 			return false, err

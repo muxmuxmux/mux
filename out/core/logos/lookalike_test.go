@@ -1,6 +1,8 @@
 package logos
 
 import (
+	"fmt"
+	"sort"
 	"testing"
 
 	"most/core/store"
@@ -95,5 +97,72 @@ func TestWebsiteIconAuthGating(t *testing.T) {
 		if (tc.want == FaviconEligible) != (domain != "") {
 			t.Errorf("%s: recipient domain = %q", name, domain)
 		}
+	}
+}
+
+// plainLookalike is Lookalike as sender-logos.md "Lookalike domains" words it, comparing every
+// known domain in full.
+func plainLookalike(domain string, known map[string]int) string {
+	if domain == "" || known[domain] > 0 {
+		return ""
+	}
+	names := make([]string, 0, len(known))
+	for k, n := range known {
+		if n > 0 {
+			names = append(names, k)
+		}
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		if skeleton(k) == skeleton(domain) {
+			return k
+		}
+		short := min(len([]rune(skeleton(label(domain)))), len([]rune(skeleton(label(k)))))
+		limit := 1
+		if short >= 12 {
+			limit = 2
+		}
+		if short >= 4 && editDistance(skeleton(domain), skeleton(k)) <= limit {
+			return k
+		}
+	}
+	return ""
+}
+
+// TestLookalikeMatchesPlainComparison: skipping known domains of a very different length never
+// changes the answer.
+func TestLookalikeMatchesPlainComparison(t *testing.T) {
+	labels := []string{"example", "examp1e", "exarnple", "exmaple", "examples", "exampl", "xn--exmple-4nf", "northwind",
+		"north-wind", "northwlnd", "contosobank-group", "contosobankgroup", "contosobankgrp", "contosobank-groups",
+		"abc", "abd", "abcd", "abce", "mybank", "rnybank", "mybanks", "my-bank", "shop", "sh0p", "shopp"}
+	suffixes := []string{"com", "co", "example", "co.uk", "net"}
+	var domains []string
+	for _, l := range labels {
+		for _, s := range suffixes {
+			domains = append(domains, l+"."+s)
+		}
+	}
+	for step := 1; step <= 7; step++ {
+		known := map[string]int{}
+		for i := 0; i < len(domains); i += step {
+			known[domains[i]] = i % 3 // some are known to no personal person
+		}
+		for _, d := range domains {
+			if got, want := Lookalike(d, known), plainLookalike(d, known); got != want {
+				t.Fatalf("Lookalike(%q) with every %d. domain known = %q, want %q", d, step, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkLookalike(b *testing.B) {
+	known := map[string]int{}
+	for i := 0; i < 300; i++ {
+		known[fmt.Sprintf("company%d-example%d.com", i, i%17)] = 1
+	}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		Lookalike("company-example.net", known)
+		Lookalike("newsletter.brand-example.org", known)
 	}
 }

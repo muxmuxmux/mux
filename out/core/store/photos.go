@@ -232,7 +232,7 @@ func (s *Store) ChatPicture(ctx context.Context, c *Conversation) string {
 		return GroupAvatar(chosen, []*Conversation{c}, c.Avatar)
 	}
 	if c.Avatar == "" && c.Kind == "email_thread" {
-		if pics, err := s.emailSenderPictures(ctx, c.ID); err == nil {
+		if pics, err := s.emailSenderPictures(ctx, []int64{c.ID}); err == nil {
 			return pics[c.ID]
 		}
 	}
@@ -241,9 +241,17 @@ func (s *Store) ChatPicture(ctx context.Context, c *Conversation) string {
 
 // emailSenderPictures returns, for email threads without their own picture, the picture of the
 // sender of their newest message not from the user: the sender's person's picture (a chosen photo,
-// a contact or network photo, or a sender logo), else the identity's. With conversationID 0 it
-// covers every such thread, else that one. Threads whose sender has no picture are absent.
-func (s *Store) emailSenderPictures(ctx context.Context, conversationID int64) (map[int64]string, error) {
+// a contact or network photo, or a sender logo), else the identity's. It covers the given
+// conversations. Threads whose sender has no picture are absent.
+func (s *Store) emailSenderPictures(ctx context.Context, conversationIDs []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(conversationIDs) == 0 {
+		return out, nil
+	}
+	raw, err := json.Marshal(conversationIDs)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT c.id, COALESCE(NULLIF(`+emailSenderAvatarSQL+`, ''), i.avatar, '') FROM most_conversation c
 		JOIN most_item it ON it.id = (SELECT x.id FROM most_item x WHERE x.conversation_id = c.id
@@ -252,12 +260,11 @@ func (s *Store) emailSenderPictures(ctx context.Context, conversationID int64) (
 		JOIN most_identity i ON i.id = it.sender_identity_id
 		LEFT JOIN most_person_identity pi ON pi.identity_id = i.id
 		LEFT JOIN most_person p ON p.id = pi.person_id
-		WHERE c.kind = 'email_thread' AND c.avatar = '' AND (? = 0 OR c.id = ?)`, conversationID, conversationID)
+		WHERE c.id IN (SELECT value FROM json_each(?)) AND c.kind = 'email_thread' AND c.avatar = ''`, string(raw))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64]string{}
 	for rows.Next() {
 		var id int64
 		var avatar string

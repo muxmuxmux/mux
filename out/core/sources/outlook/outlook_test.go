@@ -171,6 +171,44 @@ func TestRedeemRenewAndRotation(t *testing.T) {
 	}
 }
 
+// A renewed refresh token that cannot be saved is a temporary failure, never a rejected sign-in: the
+// access token stays usable and the next renewal saves again.
+func TestFailedRefreshTokenSaveIsTemporaryAndRetried(t *testing.T) {
+	f := newFakeIdentity(t)
+	f.set(200, map[string]any{"access_token": "at2", "refresh_token": "rt2", "expires_in": 3600})
+	storeDown := errors.New("the secret store is unavailable")
+	failing := true
+	var saved []string
+	src := NewSource(f.srv.URL, f.clientID, "rt1", nil, func(r string) error {
+		if failing {
+			return storeDown
+		}
+		saved = append(saved, r)
+		return nil
+	})
+	_, err := src.Token(false)
+	if !errors.Is(err, gmail.ErrAuthUnavailable) || !errors.Is(err, storeDown) || errors.Is(err, gmail.ErrBadCredentials) {
+		t.Fatalf("a failed save: %v", err)
+	}
+	if strings.Contains(err.Error(), "rt2") || strings.Contains(err.Error(), "at2") {
+		t.Fatalf("the error carries a token: %v", err)
+	}
+	if at, err := src.Token(false); err != nil || at != "at2" {
+		t.Fatalf("the renewed access token after a failed save: %q %v", at, err)
+	}
+	failing = false
+	f.set(200, map[string]any{"access_token": "at3", "refresh_token": "rt3", "expires_in": 3600})
+	if at, err := src.Token(true); err != nil || at != "at3" {
+		t.Fatalf("the next renewal: %q %v", at, err)
+	}
+	if got := f.last().Get("refresh_token"); got != "rt1" {
+		t.Fatalf("renewed with %q, want the refresh token that is still stored", got)
+	}
+	if len(saved) != 1 || saved[0] != "rt3" {
+		t.Fatalf("the next rotated refresh token was not saved: %v", saved)
+	}
+}
+
 func TestNoRefreshTokenIsBadCredentials(t *testing.T) {
 	src := NewSource("http://127.0.0.1:1", "id", "", nil, nil)
 	if _, err := src.Token(false); !errors.Is(err, gmail.ErrBadCredentials) {

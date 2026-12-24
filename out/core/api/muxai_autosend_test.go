@@ -342,6 +342,46 @@ func TestAutoSendUncertainIsNotRetried(t *testing.T) {
 	}
 }
 
+// The send tool reads a chat reference with space around its ID. The log names that chat, and an
+// uncertain send to it blocks a second send whose reference differs only by that space.
+func TestAutoSendGuardsAChatReferenceWithSpaceAroundItsID(t *testing.T) {
+	padded := func(conv int64, body string) string {
+		b, _ := json.Marshal(map[string]string{"route_ref": "chat: " + idStr(conv) + " ", "body": body})
+		return string(b)
+	}
+	f := newAutoFix(t)
+	f.panicNext = true
+	f.script.replies = append(f.script.replies,
+		sseCall("m", "c1", "mux__send_message", sendArgs(f.bob, "I'm driving")),
+		sseCall("m", "c2", "mux__send_message", padded(f.bob, "I'm driving")),
+		sseText("m", "Not sure it went."))
+	f.runRule(f.bob, "signal", "signal:me", true, driving)
+	if s := f.sent(); len(s) != 1 {
+		t.Fatalf("an uncertain send was retried: %v", s)
+	}
+	if len(f.cards(cardAutoUncertain)) != 1 || len(f.cards(cardAutoSent, cardAutoNotSent, cardAutoNeedsTap)) != 0 {
+		t.Fatalf("send cards %+v", f.cards(cardAutoSent, cardAutoNotSent, cardAutoUncertain, cardAutoNeedsTap))
+	}
+
+	f = newAutoFix(t)
+	f.script.replies = append(f.script.replies,
+		sseCall("m", "c1", "mux__send_message", padded(f.bob, "I'm driving")),
+		sseText("m", "Replied to Bob."))
+	f.runRule(f.bob, "signal", "signal:me", true, driving)
+	sent := f.cards(cardAutoSent)
+	if len(sent) != 1 || sent[0].Text != "Sent to Bob on Signal: I'm driving" {
+		t.Fatalf("sent cards %+v", sent)
+	}
+	var data struct {
+		ConversationID int64 `json:"conversation_id"`
+		CanDelete      bool  `json:"can_delete"`
+	}
+	_ = json.Unmarshal(sent[0].Result, &data)
+	if data.ConversationID != f.bob || !data.CanDelete {
+		t.Fatalf("card data %s", sent[0].Result)
+	}
+}
+
 // "tomorrow at 9 send Bob the report" sends when due, and a reminder to send does not.
 func TestAutoSendFollowupSendsWhenDue(t *testing.T) {
 	f := newAutoFix(t)

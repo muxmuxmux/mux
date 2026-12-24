@@ -220,11 +220,17 @@ actual fun rememberAttachmentActions(onError: (String) -> Unit, onDone: (String)
                         }
                         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                             ?: error("Downloads is not available")
-                        resolver.openOutputStream(uri)?.use { out -> File(path).inputStream().use { it.copyTo(out) } }
-                            ?: error("Downloads is not available")
-                        values.clear()
-                        values.put(MediaStore.Downloads.IS_PENDING, 0)
-                        resolver.update(uri, values, null, null)
+                        try {
+                            resolver.openOutputStream(uri)?.use { out -> File(path).inputStream().use { it.copyTo(out) } }
+                                ?: error("Downloads is not available")
+                            values.clear()
+                            values.put(MediaStore.Downloads.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                        } catch (e: Exception) {
+                            // A copy that failed leaves no unfinished file in Downloads.
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw e
+                        }
                     }
                     reportDone.value("Saved to Downloads")
                 } catch (e: Exception) {

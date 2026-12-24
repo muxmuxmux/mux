@@ -65,10 +65,14 @@ func recordReactionActivity(ctx context.Context, tx *sql.Tx, it *Item) (string, 
 	// A replay may carry a fresh native ID. An active same-key reaction, or one for that key
 	// at an equal or newer timestamp, already represents it. A replacement redacts the old
 	// reaction at the new one's timestamp before writing the replacement.
+	//
+	// relates_to <> '' and the unary pluses leave only the relation index to find the target's
+	// reactions, so the check does not read every message the sender ever sent. The target is never
+	// empty here.
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM most_item prior
-		WHERE prior.relates_to = ? AND prior.relation_type = 'reaction'
-			AND prior.conversation_id = ? AND prior.account_id = ? AND prior.sender_identity_id = ?
+		WHERE prior.relates_to <> '' AND prior.relates_to = ? AND prior.relation_type = 'reaction'
+			AND +prior.conversation_id = ? AND +prior.account_id = ? AND +prior.sender_identity_id = ?
 			AND ((prior.summary = ? AND (prior.ts >= ? OR NOT EXISTS (
 					SELECT 1 FROM most_item d WHERE d.conversation_id = prior.conversation_id
 						AND d.relates_to = prior.native_id AND `+confirmedRedaction+`)))

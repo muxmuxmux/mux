@@ -79,14 +79,21 @@ func AutomatedAddress(addr string) bool {
 	return automatedLocal.MatchString(addr[:at]) || people.IsGitHubSystemAddress(addr)
 }
 
+// wordStart and wordEnd are the edges of a word in any script. \b only knows ASCII letters, so it
+// finds no edge at the "ř" of "ředitel" or after the "ľ" of "riaditeľ".
+const (
+	wordStart = `(?:^|[^\p{L}\p{N}_])`
+	wordEnd   = `(?:[^\p{L}\p{N}_]|$)`
+)
+
 var (
 	phoneLabelRe = regexp.MustCompile(`(?i)^\W*(tel(efon|efón|éfono|ephone)?|phone|ph|t|m|mob(il|ile|ilný|ilní)?|cell(ular)?|c|handy|gsm|fax|f|direct|dir|d|office|o|work|w|p|kancelária|kancelář|mobilný|mobilní|zentrale|büro)\s*(\.|:|-|\))?\s*(\(?[a-z]{0,6}\)?\s*:)?\s*$`)
 	phoneRunRe   = regexp.MustCompile(`(\+|00)?\(?\d[\d\s().\-/]{5,}\d`)
-	nonPhoneLine = regexp.MustCompile(`(?i)\b(i[čc]o|di[čc]|i[čc]\s*dph|dic|vat|tax|ust-?id|reg(istration)?\.?\s*(no|number|nr|č)|company\s*(no|number)|iban|swift|bic|account|ú[čc]et|konto|obchodn[ýy] register|handelsregister|hrb|zapísan[áa]|vložka|spisov|amtsgericht|license|licence|lic\.|isbn|po box|p\.o\. box)\b`)
+	nonPhoneLine = regexp.MustCompile(`(?i)` + wordStart + `(i[čc]o|di[čc]|i[čc]\s*dph|dic|vat|tax|ust-?id|reg(istration)?\.?\s*(no|number|nr|č)|company\s*(no|number)|iban|swift|bic|account|ú[čc]et|konto|obchodn[ýy] register|handelsregister|hrb|zapísan[áa]|vložka|spisov\p{L}*|amtsgericht|license|licence|lic\.|isbn|po box|p\.o\. box)` + wordEnd)
 	emailRe      = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	urlRe        = regexp.MustCompile(`(?i)\b((?:https?://)?(?:www\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?:com|org|net|io|co|sk|cz|de|at|ch|uk|eu|ca|us|fr|es|it|nl|pl|hu|be|se|no|dk|fi|ie|pt|info|biz|dev|app|ai|tech|me|tv|studio|design|agency|law|xyz|online|site|store|shop|cloud|global|group|consulting|company)(?:/[^\s<>()|,;"']*)?)`)
 	companyRe    = regexp.MustCompile(`(?i)(\b(inc|llc|llp|ltd|limited|corp|corporation|gmbh|ag|kg|ohg|plc|pty|s\.?\s?r\.?\s?o|a\.\s?s|spol|k\.\s?s|v\.\s?o\.\s?s|s\.?a|s\.?l|b\.?v|n\.?v|sp\.\s?z\s?o\.?\s?o|oy|ab|as|aps|srl|sas|sarl|e\.?\s?v|co)\.?$|\b(group|holding|partners|associates|consulting|solutions|technologies|systems|studio|agency|labs|foundation|university|univerzita|institute|hospital|bank|ministry)\b)`)
-	titleRe      = regexp.MustCompile(`(?i)\b(ceo|cto|cfo|coo|cmo|cio|cpo|vp|svp|evp|founder|co-?founder|owner|partner|president|chair(man|woman)?|director|manager|head|lead|chief|officer|engineer|developer|programmer|architect|designer|consultant|advisor|adviser|analyst|specialist|coordinator|administrator|assistant|associate|executive|representative|accountant|attorney|lawyer|counsel|solicitor|paralegal|recruiter|editor|writer|journalist|producer|photographer|teacher|lecturer|professor|researcher|scientist|doctor|physician|nurse|therapist|agent|broker|realtor|secretary|intern|student|technician|supervisor|principal|dean|riaditeľ(ka)?|konateľ(ka)?|manažér(ka)?|vedúc[ia]|ředitel(ka)?|jednatel(ka)?|manažer(ka)?|vedoucí|obchodn[ýíá]|referent(ka)?|účtovník|účetní|geschäftsführer(in)?|leiter(in)?|berater(in)?|inhaber(in)?|vertrieb|projektleiter(in)?|entwickler(in)?|sachbearbeiter(in)?|directeur|directrice|gérant|gerente|director[a]?|responsable)\b`)
+	titleRe      = regexp.MustCompile(`(?i)` + wordStart + `(ceo|cto|cfo|coo|cmo|cio|cpo|vp|svp|evp|founder|co-?founder|owner|partner|president|chair(man|woman)?|director|manager|head|lead|chief|officer|engineer|developer|programmer|architect|designer|consultant|advisor|adviser|analyst|specialist|coordinator|administrator|assistant|associate|executive|representative|accountant|attorney|lawyer|counsel|solicitor|paralegal|recruiter|editor|writer|journalist|producer|photographer|teacher|lecturer|professor|researcher|scientist|doctor|physician|nurse|therapist|agent|broker|realtor|secretary|intern|student|technician|supervisor|principal|dean|riaditeľ(ka)?|konateľ(ka)?|manažér(ka)?|vedúc[ia]|(?:vice|místo)?ředitel(ka)?|jednatel(ka)?|manažer(ka)?|vedoucí|obchodn(?:[ýíá]|ík)|referent(ka)?|účtovník|účetní|geschäftsführer(in)?|leiter(in)?|berater(in)?|inhaber(in)?|vertrieb|projektleiter(in)?|entwickler(in)?|sachbearbeiter(in)?|directeur|directrice|gérant|gerente|director[a]?|responsable)` + wordEnd)
 	postalRe     = regexp.MustCompile(`(?i)(\b\d{3}\s?\d{2}\b|\b\d{4,5}\b|\b[a-z]\d[a-z]\s?\d[a-z]\d\b|\b[a-z]{1,2}\d[a-z\d]?\s?\d[a-z]{2}\b)`)
 	streetRe     = regexp.MustCompile(`(?i)(\d+[a-z]?\s+\p{L}[\p{L}.'-]+(\s+\p{L}[\p{L}.'-]+){0,4}\s+(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|ct|court|pl|place|sq|square|pkwy|hwy|cres|crescent|terrace)\b\.?|\p{L}[\p{L}.'-]+(\s+\p{L}[\p{L}.'-]+){0,3}\s+\d+[a-z]?(/\d+[a-z]?)?\b|\p{L}+(straße|strasse|gasse|weg|platz|allee|ulica|ulice|námestie|náměstí|cesta|trieda|třída|nábrežie|nábřeží)\s*\d+)`)
 	labelPrefix  = regexp.MustCompile(`(?i)^\s*((address|adresa|anschrift|adresse|addr|office|sídlo|location|a)\s*[:.]|(address|adresa|anschrift|adresse)\s+)\s*`)
@@ -313,6 +320,9 @@ var skipHosts = map[string]bool{"aka.ms": true, "outlook.com": true, "office.com
 	"zoom.us": true, "calendly.com": true, "facebook.com": true, "instagram.com": true, "youtube.com": true,
 	"tiktok.com": true, "wa.me": true, "t.me": true, "maps.app.goo.gl": true, "mailchimp.com": true}
 
+// fileLinkRe matches the path of a link to an image or a document, which is not a website.
+var fileLinkRe = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|pdf|svg|webp)$`)
+
 // links classifies the URLs on a line: LinkedIn, X and GitHub profiles, and websites.
 func links(line, hash string) []Field {
 	var out []Field
@@ -346,7 +356,7 @@ func links(line, hash string) []Field {
 				out = append(out, Field{Type: FieldGitHub, Value: strings.ToLower(first), Hash: hash, Confidence: 0.8})
 			}
 		case skipHosts[host] || strings.HasSuffix(host, ".google.com") || strings.HasSuffix(host, ".microsoft.com"):
-		case regexp.MustCompile(`(?i)\.(png|jpe?g|gif|pdf|svg|webp)$`).MatchString(path):
+		case fileLinkRe.MatchString(path):
 		default:
 			conf := 0.7
 			if !strings.Contains(m, "://") && !strings.HasPrefix(strings.ToLower(m), "www.") {

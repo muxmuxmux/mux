@@ -21,8 +21,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -67,6 +70,28 @@ suspend fun Api.chatGptWait(accountId: String): ChatGptOutcome = client.request(
 suspend fun Api.chatGptCancel(accountId: String) { client.call("muxai.chatgpt.cancel", accountParams(accountId)) }
 suspend fun Api.chatGptSignOut(accountId: String): ChatGptSignOut = client.request("muxai.chatgpt.sign_out", accountParams(accountId))
 
+private const val ChatGptUnfinished = "Sign-in did not finish. Try again."
+
+/**
+ * What a failed request tells the user: Core's own message, or why its answer never came (the Mac's
+ * host disconnected). Null when the request ran past its deadline. Leaving the screen is no failure:
+ * the caller's own cancellation goes on.
+ */
+private suspend fun chatGptFailure(e: Exception): String? {
+    currentCoroutineContext().ensureActive()
+    return if (e is CancellationException) null else e.message
+}
+
+/**
+ * How the running attempt ended. A wait that ends without Core's answer is a failure, so the step
+ * returns to where the user can try again and never stays waiting.
+ */
+internal suspend fun Api.chatGptAttemptOutcome(accountId: String): ChatGptOutcome = try {
+    chatGptWait(accountId)
+} catch (e: Exception) {
+    ChatGptOutcome("failed", message = chatGptFailure(e).orEmpty())
+}
+
 private sealed interface ChatGptUi {
     data object Loading : ChatGptUi
     data class Idle(val status: ChatGptStatus, val note: String? = null) : ChatGptUi
@@ -106,34 +131,33 @@ fun ChatGPTSignIn(
     // Leaving the screen ends an unfinished attempt, so the listener never outlives the setup.
     DisposableEffect(accountId) {
         onDispose {
-            // The composition's scope is already cancelled here, so the cancel runs on its own.
-            if (ui is ChatGptUi.Waiting) CoroutineScope(Dispatchers.Default).launch { runCatching { api.chatGptCancel(accountId) } }
+            // The composition's scope is already cancelled here, so the cancel runs on its own. Core
+            // still reports the attempt as pending when a wait ended without its answer.
+            if (ui is ChatGptUi.Waiting || (ui as? ChatGptUi.Idle)?.status?.pending == true) {
+                CoroutineScope(Dispatchers.Default).launch { runCatching { api.chatGptCancel(accountId) } }
+            }
         }
     }
 
     fun start() = scope.launch {
         val begun = try {
             api.chatGptBegin(accountId)
-        } catch (e: CoreError) {
-            reload(e.message); return@launch
+        } catch (e: Exception) {
+            reload(chatGptFailure(e) ?: ChatGptUnfinished); return@launch
         }
         ui = ChatGptUi.Waiting
         links.open(begun.authorizeUrl, LinkOpenHow.InAppBrowser, inAppBrowser = true)?.let { problem ->
             runCatching { api.chatGptCancel(accountId) }
             reload(problem); return@launch
         }
-        val out = try {
-            api.chatGptWait(accountId)
-        } catch (e: CoreError) {
-            ChatGptOutcome("failed", message = e.message ?: "")
-        }
+        val out = api.chatGptAttemptOutcome(accountId)
         val note = when (out.outcome) {
             "signed_in" -> null
             "cancelled" -> "Sign-in cancelled."
             "timeout" -> "Sign-in timed out. Try again."
             "denied" -> out.message.ifBlank { "ChatGPT did not allow the sign-in." } +
                 " You can use an OpenAI API key instead."
-            else -> out.message.ifBlank { "Sign-in did not finish. Try again." }
+            else -> out.message.ifBlank { ChatGptUnfinished }
         }
         reload(note)
         if (out.outcome == "signed_in") onDone(true)
@@ -144,8 +168,8 @@ fun ChatGPTSignIn(
         val note = try {
             if (api.chatGptSignOut(accountId).revoked) null
             else "Removed from this device. OpenAI did not confirm the revocation; you can also disconnect mux in ChatGPT's settings."
-        } catch (e: CoreError) {
-            e.message
+        } catch (e: Exception) {
+            chatGptFailure(e)
         }
         reload(note)
         onDone(false)

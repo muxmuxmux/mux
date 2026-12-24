@@ -8,7 +8,7 @@ TAG=${1:-$(sed -n 's/^# release_set: //p' "$ROOT/deps.lock")}
 mkdir -p "$ROOT/third_party"
 meta_fork=https://github.com/muxmuxmux/meta
 meta_commit=$(awk -v url="$meta_fork" '$NF == url { print $(NF-1) }' "$ROOT/deps.lock")
-for r in whatsapp meta gmessages linkedin; do
+for r in whatsapp meta gmessages; do
   [ "$r" != meta ] || [ -z "$meta_commit" ] || continue
   dir="$ROOT/third_party/mautrix-$r"
   [ -d "$dir" ] || git clone -q "https://github.com/mautrix/$r" "$dir"
@@ -23,8 +23,8 @@ if [ -n "$meta_commit" ]; then
   git -C "$dir" -c advice.detachedHead=false checkout -q "$meta_commit"
   echo "mux-meta $(git -C "$dir" rev-parse HEAD)"
 fi
-# Slack status and Signal stories use commit-pinned forks.
-for repo in slack slackgo signal; do
+# Slack status, Signal stories, and LinkedIn and X profile fields use commit-pinned forks.
+for repo in slack slackgo signal linkedin twitter; do
   url="https://github.com/muxmuxmux/$repo"
   commit=$(awk -v url="$url" '$NF == url { print $(NF-1) }' "$ROOT/deps.lock")
   dir="$ROOT/third_party/mux-$repo"
@@ -48,13 +48,6 @@ dir="$ROOT/third_party/mautrix-discord"
 git -C "$dir" fetch -q origin megadiscord
 git -C "$dir" -c advice.detachedHead=false checkout -q "$DISCORD"
 echo "mautrix-discord $(git -C "$dir" rev-parse HEAD)"
-# X is a main-commit pin (deps.lock "branch_pin"), not part of the release set.
-TWITTER=$(sed -n 's#^go.mau.fi/mautrix-twitter  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")
-dir="$ROOT/third_party/mautrix-twitter"
-[ -d "$dir" ] || git clone -q "https://github.com/mautrix/twitter" "$dir"
-git -C "$dir" fetch -q origin main
-git -C "$dir" -c advice.detachedHead=false checkout -q "$TWITTER"
-echo "mautrix-twitter $(git -C "$dir" rev-parse HEAD)"
 # LINE uses the mux profile status fork.
 LINE=$(sed -n 's#^github.com/muxmuxmux/line  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")
 dir="$ROOT/third_party/beeper-line"

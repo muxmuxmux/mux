@@ -66,8 +66,11 @@ internal class MacPhonePlatform(
             }) as? JsonObject ?: return PhoneCompletion.of(PhoneOutcome.UNAVAILABLE)
             val outcome = (answer["outcome"] as? JsonPrimitive)?.contentOrNull ?: PhoneOutcome.UNAVAILABLE
             return PhoneCompletion(outcome, answer["result"] as? JsonObject)
-        } catch (e: CancellationException) {
-            if (speech) withContext(NonCancellable) { runCatching { client.call("desktop.phone.stop") } }
+        } catch (e: Exception) {
+            // An abandoned request must not leave the Mac speaking.
+            if (speech && (e is CancellationException || e is HostDeadlineError)) {
+                withContext(NonCancellable) { runCatching { client.call("desktop.phone.stop") } }
+            }
             throw e
         } finally {
             if (speech) ui.effectEnded(SPEECH)

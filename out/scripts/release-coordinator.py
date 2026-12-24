@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -352,6 +353,9 @@ class Play:
                 raw = response.read()
         except HTTPError as error:
             raise ValueError(f"Play API {method} returned HTTP {error.code}") from None
+        except HTTPException:
+            # A malformed or truncated reply says nothing about whether Play applied the request.
+            raise ValueError(f"Play API {method} reply was unreadable") from None
         return json.loads(raw) if raw else {}
 
     def edit(self):
@@ -697,7 +701,8 @@ def main():
             if args.command in ("publish", "publish-github"):
                 check_ci_publication(args)
             command_handlers[args.command](args)
-    except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError,
+            tarfile.TarError, zipfile.BadZipFile) as error:
         # Avoid serializing credential objects, request URLs or remote response contents.
         parser.exit(1, f"Release stopped: {error}\n" if type(error) is ValueError else
                     f"Release stopped: {type(error).__name__}\n")

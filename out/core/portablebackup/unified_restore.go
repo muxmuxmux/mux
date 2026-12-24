@@ -176,6 +176,20 @@ func selectUnified(ctx context.Context, source, dest string, selection UnifiedSe
 
 type materialization struct{ name, sql string }
 
+// identityAnchor finds the restored identity named by anchor, a
+// "<network>/<native_id>" expression, through the unique identity index. A
+// network in a verified archive has no '/', so the first one ends the network.
+func identityAnchor(anchor string) string {
+	slash := "instr(" + anchor + ",'/')"
+	return "i.network=substr(" + anchor + ",1," + slash + "-1) AND i.native_id=substr(" + anchor + "," + slash + "+1)"
+}
+
+// personAnchor is identityAnchor for a 'person:<network>/<native_id>' key. The
+// comparison of the whole key decides the match.
+func personAnchor(key string) string {
+	return identityAnchor("substr("+key+",8)") + " AND " + key + "='person:'||i.network||'/'||i.native_id"
+}
+
 var mainMaterialization = []materialization{
 	{"people", `INSERT INTO most_person(id,display_name,avatar,is_self,include_groups,tier)
   SELECT id,name,` + `CASE WHEN avatar='' THEN '' ELSE 'mxc://most.local/' || avatar END,is_self,include_groups,tier FROM recovery.people`},
@@ -202,7 +216,7 @@ var mainMaterialization = []materialization{
 	{"contact_details", `INSERT INTO most_pref(scope,key,value,updated_ts)
    SELECT scope,key,value,updated_ts FROM recovery.contact_details c
    WHERE key GLOB 'contact_detail:*' AND json_valid(value) AND json_type(value)='object'
-   AND EXISTS (SELECT 1 FROM most_identity i WHERE c.scope='person:'||i.network||'/'||i.native_id)`},
+   AND EXISTS (SELECT 1 FROM most_identity i WHERE ` + personAnchor("c.scope") + `)`},
 	{"device_contact_details", `UPDATE most_identity AS i SET extra = json_set(extra, '$.contact_details', json(d.details))
    FROM recovery.device_contact_details d WHERE d.identity_id=i.id AND d.network=i.network
    AND i.network IN ('androidcontacts','maccontacts') AND json_valid(d.details) AND json_type(d.details)='array'`},
@@ -216,22 +230,22 @@ var mainMaterialization = []materialization{
 	{"photo_choices", `INSERT INTO most_pref(scope,key,value,updated_ts)
   SELECT p.scope,'photo',json_object('blob',CASE WHEN p.blob='' THEN '' ELSE 'mxc://most.local/' || p.blob END,
    'identity',p.identity,'logo',p.logo),p.updated_ts FROM recovery.photo_choices p
-  WHERE EXISTS(SELECT 1 FROM most_identity i WHERE p.scope='person:'||i.network||'/'||i.native_id)
+  WHERE EXISTS(SELECT 1 FROM most_identity i WHERE ` + personAnchor("p.scope") + `)
   AND (p.blob<>'' OR p.logo IN ('bimi','favicon','initials') OR EXISTS(
-   SELECT 1 FROM most_identity i WHERE p.identity=i.network||'/'||i.native_id))`},
+   SELECT 1 FROM most_identity i WHERE ` + identityAnchor("p.identity") + ` AND p.identity=i.network||'/'||i.native_id))`},
 	{"default_channels", `INSERT INTO most_pref(scope,key,value,updated_ts)
   SELECT p.scope,'default_channel',json_object('address',p.address),p.updated_ts FROM recovery.default_channels p
   WHERE p.account_id='' AND p.conversation='' AND p.address<>'' AND EXISTS(
-   SELECT 1 FROM most_identity i WHERE p.scope='person:'||i.network||'/'||i.native_id)`},
+   SELECT 1 FROM most_identity i WHERE ` + personAnchor("p.scope") + `)`},
 	{"pins", `INSERT INTO most_pin(thread_key,pinned,position,updated_ts)
   SELECT p.thread_key,p.pinned,p.position,p.updated_ts FROM recovery.pins p WHERE EXISTS(
-   SELECT 1 FROM most_identity i WHERE p.thread_key='person:'||i.network||'/'||i.native_id)`},
+   SELECT 1 FROM most_identity i WHERE ` + personAnchor("p.thread_key") + `)`},
 	{"archived_threads", `INSERT INTO most_archive(thread_key,archived,archived_ts,updated_ts)
   SELECT p.thread_key,p.archived,p.archived_ts,p.updated_ts FROM recovery.archived_threads p WHERE EXISTS(
-   SELECT 1 FROM most_identity i WHERE p.thread_key='person:'||i.network||'/'||i.native_id)`},
+   SELECT 1 FROM most_identity i WHERE ` + personAnchor("p.thread_key") + `)`},
 	{"drafts", `INSERT INTO most_draft(thread_key,text,updated_ts)
   SELECT p.thread_key,p.body,p.updated_ts FROM recovery.drafts p WHERE EXISTS(
-   SELECT 1 FROM most_identity i WHERE p.thread_key='person:'||i.network||'/'||i.native_id)`},
+   SELECT 1 FROM most_identity i WHERE ` + personAnchor("p.thread_key") + `)`},
 	{"discovery_overrides", `INSERT INTO most_discovery_always_show(number) SELECT number FROM recovery.discovery_overrides`},
 
 	{"labels", `INSERT INTO most_label(id,name,color,created_ts,updated_ts) SELECT id,name,color,created_ts,updated_ts FROM recovery.labels`},

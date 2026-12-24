@@ -2,6 +2,7 @@ package gmail
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -122,7 +123,11 @@ func (a *Account) Lookback(ctx context.Context, days, limit int) (*LookbackResul
 	// A message that fails here is found again by the next lookback or sync pass.
 	failures, err := a.storeNew(ctx, c, fresh, true, mb.UidValidity, touched, nil)
 	if err != nil {
-		return res, err
+		// The next lookback skips what this one stored, so those threads get their unread count
+		// and archive state now, even when ctx has ended.
+		finalize, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		return res, errors.Join(err, a.finishConversations(finalize, touched))
 	}
 	a.warnFailures(failures)
 	res.Stored = len(fresh) - len(failures)

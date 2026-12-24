@@ -370,7 +370,8 @@ internal fun urlDecode(s: String, plusIsSpace: Boolean = false): String {
     while (i < s.length) {
         val c = s[i]
         if (c == '%' && i + 2 <= s.lastIndex) {
-            val h = s.substring(i + 1, i + 3).toIntOrNull(16)
+            // Two hex digits only: toIntOrNull alone would also read a sign, as in "%+5".
+            val h = s.substring(i + 1, i + 3).takeIf { hex -> hex.none { it == '+' || it == '-' } }?.toIntOrNull(16)
             if (h != null) { bytes += h.toByte(); i += 3; continue }
         }
         if (c == '+' && plusIsSpace) bytes += ' '.code.toByte() else c.toString().encodeToByteArray().forEach { bytes += it }
