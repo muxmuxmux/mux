@@ -355,8 +355,9 @@ grants and existing approval settings, with exact action review where required.
 
 ### Browser workspace
 
-The existing Mux AI chat can open **Browser**. A separate foreground browser tool uses only the
-user-shared workspace and returns current action receipts to the same chat. Tabs and web content
+The existing Mux AI chat can open **Browser**. The foreground browser tool uses the shared tab
+chosen by the user and returns current action receipts to the same chat. An authorized turn can
+continue while the user visits another Mux screen. Tabs and web content
 are outside background turns and external tool clients. The tool reads bounded visible page data
 and activates exact, current-document links and native controls. Site text grants no further actions. See
 [Browser workspace](links.md#browser-workspace) for sharing, scope and controls.

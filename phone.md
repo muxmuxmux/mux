@@ -17,6 +17,9 @@ reads the history and opens the phone's dialer.
   **Use phone call history** in the setup opened by **Accounts → Phone → + Add** or in Graph's
   [Add more sources](graph.md#add-more-sources), or when restoring access for the existing Phone
   account.
+  Selecting mux as Android’s digital assistant can also grant **Call logs** at the system level.
+  Mux starts reading through that grant only after the user enables or restores Phone history in
+  mux, or when Phone history was already in use.
 - Android may treat call-log access as a restricted setting for an app that was not installed
   from a store **[unverified on One UI]**. When the permission is refused without its dialog ever
   appearing, the Phone setup shows the steps to allow it: Settings → Apps → mux → ⋮ → **Allow

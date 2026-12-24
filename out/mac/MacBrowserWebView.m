@@ -90,6 +90,8 @@ static int browserURLObserver;
 @property(nonatomic) BOOL historyCommand;
 @property(nonatomic) BOOL pendingReadRequest;
 @property(nonatomic) BOOL committedReadRequest;
+@property(nonatomic) BOOL placedViewport;
+@property(nonatomic) BOOL retainedViewport;
 @property(nonatomic) uint64_t generation;
 @property(nonatomic) uint64_t nextEvaluation;
 @property(nonatomic) uint64_t evaluation;
@@ -145,7 +147,7 @@ static int browserURLObserver;
 }
 
 - (void)hide {
-    if (self.view.superview) self.generation++;
+    if (self.view.superview && !self.retainedViewport) self.generation++;
     NSWindow *window = self.view.window;
     NSResponder *responder = window.firstResponder;
     if ([responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:self.view]) {
@@ -169,11 +171,16 @@ static int browserURLObserver;
 }
 
 - (BOOL)readingReady {
-    return self.view.superview != nil && !self.waiting && !self.view.loading && !self.error && self.seenURL.length > 0;
+    BOOL hasViewport = self.view.superview != nil || (self.retainedViewport && self.placedViewport);
+    return hasViewport && !self.waiting && !self.view.loading && !self.error && self.seenURL.length > 0;
 }
 
 - (void)command:(NSString *)operation value:(NSString *)value {
     [self observeURL];
+    if ([operation isEqualToString:@"retainViewport"] || [operation isEqualToString:@"releaseViewport"]) {
+        self.retainedViewport = [operation isEqualToString:@"retainViewport"] && self.placedViewport;
+        return;
+    }
     if ([operation isEqualToString:@"stop"]) {
         [self invalidate];
         [self.view stopLoading];
@@ -370,7 +377,9 @@ JNIEXPORT jboolean JNICALL Java_io_most_shared_MacBrowserNative_place(
             [tab hide];
             return;
         }
+        if (tab.placedViewport && !NSEqualSizes(tab.view.frame.size, frame.size)) tab.generation++;
         tab.view.frame = frame;
+        tab.placedViewport = YES;
         if (tab.view.superview != host) [host addSubview:tab.view positioned:NSWindowAbove relativeTo:nil];
         placed = YES;
     });

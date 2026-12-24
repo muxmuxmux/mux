@@ -26,6 +26,10 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Android can grant READ_CALL_LOG to its assistant independently of Phone history setup. */
+internal fun callHistoryPreferenceAllowsRead(consented: Boolean, assistantRoleHeld: () -> Boolean): Boolean =
+    consented || !assistantRoleHeld()
+
 /**
  * The phone's call history (phone.md). It reads CallLog.Calls only once READ_CALL_LOG is granted,
  * which most asks for only after the user taps "Use phone call history". It sends the rows newer
@@ -45,8 +49,18 @@ object CallHistory {
 
     fun available(context: Context) = context.declaresPermission(Manifest.permission.READ_CALL_LOG)
 
-    fun granted(context: Context) =
-        context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+    fun granted(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED &&
+            callHistoryPreferenceAllowsRead(hasPhoneHistoryConsent(context)) { SystemVoiceAssistant.holdsRole(context) }
+
+    fun recordPhoneHistoryConsent(context: Context) {
+        context.getSharedPreferences("most", Context.MODE_PRIVATE).edit().putBoolean("calllog_consented", true).apply()
+    }
+
+    private fun hasPhoneHistoryConsent(context: Context): Boolean {
+        val settings = context.getSharedPreferences("most", Context.MODE_PRIVATE)
+        return settings.getBoolean("calllog_consented", false) || settings.getBoolean("calllog_on", false)
+    }
 
     /** Publishes the access state and syncs when granted. Called at start and after the permission result. */
     fun start(context: Context, blocked: Boolean = false) {

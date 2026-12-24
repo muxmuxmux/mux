@@ -29,6 +29,7 @@ import io.most.shared.CalendarAccess
 import io.most.shared.CalendarCollectionAccess
 import io.most.shared.CalendarHook
 import io.most.shared.requestBatteryExemption
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -54,6 +55,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private var assistantMicrophoneResult: CompletableDeferred<Boolean>? = null
+    private val assistantMicrophonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val waiting = assistantMicrophoneResult
+        assistantMicrophoneResult = null
+        waiting?.complete(granted && SystemVoiceAssistant.isAvailable(this))
+    }
+
+    private suspend fun requestAssistantMicrophone(): Boolean {
+        if (!SystemVoiceAssistant.isAvailable(this)) return false
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
+        if (assistantMicrophoneResult != null) return false
+        val waiting = CompletableDeferred<Boolean>()
+        assistantMicrophoneResult = waiting
+        try {
+            assistantMicrophonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        } catch (_: IllegalStateException) {
+            assistantMicrophoneResult = null
+            return false
+        }
+        return waiting.await()
+    }
     // Asked only after a "Use phone contacts" tap (contacts.md).
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneContacts.start(this) }
     // Asked only when the user turns Bitchat on (bitchat.md "Permissions").
@@ -84,6 +107,7 @@ class MainActivity : ComponentActivity() {
     private val callLogPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val instant = android.os.SystemClock.elapsedRealtime() - callLogAskedAt < 600
         val blocked = !granted && instant && !shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CALL_LOG)
+        if (granted) CallHistory.recordPhoneHistoryConsent(this)
         CallHistory.start(this, blocked = blocked)
     }
     private val smsPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -272,6 +296,10 @@ class MainActivity : ComponentActivity() {
                     android.net.Uri.parse("package:$packageName")))
             }
         }
+        io.most.shared.CallHistoryHook.restoreAccessInSettings = {
+            CallHistory.recordPhoneHistoryConsent(this)
+            io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+        }
         // The hub's pull-to-refresh re-reads the phone's own providers (views.md "What refresh does").
         io.most.shared.DeviceRefreshHook.refresh = {
             PhoneCalendar.refresh()
@@ -423,6 +451,7 @@ class MainActivity : ComponentActivity() {
                         AndroidCore,
                         floatingMuxAIPreviouslyEnabled = floatingMuxAIPreviouslyEnabled,
                         releaseHistoryProgress = releaseHistoryProgress,
+                        requestSystemVoiceMicrophone = ::requestAssistantMicrophone,
                     )
                 }
                 phoneToolsHost?.let { io.most.shared.MostTheme { io.most.shared.PhoneToolsOverlay(it) } }
@@ -569,6 +598,10 @@ class MainActivity : ComponentActivity() {
      * routed is not routed twice.
      */
     private fun route(intent: Intent) {
+        if (intent.action == SystemVoiceAssistant.ACTION_OPEN) {
+            SystemVoiceAssistant.consume(this, intent)?.let(AppNavigation::request)
+            return
+        }
         if (intent.action == ACTION_SAVE_CONTACT) {
             // From the in-call screen: mux's new contact form for the caller's number. Once.
             val number = intent.getStringExtra(EXTRA_SAVE_NUMBER).orEmpty()

@@ -76,7 +76,7 @@ private class MacBrowserEngine : BrowserEngine {
     private var attached: Window? = null
     override val page: State<BrowserPage> = current
 
-    fun refresh() {
+    override fun refreshPage() {
         if (handle == 0L) return
         val state = MacBrowserNative.state(handle) ?: return
         runCatching {
@@ -127,29 +127,28 @@ private class MacBrowserEngine : BrowserEngine {
     private fun command(operation: String, value: String = "") {
         if (handle == 0L) return
         MacBrowserNative.command(handle, operation, value)
-        refresh()
+        refreshPage()
     }
 
     override fun load(url: String) = command("load", browserAddress(url).orEmpty())
     override fun back() = command("back")
     override fun forward() = command("forward")
     override fun reload() = command("reload")
-    override fun scroll(direction: Int) {
-        if (placed != null) command(if (direction < 0) "scrollUp" else "scrollDown")
-    }
+    override fun scroll(direction: Int) = command(if (direction < 0) "scrollUp" else "scrollDown")
     override fun stop() = command("stop")
+    override fun retainShownViewport(retain: Boolean) = command(if (retain) "retainViewport" else "releaseViewport")
 
     override suspend fun evaluate(script: String): String? {
-        val open = handle.takeIf { it != 0L && placed != null } ?: return null
+        val open = handle.takeIf { it != 0L } ?: return null
         val evaluation = MacBrowserNative.startEvaluation(open, current.value.generation, script)
         if (evaluation == 0L) {
-            refresh()
+            refreshPage()
             return null
         }
         try {
             return withTimeoutOrNull(4_000) {
                 var answered: String? = null
-                while (open == handle && placed != null && answered == null) {
+                while (open == handle && answered == null) {
                     answered = MacBrowserNative.takeEvaluation(open, evaluation)
                     if (answered == null) delay(20)
                 }
@@ -157,7 +156,7 @@ private class MacBrowserEngine : BrowserEngine {
             }
         } finally {
             if (open == handle) MacBrowserNative.clearEvaluation(open, evaluation)
-            refresh()
+            refreshPage()
         }
     }
 
@@ -194,7 +193,7 @@ internal actual fun BrowserEngineView(engine: BrowserEngine, modifier: Modifier)
             launch { snapshotFlow { frame }.collect { browser.show(binding, owner, it) } }
             while (true) {
                 browser.show(binding, owner, frame)
-                browser.refresh()
+                browser.refreshPage()
                 delay(if (browser.page.value.loading) 100 else 350)
             }
         } finally {

@@ -17,6 +17,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class FloatingMuxAITest {
     @Test fun programmaticExpansionDoesNotFocusOrStartTalk() {
@@ -94,6 +96,41 @@ class FloatingMuxAITest {
         state.resumeTalk()
         assertFalse(state.showingTalk)
         assertFalse(state.takeTalk())
+    }
+
+    @Test fun systemVoiceOpensTalkWithoutPageContextAndConsumesItOnce() {
+        val state = FloatingMuxAIState()
+        try {
+            FloatingMuxAIPage.setMuxForeground(true)
+            FloatingMuxAIPage.publish(MuxPageContext("map", "work", null), "work")
+            state.openSystemTalk("work", NavRequest.SystemVoice())
+            assertTrue(state.expanded)
+            assertTrue(state.showingTalk)
+            assertFalse(state.mayUsePageContext)
+            assertTrue(state.takeTalk("work"))
+            assertFalse(state.takeTalk("work"))
+            assertFalse(state.mayUsePageContext)
+        } finally {
+            FloatingMuxAIPage.setMuxForeground(false)
+            FloatingMuxAIPage.publish(null, null)
+        }
+    }
+
+    @Test fun systemVoiceDoesNotStartAfterProfileChangeExpiryOrDismissal() {
+        val clock = TestTimeSource()
+        val state = FloatingMuxAIState()
+        state.openSystemTalk("work", NavRequest.SystemVoice(clock.markNow()))
+        assertFalse(state.takeTalk("personal"))
+        assertFalse(state.showingTalk)
+
+        state.openSystemTalk("work", NavRequest.SystemVoice(clock.markNow()))
+        clock += 16.seconds
+        assertFalse(state.takeTalk("work"))
+        assertFalse(state.showingTalk)
+
+        state.openSystemTalk("work", NavRequest.SystemVoice(clock.markNow()))
+        state.collapse()
+        assertFalse(state.takeTalk("work"))
     }
 
     @Test fun foregroundAndRouteChangesDropPreviousSelection() {

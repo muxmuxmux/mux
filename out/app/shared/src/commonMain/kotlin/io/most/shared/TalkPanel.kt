@@ -173,7 +173,7 @@ internal fun TalkPanel(
         var n = 0
         while (s.phase == VoicePhase.Recording || s.phase == VoicePhase.Starting) {
             s.tick()
-            if (++n % 20 == 0) s.transcribeIfDue()
+            s.transcribeIfDue(regularRefresh = ++n % 20 == 0)
             delay(100)
         }
     }

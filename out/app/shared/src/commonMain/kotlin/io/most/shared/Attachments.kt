@@ -361,7 +361,7 @@ fun ComposerMediaButtons(
 
     val floatingTalk = floating?.state?.talkRequest ?: 0
     LaunchedEffect(floatingTalk, talkMux) {
-        if (floatingTalk > 0 && talkMux && floating?.state?.takeTalk() == true) startMuxTalk()
+        if (floatingTalk > 0 && talkMux && floating != null && floating.state.takeTalk(floating.profileId)) startMuxTalk()
     }
     var talkFor by remember { mutableStateOf(conversationId) }
     // Without a recorder (desktop) there is no talk area, so the composer stays as it is.

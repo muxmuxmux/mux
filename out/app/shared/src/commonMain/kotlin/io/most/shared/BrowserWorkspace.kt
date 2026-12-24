@@ -46,6 +46,8 @@ private data class BrowserSnapshot(
     val refs: Map<String, Int>,
 )
 
+private data class BrowserShare(val tab: BrowserTab, val origin: String)
+
 internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     var tabs by mutableStateOf<List<BrowserTab>>(emptyList())
         private set
@@ -55,17 +57,23 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
         private set
     var sharingRevision by mutableStateOf(0L)
         private set
-    private var share by mutableStateOf<Pair<String, String>?>(null)
+    private var share by mutableStateOf<BrowserShare?>(null)
     private var registeredShareRevision by mutableStateOf<Long?>(null)
     private var snapshot: BrowserSnapshot? = null
+    var workingTurn by mutableStateOf<String?>(null)
+        private set
     private var nextTab = 0L
     private var nextSnapshot = 0L
 
     val supported get() = factory != null
     val canAddTab get() = supported && tabs.size < MaxBrowserTabs
     val sharing get() = share != null
+    val sharedTab get() = share?.tab
     val sharingReady get() = sharing && registeredShareRevision == sharingRevision
-    fun isShared(tab: BrowserTab): Boolean = share?.first == tab.id && share?.second == browserOrigin(tab.page.url)
+    fun isShared(tab: BrowserTab): Boolean {
+        val current = share ?: return false
+        return current.tab == tab && current.origin == browserOrigin(tab.page.url)
+    }
 
     fun addTab(): BrowserTab? {
         if (!canAddTab) return null
@@ -85,17 +93,15 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     fun select(tab: BrowserTab) {
         if (tab !in tabs || tab == selected) return
         selected = tab
-        snapshot = null
         status = null
     }
 
     fun closeTab(tab: BrowserTab) {
         val index = tabs.indexOf(tab)
         if (index < 0) return
-        if (share?.first == tab.id) stopSharing()
+        if (sharedTab == tab) stopSharing()
         tabs = tabs - tab
         if (selected == tab) selected = tabs.getOrNull(index.coerceAtMost(tabs.lastIndex).coerceAtLeast(0))
-        snapshot = null
         tab.engine.close()
     }
 
@@ -112,7 +118,7 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
             status = "Enter an ordinary HTTPS web address."
             return false
         }
-        snapshot = null
+        if (sharedTab == tab) snapshot = null
         status = null
         tab.engine.load(url)
         return true
@@ -122,11 +128,14 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
         val tab = selected ?: return false
         val origin = browserOrigin(tab.page.url) ?: return false
         if (tab.page.loading || tab.page.error != null) return false
-        val next = tab.id to origin
+        val next = BrowserShare(tab, origin)
         if (share == next) return true
+        sharedTab?.engine?.retainShownViewport(false)
+        tab.engine.retainShownViewport(true)
         share = next
         sharingRevision++
         snapshot = null
+        workingTurn = null
         status = null
         return true
     }
@@ -136,12 +145,26 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     }
 
     fun stopSharing() {
-        if (share == null) return
+        val tab = sharedTab ?: return
         share = null
+        tab.engine.retainShownViewport(false)
         registeredShareRevision = null
         sharingRevision++
         snapshot = null
+        workingTurn = null
         status = null
+    }
+
+    fun refreshSharedPage(refreshEngine: Boolean) {
+        val tab = sharedTab ?: return
+        if (refreshEngine) tab.engine.refreshPage()
+        if (!tab.page.loading && !isShared(tab)) stopSharing()
+    }
+
+    fun finishTurn(turnId: String) {
+        if (workingTurn != turnId) return
+        workingTurn = null
+        snapshot = null
     }
 
     fun sharingUnavailable() {
@@ -157,26 +180,30 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
         remaining.forEach { it.engine.close() }
     }
 
-    suspend fun execute(command: BrowserCommand, current: () -> Boolean): BrowserCommandResult {
+    suspend fun execute(command: BrowserCommand, turnId: String, current: () -> Boolean): BrowserCommandResult {
         val revision = sharingRevision
-        fun active() = current() && sharing && sharingRevision == revision
-        if (!active()) return BrowserCommandResult("stopped")
-        val tab = selected
+        val tab = sharedTab ?: return BrowserCommandResult("stopped")
+        if (!current()) return BrowserCommandResult("stopped")
+        tab.engine.refreshPage()
+        if (workingTurn != turnId) {
+            snapshot = null
+            workingTurn = turnId
+        }
+        fun active() = current() && workingTurn == turnId && sharingRevision == revision && isShared(tab)
+        if (!active()) return BrowserCommandResult("share_tab")
         val outcome = when (command.action) {
             "tabs" -> report()
             "new_tab" -> if (addTab() != null) report() else BrowserCommandResult("tab_limit")
-            "select_tab" -> tabs.firstOrNull { it.id == command.tabId }?.let { select(it); report() }
-                ?: BrowserCommandResult("tab_unavailable")
-            "close_tab" -> tabs.firstOrNull { it.id == command.tabId }?.let { closeTab(it); report() }
-                ?: BrowserCommandResult("tab_unavailable")
-            "navigate" -> if (tab != null && go(tab, command.address)) report("loading") else BrowserCommandResult("address_unavailable")
-            "back" -> if (tab?.page?.canBack == true) { snapshot = null; tab.engine.back(); report("loading") }
+            "select_tab" -> if (tab.id == command.tabId) { select(tab); report() } else BrowserCommandResult("tab_unavailable")
+            "close_tab" -> if (tab.id == command.tabId) { closeTab(tab); report() } else BrowserCommandResult("tab_unavailable")
+            "navigate" -> if (go(tab, command.address)) report("loading") else BrowserCommandResult("address_unavailable")
+            "back" -> if (tab.page.canBack) { snapshot = null; tab.engine.back(); report("loading") }
                 else BrowserCommandResult("no_history")
-            "forward" -> if (tab?.page?.canForward == true) { snapshot = null; tab.engine.forward(); report("loading") }
+            "forward" -> if (tab.page.canForward) { snapshot = null; tab.engine.forward(); report("loading") }
                 else BrowserCommandResult("no_history")
-            "reload" -> if (tab != null && browserAddress(tab.page.url) != null) { snapshot = null; tab.engine.reload(); report("loading") }
+            "reload" -> if (browserAddress(tab.page.url) != null) { snapshot = null; tab.engine.reload(); report("loading") }
                 else BrowserCommandResult("no_page")
-            "scroll_up", "scroll_down" -> if (tab != null && isShared(tab) && !tab.page.loading) {
+            "scroll_up", "scroll_down" -> if (!tab.page.loading) {
                 snapshot = null
                 tab.engine.scroll(if (command.action == "scroll_up") -1 else 1)
                 report()
@@ -185,7 +212,7 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
             "click" -> activate(tab, command.elementRef, ::active)
             else -> BrowserCommandResult("unsupported")
         }
-        if (current()) status = when (outcome.status) {
+        if (current() && sharingRevision == revision && workingTurn == turnId) status = when (outcome.status) {
             "ok", "loading" -> when (command.action) {
                 "read" -> "Mux AI read the visible page."
                 "click" -> if (outcome.status == "ok") "Mux AI activated a page control." else "Mux AI followed a link."
@@ -202,15 +229,16 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
     }
 
     private fun report(status: String = "ok") = BrowserCommandResult(status,
-        tabs = tabs.map { BrowserReportedTab(it.id, it == selected, isShared(it), it.label.take(160)) })
+        tabs = listOfNotNull(sharedTab?.takeIf(::isShared)?.let {
+            BrowserReportedTab(it.id, it == selected, true, it.label.take(160))
+        }))
 
-    private suspend fun read(tab: BrowserTab?, active: () -> Boolean): BrowserCommandResult {
+    private suspend fun read(tab: BrowserTab, active: () -> Boolean): BrowserCommandResult {
         snapshot = null
-        if (tab == null || !isShared(tab)) return BrowserCommandResult("share_tab")
         val page = tab.page
         if (page.loading || page.error != null) return BrowserCommandResult("page_not_ready")
         val doc = decodeBrowserDocument(tab.engine.evaluate(BrowserDocumentScript))
-        if (!active() || selected != tab || tab.page != page) return BrowserCommandResult("stale_document")
+        if (!active() || tab.page != page) return BrowserCommandResult("stale_document")
         if (doc == null) return BrowserCommandResult("page_unavailable")
         if (doc.url != page.url) return BrowserCommandResult("stale_document")
         val sequence = ++nextSnapshot
@@ -225,9 +253,9 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
             })
     }
 
-    private suspend fun activate(tab: BrowserTab?, ref: String, active: () -> Boolean): BrowserCommandResult {
+    private suspend fun activate(tab: BrowserTab, ref: String, active: () -> Boolean): BrowserCommandResult {
         val captured = snapshot ?: return BrowserCommandResult("stale_reference")
-        if (tab == null || !isShared(tab) || tab != captured.tab || tab.page != captured.page) {
+        if (tab != captured.tab || tab.page != captured.page) {
             return BrowserCommandResult("stale_reference")
         }
         val index = captured.refs[ref] ?: return BrowserCommandResult("stale_reference")
@@ -235,11 +263,11 @@ internal class BrowserWorkspace(private val factory: (() -> BrowserEngine)?) {
         snapshot = null
         if (target.kind != "link") {
             val result = tab.engine.evaluate(browserControlScript(captured.document, index, target))
-            return if (active() && selected == tab && tab.page == captured.page && result == "{\"activated\":true}") report()
+            return if (active() && tab.page == captured.page && result == "{\"activated\":true}") report()
                 else BrowserCommandResult("stale_document")
         }
         val doc = decodeBrowserDocument(tab.engine.evaluate(BrowserDocumentScript))
-        if (!active() || selected != tab || tab.page != captured.page || doc != captured.document) {
+        if (!active() || tab.page != captured.page || doc != captured.document) {
             return BrowserCommandResult("stale_document")
         }
         val destination = if (target.newTab) addTab() ?: return BrowserCommandResult("tab_limit") else tab

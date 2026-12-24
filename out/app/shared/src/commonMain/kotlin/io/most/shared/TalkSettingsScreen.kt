@@ -62,6 +62,8 @@ fun TalkSettingsScreen(api: Api, onBack: () -> Unit, onMyVoice: () -> Unit) {
             Text("Hold to talk in any chat and hear replies read aloud. Speech is recognized and read on this device.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+            SystemVoiceAssistantSetting()
+
             Section("Voice")
             if (!output.available && voices.isEmpty() && MuxVoices.state == MuxVoicesState.Unavailable) {
                 Text("No text-to-speech voice is available on this device.", style = MaterialTheme.typography.bodySmall)

@@ -56,20 +56,25 @@ browser data leaves the workspace unavailable on that device.
 The workspace offers a per-tab **Share with Mux AI** control and a visible **Stop sharing** action.
 It shows when sharing is ready and opens the existing floating chat over Browser. A pending or ended
 share cannot silently become a general chat response to a Browser command. Mux AI can also open
-Browser from its normal chat. With a shared tab and a direct request in the active Browser chat,
-such as “What’s on this page?” or “Tap Details,” it can list, open, select and close workspace tabs, navigate to the exact HTTPS
-address the user supplied, and go back, forward, reload, scroll, or read. A direct click request
-can follow a visible HTTPS link or activate a native disclosure or popover control. A link
-that opens a new tab gets an isolated workspace tab. Sharing follows the tab's current origin. A tab on a different origin needs its
-own share action before the assistant can read it. Switching profile, leaving the foreground,
-closing the workspace, or pressing Stop ends access. Browser sign-in, form submission, provider
-exports and downloads are outside the assistant browser tools.
+Browser from its normal chat. A direct request from the active Browser chat, such as “What’s on this
+page?” or “Tap Details,” authorizes only that turn’s requested actions on the shared tab. It can
+identify that tab, return to it, close it if asked, navigate to the exact HTTPS address the user
+supplied, and go back, forward, reload, scroll, or read. A direct click request can follow a
+visible HTTPS link or activate a native disclosure or popover control. Opening a new tab creates
+an isolated tab and leaves it unshared. A new origin needs its own share action before Mux AI can
+read it. Switching profile, entering Incognito, leaving Mux in the background, closing the shared
+tab, or pressing Stop sharing ends access. Browser sign-in, form submission, provider exports and
+downloads stay outside the assistant browser tools.
 
 A browser read returns a limited snapshot of text and accessible link names visible in the main
 document, with references for visible controls. Mux treats that content as untrusted data and keeps browser storage, form values and
 frame contents out of the snapshot. Element references are tied to the shared tab, its current
-document and latest snapshot. Mux checks the link or control again before activating it. The workspace keeps
-the browser visible while Mux AI uses it, with the running chat available in its floating panel.
+document, authenticated turn and latest snapshot. Mux checks the link or control again before
+activating it. A shared tab is marked in Browser. While Mux is foregrounded, changing screens or
+selecting a different tab keeps the shared document in the same live tab. A Browser bar on other
+screens returns to the shared tab or ends sharing. The shared tab stays interactive when reopened,
+and changing its document invalidates older references. The floating panel keeps the running chat
+available.
 
 ## Suspicious links
 

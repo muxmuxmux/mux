@@ -18,6 +18,18 @@ on-device transcript (see [apps.md](apps.md#on-device-language-tools)).
 - Talk mode can also turn itself off after a chosen number of idle minutes: no press, no speech
   and nothing read aloud.
 
+## Android assistant shortcut
+
+In **Settings → Talk mode → Android assistant shortcut**, open Android’s default app settings
+and select **mux** as the digital assistant. On devices that dispatch Android’s assistant shortcut
+to the selected app, use the system assistant gesture or button while the phone is unlocked. mux
+opens its floating AI chat and starts Talk in the active profile, subject to microphone permission.
+Tap the Talk area to send to the selected Mux AI provider, or cancel to discard the recording.
+The shortcut works even with the floating button hidden. It takes no text, screenshot or page
+context from the other app. Incognito pauses Mux AI, and leaving the chat or sending mux into the
+background cancels the recording. Use Android’s default app settings to switch assistants again.
+The gesture and buttons available depend on the phone. mux has no wake phrase or idle listening.
+
 ## The talk area
 
 While Talk mode is on, the whole composer is one large button, with the chat's timeline above it
@@ -51,8 +63,9 @@ Talk settings choose what a release sends:
 - **Both**: the voice note, then the transcript as text. Where the chat takes no voice notes, only
   the text.
 
-Talk finishes every recorded speech chunk before sending anything that requires a transcript.
-It shows the amount of audio transcribed and offers **Cancel** during preparation and recognition.
+Talk shows an early transcript while the user is speaking. It finishes every recorded speech
+chunk with the full recognizer before sending anything that requires a transcript. It shows the
+amount of audio fully transcribed and offers **Cancel** during preparation and recognition.
 Cancel stops the send and keeps the recording for **Retry** or **Discard** while Talk stays open.
 Recognition errors also keep the audio and offer those controls. A new press discards the old take.
 
