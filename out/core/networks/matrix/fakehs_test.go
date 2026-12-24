@@ -48,6 +48,9 @@ type fakeHS struct {
 	thirdParty   map[string]string
 	noThirdParty bool
 	identifiers  []map[string]any // the identifiers of password logins, in order
+
+	// syncDown makes /sync answer an error, as an unreachable or failing homeserver does.
+	syncDown bool
 }
 
 type fakeRoom struct {
@@ -164,6 +167,8 @@ func (f *fakeHS) serve(w http.ResponseWriter, r *http.Request) {
 		segs[i], _ = url.PathUnescape(segs[i])
 	}
 	switch {
+	case p == "/_matrix/client/v3/sync" && f.syncDown:
+		f.errorJSON(w, 500, "M_UNKNOWN", "sync is down")
 	case p == "/_matrix/client/v3/sync":
 		f.sync(w, r, user, device)
 	case p == "/_matrix/client/v3/createRoom" && r.Method == http.MethodPost:

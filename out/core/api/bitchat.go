@@ -38,6 +38,9 @@ type bitchatConfig struct {
 }
 
 type bitchatRuntime struct {
+	// life serializes turning Bitchat on and off, which gives mu up while the node stops. It is
+	// taken before mu.
+	life   sync.Mutex
 	mu     sync.Mutex
 	cfg    bitchatConfig
 	loaded bool
@@ -86,6 +89,8 @@ func (c *Core) bitchatSaveConfig() error {
 // startBitchat runs Bitchat at start when the user left it on.
 func (c *Core) startBitchat() {
 	b := &c.bitchat
+	b.life.Lock()
+	defer b.life.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	c.bitchatLoadConfig()
@@ -160,6 +165,8 @@ func (c *Core) bitchatRunLocked() error {
 	return nil
 }
 
+// bitchatStopLocked stops the node. Stop waits for the node's goroutine, and that goroutine takes
+// b.mu in the events it reports (bitchatEvents), so b.mu is given up while the node stops.
 func (c *Core) bitchatStopLocked() {
 	b := &c.bitchat
 	node, inbox := b.node, b.inbox
@@ -167,8 +174,12 @@ func (c *Core) bitchatStopLocked() {
 	if node == nil {
 		return
 	}
+	b.mu.Unlock()
 	// The leave goes out through bitchat.tx before the radio helper stops.
 	node.Stop()
+	b.mu.Lock()
+	// The stopping node may have reported its peers once more.
+	b.nearby = 0
 	if inbox != nil {
 		(*sink)(c).AccountState(c.ctx, inbox.AccountID, "OFF", "Bitchat is off")
 	}
@@ -231,6 +242,8 @@ func (c *Core) publishBitchatState() {
 // on the user's tap, after the platform got the Bluetooth permissions.
 func (c *Core) bitchatConfigure(enabled *bool, mode, nickname *string) (*BitchatStatus, error) {
 	b := &c.bitchat
+	b.life.Lock()
+	defer b.life.Unlock()
 	b.mu.Lock()
 	c.bitchatLoadConfig()
 	cfg := b.cfg
@@ -278,6 +291,8 @@ func (c *Core) bitchatConfigure(enabled *bool, mode, nickname *string) (*Bitchat
 // bitchatForget stops Bitchat and deletes its identity; the next start creates a new one.
 func (c *Core) bitchatForget() (*BitchatStatus, error) {
 	b := &c.bitchat
+	b.life.Lock()
+	defer b.life.Unlock()
 	b.mu.Lock()
 	c.bitchatLoadConfig()
 	c.bitchatStopLocked()
@@ -298,6 +313,8 @@ func (c *Core) bitchatForget() (*BitchatStatus, error) {
 // bitchatRemoveAccount turns Bitchat off when its account is removed; the identity stays.
 func (c *Core) bitchatRemoveAccount() {
 	b := &c.bitchat
+	b.life.Lock()
+	defer b.life.Unlock()
 	b.mu.Lock()
 	c.bitchatLoadConfig()
 	c.bitchatStopLocked()

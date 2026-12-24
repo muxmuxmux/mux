@@ -90,6 +90,28 @@ func TestKeeperRecoversUnknownErrors(t *testing.T) {
 	k.stopAll()
 }
 
+// Stopping the core tears connections down, which can report an unknown error, and a recovery
+// timer may already have fired: neither schedules or runs a recovery after the stop.
+func TestKeeperStopsRecoveringAtShutdown(t *testing.T) {
+	k, _, _ := testKeeper(func(string, string) error { return nil })
+	pending := func() int {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		return len(k.timers) + len(k.restarting)
+	}
+	const fired, late = "telegram:1", "telegram:2"
+	k.onState(fired, "UNKNOWN_ERROR")
+	k.stopAll()
+	k.recover(fired)
+	if pending() != 0 {
+		t.Error("a recovery timer that fired during the stop restarted the login or scheduled another")
+	}
+	k.onState(late, "UNKNOWN_ERROR")
+	if pending() != 0 {
+		t.Error("an unknown error after the stop scheduled a recovery")
+	}
+}
+
 func waitUntil(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

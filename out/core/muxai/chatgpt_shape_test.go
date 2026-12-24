@@ -127,3 +127,11 @@ func TestProviderErrorBodies(t *testing.T) {
 		}
 	}
 }
+
+func TestLongProviderErrorBodyIsCutBetweenCharacters(t *testing.T) {
+	// A one-byte letter, then two-byte letters: the 300-byte limit falls inside a letter.
+	pe := classify(502, []byte("x"+strings.Repeat("ž", 400)))
+	if want := "x" + strings.Repeat("ž", 149) + "…"; pe.Message != want {
+		t.Fatalf("message = %q", pe.Message)
+	}
+}

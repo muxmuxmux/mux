@@ -64,8 +64,9 @@ func (e *Engine) reminders(ctx context.Context) []reminder {
 		if start <= now {
 			continue
 		}
+		// Past its scheduled departure a delayed flight is still ahead, but no reminder fires.
 		dep := d.Depart.TS
-		if dep == 0 || len(d.Depart.Local) <= 10 {
+		if dep <= now || len(d.Depart.Local) <= 10 {
 			continue
 		}
 		if set.CheckinReminder {

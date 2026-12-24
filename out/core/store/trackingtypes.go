@@ -39,6 +39,9 @@ func (s *Store) TrackingTypesByConversation(ctx context.Context) (map[int64]stri
 		}
 	}
 	mrows.Close()
+	if err = mrows.Err(); err != nil {
+		return nil, err
+	}
 	rows, err = s.DB.QueryContext(ctx, `SELECT DISTINCT trip_conversation_id FROM most_tracking_trip`)
 	if err != nil {
 		return nil, err

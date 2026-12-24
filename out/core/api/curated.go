@@ -615,16 +615,39 @@ func (c *Core) wakeReminderLoop() {
 	}
 }
 
+// reminderOverdueCap bounds the pause between passes while a schedule stays overdue.
+const reminderOverdueCap = 10 * time.Second
+
+// reminderOverduePause is how long the timer loop waits after a pass before it runs again for a
+// schedule that is still overdue, given how many passes in a row started overdue. The first runs
+// at once. A schedule its owner cannot clear, such as one whose store write keeps failing, is
+// then retried at growing pauses instead of back to back.
+func reminderOverduePause(passes int) time.Duration {
+	if passes <= 0 {
+		return 0
+	}
+	return min(reminderOverdueCap, time.Second<<min(passes-1, 4))
+}
+
 // reminderLoop fires reminders at their time: it waits for the next due schedule rather than
 // polling (see reminderBackstop).
 func (c *Core) reminderLoop() {
 	defer c.peopleWG.Done()
+	var lastPass time.Time
+	overduePasses := 0
 	for {
 		var next int64
 		if n, err := c.nextLoopDue(); err == nil {
 			next = n
 		}
-		timer := time.NewTimer(reminderWait(c.now(), next))
+		wait := reminderWait(c.now(), next)
+		overdue := wait == 0
+		if !overdue {
+			overduePasses = 0
+		} else if overduePasses > 0 {
+			wait = max(0, reminderOverduePause(overduePasses)-time.Since(lastPass))
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-c.ctx.Done():
 			timer.Stop()
@@ -632,10 +655,14 @@ func (c *Core) reminderLoop() {
 		case <-c.reminderWake:
 			timer.Stop()
 		case <-timer.C:
+			if overdue {
+				overduePasses++
+			}
 			started := time.Now()
 			if ran := c.runDue("timer"); len(ran) > 0 {
 				c.recordWake(wakepolicy.TriggerTimer, ran, started)
 			}
+			lastPass = time.Now()
 		}
 	}
 }

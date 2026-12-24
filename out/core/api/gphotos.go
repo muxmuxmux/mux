@@ -67,6 +67,8 @@ type gphotosJob struct {
 	uri string
 	// session fingerprints a download's cookies, to tell a new sign-in from a refused one.
 	session string
+	// drop releases what the job holds when it leaves the queue without being run.
+	drop func()
 }
 
 // cookieFingerprint tells two sets of cookies apart without keeping them.
@@ -169,6 +171,19 @@ func (c *Core) gphotosCancelAllLocked() {
 	}
 }
 
+// gphotosDropQueueLocked empties the queue: the waiting parts are no longer queued and release
+// what they hold. r.mu is held.
+func (c *Core) gphotosDropQueueLocked() {
+	r := &c.gphotos
+	for _, j := range r.queue {
+		delete(r.queued, j.name)
+		if j.drop != nil {
+			j.drop()
+		}
+	}
+	r.queue = nil
+}
+
 // gphotosPauseExport stops an export's other parts when Google refused its sign-in: the running
 // ones and the queued ones wait for a new sign-in, as the refused part does.
 func (c *Core) gphotosPauseExport(exportID, session string) {
@@ -190,6 +205,9 @@ func (c *Core) gphotosPauseExport(exportID, session string) {
 	for _, j := range r.queue {
 		if j.exportID == exportID {
 			delete(r.queued, j.name)
+			if j.drop != nil {
+				j.drop()
+			}
 			continue
 		}
 		kept = append(kept, j)
@@ -205,10 +223,11 @@ func (c *Core) gphotosWorker() {
 	r := &c.gphotos
 	for {
 		r.mu.Lock()
-		if len(r.queue) == 0 || c.ctx.Err() != nil {
+		// A worker above a lowered Parts at once setting ends once its part is read.
+		if len(r.queue) == 0 || c.ctx.Err() != nil || r.workers > c.gphotosSettings().Parallel {
 			r.workers--
 			if r.workers == 0 {
-				r.queue = nil
+				c.gphotosDropQueueLocked()
 				r.queued = map[string]bool{}
 			}
 			r.mu.Unlock()
@@ -506,7 +525,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 			name = filepath.Base(p.Path)
 		}
 		progress := func(*gphotos.Part) { c.publish(map[string]any{"type": "gphotos.changed"}) }
-		queued := c.gphotosEnqueue(gphotosJob{name: name, uri: p.URI, run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
+		queued := c.gphotosEnqueue(gphotosJob{name: name, uri: p.URI, drop: func() { f.Close() }, run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
 			return gphotos.ImportFile(ctx, c.Store, f, name, origin, c.now, progress)
 		}})
 		if !queued {
@@ -579,10 +598,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		// stored sign-ins are deleted (google-photos.md "Stop, and the app stopping").
 		c.gphotos.mu.Lock()
 		c.gphotosCancelAllLocked()
-		for _, j := range c.gphotos.queue {
-			delete(c.gphotos.queued, j.name)
-		}
-		c.gphotos.queue = nil
+		c.gphotosDropQueueLocked()
 		c.gphotos.mu.Unlock()
 		c.gphotosDropAllTakeouts()
 		if err := gphotos.StopQueued(c.ctx, c.Store, c.now()); err != nil {
@@ -847,7 +863,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 	case "gphotos.forget":
 		c.gphotos.mu.Lock()
 		c.gphotosCancelAllLocked()
-		c.gphotos.queue = nil
+		c.gphotosDropQueueLocked()
 		c.gphotos.mu.Unlock()
 		c.gphotosDropAllTakeouts()
 		c.gphotosSignOut()

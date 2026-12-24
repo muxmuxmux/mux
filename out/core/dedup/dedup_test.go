@@ -43,6 +43,33 @@ func TestKeysFromICS(t *testing.T) {
 	}
 }
 
+// A reminder alarm inside an event has its own description, summary and identifier. They do not
+// replace the event's.
+func TestParseICSKeepsTheEventsOwnDetailsPastAReminderAlarm(t *testing.T) {
+	ics := "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:planning@example.com\r\n" +
+		"SUMMARY:Planning with Alice\r\nDTSTART:20261201T150000Z\r\n" +
+		"DESCRIPTION:Join https://us02web.zoom.us/j/81234567890\r\n" +
+		"BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nUID:alarm-1\r\nSUMMARY:Alarm\r\n" +
+		"DESCRIPTION:Reminder\r\nEND:VALARM\r\n" +
+		"LOCATION:Room 4\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	evs := ParseICS([]byte(ics))
+	if len(evs) != 1 {
+		t.Fatalf("events: %+v", evs)
+	}
+	ev := evs[0]
+	if ev.UID != "planning@example.com" || ev.Summary != "Planning with Alice" ||
+		ev.Description != "Join https://us02web.zoom.us/j/81234567890" || ev.Location != "Room 4" {
+		t.Fatalf("event: %+v", ev)
+	}
+	want := []Key{
+		{TypeICalUID, "planning@example.com"},
+		ZoomKey("81234567890", time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)),
+	}
+	if keys := KeysFromICS([]byte(ics)); fmt.Sprint(keys) != fmt.Sprint(want) {
+		t.Fatalf("keys = %v\nwant %v", keys, want)
+	}
+}
+
 func TestZoom(t *testing.T) {
 	ids := ZoomIDsFromText("zoom.us/j/123456789 and zoommtg://zoom.us/join?action=join&confno=987654321 and zoom.us/j/123456789")
 	if fmt.Sprint(ids) != "[123456789 987654321]" {

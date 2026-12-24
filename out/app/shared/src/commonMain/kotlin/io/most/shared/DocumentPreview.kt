@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -114,6 +116,9 @@ object DocumentViewerState {
     }
 }
 
+/** PDF work runs off the main thread one call at a time, so scrolling never has several page bitmaps rendering at once. */
+private val pdfRenderDispatcher = Dispatchers.Default.limitedParallelism(1)
+
 /** The preview of a chat file by its type; plain files keep the file chip. */
 @Composable
 fun DocumentCard(api: Api, item: Item) {
@@ -142,8 +147,8 @@ fun DocumentCard(api: Api, item: Item) {
 /** A PDF's first page, name, pages and size; tapping opens the PDF viewer. */
 @Composable
 fun PdfCard(path: String?, name: String, size: Long, loading: Boolean = false) {
-    val thumb = path?.let { rememberContentLoad(it) { loadPdfFirstPage(it, 480) }.value }
-    val pages by produceState(0, path) { value = path?.let { pdfPageCount(it) } ?: 0 }
+    val thumb = path?.let { rememberContentLoad(it) { withContext(pdfRenderDispatcher) { loadPdfFirstPage(it, 480) } }.value }
+    val pages by produceState(0, path) { value = path?.let { withContext(pdfRenderDispatcher) { pdfPageCount(it) } } ?: 0 }
     Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
         .clickable(enabled = path != null) { path?.let { DocumentViewerState.pdf = it to name } }) {
@@ -163,7 +168,7 @@ fun PdfCard(path: String?, name: String, size: Long, loading: Boolean = false) {
 @Composable
 private fun TextCard(path: String?, name: String, code: Boolean, loading: Boolean) {
     val services = rememberDeviceServices()
-    val text = path?.let { rememberContentLoad(services, it) { services.readText(it) }.value }
+    val text = path?.let { rememberContentLoad(services, it) { withContext(Dispatchers.Default) { services.readText(it) } }.value }
     val t = text?.contentOrNull()
     Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
@@ -230,7 +235,7 @@ private fun PdfViewer(path: String, name: String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     val actions = rememberAttachmentActions(onError = { note = it }, onDone = { note = it })
-    val pageCount = rememberContentLoad(path) { pdfPageCount(path).takeIf { it > 0 } }.value
+    val pageCount = rememberContentLoad(path) { withContext(pdfRenderDispatcher) { pdfPageCount(path) }.takeIf { it > 0 } }.value
     val pages = pageCount.contentOrNull() ?: 0
     var zoom by remember { mutableFloatStateOf(1f) }
     val fileName = if (name.endsWith(".pdf", true)) name else "$name.pdf"
@@ -274,7 +279,7 @@ private fun PdfViewer(path: String, name: String, onClose: () -> Unit) {
                         .graphicsLayer { scaleX = zoom; scaleY = zoom; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) },
                 ) {
                     items(pages) { i ->
-                        val page = rememberContentLoad(path, i) { renderPdfPage(path, i, 1400) }.value
+                        val page = rememberContentLoad(path, i) { withContext(pdfRenderDispatcher) { renderPdfPage(path, i, 1400) } }.value
                         Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                             val b = page.contentOrNull()
                             if (b != null) Image(b, contentDescription = "Page ${i + 1}", contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())

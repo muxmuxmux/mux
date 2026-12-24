@@ -901,3 +901,62 @@ func TestRecheckClearsSavedBackoff(t *testing.T) {
 		t.Fatalf("a fresh check after Retry needed attention at once: %+v", r[0])
 	}
 }
+
+func TestNeedsAttentionLetsTheNextRecipientOfTheAccountGo(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	bob := f.accountConv(t, "whatsapp:1", "bob")
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	id := f.reviewedDispatch(t, "fixture-attention-next", alice, bob)
+	var next time.Time
+	for i := 0; i < 50; i++ {
+		next = f.step(t)
+		if f.recipients(t, id)[0].Status == "attention" {
+			break
+		}
+		f.now = f.now.Add(checkBackoff(sender.checks["whatsapp:1"]))
+	}
+	r := f.recipients(t, id)
+	if r[0].Status != "attention" || r[1].Status != "queued" {
+		t.Fatalf("setup: %s %s", r[0].Status, r[1].Status)
+	}
+	// Bob is still queued on the account, so the step asks to run again at once.
+	if !next.Equal(f.now) {
+		t.Fatalf("next = %v with a recipient still queued, want %v", next, f.now)
+	}
+	f.step(t)
+	if r = f.recipients(t, id); r[1].Status != "waiting" || sender.checks["whatsapp:1"] != AttentionChecks+1 {
+		t.Fatalf("the next recipient was not checked: %s after %d checks", r[1].Status, sender.checks["whatsapp:1"])
+	}
+}
+
+func TestThrottleIsRestoredAfterAFailedReadOfTheLastSend(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.conv(t, "whatsapp", "alice")
+	f.conv(t, "whatsapp", "bob")
+	f.broadcast(t, [2]string{"alice", "a"}, [2]string{"bob", "b"})
+	f.now = time.Now()
+	f.step(t)
+	// A new runner (restart) whose first step cannot read the last send.
+	r2 := NewRunner(f.st, f.sender)
+	r2.Now = func() time.Time { return f.now.Add(time.Second) }
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := f.st.DB.ExecContext(ctx, `ALTER TABLE `+from+` RENAME TO `+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename("most_blast_attempt", "most_blast_attempt_hidden")
+	if _, err := r2.Step(ctx); err == nil {
+		t.Fatal("the step succeeded without the send history")
+	}
+	rename("most_blast_attempt_hidden", "most_blast_attempt")
+	next, err := r2.Step(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.sent) != 1 || next.Before(f.now.Add(MinDelay-time.Second)) {
+		t.Fatalf("the throttle was not restored: sent %v, next %v", f.sender.sent, next)
+	}
+}

@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -450,5 +452,157 @@ func TestCallPreviewOnHubRows(t *testing.T) {
 	if got := f.thread(t, HubFilter{}, pid).PreviewCall; got == nil ||
 		*got != (CallPreview{State: "missed", Direction: "incoming", Video: true}) {
 		t.Fatalf("missed video call = %+v", got)
+	}
+}
+
+// A primed resolver must hold exactly what resolve reads one key at a time.
+func TestKeyResolverPrimeMatchesResolve(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	if err := s.UpsertAccount(ctx, &Account{ID: "signal:example", Kind: "chat", Network: "signal"}); err != nil {
+		t.Fatal(err)
+	}
+	conv := func(native, kind string) int64 {
+		t.Helper()
+		id, _, err := s.EnsureConversation(ctx, native, "signal:example", kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	exec := func(query string, args ...any) int64 {
+		t.Helper()
+		res, err := s.DB.ExecContext(ctx, query, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	identity := func(native string) int64 {
+		t.Helper()
+		id, _, err := s.EnsureIdentity(ctx, "signal", native, "@signal_"+native+":example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	alice := exec(`INSERT INTO most_person (display_name) VALUES ('Alice')`)
+	bob := exec(`INSERT INTO most_person (display_name) VALUES ('Bob')`)
+	exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, alice, identity("alice"))
+	// One identity linked to two people resolves to its earliest link.
+	shared := identity("shared")
+	exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, bob, shared)
+	exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, alice, shared)
+	identity("unlinked")
+	// An identity whose native ID holds the separator keeps its whole native ID.
+	exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, bob, identity("team/bob"))
+
+	dm := conv("!dm:example.com", "dm")
+	exec(`UPDATE most_conversation SET thread_kind = 'person', thread_person_id = ? WHERE id = ?`, alice, dm)
+	anchor := conv("!anchor:example.com", "group")
+	member := conv("!member:example.com", "group")
+	exec(`UPDATE most_conversation SET thread_kind = 'group', thread_group_id = ? WHERE id IN (?, ?)`, anchor, anchor, member)
+	standalone := conv("!standalone:example.com", "group")
+	exec(`UPDATE most_conversation SET thread_kind = 'standalone' WHERE id = ?`, standalone)
+	orphan := conv("!orphan:example.com", "dm")
+	exec(`UPDATE most_conversation SET thread_kind = 'person', thread_person_id = NULL WHERE id = ?`, orphan)
+
+	want := map[string]string{
+		"conv:!dm:example.com":         PersonThreadID(alice),
+		"conv:!anchor:example.com":     ConversationThreadID(anchor),
+		"conv:!member:example.com":     ConversationThreadID(anchor),
+		"conv:!standalone:example.com": ConversationThreadID(standalone),
+		"conv:!orphan:example.com":     ConversationThreadID(orphan),
+		"conv:!gone:example.com":       "",
+		"person:signal/alice":          PersonThreadID(alice),
+		"person:signal/shared":         PersonThreadID(bob),
+		"person:signal/unlinked":       "",
+		"person:signal/nobody":         "",
+		"person:signal/team/bob":       PersonThreadID(bob),
+		"person:telegram/alice":        "",
+		"person:signal":                "",
+		"other:alice":                  "",
+		"":                             "",
+	}
+	// More keys than one lookup holds, with the known ones on both sides of the boundary.
+	keys := []string{"conv:!dm:example.com", "person:signal/alice", "person:signal/alice"}
+	for i := range keyResolverChunk + 20 {
+		keys = append(keys, fmt.Sprintf("conv:!missing%d:example.com", i), fmt.Sprintf("person:signal/missing%d", i))
+	}
+	for key := range want {
+		keys = append(keys, key)
+	}
+
+	primed := s.resolver()
+	if err := primed.prime(ctx, keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys {
+		single, err := s.resolver().resolve(ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if expected, known := want[key]; known && single != expected {
+			t.Fatalf("resolve(%q) = %q, want %q", key, single, expected)
+		}
+		cached, ok := primed.cache[key]
+		bulk := strings.HasPrefix(key, "conv:") || strings.HasPrefix(key, "person:signal/") || strings.HasPrefix(key, "person:telegram/")
+		if ok != bulk {
+			t.Fatalf("prime cached %q = %v, want %v", key, ok, bulk)
+		}
+		if ok && cached != single {
+			t.Fatalf("prime(%q) = %q, resolve = %q", key, cached, single)
+		}
+		if got, err := primed.resolve(ctx, key); err != nil || got != single {
+			t.Fatalf("primed resolve(%q) = %q, %v; want %q", key, got, err, single)
+		}
+	}
+}
+
+// BenchmarkArchivedThreads times the archive map the hub list reads on every load, on a store with
+// 2,000 archived threads: half standalone conversations, half people.
+func BenchmarkArchivedThreads(b *testing.B) {
+	ctx := context.Background()
+	s := openTest(b)
+	if err := s.UpsertAccount(ctx, &Account{ID: "signal:example", Kind: "chat", Network: "signal"}); err != nil {
+		b.Fatal(err)
+	}
+	const threads = 2000
+	for i := range threads {
+		key := fmt.Sprintf("conv:!c%d:example.com", i)
+		if i%2 == 0 {
+			if _, _, err := s.EnsureConversation(ctx, key[len("conv:"):], "signal:example", "group"); err != nil {
+				b.Fatal(err)
+			}
+		} else {
+			native := fmt.Sprintf("user%d", i)
+			identity, _, err := s.EnsureIdentity(ctx, "signal", native, "@signal_"+native+":example.com")
+			if err != nil {
+				b.Fatal(err)
+			}
+			res, err := s.DB.ExecContext(ctx, `INSERT INTO most_person (display_name) VALUES (?)`, native)
+			if err != nil {
+				b.Fatal(err)
+			}
+			person, _ := res.LastInsertId()
+			if _, err = s.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, person, identity); err != nil {
+				b.Fatal(err)
+			}
+			key = PersonPinKey("signal", native)
+		}
+		if _, err := s.DB.ExecContext(ctx, `INSERT INTO most_archive (thread_key, archived, archived_ts, updated_ts) VALUES (?, 1, ?, ?)`, key, i+1, i+1); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		archived, err := s.ArchivedThreads(ctx)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(archived) != threads {
+			b.Fatalf("%d archived threads", len(archived))
+		}
 	}
 }

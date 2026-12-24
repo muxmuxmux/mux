@@ -57,7 +57,7 @@ object GooglePhotos {
     private var observer: ContentObserver? = null
     private val pending = Runnable { scanNow() }
     /** The size of each file at the last look, so a file still being written waits. */
-    private val lastSizes = HashMap<String, Long>()
+    private val folderSizes = TakeoutFolderSizes()
     @Volatile private var app: Context? = null
 
     private fun prefs(c: Context) = c.getSharedPreferences("most", Context.MODE_PRIVATE)
@@ -389,7 +389,8 @@ object GooglePhotos {
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
-        val out = ArrayList<Pair<String, JsonObject>>()
+        val listed = ArrayList<Pair<String, JsonObject>>()
+        val sizes = LinkedHashMap<String, Long>()
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         c.contentResolver.query(children, cols, null, null, null)?.use { cur ->
             while (cur.moveToNext()) {
@@ -399,15 +400,14 @@ object GooglePhotos {
                 val size = if (cur.isNull(3)) 0 else cur.getLong(3)
                 val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
                 val modified = if (cur.isNull(4)) 0 else cur.getLong(4)
-                val before = lastSizes.put(uri, size)
-                // Seen for the first time, or still growing; Import now reads a file whose size is known.
-                if (!force && (before == null || before != size)) continue
-                if (size <= 0) continue
-                out += uri to buildJsonObject { put("uri", uri); put("name", name); put("size", size); put("key", "$name|$size|$modified") }
+                sizes[uri] = size
+                listed += uri to buildJsonObject { put("uri", uri); put("name", name); put("size", size); put("key", "$name|$size|$modified") }
             }
-        }
-        if (lastSizes.isNotEmpty() && out.isEmpty()) schedule(60_000)
-        return out
+        } ?: return emptyList()
+        // Seen for the first time, or still growing; Import now reads a file whose size is known.
+        val look = folderSizes.look(sizes, force)
+        if (look.again) schedule(60_000)
+        return listed.filter { it.first in look.ready }
     }
 
     /**
@@ -710,5 +710,25 @@ object GooglePhotos {
             .putExtra(TakeoutBrowserActivity.EXTRA_ACCOUNT, io.most.shared.GPhotosState.status.value?.session?.account.orEmpty())
         if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(i)
+    }
+}
+
+/**
+ * The size of each takeout part at the last look at the watched folder (google-photos.md "A watched
+ * folder"). A part is read once its size is the same at two looks, and a part that is new or
+ * changed size asks for another look. A part the folder no longer lists is forgotten.
+ */
+internal class TakeoutFolderSizes {
+    private var last: Map<String, Long> = emptyMap()
+
+    /** The parts to read now, and whether a part still waits for another look. */
+    class Look(val ready: Set<String>, val again: Boolean)
+
+    /** [sizes] is every part the folder lists now, by URI. [force] reads each part at the size it has. */
+    fun look(sizes: Map<String, Long>, force: Boolean): Look {
+        val waiting = if (force) emptySet() else sizes.filter { (uri, size) -> last[uri] != size }.keys
+        val ready = sizes.filter { (uri, size) -> size > 0 && uri !in waiting }.keys
+        last = HashMap(sizes)
+        return Look(ready, waiting.isNotEmpty())
     }
 }

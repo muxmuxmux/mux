@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +27,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.atan
@@ -53,12 +56,42 @@ private fun latOf(y: Double) = atan(kotlin.math.sinh(PI * (1 - 2 * y))) * 180.0 
 data class MapCamera(val lat: Double, val lng: Double, val zoom: Int)
 
 /**
+ * The tiles a map has asked for. A tile's load goes on while the tile stays on screen, however
+ * often the tiles on screen change, and stops once the tile is off screen.
+ */
+internal class MapViewTileLoads<T : Any>(private val scope: CoroutineScope) {
+    /** The answers by "z/x/y"; null is a tile that could not be loaded. */
+    val tiles = mutableStateMapOf<String, T?>()
+    private val loading = HashMap<String, Job>()
+
+    /** Starts loading the tiles of [needed] (z, x, y) that have no answer and no load under way. */
+    fun show(needed: Collection<Triple<Int, Int, Int>>, load: suspend (z: Int, x: Int, y: Int) -> T?) {
+        val wanted = needed.associateBy { "${it.first}/${it.second}/${it.third}" }
+        val gone = loading.keys.filter { it !in wanted }
+        for (key in gone) loading.remove(key)?.cancel()
+        for ((key, t) in wanted) {
+            if (tiles.containsKey(key) || loading.containsKey(key)) continue
+            val job = scope.launch {
+                val self = coroutineContext[Job]
+                try {
+                    tiles[key] = load(t.first, t.second, t.third)
+                } finally {
+                    if (loading[key] === self) loading.remove(key)
+                }
+            }
+            if (job.isActive) loading[key] = job
+        }
+    }
+}
+
+/**
  * Draws the map around [camera]. When [onMove] is set, the user pans with a drag and zooms with a
  * pinch; the pin stays in the centre either way.
  */
 @Composable
 fun MapView(camera: MapCamera, services: DeviceServices, modifier: Modifier = Modifier, onMove: ((MapCamera) -> Unit)? = null) {
-    val tiles = remember { mutableStateMapOf<String, ImageBitmap?>() }
+    val scope = rememberCoroutineScope()
+    val loads = remember { MapViewTileLoads<ImageBitmap>(scope) }
     val tileDp = 256.dp
     val tilePx = with(LocalDensity.current) { tileDp.toPx() }
     BoxWithConstraints(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -78,12 +111,7 @@ fun MapView(camera: MapCamera, services: DeviceServices, modifier: Modifier = Mo
             }
         }
         LaunchedEffect(needed.map { it.first }) {
-            for ((t, _) in needed) {
-                val key = "${t.first}/${t.second}/${t.third}"
-                if (tiles.containsKey(key)) continue
-                tiles[key] = null
-                launch { tiles[key] = services.mapTile(t.first, t.second, t.third) }
-            }
+            loads.show(needed.map { it.first }, services::mapTile)
         }
         val latest = rememberUpdatedState(camera)
         val gesture = if (onMove == null) Modifier else Modifier.pointerInput(Unit) {
@@ -104,7 +132,7 @@ fun MapView(camera: MapCamera, services: DeviceServices, modifier: Modifier = Mo
         val pin = MaterialTheme.colorScheme.error
         Canvas(Modifier.fillMaxSize().then(gesture)) {
             for ((t, pos) in needed) {
-                val img = tiles["${t.first}/${t.second}/${t.third}"] ?: continue
+                val img = loads.tiles["${t.first}/${t.second}/${t.third}"] ?: continue
                 val dx = (pos.first * tilePx - left).roundToInt()
                 val dy = (pos.second * tilePx - top).roundToInt()
                 drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),

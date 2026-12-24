@@ -54,9 +54,11 @@ type link struct {
 	user string
 	log  zerolog.Logger
 
-	mu      sync.Mutex
-	conn    *ircevent.Connection
-	socket  net.Conn
+	mu   sync.Mutex
+	conn *ircevent.Connection
+	// sockets holds each run's open socket by the run's done channel, so a run that is stopping
+	// and the run started after it each close only their own.
+	sockets map[chan struct{}]net.Conn
 	state   linkState
 	lastErr string
 	stopped bool
@@ -110,12 +112,15 @@ func (w logWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// newConn builds a connection for the login's current settings.
-func (l *link) newConn() (*ircevent.Connection, error) {
+// newConn builds a connection for the login's current settings, for the run that closes done.
+func (l *link) newConn(done chan struct{}) (*ircevent.Connection, error) {
 	m := l.c.metaCopy()
 	conn, err := l.c.ic.baseConn(&m, l.user, &l.log, func(s net.Conn) {
 		l.mu.Lock()
-		l.socket = s
+		if l.sockets == nil {
+			l.sockets = map[chan struct{}]net.Conn{}
+		}
+		l.sockets[done] = s
 		l.mu.Unlock()
 	})
 	if err != nil {
@@ -186,7 +191,7 @@ func (ic *IRCConnector) baseConn(m *UserLoginMetadata, user string, logger *zero
 
 func (l *link) addCallbacks(conn *ircevent.Connection) {
 	conn.AddConnectCallback(func(ircmsg.Message) { l.onConnected(conn) })
-	conn.AddDisconnectCallback(func(ircmsg.Message) { l.onDisconnected() })
+	conn.AddDisconnectCallback(func(ircmsg.Message) { l.onDisconnected(conn) })
 	for _, cmd := range []string{"PRIVMSG", "NOTICE", "TAGMSG"} {
 		conn.AddCallback(cmd, func(msg ircmsg.Message) { l.handleMessage(conn, msg) })
 	}
@@ -294,7 +299,7 @@ func (l *link) run(stopCh, done chan struct{}) {
 			return
 		default:
 		}
-		conn, err := l.newConn()
+		conn, err := l.newConn(done)
 		if err != nil {
 			l.setState(linkAuthFailed, err.Error())
 			return
@@ -309,18 +314,21 @@ func (l *link) run(stopCh, done chan struct{}) {
 			// on stop, or when the server refused the login.
 			conn.Loop()
 		}
+		// This run's own stop: l.stopped may already belong to a run started after it.
+		select {
+		case <-stopCh:
+			l.closeSocket(done)
+			return
+		default:
+		}
 		l.mu.Lock()
-		failure, stopped := l.failure, l.stopped
+		failure := l.failure
 		if failure == 0 && errors.Is(err, ircevent.SASLFailed) {
 			failure, l.lastErr = linkAuthFailed, "The server doesn't offer SASL"
 		}
 		l.mu.Unlock()
-		if stopped {
-			l.closeSocket()
-			return
-		}
 		if failure != 0 {
-			l.closeSocket()
+			l.closeSocket(done)
 			l.setState(failure, "")
 			return
 		}
@@ -329,7 +337,7 @@ func (l *link) run(stopCh, done chan struct{}) {
 			msg = err.Error()
 		}
 		l.log.Warn().Str("error", msg).Dur("retry_in", l.c.ic.ReconnectEvery).Msg("IRC connection failed")
-		l.closeSocket()
+		l.closeSocket(done)
 		l.setState(linkDown, msg)
 		select {
 		case <-stopCh:
@@ -361,20 +369,30 @@ func (l *link) stop() {
 		case <-time.After(3 * time.Second):
 			// The server ignored QUIT: drop the socket.
 			conn.Reconnect()
-			l.closeSocket()
+			l.closeSocket(done)
 		}
 	}
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
 	}
-	l.setState(linkStopped, "")
+	// A start during this stop began a new run, whose state stands.
+	l.mu.Lock()
+	restarted := l.done != done
+	if !restarted {
+		l.state = linkStopped
+	}
+	l.mu.Unlock()
+	if !restarted {
+		l.c.reportState()
+	}
 }
 
-func (l *link) closeSocket() {
+// closeSocket closes the socket of the run that closes done.
+func (l *link) closeSocket(done chan struct{}) {
 	l.mu.Lock()
-	s := l.socket
-	l.socket = nil
+	s := l.sockets[done]
+	delete(l.sockets, done)
 	l.mu.Unlock()
 	if s != nil {
 		_ = s.Close()
@@ -579,8 +597,13 @@ func joinBatches(channels []string) []string {
 	return out
 }
 
-func (l *link) onDisconnected() {
+func (l *link) onDisconnected(conn *ircevent.Connection) {
 	l.mu.Lock()
+	if l.conn != conn {
+		// The connection of an earlier run, ending after a newer run took over.
+		l.mu.Unlock()
+		return
+	}
 	stopped := l.stopped
 	for token, ch := range l.pongs {
 		delete(l.pongs, token)

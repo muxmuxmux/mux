@@ -677,7 +677,7 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 			}
 		}
 	}
-	if err == nil && changed {
+	if creating, _ := ctx.Value(roomCreationKey{}).(bool); err == nil && changed && !creating {
 		c.Sink.ConversationChanged(ctx, convID)
 	}
 	return err

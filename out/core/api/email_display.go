@@ -103,6 +103,28 @@ func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, er
 }
 
 func (c *Core) emailHeaderContacts(item *store.Item, keys, accounts map[string]bool, all bool) (map[string]emailHeaderContact, error) {
+	return c.emailHeaderContactsHiding(item, keys, accounts, all, c.emailHiddenPeople)
+}
+
+// emailHiddenPeople lists the people hidden in Graph, who are never a header contact.
+func (c *Core) emailHiddenPeople() (map[int64]bool, error) {
+	hidden := map[int64]bool{}
+	if c.graph != nil {
+		list, err := c.graph.HiddenPeople(c.ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range list {
+			hidden[p.PersonID] = true
+		}
+	}
+	return hidden, nil
+}
+
+// emailHeaderContactsHiding reads the hidden people through hiddenPeople, only when an address
+// matched, so a caller matching many emails can read them once.
+func (c *Core) emailHeaderContactsHiding(item *store.Item, keys, accounts map[string]bool, all bool,
+	hiddenPeople func() (map[int64]bool, error)) (map[string]emailHeaderContact, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -152,15 +174,9 @@ func (c *Core) emailHeaderContacts(item *store.Item, keys, accounts map[string]b
 		return nil, err
 	}
 
-	hidden := map[int64]bool{}
-	if c.graph != nil {
-		people, err := c.graph.HiddenPeople(c.ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range people {
-			hidden[p.PersonID] = true
-		}
+	hidden, err := hiddenPeople()
+	if err != nil {
+		return nil, err
 	}
 	var sources map[int64][]*store.IdentitySource
 	if !all {

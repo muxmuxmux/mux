@@ -267,9 +267,9 @@ func (b *Broker) await(ctx context.Context, t *Tool, c *Call, id string) (*Resul
 	select {
 	case d = <-ch:
 	case <-timer.C:
-		d = b.endWait(id, OpExpired)
+		d = b.endWait(id, ch, OpExpired)
 	case <-ctx.Done():
-		d = b.endWait(id, OpCancelled)
+		d = b.endWait(id, ch, OpCancelled)
 	}
 	switch {
 	case d.ref != "":
@@ -286,17 +286,11 @@ func (b *Broker) await(ctx context.Context, t *Tool, c *Call, id string) (*Resul
 
 // endWait stops waiting: a decision that arrived meanwhile wins; otherwise the proposal ends in
 // state and nothing happens.
-func (b *Broker) endWait(id string, state OpState) decision {
+func (b *Broker) endWait(id string, ch chan decision, state OpState) decision {
 	b.mu.Lock()
-	ch := b.waiters[id]
-	if ch == nil {
-		// A decision was signalled and removed the waiter; take it.
-		b.mu.Unlock()
-		return decision{state: OpCancelled}
-	}
 	select {
 	case d := <-ch:
-		delete(b.waiters, id)
+		// A decision was signalled, which removed the waiter and left the decision in ch; take it.
 		b.mu.Unlock()
 		return d
 	default:

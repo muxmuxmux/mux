@@ -145,6 +145,27 @@ func TestWakeChecksTheConnection(t *testing.T) {
 	})
 }
 
+// TestStoppingAnAccountDoesNotWaitForADeadConnection: ending the account's context closes a
+// connection whose server no longer answers instead of waiting out the command timeout.
+func TestStoppingAnAccountDoesNotWaitForADeadConnection(t *testing.T) {
+	h := newHarness(t, "")
+	h.f.Add(&gmailtest.Msg{ThrID: 1, Labels: []string{`\Inbox`}, Raw: mkMail("nadja@example.com", me, "", "Hi", "s1@example.com", "", "hi")})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { h.acc.Run(ctx); close(done) }()
+	h.waitSync()
+	<-h.f.Idling
+	h.f.Stall(true)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		h.f.Drop()
+		<-done
+		t.Fatal("the account kept waiting for a server that no longer answers")
+	}
+}
+
 func TestUnreadCountsOnlyInboxThreadsAndOldFlagsRefresh(t *testing.T) {
 	h := newHarness(t, "")
 	f := h.f

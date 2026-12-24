@@ -164,6 +164,27 @@ func TestOutlookThreadsFromHeadersAndSentItems(t *testing.T) {
 	}
 }
 
+// TestFirstEmailInAnEmptyInboxNotifies: the first sync of an empty Inbox is still the first sync,
+// so the first email to arrive afterwards is new mail, not silent history.
+func TestFirstEmailInAnEmptyInboxNotifies(t *testing.T) {
+	h := newOutlookHarness(t, "", nil)
+	h.run()
+	h.waitSync()
+	h.f.Add(&gmailtest.Msg{Raw: mkMail("alice@example.com", outlookMe, "", "Hello", "first@example.com", "", "Are you there?")})
+	nativeID := h.acc.itemNativeID("first@example.com", "")
+	var notified bool
+	waitFor(t, "the first email", func() bool {
+		h.sink.mu.Lock()
+		defer h.sink.mu.Unlock()
+		var added bool
+		notified, added = h.sink.notified[nativeID]
+		return added
+	})
+	if !notified {
+		t.Fatal("the first email after an empty first sync arrived silently")
+	}
+}
+
 func TestOutlookActionsAndLeavingTheInbox(t *testing.T) {
 	ctx := context.Background()
 	h := newOutlookHarness(t, "", nil)

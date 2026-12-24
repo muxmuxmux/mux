@@ -266,6 +266,10 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 		}
 		_ = st.SetPref(ctx, prefScope, "budget."+id, strconv.Itoa(n))
 	}
+	if len(c.Budgets) > 0 {
+		// A budget decides when the trackings waiting on it are polled.
+		e.reschedule(ctx)
+	}
 	return nil
 }
 
@@ -1892,6 +1896,7 @@ func (e *Engine) weakMatch(ctx context.Context, ts int64, f *trk.Details) int64 
 	}
 	rows.Close()
 	prefs := mustPrefs(ctx, e.st())
+	loc := e.o.Loc()
 	var found int64
 	n := 0
 	for _, c := range cs {
@@ -1902,7 +1907,7 @@ func (e *Engine) weakMatch(ctx context.Context, ts int64, f *trk.Details) int64 
 		if c.last == 0 || ts < c.last-day || ts > c.last+5*day {
 			continue
 		}
-		if d.ExpectedTS > 0 && f.ExpectedTS > 0 && time.UnixMilli(d.ExpectedTS).Format("2006-01-02") != time.UnixMilli(f.ExpectedTS).Format("2006-01-02") {
+		if d.ExpectedTS > 0 && f.ExpectedTS > 0 && time.UnixMilli(d.ExpectedTS).In(loc).Format("2006-01-02") != time.UnixMilli(f.ExpectedTS).In(loc).Format("2006-01-02") {
 			continue
 		}
 		found, n = c.id, n+1

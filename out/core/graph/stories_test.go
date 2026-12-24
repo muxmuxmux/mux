@@ -593,6 +593,13 @@ func TestPreviewStoryPrefersAStoryOverANewerStatus(t *testing.T) {
 	if got, isStatus := previewStory([]Story{status, newer}); got.Key != newer.Key || !isStatus {
 		t.Fatalf("status-only preview = %+v, status %v", got, isStatus)
 	}
+	github := Story{Key: "gh:1", Network: "github", TS: 40}
+	if got, isStatus := previewStory([]Story{github, story}); got.Key != story.Key || isStatus {
+		t.Fatalf("preview beside a GitHub status = %+v, status %v", got, isStatus)
+	}
+	if got, isStatus := previewStory([]Story{status, github}); got.Key != github.Key || !isStatus {
+		t.Fatalf("GitHub status preview = %+v, status %v", got, isStatus)
+	}
 }
 
 func TestGitHubStatusStripFollowsAccountSourceAndExpiry(t *testing.T) {
@@ -618,6 +625,9 @@ func TestGitHubStatusStripFollowsAccountSourceAndExpiry(t *testing.T) {
 	rings, err := f.g.StoryPeopleInAccounts(f.ctx, map[string]bool{account: true})
 	if err != nil || len(rings) != 1 || rings[0].Person.ID != person || rings[0].Preview.Expires != expire || rings[0].Networks[0] != "github" {
 		t.Fatalf("rings %+v: %v", rings, err)
+	}
+	if !rings[0].Preview.Status {
+		t.Fatalf("a GitHub status previews as a story: %+v", rings[0].Preview)
 	}
 	stories, err := f.g.PersonStoriesInAccounts(f.ctx, person, map[string]bool{account: true})
 	if err != nil || len(stories) != 1 || stories[0].Text != "🌴 On vacation" || stories[0].CanMarkSeen {

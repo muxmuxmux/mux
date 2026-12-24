@@ -36,6 +36,16 @@ class MuxSpeechTextTest {
     }
 
     @Test
+    fun aLongNumberBeforeADecimalPointIsReadDigitByDigit() {
+        assertEquals(
+            "one two three four five six seven eight nine zero one two three four five six seven eight nine zero point five",
+            spellForLexicon("12345678901234567890.5"),
+        )
+        assertEquals("one six one three five five five zero one two three four five point two five", spellForLexicon("1613555012345.25"))
+        assertEquals("twenty one point five", spellForLexicon("21.5"))
+    }
+
+    @Test
     fun sentencesSplitAtTheirEnds() {
         assertEquals(listOf("Hi Alice.", "I'm late!", "See you?", "No end"), speechSentences("Hi Alice. I'm late! See you? No end"))
         assertEquals(listOf("It is 3.5 percent."), speechSentences("It is 3.5 percent."), "a decimal point is not a sentence end")
@@ -49,6 +59,16 @@ class MuxSpeechTextTest {
         assertEquals(listOf("zorbleflax"), unknownWords("The Zorbleflax arrived", { it in setOf("the", "arrived") }))
         assertEquals(emptyList(), unknownWords("Alice's meeting", known), "a possessive of a known word is known")
         assertEquals(emptyList(), unknownWords("3 4 , . !", known), "no words, nothing unknown")
+    }
+
+    @Test
+    fun wordsWithLettersOutsideAsciiAreWholeWordsTheLexiconLacks() {
+        assertEquals(listOf("résumé"), unknownWords("The résumé", known))
+        assertEquals(listOf("привет"), unknownWords("Привет Alice", known))
+        assertEquals(
+            listOf(MuxSpeechPart("Привет.", mux = false), MuxSpeechPart("Hi Alice.", mux = true)),
+            planMuxSpeech("Привет. Hi Alice.", known),
+        )
     }
 
     @Test

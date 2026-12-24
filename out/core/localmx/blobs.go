@@ -18,9 +18,20 @@ type Blobs struct {
 	Dir string
 }
 
+// NewBlobs opens the blob directory for its one user, the Core that holds the data root. A scratch
+// file lives for a single call, so one found at opening was left by a process that stopped during
+// that call, and is removed.
 func NewBlobs(dir string) (*Blobs, error) {
-	if err := os.MkdirAll(filepath.Join(dir, "tmp"), 0o700); err != nil {
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return nil, err
+	}
+	if left, err := os.ReadDir(tmp); err == nil {
+		for _, entry := range left {
+			if entry.Type().IsRegular() {
+				_ = os.Remove(filepath.Join(tmp, entry.Name()))
+			}
+		}
 	}
 	return &Blobs{Dir: dir}, nil
 }

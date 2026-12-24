@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -91,6 +92,7 @@ type muxAIState struct {
 	providersMu      sync.Mutex // serializes provider edits and legacy selection migration
 	granite          muxAIGraniteState
 	policyMu         sync.Mutex // serializes policy writes and assistant session creation
+	historyMu        sync.Mutex // serializes opening the chat; history itself is guarded by mu
 	mu               sync.Mutex
 	history          *muxai.History
 	running          *muxAIRun
@@ -287,8 +289,14 @@ func (c *Core) muxAIBroker() *toolbroker.Broker {
 
 func (c *Core) muxAIHistory() (*muxai.History, error) {
 	s := &c.muxai
-	if s.history != nil {
-		return s.history, nil
+	// Calls arrive from API handlers and background runs at once; one of them opens the chat.
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	s.mu.Lock()
+	cached := s.history
+	s.mu.Unlock()
+	if cached != nil {
+		return cached, nil
 	}
 	convID, err := muxai.EnsureHost(c.ctx, c.Store)
 	if err != nil {
@@ -306,8 +314,10 @@ func (c *Core) muxAIHistory() (*muxai.History, error) {
 		return string(c.blobs.URI(hash))
 	}}
 	c.expireMuxAIAfterRestart(h)
+	s.mu.Lock()
 	s.history = h
-	return s.history, nil
+	s.mu.Unlock()
+	return h, nil
 }
 
 func (c *Core) muxAIProviders() ([]muxAIProvider, muxAISelection) {
@@ -660,7 +670,8 @@ func (c *Core) supersedeMuxAIReviews(session muxai.Session) error {
 			card := muxai.Item{ID: pending.cardID, Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
 				Text: prompts.MustRender("tool-runtime/responses/cards/approval-superseded.mustache", nil)}
 			card.Result = renderMuxAIApprovalData("expired", pending.approval)
-			if err := history.UpdateCard(c.ctx, card); err != nil {
+			// A card the user deleted from the chat has nothing left to mark.
+			if err := history.UpdateCard(c.ctx, card); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
 		case *followupTurnSession:
@@ -750,7 +761,11 @@ func (c *Core) wireMuxAIHooks(turn *muxai.Turn) {
 		}}
 		return
 	}
-	convID := c.muxai.history.ConvID
+	// The turn's own chat: Core's cached handle is gone once that chat is deleted.
+	var convID int64
+	if h, ok := turn.Session.(*muxai.History); ok {
+		convID = h.ConvID
+	}
 	turn.Hooks = muxai.Hooks{
 		OnUnrequested: func(tool, action string, intent []string) {
 			// Names only, never the user's text or the call's arguments.
@@ -837,7 +852,13 @@ func (c *Core) finishMuxAITurn(run *muxAIRun, turn *muxai.Turn, bp toolbroker.Pr
 		c.finishFollowupTurn(run, turn, target, bp, res)
 		return
 	}
-	h := c.muxai.history
+	// The turn's own chat: Core's cached handle is gone once that chat is deleted.
+	h, ok := turn.Session.(*muxai.History)
+	if !ok {
+		c.endMuxAISession(turn.Principal.TurnID, bp)
+		c.endMuxAIRun(run)
+		return
+	}
 	ctx := context.WithoutCancel(c.ctx)
 	switch res.Status {
 	case muxai.StatusAwaiting:
@@ -971,7 +992,9 @@ func (c *Core) muxAIDecide(approvalID, decision string) error {
 	card := muxai.Item{ID: p.cardID, Kind: muxai.KindCard, Trust: muxai.TrustHostCard,
 		Text: renderMuxAIApprovalText(state, approvalSummary(&p.approval))}
 	card.Result = renderMuxAIApprovalData(state, p.approval)
-	_ = s.history.UpdateCard(c.ctx, card)
+	if h, ok := p.turn.Session.(*muxai.History); ok {
+		_ = h.UpdateCard(c.ctx, card)
+	}
 	c.resumeMuxAI(ctx, run, p, d)
 	return nil
 }
@@ -1073,8 +1096,8 @@ func (c *Core) muxAIDeviceDecision(dc phonetools.Decision) {
 }
 
 // forgetMuxAIChat drops Core's handle on the mux assistant chat when that chat is deleted: it stops
-// a running turn, forgets pending approvals and the cached history, so the next muxai.open makes a
-// fresh chat instead of writing to the deleted one (mux-ai.md "Profile").
+// a running turn, forgets pending approvals with their tool sessions and the cached history, so the
+// next muxai.open makes a fresh chat instead of writing to the deleted one (mux-ai.md "Profile").
 func (c *Core) forgetMuxAIChat(convID int64) {
 	s := &c.muxai
 	s.mu.Lock()
@@ -1096,12 +1119,17 @@ func (c *Core) forgetMuxAIChat(convID int64) {
 	}
 	s.mu.Lock()
 	s.history = nil
+	var forgotten []*muxAIPending
 	for id, pending := range s.pending {
 		if _, targeted := pending.turn.Session.(*followupTurnSession); !targeted {
+			forgotten = append(forgotten, pending)
 			delete(s.pending, id)
 		}
 	}
 	s.mu.Unlock()
+	for _, pending := range forgotten {
+		c.endMuxAISession(pending.turn.Principal.TurnID, pending.brokerP)
+	}
 }
 
 // muxAICancel stops the running turn; calls without a result get a synthetic cancelled result.

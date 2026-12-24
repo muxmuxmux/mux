@@ -215,3 +215,56 @@ func TestBitchatThroughTheCore(t *testing.T) {
 		t.Fatalf("identity not replaced: %+v", st)
 	}
 }
+
+// TestBitchatStopsWhileItsNodeReportsAnEvent: stopping waits for the node's goroutine, and that
+// goroutine takes the runtime's lock to report what the mesh heard. A peer announced just as
+// Bitchat is turned off must not leave the two waiting for each other.
+func TestBitchatStopsWhileItsNodeReportsAnEvent(t *testing.T) {
+	c, _ := newBareCore(t)
+	call(t, c, "bitchat.configure", map[string]any{"enabled": true, "nickname": "Alice"})
+	call(t, c, "bitchat.link_up", map[string]any{"link": "phone", "max_frame": 512})
+
+	// Bob's first frame on a new link is his signed announcement.
+	id, err := bitchat.NewIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := make(chan []byte, 16)
+	bob := &phonePeer{status: map[string]string{}}
+	bob.Node = bitchat.NewNode(bitchat.Options{Identity: id, Nickname: "Bob", Events: bob, Log: zerolog.Nop(),
+		Send: func(_ string, frame []byte) {
+			select {
+			case frames <- append([]byte(nil), frame...):
+			default:
+			}
+		}})
+	bob.Start()
+	t.Cleanup(bob.Stop)
+	bob.LinkUp("most", 512)
+	var announcement []byte
+	select {
+	case announcement = <-frames:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no announcement")
+	}
+
+	node, _ := c.bitchatNode()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		b := &c.bitchat
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		// The node reports the new peer before it handles the stop, and needs the lock for that.
+		node.Receive("phone", announcement)
+		c.bitchatStopLocked()
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("stopping Bitchat and a mesh event wait for each other")
+	}
+	if st := bitchatStatusOf(t, c); st.Running || st.Nearby != 0 {
+		t.Fatalf("status after the stop: %+v", st)
+	}
+}

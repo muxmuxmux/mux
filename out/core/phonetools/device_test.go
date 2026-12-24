@@ -687,3 +687,57 @@ func TestDefaultStillNeedsIntent(t *testing.T) {
 		t.Fatal("an unrequested call reached the device or showed a card")
 	}
 }
+
+// TestCancelSessionNeverStartsItsQueuedRequests: ending a session ends its waiting requests
+// without sending them to the host, and the next session's request runs.
+func TestCancelSessionNeverStartsItsQueuedRequests(t *testing.T) {
+	h := &fakeHost{requests: make(chan map[string]any, 16)}
+	d := New(Options{Emit: h.emit})
+	d.SetCapabilities(Names())
+	tool := byName["phone.device.get"]
+	queued := func(n int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			d.mu.Lock()
+			got := len(d.queue)
+			d.mu.Unlock()
+			if got == n {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d requests queued, want %d", got, n)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	ended := make(chan devResult, 2)
+	other := make(chan devResult, 1)
+	go func() { ended <- d.dispatch(context.Background(), "s1", tool, map[string]any{}, nil, false) }()
+	running := <-h.requests
+	go func() { ended <- d.dispatch(context.Background(), "s1", tool, map[string]any{}, nil, false) }()
+	queued(1)
+	go func() { other <- d.dispatch(context.Background(), "s2", tool, map[string]any{}, nil, false) }()
+	queued(2)
+
+	d.CancelSession("s1")
+	for i := 0; i < 2; i++ {
+		if r := <-ended; r.outcome != Cancelled {
+			t.Fatalf("ended session's request = %s", r.outcome)
+		}
+	}
+	next := <-h.requests
+	if next["session_id"] != "s2" {
+		t.Fatalf("the host was sent a request of the ended session: %+v", next)
+	}
+	if c := h.ofType("phone.cancel"); len(c) != 1 || c[0]["request_id"] != running["request_id"] {
+		t.Fatalf("cancels = %+v", c)
+	}
+	if len(h.ofType("phone.request")) != 2 {
+		t.Fatalf("requests = %+v", h.ofType("phone.request"))
+	}
+	d.Complete(next["request_id"].(string), OK, json.RawMessage(`{"platform":"android"}`))
+	if r := <-other; r.outcome != OK {
+		t.Fatalf("other session's request = %s", r.outcome)
+	}
+}

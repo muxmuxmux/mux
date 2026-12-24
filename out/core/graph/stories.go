@@ -78,7 +78,7 @@ type StoryPreview struct {
 	AfterExpiry string `json:"after_expiry,omitempty"`
 	// Network is the network of the previewed story or status.
 	Network string `json:"network,omitempty"`
-	// Status marks a custom status (Slack, Discord, LINE) rather than a story; the hub strip
+	// Status marks a custom status (Slack, Discord, LINE, GitHub) rather than a story; the hub strip
 	// places it in its status tier (views.md "Pinning").
 	Status bool `json:"status,omitempty"`
 }
@@ -633,7 +633,7 @@ func (g *Graph) discordStatusPreviews(ctx context.Context, accounts map[string]b
 }
 
 // storyIsStatus reports whether a story row is a custom status rather than a story.
-func storyIsStatus(s Story) bool { return s.Network == "slack" }
+func storyIsStatus(s Story) bool { return s.Network == "slack" || s.Network == "github" }
 
 // previewStory picks a person's newest story, or their newest status when they have no story
 // (views.md "Pinning"), and reports whether the pick is a status.

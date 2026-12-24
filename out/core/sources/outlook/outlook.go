@@ -270,12 +270,14 @@ func (s *Source) Token(fresh bool) (string, error) {
 	}
 	s.access, s.expiry = tok.Access, tok.Expiry
 	if tok.Refresh != "" && tok.Refresh != s.refresh {
-		s.refresh = tok.Refresh
 		if s.Save != nil {
 			if err := s.Save(tok.Refresh); err != nil {
-				return "", fmt.Errorf("save the renewed refresh token: %w", err)
+				// Microsoft accepted the sign-in. The stored refresh token stays the one in use, so
+				// the next renewal saves its replacement again.
+				return "", fmt.Errorf("%w: save the renewed refresh token: %w", gmail.ErrAuthUnavailable, err)
 			}
 		}
+		s.refresh = tok.Refresh
 	}
 	return s.access, nil
 }

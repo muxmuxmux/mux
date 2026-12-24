@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -135,5 +136,123 @@ func TestEventCrossing(t *testing.T) {
 	cards := f.cards(KindEvent)
 	if len(cards) != 1 || cards[0].People[0].ID != adam {
 		t.Fatalf("cards %+v", cards)
+	}
+}
+
+// TestCalendarFeedsWithSimilarLinksStayApart: refreshing or removing one feed leaves the events
+// of another whose link differs only where the first has a "%" or "_", or only in letter case.
+func TestCalendarFeedsWithSimilarLinksStayApart(t *testing.T) {
+	f := newFixture(t)
+	f.person("Sofia", "engaged", "email/sofia@example.com")
+	f.on()
+	start := f.now.Add(24 * time.Hour).UnixMilli()
+	const feed = "https://example.com/ical/team_a%40example.com/basic.ics"
+	others := map[string]string{
+		"https://example.com/ical/teamXa.b%40example.com/basic.ics": "Percent and underscore",
+		"https://example.com/ical/TEAM_A%40example.com/basic.ics":   "Letter case",
+	}
+	store := func(link, title string) {
+		t.Helper()
+		if _, err := f.g.storeFeed(f.ctx, link, "example.com", []icsEvent{
+			{UID: title, Title: title, Start: start, Attendees: []string{"sofia@example.com"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	titles := func() map[string]bool {
+		t.Helper()
+		out := map[string]bool{}
+		for _, c := range f.cards(KindEvent) {
+			out[c.Title] = true
+		}
+		return out
+	}
+	for link, title := range others {
+		store(link, title)
+	}
+	store(feed, "Own event")
+	if got := titles(); len(got) != 3 {
+		t.Fatalf("refreshing one feed changed another: %v", got)
+	}
+	if err := f.g.RemoveFeed(f.ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(); len(got) != 2 || got["Own event"] {
+		t.Fatalf("after removing one feed: %v", got)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
+
+// TestFeedEditsDuringAFetchSurvive: a feed removed while a pass is downloading it stays removed
+// with nothing stored for it, and a feed added meanwhile stays subscribed.
+func TestFeedEditsDuringAFetchSurvive(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	const removed, kept, added = "https://a.example.com/cal.ics", "https://b.example.com/cal.ics", "https://c.example.com/cal.ics"
+	for _, link := range []string{removed, kept} {
+		if err := f.g.AddFeed(f.ctx, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() == removed {
+			if err := f.g.RemoveFeed(f.ctx, removed); err != nil {
+				t.Error(err)
+			}
+			if err := f.g.AddFeed(f.ctx, added); err != nil {
+				t.Error(err)
+			}
+		}
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{},
+			Body: io.NopCloser(strings.NewReader(testICS)), Request: r}, nil
+	})}
+	if changed, err := f.g.FetchFeeds(f.ctx, client); err != nil || !changed {
+		t.Fatalf("fetch %v %v", changed, err)
+	}
+	feeds := f.g.Feeds(f.ctx)
+	if len(feeds) != 2 || feeds[0].URL != kept || feeds[0].LastFetch == 0 || feeds[0].Events != 2 ||
+		feeds[1].URL != added || feeds[1].LastFetch != 0 {
+		t.Fatalf("feeds after the pass: %+v", feeds)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_observation WHERE source = 'ics' AND instr(source_ref, 'ics:https://a.example.com/') = 1`); n != 0 {
+		t.Fatalf("%d observations stored for the removed feed", n)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_observation WHERE source = 'ics'`); n != 2 {
+		t.Fatalf("%d observations for the kept feed", n)
+	}
+}
+
+// TestAllDayFeedEventKeepsItsDate: an all-day feed event shows on its own date west and east of
+// UTC, on that day too.
+func TestAllDayFeedEventKeepsItsDate(t *testing.T) {
+	for _, zone := range []string{"America/Toronto", "Pacific/Auckland"} {
+		t.Run(zone, func(t *testing.T) {
+			f := newFixture(t)
+			loc, err := time.LoadLocation(zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.loc = loc
+			f.now = time.Date(2026, 11, 23, 10, 0, 0, 0, loc)
+			f.person("Sofia", "engaged", "email/sofia@example.com")
+			f.on()
+			evs, err := ParseICS(strings.NewReader("BEGIN:VEVENT\nUID:day\nSUMMARY:Open day\nDTSTART;VALUE=DATE:20261125\n" +
+				"ATTENDEE:mailto:sofia@example.com\nEND:VEVENT\n"))
+			if err != nil || len(evs) != 1 || !evs[0].AllDay {
+				t.Fatalf("parsed %+v: %v", evs, err)
+			}
+			if _, err = f.g.storeFeed(f.ctx, "https://example.com/events.ics", "example.com", evs); err != nil {
+				t.Fatal(err)
+			}
+			for _, now := range []time.Time{f.now, time.Date(2026, 11, 25, 9, 0, 0, 0, loc)} {
+				f.now = now
+				cards := f.cards(KindEvent)
+				if len(cards) != 1 || cards[0].Day != "2026-11-25" || !strings.HasPrefix(cards[0].Line, "All day") {
+					t.Fatalf("at %s: %+v", now.Format(time.DateOnly), cards)
+				}
+			}
+		})
 	}
 }

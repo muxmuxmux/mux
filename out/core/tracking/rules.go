@@ -252,6 +252,8 @@ func flightRules(in *Input) []Finding {
 		}
 	}
 	upper := text
+	lower := strings.ToLower(text)
+	flightWord := flightWordNear(text)
 	var out []Finding
 	type hit struct {
 		code, num string
@@ -261,14 +263,14 @@ func flightRules(in *Input) []Finding {
 	for _, a := range Airlines {
 		// The airline's code and number, or "Flight 856" in the airline's own message.
 		re := airlineNumRes[a.Code]
-		named := senderAirline != nil && senderAirline.Code == a.Code || containsWord(strings.ToLower(text), strings.ToLower(a.Name))
+		named := senderAirline != nil && senderAirline.Code == a.Code || containsWord(lower, strings.ToLower(a.Name))
 		for _, al := range a.Aliases {
-			if containsWord(strings.ToLower(text), al) {
+			if containsWord(lower, al) {
 				named = true
 			}
 		}
 		// An airline's or booking site's own email names partner flights by code alone.
-		if !named && !flightWordNear(text) && senderAirline == nil && !IsTravelAgency(domain) {
+		if !named && !flightWord && senderAirline == nil && !IsTravelAgency(domain) {
 			continue
 		}
 		for _, m := range re.FindAllStringSubmatchIndex(upper, -1) {

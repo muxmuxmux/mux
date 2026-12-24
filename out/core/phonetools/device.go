@@ -440,7 +440,9 @@ func hostMessage(o Outcome) string {
 func (d *Device) CancelSession(sessionID string) {
 	d.mu.Lock()
 	defer d.unlock()
-	for _, q := range append([]*request{d.active}, d.queue...) {
+	// Waiting requests end before the running one: ending that one first would send the next of
+	// them to the host only to cancel it.
+	for _, q := range append(append([]*request(nil), d.queue...), d.active) {
 		if q != nil && q.session == sessionID {
 			d.finishLocked(q, devResult{outcome: Cancelled, message: "the session ended"}, "session_ended")
 		}

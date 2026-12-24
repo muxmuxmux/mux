@@ -158,16 +158,6 @@ func TailOf(newLines []Line) *Tail {
 			t.Disclaimer = true
 			lines = lines[:start]
 			changed = true
-			continue
-		}
-		// A disclaimer often starts on a line of its own inside the last paragraph.
-		for i := start; i < len(lines); i++ {
-			if isDisclaimer(joinText(lines[i:])) && len(joinText(lines[i:])) >= 160 && i > start {
-				t.Disclaimer = true
-				lines = lines[:i]
-				changed = true
-				break
-			}
 		}
 	}
 	// Mobile signatures can sit above the quoted history and a trailing blank, or above a name.

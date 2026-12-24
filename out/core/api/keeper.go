@@ -20,6 +20,8 @@ type loginKeeper struct {
 	restarting map[string]bool
 	attempts   map[string]int
 	timers     map[string]*time.Timer
+	// stopped is set at shutdown; no recovery is scheduled or run after it.
+	stopped bool
 
 	// stableAfter is how long a login must have been CONNECTED before a keepalive may restart it.
 	stableAfter time.Duration
@@ -77,10 +79,11 @@ func (k *loginKeeper) stable(accountID string) bool {
 	return ok && st.state == string(status.StateConnected) && k.now().Sub(st.since) >= k.stableAfter && !k.restarting[accountID]
 }
 
-// stopAll cancels every pending recovery (shutdown).
+// stopAll cancels every pending recovery and keeps new ones from starting (shutdown).
 func (k *loginKeeper) stopAll() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.stopped = true
 	for id := range k.timers {
 		k.stopTimerLocked(id)
 	}
@@ -103,6 +106,9 @@ func (k *loginKeeper) stopTimerLocked(accountID string) {
 }
 
 func (k *loginKeeper) scheduleLocked(accountID string) {
+	if k.stopped {
+		return
+	}
 	n := k.attempts[accountID]
 	wait := k.backoff[min(n, len(k.backoff)-1)]
 	k.logf(accountID, "Login ended in an unknown error; recovering in "+wait.String())
@@ -115,7 +121,7 @@ func (k *loginKeeper) recover(accountID string) {
 	k.mu.Lock()
 	delete(k.timers, accountID)
 	st := k.states[accountID]
-	if st.state != string(status.StateUnknownError) {
+	if k.stopped || st.state != string(status.StateUnknownError) {
 		k.mu.Unlock()
 		return
 	}

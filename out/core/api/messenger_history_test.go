@@ -13,6 +13,9 @@ import (
 	"go.mau.fi/util/dbutil"
 	_ "go.mau.fi/util/dbutil/litestream"
 
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/localmx"
 	"most/core/networks"
 	"most/core/store"
 )
@@ -225,6 +228,43 @@ func TestEncHistoryStepRunsOnePacedPageAtATime(t *testing.T) {
 	}
 	if wait := c.encHistoryStep(pager); wait != encHistoryIdle || len(pager.calls) != 5 {
 		t.Fatal("a finished job must not page again")
+	}
+}
+
+func TestEncHistoryWaitsWhileTheConnectorIsStopped(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	c := newEncHistoryCore(t, &now)
+	room := localmx.RoomIDFor("messenger", networkid.PortalKey{ID: "thread-1", Receiver: "me"})
+	conv, _, err := c.Store.EnsureConversation(c.ctx, string(room), "messenger:me", "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s encHistoryState
+	s.start([]int64{conv})
+	if err = c.saveEncHistory("messenger:me", s); err != nil {
+		t.Fatal(err)
+	}
+	// The connector is enabled but has not started, so the chat cannot be judged yet.
+	c.bridges = map[string]*bridgeHandle{"messenger": {}}
+	pager := (*coreEncHistoryPager)(c)
+	if wait := c.encHistoryStep(pager); wait != 0 {
+		t.Fatalf("stopped connector wait = %v", wait)
+	}
+	state, _ := c.encHistoryState("messenger:me")
+	if !state.Active || len(state.Queue) != 1 || state.Queue[0] != conv || state.Done != 0 || state.Pages != 0 ||
+		state.Status != "Waiting for the Messenger account to connect." {
+		t.Fatalf("a stopped connector must keep the chat queued: %+v", state)
+	}
+	if wait := c.encHistoryStep(pager); wait != encHistoryOffline {
+		t.Fatalf("retry wait = %v", wait)
+	}
+	// A build without the connector has nothing to wait for: the chat is skipped.
+	c.bridges = nil
+	now = now.Add(encHistoryOffline)
+	c.encHistoryStep(pager)
+	state, _ = c.encHistoryState("messenger:me")
+	if state.Active || state.Done != 1 || state.Pages != 0 {
+		t.Fatalf("a chat without a connector must be skipped: %+v", state)
 	}
 }
 

@@ -6,7 +6,8 @@ import (
 )
 
 // lidPhones reads the WhatsApp connector's LID map (people.md "Keys"), without writing it, as
-// WhatsApp user ID ("lid-<n>") → E.164 phone. It is empty when WhatsApp never ran.
+// WhatsApp user ID ("lid-<n>") → the paired number as the connector keeps it, which lidPhone reads.
+// It is empty when WhatsApp never ran.
 func (e *Engine) lidPhones(ctx context.Context) (map[string]string, error) {
 	db := e.s.DB
 	var n int
@@ -24,11 +25,18 @@ func (e *Engine) lidPhones(ctx context.Context) (map[string]string, error) {
 		if err = rows.Scan(&lid, &pn); err != nil {
 			return nil, err
 		}
-		if phone := NormalizePhone("+"+pn, ""); phone != "" {
-			out["lid-"+lid] = phone
-		}
+		out["lid-"+lid] = pn
 	}
 	return out, rows.Err()
+}
+
+// lidPhone is the E.164 phone of a number from the LID map, or "" when it is not a usable one. The
+// map holds every account the connector has seen, so callers read only the entries they need.
+func lidPhone(pn string) string {
+	if pn == "" {
+		return ""
+	}
+	return NormalizePhone("+"+pn, "")
 }
 
 // KeysFromLIDMap gives every WhatsApp LID identity the phone key its LID map entry pairs it with, so
@@ -58,7 +66,7 @@ func (e *Engine) KeysFromLIDMap(ctx context.Context) (int, error) {
 			rows.Close()
 			return 0, err
 		}
-		if phone := phones[native]; phone != "" {
+		if phone := lidPhone(phones[native]); phone != "" {
 			adds = append(adds, add{id, phone})
 		}
 	}
@@ -111,8 +119,10 @@ func (e *Engine) RekeyFromGhosts(ctx context.Context) (int, error) {
 		var identifiers []string
 		_ = json.Unmarshal([]byte(raw), &identifiers)
 		gk.want = append(KeysFromNativeID(network, nativeID), KeysFromIdentifiers(identifiers)...)
-		if phone := lidPhones[nativeID]; network == "whatsapp" && phone != "" {
-			gk.want = append(gk.want, [2]string{"phone", phone})
+		if network == "whatsapp" {
+			if phone := lidPhone(lidPhones[nativeID]); phone != "" {
+				gk.want = append(gk.want, [2]string{"phone", phone})
+			}
 		}
 		all = append(all, gk)
 	}
@@ -120,12 +130,30 @@ func (e *Engine) RekeyFromGhosts(ctx context.Context) (int, error) {
 	if err = rows.Err(); err != nil {
 		return 0, err
 	}
+	// Every ghost-backed identity's keys in one read, not one query per identity.
+	rows, err = db.QueryContext(ctx, `
+		SELECT k.identity_id, k.type, k.value FROM most_identity_key k
+		WHERE k.identity_id IN (SELECT i.id FROM most_identity i JOIN ghost g ON g.bridge_id = i.network AND g.id = i.native_id)`)
+	if err != nil {
+		return 0, err
+	}
+	haveKeys := map[int64][][2]string{}
+	for rows.Next() {
+		var id int64
+		var k [2]string
+		if err = rows.Scan(&id, &k[0], &k[1]); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		haveKeys[id] = append(haveKeys[id], k)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return 0, err
+	}
 	changed := 0
 	for _, gk := range all {
-		have, err := e.s.IdentityKeys(ctx, gk.identity)
-		if err != nil {
-			return changed, err
-		}
+		have := haveKeys[gk.identity]
 		want := map[[2]string]bool{}
 		for _, k := range gk.want {
 			want[k] = true

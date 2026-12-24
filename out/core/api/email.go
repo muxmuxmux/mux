@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -1259,9 +1260,18 @@ func safeFileName(name string) string {
 		if len(ext) >= 120 {
 			ext = ""
 		}
-		name = name[:120-len(ext)] + ext
+		// Cut between characters: a split one makes a name some file systems refuse.
+		cut := 120 - len(ext)
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut] + ext
 	}
-	return strings.TrimSpace(name)
+	// Spaces around a dot name must not turn it into a directory reference.
+	if name = strings.TrimSpace(name); name == "." || name == ".." {
+		return ""
+	}
+	return name
 }
 
 func extensionFor(mimeType string) string {

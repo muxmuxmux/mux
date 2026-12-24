@@ -104,3 +104,87 @@ func TestEmailThreadParticipantsBaselineChangesAndSelf(t *testing.T) {
 		t.Fatalf("a thread outside the profile must reveal nothing: %+v, %v", scoped, err)
 	}
 }
+
+// participantsHiddenFixture is an email thread of the given size whose every email names Carol, a
+// visible contact, and the given number of people hidden in Graph.
+func participantsHiddenFixture(t testing.TB, c *Core, emails, hiddenPeople int) (conv int64, carol int64) {
+	t.Helper()
+	ctx := c.ctx
+	const account = "gmail:participants-hidden-fixture"
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "email", Network: gmail.Network,
+		RemoteName: "me@example.com", LoginID: "me@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	conv, _, err := c.Store.EnsureConversation(ctx, "participants-hidden-thread", account, "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(name, address string) int64 {
+		t.Helper()
+		identity, _, err := c.Store.EnsureIdentity(ctx, "maccontacts", name, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.Store.AddIdentityKey(ctx, identity, "email", address); err != nil {
+			t.Fatal(err)
+		}
+		var person int64
+		if err = c.Store.DB.QueryRowContext(ctx, "INSERT INTO most_person (display_name) VALUES (?) RETURNING id", name).Scan(&person); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = c.Store.DB.ExecContext(ctx, "INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'manual')", person, identity); err != nil {
+			t.Fatal(err)
+		}
+		return person
+	}
+	carol = add("Carol", "carol@example.org")
+	cc := []gmail.Address{{Name: "Carol", Addr: "carol@example.org"}}
+	for i := 0; i < hiddenPeople; i++ {
+		address := "hidden" + idStr(int64(i)) + "@example.org"
+		if err = c.graph.HidePerson(ctx, add("Hidden "+idStr(int64(i)), address)); err != nil {
+			t.Fatal(err)
+		}
+		cc = append(cc, gmail.Address{Addr: address})
+	}
+	raw, _ := json.Marshal(gmail.Payload{From: gmail.Address{Name: "Alice", Addr: "alice@example.com"},
+		To: []gmail.Address{{Addr: "me@example.com"}}, Cc: cc})
+	for i := 0; i < emails; i++ {
+		item := &store.Item{AccountID: account, ConversationID: conv, NativeID: "hidden-" + idStr(int64(i)), Kind: "email", TS: int64(10 + i), Payload: raw}
+		if _, err := c.Store.InsertItem(ctx, item, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return conv, carol
+}
+
+// A person hidden in Graph is never a participant's contact, on any email of the thread.
+func TestEmailThreadParticipantsLeaveHiddenPeopleUnlinked(t *testing.T) {
+	c, _ := newBareCore(t)
+	conv, carol := participantsHiddenFixture(t, c, 3, 2)
+	got, err := c.emailThreadParticipants(c.ctx, conv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := map[string]int64{}
+	listed := map[string]bool{}
+	for _, e := range got.Roster {
+		listed[e.Addr] = true
+		if e.Contact != nil {
+			linked[e.Addr] = e.Contact.PersonID
+		}
+	}
+	if !listed["hidden0@example.org"] || !listed["hidden1@example.org"] || len(linked) != 1 || linked["carol@example.org"] != carol {
+		t.Fatalf("roster links %v, want the hidden people listed and only Carol linked: %+v", linked, got.Roster)
+	}
+}
+
+func BenchmarkEmailThreadParticipantsWithHiddenPeople(b *testing.B) {
+	c, _ := newBareCore(b)
+	conv, _ := participantsHiddenFixture(b, c, 40, 20)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := c.emailThreadParticipants(c.ctx, conv, ""); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

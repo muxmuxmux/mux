@@ -489,6 +489,8 @@ func New(cfg Config) (*Core, error) {
 	} else if len(want) == 0 {
 		want = networks.IDs()
 	}
+	// The people and source goroutines started above already read the bridges under c.mu.
+	c.mu.Lock()
 	for _, id := range want {
 		n, err := networks.Get(id)
 		if err != nil {
@@ -497,6 +499,7 @@ func New(cfg Config) (*Core, error) {
 		}
 		c.bridges[id] = &bridgeHandle{net: n}
 	}
+	c.mu.Unlock()
 	if cfg.OnEvent != nil {
 		c.SetEventHandler(cfg.OnEvent)
 	}

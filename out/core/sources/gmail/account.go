@@ -196,7 +196,9 @@ func mailTLS(addr string, config *tls.Config) *tls.Config {
 }
 
 func dialGenericIMAP(ctx context.Context, opts Options) (*client.Client, error) {
-	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 30 * time.Second}, Config: mailTLS(opts.IMAPAddr, opts.TLSConfig)}
+	// Without KeepAlive, Go probes an idle connection every 15 seconds, which keeps the radio up.
+	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 30 * time.Second, KeepAlive: time.Minute},
+		Config: mailTLS(opts.IMAPAddr, opts.TLSConfig)}
 	c, err := dialer.DialContext(ctx, "tcp", opts.IMAPAddr)
 	if err != nil {
 		return nil, err
@@ -345,10 +347,9 @@ func (a *Account) session(ctx context.Context) error {
 		return err
 	}
 	a.setBusy(true)
-	if a.opts.Provider.Network == IMAPNetwork {
-		stop := context.AfterFunc(ctx, func() { _ = c.Terminate() })
-		defer stop()
-	}
+	// A command on a connection that no longer answers would otherwise outlive ctx by its timeout.
+	stop := context.AfterFunc(ctx, func() { _ = c.Terminate() })
+	defer stop()
 	defer a.setBusy(false)
 	// The client must never block on unilateral updates, so they are drained here and only
 	// recorded as work to do.

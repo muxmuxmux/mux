@@ -3,6 +3,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -330,6 +331,72 @@ class PublishTest(unittest.TestCase):
             self.run_publish()
         self.assertNotIn(ANDROID_PROOF, self.expected)
         self.assertEqual(self.events, [])
+
+
+class PlayTransportTest(unittest.TestCase):
+    """The real Play client on a fake HTTP transport."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.module = runpy.run_path(str(SCRIPT))
+        self.bundle = Path(scratch.name) / "mux-play.aab"
+        self.bundle.write_bytes(b"fixture bundle")
+        self.digest = hashlib.sha256(self.bundle.read_bytes()).hexdigest()
+        self.wanted = {"name": "Mux 1.0.0", "versionCodes": ["4"], "status": "completed",
+                       "releaseNotes": [{"language": "en-US", "text": "Fixture notes."}]}
+        self.service = object.__new__(self.module["Play"])
+        self.service.track, self.service.token = "internal", "fixture token"
+        self.published = False
+        self.requests = []
+        transport = patch.dict(self.module["Play"].call.__globals__, {"urlopen": self.urlopen})
+        transport.start()
+        self.addCleanup(transport.stop)
+
+    def urlopen(self, request, timeout):
+        del timeout
+        test = self
+        method, path = request.get_method(), request.full_url.split("/applications/app.getmux", 1)[1]
+        self.requests.append((method, path))
+        track = {"track": "internal", "releases": [self.wanted] if self.published else []}
+        body = {}
+        if (method, path) == ("POST", "/edits"):
+            body = {"id": "fixture"}
+        elif path == "/edits/fixture/tracks/internal":
+            body = track
+        elif path == "/edits/fixture/tracks":
+            body = {"tracks": [track]}
+        elif method == "GET" and path == "/edits/fixture/bundles":
+            body = {"bundles": [{"versionCode": 4, "sha256": self.digest}] if self.published else []}
+        elif path == "/edits/fixture/bundles?uploadType=media":
+            body = {"versionCode": 4, "sha256": self.digest}
+        elif path == "/edits/fixture:commit":
+            self.published = True
+
+        class Reply:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                return False
+
+            def read(self):
+                if path == "/edits/fixture:commit":
+                    raise http.client.IncompleteRead(b"")
+                test.assertTrue(method != "GET" or body)
+                return json.dumps(body).encode()
+
+        return Reply()
+
+    def test_commit_reply_cut_short_is_reconciled_on_the_track_without_a_second_upload(self):
+        self.module["publish_play"](self.service, 4, self.bundle, self.digest, self.wanted)
+        self.assertEqual(self.requests.count(("POST", "/edits/fixture/bundles?uploadType=media")), 1)
+        self.assertEqual(self.requests.count(("POST", "/edits/fixture:commit")), 1)
+        self.assertEqual(self.requests[-1], ("DELETE", "/edits/fixture"))
+
+    def test_broken_reply_is_reported_as_a_play_failure(self):
+        with self.assertRaisesRegex(ValueError, "Play API POST"):
+            self.service.call("POST", "/edits/fixture:commit", data={})
 
 
 class DailyPlanTest(unittest.TestCase):

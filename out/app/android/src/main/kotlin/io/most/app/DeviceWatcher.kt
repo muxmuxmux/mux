@@ -35,7 +35,7 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val reports = Channel<Pair<String, Boolean>>(Channel.CONFLATED)
-    private var lastNetwork: Network? = null
+    private val networks = DefaultNetworkChanges<Network>()
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -63,14 +63,11 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            val changed = lastNetwork != null && lastNetwork != network
-            lastNetwork = network
-            // The first callback only reports the network the service started on.
-            report("network", wake = changed)
+            report("network", wake = networks.available(network))
         }
 
         override fun onLost(network: Network) {
-            if (lastNetwork == network) lastNetwork = null
+            networks.lost(network)
             report("network_lost", wake = false)
         }
     }
@@ -212,5 +209,26 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
     private companion object {
         const val TAG = "most"
         const val WAKE_LOCK_MS = 15_000L
+    }
+}
+
+/**
+ * Which default-network callbacks are a change of network, for the wake check. The first callback
+ * only reports the network the service started on. Every later one that names another network than
+ * the current one is a change, and so is the network that comes back after the phone had none.
+ */
+internal class DefaultNetworkChanges<N : Any> {
+    private var reported = false
+    private var current: N? = null
+
+    fun available(network: N): Boolean {
+        val changed = reported && current != network
+        reported = true
+        current = network
+        return changed
+    }
+
+    fun lost(network: N) {
+        if (current == network) current = null
     }
 }

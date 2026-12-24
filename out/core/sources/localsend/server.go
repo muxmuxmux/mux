@@ -20,7 +20,7 @@ import (
 // The receiving side (localsend.md "Receiving"): one incoming session at a time, held open while
 // the user decides, then one upload per accepted file.
 
-// sessionIdle ends an accepted session that sees no upload for this long.
+// sessionIdle ends an accepted session that receives no upload bytes for this long.
 const sessionIdle = 5 * time.Minute
 
 // maxPINTries is how many wrong PINs a sender's address may give before it gets 429.
@@ -213,14 +213,15 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "Invalid body")
 			return
 		}
+		// Checked per file, before adding, so that huge sizes cannot wrap the total around.
+		if f.Size > MaxOfferBytes-total {
+			fail(w, http.StatusForbidden, "Too large")
+			return
+		}
 		f.FileName = cleanName(f.FileName)
 		total += f.Size
 		text = text && f.IsText()
 		files = append(files, f)
-	}
-	if total > MaxOfferBytes {
-		fail(w, http.StatusForbidden, "Too large")
-		return
 	}
 	sort.Slice(files, func(i, j int) bool {
 		if files[i].FileName != files[j].FileName {
@@ -301,7 +302,7 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 		s.tokens[f.ID], s.files[f.ID] = tok, f
 		resp.Files[f.ID] = tok
 	}
-	s.idle = time.AfterFunc(sessionIdle, func() { p.clearSession(s, "failed") })
+	s.idle = time.AfterFunc(p.opt.SessionIdle, func() { p.clearSession(s, "failed") })
 	p.mu.Unlock()
 	w.Header().Set(AcknowledgedHeader, acknowledgedByUser)
 	writeJSON(w, resp)
@@ -377,14 +378,21 @@ func (p *Peer) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.uploading[fileID] = true
-	s.idle.Reset(sessionIdle)
+	s.idle.Reset(p.opt.SessionIdle)
 	p.mu.Unlock()
 
-	path, err := p.receive(r.Body, f, s.stop)
+	// A long upload is not idle: arriving bytes keep the session.
+	path, err := p.receive(r.Body, f, s.stop, func() {
+		p.mu.Lock()
+		if p.in == s {
+			s.idle.Reset(p.opt.SessionIdle)
+		}
+		p.mu.Unlock()
+	})
 	p.mu.Lock()
 	delete(s.uploading, fileID)
 	if p.in == s {
-		s.idle.Reset(sessionIdle)
+		s.idle.Reset(p.opt.SessionIdle)
 	}
 	p.mu.Unlock()
 	switch {
@@ -420,13 +428,15 @@ var (
 )
 
 // receive writes one upload to a temp file, at most its declared size, and checks its SHA-256.
-func (p *Peer) receive(body io.Reader, f FileMeta, stop <-chan struct{}) (string, error) {
+// active is told, a few times per idle period, that bytes still arrive.
+func (p *Peer) receive(body io.Reader, f FileMeta, stop <-chan struct{}, active func()) (string, error) {
 	tmp, err := p.opt.TempFile()
 	if err != nil {
 		return "", err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, h), &stopReader{r: io.LimitReader(body, f.Size+1), stop: stop})
+	n, err := io.Copy(io.MultiWriter(tmp, h), &stopReader{r: io.LimitReader(body, f.Size+1), stop: stop,
+		active: active, every: p.opt.SessionIdle / 10})
 	cerr := tmp.Close()
 	if err == nil {
 		err = cerr
@@ -444,10 +454,14 @@ func (p *Peer) receive(body io.Reader, f FileMeta, stop <-chan struct{}) (string
 	return tmp.Name(), nil
 }
 
-// stopReader ends a copy when the session is cancelled.
+// stopReader ends a copy when the session is cancelled, and reports at most once per every that
+// bytes arrived.
 type stopReader struct {
-	r    io.Reader
-	stop <-chan struct{}
+	r      io.Reader
+	stop   <-chan struct{}
+	active func()
+	every  time.Duration
+	last   time.Time
 }
 
 func (s *stopReader) Read(b []byte) (int, error) {
@@ -456,7 +470,14 @@ func (s *stopReader) Read(b []byte) (int, error) {
 		return 0, errors.New("cancelled")
 	default:
 	}
-	return s.r.Read(b)
+	n, err := s.r.Read(b)
+	if n > 0 && s.active != nil {
+		if now := time.Now(); now.Sub(s.last) >= s.every {
+			s.last = now
+			s.active()
+		}
+	}
+	return n, err
 }
 
 func (p *Peer) handleCancel(w http.ResponseWriter, r *http.Request) {

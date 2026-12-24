@@ -353,9 +353,11 @@ func (s *Server) Clients(ctx context.Context) ([]*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	now := s.now()
 	s.mu.Lock()
 	for _, c := range cs {
-		_, c.Connected = s.connected[c.ID]
+		last, ok := s.connected[c.ID]
+		c.Connected = ok && (s.inflight[c.ID] > 0 || now.Sub(last) < connectedFor)
 	}
 	s.mu.Unlock()
 	if cs == nil {

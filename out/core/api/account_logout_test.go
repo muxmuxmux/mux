@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -21,6 +22,10 @@ import (
 
 func TestInstagramLogoutRetainsAccountAndHistory(t *testing.T) {
 	config := Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"instagram"}}
+	// New points the process's TMPDIR at this test's cache directory, which is gone once the test
+	// ends: without restoring it, every later test's t.TempDir fails.
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
 	start := func() *Core {
 		t.Helper()
 		c, err := New(config)

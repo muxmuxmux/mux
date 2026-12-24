@@ -268,11 +268,14 @@ class MuxAIBubbleStyle internal constructor(
  */
 data class MuxAIReplyLayout(
     val style: MuxAIBubbleStyle,
-    val blocks: List<MdBlock>,
+    val markdown: String,
     val placeholder: String?,
     /** A stored reply that is only emoji shows them large, without a bubble (views.md "Jumbo emoji"). */
     val jumbo: List<JumboPart>? = null,
-)
+) {
+    /** Parsed when first read: the row's Markdown view parses [markdown] itself. */
+    val blocks: List<MdBlock> by lazy { parseMarkdown(markdown, MdFlavor.Assistant) }
+}
 
 /**
  * [stored] is true once the reply is a stored item: only then can it turn into jumbo emoji, so a
@@ -280,7 +283,7 @@ data class MuxAIReplyLayout(
  */
 fun muxAIReplyLayout(view: MuxAIReplyView, stored: Boolean = false): MuxAIReplyLayout = MuxAIReplyLayout(
     style = MuxAIBubbleStyle.Reply,
-    blocks = parseMarkdown(view.markdown, MdFlavor.Assistant),
+    markdown = view.markdown,
     placeholder = if (view.markdown.isEmpty()) view.status?.text?.ifEmpty { null } else null,
     jumbo = if (stored && view.status == null) jumboEmoji(view.markdown) else null,
 )

@@ -240,6 +240,8 @@ func (i *Intent) UploadMediaStream(ctx context.Context, roomID id.RoomID, size i
 	}
 	hash, err := i.c.Blobs.PutFile(path)
 	if err != nil {
+		// The file was not moved into the store, and nothing else will delete it.
+		_ = os.Remove(path)
 		return "", nil, err
 	}
 	return i.c.Blobs.URI(hash), nil, nil
@@ -402,6 +404,10 @@ func bridgeInfo(state []*event.Event) *event.BridgeEventContent {
 	return nil
 }
 
+// roomCreationKey marks the state CreateRoom saves. saveState leaves the announcement of the
+// conversation to CreateRoom, which makes it once for the whole room.
+type roomCreationKey struct{}
+
 // CreateRoom creates the conversation of a portal and saves its initial state and members.
 func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id.RoomID, error) {
 	roomID := req.BeeperLocalRoomID
@@ -410,6 +416,17 @@ func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 	}
 	isSpace := req.CreationContent != nil && req.CreationContent["type"] == string(event.RoomTypeSpace)
 	storyRoom := i.c.isStoryRoom(roomID)
+	if !storyRoom {
+		// One announcement covers every state event and member saved below, also when a later
+		// step fails.
+		announce := ctx
+		defer func() {
+			if convID, _, err := i.c.Store.ConversationIDByNativeID(announce, string(roomID)); err == nil && convID != 0 {
+				i.c.Sink.ConversationChanged(announce, convID)
+			}
+		}()
+	}
+	ctx = context.WithValue(ctx, roomCreationKey{}, true)
 	if !isSpace {
 		kind := "group"
 		if storyRoom {
@@ -474,9 +491,6 @@ func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 		}
 	}
 	if !storyRoom {
-		if convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
-			i.c.Sink.ConversationChanged(ctx, convID)
-		}
 		i.c.Log.Debug().Stringer("room_id", roomID).Str("name", req.Name).Int("members", len(members)).Msg("Created room")
 	}
 	return roomID, nil

@@ -65,6 +65,9 @@ type Client struct {
 	// Observe, when set, receives each answer's rate limit per resource (the people pass's pacer).
 	Observe func(resource string, limit, remaining int, reset time.Time)
 
+	// reqMu runs the requests one at a time and is held across each. mu guards the state below and
+	// is never held across a request, so reading it does not wait for the network.
+	reqMu     sync.Mutex
 	mu        sync.Mutex
 	lastWrite time.Time
 	// Remaining and Reset are the last reported primary rate limit; -1 when unknown.
@@ -159,17 +162,20 @@ func (c *Client) do(ctx context.Context, r Request, comment bool) (*Response, er
 		}
 		return err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.reqMu.Lock()
+	defer c.reqMu.Unlock()
 	now := c.now()
-	if now.Before(c.blockedUntil) {
-		return nil, before(&RateLimitError{Until: c.blockedUntil})
+	c.mu.Lock()
+	blockedUntil, lastWrite := c.blockedUntil, c.lastWrite
+	c.mu.Unlock()
+	if now.Before(blockedUntil) {
+		return nil, before(&RateLimitError{Until: blockedUntil})
 	}
 	if r.Method == "" {
 		r.Method = http.MethodGet
 	}
 	if r.Method != http.MethodGet && !r.Query {
-		if wait := writeGap - now.Sub(c.lastWrite); wait > 0 {
+		if wait := writeGap - now.Sub(lastWrite); wait > 0 {
 			t := time.NewTimer(wait)
 			select {
 			case <-ctx.Done():
@@ -178,7 +184,9 @@ func (c *Client) do(ctx context.Context, r Request, comment bool) (*Response, er
 			case <-t.C:
 			}
 		}
+		c.mu.Lock()
 		c.lastWrite = c.now()
+		c.mu.Unlock()
 	}
 	url := r.Path
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
@@ -233,6 +241,8 @@ func (c *Client) do(ctx context.Context, r Request, comment bool) (*Response, er
 	if err != nil {
 		return nil, err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.noteLimits(resp.Header)
 	if v, ok := resp.Header["X-Oauth-Scopes"]; ok && resp.StatusCode != http.StatusUnauthorized {
 		c.scopes, c.scopesSeen = strings.Join(v, ","), true
@@ -322,8 +332,15 @@ func (c *Client) rateLimitUntil(h http.Header) time.Time {
 			return now.Add(time.Duration(s) * time.Second)
 		}
 	}
-	if h.Get("X-RateLimit-Remaining") == "0" && c.reset.After(now) {
-		return c.reset
+	if h.Get("X-RateLimit-Remaining") == "0" {
+		// The answer's own reset: GraphQL and search have windows of their own.
+		reset := c.reset
+		if n, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			reset = time.Unix(n, 0)
+		}
+		if reset.After(now) {
+			return reset
+		}
 	}
 	if c.backoff == 0 {
 		c.backoff = time.Minute
@@ -347,7 +364,7 @@ func (c *Client) GetJSON(ctx context.Context, path, etag string, v any) (*Respon
 	return resp, nil
 }
 
-// GraphQL runs one GraphQL query.
+// GraphQL runs one GraphQL query. An answer with errors is an error; v still gets its data.
 func (c *Client) GraphQL(ctx context.Context, query string, vars map[string]any, v any) error {
 	return c.graphQL(ctx, query, vars, v, false)
 }
@@ -375,6 +392,10 @@ func (c *Client) graphQL(ctx context.Context, query string, vars map[string]any,
 		}
 	}
 	if len(out.Errors) > 0 {
+		// A query can answer some of its fields beside the errors of others: v gets what answered.
+		if !comment && v != nil && len(out.Data) != 0 {
+			_ = json.Unmarshal(out.Data, v)
+		}
 		if out.Errors[0].Type == "RATE_LIMITED" {
 			c.mu.Lock()
 			until := c.rateLimitUntil(http.Header{})

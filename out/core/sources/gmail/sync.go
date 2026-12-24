@@ -279,10 +279,9 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 		}
 		lastRaw = ""
 	}
-	initial := last == 0
-	if a.opts.Provider.Network == IMAPNetwork {
-		initial = lastRaw == ""
-	}
+	initial := lastRaw == ""
+	// mb follows the server: a message can arrive while this pass runs.
+	empty := mb.Messages == 0
 	var metas []*meta
 	if initial {
 		if mb.Messages > 0 {
@@ -351,7 +350,8 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 		return err
 	}
 	a.retryAt = retry.next()
-	if maxUID > uint32(last) || (initial && a.opts.Provider.Network == IMAPNetwork) {
+	// The first pass of an empty mailbox saves a checkpoint too, so mail that arrives later is new.
+	if maxUID > uint32(last) || initial && (empty || a.opts.Provider.Network == IMAPNetwork) {
 		if err = st.SetSourceState(ctx, a.opts.AccountID, "last_uid", strconv.FormatUint(uint64(maxUID), 10)); err != nil {
 			return err
 		}

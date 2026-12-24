@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Exercise the packaged host with disposable data and no provider requests."""
+import atexit
 import json
 import os
 import pathlib
 import pwd
+import signal
 import socket
 import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 
@@ -75,8 +78,37 @@ def call(path, method, **params):
     return frame.get("result")
 
 
+STARTED = []
+
+
+def stop_started():
+    # A check can fail while its host still runs. The local updater treats any mux-host process
+    # as a running app, so none may outlive this script. Each host gets its own attempt: one that
+    # cannot be killed or reaped does not leave the others running.
+    for process in STARTED:
+        try:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+        except Exception as error:
+            print(f"smoke: could not stop fixture host {getattr(process, 'pid', '?')}: {error}",
+                  file=sys.stderr)
+
+
+def exit_on_terminate(signum, frame):
+    # SIGTERM's default action ends Python without its exit handlers, so the hosts would survive.
+    sys.exit(128 + signum)
+
+
+atexit.register(stop_started)
+if (threading.current_thread() is threading.main_thread()
+        and signal.getsignal(signal.SIGTERM) is signal.SIG_DFL):
+    signal.signal(signal.SIGTERM, exit_on_terminate)
+
+
 def start(root, mode="offline"):
     process = subprocess.Popen([HOST, "--synthetic", root, mode])
+    STARTED.append(process)
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         if process.poll() is not None:

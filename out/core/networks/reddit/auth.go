@@ -9,6 +9,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -156,17 +157,24 @@ func (rc *RedditConnector) mintToken(ctx context.Context, cookies map[string]str
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	client := &http.Client{
 		Timeout: 30 * time.Second,
-		// Each hop's cookies are kept, and the hops stay on Reddit.
+		// Each Reddit hop's cookies are kept. A hop to another site gets none of the account's
+		// cookies and adds none.
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return errors.New("too many redirects")
 			}
-			for _, c := range r.Response.Cookies() {
-				if c.Value != "" {
-					cookies[c.Name] = c.Value
+			if rc.onReddit(r.Response.Request.URL) {
+				for _, c := range r.Response.Cookies() {
+					if c.Value != "" {
+						cookies[c.Name] = c.Value
+					}
 				}
 			}
-			r.Header.Set("Cookie", cookieHeader(cookies))
+			if rc.onReddit(r.URL) {
+				r.Header.Set("Cookie", cookieHeader(cookies))
+			} else {
+				r.Header.Del("Cookie")
+			}
 			return nil
 		},
 		Transport: rc.transport(),
@@ -176,9 +184,11 @@ func (rc *RedditConnector) mintToken(ctx context.Context, cookies map[string]str
 		return chatToken{}, fmt.Errorf("couldn't reach Reddit's chat page: %w", err)
 	}
 	defer resp.Body.Close()
-	for _, c := range resp.Cookies() {
-		if c.Value != "" {
-			cookies[c.Name] = c.Value
+	if rc.onReddit(resp.Request.URL) {
+		for _, c := range resp.Cookies() {
+			if c.Value != "" {
+				cookies[c.Name] = c.Value
+			}
 		}
 	}
 	if isLoginPage(resp.Request.URL.Path) {
@@ -200,6 +210,17 @@ func (rc *RedditConnector) mintToken(ctx context.Context, cookies map[string]str
 		return chatToken{}, fmt.Errorf("%w (%v)", ErrSessionRejected, err)
 	}
 	return t, nil
+}
+
+// onReddit reports whether u is on the site WebURL names: its host, or another host of the same
+// domain, over the same scheme.
+func (rc *RedditConnector) onReddit(u *url.URL) bool {
+	base, err := url.Parse(rc.WebURL)
+	if err != nil || u == nil || u.Scheme != base.Scheme {
+		return false
+	}
+	host, site := strings.ToLower(u.Hostname()), strings.TrimPrefix(strings.ToLower(base.Hostname()), "www.")
+	return host == site || strings.HasSuffix(host, "."+site)
 }
 
 func isLoginPage(path string) bool {

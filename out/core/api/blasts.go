@@ -147,6 +147,8 @@ func (c *Core) saveBlastGroup(p blastGroupParams) (*blastGroup, error) {
 	}
 	members := make([]store.BlastMember, 0, len(p.Members))
 	seenKeys, seenThreads := map[string]bool{}, map[string]bool{}
+	// The saved members' threads, read once for the whole save and only when a member needs them.
+	var previousThreads []string
 	for _, m := range p.Members {
 		var row store.BlastMember
 		if index, ok := strings.CutPrefix(m.ThreadID, "missing:"); ok {
@@ -195,13 +197,17 @@ func (c *Core) saveBlastGroup(p blastGroupParams) (*blastGroup, error) {
 			}
 			seenThreads[canonical] = true
 			if previous != nil {
-				for _, old := range previous.Members {
-					oldThread, err := c.Store.BlastMemberThread(c.ctx, old.ThreadKey)
-					if err != nil {
-						return nil, err
+				if previousThreads == nil {
+					previousThreads = make([]string, len(previous.Members))
+					for i, old := range previous.Members {
+						if previousThreads[i], err = c.Store.BlastMemberThread(c.ctx, old.ThreadKey); err != nil {
+							return nil, err
+						}
 					}
+				}
+				for i, oldThread := range previousThreads {
 					if oldThread == canonical {
-						row = old
+						row = previous.Members[i]
 						break
 					}
 				}

@@ -424,16 +424,18 @@ func (c *Core) githubThread(convID int64) (*GitHubThread, error) {
 		Reason: ts.Reason, ReasonLabel: github.ReasonLabel(ts.Reason), Unread: ts.Unread, Done: ts.Done}, nil
 }
 
-// githubReason is a GitHub conversation's reason label, for notifications.
+// githubReason is a GitHub conversation's reason label, for the hub's rows and notifications. It
+// reads the thread's state from the conversation it is given, without loading it again.
 func (c *Core) githubReason(conv *store.Conversation) string {
-	if conv == nil || conv.Network != github.Network {
+	acc := c.githubAccount(conv)
+	if acc == nil {
 		return ""
 	}
-	t, err := c.githubThread(conv.ID)
-	if err != nil {
+	ts, _, err := acc.Thread(c.ctx, conv)
+	if err != nil || ts == nil {
 		return ""
 	}
-	return t.ReasonLabel
+	return github.ReasonLabel(ts.Reason)
 }
 
 // sendGitHub posts a reply comment; replyTo is the native ID of the item it quotes.

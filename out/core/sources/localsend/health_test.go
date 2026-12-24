@@ -422,3 +422,44 @@ func TestBackgroundListenerRetriesOnEvents(t *testing.T) {
 	peer.NetworkChanged()
 	waitUntil(t, "reopened on the network event", func() bool { return f.count() == 2 && reachable(peer.Port()) })
 }
+
+func TestFailedJoinWithNothingToJoinArmsNoRetryTimer(t *testing.T) {
+	wifi := netip.MustParsePrefix("127.0.0.1/24")
+	for name, next := range map[string]DiscoveryLink{
+		"link lost":          {},
+		"link without index": {Interface: "fixture-next", Network: 8, IPv4: wifi},
+	} {
+		t.Run(name, func(t *testing.T) {
+			const refused = 1 << 20
+			timers := &timerCounter{}
+			j := &joinFixture{bus: NewMemoryBus(), fail: refused}
+			peer := startPeer(t, 0, "Fictional phone", NewMemoryBus(), func(o *Options) {
+				o.Multicast = nil
+				o.ManagedLink = true
+				o.JoinMulticast = j.join
+				o.ScanHosts = func() []string { return nil }
+				o.Foreground = true
+				o.HealthInterval = time.Hour
+				o.RetryMin = time.Millisecond
+				o.RetryMax = 5 * time.Millisecond
+				o.NewTimer = timers.new
+			})
+			attempts := func() int {
+				j.mu.Lock()
+				defer j.mu.Unlock()
+				return refused - j.fail
+			}
+			// The join on the Wi-Fi link keeps failing and is retried with backoff.
+			peer.SetDiscoveryLink(DiscoveryLink{Interface: "fixture", Index: 1, Network: 7, IPv4: wifi})
+			waitUntil(t, "join retries on the link", func() bool { return attempts() >= 4 })
+			// The next link has nothing to join on, so no retry stays due until a later link.
+			peer.SetDiscoveryLink(next)
+			time.Sleep(30 * time.Millisecond)
+			joins, made := attempts(), timers.made.Load()
+			time.Sleep(100 * time.Millisecond)
+			if attempts() != joins || timers.made.Load()-made > 1 {
+				t.Fatalf("retried with nothing to join: joins %d -> %d, timers %d -> %d", joins, attempts(), made, timers.made.Load())
+			}
+		})
+	}
+}

@@ -132,6 +132,19 @@ class MuxVoicesTest {
     }
 
     @Test
+    fun aWaitForWifiLastsThroughReopeningTalk() = runTest {
+        val p = setup(FakeMuxPlatform().apply { meteredNow = true })
+        MuxVoices.requestDownload()
+        MuxVoices.waitForWifi()
+        MuxVoices.refresh()
+        assertEquals(MuxVoicesState.WaitingForWifi, MuxVoices.state)
+        p.meteredNow = false
+        p.unmetered!!.invoke()
+        advanceUntilIdle()
+        assertIs<MuxVoicesState.Installed>(MuxVoices.state)
+    }
+
+    @Test
     fun losingWifiPausesAndKeepsWhatWasSaved() = runTest {
         val p = setup()
         p.steps = listOf(20_000_000L, 50_000_000L)

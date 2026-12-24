@@ -160,6 +160,7 @@ fun OneTimeCodeBanner(api: Api, onOpen: (conversationId: Long, title: String) ->
     var tick by androidx.compose.runtime.remember { mutableStateOf(0L) }
     LaunchedEffect(code?.itemId) {
         while (code != null) {
+            AppForeground.await()
             tick = nowMillis()
             OneTimeCodeState.clearIfExpired(tick)
             if (OneTimeCodeState.current == null) break

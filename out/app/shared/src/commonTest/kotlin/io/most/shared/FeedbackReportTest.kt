@@ -124,4 +124,12 @@ class FeedbackReportTest {
         assertFalse(shakeMayOpen(listening = true, imeVisible = false, videoPlaying = true, sheetOpen = false))
         assertFalse(shakeMayOpen(listening = true, imeVisible = false, videoPlaying = false, sheetOpen = true))
     }
+
+    @Test
+    fun aFilesSizeIsItsContentInBytes() {
+        val text = FeedbackFile("report.txt", "Café for Alice\n")
+        assertEquals(text.content().size, text.size)
+        assertEquals(16, text.size)
+        assertEquals(3, FeedbackFile("screenshot.png", bytes = byteArrayOf(1, 2, 3)).size)
+    }
 }

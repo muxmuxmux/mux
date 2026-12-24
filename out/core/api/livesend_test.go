@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/networks"
+	"most/core/store"
 )
 
 // fakeLive records what a share sends, standing in for a network's live location sender.
@@ -222,10 +224,15 @@ func TestLeftoverLiveSharesStopped(t *testing.T) {
 	_ = c.Store.SetPref(ctx, liveShareScope, "live-old-2", rec("matrix", "mx-msg"))
 	_ = c.Store.SetPref(ctx, liveShareScope, "live-old-3", rec("whatsapp", "wa-msg")) // no sender any more
 	_ = c.Store.SetPref(ctx, liveShareScope, "live-bad", "{")
+	for _, network := range []string{"telegram", "matrix"} {
+		if err := c.Store.UpsertAccount(ctx, &store.Account{ID: network + ":1", Kind: "chat", Network: network}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	connected := false
+	var connected atomic.Bool
 	c.liveLoc.loginOf = func(string, string) *bridgev2.UserLogin {
-		if !connected {
+		if !connected.Load() {
 			return nil
 		}
 		return &bridgev2.UserLogin{}
@@ -239,7 +246,7 @@ func TestLeftoverLiveSharesStopped(t *testing.T) {
 	if len(left) != 3 {
 		t.Fatalf("three readable leftovers: %d", len(left))
 	}
-	go func() { time.Sleep(15 * time.Millisecond); connected = true }()
+	go func() { time.Sleep(15 * time.Millisecond); connected.Store(true) }()
 	c.stopLeftoverLiveShares(left)
 
 	if fakes["telegram"].stops[0] != "tg-msg" {
@@ -254,6 +261,76 @@ func TestLeftoverLiveSharesStopped(t *testing.T) {
 	}
 	if len(c.listLiveShares()) != 0 {
 		t.Fatal("no leftover becomes a running share")
+	}
+}
+
+// A Stop the network did not take leaves the share recorded, so the next start sends the stop
+// again: the share never stays live on the network with nothing left to end it.
+func TestLiveShareFailedStopStaysRecorded(t *testing.T) {
+	c, fakes := liveTestCore(t)
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := c.beginLiveShare(liveTo("telegram", 1, "tg"), 45, -75, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := fakes["telegram"]
+	setFailStop := func(fail bool) {
+		tg.mu.Lock()
+		defer tg.mu.Unlock()
+		tg.failStop = fail
+	}
+	setFailStop(true)
+	if err := c.stopLiveShare(info.ID); err == nil {
+		t.Fatal("a Stop the network refused reported success")
+	}
+	if len(c.listLiveShares()) != 0 {
+		t.Fatal("a share the user stopped is still listed")
+	}
+	if _, err := c.updateLiveShare(info.ID, 45.1, -75.1); err == nil {
+		t.Fatal("a share the user stopped took another position")
+	}
+	left := c.leftoverLiveShares()
+	if len(left) != 1 || left[info.ID].Msg != "msg-tg" {
+		t.Fatalf("the unstopped share lost its record: %v", left)
+	}
+
+	// The next start sends the stop, and only then forgets the share.
+	setFailStop(false)
+	c.stopLeftoverLiveShares(left)
+	if _, updates, stops := tg.count(); stops != 1 || updates != 0 {
+		t.Fatalf("stops %d updates %d after the next start", stops, updates)
+	}
+	if left := c.leftoverLiveShares(); len(left) != 0 {
+		t.Fatalf("a stopped share stays recorded: %v", left)
+	}
+}
+
+// A leftover share whose account was removed can never be stopped from here: it is forgotten at
+// once instead of being waited for at every start.
+func TestLeftoverLiveShareOfRemovedAccountForgotten(t *testing.T) {
+	c, fakes := liveTestCore(t)
+	c.liveLoc.loginOf = func(string, string) *bridgev2.UserLogin { return nil }
+	rec, _ := json.Marshal(liveShareRecord{Network: "telegram", AccountID: "telegram:1", PortalID: "room", Msg: "tg-msg", ConversationID: 1})
+	if err := c.Store.SetPref(c.ctx, liveShareScope, "live-old", string(rec)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.stopLeftoverLiveShares(c.leftoverLiveShares())
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a removed account's share was waited for")
+	}
+	if left := c.leftoverLiveShares(); len(left) != 0 {
+		t.Fatalf("a removed account's share stays recorded: %v", left)
+	}
+	if _, _, stops := fakes["telegram"].count(); stops != 0 {
+		t.Fatalf("a stop went out without the share's account: %d", stops)
 	}
 }
 

@@ -164,6 +164,7 @@ internal fun HubScreen(
         launch { api.client.events.collect { if (it.type() in AccountListEvents) again.trySend(Unit) } }
         launch { while (true) { delay(5 * 60_000L); AppForeground.await(); again.trySend(Unit) } }
         for (u in again) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             try { accounts = api.accounts() } catch (e: Exception) { e.rethrowCancellation() }
             delay(2_000) // Google Photos progress arrives often while a part is read
         }

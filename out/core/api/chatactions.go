@@ -52,8 +52,6 @@ func (c *Core) muteChat(convID int64, muted bool) error {
 	if err != nil {
 		return err
 	}
-	// A share in the chat ends with it, sending the network's stop first (location-sharing.md "Sending").
-	_ = c.stopLiveSharesWhere(func(s *liveShare) bool { return s.ConversationID == convID })
 	f, err := c.features(convID)
 	if err != nil {
 		return err
@@ -118,6 +116,8 @@ func (c *Core) deleteChat(convID int64) error {
 			return err
 		}
 	}
+	// A share in the chat ends with it, sending the network's stop first (location-sharing.md "Sending").
+	_ = c.stopLiveSharesWhere(func(s *liveShare) bool { return s.ConversationID == convID })
 	if r, rerr := c.chatRoom(convID); rerr == nil && c.canCloseDM(r) {
 		// Discord's connector has no delete-chat handler; mux closes the DM through its session.
 		err = networks.CloseDM(c.ctx, r.conv.Network, r.login, r.portal.PortalKey)

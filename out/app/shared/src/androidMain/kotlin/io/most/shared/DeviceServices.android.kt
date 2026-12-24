@@ -32,7 +32,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -53,18 +55,31 @@ private val tileSlots = Semaphore(2)
 private val nominatimLock = Mutex()
 private var nominatimLast = 0L
 
-private fun httpGet(url: String, accept: String = "*/*"): ByteArray? {
+/** A response body longer than [maxBytes] is abandoned, not buffered. */
+private fun httpGet(url: String, accept: String = "*/*", maxBytes: Long = Long.MAX_VALUE): ByteArray? {
     val conn = URL(url).openConnection() as HttpURLConnection
     return try {
         conn.connectTimeout = 10_000
         conn.readTimeout = 15_000
         conn.setRequestProperty("User-Agent", UserAgent)
         conn.setRequestProperty("Accept", accept)
-        if (conn.responseCode != 200) null else conn.inputStream.use { it.readBytes() }
+        if (conn.responseCode != 200) null else conn.inputStream.use { it.readAtMost(maxBytes) }
     } catch (e: Exception) {
         null
     } finally {
         conn.disconnect()
+    }
+}
+
+/** The whole stream, or null as soon as it proves longer than [maxBytes]. */
+internal fun InputStream.readAtMost(maxBytes: Long): ByteArray? {
+    val body = ByteArrayOutputStream()
+    val chunk = ByteArray(64 * 1024)
+    while (true) {
+        val n = read(chunk)
+        if (n < 0) return body.toByteArray()
+        if (body.size().toLong() + n > maxBytes) return null
+        body.write(chunk, 0, n)
     }
 }
 
@@ -101,7 +116,10 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
         if (!Geocoder.isPresent()) return null
         val g = Geocoder(context, Locale.getDefault())
         return withTimeoutOrNull(8_000) {
-            suspendCancellableCoroutine { cont -> runCatching { g.block { cont.resume(it) } }.onFailure { cont.resume(emptyList()) } }
+            // Before Android 13 the lookup blocks its thread, so it never runs on the caller's.
+            withContext(Dispatchers.IO) {
+                suspendCancellableCoroutine { cont -> runCatching { g.block { cont.resume(it) } }.onFailure { cont.resume(emptyList()) } }
+            }
         }
     }
 
@@ -251,7 +269,7 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
         val ticket = storage.budget.read(storage.linkImages, name)
         fun decode(bytes: ByteArray) = loadSampledImage(maxSize) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
         ticket.data?.takeIf { it.fresh(maxAgeMs) }?.let { decode(it.bytes) }?.let { return@withContext it }
-        val bytes = httpGet(url, "image/*")?.takeIf { it.size <= 5 * MiB } ?: return@withContext null
+        val bytes = httpGet(url, "image/*", maxBytes = 5 * MiB) ?: return@withContext null
         decode(bytes)?.also { storage.budget.write(storage.linkImages, name, bytes, ticket) }
     }
 

@@ -66,6 +66,9 @@ type langModel struct {
 	// client fetches the files; tests point base at their own server.
 	client *http.Client
 	base   string
+	// step is held while a run's step runs. A stopped run can still be preparing, so the next run
+	// waits for it before it writes the same download files.
+	step sync.Mutex
 }
 
 func (c *Core) lmDir() string { return filepath.Join(c.cfg.DataDir, "models") }
@@ -132,7 +135,7 @@ func (c *Core) syncLanguageModel() {
 		ctx, cancel := context.WithCancel(c.ctx)
 		c.lm.cancel, c.lm.state = cancel, lmPreparing
 		c.lm.mu.Unlock()
-		c.runLM(ctx, func(context.Context) error { return c.loadLM(path) })
+		c.runLM(ctx, func(ctx context.Context) error { return c.loadLM(ctx, path) })
 		return
 	}
 	if !c.lmNetworkOK() {
@@ -148,29 +151,34 @@ func (c *Core) syncLanguageModel() {
 }
 
 // runLM runs one step of the model's preparation on its own goroutine and records how it ended.
+// Steps run one at a time.
 func (c *Core) runLM(ctx context.Context, step func(context.Context) error) {
 	c.peopleWG.Add(1)
 	go func() {
 		defer c.peopleWG.Done()
-		err := step(ctx)
+		c.lm.step.Lock()
+		err := ctx.Err()
+		if err == nil {
+			err = step(ctx)
+		}
 		c.lm.mu.Lock()
-		c.lm.cancel = nil
-		switch {
-		case err == nil:
-			c.lm.state, c.lm.err = lmReady, ""
-		case ctx.Err() != nil:
-			// Stopped: turned off, off Wi-Fi or shutting down; a later sync decides again.
-			if c.lm.state != lmOff {
-				c.lm.state = lmWaiting
+		// Stopped: turned off, off Wi-Fi or shutting down. Whoever stopped the run recorded the
+		// state under this lock, and a later run may own it by now, so this one leaves it alone.
+		stopped := ctx.Err() != nil
+		if !stopped {
+			c.lm.cancel = nil
+			if err == nil {
+				c.lm.state, c.lm.err = lmReady, ""
+			} else {
+				c.lm.state, c.lm.err = lmFailed, err.Error()
 			}
-		default:
-			c.lm.state, c.lm.err = lmFailed, err.Error()
 		}
 		c.lm.mu.Unlock()
-		if err != nil && ctx.Err() == nil {
+		c.lm.step.Unlock()
+		if err != nil && !stopped {
 			c.log.Warn().Err(err).Msg("Reply language model failed")
 		}
-		if err == nil {
+		if err == nil && !stopped {
 			c.lmChanged()
 		} else {
 			c.publish(map[string]any{"type": "replies.changed"})
@@ -192,7 +200,9 @@ func (c *Core) lmChanged() {
 	}
 }
 
-func (c *Core) loadLM(path string) error {
+// loadLM reads the model's file and puts the model in use, unless ctx ended while it read: a run
+// stopped by turning the model off must not bring it back.
+func (c *Core) loadLM(ctx context.Context, path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -205,7 +215,13 @@ func (c *Core) loadLM(path string) error {
 		return err
 	}
 	c.lm.mu.Lock()
-	c.lm.model = m
+	// The run is stopped under this lock, so the check and the assignment are one step.
+	if err = ctx.Err(); err != nil {
+		c.lm.mu.Unlock()
+		return err
+	}
+	// A load at start runs outside runLM, so the state is recorded with the model.
+	c.lm.model, c.lm.state, c.lm.err = m, lmReady, ""
 	c.lm.mu.Unlock()
 	c.log.Info().Int("tokens", m.Tokens()).Msg("Reply language model loaded")
 	return nil
@@ -247,6 +263,11 @@ func (c *Core) downloadLM(ctx context.Context, path string) error {
 		before += f.size
 	}
 	c.lm.mu.Lock()
+	// A run stopped as its last file arrived keeps the state its stop recorded.
+	if err := ctx.Err(); err != nil {
+		c.lm.mu.Unlock()
+		return err
+	}
 	c.lm.state = lmPreparing
 	c.lm.mu.Unlock()
 	c.publish(map[string]any{"type": "replies.changed"})
@@ -277,7 +298,7 @@ func (c *Core) downloadLM(ctx context.Context, path string) error {
 		return err
 	}
 	c.log.Info().Int("tokens", n).Msg("Reply language model prepared")
-	return c.loadLM(path)
+	return c.loadLM(ctx, path)
 }
 
 // errPinned is a downloaded file whose size or hash is not the pinned one.

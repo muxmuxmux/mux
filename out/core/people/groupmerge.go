@@ -542,6 +542,9 @@ func (e *Engine) SplitGroup(ctx context.Context, convID int64) (*Change, error) 
 		from = append(from, n)
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
 	if err = e.appendOp(ctx, OpGroupSplit, OpArgs{ConvOff: []string{native}, ConvFrom: from}); err != nil {
 		return nil, err
 	}

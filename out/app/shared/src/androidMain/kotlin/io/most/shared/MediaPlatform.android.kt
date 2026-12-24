@@ -105,11 +105,14 @@ private fun describe(file: File, mime: String, name: String): PickedFile {
         }
         mime.startsWith("video/") || mime.startsWith("audio/") -> runCatching {
             MediaMetadataRetriever().apply {
-                setDataSource(file.path)
-                w = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-                h = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                dur = extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
-                release()
+                try {
+                    setDataSource(file.path)
+                    w = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    h = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    dur = extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
+                } finally {
+                    release()
+                }
             }
         }
     }

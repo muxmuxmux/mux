@@ -579,3 +579,13 @@ func TestNewSignInCancelsUnfinishedAttempt(t *testing.T) {
 		t.Fatalf("first attempt: %v", err)
 	}
 }
+
+func TestLongProviderTextIsCutBetweenCharacters(t *testing.T) {
+	// A one-byte letter, then two-byte letters: the 300-byte limit falls inside a letter.
+	if got, want := trim("x"+strings.Repeat("ž", 400)), "x"+strings.Repeat("ž", 149)+"…"; got != want {
+		t.Fatalf("trim = %q", got)
+	}
+	if got := trim("  access_denied  "); got != "access_denied" {
+		t.Fatalf("short text = %q", got)
+	}
+}

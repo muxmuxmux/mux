@@ -29,6 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 // Add more sources (graph.md "Add more sources"): the sources that feed the people graph and are
@@ -140,14 +143,24 @@ const val GraphGrowthText = "Your graph grows from group chats, emails, meetings
 @Composable
 internal fun rememberAccountsList(api: Api): List<Account> {
     var accounts by remember(api) { mutableStateOf<List<Account>>(emptyList()) }
-    LaunchedEffect(api) {
-        suspend fun load() {
-            try { accounts = api.accounts() } catch (e: Exception) { e.rethrowCancellation() }
-        }
-        load()
-        api.client.events.collect { if (it.type() in AccountListEvents) load() }
-    }
+    LaunchedEffect(api) { followAccountsList(api) { accounts = it } }
     return accounts
+}
+
+/**
+ * Hands [accept] the accounts now and after every account change. Changes that arrive during a read
+ * or while the app is in the background share one read.
+ */
+internal suspend fun followAccountsList(api: Api, accept: (List<Account>) -> Unit): Nothing = coroutineScope {
+    val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
+    launch {
+        for (u in again) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            again.tryReceive() // this read also covers a change that arrived during the wait
+            try { accept(api.accounts()) } catch (e: Exception) { e.rethrowCancellation() }
+        }
+    }
+    api.client.events.collect { if (it.type() in AccountListEvents) again.trySend(Unit) }
 }
 
 @Composable

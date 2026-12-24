@@ -82,6 +82,8 @@ func (s *Store) threadParticipantsInScope(ctx context.Context, conversationIDs [
 		for _, id := range batch {
 			args = append(args, id)
 		}
+		// The unary plus keeps the account index out of the item lookup, so each conversation reads
+		// its own items by the conversation index and not every item of its account.
 		rows, err := s.DB.QueryContext(ctx, `
 			SELECT c.id, COALESCE(p.id, -i.id),
 				COALESCE(CASE WHEN ? THEN NULLIF(p.display_name, '') END, NULLIF(i.display_name, ''),
@@ -93,7 +95,7 @@ func (s *Store) threadParticipantsInScope(ctx context.Context, conversationIDs [
 						AND it.sender_identity_id = i.id THEN `+selectedEmailSenderLogoSQL+` END), ''),
 				CASE WHEN MAX(it.kind = 'email') = 1 AND INSTR(i.native_id, '@') > 0 THEN LOWER(i.native_id) ELSE '' END
 			FROM most_conversation c
-			JOIN most_item it ON it.conversation_id = c.id AND it.account_id = c.account_id
+			JOIN most_item it ON it.conversation_id = c.id AND +it.account_id = c.account_id
 			LEFT JOIN most_item_identity ii ON it.kind = 'email' AND ii.item_id = it.id AND ii.role IN ('from', 'to', 'cc')
 			JOIN most_identity i ON i.id = CASE it.kind WHEN 'email' THEN ii.identity_id ELSE it.sender_identity_id END
 			JOIN most_account a ON a.id = c.account_id

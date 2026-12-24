@@ -437,7 +437,13 @@ func (c *Core) copyIntoBlobs(path string) (string, error) {
 		os.Remove(tmp.Name())
 		return "", err
 	}
-	return c.blobs.PutFile(tmp.Name())
+	hash, err := c.blobs.PutFile(tmp.Name())
+	if err != nil {
+		// The store leaves a file it could not take in the staging folder.
+		os.Remove(tmp.Name())
+		return "", err
+	}
+	return hash, nil
 }
 
 // sendLocation sends a point; name is an optional label.

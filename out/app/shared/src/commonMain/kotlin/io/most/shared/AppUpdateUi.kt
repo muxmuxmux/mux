@@ -84,7 +84,7 @@ fun AppUpdateRows(
         AppUpdateState.Status.UpToDate -> "mux is up to date" + (state.lastCheckMs?.let { " · " + checkedAgo(it) } ?: "")
         AppUpdateState.Status.Failed -> state.error ?: "The check failed"
         AppUpdateState.Status.Idle -> state.lastCheckMs?.let(::checkedAgo) ?: "Not checked yet"
-        else -> state.offer?.let { "Version ${it.version} is available" } ?: ""
+        else -> state.checkError ?: state.offer?.let { "Version ${it.version} is available" } ?: ""
     }
     row("Check for updates", summary) { scope.launch { updater.check() } }
     switchRow("Automatically check for updates", "Every few hours, from GitHub Releases", state.autoCheck) { updater.setAutoCheck(it) }

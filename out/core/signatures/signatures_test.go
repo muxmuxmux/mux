@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -285,4 +286,62 @@ func keys(m map[string]*Suggestion) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// TestInterruptedPassCountsEachEmailOnce: a pass that is cancelled part way keeps its place, so
+// the emails it had read are not counted again by the next one, neither history nor new mail.
+func TestInterruptedPassCountsEachEmailOnce(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(f.ctx)
+	reads := 0
+	// The cached message is looked up at the start of each read: cancel during the second one.
+	e := &Engine{St: f.st, Raw: func(string) ([]byte, error) {
+		if reads++; reads == 2 {
+			cancel()
+		}
+		return nil, errors.New("not cached")
+	}}
+	messages := func() (n int) {
+		t.Helper()
+		if err := f.st.DB.QueryRow(`SELECT COALESCE(SUM(messages), 0) FROM most_signature_sender WHERE address = 'bob@example.com'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	interrupted := func() {
+		t.Helper()
+		if _, err := f.st.DB.Exec(`UPDATE most_item SET blob_ref = 'raw' WHERE kind = 'email'`); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel = context.WithCancel(f.ctx)
+		reads = 0
+		if res, err := e.Pass(ctx, true, 10); !errors.Is(err, context.Canceled) || res.Read != 1 {
+			t.Fatalf("interrupted pass: %+v, %v", res, err)
+		}
+	}
+
+	for i := 0; i < 3; i++ {
+		f.email(bob, "", false, fmt.Sprintf("Old note %d.", i)+bobSig)
+	}
+	interrupted()
+	if res := f.pass(e); res.Read != 2 {
+		t.Errorf("after an interrupted backfill read %d, want the 2 emails left", res.Read)
+	}
+	if n := messages(); n != 3 {
+		t.Errorf("history: %d messages counted, want 3", n)
+	}
+
+	for i := 0; i < 3; i++ {
+		f.email(bob, "", false, fmt.Sprintf("New note %d.", i)+bobSig)
+	}
+	interrupted()
+	if res := f.pass(e); res.Read != 2 {
+		t.Errorf("after an interrupted pass over new mail read %d, want the 2 emails left", res.Read)
+	}
+	if n := messages(); n != 6 {
+		t.Errorf("new mail: %d messages counted, want 6", n)
+	}
+	if s := f.suggestions(e, "bob@example.com")["phone|+16135550142"]; s == nil || s.Emails != 6 {
+		t.Errorf("phone evidence %+v, want 6 emails", s)
+	}
 }

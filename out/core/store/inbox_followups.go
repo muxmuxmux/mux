@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -92,6 +94,11 @@ func (s *Store) SearchInboxFollowups(ctx context.Context, profile string, past, 
 	if past {
 		column, predicate = "closed_ts", "closed_ts <> 0"
 	}
+	// SQLite lowercases only ASCII letters, so a query with any other letter is matched here.
+	sqlQuery, sqlLimit, unicodeQuery := query, limit, inboxFollowupQueryNeedsFold(query)
+	if unicodeQuery {
+		query, sqlQuery, sqlLimit = strings.ToLower(query), "", -1
+	}
 	rows, err := s.queryer().QueryContext(ctx, `SELECT id, revision, activity_ts, snapshot FROM most_inbox_followup
 		WHERE profile_id = ? AND `+predicate+` AND
 		(? = '' OR instr(lower(title), ?) > 0 OR instr(lower(progress), ?) > 0
@@ -101,20 +108,45 @@ func (s *Store) SearchInboxFollowups(ctx context.Context, profile string, past, 
         AND (NOT ? OR EXISTS(SELECT 1 FROM most_followup_entry e
          WHERE e.followup_id=most_inbox_followup.id AND e.sequence>most_inbox_followup.read_through))
 		AND (? = 0 OR (`+column+`,id) < (?,?))
-		ORDER BY `+column+` DESC,id DESC LIMIT ?`, profile, query, query, query, query, query, from, from, to, to, unreadOnly, beforeID, beforeTS, beforeID, limit)
+		ORDER BY `+column+` DESC,id DESC LIMIT ?`, profile, sqlQuery, sqlQuery, sqlQuery, sqlQuery, sqlQuery, from, from, to, to, unreadOnly, beforeID, beforeTS, beforeID, sqlLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	results := make([]InboxFollowup, 0)
 	for rows.Next() {
+		if unicodeQuery && limit >= 0 && len(results) >= limit {
+			break
+		}
 		f, err := scanInboxFollowup(rows)
 		if err != nil {
 			return nil, err
 		}
+		if unicodeQuery && !inboxFollowupMatchesFolded(f.InboxFollowupState, query) {
+			continue
+		}
 		results = append(results, f)
 	}
 	return results, rows.Err()
+}
+
+func inboxFollowupQueryNeedsFold(query string) bool {
+	for i := range len(query) {
+		if query[i] >= utf8.RuneSelf {
+			return true
+		}
+	}
+	return false
+}
+
+// inboxFollowupMatchesFolded looks for an already lowercased query in the searched fields.
+func inboxFollowupMatchesFolded(f InboxFollowupState, query string) bool {
+	for _, field := range []string{f.Title, f.Progress, f.Content, f.Summary} {
+		if strings.Contains(strings.ToLower(field), query) {
+			return true
+		}
+	}
+	return false
 }
 
 // AnalyzerUnredactedItem applies the timeline redaction check in the caller's transaction.

@@ -99,7 +99,9 @@ func TestPeopleCompareScopesEveryEvidenceSource(t *testing.T) {
 	for _, p := range []fixturePerson{a, b, d} {
 		must(c.Store.AddItemIdentity(ctx, mixed.ID, p.identity, "to"))
 	}
-	mailID, _, err := c.Store.EnsureConversation(ctx, "compare-saved-email", workAccount, "email")
+	// An email thread to two people is a group thread to the regrouping pass as well, so a pass
+	// that runs during the test leaves the fixture as it is.
+	mailID, _, err := c.Store.EnsureConversation(ctx, "compare-saved-email", workAccount, "email_thread")
 	must(err)
 	_, err = c.Store.DB.ExecContext(ctx, "UPDATE most_conversation SET title=?, thread_kind='group' WHERE id=?",
 		"Public Fixture Mail Group", mailID)

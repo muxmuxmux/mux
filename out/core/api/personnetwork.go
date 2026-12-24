@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"most/core/networks"
 	"most/core/store"
@@ -79,7 +80,12 @@ func (c *Core) logPersonNetworkAction(conv *store.Conversation, kind string, res
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(s, "\n")
 	if len(s) > 200 {
-		s = s[:200]
+		// Stop at a character boundary: the detail is stored and shown as text.
+		end := 200
+		for end > 0 && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		s = s[:end]
 	}
 	return s
 }

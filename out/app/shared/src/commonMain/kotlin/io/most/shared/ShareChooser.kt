@@ -320,6 +320,7 @@ private fun ShareReview(
     var text by remember { mutableStateOf(content.text) }
     val states = remember { mutableStateMapOf<String, ShareSendState>() }
     var sending by remember { mutableStateOf(false) }
+    var openError by remember { mutableStateOf<String?>(null) }
     val finished = states.isNotEmpty() && states.values.none { it == ShareSendState.Sending || it == ShareSendState.Ready }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -347,6 +348,8 @@ private fun ShareReview(
             modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(horizontal = 16.dp, vertical = 8.dp))
         if (content.files.isNotEmpty()) Text(shareSummary(content.copy(text = "")), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+        openError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 16.dp)) }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(rows, key = { it.key }) { row ->
                 val route = routes[row.key]
@@ -378,8 +381,8 @@ private fun ShareReview(
                             // Opening hands over what was shared, as a single choice would, for the user to send there.
                             val leftover = if (state is ShareSendState.Failed && route?.reviewBlock == null) content.copy(text = "", files = emptyList())
                                 else content.copy(text = text)
-                            api.openShared(leftover, row.destination, draftProfile)
-                            onDone()
+                            openError = runAction { api.openShared(leftover, row.destination, draftProfile) }
+                            if (openError == null) onDone()
                         }
                     }) { Text(if (blocked) "Open" else "Open chat") }
                 }

@@ -48,25 +48,59 @@ class ReplyReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                AndroidCore.ensureStarted(context)
-                AndroidCore.call("channel.send", buildJsonObject {
-                    put("conversation_id", conversationId)
-                    put("text", text)
-                    put("mux_ai_read_only", true)
-                })
-                // Keep the sent line visible while clearing the local notification. A chat's
-                // provider receipt is tied to its confirmed outgoing post by Core.
-                Notifications.addOwnReply(context, conversationId, text)
-                AndroidCore.call("channel.mark_read", buildJsonObject {
-                    put("conversation_id", conversationId)
-                    put("after_notification_reply", true)
-                })
-            } catch (e: Exception) {
-                Log.w("most", "Reply failed", e)
-                Notifications.replyFailed(context, conversationId, e.message ?: "send failed")
+                deliverNotificationReply(
+                    send = {
+                        AndroidCore.ensureStarted(context)
+                        AndroidCore.call("channel.send", buildJsonObject {
+                            put("conversation_id", conversationId)
+                            put("text", text)
+                            put("mux_ai_read_only", true)
+                        })
+                    },
+                    // Keep the sent line visible while clearing the local notification. A chat's
+                    // provider receipt is tied to its confirmed outgoing post by Core.
+                    sent = { Notifications.addOwnReply(context, conversationId, text) },
+                    markRead = {
+                        AndroidCore.call("channel.mark_read", buildJsonObject {
+                            put("conversation_id", conversationId)
+                            put("after_notification_reply", true)
+                        })
+                    },
+                    notSent = { e ->
+                        Log.w("most", "Reply failed", e)
+                        Notifications.replyFailed(context, conversationId, e.message ?: "send failed")
+                    },
+                    notMarkedRead = { e -> Log.w("most", "Mark read after reply failed", e) },
+                )
             } finally {
                 pending.finish()
             }
         }
+    }
+}
+
+/**
+ * The steps of an inline reply. Only a failed send is reported as a reply that was not sent: once
+ * the send went through, a failure to mark the conversation read must not read as a failed reply,
+ * which would invite sending the same text twice.
+ */
+internal suspend fun deliverNotificationReply(
+    send: suspend () -> Unit,
+    sent: () -> Unit,
+    markRead: suspend () -> Unit,
+    notSent: (Exception) -> Unit,
+    notMarkedRead: (Exception) -> Unit,
+) {
+    try {
+        send()
+    } catch (e: Exception) {
+        notSent(e)
+        return
+    }
+    try {
+        sent()
+        markRead()
+    } catch (e: Exception) {
+        notMarkedRead(e)
     }
 }

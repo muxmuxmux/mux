@@ -53,6 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -506,6 +508,20 @@ object McpGlyphs {
 
 // ---- the server panel ----
 
+/**
+ * Runs a screen's [load], which restarts on every MCP event, and hands a failure's message to
+ * [onError]. A load cancelled by the next one is not a failure; a call that times out inside the
+ * load is one.
+ */
+internal suspend fun mcpScreenLoad(onError: (String?) -> Unit, load: suspend () -> Unit) {
+    try {
+        load()
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        onError(e.message)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> Unit, onOpenActivityLog: () -> Unit) {
@@ -525,11 +541,11 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
         if (hooks?.consumeStoppedNotice() == true) error = "The system stopped Background access. Turn it on again to keep serving."
     }
     LaunchedEffect(api, reload) {
-        runCatching {
+        mcpScreenLoad({ error = it }) {
             status = api.mcpStatus()
             clients = api.mcpClients()
             oauth = api.mcpOAuthPending()
-        }.onFailure { error = it.message }
+        }
     }
     LaunchedEffect(api) {
         api.client.events.collect { e ->
@@ -880,11 +896,11 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api, clientId, reload) {
-        runCatching {
+        mcpScreenLoad({ error = it }) {
             client = api.mcpClients().firstOrNull { it.id == clientId }
             entries = api.mcpActivity(clientId)
             proposals = api.mcpProposals(clientId).filter { it.open() }
-        }.onFailure { error = it.message }
+        }
     }
     LaunchedEffect(api, clientId) {
         api.client.events.collect { e ->

@@ -477,14 +477,16 @@ func (a *Account) Thread(ctx context.Context, conv *store.Conversation) (*Thread
 func (a *Account) Poll(ctx context.Context) error {
 	st := a.opts.Store
 	now := a.opts.Now()
+	// An attempt that fails before it reaches GitHub still counts for the cadence: the next one
+	// waits its turn rather than running at once.
+	a.mu.Lock()
+	a.lastPoll = now
+	a.mu.Unlock()
 	var in inboxState
 	if _, err := st.SourceStateJSON(ctx, a.opts.AccountID, inboxKey, &in); err != nil {
 		return err
 	}
 	full := !in.Initialized || now.Sub(time.UnixMilli(in.LastFull)) >= fullEvery
-	a.mu.Lock()
-	a.lastPoll = now
-	a.mu.Unlock()
 
 	q := url.Values{"all": {"true"}, "per_page": {"50"}}
 	if full {
@@ -531,6 +533,8 @@ func (a *Account) Poll(ctx context.Context) error {
 	if err = json.Unmarshal(resp.Body, &list); err != nil {
 		return fmt.Errorf("decode notifications: %w", err)
 	}
+	// The conditional request is the first page's, so its Last-Modified is the one to send back.
+	lastModified := resp.LastModified
 	complete := true
 	pages := 1
 	for next := nextLink(resp.Header); next != ""; next = nextLink(resp.Header) {
@@ -598,7 +602,7 @@ func (a *Account) Poll(ctx context.Context) error {
 		}
 	}
 	a.lookupEmails(ctx, users)
-	in.LastModified = resp.LastModified
+	in.LastModified = lastModified
 	if firstErr != nil {
 		// Refetch everything next time rather than skip the failed threads.
 		in.LastModified = ""

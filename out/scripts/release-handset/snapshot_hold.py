@@ -34,8 +34,9 @@ def hold(adb, pkg):
     """Suspend pkg for the duration of the block, and always unsuspend it afterwards."""
     if suspended(adb, pkg):
         raise HoldError(f"{pkg} is already suspended; refusing to take over an existing suspension")
-    result = adb("shell", "pm", "suspend", "--user", "0", pkg, timeout=30, check=False)
     try:
+        # The phone can apply the suspension even when this call times out or is interrupted.
+        result = adb("shell", "pm", "suspend", "--user", "0", pkg, timeout=30, check=False)
         if result.returncode != 0 or not suspended(adb, pkg):
             raise HoldError(f"could not suspend {pkg} for the snapshot")
         yield

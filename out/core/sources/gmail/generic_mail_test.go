@@ -207,6 +207,79 @@ func TestPOP3UIDLSurvivesRenumberAndKeepsLocalState(t *testing.T) {
 	}
 }
 
+// TestPOP3UnreadableMessageDoesNotBlockLaterMail: a message whose MIME does not parse becomes a
+// placeholder, is not retrieved again, and the messages after it still arrive.
+func TestPOP3UnreadableMessageDoesNotBlockLaterMail(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	tlsServer, tlsClient := testMailTLS(t)
+	bad := []byte("This line is not a header\r\nFrom: bob@example.com\r\nSubject: Broken\r\n\r\nBody\r\n")
+	var mu sync.Mutex
+	messages := []popFixture{
+		{"fixture-before", mkMail("alice@example.com", exampleLogin, "", "Before", "pop-before@example.com", "", "First")},
+		{"fixture-bad", bad},
+		{"fixture-after", mkMail("alice@example.com", exampleLogin, "", "After", "pop-after@example.com", "", "Third")},
+	}
+	addr, log := newPOP3Fixture(t, tlsServer, func() []popFixture {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(messages)
+	})
+	st := openStore(t)
+	sink := &testSink{}
+	opts := Options{AccountID: "pop3:fixture", Address: exampleLogin, Provider: POP3Provider, POP3Addr: addr,
+		Auth: AppPassword{Username: exampleLogin, Password: examplePassword}, Store: st,
+		Blobs: &memBlobs{}, Sink: sink, Log: zerolog.Nop(), TLSConfig: tlsClient}
+	if err := st.UpsertAccount(ctx, &store.Account{ID: opts.AccountID, Kind: "email", Network: POP3Network}); err != nil {
+		t.Fatal(err)
+	}
+	a := New(opts)
+	if more, err := a.pollPOP3(ctx); more || err != nil {
+		t.Fatalf("an unparseable message failed the poll: more=%v err=%v", more, err)
+	}
+	subjects := func() []string {
+		var out []string
+		for _, it := range sink.added {
+			p, err := DecodePayload(it.Payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, p.Subject)
+		}
+		return out
+	}
+	if got := subjects(); !slices.Equal(got, []string{"Before", unreadableTitle, "After"}) {
+		t.Fatalf("stored %v around the unreadable message", got)
+	}
+	placeholder := sink.added[1]
+	p, err := DecodePayload(placeholder.Payload)
+	if err != nil || !p.Unreadable || p.RawSize == 0 || strings.Contains(p.Text, "Broken") || sink.notified[placeholder.NativeID] {
+		t.Fatalf("wrong placeholder: %+v, %v", p, err)
+	}
+	convID, _, err := st.ConversationIDByNativeID(ctx, "pop3:fixture/thread/unreadable/INBOX")
+	if err != nil || convID != placeholder.ConversationID {
+		t.Fatalf("the placeholder is not in the unreadable conversation: %v", err)
+	}
+	mu.Lock()
+	messages = append(messages, popFixture{"fixture-later", mkMail("alice@example.com", exampleLogin, "", "Later", "pop-later@example.com", "", "Fourth")})
+	mu.Unlock()
+	if more, err := a.pollPOP3(ctx); more || err != nil {
+		t.Fatalf("the unreadable message blocked a later poll: more=%v err=%v", more, err)
+	}
+	if got := subjects(); len(got) != 4 || got[3] != "Later" || !sink.notified[sink.added[3].NativeID] {
+		t.Fatalf("a later message did not arrive past the unreadable one: %v", got)
+	}
+	retrieved := 0
+	for _, command := range log() {
+		if command == "RETR" {
+			retrieved++
+		}
+	}
+	if retrieved != 4 {
+		t.Fatalf("POP3 retrieved %d messages, want each of the 4 once", retrieved)
+	}
+}
+
 func TestGenericIMAPTLSAndUIDValidity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

@@ -284,8 +284,20 @@ func (c *Core) encHistoryLogin(accountID string) (*store.Account, *bridgev2.User
 
 type coreEncHistoryPager Core
 
+// encHistoryBridgeStopped reports whether the network's connector is enabled but not running, so
+// its chats cannot be looked at yet.
+func (c *Core) encHistoryBridgeStopped(network string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h := c.bridges[network]
+	return h != nil && !h.running
+}
+
 func (p *coreEncHistoryPager) page(ctx context.Context, account *store.Account, conv int64, reopen bool) (int, bool, bool, error) {
 	c := (*Core)(p)
+	if c.encHistoryBridgeStopped(account.Network) {
+		return 0, false, false, errEncHistoryOffline
+	}
 	r, err := c.chatRoom(conv)
 	if err != nil || r.portal == nil || r.conv.AccountID != account.ID {
 		return 0, false, true, nil

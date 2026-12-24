@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"most/core/netguard"
 	"most/core/secrets"
@@ -268,8 +269,12 @@ func (a *Account) Status() (Status, error) {
 // trim caps provider text so a hostile or verbose response cannot flood the UI or the log.
 func trim(s string) string {
 	s = strings.TrimSpace(s)
-	if len(s) > 300 {
-		s = s[:300] + "…"
+	if n := 300; len(s) > n {
+		// Cut between characters, so the text stays valid UTF-8.
+		for n > 0 && !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = s[:n] + "…"
 	}
 	return s
 }

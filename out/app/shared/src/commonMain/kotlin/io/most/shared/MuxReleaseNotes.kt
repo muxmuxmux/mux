@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.118", "2026-12-24", "Load chat, email, and contact lists with fewer repeated reads.", "Keep Gmail draft edits made during export and preserve the updated schedule.", "Use the device time zone for night sync and count sleep in background timers.", "Keep update downloads running after you leave the screen and prevent duplicate Talk sends."),
     release("1.0.117", "2026-12-24", "Open Mux AI Talk from your Android system assistant shortcut.", "Keep the shared Browser tab available while you use other parts of Mux."),
     release("1.0.116", "2026-12-24", "Keep Browser tabs and Mux AI below the Android status bar and restore the full page width."),
     release("1.0.115", "2026-12-23", "Keep Browser controls in place during loading and use Mux AI to control a shared tab.", "Open links in Mux Browser by default and use the toolbar to switch to your system browser.", "Keep keypad and rotary controls inside Phone’s floating dialpad."),

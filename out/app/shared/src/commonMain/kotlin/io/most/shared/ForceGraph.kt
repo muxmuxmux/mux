@@ -863,6 +863,9 @@ internal fun circleLabelsEnabled(hideNames: Boolean, scale: Float): Boolean =
 
 private data class CircleLabelAnchor(val id: Long, val position: Offset, val visibleMembers: Int)
 
+/** A person's initial as last drawn, kept while its radius and dimming stay as they were. */
+private class ForceGraphInitial(val radius: Float, val dim: Float, val layout: androidx.compose.ui.text.TextLayoutResult)
+
 /** Tries the nearest label positions around a circle, within the viewport and clear of other names. */
 internal fun placeCircleLabel(anchor: Offset, labelSize: Size, bounds: Rect, occupied: List<Rect>): Rect? {
     if (labelSize.width > bounds.width || labelSize.height > bounds.height) return null
@@ -1018,6 +1021,10 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     // Measured names, kept while the people and the theme stay the same.
     val labels = remember(nodes, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
     val circleLabelLayouts = remember(circleNames, measurer, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
+    // Initials are measured again only when a person's drawn size or dimming changes, so a pan, a drag
+    // or a settle at a fixed zoom lays no text out per frame.
+    val initials = remember(nodes, measurer) { HashMap<Long, ForceGraphInitial>() }
+    val pictureClip = remember { Path() }
     val namedMembers = remember(nodes, circleNames) {
         nodes.indices.filter { nodes[it].group in circleNames }.groupBy { nodes[it].group }
     }
@@ -1228,8 +1235,9 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             drawCircle(ring.copy(alpha = dim), r + 1.5f, p)
             val pic = (retainedPictures ?: pictures)[nodes[i].avatar]
             if (pic != null) {
-                val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(p, r)) }
-                clipPath(clip) {
+                pictureClip.reset()
+                pictureClip.addOval(androidx.compose.ui.geometry.Rect(p, r))
+                clipPath(pictureClip) {
                     drawImage(pic, srcOffset = IntOffset.Zero, srcSize = IntSize(pic.width, pic.height),
                         dstOffset = IntOffset((p.x - r).roundToInt(), (p.y - r).roundToInt()), dstSize = IntSize((2 * r).roundToInt(), (2 * r).roundToInt()),
                         alpha = dim)
@@ -1237,7 +1245,10 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             } else {
                 drawCircle(ring.copy(alpha = 0.85f * dim), r, p)
                 if (r >= 7f) {
-                    val t = measurer.measure(node.name.take(1).uppercase(), TextStyle(color = Color.White.copy(alpha = dim), fontSize = (r * 0.9f / density).sp))
+                    val drawn = initials[node.id]
+                    val t = if (drawn != null && drawn.radius == r && drawn.dim == dim) drawn.layout else
+                        measurer.measure(node.name.take(1).uppercase(), TextStyle(color = Color.White.copy(alpha = dim), fontSize = (r * 0.9f / density).sp))
+                            .also { initials[node.id] = ForceGraphInitial(r, dim, it) }
                     drawText(t, topLeft = Offset(p.x - t.size.width / 2f, p.y - t.size.height / 2f))
                 }
             }

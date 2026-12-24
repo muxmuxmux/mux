@@ -3,6 +3,7 @@ package mailtext
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func detectPlain(t *testing.T, body string, from Sender, h History) *Signature {
@@ -141,5 +142,40 @@ func TestLineHashFolds(t *testing.T) {
 	}
 	if LineHash("---") != "" {
 		t.Error("punctuation-only line has a hash")
+	}
+}
+
+// TestTailDisclaimerIsTheWholeLastParagraph (email.md "Signatures", What is taken off first): a
+// last paragraph with a disclaimer's words goes as a whole, with the lines right above the notice.
+func TestTailDisclaimerIsTheWholeLastParagraph(t *testing.T) {
+	notice := "CONFIDENTIALITY NOTICE: This e-mail and any attachments are confidential and intended solely for the use of the individual to whom it is addressed. If you have received this e-mail in error, please notify the sender."
+	s := Segment(Message{Plain: "On my way.\n\nBob Builder\nExample Builders Inc.\n\nRegistered office\n" + notice + "\n"})
+	tail := TailOf(s.New())
+	if !tail.Disclaimer || len(tail.Lines) != 4 || tail.Lines[3].Text != "Example Builders Inc." {
+		t.Fatalf("tail %+v", tail)
+	}
+	// A long last paragraph without those words stays.
+	s = Segment(Message{Plain: "On my way.\n\nBob Builder\n" + strings.Repeat("Example Builders Inc. builds houses. ", 6) + "\n"})
+	if tail = TailOf(s.New()); tail.Disclaimer || len(tail.Lines) != 4 {
+		t.Fatalf("tail %+v", tail)
+	}
+}
+
+// TestTailOfLongLastParagraphIsQuick: a message that ends in hundreds of lines without a blank one
+// (a pasted table or log) is read once, not once per line.
+func TestTailOfLongLastParagraphIsQuick(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("Hi Alice,\n\nhere is the export you asked for:\n\n")
+	for i := 0; i < 1000; i++ {
+		b.WriteString("row, widget type, shipped from the north depot on a truck, quantity as agreed\n")
+	}
+	s := Segment(Message{Plain: b.String()})
+	start := time.Now()
+	tail := TailOf(s.New())
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the tail of %d lines took %v", len(s.Lines), took)
+	}
+	if tail.Disclaimer || len(tail.Lines) != tailLines {
+		t.Fatalf("tail %+v", tail)
 	}
 }

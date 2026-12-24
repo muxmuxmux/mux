@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gobold"
@@ -311,7 +312,7 @@ func letterTile(name string, key int64) ([]byte, error) {
 	}
 	letter := initialOf(name)
 	em := 0.5
-	if len(letter) > 1 {
+	if utf8.RuneCountInString(letter) > 1 {
 		em = 0.3
 	}
 	face, err := opentype.NewFace(tileFont, &opentype.FaceOptions{Size: letterTilePixels * em, DPI: 72, Hinting: font.HintingFull})

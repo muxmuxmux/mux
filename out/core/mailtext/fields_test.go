@@ -139,3 +139,55 @@ func TestAutomatedAddress(t *testing.T) {
 		t.Error("a person's address read as automated")
 	}
 }
+
+// TestExtractTitlesWithAccentedEdges: role words that start or end with an accented letter
+// (email.md "Signature fields" names konateľ and ředitel) are titles like any other.
+func TestExtractTitlesWithAccentedEdges(t *testing.T) {
+	for title, sender := range map[string]Sender{
+		"konateľ":          {Name: "Ján Príklad", Addr: "jan@example.com"},
+		"riaditeľ":         {Name: "Ján Príklad", Addr: "jan@example.com"},
+		"ředitel":          {Name: "Jan Příklad", Addr: "jan@example.com"},
+		"ředitelka":        {Name: "Jana Příkladová", Addr: "jana@example.com"},
+		"místoředitel":     {Name: "Jan Příklad", Addr: "jan@example.com"},
+		"vedoucí":          {Name: "Jana Příkladová", Addr: "jana@example.com"},
+		"Obchodný manažér": {Name: "Ján Príklad", Addr: "jan@example.com"},
+		"Obchodník":        {Name: "Ján Príklad", Addr: "jan@example.com"},
+		"účtovník":         {Name: "Ján Príklad", Addr: "jan@example.com"},
+	} {
+		fs := fieldsOf(t, "Posielam podklady.\n\nS pozdravom\n"+sender.Name+"\n"+title+"\nPríklad s.r.o.\n", sender)
+		one(t, fs, FieldTitle, title)
+		one(t, fs, FieldCompany, "Príklad s.r.o.")
+	}
+	// A longer word that only contains a role word is not a title: "agentúra" is an agency.
+	fs := fieldsOf(t, "Posielam podklady.\n\nS pozdravom\nJán Príklad\nReklamná agentúra\nPríklad s.r.o.\n",
+		Sender{Name: "Ján Príklad", Addr: "jan@example.com"})
+	if len(fs[FieldTitle]) != 0 {
+		t.Errorf("part of a word read as a title: %+v", fs[FieldTitle])
+	}
+}
+
+// TestExtractNoPhoneFromTaxAndAccountLines: a line with a tax ID, a register file number or a bank
+// account gives no number (email.md "Signature fields"), also when its label ends or starts with an
+// accented letter or is an inflected word ("Spisová").
+func TestExtractNoPhoneFromTaxAndAccountLines(t *testing.T) {
+	sender := Sender{Name: "Alica Príkladová", Addr: "alice@example.com"}
+	for _, line := range []string{"DIČ: 6135550142", "Účet: 6135550142", "Reg. č. 6135550142", "Spisová značka: 6135550142"} {
+		fs := fieldsOf(t, "Posielam podklady.\n\nS pozdravom\nAlica Príkladová\nPríklad s.r.o.\n"+line+"\n", sender)
+		if len(fs[FieldPhone]) != 0 {
+			t.Errorf("%q read as a phone: %+v", line, fs[FieldPhone])
+		}
+	}
+	// A word that only starts like a tax label does not hide the number next to it.
+	fs := fieldsOf(t, "Posielam podklady.\n\nS pozdravom\nAlica Príkladová\nPríklad s.r.o.\nTaxík: +1 613 555 0142\n", sender)
+	one(t, fs, FieldPhone, "+16135550142")
+}
+
+// TestExtractImageLinkIsNotAWebsite: a link to an image or a document names no website (email.md
+// "Signature fields").
+func TestExtractImageLinkIsNotAWebsite(t *testing.T) {
+	fs := fieldsOf(t, "Ok.\n\n-- \nBob Builder\nhttps://cdn.example.net/signatures/bob.PNG\nhttps://docs.example.org/card.pdf\nwww.example.com\n", bob)
+	if len(fs[FieldWebsite]) != 1 {
+		t.Errorf("websites: %+v", fs[FieldWebsite])
+	}
+	one(t, fs, FieldWebsite, "example.com")
+}

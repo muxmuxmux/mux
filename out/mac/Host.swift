@@ -328,8 +328,13 @@ private final class Host {
         while true {
             let client = accept(listener, nil, nil)
             if client < 0 {
-                if errno == EINTR { continue }
-                return
+                let failure = errno
+                if failure == EINTR { continue }
+                // Only a listener that is gone ends the loop. A full descriptor table, low memory or a
+                // connection aborted while it queued passes, and later clients must still reach the host.
+                if [EBADF, EINVAL, ENOTSOCK, EOPNOTSUPP].contains(failure) { return }
+                usleep(200_000)
+                continue
             }
             var uid: uid_t = 0
             var group: gid_t = 0

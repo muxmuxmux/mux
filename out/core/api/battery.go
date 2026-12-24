@@ -62,6 +62,11 @@ const decisionTTL = 15 * time.Second
 // pollWakeWindow is how long after a device wake polls may run when held for wake-ups.
 const pollWakeWindow = 2 * time.Minute
 
+// batteryWallNow is the wall clock without a monotonic reading. Go's monotonic clock stops while
+// Android sleeps, so a time the wake policy keeps across a sleep is compared on the wall clock:
+// between two readings that both carry a monotonic one, the hours asleep would not count.
+func batteryWallNow() time.Time { return time.Now().Round(0) }
+
 func (c *Core) wakeHistory() *wakepolicy.History {
 	b := &c.battery
 	b.mu.Lock()
@@ -221,7 +226,9 @@ func (c *Core) allChatsMuted(ctx context.Context, accountID string) bool {
 
 // policyInputs gathers one snapshot of the policy's inputs (battery.md "Inputs").
 func (c *Core) policyInputs(s wakepolicy.Settings) wakepolicy.Inputs {
-	now := c.now()
+	// Wall-clock time (see batteryWallNow): the policy measures the time since the screen went off
+	// and since the last unlock from it, and the phone sleeps through most of both.
+	now := c.now().Round(0)
 	loc := c.location()
 	in := wakepolicy.Inputs{Now: now, AppVisible: c.appVisible(), BatteryPct: -1, DND: "off"}
 	if st := c.lastDeviceState(); st != nil {
@@ -270,7 +277,8 @@ func (c *Core) policyInputs(s wakepolicy.Settings) wakepolicy.Inputs {
 func (c *Core) wakeDecision() wakepolicy.Decision {
 	b := &c.battery
 	b.mu.Lock()
-	if b.cached != nil && time.Since(b.cachedAt) < decisionTTL {
+	// A negative age is a clock that was set back: the decision is computed again.
+	if age := batteryWallNow().Sub(b.cachedAt); b.cached != nil && age >= 0 && age < decisionTTL {
 		d := *b.cached
 		b.mu.Unlock()
 		return d
@@ -302,7 +310,7 @@ func (c *Core) keepDecision(d wakepolicy.Decision, gen uint64) {
 	b.mu.Lock()
 	if b.gen == gen {
 		// Inputs changed while this decision was computed: the next call computes it again.
-		b.cached, b.cachedAt = &d, time.Now()
+		b.cached, b.cachedAt = &d, batteryWallNow()
 	}
 	changed := key != b.loggedKey
 	b.loggedKey = key
@@ -347,16 +355,18 @@ func (c *Core) loadPollPass() {
 func (c *Core) pollsAllowed() bool {
 	c.loadPollPass()
 	d := c.wakeDecision()
-	now := time.Now()
+	now := batteryWallNow()
 	b := &c.battery
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if now.Before(b.wakeUntil) {
+	// A window or a last pass ahead of the clock (the clock was set back) holds nothing.
+	if left := b.wakeUntil.Sub(now); left > 0 && left <= pollWakeWindow {
 		return true
 	}
 	switch d.PollMode {
 	case wakepolicy.PollThrottle:
-		return b.lastPollPass.IsZero() || now.Sub(b.lastPollPass) >= d.PollEvery()
+		since := now.Sub(b.lastPollPass)
+		return b.lastPollPass.IsZero() || since < 0 || since >= d.PollEvery()
 	case wakepolicy.PollOnWake:
 		return false
 	}
@@ -378,7 +388,7 @@ func (c *Core) pollsHeldUntil() int64 {
 }
 
 func (c *Core) markPollPass() {
-	now := time.Now()
+	now := batteryWallNow()
 	c.battery.mu.Lock()
 	c.battery.lastPollPass = now
 	c.battery.passLoaded = true
@@ -391,7 +401,7 @@ func (c *Core) markPollPass() {
 // openPollWindow lets polls run for a short while after a device wake.
 func (c *Core) openPollWindow() {
 	c.battery.mu.Lock()
-	c.battery.wakeUntil = time.Now().Add(pollWakeWindow)
+	c.battery.wakeUntil = batteryWallNow().Add(pollWakeWindow)
 	c.battery.mu.Unlock()
 }
 

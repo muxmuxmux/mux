@@ -107,6 +107,7 @@ type fakeReddit struct {
 	sent       []map[string]any
 	readMarks  []map[string]any
 	rejectNext bool // the next authenticated request gets M_UNKNOWN_TOKEN
+	rejectSync bool // every /sync gets M_UNKNOWN_TOKEN, whatever its token
 }
 
 const (
@@ -190,7 +191,8 @@ func (f *fakeReddit) serve(w http.ResponseWriter, r *http.Request) {
 		f.writeJSON(w, 200, map[string]any{"user_id": me, "access_token": f.token, "device_id": "DEV1"})
 		return
 	}
-	if strings.HasPrefix(p, "/_matrix/") && r.Header.Get("Authorization") != "Bearer "+f.token || f.rejectNext {
+	if strings.HasPrefix(p, "/_matrix/") && r.Header.Get("Authorization") != "Bearer "+f.token || f.rejectNext ||
+		f.rejectSync && p == "/_matrix/client/v3/sync" {
 		f.rejectNext = false
 		f.writeJSON(w, http.StatusUnauthorized, map[string]any{"errcode": "M_UNKNOWN_TOKEN", "error": "expired"})
 		return
@@ -550,4 +552,98 @@ func TestLoginUsesPageToken(t *testing.T) {
 			t.Fatalf("minted %d tokens", e.fake.minted)
 		}
 	})
+}
+
+// TestRejectedRenewedTokenWaitsBeforeRetry keeps the homeserver rejecting every token, renewed or
+// not: the client renews once and then waits like any failed sync, instead of minting a token from
+// the cookies in a loop, and carries on once the homeserver accepts the token again.
+func TestRejectedRenewedTokenWaitsBeforeRetry(t *testing.T) {
+	ctx := context.Background()
+	e := startEnv(t)
+	if _, err := e.login(t, map[string]string{FieldSession: "good", FieldLoid: "l1"}); err != nil {
+		t.Fatal(err)
+	}
+	dm := e.conversation(t, dmRoom, "alice_r")
+
+	var mintedBefore int
+	e.fake.locked(func() { mintedBefore = e.fake.minted; e.fake.rejectSync = true })
+	waitFor(t, "a renewed session", func() bool {
+		var ok bool
+		e.fake.locked(func() { ok = e.fake.minted > mintedBefore })
+		return ok
+	})
+	time.Sleep(500 * time.Millisecond)
+	e.fake.locked(func() {
+		if n := e.fake.minted - mintedBefore; n != 1 {
+			t.Errorf("minted %d tokens while the homeserver rejected each, want 1", n)
+		}
+		e.fake.rejectSync = false
+		e.fake.pending = append(e.fake.pending, map[string]any{dmRoom: map[string]any{"timeline": map[string]any{"events": []any{
+			message("$a5", alice, "back again", time.Now().UnixMilli(), nil),
+		}}}})
+	})
+	waitFor(t, "a message after the wait", func() bool {
+		items, _ := e.st.ListItems(ctx, dm.ID, 0, 10)
+		for _, it := range items {
+			if it.Summary == "back again" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestMintTokenKeepsCookiesOnReddit follows the chat page through another Reddit host, a host of
+// another site and back: only the Reddit hops get the account's cookies, and a cookie the other
+// site sets is not kept.
+func TestMintTokenKeepsCookiesOnReddit(t *testing.T) {
+	rc := New("TestBrowser/1.0")
+	rc.WebURL = "https://www.reddit.example"
+	sent := map[string]string{}
+	redirect := func(r *http.Request, to, setCookie string) *http.Response {
+		h := http.Header{"Location": {to}}
+		if setCookie != "" {
+			h.Set("Set-Cookie", setCookie)
+		}
+		return &http.Response{StatusCode: http.StatusFound, Header: h, Body: http.NoBody, Request: r}
+	}
+	rc.HTTPClient = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		at := r.URL.Host + r.URL.RequestURI()
+		sent[at] = r.Header.Get("Cookie")
+		switch at {
+		case "www.reddit.example/chat/":
+			return redirect(r, "https://chat.reddit.example/room", "hop=one"), nil
+		case "chat.reddit.example/room":
+			return redirect(r, "https://tracker.example.com/bounce", ""), nil
+		case "tracker.example.com/bounce":
+			return redirect(r, "https://www.reddit.example/chat/?back=1", "planted=elsewhere"), nil
+		case "www.reddit.example/chat/?back=1":
+			page := chatPage(fakeJWT("t2_me", time.Now().Add(24*time.Hour)), time.Now().Add(24*time.Hour))
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Set-Cookie": {"last=two"}},
+				Body: io.NopCloser(strings.NewReader(page)), Request: r}, nil
+		}
+		t.Errorf("unexpected request to %s", at)
+		return nil, errors.New("unexpected request")
+	})}
+
+	cookies := map[string]string{"reddit_session": "good"}
+	tok, err := rc.mintToken(context.Background(), cookies)
+	if err != nil || tok.Token == "" {
+		t.Fatalf("token = %+v, %v", tok, err)
+	}
+	if got, ok := sent["tracker.example.com/bounce"]; !ok || got != "" {
+		t.Fatalf("the other site got cookies %q (requested: %v)", got, ok)
+	}
+	for _, at := range []string{"chat.reddit.example/room", "www.reddit.example/chat/?back=1"} {
+		if sent[at] != "hop=one; reddit_session=good" {
+			t.Fatalf("cookies sent to %s = %q", at, sent[at])
+		}
+	}
+	if len(cookies) != 3 || cookies["hop"] != "one" || cookies["last"] != "two" || cookies["reddit_session"] != "good" {
+		t.Fatalf("kept cookies = %v", cookies)
+	}
 }

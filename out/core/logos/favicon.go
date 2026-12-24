@@ -254,7 +254,7 @@ func DecodeAnyIcon(data []byte) (DecodedIcon, error) {
 	var img image.Image
 	if isICO(data) {
 		img = decodeICO(data)
-	} else if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width*cfg.Height <= 4096*4096 {
+	} else if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && decodableSize(cfg.Width, cfg.Height) {
 		img, _, _ = image.Decode(bytes.NewReader(data))
 	}
 	if img == nil {
@@ -275,6 +275,12 @@ func DecodeAnyIcon(data []byte) (DecodedIcon, error) {
 		return DecodedIcon{}, err
 	}
 	return DecodedIcon{PNG: buf.Bytes(), Width: b.Dx(), Height: b.Dy()}, nil
+}
+
+// decodableSize reports an image small enough to decode: at most 4096 by 4096 pixels in all. A
+// few hundred kilobytes of compressed data can declare far more, and decoding allocates all of it.
+func decodableSize(width, height int) bool {
+	return width > 0 && height > 0 && width <= 4096*4096/height
 }
 
 // fitTransparentLogo brings visible ink inside the round mask. Filled tiles keep their frame.
@@ -366,7 +372,10 @@ func decodeICO(d []byte) image.Image {
 		body := d[off : off+size]
 		var img image.Image
 		if bytes.HasPrefix(body, []byte("\x89PNG")) {
-			img, _ = png.Decode(bytes.NewReader(body))
+			// A PNG entry's own header says how large it is, whatever the directory claims.
+			if cfg, err := png.DecodeConfig(bytes.NewReader(body)); err == nil && decodableSize(cfg.Width, cfg.Height) {
+				img, _ = png.Decode(bytes.NewReader(body))
+			}
 		} else {
 			img = decodeDIB(body)
 		}

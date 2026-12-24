@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -343,13 +344,19 @@ func (j *memJar) Cookies(u *url.URL) []*http.Cookie {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	h := strings.ToLower(u.Hostname())
+	// The most specific host first: its cookies are the ones the browser sends there and the
+	// ones the host's own answers replace, so they win over a parent's of the same name.
+	var hosts []string
+	for host := range j.hosts {
+		if h == host || strings.HasSuffix(h, "."+host) {
+			hosts = append(hosts, host)
+		}
+	}
+	sort.Slice(hosts, func(a, b int) bool { return len(hosts[a]) > len(hosts[b]) })
 	var out []*http.Cookie
 	seen := map[string]bool{}
-	for host, cs := range j.hosts {
-		if h != host && !strings.HasSuffix(h, "."+host) {
-			continue
-		}
-		for _, c := range cs {
+	for _, host := range hosts {
+		for _, c := range j.hosts[host] {
 			if !seen[c.Name] {
 				seen[c.Name] = true
 				out = append(out, c)

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -323,6 +324,56 @@ func TestMCPClientChatOnlyTracksToolActivity(t *testing.T) {
 	if rows, err := e.s.ClientSummaries(ctx); err != nil || len(rows) != 1 || rows[0].Pending != 1 ||
 		rows[0].Preview != "Waiting for your review" || !rows[0].Last.Equal(proposals[0].Created) {
 		t.Fatalf("a pending operation was lost after clearing tool history: %v, %v", rows, err)
+	}
+}
+
+func TestClientShowsConnectedOnlyWhileItKeepsCalling(t *testing.T) {
+	e := newEnv(t)
+	base := time.Now().Truncate(time.Millisecond)
+	var ahead atomic.Int64
+	e.s.now = func() time.Time { return base.Add(time.Duration(ahead.Load())) }
+	grant := readGrant
+	grant.Policy = tb.Policy{tb.GroupSend: tb.DecisionAllow}
+	c, cred := e.addClient(grant)
+	connected := func() bool {
+		t.Helper()
+		cs, err := e.s.Clients(context.Background())
+		if err != nil || len(cs) != 1 {
+			t.Fatalf("clients = %v, %v", cs, err)
+		}
+		return cs[0].Connected
+	}
+	if connected() {
+		t.Fatal("connected before any request")
+	}
+	_, sid := e.rpcOK(cred, "", "initialize", map[string]any{})
+	ahead.Add(int64(connectedFor - time.Second))
+	if !connected() {
+		t.Fatal("not connected just after a request")
+	}
+	ahead.Add(int64(time.Second))
+	if connected() {
+		t.Fatal("still connected after the client went quiet")
+	}
+
+	// A call waiting for the user's decision keeps the client connected, however long it takes.
+	ch := e.callAsync(cred, sid, "mux_send_message", map[string]any{"profile_id": "global", "body": "restricted"})
+	card := e.waitForCard(c.ID)
+	ahead.Add(int64(2 * connectedFor))
+	if !connected() {
+		t.Fatal("not connected while its call waits for the decision")
+	}
+	if err := e.s.DeclineProposal(card.ID); err != nil {
+		t.Fatal(err)
+	}
+	result(e, ch)
+	ahead.Add(int64(connectedFor - time.Second))
+	if !connected() {
+		t.Fatal("not connected just after its call ended")
+	}
+	ahead.Add(int64(time.Second))
+	if connected() {
+		t.Fatal("still connected after the call ended and the client went quiet")
 	}
 }
 

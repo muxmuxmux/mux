@@ -1,8 +1,12 @@
 package graph
 
 import (
+	"context"
 	"math"
+	"reflect"
+	"slices"
 	"testing"
+	"time"
 )
 
 func cand(kind, source, text string, certainty float64) LocationCandidate {
@@ -148,5 +152,67 @@ func TestMapTiers(t *testing.T) {
 	}
 	if err = f.g.SetMapGuessesOn(f.ctx, false); err != nil || f.g.MapGuessesOn(f.ctx) {
 		t.Fatal("guesses switch")
+	}
+}
+
+// TestPersonLocationReadsOnlyThatPerson: a profile's place is the one the whole-map read gives
+// that person, worked out by asking each source about that person alone.
+func TestPersonLocationReadsOnlyThatPerson(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person("Alice Example", "card", "androidcontacts/device/a1")
+	bob := f.person("Bob Example", "directory", "github/bob-example")
+	dave := f.person("Dave Example", "engaged", "whatsapp/16135550142")
+	erin := f.person("Erin Example", "engaged", "whatsapp/erin")
+	frank := f.person("Frank Example", "engaged", "whatsapp/frank")
+	githubAccount := f.githubAccount("alex")
+	f.githubThread(githubAccount, "issue", 1, ghActor{"alex", "opening", "", true}, ghActor{"bob-example", "comment", "", false})
+	f.ingest(ContactCard{NativeID: "device/a1", Addresses: []CardAddress{{Formatted: "Vienna, Austria", City: "Vienna", Country: "Austria"}}})
+	for _, statement := range []string{
+		`UPDATE most_identity SET extra = json_object('github', json_object('location', 'Lisbon, Portugal'))
+			WHERE network = 'github' AND native_id = 'bob-example'`,
+		`INSERT INTO most_identity_source (identity_id, account_id, origin, relation, first_seen, last_seen)
+			SELECT id, 'github:me', 'directory', 'collaborator', 1, 1 FROM most_identity WHERE network = 'github' AND native_id = 'bob-example'`,
+		`INSERT INTO most_identity_key (identity_id, type, value)
+			SELECT id, 'phone', '+16135550142' FROM most_identity WHERE network IN ('whatsapp', 'androidcontacts') AND native_id <> 'frank'`,
+	} {
+		if _, err := f.st.DB.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.msg("dm-erin", []string{"whatsapp/erin"}, "whatsapp/erin", "I just moved to Lisbon", f.now.Add(-48*time.Hour))
+	if err := f.g.SetSourceOn(f.ctx, SourceTextMessages, true); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	if _, err := f.g.SetPersonLocation(f.ctx, LocationPick{PersonID: dave, Query: "Bratislava"}); err != nil {
+		t.Fatal(err)
+	}
+	priorSources := locationSources
+	t.Cleanup(func() { locationSources = priorSources })
+	var asked []int
+	RegisterLocationSource(LocationSource{Kind: "test-probe", Candidates: func(_ context.Context, _ *Graph, in *LocationInput) ([]LocationCandidate, error) {
+		asked = append(asked, len(in.Persons))
+		return nil, nil
+	}})
+	hidden, err := f.g.hiddenAnchors(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, _, err := f.g.locations(f.ctx, hidden)
+	if err != nil || len(all) != 4 || all[frank] != nil {
+		t.Fatalf("whole read placed %d people: %v", len(all), err)
+	}
+	asked = nil
+	for _, id := range []int64{alice, bob, dave, erin, frank} {
+		loc, err := f.g.PersonLocation(f.ctx, id)
+		if err != nil || !reflect.DeepEqual(loc, all[id]) {
+			t.Errorf("person %d: %+v, want %+v (%v)", id, loc, all[id], err)
+		}
+	}
+	if !slices.Equal(asked, []int{1, 1, 1, 1, 1}) {
+		t.Fatalf("sources were asked about %v people per profile", asked)
+	}
+	if loc, err := f.g.PersonLocation(f.ctx, frank+100); err != nil || loc != nil {
+		t.Fatalf("unknown person: %+v, %v", loc, err)
 	}
 }

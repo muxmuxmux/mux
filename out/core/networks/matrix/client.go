@@ -41,6 +41,8 @@ type MatrixClient struct {
 	pollMu     sync.Mutex
 	pollCancel context.CancelFunc
 	kicked     atomic.Bool
+	// woken ends run's wait before a retry when a wake check kicks while no /sync is waiting.
+	woken chan struct{}
 	// syncs and syncErrs count finished syncs, for the wake check.
 	syncs    atomic.Uint64
 	syncErrs atomic.Uint64
@@ -75,6 +77,7 @@ func newClient(mc *MatrixConnector, login *bridgev2.UserLogin) *MatrixClient {
 	c := &MatrixClient{
 		mc: mc, login: login, log: login.Log.With().Str("component", "matrix").Logger(),
 		typing: map[id.RoomID]map[id.UserID]bool{}, members: map[id.RoomID]bool{},
+		woken: make(chan struct{}, 1),
 	}
 	c.e2ee.init()
 	meta := c.meta()
@@ -221,6 +224,7 @@ func (c *MatrixClient) run(ctx context.Context, done chan struct{}) {
 			case <-ctx.Done():
 				return
 			case <-time.After(backoff):
+			case <-c.woken:
 			}
 			backoff = min(backoff*2, 5*time.Minute)
 		default:
@@ -250,6 +254,11 @@ func (c *MatrixClient) syncOnce(ctx context.Context) error {
 	timeout := c.mc.SyncTimeout
 	if since == "" || c.kicked.Swap(false) {
 		timeout = 0
+	}
+	// This sync answers any kick so far; only a later one may end the wait before a retry.
+	select {
+	case <-c.woken:
+	default:
 	}
 	// A wake check or a disconnect cancels the long-poll on purpose; mautrix would log each as a
 	// warning, so the request logs only errors. A failed sync is still logged by run.
@@ -289,9 +298,14 @@ func (c *MatrixClient) syncOnce(ctx context.Context) error {
 	return nil
 }
 
-// kick interrupts the waiting long-poll, so the next sync starts at once and does not wait.
+// kick interrupts the waiting long-poll, or the wait before a retry, so the next sync starts at
+// once and does not wait.
 func (c *MatrixClient) kick() {
 	c.kicked.Store(true)
+	select {
+	case c.woken <- struct{}{}:
+	default:
+	}
 	c.pollMu.Lock()
 	defer c.pollMu.Unlock()
 	if c.pollCancel != nil {

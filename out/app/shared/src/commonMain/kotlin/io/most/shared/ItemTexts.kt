@@ -72,6 +72,8 @@ data class ModelDownload(val model: SpeechModel, val received: Long = 0, val err
  */
 class ItemTextState(internal val api: Api, private val scope: CoroutineScope = MainScope()) {
     private val requested = mutableSetOf<Long>()
+    /** Requested items whose texts the next `item.texts` request reads. */
+    private val pendingLoads = mutableListOf<Long>()
     private val autoTried = mutableSetOf<Long>()
     private val engineLock = Mutex()
     private var downloadJob: Job? = null
@@ -123,11 +125,17 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
 
     fun load(itemId: Long) {
         if (!requested.add(itemId)) return
+        pendingLoads += itemId
+        // The bubbles composed together ask together: the first starts the request, the rest join it.
+        if (pendingLoads.size > 1) return
         scope.launch {
+            val ids = pendingLoads.toList()
+            pendingLoads.clear()
             try {
-                texts[itemId] = api.itemTexts(listOf(itemId)).associateBy { it.kind }
+                val loaded = api.itemTexts(ids).groupBy { it.itemId }
+                for (id in ids) texts[id] = loaded[id].orEmpty().associateBy { it.kind }
             } catch (e: Exception) {
-                requested.remove(itemId)
+                requested.removeAll(ids.toSet())
             }
         }
     }

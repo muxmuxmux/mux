@@ -57,7 +57,8 @@ func (c *Core) onContactPresence(e networks.ContactPresenceEvent) {
 		if online == nil {
 			online = make(map[string]int64)
 		}
-		if online[contact.NativeID] == 0 {
+		// A row that lapsed without a newer one stopped counting, so its contact is online again.
+		if online[contact.NativeID] <= nowMS {
 			changed = true
 		}
 		online[contact.NativeID] = until

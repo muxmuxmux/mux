@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"unicode/utf16"
 )
@@ -61,6 +63,106 @@ func (r *keyResolver) resolve(ctx context.Context, key string) (string, error) {
 	return tid, nil
 }
 
+// keyResolverChunk bounds the bound values of one bulk key lookup.
+const keyResolverChunk = 500
+
+// prime caches what resolve returns for each key, reading the keys of a kind together, so a table
+// with many rows costs a few queries. A key of an unknown form is left for resolve.
+func (r *keyResolver) prime(ctx context.Context, keys []string) error {
+	var convs []string
+	people := map[string][]string{}
+	queued := map[string]bool{}
+	for _, key := range keys {
+		if _, ok := r.cache[key]; ok || queued[key] {
+			continue
+		}
+		queued[key] = true
+		if native, ok := strings.CutPrefix(key, "conv:"); ok {
+			convs = append(convs, native)
+		} else if rest, ok := strings.CutPrefix(key, "person:"); ok {
+			if network, native, ok := strings.Cut(rest, "/"); ok {
+				people[network] = append(people[network], native)
+			}
+		}
+	}
+	for len(convs) > 0 {
+		chunk := convs[:min(len(convs), keyResolverChunk)]
+		convs = convs[len(chunk):]
+		found, err := r.primeChunk(ctx, `SELECT native_id, id, thread_kind, thread_person_id, thread_group_id
+			FROM most_conversation WHERE native_id IN (`+placeholders(len(chunk))+`)`, nil, chunk,
+			func(rows *sql.Rows) (string, string, error) {
+				var native, kind string
+				var id int64
+				var person, group sql.NullInt64
+				if err := rows.Scan(&native, &id, &kind, &person, &group); err != nil {
+					return "", "", err
+				}
+				switch {
+				case kind == "person" && person.Valid:
+					return native, PersonThreadID(person.Int64), nil
+				case kind == "group" && group.Valid:
+					return native, ConversationThreadID(group.Int64), nil
+				}
+				return native, ConversationThreadID(id), nil
+			})
+		if err != nil {
+			return err
+		}
+		for _, native := range chunk {
+			r.cache["conv:"+native] = found[native]
+		}
+	}
+	for network, natives := range people {
+		for len(natives) > 0 {
+			chunk := natives[:min(len(natives), keyResolverChunk)]
+			natives = natives[len(chunk):]
+			// The earliest link of an identity is the one resolve reads.
+			found, err := r.primeChunk(ctx, `SELECT i.native_id, pi.person_id FROM most_identity i
+				JOIN most_person_identity pi ON pi.identity_id = i.id
+				WHERE i.network = ? AND i.native_id IN (`+placeholders(len(chunk))+`) ORDER BY pi.rowid`, []any{network}, chunk,
+				func(rows *sql.Rows) (string, string, error) {
+					var native string
+					var person int64
+					if err := rows.Scan(&native, &person); err != nil {
+						return "", "", err
+					}
+					return native, PersonThreadID(person), nil
+				})
+			if err != nil {
+				return err
+			}
+			for _, native := range chunk {
+				r.cache[PersonPinKey(network, native)] = found[native]
+			}
+		}
+	}
+	return nil
+}
+
+// primeChunk runs one bulk lookup and maps each native ID to its first row's thread ID.
+func (r *keyResolver) primeChunk(ctx context.Context, query string, args []any, natives []string,
+	scan func(*sql.Rows) (string, string, error)) (map[string]string, error) {
+	for _, native := range natives {
+		args = append(args, native)
+	}
+	rows, err := r.s.queryer().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	found := make(map[string]string, len(natives))
+	for rows.Next() {
+		native, tid, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := found[native]; !ok {
+			found[native] = tid
+		}
+	}
+	return found, rows.Err()
+}
+
 // keysOf returns the keys of a table's rows that currently name the thread. Only "person:" keys are
 // considered when personOnly is set.
 func (s *Store) keysOf(ctx context.Context, table, threadID string, personOnly bool) ([]string, error) {
@@ -86,6 +188,9 @@ func (s *Store) keysOf(ctx context.Context, table, threadID string, personOnly b
 		return nil, err
 	}
 	r := s.resolver()
+	if err = r.prime(ctx, keys); err != nil {
+		return nil, err
+	}
 	var out []string
 	for _, k := range keys {
 		tid, err := r.resolve(ctx, k)
@@ -385,6 +490,9 @@ func (s *Store) ArchivedThreads(ctx context.Context) (map[string]int64, error) {
 	}
 	out := map[string]int64{}
 	res := s.resolver()
+	if err = res.prime(ctx, slices.Collect(maps.Keys(keys))); err != nil {
+		return nil, err
+	}
 	for k, ts := range keys {
 		tid, err := res.resolve(ctx, k)
 		if err != nil {

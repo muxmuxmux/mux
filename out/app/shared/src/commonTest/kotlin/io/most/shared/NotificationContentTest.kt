@@ -104,6 +104,14 @@ class NotificationContentTest {
     }
 
     @Test
+    fun emailBodyIsNotCutInsideAnEmoji() {
+        // Text without spaces is cut at the limit, which here falls between the two halves of the emoji.
+        val body = emailNotificationBody("字".repeat(49) + "\uD83D\uDE00" + "字".repeat(20), max = 50)
+        assertEquals("字".repeat(49) + "…", body)
+        assertEquals("字".repeat(48) + "\uD83D\uDE00…", emailNotificationBody("字".repeat(48) + "\uD83D\uDE00" + "字".repeat(20), max = 50))
+    }
+
+    @Test
     fun oneEmailShowsSenderSubjectAndBody() {
         val t = emailNotificationText(listOf(EmailNotificationLine("Alice", "Lunch", "See you at noon.")))!!
         assertEquals("Alice", t.title)

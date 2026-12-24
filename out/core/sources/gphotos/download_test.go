@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -365,5 +366,29 @@ func TestAppRestartMidDownload(t *testing.T) {
 	}
 	if n := count(t, d.Store, `SELECT COUNT(*) FROM most_gphotos_tag`); n != 6 {
 		t.Errorf("%d tags", n)
+	}
+}
+
+// The browser hands over the same cookie for the parent domain and for the host, and the host's
+// answers replace only the host's: a request to the host always carries the host's value.
+func TestJarPrefersTheMostSpecificHost(t *testing.T) {
+	jar := newJar(map[string]string{
+		"https://google.com":         "SID=parent; TS=old",
+		"https://takeout.google.com": "SID=host; TS=old",
+	})
+	u, _ := url.Parse("https://takeout.google.com/download")
+	jar.SetCookies(u, []*http.Cookie{{Name: "TS", Value: "new"}})
+	for i := 0; i < 64; i++ {
+		got := map[string]string{}
+		for _, c := range jar.Cookies(u) {
+			got[c.Name] = c.Value
+		}
+		if got["SID"] != "host" || got["TS"] != "new" {
+			t.Fatalf("cookies for the host = %v, want the host's own values", got)
+		}
+	}
+	other, _ := url.Parse("https://accounts.google.com/")
+	if cs := jar.Cookies(other); len(cs) != 2 || cs[0].Value+cs[1].Value != "parentold" {
+		t.Fatalf("cookies for a sibling host = %v, want the parent domain's", cs)
 	}
 }

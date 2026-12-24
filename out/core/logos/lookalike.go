@@ -3,6 +3,7 @@ package logos
 import (
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
@@ -47,8 +48,11 @@ func skeleton(domain string) string {
 		}
 		b.WriteRune(r)
 	}
-	return strings.NewReplacer("rn", "m", "vv", "w", "cl", "d").Replace(b.String())
+	return digraphs.Replace(b.String())
 }
+
+// digraphs are the letter pairs that read as one letter.
+var digraphs = strings.NewReplacer("rn", "m", "vv", "w", "cl", "d")
 
 // latinBase strips the accent of a Latin letter (é → e).
 func latinBase(r rune) (rune, bool) {
@@ -114,12 +118,19 @@ func Lookalike(domain string, known map[string]int) string {
 		}
 	}
 	sort.Strings(names)
+	skLen, labLen := utf8.RuneCountInString(sk), utf8.RuneCountInString(lab)
 	for _, k := range names {
-		if skeleton(k) == sk {
+		ksk := skeleton(k)
+		if ksk == sk {
 			return k
 		}
+		// No limit allows more than two edits, and skeletons whose lengths differ by more are
+		// further apart than that.
+		if d := skLen - utf8.RuneCountInString(ksk); d > 2 || d < -2 {
+			continue
+		}
 		kl := skeleton(label(k))
-		short := min(len([]rune(lab)), len([]rune(kl)))
+		short := min(labLen, utf8.RuneCountInString(kl))
 		if short < 4 {
 			continue
 		}
@@ -128,7 +139,7 @@ func Lookalike(domain string, known map[string]int) string {
 			limit = 2
 		}
 		// Compare whole domains, so a swapped suffix (example.co for example.com) counts too.
-		if editDistance(sk, skeleton(k)) <= limit {
+		if editDistance(sk, ksk) <= limit {
 			return k
 		}
 	}

@@ -390,3 +390,32 @@ func TestNoSessionAsksForSignIn(t *testing.T) {
 		t.Errorf("message %q", msg)
 	}
 }
+
+// A background hand-over carries the confirmed account's selector: a link without one gets it, a
+// link that already agrees is kept as it is, and a link with any selector that disagrees, in the
+// query or the path, is left for the browser.
+func TestWithAuthUser(t *testing.T) {
+	const part = "https://takeout.google.com/takeout/download?i=0&j=11111111-2222-3333-4444-555555555555"
+	for _, tc := range []struct {
+		name, link string
+		authuser   int
+		want       string
+	}{
+		{"no selector", part, 1, "https://takeout.google.com/takeout/download?authuser=1&i=0&j=11111111-2222-3333-4444-555555555555"},
+		{"no selector, no query", "https://takeout.google.com/manage", 0, "https://takeout.google.com/manage?authuser=0"},
+		{"query agrees", part + "&authuser=1", 1, part + "&authuser=1"},
+		{"query disagrees", part + "&authuser=0", 1, ""},
+		{"query repeated", part + "&authuser=1&authuser=1", 1, ""},
+		{"path agrees", "https://takeout.google.com/u/1/takeout/download?j=1&i=0", 1, "https://takeout.google.com/u/1/takeout/download?j=1&i=0"},
+		{"path disagrees", "https://takeout.google.com/u/0/takeout/download?j=1&i=0", 1, ""},
+		{"path and query agree", "https://takeout.google.com/u/1/manage?authuser=1", 1, "https://takeout.google.com/u/1/manage?authuser=1"},
+		{"query agrees, path disagrees", "https://takeout.google.com/u/0/manage?authuser=1", 1, ""},
+		{"path agrees, query disagrees", "https://takeout.google.com/u/1/manage?authuser=0", 1, ""},
+		{"account not confirmed", part, -1, ""},
+		{"not a link", "https://takeout.google.com/%zz", 0, ""},
+	} {
+		if got := withAuthUser(tc.link, tc.authuser); got != tc.want {
+			t.Errorf("%s: withAuthUser(%q, %d) = %q, want %q", tc.name, tc.link, tc.authuser, got, tc.want)
+		}
+	}
+}

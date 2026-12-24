@@ -285,3 +285,82 @@ func TestAwakeKeepaliveReplacesAlreadyArmedAlarm(t *testing.T) {
 		})
 	}
 }
+
+// batteryWallOnly reports whether t carries no monotonic clock reading.
+func batteryWallOnly(t time.Time) bool { return t == t.Round(0) }
+
+// TestWakePolicyTimesCountSleep: Go's monotonic clock stops while Android sleeps, and two readings
+// that both carry one are compared on it. Every time the wake policy keeps or compares across a
+// sleep is therefore a wall-clock time, so the hours asleep count toward the last-use stretch
+// (battery.md "Connection check", rules 7 to 9), the 30-minute poll throttle and the wake window
+// (battery.md "Polls").
+func TestWakePolicyTimesCountSleep(t *testing.T) {
+	c, _ := newBareCore(t)
+	call(t, c, "app.visible", map[string]bool{"visible": false})
+	call(t, c, "battery.set", map[string]any{"night": "off"})
+	call(t, c, "device.state", map[string]any{"screen_on": false, "network": "wifi", "reason": "screen_off"})
+	if in := c.policyInputs(c.batterySettings()); !batteryWallOnly(in.Now) {
+		t.Fatal("the policy measures the time since the last use on the monotonic clock")
+	}
+	b := &c.battery
+	cached := false
+	for i := 0; i < 100 && !cached; i++ {
+		c.wakeDecision()
+		b.mu.Lock()
+		cached = b.cached != nil
+		b.mu.Unlock()
+	}
+	if !cached {
+		t.Fatal("no decision was cached")
+	}
+	c.markPollPass()
+	c.openPollWindow()
+	b.mu.Lock()
+	cachedAt, last, until := b.cachedAt, b.lastPollPass, b.wakeUntil
+	b.mu.Unlock()
+	if !batteryWallOnly(cachedAt) || !batteryWallOnly(last) || !batteryWallOnly(until) {
+		t.Fatalf("kept on the monotonic clock: decision %v, last poll pass %v, wake window %v", cachedAt, last, until)
+	}
+}
+
+// TestWakePolicyTimesAheadOfTheClock: a clock set back leaves the kept wall-clock times ahead of
+// it. They then hold nothing: polls are not held for longer than the throttle, the wake window
+// does not stay open, and a decision is not served from the cache past its 15 seconds.
+func TestWakePolicyTimesAheadOfTheClock(t *testing.T) {
+	c, _ := newBareCore(t)
+	call(t, c, "app.visible", map[string]bool{"visible": false})
+	call(t, c, "battery.set", map[string]any{"night": "off"})
+	call(t, c, "device.state", map[string]any{"screen_on": false, "network": "wifi", "reason": "screen_off"})
+	if d := c.wakeDecision(); d.PollMode != wakepolicy.PollThrottle {
+		t.Fatalf("poll mode = %s (%s)", d.PollMode, d.PollReason)
+	}
+	ahead := time.Now().Add(time.Hour)
+	b := &c.battery
+	b.mu.Lock()
+	b.lastPollPass, b.passLoaded = ahead, true
+	b.mu.Unlock()
+	if !c.pollsAllowed() {
+		t.Fatal("a last pass ahead of the clock held polls")
+	}
+	if held := c.pollsHeldUntil(); held != 0 {
+		t.Fatalf("polls held until %v", time.UnixMilli(held))
+	}
+
+	call(t, c, "device.state", map[string]any{"screen_on": false, "power_save": true, "network": "wifi", "reason": "screen_off"})
+	if d := c.wakeDecision(); d.PollMode != wakepolicy.PollOnWake {
+		t.Fatalf("poll mode = %s (%s)", d.PollMode, d.PollReason)
+	}
+	b.mu.Lock()
+	b.wakeUntil = ahead
+	b.mu.Unlock()
+	if c.pollsAllowed() {
+		t.Fatal("a wake window ahead of the clock let held polls run")
+	}
+
+	b.mu.Lock()
+	b.cached, b.cachedAt = &wakepolicy.Decision{PollMode: wakepolicy.PollThrottle, PollEverySec: 1}, ahead
+	b.mu.Unlock()
+	if d := c.wakeDecision(); d.PollMode != wakepolicy.PollOnWake {
+		t.Fatalf("a decision cached ahead of the clock was served: %s", d.PollMode)
+	}
+}

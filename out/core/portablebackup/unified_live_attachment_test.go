@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -176,5 +177,130 @@ func TestUnifiedExportOptionalAttachmentAndLimits(t *testing.T) {
 	}
 	if err = WriteTransfer(ctx, &out, live, scratch, key, origin); !errors.Is(err, ErrArchiveSettingsTooLarge) || out.Len() != 0 {
 		t.Fatalf("settings limit: bytes=%d err=%v", out.Len(), err)
+	}
+}
+
+// Every reference form keeps its own outcome when the references of one column
+// span several statement batches and some rows share a reference.
+func TestUnifiedExportNormalizesAttachmentReferencesAcrossBatches(t *testing.T) {
+	ctx := t.Context()
+	live := t.TempDir()
+	db, err := sql.Open("sqlite3", filepath.Join(live, "most.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = store.New(db).Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	saveBlob := func(name string, content []byte) string {
+		sum := sha256.Sum256([]byte(name))
+		hash := hex.EncodeToString(sum[:])
+		if content == nil {
+			return hash
+		}
+		bucket := filepath.Join(live, "blobs", hash[:2])
+		if err := os.MkdirAll(bucket, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bucket, hash), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+	type outcome struct {
+		attachment  string
+		unavailable bool
+	}
+	want := map[int]outcome{}
+	files := map[string]bool{}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(`INSERT INTO most_conversation(id,account_id,native_id) VALUES(1,'fixture','synthetic-chat')`); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(id int, ref string, expected outcome) {
+		if _, err := tx.Exec(`INSERT INTO most_item(id,account_id,conversation_id,kind,native_id,ts,blob_ref)
+			VALUES(?,'fixture',1,'message',?,?,?)`, id, "synthetic-"+strconv.Itoa(id), id, ref); err != nil {
+			t.Fatal(err)
+		}
+		want[id] = expected
+	}
+	const groups = unifiedBlobRefBatch + 3
+	for i := range groups {
+		name, id := "payload-"+strconv.Itoa(i), 10*i
+		// A verified local URI keeps only its hash, and a second row shares it.
+		local := saveBlob("local-"+name, []byte("local-"+name))
+		insert(id+1, localBlobPrefix+local, outcome{local, false})
+		insert(id+2, localBlobPrefix+local, outcome{local, false})
+		files[local] = true
+		// A bare verified hash is already normalized.
+		bare := saveBlob("bare-"+name, []byte("bare-"+name))
+		insert(id+3, bare, outcome{bare, false})
+		files[bare] = true
+		// A missing file, changed bytes and a remote location all clear the reference.
+		insert(id+4, localBlobPrefix+saveBlob("missing-"+name, nil), outcome{"", true})
+		insert(id+5, localBlobPrefix+saveBlob("changed-"+name, []byte("other bytes")), outcome{"", true})
+		insert(id+6, "mxc://example.com/"+name, outcome{"", true})
+		insert(id+7, "mxc://example.com/"+name, outcome{"", true})
+		insert(id+8, "", outcome{"", false})
+	}
+	avatar := saveBlob("avatar", []byte("avatar"))
+	files[avatar] = true
+	if _, err = tx.Exec(`INSERT INTO most_person(id,display_name,avatar) VALUES
+		(1,'Alice',?),(2,'Bob','mxc://example.com/bob'),(3,'Carol','')`, localBlobPrefix+avatar); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	projected := t.TempDir()
+	if err = projectUnified(ctx, projected, live, false); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := projectUnifiedBlobs(ctx, projected, filepath.Join(live, "blobs"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(staged) != len(files) {
+		t.Fatalf("staged %d files, want %d", len(staged), len(files))
+	}
+	for _, file := range staged {
+		if !files[file.SHA256] {
+			t.Fatalf("staged an unexpected file %s", file.Name)
+		}
+	}
+	result, err := openUnified(filepath.Join(projected, unifiedDB), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer result.Close()
+	rows, err := result.Query(`SELECT id,attachment,attachment_unavailable FROM messages`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := 0
+	for rows.Next() {
+		var id int
+		var got outcome
+		if err = rows.Scan(&id, &got.attachment, &got.unavailable); err != nil {
+			t.Fatal(err)
+		}
+		if got != want[id] {
+			t.Fatalf("message %d: attachment=%q unavailable=%t, want %q %t",
+				id, got.attachment, got.unavailable, want[id].attachment, want[id].unavailable)
+		}
+		seen++
+	}
+	if err = rows.Err(); err != nil || seen != len(want) {
+		t.Fatalf("checked %d of %d messages: %v", seen, len(want), err)
+	}
+	var avatars string
+	if err = result.QueryRow(`SELECT group_concat(avatar, '|' ORDER BY id) FROM people`).Scan(&avatars); err != nil || avatars != avatar+"||" {
+		t.Fatalf("contact avatars = %q, %v", avatars, err)
 	}
 }

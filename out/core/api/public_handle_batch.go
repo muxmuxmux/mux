@@ -78,21 +78,22 @@ func (c *Core) publicHandleSettled(accountID string) bool {
 func (c *Core) publicHandleBatch(ctx context.Context, target directory.Target, importRun bool,
 	fetch func(context.Context, []string) (map[string]string, error)) (int, error) {
 	account := target.AccountID()
-	candidates, err := c.publicHandleCandidates(ctx, account, importRun)
-	if err != nil || len(candidates) == 0 {
-		return 0, err
-	}
 	now := c.now()
 	var st publicHandleBatchState
-	if _, err = c.Store.SourceStateJSON(ctx, account, publicHandleBatchKey, &st); err != nil {
+	if _, err := c.Store.SourceStateJSON(ctx, account, publicHandleBatchKey, &st); err != nil {
 		return 0, err
 	}
 	day := now.Local().Format("2006-01-02")
 	if st.Day != day {
 		st = publicHandleBatchState{Day: day, Last: st.Last}
 	}
+	// The cap and the gap are one read; listing the candidates loads every suggested person.
 	if !importRun && (st.Count >= publicHandleBatchesPerDay || now.Sub(time.UnixMilli(st.Last)) < publicHandleBatchGap) {
 		return 0, errPublicHandleDeferred
+	}
+	candidates, err := c.publicHandleCandidates(ctx, account, importRun)
+	if err != nil || len(candidates) == 0 {
+		return 0, err
 	}
 	if len(candidates) > publicHandleBatchSize {
 		candidates = candidates[:publicHandleBatchSize]

@@ -154,12 +154,14 @@ fun callArrow(state: String, direction: String): String =
     if (!callMissed(state) && direction == "outgoing") "↗︎" else "↙︎"
 
 /** A call's length for a preview: "45 s", "4 min", "1 h 5 min". */
-fun callDuration(seconds: Int): String = when {
-    seconds < 60 -> "$seconds s"
-    seconds < 3600 -> "${((seconds + 30) / 60).coerceAtLeast(1)} min"
-    else -> {
-        val minutes = (seconds + 30) / 60
-        if (minutes % 60 == 0) "${minutes / 60} h" else "${minutes / 60} h ${minutes % 60} min"
+fun callDuration(seconds: Int): String {
+    if (seconds < 60) return "$seconds s"
+    // Rounded to the minute first, so a call a few seconds short of an hour reads "1 h", never "60 min".
+    val minutes = (seconds + 30) / 60
+    return when {
+        minutes < 60 -> "$minutes min"
+        minutes % 60 == 0 -> "${minutes / 60} h"
+        else -> "${minutes / 60} h ${minutes % 60} min"
     }
 }
 

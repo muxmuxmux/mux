@@ -99,6 +99,9 @@ type Options struct {
 	// OfferHeld is how long a device must hold an outgoing offer before its text counts as shown
 	// (localsend.md "Sending"); 0 is 2 seconds.
 	OfferHeld time.Duration
+	// SessionIdle ends an accepted transfer that receives no upload bytes for this long; 0 is 5
+	// minutes.
+	SessionIdle time.Duration
 	// DeviceTTL is how long a device stays nearby after it was last heard; 0 is 5 minutes.
 	DeviceTTL time.Duration
 	// FallbackDelay is how long Refresh waits for multicast answers before the HTTP fallback; 0 is
@@ -189,6 +192,9 @@ func NewPeer(opt Options) (*Peer, error) {
 	}
 	if opt.OfferTimeout == 0 {
 		opt.OfferTimeout = 2 * time.Minute
+	}
+	if opt.SessionIdle == 0 {
+		opt.SessionIdle = sessionIdle
 	}
 	if opt.DeviceTTL == 0 {
 		opt.DeviceTTL = 5 * time.Minute
