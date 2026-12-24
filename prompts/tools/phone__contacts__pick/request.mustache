@@ -1,0 +1,18 @@
+{
+  "description": "Opens the system contact picker so the user can pick one contact's name, phone number or email. The user sees the value and approves sending it to this session's model.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "field": {
+        "type": "string",
+        "enum": [
+          "name",
+          "phone",
+          "email"
+        ],
+        "default": "name"
+      }
+    },
+    "additionalProperties": false
+  }
+}

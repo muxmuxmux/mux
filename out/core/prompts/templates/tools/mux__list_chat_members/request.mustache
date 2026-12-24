@@ -1,0 +1,16 @@
+{
+  "description": "Lists the people in a chat, scoped to the profile.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      {{>includes/tool-parameters/chat.mustache}},
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id",
+      "chat_id"
+    ]
+  }
+}

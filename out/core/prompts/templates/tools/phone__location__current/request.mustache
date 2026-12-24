@@ -1,0 +1,23 @@
+{
+  "description": "Takes one new location fix. The user approves the request, then sees the exact position and approves sending it to this session's model. Approximate positions are snapped to about 2 km.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "precision": {
+        "type": "string",
+        "enum": [
+          "approximate",
+          "precise"
+        ],
+        "default": "approximate"
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 15000,
+        "default": 10000
+      }
+    },
+    "additionalProperties": false
+  }
+}

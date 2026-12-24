@@ -1,0 +1,18 @@
+{
+  "description": "Lists stories and statuses cached on this device from the last 48 hours, newest first. Reading sends no view receipt.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      {{>includes/tool-parameters/accounts.mustache}},
+      "person_id": {
+        "type": "string"
+      },
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id"
+    ]
+  }
+}
