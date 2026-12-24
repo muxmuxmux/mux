@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -152,6 +153,7 @@ class SpeechWindow {
 
     val text: String get() = joinText(settled, tail)
     val preview: String get() = joinText(lastChunk, tail)
+    fun preview(text: String): String = joinText(lastChunk, text.trim())
 
     /** The samples the next pass covers, given everything recorded so far. */
     fun range(recorded: Long): LongRange = tailStart until minOf(recorded, tailStart + TAIL_SAMPLES)
@@ -233,7 +235,7 @@ enum class VoicePhase { Starting, Recording, Paused, Stopped, Sending, Closed }
 
 /**
  * One voice panel session: the recorder, the live transcript and the controls' rules. The panel
- * composable calls [tick] about ten times a second and [transcribeIfDue] about every two seconds;
+ * composable calls [tick] about ten times a second and checks [transcribeIfDue] for new audio;
  * the platform recorder does the capture.
  *
  * [transcriber] turns 16 kHz samples into text; it is not ready without a speech model.
@@ -274,6 +276,10 @@ class VoiceSession(
 
     private val window = SpeechWindow()
     private var pass: SpeechPass? = null
+    private var livePassStarted = false
+    private var previewedUpTo = -1L
+    private var captureStartedAt: TimeMark? = null
+    private var loggedFirstPreview = false
     private var transcribedUpTo by mutableLongStateOf(-1L)
     private var file: PickedFile? = null
     /** Bumped by an edit, so a pass that started before it is dropped. */
@@ -287,7 +293,12 @@ class VoiceSession(
     fun start() {
         // The model loads while the user speaks, if it didn't already (talk-mode.md "Loading speech").
         transcriber.warmUp()
-        val started = { if (phase == VoicePhase.Starting) phase = VoicePhase.Recording }
+        val started = {
+            if (phase == VoicePhase.Starting) {
+                captureStartedAt = clock.markNow()
+                phase = VoicePhase.Recording
+            }
+        }
         val failed: (String) -> Unit = { error = it; close() }
         when {
             talk && onlyWhenIdle -> recorder.startTalkWhenIdle(captureFormat, started, failed)
@@ -314,28 +325,32 @@ class VoiceSession(
         }
     }
 
-    /** Starts a live pass when new speech arrived and none is running. */
-    fun transcribeIfDue() {
-        if (!transcriber.ready || phase != VoicePhase.Recording) return
-        if (recorder.speechSampleCount - window.tailStart < VoicePcm.SPEECH_RATE) return
-        nextPass()
+    /** Starts the first pass when one second is captured, then updates on the regular cadence. */
+    fun transcribeIfDue(regularRefresh: Boolean = true) {
+        if (!transcriber.ready || phase != VoicePhase.Recording || (!regularRefresh && livePassStarted)) return
+        val from = maxOf(window.tailStart, transcribedUpTo, previewedUpTo)
+        if (recorder.speechSampleCount - from < VoicePcm.SPEECH_RATE) return
+        if (nextPass(live = true) != null) livePassStarted = true
     }
 
-    private class SpeechPass(val started: CompletableDeferred<TimeMark>, val job: Job) {
+    private class SpeechPass(val started: CompletableDeferred<TimeMark>, val job: Job, val provisional: Boolean) {
         suspend fun awaitInference(): Boolean = select {
             started.onAwait { true }
             job.onJoin { false }
         }
     }
 
-    private fun nextPass(): SpeechPass? {
+    private fun nextPass(live: Boolean = false): SpeechPass? {
         pass?.takeIf { it.job.isActive }?.let { return it }
         val recorded = recorder.speechSampleCount
         if (recorded <= transcribedUpTo || recorded <= window.tailStart) return null
-        return runPass(recorded).also { pass = it }
+        // While listening, only settled full windows use the slower recognizer. Preview text
+        // never advances the position used to decide which audio can be sent.
+        val provisional = talk && live && recorded - window.tailStart < SpeechWindow.TAIL_SAMPLES
+        return runPass(recorded, provisional).also { pass = it }
     }
 
-    private fun runPass(recorded: Long): SpeechPass {
+    private fun runPass(recorded: Long, provisional: Boolean): SpeechPass {
         val started = CompletableDeferred<TimeMark>()
         val job = scope.launch {
             val range = window.range(recorded)
@@ -349,13 +364,24 @@ class VoiceSession(
                 val n = (range.last + 1 - range.first).toInt()
                 val chunk = recorder.speechChunk(range.first, n)
                 val samples = if (n < VoicePcm.SPEECH_RATE) chunk.copyOf(VoicePcm.SPEECH_RATE) else chunk
-                val text = recognize(samples, started)
-                voiceLog("voice pass samples_s=${n / VoicePcm.SPEECH_RATE} ms=${started.await().elapsedNow().inWholeMilliseconds} ok=true")
+                val text = recognize(samples, started, fullTalk = talk && !provisional)
+                voiceLog("voice pass provisional=$provisional samples_ms=${n / (VoicePcm.SPEECH_RATE / 1000)} ms=${started.await().elapsedNow().inWholeMilliseconds} ok=true")
                 if (phase == VoicePhase.Closed || gen != generation) return@launch
-                window.heard(range, text)
-                if (!talk) recorder.dropSpeechBefore(window.tailStart)
-                transcribedUpTo = range.last + 1
-                transcript = if (talk) window.preview else window.text
+                if (provisional) {
+                    previewedUpTo = range.last + 1
+                    if (text.isNotBlank()) {
+                        transcript = window.preview(text)
+                        if (!loggedFirstPreview) {
+                            loggedFirstPreview = true
+                            captureStartedAt?.let { voiceLog("voice talk first_partial_ms=${it.elapsedNow().inWholeMilliseconds}") }
+                        }
+                    }
+                } else {
+                    window.heard(range, text)
+                    if (!talk) recorder.dropSpeechBefore(window.tailStart)
+                    transcribedUpTo = range.last + 1
+                    transcript = if (talk) window.preview else window.text
+                }
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 voiceLog("voice pass error=${e::class.simpleName}")
@@ -365,13 +391,15 @@ class VoiceSession(
                 transcribing = false
             }
         }
-        return SpeechPass(started, job)
+        return SpeechPass(started, job, provisional)
     }
 
-    private suspend fun recognize(samples: FloatArray, started: CompletableDeferred<TimeMark>): String = supervisorScope {
+    private suspend fun recognize(
+        samples: FloatArray, started: CompletableDeferred<TimeMark>, fullTalk: Boolean,
+    ): String = supervisorScope {
         val result = async {
             val signal: () -> Unit = { started.complete(clock.markNow()) }
-            if (talk) transcriber.transcribeChunk(samples, signal) else transcriber.transcribe(samples, signal)
+            if (fullTalk) transcriber.transcribeChunk(samples, signal) else transcriber.transcribe(samples, signal)
         }
         try {
             suspend fun waitForStart() = select<TimeMark> {
@@ -399,6 +427,12 @@ class VoiceSession(
         while (phase != VoicePhase.Closed && transcriber.ready && (remaining == null || remaining > 0)) {
             val before = transcribedUpTo
             val current = nextPass() ?: break
+            if (current.provisional) {
+                // A queued preview must not wait ahead of the final transcript. In-flight native
+                // recognition continues to own the engine lock until its bounded window returns.
+                current.job.cancelAndJoin()
+                continue
+            }
             val began = current.awaitInference()
             val budget = remaining
             if (budget == null || !began) {
@@ -450,6 +484,7 @@ class VoiceSession(
 
     /** Complete every pending chunk before Talk can submit the transcript. */
     suspend fun finishTalk(needsTranscript: Boolean): Boolean {
+        val stoppedAt = clock.markNow()
         if (phase == VoicePhase.Recording || phase == VoicePhase.Paused) stopRecording()
         if (phase == VoicePhase.Closed || captureError != null) return false
         phase = VoicePhase.Sending
@@ -459,6 +494,7 @@ class VoiceSession(
             return false
         }
         val complete = awaitTranscript(null)
+        voiceLog("voice talk final_wait_ms=${stoppedAt.elapsedNow().inWholeMilliseconds} complete=$complete")
         if (complete) {
             transcript = window.text
             completeTalkTranscript = transcript

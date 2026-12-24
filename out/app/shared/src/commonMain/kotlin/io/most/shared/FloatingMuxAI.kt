@@ -68,14 +68,23 @@ class FloatingMuxAIState {
     internal var talkRequest by mutableStateOf(0)
         private set
     private var talkStartedOutsideMux by mutableStateOf<Boolean?>(null)
+    private var systemVoice: Pair<String, NavRequest.SystemVoice>? = null
     var talkStatus by mutableStateOf<String?>(null)
         private set
     internal val talkPending: Boolean get() = talkStartedOutsideMux != null && !showingTalk
     internal val mayUsePageContext: Boolean get() = talkStartedOutsideMux != true
 
-    internal fun prepareTalk(): Boolean {
+    internal fun openSystemTalk(profileId: String, request: NavRequest.SystemVoice) {
+        if (!request.isFresh) return
+        open()
+        if (!prepareTalk(contextFree = true)) return
+        systemVoice = profileId to request
+        resumeTalk()
+    }
+
+    internal fun prepareTalk(contextFree: Boolean = FloatingMuxAIPage.current.value == null): Boolean {
         if (!expanded || talkStartedOutsideMux != null) return false
-        talkStartedOutsideMux = FloatingMuxAIPage.current.value == null
+        talkStartedOutsideMux = contextFree
         talkStatus = null
         showChat()
         return true
@@ -106,12 +115,19 @@ class FloatingMuxAIState {
         talkRequest = 0
         showingTalk = false
         talkStartedOutsideMux = null
+        systemVoice = null
         talkStatus = null
     }
-    internal fun takeTalk(): Boolean {
-        val requested = talkRequest > 0
+    internal fun takeTalk(profileId: String? = null): Boolean {
+        if (talkRequest == 0) return false
         talkRequest = 0
-        return requested
+        val bound = systemVoice
+        systemVoice = null
+        if (bound != null && (bound.first != profileId || !bound.second.isFresh)) {
+            finishTalkWithError("Tap Talk to start listening.")
+            return false
+        }
+        return true
     }
 
     fun requestFocus() { if (expanded) wantsFocus = true }

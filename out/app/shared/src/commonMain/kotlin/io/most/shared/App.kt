@@ -14,7 +14,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -193,6 +196,7 @@ fun App(
     startScreen: Screen? = null,
     floatingMuxAIPreviouslyEnabled: Boolean = false,
     releaseHistoryProgress: ReleaseHistoryProgress? = null,
+    requestSystemVoiceMicrophone: (suspend () -> Boolean)? = null,
 ) {
     val api = remember(client) { Api(client) }
     val floatingMuxAI = rememberFloatingMuxAIPreference(api, floatingMuxAIPreviouslyEnabled)
@@ -310,10 +314,48 @@ fun App(
         }
     }
     var correctionItemId by remember { mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.LaunchedEffect(profiles.loaded, requestSystemVoiceMicrophone) {
+        if (!profiles.loaded || requestSystemVoiceMicrophone == null) return@LaunchedEffect
+        AppNavigation.requests.collectLatest { request ->
+            if (request !is NavRequest.SystemVoice) return@collectLatest
+            val profile = profiles.active
+            val switches = profiles.switches
+            val microphone = withTimeoutOrNull(request.remainingMs) {
+                FloatingMuxAIPage.foreground.first { it }
+                val privacy = try {
+                    api.privacy()
+                } catch (error: Exception) {
+                    error.rethrowCancellation()
+                    return@withTimeoutOrNull null
+                }
+                if (privacy.incognito || IncognitoState.on || profiles.active != profile || profiles.switches != switches) {
+                    return@withTimeoutOrNull null
+                }
+                // Android's own permission prompt can pause Mux. Ask before mounting the Talk
+                // composer, so there is no recorder to dispose while the user makes their choice.
+                val granted = requestSystemVoiceMicrophone()
+                FloatingMuxAIPage.foreground.first { it }
+                granted
+            }
+            if (request.isFresh && AppNavigation.requests.value === request && FloatingMuxAIPage.foreground.value &&
+                profiles.active == profile && profiles.switches == switches) {
+                when {
+                    IncognitoState.on -> floatingMuxAIState.open()
+                    microphone == true -> floatingMuxAIState.openSystemTalk(profile, request)
+                    microphone == false -> {
+                        floatingMuxAIState.open()
+                        floatingMuxAIState.finishTalkWithError("mux needs the microphone to record")
+                    }
+                }
+            }
+            AppNavigation.consumed(request)
+        }
+    }
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(profiles.loaded) {
         AppNavigation.requests.collect { r ->
             if (r == null) return@collect
+            if (r is NavRequest.SystemVoice) return@collect
             if (r is NavRequest.MatterNotification) {
                 if (!profiles.loaded) return@collect
                 val profile = profiles.active
@@ -392,8 +434,8 @@ fun App(
     androidx.compose.runtime.DisposableEffect(api) { onDispose { FloatingMuxAIPage.publish(null, null) } }
     val messageSpeech = androidx.compose.runtime.remember(api) { MessageSpeechState() }
     val floatingFootprint = remember { FloatingMuxAIFootprint() }
-    val showFloatingMuxAI = floatingMuxAI.enabled || floatingMuxAIState.navigationConversation != null ||
-        browserVisible() && browser.sharing
+    val showFloatingMuxAI = floatingMuxAI.enabled || floatingMuxAIState.expanded ||
+        floatingMuxAIState.navigationConversation != null || browser.sharing
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalMessageSpeech provides messageSpeech,
         LocalMuxPageRoute provides pageRoute,
@@ -789,7 +831,12 @@ fun App(
             } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 // Back pops; the screens slide, and the hub stays alive under the others.
-                NavHost(stack, singlePane = true, desktopWorkspace = true, content = render)
+                BrowserWorkspaceHost(browser, browserVisible(), onOpen = {
+                    browser.select(it)
+                    push(Screen.Browser)
+                }) { modifier ->
+                    NavHost(stack, modifier = modifier, singlePane = true, desktopWorkspace = true, content = render)
+                }
                 MessageSpeechPlayback(api, messageSpeech, profiles.scopeId)
                 // A fresh one-time code shows above every screen (views.md "One-time codes").
                 OneTimeCodeBanner(api, onOpen = { id, title -> push(Screen.Channel(id, title)) })

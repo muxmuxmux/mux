@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.webkit.ProfileStore
@@ -112,6 +113,8 @@ private class AndroidBrowserEngine(context: Context) : BrowserEngine {
     private val profile = "mux-browser-${UUID.randomUUID()}"
     private var closed = false
     private var rendererGone = false
+    private var keepViewport = false
+    private var shownViewport = IntSize.Zero
     val view = WebView(context)
 
     init {
@@ -123,6 +126,15 @@ private class AndroidBrowserEngine(context: Context) : BrowserEngine {
             throw failure
         }
         view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        view.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            if (view.isShown && right > left && bottom > top) {
+                val viewport = IntSize(right - left, bottom - top)
+                if (shownViewport != IntSize.Zero && shownViewport != viewport) {
+                    page.value = page.value.copy(generation = page.value.generation + 1)
+                }
+                shownViewport = viewport
+            }
+        }
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -242,7 +254,23 @@ private class AndroidBrowserEngine(context: Context) : BrowserEngine {
     }
 
     override fun scroll(direction: Int) {
-        if (!closed && !rendererGone) view.scrollBy(0, direction * view.height * 3 / 4)
+        if (viewportReady()) view.scrollBy(0, direction * view.height * 3 / 4)
+    }
+
+    override fun retainShownViewport(retain: Boolean) { keepViewport = retain }
+
+    private fun viewportReady(): Boolean {
+        if (closed || rendererGone) return false
+        if (view.isShown && view.width > 0 && view.height > 0) return true
+        if (!keepViewport || view.isAttachedToWindow || shownViewport == IntSize.Zero) return false
+        // Retain the last on-screen document viewport without keeping a window or input surface.
+        val (width, height) = shownViewport
+        if (view.width != width || view.height != height) {
+            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, width, height)
+        }
+        return true
     }
 
     override fun stop() {
@@ -253,7 +281,7 @@ private class AndroidBrowserEngine(context: Context) : BrowserEngine {
     }
 
     override suspend fun evaluate(script: String): String? = suspendCancellableCoroutine { continuation ->
-        if (closed || rendererGone || !view.isShown || view.width <= 0 || view.height <= 0 || page.value.loading || page.value.error != null) {
+        if (!viewportReady() || page.value.loading || page.value.error != null) {
             continuation.resume(null)
         } else {
             view.evaluateJavascript(script) { raw ->

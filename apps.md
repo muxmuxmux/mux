@@ -790,14 +790,15 @@ taps.
   thread.
 - The composer's voice panel (see [views.md](views.md#composer)) transcribes while it records, with
   the same engine and model. The recorder captures 48 kHz mono PCM once and feeds two consumers: the
-  voice-note encoder, and a 16 kHz copy for Whisper. About every 2 seconds, while new audio arrived,
-  Whisper transcribes the not-yet-settled tail of the recording, at most the last 25 seconds; once
+  voice-note encoder, and a 16 kHz copy for Whisper. The first live pass can start after one second
+  of audio. Later passes update the not-yet-settled tail as more audio arrives, at most 25 seconds; once
   the tail is 25 seconds long its text is settled and a new tail starts. The live transcript is the
   settled text followed by the tail's text. Pause stops both capture and transcription; Stop runs a
   last pass over the tail. Live passes take the same engine lock as voice-note transcriptions.
-- A live pass sizes Whisper's encoder window to the audio it covers instead of a padded 30 seconds,
-  returns one segment and skips the temperature fallback, so a pass over a few seconds of speech is
-  much faster than a full one. Voice-note transcription keeps the full settings.
+- Composer and Talk previews size Whisper's encoder window to the audio they cover, return one
+  segment and skip temperature fallback. Talk displays this text while the user is speaking.
+  Before sending, Talk settles each chunk with the full encoder and decoder so the early preview
+  cannot omit speech from the sent transcript. Stored voice notes also use the full settings.
 - Nothing waits on the engine without a bound: a pass that has not answered after 30 seconds fails
   with "Transcription is taking too long", the final pass after a release or Send text gets 4
   seconds before the transcript so far is used, and a pass abandoned this way keeps running in the

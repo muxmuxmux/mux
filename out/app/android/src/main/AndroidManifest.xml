@@ -134,6 +134,19 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- SystemUI dispatches the selected Android assistant. Keep ordinary app callers out. -->
+        <activity
+            android:name=".SystemVoiceAssistantActivity"
+            android:exported="true"
+            android:permission="android.permission.ACCESS_VOICE_INTERACTION_SERVICE"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".SettingsExchangeJob"
             android:exported="true"

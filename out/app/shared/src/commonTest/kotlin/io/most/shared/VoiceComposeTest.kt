@@ -194,6 +194,63 @@ class VoiceComposeTest {
     }
 
     @Test
+    fun talkShowsTheFirstPartialBeforeTheFirstRegularRefreshAndFinishesTheTail() = runTest {
+        val rec = FakeVoiceRecorder()
+        val tr = FakeTranscriber()
+        val s = VoiceSession(rec, VoiceSendability.No("No voice notes"), Long.MAX_VALUE, tr, this,
+            clock = testScheduler.timeSource, talk = true)
+        s.start()
+        rec.feed(0.75)
+        s.transcribeIfDue(regularRefresh = false)
+        runCurrent()
+        assertTrue(tr.passes.isEmpty())
+        rec.feed(0.25)
+        s.transcribeIfDue(regularRefresh = false)
+        runCurrent()
+        assertEquals("w1", s.transcript)
+        assertEquals(listOf(VoicePcm.SPEECH_RATE), tr.passes)
+        assertEquals(0L, s.transcribedMs, "the preview must not settle audio")
+
+        rec.feed(1.0)
+        s.transcribeIfDue(regularRefresh = false)
+        runCurrent()
+        assertEquals(1, tr.passes.size)
+        assertTrue(s.finishTalk(needsTranscript = true))
+        assertEquals("w1 w2", s.completeTalkTranscript)
+        assertEquals(listOf(VoicePcm.SPEECH_RATE, VoicePcm.SPEECH_RATE * 2), tr.passes)
+    }
+
+    @Test
+    fun talkReleaseCancelsAnUnfinishedPreviewAndRecognizesExactlyTheSameAudio() = runTest {
+        val rec = FakeVoiceRecorder()
+        val calls = mutableListOf<Pair<String, Int>>()
+        val preview = CompletableDeferred<Unit>()
+        val tr = object : LiveTranscriber {
+            override val ready = true
+            override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                calls += "preview" to samples.size
+                onInferenceStarted()
+                preview.await()
+                return "preview"
+            }
+            override suspend fun transcribeChunk(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                calls += "complete" to samples.size
+                onInferenceStarted()
+                return "full transcript"
+            }
+        }
+        val s = VoiceSession(rec, VoiceSendability.No("No voice notes"), Long.MAX_VALUE, tr, this, talk = true)
+        s.start()
+        rec.feed(1.25)
+        s.transcribeIfDue(regularRefresh = false)
+        runCurrent()
+        assertTrue(s.transcribing)
+        assertTrue(s.finishTalk(needsTranscript = true))
+        assertEquals("full transcript", s.completeTalkTranscript)
+        assertEquals(listOf("preview" to 20_000, "complete" to 20_000), calls)
+    }
+
+    @Test
     fun noPassRunsWithoutNewAudioOrWhileOneRuns() = runTest {
         val (s, rec, tr) = session()
         rec.feed(2.0)

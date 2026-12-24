@@ -2,6 +2,8 @@ package io.most.shared
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,10 +12,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,7 +91,7 @@ internal fun BrowserScreen(
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     for (entry in workspace.tabs) key(entry.id) {
-                        BrowserTabPill(entry.label, selected = tab == entry, enabled = active,
+                        BrowserTabPill(entry.label, selected = tab == entry, shared = workspace.isShared(entry), enabled = active,
                             onSelect = { workspace.select(entry) }, onClose = { workspace.closeTab(entry) })
                     }
                 }
@@ -165,19 +171,59 @@ internal fun BrowserScreen(
 }
 
 @Composable
-private fun BrowserTabPill(label: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit, onClose: () -> Unit) {
+private fun BrowserTabPill(label: String, selected: Boolean, shared: Boolean, enabled: Boolean, onSelect: () -> Unit, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.width(124.dp).height(48.dp).semantics { isTraversalGroup = true }, contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().height(36.dp)
             .background(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, CircleShape))
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).fillMaxSize().selectable(selected, enabled, Role.Tab, onClick = onSelect)
-                .padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
-                Text(label, style = MaterialTheme.typography.labelLarge,
+            Row(Modifier.weight(1f).fillMaxSize().selectable(selected, enabled, Role.Tab, onClick = onSelect)
+                .semantics { if (shared) stateDescription = "Shared with Mux AI" }.padding(start = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (shared) Text("AI", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                     color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             BrowserIconButton(Glyphs.Close, "Close ${label.take(80)}", onClose, enabled, iconSize = 16)
+        }
+    }
+}
+
+@Composable
+internal fun BrowserWorkspaceHost(
+    workspace: BrowserWorkspace,
+    browserVisible: Boolean,
+    onOpen: (BrowserTab) -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        content(Modifier.weight(1f))
+        if (!browserVisible && !IncognitoState.on) SharedBrowserBar(workspace, onOpen)
+    }
+}
+
+@Composable
+private fun SharedBrowserBar(workspace: BrowserWorkspace, onOpen: (BrowserTab) -> Unit) {
+    val tab = workspace.sharedTab ?: return
+    val label = when {
+        !workspace.sharingReady -> "Sharing Browser…"
+        workspace.workingTurn != null -> "Mux AI is using Browser"
+        else -> "Browser shared with Mux AI"
+    }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { onOpen(tab) }, modifier = Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    })
+                    Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            TextButton(onClick = workspace::stopSharing) { Text("Stop sharing") }
         }
     }
 }

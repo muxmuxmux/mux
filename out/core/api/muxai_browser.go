@@ -62,7 +62,7 @@ func parseMuxAIBrowserIntent(text string) muxAIBrowserIntent {
 	case "open", "navigate", "visit":
 		switch {
 		case address != "":
-			actions = []string{"tabs", "read", "navigate", "new_tab"}
+			actions = []string{"tabs", "read", "navigate"}
 		case strings.Contains(line, "tab"):
 			actions = []string{"tabs", "read", "new_tab", "select_tab"}
 		case strings.Contains(line, "link"):
@@ -140,6 +140,7 @@ type muxAIBrowserAccess struct {
 type muxAIBrowserPending struct {
 	id      string
 	run     *muxAIRun
+	context context.Context
 	command muxAIBrowserCommand
 	taken   bool
 	result  chan *muxAIBrowserResult
@@ -241,7 +242,9 @@ func (c *Core) requestMuxAIBrowser(ctx context.Context, call *tb.Call) (*tb.Resu
 		}
 		run.browserClicked = true
 	}
-	r := &muxAIBrowserPending{id: newMuxAIRandom(), run: run, command: in.muxAIBrowserCommand, result: make(chan *muxAIBrowserResult, 1)}
+	wait, cancel := context.WithTimeout(ctx, muxAIBrowserDeadline)
+	defer cancel()
+	r := &muxAIBrowserPending{id: newMuxAIRandom(), run: run, context: wait, command: in.muxAIBrowserCommand, result: make(chan *muxAIBrowserResult, 1)}
 	s.browser.pending = r
 	s.mu.Unlock()
 	defer func() {
@@ -251,9 +254,7 @@ func (c *Core) requestMuxAIBrowser(ctx context.Context, call *tb.Call) (*tb.Resu
 		}
 		s.mu.Unlock()
 	}()
-	c.publish(map[string]any{"type": "muxai.browser_request", "request_id": r.id, "profile_id": in.Profile})
-	wait, cancel := context.WithTimeout(ctx, muxAIBrowserDeadline)
-	defer cancel()
+	c.publish(map[string]any{"type": "muxai.browser_request", "request_id": r.id, "profile_id": in.Profile, "turn_id": run.turnID})
 	select {
 	case result := <-r.result:
 		s.mu.Lock()
@@ -324,7 +325,7 @@ func muxAIBrowserToolResult(r *muxAIBrowserResult, action string) (*tb.Result, e
 	case "stale_document":
 		data["message"] = "The document changed during this action. Check Browser before acting again."
 	case "page_unavailable":
-		data["message"] = "Keep an ordinary page visible in the shared Browser tab. Sign-in pages cannot be read."
+		data["message"] = "Open the shared Browser tab to check that the page is ready. Sign-in pages cannot be read."
 	}
 	if origin, err := url.Parse(r.Origin); action == "read" && err == nil && origin.Scheme == "https" &&
 		origin.Hostname() != "" && origin.User == nil && origin.Path == "" && !origin.ForceQuery && origin.RawQuery == "" && origin.Fragment == "" {
@@ -354,7 +355,8 @@ func (c *Core) handleMuxAIBrowserReply(ctx context.Context, method string, raw j
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.browser.pending
-	if r == nil || r.id != in.ID || s.running != r.run || s.browser.profile != in.Profile || s.browser.epoch != r.run.browserEpoch {
+	if r == nil || r.id != in.ID || r.context.Err() != nil || s.running != r.run ||
+		s.browser.profile != in.Profile || s.browser.epoch != r.run.browserEpoch {
 		return nil, nil
 	}
 	if method == "muxai.browser_take" && !r.taken {

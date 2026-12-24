@@ -380,7 +380,7 @@ Events:
 - `muxai.navigation` carries only `conversation_id`, `turn_id` and `profile_id`.
   The app receives it only for an authorized interactive navigation request, obtains the
   destination through `muxai.take_navigation` and checks that the requesting chat is still open.
-- `muxai.browser_request` carries only `request_id` and `profile_id`. The Browser screen first sets
+- `muxai.browser_request` carries `request_id`, `profile_id` and `turn_id`. The Browser workspace first sets
   the profile's foreground share through `muxai.browser_access`. It claims a typed request once through
   `muxai.browser_take` and returns its constrained result through `muxai.browser_complete`. Core ties
   claims to the live user turn and sharing epoch. Browser page observations are untrusted, transient

@@ -22,6 +22,8 @@ internal interface BrowserEngine {
     fun reload()
     fun scroll(direction: Int)
     fun stop()
+    fun retainShownViewport(retain: Boolean) {}
+    fun refreshPage() {}
     /** Runs an app-owned script. Returns its JSON string, without platform-specific wrapping. */
     suspend fun evaluate(script: String): String?
     fun close()

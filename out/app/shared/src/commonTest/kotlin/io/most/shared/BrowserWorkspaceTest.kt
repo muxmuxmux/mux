@@ -63,22 +63,22 @@ class BrowserWorkspaceTest {
         val engine = FixtureBrowser(first)
         val browser = BrowserWorkspace { engine }
         val tab = assertNotNull(browser.addTab())
-        assertEquals("stopped", browser.execute(BrowserCommand("read")) { true }.status)
+        assertEquals("stopped", browser.execute(BrowserCommand("read"), "turn_fixture") { true }.status)
         assertTrue(browser.shareSelected())
-        val read = browser.execute(BrowserCommand("read")) { true }
+        val read = browser.execute(BrowserCommand("read"), "turn_fixture") { true }
         assertEquals("ok", read.status)
         assertEquals("A short summary", read.text)
         assertEquals(listOf("disclosure", "link"), read.targets.map { it.kind })
-        assertEquals("ok", browser.execute(BrowserCommand("click", elementRef = read.targets.first().ref)) { true }.status)
+        assertEquals("ok", browser.execute(BrowserCommand("click", elementRef = read.targets.first().ref), "turn_fixture") { true }.status)
         assertTrue(engine.expanded)
         assertEquals(first, tab.page.url)
-        assertEquals("stale_reference", browser.execute(BrowserCommand("click", elementRef = read.targets.first().ref)) { true }.status)
-        val again = browser.execute(BrowserCommand("read")) { true }
+        assertEquals("stale_reference", browser.execute(BrowserCommand("click", elementRef = read.targets.first().ref), "turn_fixture") { true }.status)
+        val again = browser.execute(BrowserCommand("read"), "turn_fixture") { true }
         assertEquals("New visible details", again.text)
         engine.reload()
-        assertEquals("stale_reference", browser.execute(BrowserCommand("click", elementRef = again.targets[1].ref)) { true }.status)
+        assertEquals("stale_reference", browser.execute(BrowserCommand("click", elementRef = again.targets[1].ref), "turn_fixture") { true }.status)
         browser.stopSharing()
-        assertEquals("stopped", browser.execute(BrowserCommand("read")) { true }.status)
+        assertEquals("stopped", browser.execute(BrowserCommand("read"), "turn_fixture") { true }.status)
         browser.close()
         assertTrue(engine.closed)
     }
@@ -89,15 +89,38 @@ class BrowserWorkspaceTest {
         val browser = BrowserWorkspace { FixtureBrowser("https://example.com/page").also { engines += it } }
         val original = assertNotNull(browser.addTab())
         assertTrue(browser.shareSelected())
-        val page = browser.execute(BrowserCommand("read")) { true }
-        val result = browser.execute(BrowserCommand("click", elementRef = page.targets[1].ref)) { true }
+        val page = browser.execute(BrowserCommand("read"), "turn_fixture") { true }
+        val result = browser.execute(BrowserCommand("click", elementRef = page.targets[1].ref), "turn_fixture") { true }
         assertEquals("loading", result.status)
         assertEquals(2, engines.size)
         assertEquals("https://example.org/info", browser.selected?.page?.url)
-        assertFalse(browser.isShared(assertNotNull(browser.selected)))
-        assertEquals("share_tab", browser.execute(BrowserCommand("read")) { true }.status)
-        assertEquals("ok", browser.execute(BrowserCommand("select_tab", tabId = original.id)) { true }.status)
+        val unshared = assertNotNull(browser.selected)
+        assertFalse(browser.isShared(unshared))
+        val stillShared = browser.execute(BrowserCommand("read"), "turn_fixture") { true }
+        assertEquals("ok", stillShared.status)
+        assertEquals(original.id, stillShared.tabs.single().id)
+        assertEquals("tab_unavailable", browser.execute(BrowserCommand("select_tab", tabId = unshared.id), "turn_fixture") { true }.status)
+        assertEquals("ok", browser.execute(BrowserCommand("select_tab", tabId = original.id), "turn_fixture") { true }.status)
         assertEquals("https://example.com/page", browser.selected?.page?.url)
+    }
+
+    @Test
+    fun workingTurnCannotReusePriorTurnReferencesOrFollowAUserNavigation() = runTest {
+        val browser = BrowserWorkspace { FixtureBrowser("https://example.com/page") }
+        val tab = assertNotNull(browser.addTab())
+        assertTrue(browser.shareSelected())
+        val first = browser.execute(BrowserCommand("read"), "first") { true }
+        browser.finishTurn("first")
+        val click = BrowserCommand("click", elementRef = first.targets.first().ref)
+        assertEquals("stale_reference", browser.execute(click, "second") { true }.status)
+        val second = browser.execute(BrowserCommand("read"), "second") { true }
+        assertTrue(browser.go(tab, "https://example.com/another-page"))
+        val oldTarget = BrowserCommand("click", elementRef = second.targets.first().ref)
+        assertEquals("stale_reference", browser.execute(oldTarget, "second") { true }.status)
+        assertTrue(browser.go(tab, "https://example.org"))
+        browser.refreshSharedPage(refreshEngine = false)
+        assertFalse(browser.sharing)
+        assertEquals("stopped", browser.execute(BrowserCommand("read"), "second") { true }.status)
     }
 }
 

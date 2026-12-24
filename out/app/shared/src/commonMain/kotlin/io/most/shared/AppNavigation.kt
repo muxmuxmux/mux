@@ -2,6 +2,9 @@ package io.most.shared
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Where a notification tap (or another app entry) sends the user (apps.md "Android notifications").
@@ -18,6 +21,13 @@ sealed interface NavRequest {
     ) : NavRequest
 
     data class MatterNotification(val link: String) : NavRequest
+
+    /** Ephemeral, context-free launch from the selected Android assistant shortcut. */
+    class SystemVoice(invokedAt: TimeMark = TimeSource.Monotonic.markNow()) : NavRequest {
+        private val expires = invokedAt + 15.seconds
+        val isFresh: Boolean get() = !expires.hasPassedNow()
+        internal val remainingMs: Long get() = (-expires.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0)
+    }
 
     data class CalendarReceipt(val event: CalendarEventReference, val profileId: String, val scopeId: String?) : NavRequest
 
@@ -105,7 +115,7 @@ fun applyNavRequest(
             val channelProfile = r.profileId.takeIf { it == r.sourceProfileId }
             stack.push(if (screen is Screen.Channel) screen.copy(muxLinkProfile = channelProfile) else screen)
         }
-        is NavRequest.MatterNotification -> Unit // Resolved against the current profile by App.
+        is NavRequest.MatterNotification, is NavRequest.SystemVoice -> Unit // App uses the current profile.
         is NavRequest.CalendarReceipt -> {
             val screen = Screen.CalendarEventDetails(r.scopeId, r.event)
             if (stack.top.screen != screen) stack.push(screen)

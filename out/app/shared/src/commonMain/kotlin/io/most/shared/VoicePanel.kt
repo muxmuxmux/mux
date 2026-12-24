@@ -149,7 +149,7 @@ internal fun VoicePanel(
         var n = 0
         while (isActive && session.phase != VoicePhase.Closed) {
             session.tick()
-            if (++n % 20 == 0) session.transcribeIfDue()
+            session.transcribeIfDue(regularRefresh = ++n % 20 == 0)
             delay(100)
         }
     }

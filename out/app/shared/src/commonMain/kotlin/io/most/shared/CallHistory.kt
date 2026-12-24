@@ -46,6 +46,9 @@ object CallHistoryHook {
 
     /** Opens the app's system settings page, for "Allow restricted settings". */
     var openAppSettings: (() -> Unit)? = null
+
+    /** The user opened Android settings specifically to restore Phone history access. */
+    var restoreAccessInSettings: (() -> Unit)? = null
 }
 
 suspend fun Api.callHistoryNotifyMissed(): Boolean =
@@ -94,7 +97,7 @@ fun CallHistoryPrompt(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
             Row {
-                Button(onClick = { CallHistoryHook.openAppSettings?.invoke() }, modifier = Modifier.padding(top = 6.dp, end = 8.dp)) {
+                Button(onClick = { CallHistoryHook.restoreAccessInSettings?.invoke() }, modifier = Modifier.padding(top = 6.dp, end = 8.dp)) {
                     Text("Open app settings")
                 }
                 TextButton(onClick = { CallHistoryHook.request?.invoke() }, modifier = Modifier.padding(top = 6.dp)) { Text("Try again") }
