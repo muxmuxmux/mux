@@ -342,6 +342,8 @@ internal fun TalkPanel(
             busy -> "Sending…"
             active && listening?.phase == VoicePhase.Starting -> "Starting…"
             active && listening?.captureError != null -> listening?.captureError ?: "Recording failed"
+            active && st.liveTranscriber.loading -> "Listening… · Loading speech model"
+            active && listening?.waitingForModel == true -> "Listening… · Preparing speech"
             active -> if (press == TalkPress.Hold) "Listening… release to send" else "Listening… tap to send"
             speaking -> synthetic?.let { "Speaking… · Synthetic voice · $it" } ?: "Speaking…"
             // Pressing works while the model loads; the transcript follows once it's ready.

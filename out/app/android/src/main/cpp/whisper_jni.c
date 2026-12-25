@@ -1,6 +1,7 @@
 // JNI bridge to whisper.cpp for on-device voice-note transcription (apps.md "On-device language
 // tools"). Kotlin side: io.most.shared.WhisperNative. Audio never leaves the device.
 #include <jni.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <android/log.h>
@@ -24,6 +25,7 @@ Java_io_most_shared_WhisperNative_nativeInit(JNIEnv *env, jclass cls, jstring pa
     (void) cls;
     whisper_log_set(quiet_log, NULL);
     const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+    if (p == NULL) return 0;
     struct whisper_context_params cparams = whisper_context_default_params();
     cparams.use_gpu = false;
     struct whisper_context *ctx = whisper_init_from_file_with_params(p, cparams);
@@ -42,7 +44,37 @@ Java_io_most_shared_WhisperNative_nativeFree(JNIEnv *env, jclass cls, jlong hand
     if (handle != 0) whisper_free((struct whisper_context *) (intptr_t) handle);
 }
 
-static jbyteArray transcribe(JNIEnv *env, jlong handle, jfloatArray samples, jstring lang, jint threads, jboolean live);
+static jbyteArray transcribe(JNIEnv *env, jlong handle, jfloatArray samples, jstring lang, jint threads,
+                             atomic_bool *preview_cancelled);
+
+_Static_assert(sizeof(atomic_bool) <= sizeof(jint), "Preview cancellation state must fit in a Java Int-sized buffer");
+
+static atomic_bool *preview_cancellation_state(JNIEnv *env, jobject buffer) {
+    if ((*env)->GetDirectBufferCapacity(env, buffer) < (jlong) sizeof(atomic_bool)) return NULL;
+    return (*env)->GetDirectBufferAddress(env, buffer);
+}
+
+JNIEXPORT void JNICALL
+Java_io_most_shared_WhisperNative_nativeInitPreviewCancellation(JNIEnv *env, jclass cls, jobject buffer) {
+    (void) cls;
+    atomic_bool *state = preview_cancellation_state(env, buffer);
+    if (state == NULL) {
+        throw_runtime(env, "invalid speech preview cancellation state");
+        return;
+    }
+    atomic_init(state, false);
+}
+
+JNIEXPORT void JNICALL
+Java_io_most_shared_WhisperNative_nativeCancelPreview(JNIEnv *env, jclass cls, jobject buffer) {
+    (void) cls;
+    atomic_bool *state = preview_cancellation_state(env, buffer);
+    if (state != NULL) atomic_store_explicit(state, true, memory_order_relaxed);
+}
+
+static bool preview_aborted(void *state) {
+    return atomic_load_explicit((atomic_bool *) state, memory_order_relaxed);
+}
 
 // Transcribes 16 kHz mono float samples. lang is a Whisper language code, or "auto" to detect it.
 // Returns "<detected language code>\n<text>" as UTF-8 bytes.
@@ -50,7 +82,7 @@ JNIEXPORT jbyteArray JNICALL
 Java_io_most_shared_WhisperNative_nativeTranscribe(JNIEnv *env, jclass cls, jlong handle, jfloatArray samples,
                                                    jstring lang, jint threads) {
     (void) cls;
-    return transcribe(env, handle, samples, lang, threads, JNI_FALSE);
+    return transcribe(env, handle, samples, lang, threads, NULL);
 }
 
 // The same for the voice panel's live transcript (apps.md "Transcription"): the encoder window is
@@ -58,18 +90,26 @@ Java_io_most_shared_WhisperNative_nativeTranscribe(JNIEnv *env, jclass cls, jlon
 // temperature fallback, so a pass over a few seconds of speech takes a fraction of a full one.
 JNIEXPORT jbyteArray JNICALL
 Java_io_most_shared_WhisperNative_nativeTranscribeLive(JNIEnv *env, jclass cls, jlong handle, jfloatArray samples,
-                                                       jstring lang, jint threads) {
+                                                       jstring lang, jint threads, jobject buffer) {
     (void) cls;
-    return transcribe(env, handle, samples, lang, threads, JNI_TRUE);
+    atomic_bool *state = preview_cancellation_state(env, buffer);
+    if (state == NULL) {
+        throw_runtime(env, "invalid speech preview cancellation state");
+        return NULL;
+    }
+    return transcribe(env, handle, samples, lang, threads, state);
 }
 
-static jbyteArray transcribe(JNIEnv *env, jlong handle, jfloatArray samples, jstring lang, jint threads, jboolean live) {
+static jbyteArray transcribe(JNIEnv *env, jlong handle, jfloatArray samples, jstring lang, jint threads,
+                             atomic_bool *preview_cancelled) {
+    if (preview_cancelled != NULL && preview_aborted(preview_cancelled)) return NULL;
     struct whisper_context *ctx = (struct whisper_context *) (intptr_t) handle;
     if (ctx == NULL) {
         throw_runtime(env, "speech model not loaded");
         return NULL;
     }
     const char *language = (*env)->GetStringUTFChars(env, lang, NULL);
+    if (language == NULL) return NULL;
     char language_copy[16];
     strncpy(language_copy, language, sizeof(language_copy) - 1);
     language_copy[sizeof(language_copy) - 1] = 0;
@@ -88,7 +128,9 @@ static jbyteArray transcribe(JNIEnv *env, jlong handle, jfloatArray samples, jst
     params.suppress_blank = true;
 
     jsize n = (*env)->GetArrayLength(env, samples);
-    if (live) {
+    if (preview_cancelled != NULL) {
+        params.abort_callback = preview_aborted;
+        params.abort_callback_user_data = preview_cancelled;
         // 50 encoder frames per second of audio, with a margin, never more than the model's window.
         int ctx_frames = (int) (n / 320) + 64;
         int full = whisper_model_n_audio_ctx(ctx);
@@ -98,8 +140,10 @@ static jbyteArray transcribe(JNIEnv *env, jlong handle, jfloatArray samples, jst
         params.temperature_inc = 0.0f;
     }
     jfloat *pcm = (*env)->GetFloatArrayElements(env, samples, NULL);
+    if (pcm == NULL) return NULL;
     int rc = whisper_full(ctx, params, pcm, n);
     (*env)->ReleaseFloatArrayElements(env, samples, pcm, JNI_ABORT);
+    if (preview_cancelled != NULL && preview_aborted(preview_cancelled)) return NULL;
     if (rc != 0) {
         throw_runtime(env, "transcription failed");
         return NULL;

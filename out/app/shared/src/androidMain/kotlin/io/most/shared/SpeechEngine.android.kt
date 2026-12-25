@@ -5,12 +5,15 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.Locale
@@ -28,8 +31,10 @@ internal object WhisperNative {
     @JvmStatic external fun nativeInit(modelPath: String): Long
     @JvmStatic external fun nativeFree(handle: Long)
     @JvmStatic external fun nativeTranscribe(handle: Long, samples: FloatArray, language: String, threads: Int): ByteArray
+    @JvmStatic external fun nativeInitPreviewCancellation(state: ByteBuffer)
+    @JvmStatic external fun nativeCancelPreview(state: ByteBuffer)
     /** A faster pass for the live transcript: encoder window sized to the audio, no fallback. */
-    @JvmStatic external fun nativeTranscribeLive(handle: Long, samples: FloatArray, language: String, threads: Int): ByteArray
+    @JvmStatic external fun nativeTranscribeLive(handle: Long, samples: FloatArray, language: String, threads: Int, state: ByteBuffer): ByteArray?
 }
 
 /**
@@ -153,26 +158,38 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
         onInferenceStarted: () -> Unit,
     ): Transcript = withContext(Dispatchers.Default) {
         val context = coroutineContext
-        synchronized(this@AndroidSpeechEngine) {
+        fun recognizeSamples(preview: ByteBuffer?) = synchronized(this@AndroidSpeechEngine) {
             context.ensureActive()
             load(modelId)
             context.ensureActive()
             onInferenceStarted()
-            recognize(samples, language, live = livePreview)
+            recognize(samples, language, preview)
         }
+        if (livePreview) {
+            suspendCancellableCoroutine { continuation ->
+                // The direct buffer keeps the native atomic flag alive for both the running
+                // preview and the cancellation handler, without sharing the model handle.
+                val state = ByteBuffer.allocateDirect(Int.SIZE_BYTES)
+                WhisperNative.nativeInitPreviewCancellation(state)
+                continuation.invokeOnCancellation { WhisperNative.nativeCancelPreview(state) }
+                continuation.resumeWith(runCatching { recognizeSamples(state) })
+            }
+        } else recognizeSamples(null)
     }
 
     // Synchronized with prepare and trim, so the model is never freed during a pass.
     @Synchronized
     private fun run(samples: FloatArray, modelId: String, language: String): Transcript {
         load(modelId)
-        return recognize(samples, language, live = false)
+        return recognize(samples, language)
     }
 
-    private fun recognize(samples: FloatArray, language: String, live: Boolean): Transcript {
+    private fun recognize(samples: FloatArray, language: String, preview: ByteBuffer? = null): Transcript {
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
-        val bytes = if (live) WhisperNative.nativeTranscribeLive(handle, samples, language, threads)
-            else WhisperNative.nativeTranscribe(handle, samples, language, threads)
+        val bytes = if (preview == null) {
+            WhisperNative.nativeTranscribe(handle, samples, language, threads)
+        } else WhisperNative.nativeTranscribeLive(handle, samples, language, threads, preview)
+            ?: throw CancellationException("Speech preview cancelled")
         val raw = String(bytes, Charsets.UTF_8)
         val nl = raw.indexOf('\n')
         return Transcript(lang = raw.substring(0, nl.coerceAtLeast(0)), text = raw.substring(nl + 1).trim())

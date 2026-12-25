@@ -279,7 +279,7 @@ class VoiceSession(
     private var livePassStarted = false
     private var previewedUpTo = -1L
     private var captureStartedAt: TimeMark? = null
-    private var loggedFirstPreview = false
+    private var hasTalkPreview = false
     private var transcribedUpTo by mutableLongStateOf(-1L)
     private var file: PickedFile? = null
     /** Bumped by an edit, so a pass that started before it is dropped. */
@@ -327,9 +327,15 @@ class VoiceSession(
 
     /** Starts the first pass when one second is captured, then updates on the regular cadence. */
     fun transcribeIfDue(regularRefresh: Boolean = true) {
-        if (!transcriber.ready || phase != VoicePhase.Recording || (!regularRefresh && livePassStarted)) return
-        val from = maxOf(window.tailStart, transcribedUpTo, previewedUpTo)
-        if (recorder.speechSampleCount - from < VoicePcm.SPEECH_RATE) return
+        if (!transcriber.ready || phase != VoicePhase.Recording) return
+        val recorded = recorder.speechSampleCount
+        val fullTalkChunk = talk && recorded - window.tailStart >= SpeechWindow.TAIL_SAMPLES
+        if (!fullTalkChunk) {
+            val firstTextPending = if (talk) !hasTalkPreview else !livePassStarted
+            if (!regularRefresh && !firstTextPending) return
+            val from = maxOf(window.tailStart, transcribedUpTo, previewedUpTo)
+            if (recorded - from < VoicePcm.SPEECH_RATE) return
+        }
         if (nextPass(live = true) != null) livePassStarted = true
     }
 
@@ -353,8 +359,13 @@ class VoiceSession(
     private fun runPass(recorded: Long, provisional: Boolean): SpeechPass {
         val started = CompletableDeferred<TimeMark>()
         val job = scope.launch {
-            val range = window.range(recorded)
-            if (range.isEmpty()) return@launch
+            val chunkRange = window.range(recorded)
+            if (chunkRange.isEmpty()) return@launch
+            // The useful part of the preview is the newest speech. The final pass still reads
+            // the whole chunk from its original start, independent of this display window.
+            val range = if (provisional) {
+                maxOf(chunkRange.first, chunkRange.last + 1 - TALK_PREVIEW_SAMPLES)..chunkRange.last
+            } else chunkRange
             transcribing = true
             waitingForModel = true
             error = null
@@ -371,8 +382,8 @@ class VoiceSession(
                     previewedUpTo = range.last + 1
                     if (text.isNotBlank()) {
                         transcript = window.preview(text)
-                        if (!loggedFirstPreview) {
-                            loggedFirstPreview = true
+                        if (!hasTalkPreview) {
+                            hasTalkPreview = true
                             captureStartedAt?.let { voiceLog("voice talk first_partial_ms=${it.elapsedNow().inWholeMilliseconds}") }
                         }
                     }
@@ -428,8 +439,8 @@ class VoiceSession(
             val before = transcribedUpTo
             val current = nextPass() ?: break
             if (current.provisional) {
-                // A queued preview must not wait ahead of the final transcript. In-flight native
-                // recognition continues to own the engine lock until its bounded window returns.
+                // A queued preview must not wait ahead of the final transcript. A running Android
+                // preview also cooperatively releases the engine at the next cancellation check.
                 current.job.cancelAndJoin()
                 continue
             }
@@ -591,6 +602,7 @@ class VoiceSession(
 
     companion object {
         const val LEVEL_BARS = 48
+        private const val TALK_PREVIEW_SAMPLES = 8 * VoicePcm.SPEECH_RATE
         const val MIN_VOICE_MS = 500L
         /** How long a release waits for the final transcript before sending what it has. */
         const val FINISH_WAIT_MS = 4_000L

@@ -19,6 +19,8 @@ import kotlin.test.assertTrue
 class FakeSpeech(var heard: String = "Ahoj, ako sa máš", var lang: String = "sk") : SpeechEngine {
     val installed = mutableListOf<String>()
     val calls = mutableListOf<Triple<String, String, String>>()
+    val prepared = mutableListOf<String>()
+    private var loaded: String? = null
     override val available = true
     override fun installedModels() = installed.toList()
     override suspend fun download(model: SpeechModel, onProgress: (Long) -> Unit) {
@@ -27,6 +29,8 @@ class FakeSpeech(var heard: String = "Ahoj, ako sa máš", var lang: String = "s
         installed += model.id
     }
     override fun delete(modelId: String) { installed -= modelId }
+    override fun isLoaded(modelId: String) = loaded == modelId
+    override suspend fun prepare(modelId: String) { prepared += modelId; loaded = modelId }
     override suspend fun transcribe(audioPath: String, modelId: String, language: String): Transcript {
         calls += Triple(audioPath, modelId, language)
         return Transcript(if (language == "auto") lang else language, heard)
@@ -99,6 +103,22 @@ class TranscriptionTest {
         st.transcribe(item, "en")
         advanceUntilIdle()
         assertEquals("en", core.texts[1L to "transcript"]?.lang)
+    }
+
+    @Test
+    fun warmingTwoInstalledModelsLoadsOnlyTheSavedChoice() = runTest {
+        val speech = FakeSpeech().also { it.installed += listOf(SpeechModels.Base.id, SpeechModels.Small.id) }
+        val (core, state) = setup(speech)
+        core.prefs[0] = mutableMapOf(PrefKeys.TRANSCRIBE_MODEL to SpeechModels.Base.id)
+        val live = state.liveTranscriber
+        assertEquals(SpeechModels.Small.id, state.activeModel, "the fallback is different from the saved choice")
+        live.warmUp()
+        live.warmUp()
+        assertTrue(live.loading)
+        assertTrue(speech.prepared.isEmpty())
+        advanceUntilIdle()
+        assertEquals(listOf(SpeechModels.Base.id), speech.prepared)
+        assertFalse(live.loading)
     }
 
     @Test

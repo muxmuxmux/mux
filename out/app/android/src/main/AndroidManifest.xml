@@ -134,18 +134,47 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- SystemUI dispatches the selected Android assistant. Keep ordinary app callers out. -->
+        <!-- Old selections and Android 10/11 can still dispatch directly from SystemUI. -->
         <activity
             android:name=".SystemVoiceAssistantActivity"
             android:exported="true"
             android:permission="android.permission.ACCESS_VOICE_INTERACTION_SERVICE"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.NoDisplay">
+            android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.voiceAssistant"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Mux.Assistant">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".SystemVoiceOverlayActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.voiceAssistant"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Mux.Assistant" />
+
+        <service
+            android:name=".MuxVoiceInteractionService"
+            android:enabled="@bool/mux_assistant_session_service"
+            android:exported="true"
+            android:process=":assistant"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/mux_voice_interaction" />
+        </service>
+        <service
+            android:name=".MuxVoiceSessionService"
+            android:enabled="@bool/mux_assistant_session_service"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <!-- Compatibility metadata only. This private service is not an Android recognizer choice. -->
+        <service android:name=".MuxAssistRecognitionService" android:exported="false" />
 
         <service
             android:name=".SettingsExchangeJob"

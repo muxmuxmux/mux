@@ -2,6 +2,7 @@ package io.most.shared
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
@@ -103,7 +104,7 @@ class FloatingMuxAITest {
         try {
             FloatingMuxAIPage.setMuxForeground(true)
             FloatingMuxAIPage.publish(MuxPageContext("map", "work", null), "work")
-            state.openSystemTalk("work", NavRequest.SystemVoice())
+            state.openSystemTalk("work", SystemVoiceRequest())
             assertTrue(state.expanded)
             assertTrue(state.showingTalk)
             assertFalse(state.mayUsePageContext)
@@ -119,16 +120,16 @@ class FloatingMuxAITest {
     @Test fun systemVoiceDoesNotStartAfterProfileChangeExpiryOrDismissal() {
         val clock = TestTimeSource()
         val state = FloatingMuxAIState()
-        state.openSystemTalk("work", NavRequest.SystemVoice(clock.markNow()))
+        state.openSystemTalk("work", SystemVoiceRequest(clock.markNow()))
         assertFalse(state.takeTalk("personal"))
         assertFalse(state.showingTalk)
 
-        state.openSystemTalk("work", NavRequest.SystemVoice(clock.markNow()))
+        state.openSystemTalk("work", SystemVoiceRequest(clock.markNow()))
         clock += 16.seconds
         assertFalse(state.takeTalk("work"))
         assertFalse(state.showingTalk)
 
-        state.openSystemTalk("work", NavRequest.SystemVoice(clock.markNow()))
+        state.openSystemTalk("work", SystemVoiceRequest(clock.markNow()))
         state.collapse()
         assertFalse(state.takeTalk("work"))
     }
@@ -203,6 +204,56 @@ class FloatingMuxAITest {
             FloatingMuxAIPage.publish(null, null)
         }
     }
+    @Test fun assistantUsesItsOwnForegroundAndProfileWithoutInAppPageContext() = runTest {
+        val methods = mutableListOf<String>()
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonObject {
+                methods += method
+                assertEquals(JsonPrimitive("work"), params["profile_id"])
+                assertNull(params["context"])
+                return MostJson.encodeToJsonElement(Item(1, conversationId = 42)) as JsonObject
+            }
+        })
+        val foreground = MutableStateFlow(true)
+        val profile = MutableStateFlow<String?>("work")
+        var incognito = false
+        var permissionRequests = 0
+        val state = FloatingMuxAIState().apply { open() }
+        val assistant = FloatingMuxAIContent(state, "work", FloatingMuxAIHost(
+            foreground, profile, MutableStateFlow(null), MutableStateFlow(null), { incognito },
+            requestTalkPermission = { permissionRequests++ },
+        ))
+        try {
+            FloatingMuxAIPage.setMuxForeground(true)
+            FloatingMuxAIPage.publish(MuxPageContext("map", "work", null), "work")
+            assistant.send(api, 42, "Help")
+            assertEquals(listOf("channel.send"), methods)
+
+            FloatingMuxAIPage.setMuxForeground(false)
+            assistant.talk()
+            assertEquals(1, permissionRequests)
+            assertFalse(state.takeTalk())
+
+            foreground.value = false
+            assistant.talk()
+            assertFailsWith<IllegalStateException> { assistant.send(api, 42, "Background") }
+            foreground.value = true
+            profile.value = "personal"
+            assistant.talk()
+            assertFailsWith<IllegalStateException> { assistant.send(api, 42, "Wrong profile") }
+            profile.value = "work"
+            incognito = true
+            assistant.talk()
+            assertFailsWith<IllegalStateException> { assistant.send(api, 42, "Incognito") }
+            assertEquals(1, permissionRequests)
+            assertEquals(1, methods.size)
+        } finally {
+            FloatingMuxAIPage.setMuxForeground(false)
+            FloatingMuxAIPage.publish(null, null)
+        }
+    }
+
     @Test fun legacyOptInOnlyAppliesWhenTheStoredKeyIsAbsent() {
         val absent = JsonObject(emptyMap())
         assertTrue(floatingMuxAIEnabled(absent, previouslyEnabled = true) == true)
