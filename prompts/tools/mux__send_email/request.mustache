@@ -1,0 +1,49 @@
+{
+  "description": "Sends an email from one of the user's verified sending accounts. For a reply, pass reply_to_id and omit to, cc, bcc and subject: it replies to the sender of that email. If the user's approval settings ask for it, the call waits for their decision and returns the outcome; declined or unanswered means nothing was done.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "account_id": {
+        "type": "string"
+      },
+      "to": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "cc": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "bcc": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "subject": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reply_to_id": {
+        "type": "string"
+      },
+      "request_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "account_id",
+      "body"
+    ]
+  }
+}
