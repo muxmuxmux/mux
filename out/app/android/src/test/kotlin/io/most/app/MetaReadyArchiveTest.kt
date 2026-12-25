@@ -64,6 +64,24 @@ class MetaReadyArchiveTest {
         assertNull(metaReadyArchive(facebook, "Alice Example", page().copy(url = "https://facebook.invalid/info_and_permissions/")))
     }
 
+    @Test fun facebookFriendsExpiryIsNotAReceiptAndASwitchOfReadyCardInvalidatesTheOperation() {
+        val broad = page(date = "Expires 12/30/26 · Less than 1 MB")
+        val friends = broad.copy(text = broad.text.replace("Available information", "Friends"))
+        val ready = checkNotNull(metaReadyArchive(facebook, "Alice Example", friends))
+        assertEquals(control, ready.control)
+        assertNull(ready.requested)
+        assertNull(ready.key)
+        assertNull(metaReadyArchive(facebook, "Alice Example", friends, allowFacebookFriends = false))
+        assertNull(metaReadyArchive(facebook, "Bob Example", friends))
+        assertNull(metaReadyArchive(facebook, "Alice Example", friends.copy(controls = listOf(control.copy(disabled = true)))))
+        for (changed in listOf(broad, friends.copy(text = friends.text.replace("12/30/26", "12/31/26")))) {
+            val other = checkNotNull(metaReadyArchive(facebook, "Alice Example", changed))
+            assertEquals(MetaReadyPage.ChangedArchive, metaReadyPage(ready, "alice", "alice", other, ""))
+        }
+        val instagramPage = page(instagram).let { it.copy(text = it.text.replace("Available information", "Friends")) }
+        assertNull(metaReadyArchive(instagram, "Alice Example", instagramPage))
+    }
+
     @Test fun passwordAndCheckpointPreserveTheOriginalOperationAndWrongAccountsAreRejected() {
         val initial = metaReadyArchive(facebook, "Alice Example", page(date = "Requested on 2/28/26"))!!
         assertNotNull(initial.key)

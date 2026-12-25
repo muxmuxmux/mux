@@ -510,7 +510,7 @@ internal object MetaMonthlyExports {
                     if (!policy.acceptsSetup(location)) continue
                     val page = decodeAccountExportPage(web.evaluate(ExportBrowser.snapshotScript(policy))) ?: continue
                     if (page.url != web.url) continue
-                    val ready = metaReadyArchive(guide, schedule.profileName, page)
+                    val ready = metaReadyArchive(guide, schedule.profileName, page, allowFacebookFriends = !schedule.allInformation)
                     if (ready != null && openSetups == 0 && currentMetaSession(guide)?.session == schedule.session) {
                         if (ready.key != null && ready.key == schedule.importedReadyOperation) return@withTimeoutOrNull MetaProbe.Waiting
                         when (val outcome = MetaReadyPickup.start(web, schedule.owner, guide, schedule.profileName,

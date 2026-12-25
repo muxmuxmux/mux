@@ -27,6 +27,27 @@ class ProviderExportListTest {
             text = "Export your information\nAvailable downloads\n" + card("11/27/26", 1).text + "\n" + card("11/28/26", 2).text,
             url = fb.url), listOf(card("11/27/26", 1), card("11/28/26", 2)))
 
+    @Test fun facebookFriendsCardShowsImportAndKeepsCreateExportIndependent() {
+        val readyDownload = PageControl(1, "button", "Download")
+        val cancel = PageControl(2, "button", "Cancel")
+        val create = PageControl(3, "button", "Create export")
+        val friends = ProviderExportCardSnapshot(
+            "Alice Example (Facebook)\nFriends\nExport to Device · Once · JSON\n" +
+                "Expires 12/30/26 · Less than 1 MB\nDownload\nCancel",
+            "Available downloads", listOf(1, 2),
+        )
+        val page = PageSnapshot(
+            text = "Export your information\nCurrent activity\nAvailable downloads\n${friends.text}",
+            controls = listOf(readyDownload, cancel, create), url = fb.url,
+            dialogOpen = true, facebookExportActivity = true,
+        )
+        val listing = scanProviderExports(fb, "Alice Example", ProviderExportDocument(1, page, listOf(friends)))
+        assertEquals(ProviderExportState.Ready, listing.state)
+        assertEquals(readyDownload, listing.entries.single().control)
+        assertNull(listing.entries.single().providerDate)
+        assertEquals(create, listing.requestControl)
+    }
+
     @Test fun readyAndReplacementAreIndependentEvenAfterDownloadIsDisabled() {
         val ready = scanProviderExports(li, "Alice Example", linkedin())
         assertEquals(ProviderExportState.Ready, ready.state)
