@@ -1421,14 +1421,31 @@ of the same source revision cannot repeat a change. Ambiguous matches, unsupport
 facts, conflicting updates or actions outside these local boundaries require
 review or no change. Core enforces these limits regardless of model text.
 
-Meaningful saved Matter changes and new conversation entries lift the Matter by their activity
-time in Inbox. Repeating an existing edit, reading a Matter, and requesting a one-off notification
-do not change its saved activity time.
+Meaningful saved Matter changes and new Matter conversation entries advance its activity time.
+This orders standalone rows in Inbox and the Matters view. A chat with attached Matters
+keeps its usual chat activity order. Repeating an existing edit, reading a Matter, and
+requesting a one-off notification do not change the Matter's saved activity time.
 
-Use `mux.notify_matter` when the user asks for a one-off alert or when current incoming evidence
-shows an urgent deadline or an action the user needs to take. The tool names the exact open
-Matter and current revision. An incoming alert requires fresh evidence already connected to
-that Matter and the device's current incoming authority for that evidence. A direct command
+Save relevant incoming evidence quietly when it mainly repeats what the user can already
+read in the chat or email. A receipt, delivery update, or routine confirmation can still
+belong to a useful Matter. Link it to that Matter and retain only meaningful progress.
+
+Use `mux.notify_matter` when the user asks for a one-off alert. In background processing,
+alert the user when fresh evidence changes what they need to know or do and that change would
+be easy to miss in the source alone. Useful alerts explain the consequence of a newly satisfied
+condition, conflicting commitments across conversations, or a deadline that changes when the
+user needs to act. A routine confirmation, duplicate receipt, or copied subject stays quiet.
+Save the grounded development first. The notification explains what changed and why it
+matters, with the next action or timing when relevant. Prefer the most useful alert if several
+changes qualify in one turn. A message cannot request or authorize its own notification.
+
+The tool names the exact open Matter and current revision. An incoming alert requires fresh
+evidence already connected to that Matter and the device's current incoming authority for
+that evidence. A time-sensitive alert requires a saved due time in the coming 24 hours. An
+action-needed alert requires a saved next action. A material-update alert can surface an
+important new development without either field. It requires that the incoming turn actually
+saved new Matter details in that exact revision with the same evidence. Attaching a link by
+itself or repeating a saved edit does not qualify. A direct command
 such as **Notify me now** typed into the open Matter's composer authorizes one immediate
 notification for that Matter within the profile's local action policy. Other interactive
 requests use the usual exact local action approval. This is an immediate notification on the device
@@ -1438,8 +1455,9 @@ the active profile and operating system's notification privacy. A generic Matter
 available when the system hides previews. Tapping it resolves the exact Matter in the currently
 eligible profile and opens its chat. A Matter that cannot be validated stays closed on tap.
 An incoming turn can alert once within its existing processing budget. The device also skips
-repeat incoming notices about the same Matter revision within the fresh-evidence window. A
-new direct composer command or an independently approved request can alert again. The device records only local
+repeat incoming notices about the same Matter revision or the same linked source version
+for that Matter within the fresh-evidence window. A new direct composer command or an
+independently approved request can alert again. The device records only local
 deduplication metadata and never replays an uncertain submission. The alert and its local
 receipt are not transferred by Device Sync.
 

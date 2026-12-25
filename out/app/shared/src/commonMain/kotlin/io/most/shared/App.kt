@@ -237,6 +237,7 @@ fun App(
     }
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
+    val conversationMatters = rememberConversationMatters(api, profiles.active, profiles.loaded)
     val muxChat = remember(api, profiles.active, profiles.switches, IncognitoState.on) { MuxAIChatState() }
     LoadMuxAIChatProviders(api, muxChat)
     BindMuxAIAppNavigation(api, profiles, stack, muxChat, floatingMuxAIState)
@@ -401,6 +402,8 @@ fun App(
         LocalFloatingMuxAIPreference provides floatingMuxAI,
         LocalHubMuxAIDock provides remember(api) { HubMuxAIDock() }.takeIf { showFloatingMuxAI },
         LocalMuxAIChat provides muxChat,
+        LocalConversationMatters provides conversationMatters,
+        LocalOpenConversationMatter provides { id -> push(Screen.FollowUpDetail(id)) },
         LocalFloatingMuxAIFootprint provides floatingFootprint,
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
         LocalDiagnosticsSnapshot provides remember(api) { coreDiagnosticsSnapshot(api) },

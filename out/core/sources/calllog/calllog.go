@@ -132,13 +132,15 @@ func Sync(ctx context.Context, o Options, calls []Call, full bool) (*Result, err
 	if err != nil {
 		return nil, err
 	}
+	// Missed calls of the first import are old history, so they arrive read (phone.md "Sync").
+	first := last == 0 && LastFull(ctx, st) == 0
 	res := &Result{LastID: last}
 	keep := map[string]bool{}
 	for i := range calls {
 		c := &calls[i]
 		native := NativeID(c.ID)
 		keep[native] = true
-		added, err := o.store(ctx, c, native)
+		added, err := o.store(ctx, c, native, first)
 		if err != nil {
 			return res, err
 		}
@@ -207,7 +209,8 @@ func pretty(e164, fallback string) string {
 	return e164
 }
 
-func (o *Options) store(ctx context.Context, c *Call, native string) (bool, error) {
+// store keeps one call. With read, a missed call counts as already seen: not unread, no notification.
+func (o *Options) store(ctx context.Context, c *Call, native string, read bool) (bool, error) {
 	st := o.Store
 	region := c.Region
 	if region == "" {
@@ -276,7 +279,7 @@ func (o *Options) store(ctx context.Context, c *Call, native string) (bool, erro
 	if !it.FromMe {
 		it.SenderIdentityID = &identityID
 	}
-	missed := info.State == "missed"
+	missed := info.State == "missed" && !read
 	inserted, err := st.InsertItem(ctx, it, missed)
 	if err != nil || !inserted {
 		return false, err

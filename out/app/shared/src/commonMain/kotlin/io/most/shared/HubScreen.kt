@@ -229,9 +229,12 @@ internal fun HubScreen(
     var pastFollowUpPage by remember(api, scopedProfile, followUpScope, followUpFilter, followUpQuery, queryFollowUps) {
         mutableStateOf(FollowUpPageState())
     }
-    val (followUps, pastFollowUps) = remember(activeFollowUpPage.rows, pastFollowUpPage.rows) {
+    val conversationMatters = LocalConversationMatters.current
+    val linkedMatters = conversationMatters?.byConversation.orEmpty()
+    val (openFollowUps, pastFollowUps) = remember(activeFollowUpPage.rows, pastFollowUpPage.rows) {
         followUpSections(activeFollowUpPage.rows, pastFollowUpPage.rows)
     }
+    val followUps = openFollowUps.filterNot { conversationMatters?.isDismissed(it.id, it.revision) == true }
     var followUpsLoading by remember(api, scopedProfile, followUpScope, followUpFilter, followUpQuery, queryFollowUps) {
         mutableStateOf(queryFollowUps)
     }
@@ -951,7 +954,12 @@ internal fun HubScreen(
                     }
                     items(followUps, key = { "followup:${it.id}" }) { row ->
                         Box(Modifier.openWorkspaceRow((workspaceDetail as? Screen.FollowUpDetail)?.id == row.id)) {
-                            FollowUpRow(row, api) { onOpenFollowUp(row.id) }
+                            FollowUpRow(row, api,
+                                dismissEnabled = conversationMatters?.canDismiss(row.id, row.revision) == true,
+                                onDismiss = conversationMatters?.let { state ->
+                                    { state.dismiss(row.id, row.revision, scope, snackbar) }
+                                },
+                            ) { onOpenFollowUp(row.id) }
                         }
                     }
                     if (activeFollowUpPage.more) item(key = "followups-more-active") {
@@ -1069,6 +1077,9 @@ internal fun HubScreen(
                     // unread mention stays among the others (views.md "Hub list").
                     val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.filter != null) emptyList<Thread>() to rows
                         else rows.partition { it.muted && !it.unreadMention }
+                    val standalone = remember(followUps, linkedMatters, pins, mainRows, mutedRows, mutedOpen) {
+                        standaloneMatters(followUps, linkedMatters, pins + mainRows + if (mutedOpen) mutedRows else emptyList())
+                    }
                     fun openRow(thread: Thread) {
                         // Opening a thread whose reminder came due clears its mark (views.md).
                         if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
@@ -1107,6 +1118,7 @@ internal fun HubScreen(
                                 onOpenPerson = onOpenProfile,
                                 onOpenEndpoint = ::openNearby,
                                 selecting = selection.active,
+                                matterCount = { linkedMatters.mattersFor(it.matterConversationIds()).size },
                                 isSelected = { it.id in selection },
                                 onToggle = { selection = selection.toggle(it.id) },
                                 menu = { thread, dismiss ->
@@ -1158,7 +1170,7 @@ internal fun HubScreen(
                         val displayedRows = interleaveBlastThreads(mainRows, visibleBlasts.values)
                         if (channel?.filter == null || channel.filter == RailFilter.Muted) {
                             val dividers = hubDayDividers(displayedRows, now, isLifted = { it.isLiftedInHub(graph) })
-                            val feed = mergeFollowUpFeed(displayedRows, followUps.takeIf { queryFollowUps }.orEmpty()) {
+                            val feed = mergeFollowUpFeed(displayedRows, standalone.takeIf { queryFollowUps }.orEmpty()) {
                                 it.isLiftedInHub(graph) || (it.reminder?.firedTs ?: 0) > it.lastActivityTs
                             }
                             val shownDays = mutableSetOf<Long>()
@@ -1178,7 +1190,12 @@ internal fun HubScreen(
                                     }
                                     item(key = "followup:${followUp.id}") {
                                         Box(Modifier.openWorkspaceRow((workspaceDetail as? Screen.FollowUpDetail)?.id == followUp.id)) {
-                                            FollowUpRow(followUp, api) { onOpenFollowUp(followUp.id) }
+                                            FollowUpRow(followUp, api,
+                                                dismissEnabled = conversationMatters?.canDismiss(followUp.id, followUp.revision) == true,
+                                                onDismiss = conversationMatters?.let { state ->
+                                                    { state.dismiss(followUp.id, followUp.revision, scope, snackbar) }
+                                                },
+                                            ) { onOpenFollowUp(followUp.id) }
                                         }
                                     }
                                 }
@@ -1443,6 +1460,11 @@ internal fun HubThreadRowContent(
     scheduledStatus: String? = null,
     scheduledFailed: Boolean = false,
 ) {
+    val linkedMatters = LocalConversationMatters.current?.byConversation.orEmpty()
+    val matterCount = remember(linkedMatters, thread.conversationIds, thread.conversationId, thread.archiveReadOnly,
+        thread.kind, thread.groupId, thread.conversationKind, thread.visibleDraftChannel()) {
+        linkedMatters.mattersFor(thread.matterConversationIds()).size
+    }
     val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
     val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
     Row(
@@ -1476,6 +1498,7 @@ internal fun HubThreadRowContent(
                 if (thread.conversationIds.isNotEmpty() || thread.conversationId != 0L) {
                     GPhotosHubChip(thread.conversationIds + thread.conversationId)
                 }
+                LinkedMatterMark(matterCount, Modifier.padding(end = 5.dp))
                 if (showPinMark && thread.pinned) {
                     Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(end = 4.dp).size(14.dp))

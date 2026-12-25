@@ -147,9 +147,142 @@ func TestMatterNoticeBackgroundRequiresCurrentLinkedAuthority(t *testing.T) {
 	if err := c.checkMatterNoticeEvidence(ctx, c.reads, call, p, matter); err != nil {
 		t.Fatal(err)
 	}
+	matter.NextAction = ""
+	if err := c.checkMatterNoticeEvidence(ctx, c.reads, call, p, matter); err == nil {
+		t.Fatal("an action notice was allowed without a saved next action")
+	}
+	p.Reason = "time_sensitive"
+	matter.DueTS = c.now().Add(25 * time.Hour).UnixMilli()
+	if err := c.checkMatterNoticeEvidence(ctx, c.reads, call, p, matter); err == nil {
+		t.Fatal("a deadline outside the attention window was allowed")
+	}
+	matter.DueTS = c.now().Add(3 * time.Hour).UnixMilli()
+	if err := c.checkMatterNoticeEvidence(ctx, c.reads, call, p, matter); err != nil {
+		t.Fatal(err)
+	}
 	matter.Sources = nil
 	if err := c.checkMatterNoticeEvidence(ctx, c.reads, call, p, matter); err == nil {
 		t.Fatal("unrelated incoming evidence authorized a notification")
+	}
+}
+
+func TestIncomingMaterialNoticeRequiresANewlySavedDevelopmentWithTheExactEvidence(t *testing.T) {
+	c, events := newBareCore(t)
+	c.registerMuxAIFollowupTools()
+	const profile = store.GlobalProfile
+	const account = "signal:fixture"
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: account, Network: "signal", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	chat, _, err := c.Store.EnsureConversation(c.ctx, "!matter-workshop", account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRef := func(native, summary string) store.AnalyzerRef {
+		t.Helper()
+		item := &store.Item{AccountID: account, ConversationID: chat, Kind: "message", NativeID: native,
+			Summary: summary, TS: c.now().Add(-time.Minute).UnixMilli()}
+		if _, err := c.Store.InsertItem(c.ctx, item, false); err != nil {
+			t.Fatal(err)
+		}
+		return store.AnalyzerRef{ItemID: item.ID, ConversationID: chat, Fingerprint: analyzerFingerprint(item)}
+	}
+	booking := newRef("$booking", "The workshop date is Saturday.")
+	clearance := newRef("$clearance", "The tools arrived with the safety inspection completed.")
+	turn := func(id int64) context.Context {
+		ctx := withMatterBackground(c.ctx, profile, []store.AnalyzerRef{booking, clearance}, func(context.Context) error { return nil })
+		return context.WithValue(ctx, matterNoticeAuthorityKey{}, matterNoticeAuthority{
+			runID: id, writes: make(map[int64]matterNoticeWrite), validate: func(context.Context, *store.Store) error { return nil },
+		})
+	}
+	broker := c.muxAIBroker()
+	grant := toolbroker.Grant{Profiles: []string{profile}, AllAccounts: true,
+		Scopes:        []toolbroker.Scope{toolbroker.ScopeMatterBackground, toolbroker.ScopeMatterWrite},
+		Conversations: []string{idStr(chat)}, Policy: toolbroker.Policy{toolbroker.GroupLocal: toolbroker.DecisionAsk}}
+	principal, err := broker.Open(toolbroker.Session{Source: toolbroker.SourceMuxAIBackground, ID: "material-matter-fixture", Grant: grant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Close(principal)
+	invoke := func(ctx context.Context, tool string, args any) *toolbroker.Result {
+		t.Helper()
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return broker.Propose(ctx, principal, tool, raw)
+	}
+	link := func(ref store.AnalyzerRef) modelFollowupLink {
+		return modelFollowupLink{Kind: "message", ID: ref.ItemID, ConversationID: ref.ConversationID}
+	}
+	type revisionRef struct {
+		ID       int64 `json:"id"`
+		Revision int64 `json:"revision"`
+	}
+	save := func(ctx context.Context, tool string, args matterEdit) revisionRef {
+		t.Helper()
+		r := invoke(ctx, tool, args)
+		if r.Error != nil || r.Proposal != nil || len(r.ReceiptSources) != 1 {
+			t.Fatalf("expected local Matter save: %+v", r)
+		}
+		var saved revisionRef
+		if err := json.Unmarshal(r.Data, &saved); err != nil || saved.ID <= 0 || saved.Revision <= 0 {
+			t.Fatalf("invalid saved Matter: %s (%v)", r.Data, err)
+		}
+		return saved
+	}
+	const alert = "Saturday's workshop can go ahead: the tools passed their inspection."
+	notice := func(ctx context.Context, saved revisionRef, ref store.AnalyzerRef) *toolbroker.Result {
+		t.Helper()
+		return invoke(ctx, muxai.NotifyMatterTool, matterNoticeArgs{Profile: profile, ID: saved.ID, Revision: saved.Revision,
+			Reason: "material_update", Content: alert, ItemID: ref.ItemID, ConversationID: ref.ConversationID})
+	}
+	denied := func(result *toolbroker.Result) {
+		t.Helper()
+		if result.Error == nil || result.Error.Class != toolbroker.ErrDenied || result.Proposal != nil {
+			t.Fatalf("expected grounded-update denial, got %+v", result)
+		}
+	}
+	first := turn(21)
+	title := "Hold the woodwork workshop"
+	created := save(first, "mux.create_matter", matterEdit{Profile: profile, Title: &title, AddLinks: []modelFollowupLink{link(booking)}})
+	denied(notice(first, created, booking)) // title and a link do not constitute a material development
+	linked := save(first, "mux.update_matter", matterEdit{Profile: profile, ID: created.ID, Revision: created.Revision,
+		AddLinks: []modelFollowupLink{link(clearance)}})
+	denied(notice(first, linked, clearance)) // attaching a second source alone is insufficient
+
+	saved := save(first, "mux.update_matter", matterEdit{Profile: profile, ID: linked.ID, Revision: linked.Revision,
+		AppendNote: alert, AddLinks: []modelFollowupLink{link(clearance)}})
+	denied(notice(first, saved, booking)) // linked and in this batch, but not evidence for the saved development
+	if r := notice(first, saved, clearance); r.Error != nil || !strings.Contains(string(r.Data), "handed_to_local_app") {
+		t.Fatalf("the saved material development was not handed off: %+v", r)
+	}
+
+	retry := turn(22)
+	principal, err = broker.Open(toolbroker.Session{Source: toolbroker.SourceMuxAIBackground, ID: "material-matter-retry", Grant: grant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Close(principal)
+	repeated := save(retry, "mux.update_matter", matterEdit{Profile: profile, ID: saved.ID, Revision: saved.Revision,
+		AppendNote: alert, AddLinks: []modelFollowupLink{link(clearance)}})
+	if repeated != saved {
+		t.Fatal("a repeated progress note advanced the Matter revision")
+	}
+	denied(notice(retry, repeated, clearance)) // an idempotent save cannot authorize an alert in a new run
+	resaved := save(retry, "mux.update_matter", matterEdit{Profile: profile, ID: saved.ID, Revision: saved.Revision,
+		AppendNote: "The inspection clears the workshop for Saturday.", AddLinks: []modelFollowupLink{link(clearance)}})
+	if r := notice(retry, resaved, clearance); r.Error != nil || !strings.Contains(string(r.Data), "incoming_notice_already_used") {
+		t.Fatalf("the same evidence delivered a second notice after a revision change: %+v", r)
+	}
+	var announced int
+	for _, event := range events() {
+		if event["type"] == "matter.notification" {
+			announced++
+		}
+	}
+	if announced != 1 {
+		t.Fatalf("announced %d changes, want one", announced)
 	}
 }
 
@@ -178,9 +311,9 @@ func TestMatterUpdateLiftsByMeaningfulActivityAndDoesNotMoveBackward(t *testing.
 	const profile = store.GlobalProfile
 	save := func(row store.InboxFollowup, at int64) store.InboxFollowup {
 		t.Helper()
-		result, err := c.Store.SaveMuxAIMatter(ctx, profile, row, at, "Updated Matter", nil, func(*store.Store) error { return nil })
-		if err != nil {
-			t.Fatal(err)
+		result, wrote, err := c.Store.SaveMuxAIMatter(ctx, profile, row, at, "Updated Matter", nil, func(*store.Store) error { return nil })
+		if err != nil || !wrote {
+			t.Fatalf("Matter save = %t, %v", wrote, err)
 		}
 		return result
 	}
@@ -210,21 +343,31 @@ func TestMatterNoticeIncomingTurnAndRevisionDedup(t *testing.T) {
 		}
 		return row
 	}
-	claim := func(row store.InboxFollowup, runID int64, want bool) {
+	claim := func(row store.InboxFollowup, runID int64, evidence string, want bool) {
 		t.Helper()
-		got, err := c.Store.ClaimMatterNotification(c.ctx, profile, row.ID, row.Revision, runID, now,
+		origin := store.MatterNotificationOrigin{RunID: runID, SourceVersion: evidence}
+		got, err := c.Store.ClaimMatterNotification(c.ctx, profile, row.ID, row.Revision, origin, now,
 			func(*store.Store, store.InboxFollowup) error { return nil })
 		if err != nil || got != want {
 			t.Fatalf("notice claim = %t, %v; want %t", got, err, want)
 		}
 	}
 	first, second := newMatter("First"), newMatter("Second")
-	claim(first, 1001, true)
-	claim(second, 1001, false)
-	claim(first, 1002, false)
-	claim(second, 1002, true)
-	claim(first, 0, true)
-	claim(first, 0, true)
+	claim(first, 1001, "first-version", true)
+	claim(second, 1001, "different-item", false)
+	claim(first, 1002, "different-item", false)
+	claim(second, 1002, "first-version", true) // the same item can support a different Matter
+	first.Summary = "New confirmed details"
+	first, err := c.Store.SaveInboxFollowup(c.ctx, profile, first, now.UnixMilli(), "Updated Matter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim(first, 1003, "first-version", false)
+	claim(first, 1003, "updated-source-version", true)
+	claim(first, 0, "", true)
+	claim(first, 0, "", true)
+	now = now.Add(25 * time.Hour)
+	claim(first, 1004, "first-version", true) // the receipt does not suppress later use indefinitely
 }
 
 func TestMatterNoticeDirectComposerUsesOnlyBoundTrustedAuthority(t *testing.T) {

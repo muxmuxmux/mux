@@ -126,10 +126,10 @@ func TestSyncCallLog(t *testing.T) {
 	}
 
 	// An unknown number is its own conversation, titled with the number; a hidden one goes to
-	// "Private number".
+	// "Private number". Its missed call came with the first import, so it is already read.
 	unknown, _, _ := s.ConversationIDByNativeID(ctx, "androidcalllog/+16135550100")
 	conv, _ := s.GetConversation(ctx, unknown)
-	if conv == nil || conv.Title != "+1 613-555-0100" || conv.UnreadCount != 1 {
+	if conv == nil || conv.Title != "+1 613-555-0100" || conv.UnreadCount != 0 {
 		t.Fatalf("unknown number conversation: %+v", conv)
 	}
 	priv, _, _ := s.ConversationIDByNativeID(ctx, "androidcalllog/private")
@@ -153,6 +153,10 @@ func TestSyncCallLog(t *testing.T) {
 	}
 	if len(sink.notify) != 2 || !sink.notify[0] || sink.notify[1] {
 		t.Errorf("only a recent missed call notifies: %v", sink.notify)
+	}
+
+	if c, _ := s.GetConversation(ctx, unknown); c == nil || c.UnreadCount != 2 {
+		t.Errorf("missed calls of a later sync are unread: %+v", c)
 	}
 
 	// A full reconcile drops calls deleted on the phone, and a conversation left empty.
@@ -191,5 +195,29 @@ func TestDeletedCallMovesActivityBack(t *testing.T) {
 	id, _, _ := s.ConversationIDByNativeID(ctx, "androidcalllog/+16135550100")
 	if c, _ := s.GetConversation(ctx, id); c == nil || c.LastActivityTS != older {
 		t.Errorf("conversation after the deletion: %+v", c)
+	}
+}
+
+// The first import is old history: even with missed-call notifications on, its missed calls arrive
+// read and silent. The next sync's are unread and notify.
+func TestFirstImportNeverNotifies(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	now := time.UnixMilli(1_800_000_000_000)
+	sink := &recSink{}
+	o := Options{Store: s, Sink: sink, Region: "CA", NotifyMissed: true, Now: func() time.Time { return now }}
+	missed := func(id int64) Call {
+		return Call{ID: id, Number: "613 555 0100", Type: TypeMissed, Date: now.Add(-time.Minute).UnixMilli() + id}
+	}
+	for i, unread := range []int{0, 1} {
+		sink.notify = nil
+		if _, err := Sync(ctx, o, []Call{missed(int64(i + 1))}, false); err != nil {
+			t.Fatal(err)
+		}
+		id, _, _ := s.ConversationIDByNativeID(ctx, "androidcalllog/+16135550100")
+		c, _ := s.GetConversation(ctx, id)
+		if c == nil || int(c.UnreadCount) != unread || len(sink.notify) != 1 || sink.notify[0] != (unread == 1) {
+			t.Errorf("sync %d: notify=%v conversation=%+v", i+1, sink.notify, c)
+		}
 	}
 }

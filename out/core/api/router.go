@@ -245,7 +245,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "data.source_coverage", "data.source_records", "data.account_people":
 		return handleProviderData(ctx, c.reads, method, params)
 
-	case "logins.export", "logins.preview", "logins.restore", "logins.checklist", "logins.checklist_dismiss":
+	case "logins.checklist", "logins.checklist_dismiss":
 		return c.handleLogins(method, params)
 
 	case "muxai.ask_from_page":
@@ -404,7 +404,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		preview, _ := c.takeMatterNotice(ctx, p.Token)
 		return preview, nil
-	case "followups.list", "followups.get", "followups.timeline", "followups.get_many", "followups.create", "followups.command", "followups.dismiss",
+	case "followups.list", "followups.linked", "followups.get", "followups.timeline", "followups.get_many", "followups.create", "followups.command", "followups.dismiss",
 		"followups.update", "followups.attach", "followups.mark_read", "followups.triggers",
 		"followups.resolve_sync_conflict", "followups.tracking_candidates":
 		return c.handleInboxFollowups(ctx, method, params)

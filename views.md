@@ -212,8 +212,19 @@ made from a Matter reply appears in the timeline after it is saved. Actions
 that need review stop before running. The timeline explains where to continue
 with the action. Earlier requests show their recorded outcome when available.
 See [Matters and incoming processing](mux-ai.md#matters).
-The Inbox plus button opens **New chat**. Active Matters appear once among the usual
-Inbox rows, ordered by meaningful activity.
+The Inbox plus button opens **New chat**. A chat row or pin shows a Matter mark when an
+active Matter is attached to one of its visible conversations. The mark counts each Matter
+once, even if several sources in the row refer to it. A Matter can mark several different chat
+rows. Active Matters with no linked chat shown in the current Inbox list have their own row,
+ordered by meaningful activity.
+
+The open conversation shows its linked active Matters above the message timeline. A single
+Matter shows its title and actions directly. Several Matters can be expanded from one line.
+**Open Matter with Mux AI** opens the Matter's chat. Back returns to the conversation and its
+current draft. The regular conversation composer continues to talk to the recipient.
+An icon dismisses a Matter in one click, including from its standalone Inbox row, and **Undo**
+restores the previous status if that dismissal is still the current revision. Dismissed and
+resolved Matters stop appearing in the chat. Their history remains available under **Past**.
 The **Matters** sidebar filter shows one list, with active Matters first and
 completed or dismissed Matters below **Past**. Search covers both sections
 within the current scope. The wide detail pane and narrow Back
@@ -2788,9 +2799,11 @@ accounts. See [Message encryption](chat-networks.md#message-encryption).
 ### Typing and read receipts
 
 - Opening a conversation marks it read on this device. A message that arrives in an open
-  conversation while mux is in the background stays unread until mux is on screen again. While
-  Incognito is active, the three [Incognito settings](#incognito) apply. In a merged view, each
-  conversation's own selection determines its behavior. Once an outgoing message has been posted,
+  conversation while mux is in the background stays unread until mux is on screen again. On the
+  Mac, mux is in the background while its window is closed or minimized or the app is hidden; a
+  window that is only behind another app still counts as on screen. While Incognito is active, the
+  three [Incognito settings](#incognito) apply. In a merged view, each conversation's own selection
+  determines its behavior. Once an outgoing message has been posted,
   supported earlier receipts go out on that conversation.
 - Small reader avatars sit at the bottom right below the messages they read, including incoming
   messages with exact receipt targets. Each message is already read by its author, so the author's

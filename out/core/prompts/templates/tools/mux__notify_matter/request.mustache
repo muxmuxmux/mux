@@ -1,12 +1,12 @@
 {
-  "description": "Ask this device to show one immediate notification that opens the exact Matter. For a direct 'notify me now' request in an open Matter, make one call for that Matter and omit incoming source arguments. Otherwise use only when the user requests it or fresh linked incoming evidence warrants an urgent deadline or a concrete action. This does not schedule, send, or change a Matter. Keep content short and omit codes, secrets, and quotations. Do not repeat the notification text in chat.",
+  "description": "Show one immediate notification that opens the exact Matter. For a direct 'notify me now' request in an open Matter, use action_needed and omit incoming source arguments. In background turns, save the useful development first and use fresh exact linked evidence. Use time_sensitive for a saved deadline within 24 hours, action_needed for a saved next action, or material_update for an important development saved with that evidence in the current turn. Alert only if the consequence would be easy to miss from the source alone. Say what changed and why it matters. Omit codes, secrets, and quotations, and do not repeat the notification in chat.",
   "parameters": {
     "type": "object",
     "properties": {
       "profile_id": {"type": "string"},
       "id": {"type": "integer", "minimum": 1},
       "expected_revision": {"type": "integer", "minimum": 1},
-      "reason": {"type": "string", "enum": ["time_sensitive", "action_needed"]},
+      "reason": {"type": "string", "enum": ["time_sensitive", "action_needed", "material_update"]},
       "content": {"type": "string", "maxLength": 180},
       "source_item_id": {"type": "integer", "minimum": 1, "description": "Exact linked incoming evidence. Required in an incoming turn."},
       "conversation_id": {"type": "integer", "minimum": 1, "description": "Exact conversation of the incoming evidence. Required in an incoming turn."}

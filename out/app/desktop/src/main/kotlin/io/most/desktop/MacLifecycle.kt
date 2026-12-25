@@ -23,6 +23,12 @@ internal object MacLifecycle {
     /** Whether quitting the window also stops the host. */
     fun stopsHostOnQuit(launchAtLogin: Boolean, synthetic: Boolean): Boolean = !synthetic && !launchAtLogin
 
+    /**
+     * Whether mux is on screen (views.md "Typing and read receipts"): its window is open, not
+     * minimized, and the app is not hidden. A window behind another app still counts.
+     */
+    fun onScreen(shown: Boolean, minimized: Boolean, appHidden: Boolean): Boolean = shown && !minimized && !appHidden
+
     /** Set once mux starts quitting: from then on it never starts the host again. */
     @Volatile var quitting = false
 

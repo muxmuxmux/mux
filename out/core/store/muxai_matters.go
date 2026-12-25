@@ -29,7 +29,8 @@ func (s *Store) withActiveMatterProfile(ctx context.Context, profile string, act
 
 // SaveMuxAIMatter verifies evidence in the same transaction as a revisioned Matter write.
 func (s *Store) SaveMuxAIMatter(ctx context.Context, profile string, row InboxFollowup, ts int64, label string,
-	refs []AnalyzerRef, validate func(*Store) error) (InboxFollowup, error) {
+	refs []AnalyzerRef, validate func(*Store) error) (InboxFollowup, bool, error) {
+	var wrote bool
 	err := s.withActiveMatterProfile(ctx, profile, func(reader *Store, tx *sql.Tx) error {
 		if err := validate(reader); err != nil {
 			return err
@@ -54,9 +55,10 @@ func (s *Store) SaveMuxAIMatter(ctx context.Context, profile string, row InboxFo
 		}
 		var err error
 		row, err = saveInboxFollowupTx(ctx, tx, profile, row, ts, label)
+		wrote = err == nil
 		return err
 	})
-	return row, err
+	return row, wrote && err == nil, err
 }
 
 func existingIncomingMatter(ctx context.Context, tx *sql.Tx, profile, title string, ref AnalyzerRef) (int64, error) {

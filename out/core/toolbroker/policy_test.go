@@ -438,3 +438,30 @@ func TestGroupOfToolHonoursAllowAll(t *testing.T) {
 		t.Fatalf("delete under Ask = %+v ran=%d", r, ran)
 	}
 }
+
+// An action an MCP client started finishes when the client goes away; the mux assistant's Stop still
+// reaches its own actions.
+func TestStartedClientActionOutlivesItsCall(t *testing.T) {
+	for source, survives := range map[Source]bool{SourceMCPClient: true, SourceMuxAI: false} {
+		f := newFixture(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		ran := 0
+		f.b.MustRegister(RegistryMux, Tool{Name: "mux.do_thing", Description: "do", Group: GroupLocal, Profile: ProfileNone,
+			Scopes: []Scope{ScopeChats}, Approval: ApprovalAlways,
+			Prepare: func(context.Context, *Call) (*Review, error) { return &Review{Summary: "Do"}, nil },
+			Execute: func(ctx context.Context, c *Call, r *Review) (*Result, error) {
+				ran++
+				cancel() // the client disconnects, or the user taps Stop
+				return &Result{}, ctx.Err()
+			}})
+		p, _ := f.b.Open(Session{Source: source, ID: "s", Grant: fullGrant})
+		_ = f.b.SetIntent(p, []Scope{ScopeChats})
+		if r := f.b.Invoke(ctx, p, "mux.do_thing", nil, ""); ran != 1 || (r.Error == nil) != survives {
+			t.Errorf("%s: ran=%d result=%+v", source, ran, r)
+		}
+		// A call that is already cancelled never starts.
+		if r := f.b.Invoke(ctx, p, "mux.do_thing", nil, ""); ran != 1 || r.Error == nil {
+			t.Errorf("%s: a cancelled call acted: ran=%d result=%+v", source, ran, r)
+		}
+	}
+}

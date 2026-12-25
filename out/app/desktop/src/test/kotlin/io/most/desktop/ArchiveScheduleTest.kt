@@ -124,6 +124,60 @@ class ArchiveScheduleTest {
         assertEquals(listOf(original.name), dir.toFile().list()!!.toList())
     }
 
+    private suspend fun saveOver(core: Core, scratch: Path, chosen: Path, beforeSave: () -> Unit = {}) = runCatching {
+        exportAfterChoosing(core, choose = { MacExportDestination.of(chosen) },
+            scratch = { Files.createTempDirectory(scratch, "op-").toFile() }) { destination, draft, receipt, verify ->
+            beforeSave()
+            destination.save(draft, ArchiveFingerprint(receipt.sha256, receipt.bytes), verify)
+        }
+    }
+
+    @Test fun macOneOffReplacesTheChosenFileOnlyAfterVerifyingTheNewOne() = scenario { dir, scratch ->
+        val core = Core()
+        val original = dir.resolve("existing.mux").toFile().apply { writeText("old") }
+        core.onVerify = { assertEquals("old", original.readText()) }
+        assertTrue(saveOver(core, scratch, original.toPath()).getOrThrow())
+        assertEquals("export-1", original.readText())
+        assertEquals(listOf(original.name), dir.toFile().list()!!.toList())
+    }
+
+    @Test fun macOneOffKeepsTheChosenFileWhenTheNewOneFailsVerification() = scenario { dir, scratch ->
+        val core = Core()
+        val original = dir.resolve("existing.mux").toFile().apply { writeText("old") }
+        core.onVerify = { error("synthetic") }
+        assertTrue(saveOver(core, scratch, original.toPath()).isFailure)
+        assertEquals("old", original.readText())
+        assertEquals(listOf(original.name), dir.toFile().list()!!.toList())
+    }
+
+    @Test fun macOneOffSavesNormallyWhenTheChosenFileIsGone() = scenario { dir, scratch ->
+        val original = dir.resolve("existing.mux").toFile().apply { writeText("old") }
+        assertTrue(saveOver(Core(), scratch, original.toPath()) { assertTrue(original.delete()) }.getOrThrow())
+        assertEquals("export-1", original.readText())
+        assertEquals(listOf(original.name), dir.toFile().list()!!.toList())
+    }
+
+    @Test fun macOneOffNeverReplacesAFileTheUserWasNotAskedAbout() = scenario { dir, scratch ->
+        // Mux adds ".mux", so the save panel asked about "archive", not "archive.mux".
+        val suffixed = dir.resolve("archive.mux").toFile().apply { writeText("old") }
+        assertTrue(saveOver(Core(), scratch, dir.resolve("archive")).isFailure)
+        assertEquals("old", suffixed.readText())
+        // A file that appears, or takes the chosen file's place, after the choice.
+        val late = dir.resolve("late.mux").toFile()
+        assertTrue(saveOver(Core(), scratch, late.toPath()) { late.writeText("late") }.isFailure)
+        assertEquals("late", late.readText())
+        val other = dir.resolve("other.tmp").toFile().apply { writeText("other") }
+        assertTrue(saveOver(Core(), scratch, late.toPath()) {
+            Files.move(other.toPath(), late.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }.isFailure)
+        assertEquals("other", late.readText())
+        // A link is not a file to replace.
+        val link = Files.createSymbolicLink(dir.resolve("link.mux"), suffixed.toPath())
+        assertTrue(saveOver(Core(), scratch, link).isFailure)
+        assertTrue(Files.isSymbolicLink(link))
+        assertEquals("old", suffixed.readText())
+    }
+
     @Test fun macOneOffRejectsFailedReadbackAndRemovesOnlyItsNewOutput() = scenario { dir, scratch ->
         val core = Core()
         val folder = MacArchiveScheduleFolder(dir)

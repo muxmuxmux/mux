@@ -267,6 +267,9 @@ fun GroupScreen(
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) return@ChatThreadBody
+            ConversationMatterBar(g?.conversations.orEmpty()
+                .filter { (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds) }
+                .map { it.id }, pendingSends.snackbar)
             if (active && loadingLatest) ChatHistoryProgress()
             val aiPage = muxAIGroupPage(g, MuxAIPage.GroupChat)
             Box(Modifier.weight(1f).fillMaxWidth()) {

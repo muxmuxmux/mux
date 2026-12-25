@@ -34,6 +34,8 @@ reads the history and opens the phone's dialer.
 - A sync sends only the rows newer than the last one the core has (a high-water mark on the row's
   `_ID`, kept by the core). Once a week, and after access is turned back on, the app sends every row
   so the core removes calls the user deleted from the phone's history.
+- The first import brings in old history, so its missed calls arrive already read and never notify.
+  Missed calls found by later syncs are unread as usual.
 - Each row carries its number, type, date, duration, the dialer's cached name and the SIM (phone
   account) it used. For [unanswered callers in discovery](people.md#unanswered-callers-in-discovery),
   the import also retains Android's original call type, number presentation and call duration.

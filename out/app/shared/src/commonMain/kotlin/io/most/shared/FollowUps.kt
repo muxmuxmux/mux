@@ -333,8 +333,12 @@ internal fun FollowUpCommandComposer(
 }
 
 @Composable
-internal fun FollowUpRow(row: FollowUp, api: Api? = null, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp),
+internal fun FollowUpRow(
+    row: FollowUp, api: Api? = null, dismissEnabled: Boolean = true, onDismiss: (() -> Unit)? = null, onOpen: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(
+        start = 16.dp, end = if (onDismiss == null) 16.dp else 4.dp, top = 12.dp, bottom = 12.dp,
+    ),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         FollowUpArtwork(api, row.avatar, resolved = row.status == "done")
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -344,6 +348,7 @@ internal fun FollowUpRow(row: FollowUp, api: Api? = null, onOpen: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (row.activity > 0) Text(friendlyTime(row.activity, MinuteClock.now), style = MaterialTheme.typography.labelSmall)
+        if (onDismiss != null) MatterDismissButton(row.title, dismissEnabled, onDismiss)
     }
 }
 

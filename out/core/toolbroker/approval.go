@@ -668,6 +668,11 @@ func (b *Broker) checkDispatchProfile(ctx context.Context, c *Call) *Error {
 }
 
 func safeExecute(ctx context.Context, t *Tool, c *Call, rv *Review) (r *Result, err error) {
+	// A client that disconnects does not stop an action that has started: cutting it short could
+	// leave its result unknown (mcp-server.md "Actions and approvals"). The mux assistant's Stop does.
+	if c.Source == SourceMCPClient {
+		ctx = context.WithoutCancel(ctx)
+	}
 	defer func() {
 		if p := recover(); p != nil {
 			r, err = nil, Errorf(ErrInternal, "internal error")

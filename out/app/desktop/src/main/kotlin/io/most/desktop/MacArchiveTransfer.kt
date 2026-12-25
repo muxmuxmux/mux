@@ -53,7 +53,7 @@ internal class MacArchiveTransfer(private val client: HostClient, private val wi
                     dialog.isVisible = true
                     val folder = dialog.directory
                     val name = dialog.file
-                    if (folder != null && name != null) File(folder, name).toPath() else null
+                    if (folder != null && name != null) MacExportDestination.of(File(folder, name).toPath()) else null
                 } finally {
                     dialog.dispose()
                 }
@@ -61,10 +61,31 @@ internal class MacArchiveTransfer(private val client: HostClient, private val wi
         },
         scratch = { Files.createTempDirectory("mux-archive-export-").toFile() },
     ) { destination, draft, receipt, verify ->
-        val folder = MacArchiveScheduleFolder(destination.parent.toRealPath())
-        val filename = destination.fileName.toString().let { if (it.endsWith(".mux", ignoreCase = true)) it else "$it.mux" }
-        folder.publish(filename, draft, ArchiveFingerprint(receipt.sha256, receipt.bytes)) {
-            verify(folder.open(it))
+        destination.save(draft, ArchiveFingerprint(receipt.sha256, receipt.bytes), verify)
+    }
+}
+
+/**
+ * Where the user chose to save an export. [previous] is the file they agreed to replace: the save
+ * panel asks only about the exact name chosen, so a file that mux's own ".mux" ending leads to, or
+ * one that appears later, is never replaced.
+ */
+internal class MacExportDestination private constructor(
+    private val folder: MacArchiveScheduleFolder, private val name: String, private val previous: Any?,
+) {
+    suspend fun save(draft: File, fingerprint: ArchiveFingerprint, verify: suspend (java.io.InputStream) -> Unit) {
+        val check: suspend (io.most.shared.ArchiveFolderEntry) -> Unit = { verify(folder.open(it)) }
+        // A chosen file that is gone by now leaves nothing to replace.
+        if (previous != null && folder.existing(name) != null) folder.replace(name, draft, fingerprint, previous, check)
+        else folder.publish(name, draft, fingerprint, check)
+    }
+
+    companion object {
+        fun of(chosen: java.nio.file.Path): MacExportDestination {
+            val folder = MacArchiveScheduleFolder(chosen.parent.toRealPath())
+            val name = chosen.fileName.toString()
+            return if (name.endsWith(".mux", ignoreCase = true)) MacExportDestination(folder, name, folder.existing(name))
+            else MacExportDestination(folder, "$name.mux", null)
         }
     }
 }
