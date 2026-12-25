@@ -30,6 +30,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
+private data class ArchivedTimelinePage(val rows: List<Item> = emptyList(), val hasOlder: Boolean = false)
+
 /** The read-only timeline inside the ordinary conversation route. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,8 +39,7 @@ internal fun ArchivedChannelContent(api: Api, conversation: Conversation, onBack
     val scope = rememberCoroutineScope()
     val active = LocalScreenActive.current
     val profileId = LocalProfiles.current?.scopeId
-    var rows by remember(api, conversation.id, profileId) { mutableStateOf(emptyList<Item>()) }
-    var hasOlder by remember(api, conversation.id, profileId) { mutableStateOf(false) }
+    var page by remember(api, conversation.id, profileId) { mutableStateOf(ArchivedTimelinePage()) }
     var loadingLatest by remember(api, conversation.id, profileId) { mutableStateOf(true) }
     var latestFailed by remember(api, conversation.id, profileId) { mutableStateOf(false) }
     var latestRetry by remember(api, conversation.id, profileId) { mutableStateOf(0) }
@@ -50,8 +51,11 @@ internal fun ArchivedChannelContent(api: Api, conversation: Conversation, onBack
             loadingLatest = true
             try {
                 val latest = api.items(conversation.id)
-                if (rows.isEmpty()) hasOlder = latest.size >= 50
-                rows = (rows + latest).associateBy { it.id }.values.sortedBy { it.ts }
+                val previous = page
+                page = ArchivedTimelinePage(
+                    rows = (previous.rows + latest).associateBy { it.id }.values.sortedBy { it.ts },
+                    hasOlder = if (previous.rows.isEmpty()) latest.size >= 50 else previous.hasOlder,
+                )
                 latestFailed = false
             } catch (e: Exception) {
                 e.rethrowCancellation()
@@ -75,23 +79,27 @@ internal fun ArchivedChannelContent(api: Api, conversation: Conversation, onBack
             if (latestFailed && !loadingLatest) {
                 TextButton(onClick = { loadingLatest = true; latestRetry++ }) { Text("Could not load history. Retry") }
             }
+            val displayedPage = page
+            val showEmpty = displayedPage.rows.isEmpty() && !loadingLatest && !busy && !latestFailed
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true) {
-                items(rows.asReversed(), key = { it.id }) { row -> ArchivedChannelRow(api, row) }
-                if (rows.isEmpty() && !loadingLatest && !busy && !latestFailed) {
+                items(displayedPage.rows.asReversed(), key = { it.id }) { row -> ArchivedChannelRow(api, row) }
+                if (showEmpty) {
                     item { Text("No messages yet.", modifier = Modifier.padding(16.dp)) }
                 }
-                if (hasOlder) item {
+                if (displayedPage.hasOlder) item {
                     TextButton(enabled = !busy && !loadingLatest, onClick = {
                         busy = true
                         olderFailed = false
                         scope.launch {
                             try {
                                 // Imported messages often share a time: the first row's ID keeps the page from skipping any.
-                                val first = rows.firstOrNull()
+                                val first = page.rows.firstOrNull()
                                 val older = if (first == null) api.items(conversation.id)
                                 else api.olderChannelItems(conversation.id, first, limit = 50, profileId = null)
-                                rows = (older + rows).distinctBy { it.id }
-                                hasOlder = older.size >= 50
+                                page = ArchivedTimelinePage(
+                                    rows = (older + page.rows).distinctBy { it.id },
+                                    hasOlder = older.size >= 50,
+                                )
                             } catch (e: Exception) {
                                 e.rethrowCancellation()
                                 olderFailed = true
