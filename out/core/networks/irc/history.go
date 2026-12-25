@@ -52,7 +52,7 @@ func (c *IRCClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessagesP
 	default:
 		ref := string(p.Cursor)
 		if ref == "" && p.AnchorMessage != nil {
-			ref = "timestamp=" + serverTime(p.AnchorMessage.Timestamp)
+			ref = historyBefore(p.AnchorMessage.Timestamp)
 		}
 		if ref == "" {
 			ref = "*"
@@ -103,6 +103,12 @@ func (c *IRCClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessagesP
 		if pm.body == "" || (!after.IsZero() && !pm.ts.After(after)) || byID[pm.id] != nil {
 			continue
 		}
+		if !p.Forward && p.AnchorMessage != nil && pm.ts.UnixMilli() >= p.AnchorMessage.Timestamp.UnixMilli() {
+			// Read again for the others of its millisecond.
+			if known, err := c.ic.br.DB.Message.GetFirstPartByID(ctx, p.Portal.Receiver, pm.id); err == nil && known != nil {
+				continue
+			}
+		}
 		bm := &bridgev2.BackfillMessage{ConvertedMessage: convert(pm), Sender: l.sender(conn, pm.nick), ID: pm.id, Timestamp: pm.ts}
 		byID[pm.id] = bm
 		resp.Messages = append(resp.Messages, bm)
@@ -111,11 +117,20 @@ func (c *IRCClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessagesP
 		oldest, _ := timeRange(lines)
 		resp.HasMore = more && !oldest.IsZero()
 		if !oldest.IsZero() {
-			resp.Cursor = networkid.PaginationCursor("timestamp=" + serverTime(oldest))
+			next := historyBefore(oldest)
+			if next == params[2] {
+				// Nothing older than the page's own millisecond came: go on before it.
+				next = "timestamp=" + serverTime(oldest)
+			}
+			resp.Cursor = networkid.PaginationCursor(next)
 		}
 	}
 	return resp, nil
 }
+
+// historyBefore selects the history before a message, with the others of its millisecond: a page can
+// begin between two of them.
+func historyBefore(t time.Time) string { return "timestamp=" + serverTime(t.Add(time.Millisecond)) }
 
 // timeRange is the earliest and latest server time of some history lines, zero when none has one.
 func timeRange(lines []ircmsg.Message) (oldest, newest time.Time) {

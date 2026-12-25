@@ -146,7 +146,9 @@ contact sync, which is how an edit made in mux "syncs".
   to Android's default contacts account when available, otherwise the account holding the most
   contacts, otherwise **On this phone**, and remembers the last choice. Saving inserts one new
   contact in that account in a single step, then reads the address book at once, so the person
-  appears in mux immediately. The saved card's phone and email keys join it to the person's
+  appears in mux immediately. If the person has not appeared after about 10 seconds, the form says so
+  and stays open; tapping **Save** again with the same details looks for that contact and saves no
+  second one. The saved card's phone and email keys join it to the person's
   existing chats by the usual rules (see [people.md](people.md#merge-rules)), so an existing SMS or
   WhatsApp chat with that number shows the new name without a merge suggestion.
 - **Add to an existing contact.** The user picks a person. mux adds the number or address to that

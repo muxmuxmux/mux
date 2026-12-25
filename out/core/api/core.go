@@ -15,6 +15,7 @@ import (
 	srctracking "most/core/sources/tracking"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -291,6 +292,7 @@ type Core struct {
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts
 	reminderWake chan struct{}
+	alarmPass    atomic.Pointer[alarmPass]
 	// refresher paces the hub's pull-to-refresh (hub_refresh.go).
 	refresher                 hubRefresher
 	reminderMu                sync.Mutex
@@ -623,6 +625,24 @@ func (c *Core) closeDB() {
 		_ = c.readDB.Close()
 	}
 	_ = c.db.Close()
+	if !waitPoolClosed(c.db.RawDB, poolCloseWait) {
+		c.log.Warn().Int("connections", c.db.RawDB.Stats().OpenConnections).Msg("Database closed with work still running")
+	}
+}
+
+// poolCloseWait bounds the wait for a closed pool's last connections.
+const poolCloseWait = 2 * time.Second
+
+// waitPoolClosed waits until a closed pool has no connection left and reports whether it has none.
+// Closing a pool leaves the connections in use open until they are given back, and a connector's own
+// goroutine can still hold one: it must not write once the data folder is handed on.
+func waitPoolClosed(db *sql.DB, limit time.Duration) bool {
+	for deadline := time.Now().Add(limit); db.Stats().OpenConnections > 0; time.Sleep(5 * time.Millisecond) {
+		if !time.Now().Before(deadline) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Core) closeLog() {
@@ -700,6 +720,32 @@ func (c *Core) publish(evt map[string]any) {
 	(*fn)(data)
 }
 
+// mappingBuild names the running build for the text repairs of each start: the revision it was built
+// from. It is "" when the build recorded none or had local changes, so its messages are always checked.
+func mappingBuild() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	return cleanRevision(info.Settings)
+}
+
+func cleanRevision(settings []debug.BuildSetting) string {
+	revision, clean := "", false
+	for _, s := range settings {
+		switch s.Key {
+		case "vcs.revision":
+			revision = s.Value
+		case "vcs.modified":
+			clean = s.Value == "false"
+		}
+	}
+	if !clean {
+		return ""
+	}
+	return revision
+}
+
 // startAll starts the configured networks one by one; they share one database, so not concurrently.
 func (c *Core) startAll() {
 	c.mu.Lock()
@@ -717,8 +763,9 @@ func (c *Core) startAll() {
 			c.publish(map[string]any{"type": "item.changed", "conversation_id": item.ConversationID, "native_id": item.NativeID})
 		}
 	}
+	build := mappingBuild()
 	// A bridge can replace an undecryptable WhatsApp message only after its row is marked pending.
-	if n, err := c.Store.RefreshPlaceholders(c.ctx, func(evtType string, payload []byte) (string, string, bool) {
+	if n, err := c.Store.RefreshPlaceholders(c.ctx, build, func(evtType string, payload []byte) (string, string, bool) {
 		m, ok := localmx.MapEvent(evtType, payload, "")
 		return m.Kind, m.Summary, ok && m.RelationType == ""
 	}); err != nil {
@@ -745,7 +792,7 @@ func (c *Core) startAll() {
 		return
 	}
 	// Historical Meta cards can be refreshed while the bridges catch up.
-	if n, err := c.Store.RefreshCardSummaries(c.ctx, func(evtType string, payload []byte) (string, bool) {
+	if n, err := c.Store.RefreshCardSummaries(c.ctx, build, func(evtType string, payload []byte) (string, bool) {
 		m, ok := localmx.MapEvent(evtType, payload, "")
 		return m.Summary, ok && m.RelationType == ""
 	}); err != nil {

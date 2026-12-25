@@ -64,27 +64,27 @@ class GitHubTest {
 
     @Test
     fun repoChannels() {
-        val c = repoRailChannel("repo:github:matus/initech/api")!!
-        assertEquals("github:matus", c.accountId)
+        val c = repoRailChannel("repo:github:mallory/initech/api")!!
+        assertEquals("github:mallory", c.accountId)
         assertEquals("initech/api", c.label)
         val f = c.apply(HubFilter(networks = listOf("gmail")))
-        assertEquals(listOf("repo:github:matus/initech/api"), f.repos)
+        assertEquals(listOf("repo:github:mallory/initech/api"), f.repos)
         assertTrue(f.networks.isEmpty())
-        val t = Thread(id = "c:1", accountIds = listOf("github:matus"), githubRepos = listOf("initech/api"), lastActivityTs = 2)
-        val other = Thread(id = "c:2", accountIds = listOf("github:matus"), githubRepos = listOf("matus/most"), lastActivityTs = 1)
+        val t = Thread(id = "c:1", accountIds = listOf("github:mallory"), githubRepos = listOf("initech/api"), lastActivityTs = 2)
+        val other = Thread(id = "c:2", accountIds = listOf("github:mallory"), githubRepos = listOf("mallory/most"), lastActivityTs = 1)
         assertTrue(c.matches(t))
         assertTrue(!c.matches(other))
-        assertTrue(repoRailChannel("repo:github:matus/initech/*")!!.matches(t))
-        val account = RailChannel("acct:github:matus", "GitHub · matus", "github", "github:matus")
+        assertTrue(repoRailChannel("repo:github:mallory/initech/*")!!.matches(t))
+        val account = RailChannel("acct:github:mallory", "GitHub · mallory", "github", "github:mallory")
         val chans = withRepoChannels(listOf(RailChannel("net:whatsapp", "WhatsApp", "whatsapp"), account), listOf(t, other), account)
         // Organizations are the unit under the account (views.md "Channel rail").
-        assertEquals(listOf("net:whatsapp", "acct:github:matus", "repo:github:matus/initech/*", "repo:github:matus/matus/*"), chans.map { it.key })
-        val initech = repoRailChannel("repo:github:matus/initech/*")!!
+        assertEquals(listOf("net:whatsapp", "acct:github:mallory", "repo:github:mallory/initech/*", "repo:github:mallory/mallory/*"), chans.map { it.key })
+        val initech = repoRailChannel("repo:github:mallory/initech/*")!!
         assertEquals("initech", initech.label)
         // A selected organization opens its repositories under it.
         val opened = withRepoChannels(listOf(account), listOf(t, other, t.copy(id = "c:3", githubRepos = listOf("initech/web"))), initech)
-        assertEquals(listOf("acct:github:matus", "repo:github:matus/initech/*", "repo:github:matus/initech/api", "repo:github:matus/initech/web",
-            "repo:github:matus/matus/*"), opened.map { it.key })
+        assertEquals(listOf("acct:github:mallory", "repo:github:mallory/initech/*", "repo:github:mallory/initech/api", "repo:github:mallory/initech/web",
+            "repo:github:mallory/mallory/*"), opened.map { it.key })
         // Nothing is added while another channel is selected.
         assertEquals(2, withRepoChannels(listOf(account, RailChannel("net:whatsapp", "WhatsApp", "whatsapp")), listOf(t), null).size)
     }

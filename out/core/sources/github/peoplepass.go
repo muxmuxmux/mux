@@ -273,6 +273,9 @@ func (a *Account) PeoplePass(ctx context.Context) error {
 		a.stateMu.Lock()
 		defer a.stateMu.Unlock()
 		cur := a.loadPass(ctx)
+		if cur.Gen != p.Gen {
+			return errPaused // Forgotten meanwhile: the next pass starts from nothing.
+		}
 		p.Requested = p.Requested && cur.Requested
 		return a.retryLocal(ctx, func() error { return a.save(ctx, passKey, &p) })
 	}
@@ -549,6 +552,10 @@ func (a *Account) stepProfiles(ctx context.Context, p *passState, save func() er
 				return err
 			}
 			// A login that no longer exists answers null beside an error; the rest still answered.
+		}
+		// Nothing is stored for a pass whose people were forgotten while GitHub answered.
+		if a.loadPass(ctx).Gen != p.Gen {
+			return errPaused
 		}
 		now := strconv.FormatInt(a.opts.Now().UnixMilli(), 10)
 		for i, l := range batch {

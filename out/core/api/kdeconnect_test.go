@@ -447,7 +447,15 @@ func TestKDEConnectFileLeavesNoStagingFileWhenTheStoreRefuses(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(c.blobs.Dir, hash[:2]), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := (*kdeconnectEvents)(c).File(kdeconnect.Device{ID: strings.Repeat("a", 32), Name: "Laptop"},
+	in := &kdeconnect.Inbox{AccountID: "kdeconnect:fixture", Store: c.Store, Sink: (*sink)(c)}
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: in.AccountID, Kind: "chat", Network: kdeconnect.Network}); err != nil {
+		t.Fatal(err)
+	}
+	c.kdeconnect.mu.Lock()
+	c.kdeconnect.inbox = in
+	c.kdeconnect.mu.Unlock()
+	laptop := kdeconnect.Device{ID: strings.Repeat("a", 32), Name: "Laptop", Paired: true}
+	err := (*kdeconnectEvents)(c).File(laptop,
 		kdeconnect.IncomingFile{Name: "notes.txt", Size: int64(len(payload))}, bytes.NewReader(payload))
 	if err == nil {
 		t.Fatal("the store took a file it has no folder for")
@@ -455,5 +463,32 @@ func TestKDEConnectFileLeavesNoStagingFileWhenTheStoreRefuses(t *testing.T) {
 	left, err := filepath.Glob(filepath.Join(c.blobs.Dir, "tmp", "stream-*"))
 	if err != nil || len(left) != 0 {
 		t.Fatalf("staging files left behind: %v, %v", left, err)
+	}
+	// The device's chat says so, as for a file that does not arrive whole (kdeconnect.md "Files").
+	conv, err := in.Conversation(c.ctx, laptop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notices := func() (n int) {
+		t.Helper()
+		if err := c.Store.DB.QueryRowContext(c.ctx, `SELECT COUNT(*) FROM most_item WHERE conversation_id = ? AND summary LIKE '%A file was not received: notes.txt%'`,
+			conv).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := notices(); n != 1 {
+		t.Fatalf("%d notices of the lost file", n)
+	}
+	// So does a file that cannot even be staged.
+	if err = os.RemoveAll(filepath.Join(c.blobs.Dir, "tmp")); err != nil {
+		t.Fatal(err)
+	}
+	if err = (*kdeconnectEvents)(c).File(laptop,
+		kdeconnect.IncomingFile{Name: "notes.txt", Size: int64(len(payload))}, bytes.NewReader(payload)); err == nil {
+		t.Fatal("a file was staged without a staging folder")
+	}
+	if n := notices(); n != 2 {
+		t.Fatalf("%d notices of two lost files", n)
 	}
 }

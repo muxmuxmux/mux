@@ -308,6 +308,8 @@ class AppUpdater(
     private val mutex = Mutex()
     private var manifest: ReleaseManifest? = null
     private var restored = false
+    /** When the running install was handed to Android. */
+    private var installingSince = 0L
 
     /** Restores a known update after a restart, and drops a file the installed version made stale. */
     suspend fun restore() {
@@ -329,6 +331,8 @@ class AppUpdater(
     /** The periodic tick: checks when automatic checks are on and due. */
     suspend fun periodic() {
         if (!enabled || !AppUpdatePolicy.autoCheckDue(host.now(), prefs.lastCheckMs, prefs.autoCheck)) return
+        // Android's answer to a running install settles the card; a check in between would put Install back or say Failed.
+        if (_state.value.status == AppUpdateState.Status.Installing && host.now() - installingSince in 0..INSTALL_ANSWER_MS) return
         check()
     }
 
@@ -388,6 +392,7 @@ class AppUpdater(
             val offer = (AppUpdatePolicy.evaluate(m, host.installed()) as? FeedVerdict.Available)?.offer ?: return
             if (!files.exists()) { offerDownloadAgain(); return }
             if (!verify(m, offer)) return
+            installingSince = host.now()
             _state.update { it.copy(status = AppUpdateState.Status.Installing, error = null) }
             handToInstaller(automatic = false)
         }
@@ -436,6 +441,7 @@ class AppUpdater(
             if (!files.exists()) { offerDownloadAgain(); return }
             if (!verify(m, offer)) return
             prefs.autoInstalling = "${offer.versionCode}|${offer.version}|${host.now()}"
+            installingSince = host.now()
             _state.update { it.copy(status = AppUpdateState.Status.Installing, waiting = null, error = null) }
             handToInstaller(automatic = true)
         }
@@ -509,7 +515,7 @@ class AppUpdater(
         if (host.installed().versionCode >= code) {
             prefs.autoInstalling = null
             runCatching { host.notifyUpdated(version, "https://github.com/${AppUpdatePolicy.REPO}/releases/tag/v$version") }
-        } else if (host.now() - started > 60 * 60_000L || host.now() < started) {
+        } else if (host.now() - started > INSTALL_ANSWER_MS || host.now() < started) {
             prefs.autoInstalling = null
         }
     }
@@ -583,6 +589,11 @@ class AppUpdater(
         }
         _state.update { it.copy(status = AppUpdateState.Status.Ready, error = null) }
         return true
+    }
+
+    private companion object {
+        /** An install Android has not answered by then is no longer pending. */
+        const val INSTALL_ANSWER_MS = 60 * 60_000L
     }
 
     private fun fail(reason: String) {

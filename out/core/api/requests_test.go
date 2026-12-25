@@ -3,14 +3,20 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/localmx"
+	"most/core/sources/github"
 	"most/core/store"
 )
 
@@ -84,14 +90,14 @@ func TestRequestsListAndActions(t *testing.T) {
 	c, _ := newBareCore(t)
 	st := c.Store
 	_ = st.UpsertAccount(ctx, &store.Account{ID: "messenger:1", Kind: "chat", Network: "messenger"})
-	_ = st.UpsertAccount(ctx, &store.Account{ID: "github:matus", Kind: "code", Network: "github"})
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "github:alice", Kind: "code", Network: "github"})
 	room := localmx.RoomIDFor("messenger", networkid.PortalKey{ID: "100000000000001", Receiver: "100000000000009"})
 	conv, _, _ := st.EnsureConversation(ctx, string(room), "messenger:1", "dm")
 	peer, _, _ := st.EnsureIdentity(ctx, "messenger", "100000000000001", "")
 	_ = st.AddConversationIdentity(ctx, conv, peer)
 	_, _ = st.InsertItem(ctx, &store.Item{AccountID: "messenger:1", ConversationID: conv, Kind: "message", NativeID: "$fb", TS: 5000, Summary: "hi, we met at the fair"}, true)
 	_, _ = st.SetConversationRequest(ctx, conv, true)
-	if _, _, err := st.ReplaceRequests(ctx, "github:matus", []string{store.RequestRepoInvite},
+	if _, _, err := st.ReplaceRequests(ctx, "github:alice", []string{store.RequestRepoInvite},
 		[]*store.StoredRequest{{Kind: store.RequestRepoInvite, NativeID: "41", Name: "nadja", Context: "Invited you to initech/api (write)", TS: 4000}}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +155,7 @@ func TestRequestsFollowTheProfile(t *testing.T) {
 	st := c.Store
 	_ = st.UpsertAccount(ctx, &store.Account{ID: "linkedin:work", Kind: "chat", Network: "linkedin"})
 	_ = st.UpsertAccount(ctx, &store.Account{ID: "messenger:1", Kind: "chat", Network: "messenger"})
-	_ = st.UpsertAccount(ctx, &store.Account{ID: "github:matus", Kind: "code", Network: "github"})
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "github:alice", Kind: "code", Network: "github"})
 	work, err := st.CreateProfile(ctx, "Work", "work", "")
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +170,7 @@ func TestRequestsFollowTheProfile(t *testing.T) {
 	if err = st.SetAccountMember(ctx, personal.ID, "messenger:1", true); err != nil {
 		t.Fatal(err)
 	}
-	if err = st.SetRepoMember(ctx, work.ID, "github:matus", "initech", "*", true); err != nil {
+	if err = st.SetRepoMember(ctx, work.ID, "github:alice", "initech", "*", true); err != nil {
 		t.Fatal(err)
 	}
 	mk := func(native, account string, ts int64) {
@@ -174,7 +180,7 @@ func TestRequestsFollowTheProfile(t *testing.T) {
 	}
 	mk("!work:most.local", "linkedin:work", 3000)
 	mk("!home:most.local", "messenger:1", 2000)
-	if _, _, err = st.ReplaceRequests(ctx, "github:matus", []string{store.RequestRepoInvite, store.RequestOrgInvite}, []*store.StoredRequest{
+	if _, _, err = st.ReplaceRequests(ctx, "github:alice", []string{store.RequestRepoInvite, store.RequestOrgInvite}, []*store.StoredRequest{
 		{Kind: store.RequestRepoInvite, NativeID: "41", Name: "nadja", URL: "https://github.com/initech/api/invitations", TS: 1000},
 		{Kind: store.RequestRepoInvite, NativeID: "42", Name: "dave", URL: "https://github.com/hooli/web/invitations", TS: 900},
 	}, true); err != nil {
@@ -239,5 +245,100 @@ func TestRequestNotificationFollowsItsProfile(t *testing.T) {
 	}
 	if len(got) != 1 || got[0]["notify"] != false || got[0]["profile_id"] != work.ID {
 		t.Fatalf("request.new = %v, want one, not notifying, owned by Work", got)
+	}
+}
+
+// TestRequestsRefreshDuringAReadReadsAgain: a refresh that arrives while the requests are being read
+// is not lost: the accounts it made due are read once more. Coming to the foreground during a read
+// asks for no other one.
+func TestRequestsRefreshDuringAReadReadsAgain(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.startWG.Wait()
+	idle := func() bool {
+		c.requests.mu.Lock()
+		defer c.requests.mu.Unlock()
+		return !c.requests.running
+	}
+	waitUntil(t, idle)
+	var reads atomic.Int32
+	reading, release := make(chan struct{}, 8), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/user/repository_invitations" {
+			reads.Add(1)
+			reading <- struct{}{}
+			<-release
+		}
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer srv.Close()
+	const account = "github:alice"
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: account, Kind: "code", Network: github.Network, LoginID: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	c.github.mu.Lock()
+	if c.github.accounts == nil {
+		c.github.accounts = map[string]*githubHandle{}
+	}
+	done := make(chan struct{})
+	close(done)
+	c.github.accounts[account] = &githubHandle{acc: github.New(github.Options{AccountID: account, Login: "alice", Token: "ghp_fixture",
+		Store: c.Store, Sink: (*sink)(c), Log: zerolog.Nop(), API: srv.URL}), cancel: func() {}, done: done}
+	c.github.mu.Unlock()
+
+	c.requests.mu.Lock()
+	c.requests.next, c.requests.lastRead = nil, time.Time{}
+	c.requests.mu.Unlock()
+	c.pollRequests()
+	select {
+	case <-reading:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the account was not read")
+	}
+	c.requestsOnOpen()
+	c.requests.mu.Lock()
+	again := c.requests.again
+	c.requests.mu.Unlock()
+	if again {
+		t.Fatal("coming to the foreground during a read asked for a second one")
+	}
+	call(t, c, "requests.refresh", map[string]any{})
+	close(release)
+	waitUntil(t, idle)
+	if n := reads.Load(); n != 2 {
+		t.Fatalf("the account was read %d times, want 2", n)
+	}
+	if c.nextRequestsDue() == 0 {
+		t.Fatal("the account has no next read")
+	}
+}
+
+// TestMessageRequestAnnouncedOnceByTwoMessagesAtOnce: messages of one request that arrive together
+// announce it once.
+func TestMessageRequestAnnouncedOnceByTwoMessagesAtOnce(t *testing.T) {
+	c, events := newBareCore(t)
+	_ = c.Store.UpsertAccount(c.ctx, &store.Account{ID: "signal:1", Kind: "chat", Network: "signal"})
+	const requests = 5
+	var wg sync.WaitGroup
+	for i := range requests {
+		id, _, err := c.Store.EnsureConversation(c.ctx, "!at-once-"+strconv.Itoa(i)+":most.local", "signal:1", "dm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = c.Store.SetConversationRequest(c.ctx, id, true)
+		conv, err := c.Store.GetConversation(c.ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 6 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				c.noteMessageRequestItem(conv)
+			}()
+		}
+	}
+	wg.Wait()
+	if n := len(requestEvents(events)); n != requests {
+		t.Fatalf("%d announcements of %d requests", n, requests)
 	}
 }

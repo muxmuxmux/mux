@@ -539,6 +539,8 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
     var clients by remember { mutableStateOf<List<McpClient>>(emptyList()) }
     var oauth by remember { mutableStateOf<List<McpOAuthRequest>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Kept apart from [error], so a load that works clears only the last load's failure.
+    var loadError by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deciding by remember { mutableStateOf<McpOAuthRequest?>(null) }
     var credential by remember { mutableStateOf<Pair<String, String>?>(null) } // name to credential
@@ -551,10 +553,11 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
         if (hooks?.consumeStoppedNotice() == true) error = "The system stopped Background access. Turn it on again to keep serving."
     }
     LaunchedEffect(api, reload) {
-        mcpScreenLoad({ error = it }) {
+        mcpScreenLoad({ loadError = it }) {
             status = api.mcpStatus()
             clients = api.mcpClients()
             oauth = api.mcpOAuthPending()
+            loadError = null
         }
     }
     LaunchedEffect(api) {
@@ -591,7 +594,7 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
             }
             Text("Each client can use the tools and accounts you grant it. " +
                 "A client can keep or forward anything it reads.", style = MaterialTheme.typography.bodySmall)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            for (message in listOfNotNull(error, loadError).distinct()) Text(message, color = MaterialTheme.colorScheme.error)
             if (status.bindError.isNotEmpty()) Text(status.bindError, color = MaterialTheme.colorScheme.error)
             if (status.storageError.isNotEmpty()) Text(status.storageError, color = MaterialTheme.colorScheme.error)
 
@@ -906,14 +909,17 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
     var confirmRevoke by remember { mutableStateOf(false) }
     var approvals by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Kept apart from [error], so a load that works clears only the last load's failure.
+    var loadError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(api, clientId, reload) {
-        mcpScreenLoad({ error = it }) {
+        mcpScreenLoad({ loadError = it }) {
             client = api.mcpClients().firstOrNull { it.id == clientId }
             entries = api.mcpActivity(clientId)
             proposals = api.mcpProposals(clientId).filter { it.open() }
+            loadError = null
         }
     }
     LaunchedEffect(api, clientId) {
@@ -967,7 +973,9 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (c != null) Text("${mcpClientSubtitle(c)} · ${mcpGrantSummary(c.grant)}", style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+            for (message in listOfNotNull(error, loadError).distinct()) {
+                Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+            }
             for (p in proposals) McpApprovalCard(p,
                 onApprove = { scope.launch { runCatching { api.mcpApprove(p.operationId) }.onFailure { error = it.message }; reload++ } },
                 onDecline = { scope.launch { runCatching { api.mcpDecline(p.operationId) }; reload++ } })

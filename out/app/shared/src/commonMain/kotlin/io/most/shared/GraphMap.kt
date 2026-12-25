@@ -657,7 +657,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val activityAllowed = pickFor == 0L && settingsReady && graphAvailable && !IncognitoState.on
     var activityRevision by remember(mapProfile) { mutableStateOf(0) }
     val accessRevision = IncognitoState.revision
-    var activities by remember(api, activityFilter, activityRevision, accessRevision) { mutableStateOf(emptyList<MapActivity>()) }
+    // Kept while a change reads them again, so the map does not lose them for that time.
+    var activities by remember(api, activityFilter, accessRevision) { mutableStateOf(emptyList<MapActivity>()) }
     var activityCursor by remember(api, activityFilter, activityRevision, accessRevision) { mutableStateOf<String?>("") }
     var requestedPage by remember(api, activityFilter, activityRevision, accessRevision) { mutableStateOf(0) }
     var settledPage by remember(api, activityFilter, activityRevision, accessRevision) { mutableStateOf(-1) }
@@ -677,6 +678,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         // Several sparse pages can precede the first resolved point. Bound each user request.
         repeat(4) {
             val page = retryMapRequest { api.mapActivities(activityFilter, cursor) }
+            if (cursor.isEmpty()) activities = emptyList() // the first page, or its failure, replaces what was read before
             if (page == null) {
                 activityFailed = true
                 settledPage = requestedPage

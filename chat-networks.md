@@ -804,7 +804,7 @@ the parent portal `-12`.
   reading the portal's thread type and parent from bridgev2's `portal` table, without writing.
 - bridgev2 logs "Failed to create parent portal" for these chats, because the `-12` parent is not a
   real thread. It is harmless upstream behaviour, and `mux` leaves it alone.
-- Marketplace offers ("Saber offered you CA$250"), shipping updates, "marked as sold" and other
+- Marketplace offers ("Bob offered you CA$250"), shipping updates, "marked as sold" and other
   system cards arrive from mautrix-meta as XMA cards. Their text is in the event's
   `com.beeper.meta.full_post_title` and `com.beeper.meta.caption_body_text` fields, and the body
   holds the listing photo's file name or the card's link. `localmx` uses the card's title and

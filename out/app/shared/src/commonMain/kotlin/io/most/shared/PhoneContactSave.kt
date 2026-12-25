@@ -60,16 +60,33 @@ internal suspend fun Api.savedContactPerson(lookupKey: String, attempts: Int = 4
     throw last ?: IllegalStateException("The contact was saved but isn't in mux yet.")
 }
 
-/** Saves an explicit draft, then resolves it through the existing phone contacts import. */
+/** The contact a form already saved, for when mux had not read it back yet and the form stays open. */
+internal class SavedPhoneContact {
+    var draft: PhoneContactDraft? = null
+    var lookupKey: String = ""
+}
+
+/**
+ * Saves an explicit draft, then resolves it through the existing phone contacts import. Saving the
+ * draft in [saved] again only looks for that contact, so it is never saved twice.
+ */
 internal suspend fun Api.saveNewPhoneContact(
     draft: PhoneContactDraft,
+    saved: SavedPhoneContact = SavedPhoneContact(),
     target: suspend () -> PhoneContactAccount?,
 ): Long {
+    if (draft == saved.draft) {
+        // The read that followed the save may have failed, so the address book is read again.
+        PhoneContactsHook.resync?.invoke()
+        return savedContactPerson(saved.lookupKey)
+    }
     check(PhoneContactsHook.requestSaveAccess?.invoke() == true) {
         "Allow access to your phone contacts to save this contact."
     }
     val account = checkNotNull(target()) { "The contacts account is unavailable." }
     val key = requireNotNull(PhoneContactsHook.createContact)(account, draft)
+    saved.lookupKey = key
+    saved.draft = draft
     PhoneContactsHook.rememberAccount?.invoke(account.key)
     return savedContactPerson(key)
 }
@@ -84,6 +101,7 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val saved = remember { SavedPhoneContact() }
     val notesSupported by PhoneContactsHook.nativeNoteSupported.collectAsState()
     // The system photo picker: no permission needed (contacts.md "Saving and editing phone contacts").
     val pickPhoto = rememberPicker(onPicked = { _, f ->
@@ -163,7 +181,7 @@ fun NewPhoneContactDialog(api: Api, initial: PhoneContactDraft, onDismiss: () ->
                 scope.launch {
                     try {
                         val chosen = account
-                        onSaved(api.saveNewPhoneContact(draft) {
+                        onSaved(api.saveNewPhoneContact(draft, saved) {
                             loadAccounts()
                             if (chosen == null) account else accounts.firstOrNull { it.key == chosen.key }
                         })

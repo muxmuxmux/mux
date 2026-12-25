@@ -90,8 +90,8 @@ func TestSVGUseIsBounded(t *testing.T) {
 	}
 }
 
-// TestSVGDrawingIsBounded (sender-logos.md "Rendering the SVG"): a small document whose dashes or
-// coordinates would keep the drawing library busy for hours is refused, a dash offset of many
+// TestSVGDrawingIsBounded (sender-logos.md "Rendering the SVG"): a small document whose dashes,
+// coordinates or gradients would keep the drawing library busy for hours is refused, a dash offset of many
 // repeats draws like its remainder, and an ordinary dashed logo still draws.
 func TestSVGDrawingIsBounded(t *testing.T) {
 	doc := func(body string) []byte {
@@ -101,6 +101,8 @@ func TestSVGDrawingIsBounded(t *testing.T) {
 		"tiny dashes":      `<path fill="none" stroke="#000" stroke-dasharray="0.02" d="` + strings.Repeat("M0 0H30000000", 200) + `"/>`,
 		"far coordinates":  `<path d="M0 0` + strings.Repeat("L30000000 200L-30000000 0", 200) + `"/>`,
 		"wrapping columns": `<path d="M4194303 0` + strings.Repeat("L4194305 256L4194303 0", 400) + `"/>`,
+		"hidden gradient": `<linearGradient id="a">` + strings.Repeat(`<stop offset="1"/>`, 1000) + `</linearGradient>` +
+			strings.Repeat(`<rect width="256" height="256" fill="url(#a)"/>`, 100) + `<linearGradient id="a"><stop offset="1"/></linearGradient>`,
 	} {
 		if _, err := RasterizeSVG(doc(body)); !errors.Is(err, ErrUnsafeSVG) {
 			t.Errorf("%s: %v, want refused", name, err)

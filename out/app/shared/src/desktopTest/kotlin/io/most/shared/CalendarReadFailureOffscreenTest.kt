@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
@@ -19,8 +20,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -189,6 +192,52 @@ class CalendarReadFailureOffscreenTest {
             held.complete(Unit)
             render()
             assertTrue(shows("Out for delivery"))
+        }
+    }
+
+    @Test
+    fun anEventStaysShownWhileItIsReadAgain() = runTest {
+        var title = "Planning"
+        var gate: CompletableDeferred<Unit>? = null
+        val core = Core { method, _ ->
+            if (method != "calendar.timeline_occurrence") JsonNull
+            else {
+                val payload = EventPayload(eventId = "12", title = title, start = 1_797_674_400_000L, end = 1_797_678_000_000L)
+                gate?.await()
+                MostJson.encodeToJsonElement(Item(31, conversationId = 17, kind = "event", ts = payload.start,
+                    payload = MostJson.encodeToJsonElement(payload)))
+            }
+        }
+        val api = Api(core)
+        val route = Screen.CalendarEventDetails(null, CalendarEventReference.Timeline(17, 31, 1_797_674_400_000L))
+        withScene({ CalendarEventDetailsPage(api, route, onBack = {}) }) { render, shows ->
+            render()
+            assertTrue(shows("Planning"))
+
+            val held = CompletableDeferred<Unit>().also { gate = it }
+            title = "Planning with Bob"
+            core.emit("calendar.workspace_changed")
+            render()
+            assertTrue(shows("Planning"), "the page went blank while it was read again")
+            held.complete(Unit)
+            render()
+            assertTrue(shows("Planning with Bob"))
+        }
+    }
+
+    @Test
+    fun aSearchSaysNothingMatchesOnlyOnceItHasRun() = runTest {
+        val api = Api(Core { _, _ -> JsonArray(emptyList()) })
+        withScene({
+            CalendarWorkspaceContent(api, null, CalendarWorkspace(), query = "lunch", view = CalendarView.Schedule, onView = {},
+                requestPhoneAccess = false, subscriptionVersion = 0, onCalendarChange = { _, _ -> CalendarWorkspace() },
+                onSubscriptionChange = { CalendarWorkspace() }, header = remember { CalendarHeadingActions() })
+        }) { render, shows ->
+            render()
+            assertFalse(shows("No matching calendar items"), "the search has not run yet")
+            advanceTimeBy(200)
+            render()
+            assertTrue(shows("No matching calendar items"))
         }
     }
 }

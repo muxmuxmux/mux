@@ -227,11 +227,14 @@ func (c *Core) runScheduled(reason string) int {
 		sent++
 	}
 	c.sched.mu.Lock()
-	if retry {
-		c.sched.retryAt = c.now().Add(retryDelay)
-	} else if retriesDue {
+	if retriesDue {
 		c.sched.retryAt = time.Time{}
+		if retry {
+			c.sched.retryAt = c.now().Add(retryDelay)
+		}
 	}
+	// A run before the retry time leaves it alone: a message that failed for the first time joins that
+	// retry and never pushes back the ones already waiting.
 	c.sched.mu.Unlock()
 	if len(due) > 0 {
 		convIDs := make([]int64, 0, len(due))

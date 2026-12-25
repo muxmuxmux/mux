@@ -139,6 +139,16 @@ func (c *Core) dmMediaOf(h *bridgeHandle, login *bridgev2.UserLogin) *MediaFeatu
 	return mf
 }
 
+// accountDMMedia is dmMediaOf for this exact account, or nil while it is not signed in: chatLogin
+// falls back to another account of the network, whose media say nothing about this one.
+func (c *Core) accountDMMedia(network, accountID string) *MediaFeatures {
+	h, login, err := c.chatLogin(network, accountID)
+	if err != nil || localmx.AccountID(network, login.ID) != accountID {
+		return nil
+	}
+	return c.dmMediaOf(h, login)
+}
+
 // dmMediaFrom is the media of the first of a login's 1:1 portals whose room features list any,
 // else of the empty DM portal; nil when none lists anything.
 func dmMediaFrom(ctx context.Context, client bridgev2.NetworkAPI, loginID networkid.UserLoginID, portals []*bridgev2.Portal, empty *bridgev2.Portal) *MediaFeatures {

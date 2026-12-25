@@ -64,7 +64,9 @@ test vectors are only used as data.
   optional Ed25519 signature. The flags are has-recipient, has-signature, is-compressed, has-route
   and is-RSR.
 - **Signatures** cover a re-encoding with TTL 0, no signature, the RSR flag clear, padded. Public
-  messages, announcements and leaves are signed.
+  messages, announcements and leaves are signed. Once a peer's signing key is known from its
+  announcement, a public message in its name with no signature, or a wrong one, is dropped. A
+  message from a peer whose key is not known yet is shown.
 - **Padding:** only Noise handshake and Noise encrypted packets are padded on air, PKCS#7-style,
   toward 256, 512, 1024 or 2048 bytes.
 - **Compression:** raw DEFLATE. A receiver rejects a payload over its type's cap, and a declared

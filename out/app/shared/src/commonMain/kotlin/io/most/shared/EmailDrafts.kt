@@ -68,8 +68,7 @@ fun rememberEmailDrafts(api: Api): State<List<EmailDraft>> = produceState(emptyL
         // A read that fails keeps the last list: emptying it would close a draft being written.
         value = try { api.emailDrafts() } catch (e: Exception) { e.rethrowCancellation(); value }
     }
-    load()
-    api.client.events.collect { if (it.type() == "email.drafts.changed" || it.type() == "core.ready") load() }
+    api.client.refreshOnEvents({ it.type() == "email.drafts.changed" || it.type() == "core.ready" }) { load() }
 }
 
 /** The hub's rows for new-email drafts while Drafts is selected; a tap continues the draft. */

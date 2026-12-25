@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -23,13 +24,17 @@ func holdRouteNetwork(t *testing.T, c *Core, convID int64) {
 	if err != nil || conv == nil {
 		t.Fatalf("hold fixture conversation: %v", err)
 	}
-	id, err := c.Store.CreateSavedBlast(c.ctx, "Earlier", []*store.BroadcastRecipient{{ConversationID: convID,
-		Network: conv.Network, Text: "Earlier", FrozenAccountID: conv.AccountID, FrozenConversationNativeID: conv.NativeID}}, 0, 1, "hold")
-	if err != nil {
+	// The earlier send is stored as sent in one step: the runner's first pass, which may only now run,
+	// would otherwise find it queued and take the network for one that sent nothing yet.
+	if _, err = c.Store.DB.ExecContext(c.ctx, fmt.Sprintf(`CREATE TRIGGER test_hold_sent AFTER INSERT ON most_blast_recipient
+		BEGIN UPDATE most_blast_recipient SET status = 'sent', sent_ts = %d WHERE id = NEW.id; END`, time.Now().Add(time.Hour).UnixMilli())); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.Store.DB.ExecContext(c.ctx, `UPDATE most_blast_recipient SET status = 'sent', sent_ts = ? WHERE blast_id = ?`,
-		time.Now().Add(time.Hour).UnixMilli(), id); err != nil {
+	if _, err = c.Store.CreateSavedBlast(c.ctx, "Earlier", []*store.BroadcastRecipient{{ConversationID: convID,
+		Network: conv.Network, Text: "Earlier", FrozenAccountID: conv.AccountID, FrozenConversationNativeID: conv.NativeID}}, 0, 1, "hold"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Store.DB.ExecContext(c.ctx, `DROP TRIGGER test_hold_sent`); err != nil {
 		t.Fatal(err)
 	}
 }

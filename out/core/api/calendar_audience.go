@@ -161,7 +161,7 @@ func (c *Core) handleCalendarAudience(method string, params json.RawMessage) (an
 			return nil, errors.New("too many active Calendar reviews; try again later")
 		}
 		review.SnapshotID = uuid.NewString()
-		cache.snapshots[review.SnapshotID] = calendarAudienceSnapshot{p, review, now.Add(blastReviewLifetime)}
+		cache.snapshots[review.SnapshotID] = calendarAudienceSnapshot{p, review, now.Round(0).Add(blastReviewLifetime)}
 		return review, nil
 	case "calendar.audience_validate":
 		p, err := parse[calendarAudienceAction](params)

@@ -58,6 +58,9 @@ type MatrixClient struct {
 	// members marks rooms whose full member list was fetched this run, for encryption.
 	membersMu sync.Mutex
 	members   map[id.RoomID]bool
+	// big is when the full state of each named group over bigRoomSize was last read this run; until
+	// bigRoomFor later its member changes are applied one by one (guarded by membersMu).
+	big map[id.RoomID]time.Time
 	// beacons are the live locations (MSC3489) seen this run.
 	beacons beaconState
 	// calls follows the calls of the live sync (matrix.md "Calls").
@@ -77,7 +80,7 @@ var (
 func newClient(mc *MatrixConnector, login *bridgev2.UserLogin) *MatrixClient {
 	c := &MatrixClient{
 		mc: mc, login: login, log: login.Log.With().Str("component", "matrix").Logger(),
-		typing: map[id.RoomID]map[id.UserID]bool{}, members: map[id.RoomID]bool{},
+		typing: map[id.RoomID]map[id.UserID]bool{}, members: map[id.RoomID]bool{}, big: map[id.RoomID]time.Time{},
 		woken: make(chan struct{}, 1),
 	}
 	c.e2ee.init()
@@ -426,6 +429,7 @@ func (c *MatrixClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal)
 	c.members[roomID] = true
 	c.membersMu.Unlock()
 	info := c.chatInfo(roomID, state, portal.MXID == "")
+	c.noteBig(roomID, state, info)
 	if info.Type != nil && *info.Type == database.RoomTypeDefault {
 		c.saveGroupRosterProof(ctx, roomID, completeMatrixPeers(state[event.StateMember], c.ownID()))
 	}

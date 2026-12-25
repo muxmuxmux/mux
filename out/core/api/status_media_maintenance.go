@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,13 +36,17 @@ func (c *Core) reclaimExpiredStatusMedia() {
 	dryRun := !errors.Is(markerErr, os.ErrNotExist)
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	defer cancel()
-	report, candidates, err := scanExpiredStatusMedia(ctx, c.readDB, c.cfg.DataDir, c.now())
+	report, candidates, err := scanExpiredStatusMedia(ctx, c.readDB, c.cfg.DataDir, c.now(), dryRun)
 	if err != nil {
 		// SQLite and filesystem errors can include private paths or identifiers.
 		c.log.Warn().Msg("WhatsApp Status media scan incomplete")
 		return
 	}
 	if report.Candidates == 0 && !dryRun {
+		return
+	}
+	if report.Unclassified != 0 && !dryRun {
+		c.log.Info().Int("candidates", report.Candidates).Msg("WhatsApp Status media kept: not every store can be classified")
 		return
 	}
 	var deleted int
@@ -89,7 +94,9 @@ func removeExpiredStatusMedia(ctx context.Context, dataDir string, candidates ma
 	return deleted, bytes, nil
 }
 
-func scanExpiredStatusMedia(ctx context.Context, main *sql.DB, dataDir string, now time.Time) (statusMediaReport, map[string]os.FileInfo, error) {
+// scanExpiredStatusMedia finds the expired Status blobs nothing else refers to. One thing it cannot
+// classify keeps them all, so unless full it stops there, with no blobs and no reference counts.
+func scanExpiredStatusMedia(ctx context.Context, main *sql.DB, dataDir string, now time.Time, full bool) (statusMediaReport, map[string]os.FileInfo, error) {
 	var report statusMediaReport
 	tx, err := main.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -118,16 +125,23 @@ func scanExpiredStatusMedia(ctx context.Context, main *sql.DB, dataDir string, n
 			}
 		}
 	}
-	opaque, err := scanStatusMediaReferences(ctx, tx, expiredRows, mark)
+	// The folder is listed first: it is a moment's work, and the database is read row by row.
+	opaque, err := scanOtherStatusMediaStores(ctx, dataDir, mark, full)
 	if err != nil {
 		return report, nil, err
 	}
 	report.Unclassified += opaque
-	opaque, err = scanOtherStatusMediaStores(ctx, dataDir, mark)
+	if report.Unclassified != 0 && !full {
+		return report, nil, nil
+	}
+	opaque, err = scanStatusMediaReferences(ctx, tx, expiredRows, mark, full)
 	if err != nil {
 		return report, nil, err
 	}
 	report.Unclassified += opaque
+	if report.Unclassified != 0 && !full {
+		return report, nil, nil
+	}
 	report.Referenced = report.Candidates - len(blobs)
 	report.Unreferenced = len(blobs)
 	for _, size := range blobs {
@@ -191,9 +205,12 @@ func expiredStatusBlobCandidates(ctx context.Context, tx *sql.Tx, dataDir string
 	return expiredRows, blobs, rows.Err()
 }
 
-func scanStatusMediaReferences(ctx context.Context, tx *sql.Tx, expiredRows map[int64]string, mark func(string)) (int, error) {
-	tables, err := tx.QueryContext(ctx, `SELECT name, type FROM pragma_table_list
-		WHERE schema='main' AND type IN ('table','virtual') AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
+// scanStatusMediaReferences marks every reference in a database and counts what it cannot classify.
+// Tables with binary columns come first, as they are where an unclassified value can be.
+func scanStatusMediaReferences(ctx context.Context, tx *sql.Tx, expiredRows map[int64]string, mark func(string), full bool) (int, error) {
+	tables, err := tx.QueryContext(ctx, `SELECT t.name, t.type FROM pragma_table_list t
+		WHERE t.schema='main' AND t.type IN ('table','virtual') AND t.name NOT LIKE 'sqlite\_%' ESCAPE '\'
+		ORDER BY t.type = 'table' AND EXISTS (SELECT 1 FROM pragma_table_info(t.name) c WHERE UPPER(c.type) = 'BLOB') DESC, t.name`)
 	if err != nil {
 		return 0, err
 	}
@@ -217,7 +234,10 @@ func scanStatusMediaReferences(ctx context.Context, tx *sql.Tx, expiredRows map[
 		return 0, err
 	}
 	for _, name := range names {
-		count, err := scanStatusMediaTable(ctx, tx, name, expiredRows, mark)
+		if opaque != 0 && !full {
+			break
+		}
+		count, err := scanStatusMediaTable(ctx, tx, name, expiredRows, mark, full)
 		if err != nil {
 			return 0, err
 		}
@@ -226,7 +246,7 @@ func scanStatusMediaReferences(ctx context.Context, tx *sql.Tx, expiredRows map[
 	return opaque, nil
 }
 
-func scanStatusMediaTable(ctx context.Context, tx *sql.Tx, table string, expiredRows map[int64]string, mark func(string)) (int, error) {
+func scanStatusMediaTable(ctx context.Context, tx *sql.Tx, table string, expiredRows map[int64]string, mark func(string), full bool) (int, error) {
 	name := `"` + strings.ReplaceAll(table, `"`, `""`) + `"`
 	rows, err := tx.QueryContext(ctx, "SELECT * FROM "+name)
 	if err != nil {
@@ -246,7 +266,7 @@ func scanStatusMediaTable(ctx context.Context, tx *sql.Tx, table string, expired
 		}
 	}
 	opaque := 0
-	for rows.Next() {
+	for (full || opaque == 0) && rows.Next() {
 		if err = rows.Scan(dest...); err != nil {
 			return 0, err
 		}
@@ -347,15 +367,23 @@ func stripExpiredStatusMediaURL(payload, hash string) string {
 	return string(scrubbed)
 }
 
-func scanOtherStatusMediaStores(ctx context.Context, dataDir string, mark func(string)) (int, error) {
+func scanOtherStatusMediaStores(ctx context.Context, dataDir string, mark func(string), full bool) (int, error) {
 	entries, err := os.ReadDir(dataDir)
 	if err != nil {
 		return 0, err
+	}
+	// Graph's database is read last: any other entry is classified at once.
+	if i := slices.IndexFunc(entries, func(e os.DirEntry) bool { return e.Name() == "graph.db" }); i >= 0 {
+		graph := entries[i]
+		entries = append(slices.Delete(entries, i, i+1), graph)
 	}
 	var opaque int
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return 0, err
+		}
+		if opaque != 0 && !full {
+			break
 		}
 		switch entry.Name() {
 		case "most.db", "most.db-wal", "most.db-shm", "graph.db-wal", "graph.db-shm",
@@ -368,7 +396,7 @@ func scanOtherStatusMediaStores(ctx context.Context, dataDir string, mark func(s
 			}
 		case "graph.db":
 			if entry.Type().IsRegular() {
-				count, err := scanStatusGraphDB(ctx, filepath.Join(dataDir, entry.Name()), mark)
+				count, err := scanStatusGraphDB(ctx, filepath.Join(dataDir, entry.Name()), mark, full)
 				if err != nil {
 					return 0, err
 				}
@@ -405,7 +433,7 @@ func scanOtherStatusMediaStores(ctx context.Context, dataDir string, mark func(s
 	return opaque, nil
 }
 
-func scanStatusGraphDB(ctx context.Context, path string, mark func(string)) (int, error) {
+func scanStatusGraphDB(ctx context.Context, path string, mark func(string), full bool) (int, error) {
 	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_query_only=true"}).String()
 	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
@@ -417,5 +445,5 @@ func scanStatusGraphDB(ctx context.Context, path string, mark func(string)) (int
 		return 0, err
 	}
 	defer tx.Rollback()
-	return scanStatusMediaReferences(ctx, tx, nil, mark)
+	return scanStatusMediaReferences(ctx, tx, nil, mark, full)
 }

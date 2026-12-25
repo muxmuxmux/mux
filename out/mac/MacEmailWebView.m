@@ -5,7 +5,13 @@
 @property(nonatomic) NSUInteger documentGeneration;
 @property(nonatomic) BOOL loadingLocalDocument;
 @property(nonatomic, strong, nullable) WKNavigation *documentNavigation;
+@property(nonatomic, copy, nullable) NSString *document;
+@property(nonatomic) BOOL allowRemoteImages;
+@property(nonatomic, readwrite) NSUInteger reloads;
 @end
+
+/// An email that ends its web process every time is not loaded forever.
+static const NSUInteger maxEmailReloads = 3;
 
 @implementation MacEmailWebView
 
@@ -26,6 +32,15 @@
 }
 
 - (void)showDocument:(NSString *)document allowRemoteImages:(BOOL)allowRemoteImages {
+    self.document = document;
+    self.allowRemoteImages = allowRemoteImages;
+    self.reloads = 0;
+    [self loadDocument];
+}
+
+- (void)loadDocument {
+    NSString *document = self.document;
+    BOOL allowRemoteImages = self.allowRemoteImages;
     NSUInteger generation = ++self.documentGeneration;
     self.hidden = YES;
     self.loadingLocalDocument = NO;
@@ -75,6 +90,13 @@
     if (self.documentNavigation == navigation) self.hidden = NO;
 }
 
+// macOS ends web processes under memory pressure, which leaves the view blank.
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    if (!self.document || self.reloads >= maxEmailReloads) return;
+    self.reloads++;
+    [self loadDocument];
+}
+
 @end
 
 #import <jni.h>
@@ -96,6 +118,9 @@
 @property(nonatomic) NSInteger scrollOffset;
 @property(nonatomic) NSUInteger revision;
 @property(nonatomic) BOOL capturing;
+/// A snapshot that failed, to take again once the email was loaded again.
+@property(nonatomic, copy, nullable) void (^failedCapture)(void);
+@property(nonatomic) NSUInteger failedCaptureReloads;
 @end
 @implementation MacEmailPreview
 @end
@@ -244,6 +269,8 @@ JNIEXPORT jboolean JNICALL Java_io_most_shared_MacEmailNative_place(
         CGFloat bottom = host.isFlipped ? y : NSHeight(host.bounds) - y - height;
         preview.view.frame = NSMakeRect(x, bottom, width, height);
         if (preview.view.superview != host) [host addSubview:preview.view positioned:NSWindowAbove relativeTo:nil];
+        // The window scrolls the email from here on: an older snapshot's place no longer counts.
+        preview.failedCapture = nil;
         placed = YES;
     });
     return placed;
@@ -265,6 +292,60 @@ JNIEXPORT jstring JNICALL Java_io_most_shared_MacEmailNative_takeActivatedLink(
     return javaString(env, link);
 }
 
+static void captureEmail(MacEmailPreview *preview, NSSize size, int scroll, int pixels) {
+    preview.capturing = YES;
+    preview.failedCapture = nil;
+    NSUInteger revision = ++preview.revision;
+    NSUInteger reloads = preview.view.reloads;
+    __weak MacEmailPreview *weakPreview = preview;
+    void (^failed)(void) = ^{
+        MacEmailPreview *current = weakPreview;
+        current.capturing = NO;
+        current.failedCaptureReloads = reloads;
+        current.failedCapture = ^{
+            MacEmailPreview *retried = weakPreview;
+            if (retried) captureEmail(retried, size, scroll, pixels);
+        };
+    };
+    preview.view.frame = NSMakeRect(0, 0, size.width, size.height);
+    NSString *measure = [NSString stringWithFormat:
+        @"if (%d >= 0) window.scrollTo(0, %d);"
+         "const scale = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;"
+         "[Math.ceil(document.body.scrollWidth * scale), "
+         "Math.ceil(document.body.getBoundingClientRect().height), window.scrollY]", scroll, scroll];
+    [preview.view evaluateJavaScript:measure inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
+        completionHandler:^(id result, NSError *error) {
+        if (revision != preview.revision) return;
+        if (error || ![result isKindOfClass:NSArray.class] || [result count] != 3) {
+            failed();
+            return;
+        }
+        WKSnapshotConfiguration *configuration = [WKSnapshotConfiguration new];
+        configuration.snapshotWidth = @(pixels);
+        [preview.view takeSnapshotWithConfiguration:configuration completionHandler:^(NSImage *image, NSError *failure) {
+            if (revision != preview.revision) return;
+            if (failure || !image) {
+                failed();
+                return;
+            }
+            preview.capturing = NO;
+            NSBitmapImageRep *representation = [NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+            preview.image = [representation representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+            preview.contentWidth = [result[0] integerValue];
+            preview.contentHeight = [result[1] integerValue];
+            preview.scrollOffset = [result[2] integerValue];
+        }];
+    }];
+}
+
+/// Takes a snapshot again that failed because the email's web process ended, once the email is back.
+/// A view shown in the window keeps its place there; taking it out asks for a snapshot of that place.
+static void retryFailedCapture(MacEmailPreview *preview) {
+    if (!preview.failedCapture || preview.capturing || preview.view.hidden || preview.view.superview ||
+        preview.view.reloads == preview.failedCaptureReloads) return;
+    preview.failedCapture();
+}
+
 JNIEXPORT jboolean JNICALL Java_io_most_shared_MacEmailNative_capture(
     JNIEnv *env, jobject receiver, jlong handle, jint width, jint height, jint scroll, jint pixels) {
     __block BOOL requested = NO;
@@ -272,34 +353,7 @@ JNIEXPORT jboolean JNICALL Java_io_most_shared_MacEmailNative_capture(
         MacEmailPreview *preview = previewFor(handle);
         if (preview.capturing || preview.view.hidden) return;
         requested = YES;
-        preview.capturing = YES;
-        NSUInteger revision = ++preview.revision;
-        preview.view.frame = NSMakeRect(0, 0, width, height);
-        NSString *measure = [NSString stringWithFormat:
-            @"if (%d >= 0) window.scrollTo(0, %d);"
-             "const scale = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;"
-             "[Math.ceil(document.body.scrollWidth * scale), "
-             "Math.ceil(document.body.getBoundingClientRect().height), window.scrollY]", scroll, scroll];
-        [preview.view evaluateJavaScript:measure inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
-            completionHandler:^(id result, NSError *error) {
-            if (revision != preview.revision) return;
-            if (error || ![result isKindOfClass:NSArray.class] || [result count] != 3) {
-                preview.capturing = NO;
-                return;
-            }
-            WKSnapshotConfiguration *configuration = [WKSnapshotConfiguration new];
-            configuration.snapshotWidth = @(pixels);
-            [preview.view takeSnapshotWithConfiguration:configuration completionHandler:^(NSImage *image, NSError *failure) {
-                if (revision != preview.revision) return;
-                preview.capturing = NO;
-                if (failure || !image) return;
-                NSBitmapImageRep *representation = [NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
-                preview.image = [representation representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-                preview.contentWidth = [result[0] integerValue];
-                preview.contentHeight = [result[1] integerValue];
-                preview.scrollOffset = [result[2] integerValue];
-            }];
-        }];
+        captureEmail(preview, NSMakeSize(width, height), scroll, pixels);
     });
     return requested;
 }
@@ -310,6 +364,7 @@ JNIEXPORT jbyteArray JNICALL Java_io_most_shared_MacEmailNative_takeImage(
     __block jint width = 0, height = 0, scroll = 0;
     onMain(^{
         MacEmailPreview *preview = previewFor(handle);
+        retryFailedCapture(preview);
         image = preview.image;
         preview.image = nil;
         width = (jint)preview.contentWidth;

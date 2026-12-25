@@ -354,7 +354,7 @@ func (c *Core) previewCalendarNotice(p calendarNoticePreviewParams) (*calendarNo
 		return nil, err
 	}
 	n.GroupID, n.RoomID = p.GroupID, p.ConversationID
-	review := calendarNoticeReview{owner: *n, text: out.Text, expires: time.Now().Add(blastReviewLifetime)}
+	review := calendarNoticeReview{owner: *n, text: out.Text, expires: time.Now().Round(0).Add(blastReviewLifetime)}
 	seenSeats, seenPeople := map[string]bool{}, map[int64]bool{}
 	for _, chosen := range p.Recipients {
 		member, route := calendarNoticeRoute(roster, chosen)

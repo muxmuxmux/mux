@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -25,8 +24,10 @@ import (
 const (
 	draftExportDelay  = 10 * time.Second
 	draftImportPeriod = 5 * time.Minute
-	threadSyncPrefix  = "draftsync/"
-	standalonePrefix  = "edraft/"
+	// draftImportStart is how long after its start an account's drafts are first read.
+	draftImportStart = 10 * time.Second
+	threadSyncPrefix = "draftsync/"
+	standalonePrefix = "edraft/"
 	// standaloneGonePrefix keeps the Gmail identity of a new-email draft deleted here until its
 	// Gmail copy is deleted too.
 	standaloneGonePrefix = "edraftgone/"
@@ -187,6 +188,14 @@ func (c *Core) exportThreadDraft(accountID string, convID int64, key string) {
 		if st.UID != 0 || st.MessageID != "" {
 			if err = acc.DeleteDraft(ctx, st.saved()); err != nil {
 				c.log.Warn().Err(err).Msg("Failed to delete a Gmail draft")
+				return
+			}
+			if st.UID == 0 {
+				// Gmail never showed this copy, so it may still appear. The next import then
+				// deletes it, or forgets it here. Without a hash no text typed until then counts
+				// as saved already.
+				st.Hash = ""
+				c.saveSync(accountID, key, &st)
 				return
 			}
 		}
@@ -395,6 +404,11 @@ func (c *Core) deleteGoneDraft(acc *gmail.Account, accountID, id string) {
 		c.log.Warn().Err(err).Msg("Failed to delete a Gmail draft")
 		return
 	}
+	if gone.UID == 0 {
+		// Gmail never showed this copy, so it may still appear. The next import then deletes it, or
+		// forgets it here.
+		return
+	}
 	_ = c.Store.SetSourceState(c.ctx, accountID, standaloneGonePrefix+id, "")
 }
 
@@ -449,21 +463,95 @@ func (c *Core) exportStandalone(accountID, id string) {
 
 // ---- import ----
 
-// runDraftImport reads Gmail's drafts on connect and every 5 minutes while the account runs.
-func (c *Core) runDraftImport(ctx context.Context, accountID string) {
-	t := time.NewTimer(5 * time.Second)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		if err := c.importDrafts(accountID); err != nil {
-			c.log.Debug().Err(err).Str("account", accountID).Msg("Draft import failed")
-		}
-		t.Reset(draftImportPeriod)
+// draftPoll is one account's draft import as a poll (battery.md "Polls").
+type draftPoll struct {
+	// next is when the import is due, on the wall clock; zero for an account whose drafts do not sync.
+	next time.Time
+	// running is set while an import runs: the account has no due time then.
+	running bool
+	// opened is set when the app opens while an import runs: that import counts as the one the open
+	// asks for, unless it fails.
+	opened bool
+}
+
+// dueAt is when the import is due as seen at now, or zero. A due time further off than the period is
+// one the clock was set back from, and counts as due.
+func (p *draftPoll) dueAt(now time.Time) time.Time {
+	if p.running || p.next.IsZero() {
+		return time.Time{}
 	}
+	if p.next.Sub(now) > draftImportPeriod {
+		return now
+	}
+	return p.next
+}
+
+// ended records the end of the running import and when the next one is due.
+func (p *draftPoll) ended(now time.Time, failed bool) {
+	p.next = now.Add(draftImportPeriod)
+	if p.opened && failed {
+		p.next = now
+	}
+	p.running, p.opened = false, false
+}
+
+// nextDraftImportDue is when the first account's drafts are read next (Unix ms, 0 for none).
+func (c *Core) nextDraftImportDue() int64 {
+	now := batteryWallNow()
+	var next time.Time
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, h := range c.gmail {
+		if due := h.drafts.dueAt(now); !due.IsZero() && (next.IsZero() || due.Before(next)) {
+			next = due
+		}
+	}
+	if next.IsZero() {
+		return 0
+	}
+	return next.UnixMilli()
+}
+
+// pollDraftImports reads the drafts of the accounts whose import is due, off the caller's goroutine.
+// The caller checks that polls may run now.
+func (c *Core) pollDraftImports() {
+	soon := batteryWallNow().Add(timerSlack)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, h := range c.gmail {
+		due := h.drafts.dueAt(soon)
+		if due.IsZero() || due.After(soon) {
+			continue
+		}
+		h.drafts.running = true
+		c.sourcesWG.Add(1)
+		go c.runDraftImport(id, h)
+	}
+}
+
+func (c *Core) runDraftImport(accountID string, h *gmailHandle) {
+	defer c.sourcesWG.Done()
+	err := c.importDrafts(accountID)
+	if err != nil {
+		c.log.Debug().Err(err).Str("account", accountID).Msg("Draft import failed")
+	}
+	c.mu.Lock()
+	h.drafts.ended(batteryWallNow(), err != nil)
+	c.mu.Unlock()
+	c.wakeReminderLoop()
+}
+
+// importDraftsOnOpen reads every account's drafts once because the app opened.
+func (c *Core) importDraftsOnOpen() {
+	now := batteryWallNow()
+	c.mu.Lock()
+	for _, h := range c.gmail {
+		if !h.drafts.next.IsZero() {
+			h.drafts.next, h.drafts.opened = now, h.drafts.running
+		}
+	}
+	c.mu.Unlock()
+	c.pollDraftImports()
 }
 
 // importDrafts applies Gmail's drafts to most (email.md, Drafts): the newest edit wins, and when both

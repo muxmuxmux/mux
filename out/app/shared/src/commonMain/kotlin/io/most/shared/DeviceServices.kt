@@ -175,6 +175,27 @@ private fun icsValueColon(line: String): Int {
     return line.indexOf(':')
 }
 
+private val IcsDuration = Regex("^\\+?P(?:(\\d{1,4})W)?(?:(\\d{1,5})D)?(?:T(?:(\\d{1,6})H)?(?:(\\d{1,8})M)?(?:(\\d{1,9})S)?)?$")
+
+/**
+ * The end of an event that starts at [start] and carries a DURATION instead of a DTEND (RFC 5545 3.3.6),
+ * or null for one that is damaged, negative or empty. Its days are calendar days, so an event that
+ * spans a clock change still ends at the same time of day.
+ */
+private fun icsDurationEnd(start: Long, allDay: Boolean, value: String): Long? {
+    val parts = IcsDuration.find(value.trim().uppercase())?.groupValues?.drop(1)?.map { it.toLongOrNull() ?: 0L } ?: return null
+    val (weeks, days, hours, minutes, seconds) = parts
+    val from = if (weeks == 0L && days == 0L) start else icsDaysLater(start, allDay, weeks * 7 + days)
+    return (from + hours * 3_600_000L + minutes * 60_000L + seconds * 1000L).takeIf { it > start }
+}
+
+/** The same local time [days] calendar days after [start], or the start of that day when [allDay]. */
+private fun icsDaysLater(start: Long, allDay: Boolean, days: Long): Long {
+    val at = localParts(start)
+    val date = (at.epochDay + days) * 86_400_000L
+    return if (allDay) localDateTime(date, 0, 0) else localDateTime(date, at.hour, at.minute) + start.mod(60_000L)
+}
+
 /** The first event of an .ics file, or null. */
 fun parseIcs(text: String): CalEvent? {
     // Unfold continuation lines (RFC 5545 3.1).
@@ -187,6 +208,7 @@ fun parseIcs(text: String): CalEvent? {
     var description = ""
     var start: Pair<Long, Boolean>? = null
     var end: Pair<Long, Boolean>? = null
+    var duration: String? = null
     for (line in lines) {
         val upper = line.uppercase()
         when {
@@ -207,12 +229,14 @@ fun parseIcs(text: String): CalEvent? {
                     "DESCRIPTION" -> description = icsUnescape(value)
                     "DTSTART" -> start = parseIcsTime(head, value)
                     "DTEND" -> end = parseIcsTime(head, value)
+                    "DURATION" -> duration = value
                 }
             }
         }
     }
     val s = start ?: return null
-    val endMs = end?.first ?: (s.first + if (s.second) 86_400_000L else 3_600_000L)
+    val endMs = end?.first ?: duration?.let { icsDurationEnd(s.first, s.second, it) }
+        ?: if (s.second) icsDaysLater(s.first, true, 1) else s.first + 3_600_000L
     return CalEvent(title.ifBlank { "Event" }, s.first, endMs, s.second, location, description)
 }
 

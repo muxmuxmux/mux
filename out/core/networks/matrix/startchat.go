@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
@@ -31,7 +32,7 @@ func (c *MatrixClient) ResolveIdentifier(ctx context.Context, identifier string,
 	if !createChat {
 		return resp, nil
 	}
-	if room := c.directWith(user); room != "" {
+	if room := c.directWith(ctx, user); room != "" {
 		resp.Chat = &bridgev2.CreateChatResponse{PortalKey: c.portalKey(room)}
 		return resp, nil
 	}
@@ -65,16 +66,37 @@ func (c *MatrixClient) ResolveIdentifier(ctx context.Context, identifier string,
 	return resp, nil
 }
 
-// directWith returns the account's m.direct room with user, if any.
-func (c *MatrixClient) directWith(user id.UserID) id.RoomID {
+// directWith returns the account's m.direct room with user, if any. m.direct also keeps rooms the
+// account has left, where nothing can be sent, so the homeserver says which ones it is in. Without
+// that answer, or with an invitation still open, a listed room is used, never a second one created.
+func (c *MatrixClient) directWith(ctx context.Context, user id.UserID) id.RoomID {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	var rooms []id.RoomID
+	var invited id.RoomID
 	for room, with := range c.meta().Direct {
 		if with == user {
+			rooms = append(rooms, room)
+			if c.meta().Invites[room] != nil {
+				invited = room
+			}
+		}
+	}
+	c.mu.Unlock()
+	if len(rooms) == 0 {
+		return ""
+	}
+	slices.Sort(rooms)
+	joined, err := c.cli.JoinedRooms(ctx)
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Couldn't check which direct chats the account is still in")
+		return rooms[0]
+	}
+	for _, room := range rooms {
+		if slices.Contains(joined.JoinedRooms, room) {
 			return room
 		}
 	}
-	return ""
+	return invited
 }
 
 // addDirect adds the room to the account's m.direct for user, keeping every other entry.

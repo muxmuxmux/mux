@@ -491,3 +491,101 @@ func TestFeedListThatCannotBeReadIsKept(t *testing.T) {
 		t.Fatal("the unreadable list was replaced")
 	}
 }
+
+// TestForgottenFeedsAreReadWhole: after what the feeds gave is forgotten, the next hourly fetch asks
+// for the whole feed, so a feed that did not change gives its events again.
+func TestForgottenFeedsAreReadWhole(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		res := &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{"Etag": {`"v1"`}},
+			Body: io.NopCloser(strings.NewReader(testICS)), Request: r}
+		if r.Header.Get("If-None-Match") != "" {
+			res.StatusCode, res.Status, res.Body = http.StatusNotModified, "304 Not Modified", io.NopCloser(strings.NewReader(""))
+		}
+		return res, nil
+	})}
+	if err := f.g.AddFeed(f.ctx, "https://example.com/cal.ics"); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() int { return f.count(`SELECT COUNT(*) FROM g_observation WHERE source = 'ics'`) }
+	if _, err := f.g.FetchFeeds(f.ctx, client); err != nil || stored() != 2 {
+		t.Fatalf("%d events, %v", stored(), err)
+	}
+	if err := f.g.Forget(f.ctx, SourceICS); err != nil || stored() != 0 {
+		t.Fatalf("%d events after forgetting, %v", stored(), err)
+	}
+	if fs := f.g.Feeds(f.ctx); len(fs) != 1 || fs[0].Events != 0 {
+		t.Fatalf("feeds after forgetting: %+v", fs)
+	}
+	f.now = f.now.Add(2 * time.Hour)
+	if changed, err := f.g.FetchFeeds(f.ctx, client); err != nil || !changed || stored() != 2 {
+		t.Fatalf("the next fetch: changed %v, %d events, %v", changed, stored(), err)
+	}
+}
+
+// TestFeedsForgottenDuringAFetchAreReadWhole: a fetch that Forget overtakes stores nothing and does
+// not bring back the validators, so the next one asks for the whole feed.
+func TestFeedsForgottenDuringAFetchAreReadWhole(t *testing.T) {
+	for _, unchanged := range []bool{false, true} {
+		f := newFixture(t)
+		f.on()
+		forget, conditional := false, false
+		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			conditional = r.Header.Get("If-None-Match") != ""
+			res := &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{"Etag": {`"v1"`}},
+				Body: io.NopCloser(strings.NewReader(testICS)), Request: r}
+			if conditional && unchanged {
+				res.StatusCode, res.Status, res.Body = http.StatusNotModified, "304 Not Modified", io.NopCloser(strings.NewReader(""))
+			}
+			if forget {
+				if err := f.g.Forget(f.ctx, SourceICS); err != nil {
+					t.Error(err)
+				}
+			}
+			return res, nil
+		})}
+		if err := f.g.AddFeed(f.ctx, "https://example.com/cal.ics"); err != nil {
+			t.Fatal(err)
+		}
+		stored := func() int { return f.count(`SELECT COUNT(*) FROM g_observation WHERE source = 'ics'`) }
+		if _, err := f.g.FetchFeeds(f.ctx, client); err != nil || stored() != 2 {
+			t.Fatalf("%d events, %v", stored(), err)
+		}
+		forget = true
+		f.now = f.now.Add(2 * time.Hour)
+		if _, err := f.g.FetchFeeds(f.ctx, client); err != nil || !conditional || stored() != 0 {
+			t.Fatalf("unchanged %v: %d events after forgetting, conditional %v, %v", unchanged, stored(), conditional, err)
+		}
+		forget = false
+		f.now = f.now.Add(2 * time.Hour)
+		if _, err := f.g.FetchFeeds(f.ctx, client); err != nil || conditional || stored() != 2 {
+			t.Fatalf("unchanged %v: the next fetch gave %d events, conditional %v, %v", unchanged, stored(), conditional, err)
+		}
+	}
+}
+
+// TestFeedListUnreadableDuringAFetchIsAnError: a feed whose list cannot be read is not taken for a
+// removed one, whose events would be skipped and its validators kept.
+func TestFeedListUnreadableDuringAFetchIsAnError(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	const link = "https://example.com/cal.ics"
+	if err := f.g.AddFeed(f.ctx, link); err != nil {
+		t.Fatal(err)
+	}
+	feed := f.g.Feeds(f.ctx)[0]
+	db, err := f.g.conn(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`ALTER TABLE g_meta RENAME TO g_meta_away`, `CREATE TABLE g_meta (key TEXT PRIMARY KEY, value TEXT)`,
+		`INSERT INTO g_meta (key, value) VALUES ('ics/feeds', NULL)`} {
+		if _, err = db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, stored, err := f.g.storeFetchedFeed(f.ctx, &feed, nil, 0); stored || err == nil {
+		t.Fatalf("stored %v, err %v; want an error", stored, err)
+	}
+}

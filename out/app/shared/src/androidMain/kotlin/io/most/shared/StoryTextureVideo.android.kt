@@ -90,22 +90,33 @@ private class StoryTextureHolder {
     private var videoH = 0
     private val owned get() = lease?.active != false
 
-    // Reports the playback position for the story bar while this player owns playback.
+    // Reports the playback position for the story bar while this player owns playback and plays.
     private val ticker = object : Runnable {
         override fun run() {
             val p = player ?: return
             if (!owned || !prepared) return
             runCatching { onTick(p.currentPosition.toLong(), p.duration.toLong()) }
-            view?.postDelayed(this, 100)
+            if (p.plays()) view?.postDelayed(this, 100)
         }
     }
 
     private val progress = object : Runnable {
         override fun run() {
             val p = player ?: return
-            if (shown || !owned) return
-            if (prepared && p.isPlaying && p.currentPosition > 0) markShown() else view?.postDelayed(this, 250)
+            if (shown || !owned || !prepared || !p.plays()) return
+            if (p.currentPosition > 0) markShown() else view?.postDelayed(this, 250)
         }
+    }
+
+    private fun MediaPlayer.plays(): Boolean = runCatching { isPlaying }.getOrDefault(false)
+
+    /** Follows the position until the player pauses or ends; a paused story needs no timer. */
+    private fun follow() {
+        val v = view ?: return
+        v.removeCallbacks(progress)
+        v.removeCallbacks(ticker)
+        v.postDelayed(progress, 250)
+        v.post(ticker)
     }
 
     /** Takes over [target], and releases it at once when another player owns playback. */
@@ -141,8 +152,7 @@ private class StoryTextureHolder {
             p.setOnPreparedListener {
                 prepared = true
                 if (owned && wantsPlay()) it.start()
-                view?.postDelayed(progress, 250)
-                view?.post(ticker)
+                follow()
             }
             p.prepareAsync()
         } catch (e: Exception) {
@@ -153,7 +163,10 @@ private class StoryTextureHolder {
     fun setPlaying(playing: Boolean) {
         val p = player ?: return
         if (!prepared || !owned) return
-        if (playing && !p.isPlaying) p.start() else if (!playing && p.isPlaying) p.pause()
+        if (playing && !p.isPlaying) {
+            p.start()
+            follow()
+        } else if (!playing && p.isPlaying) p.pause()
     }
 
     fun frame() {

@@ -36,7 +36,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * The in-app browser for Takeout's download links (google-photos.md "The Takeout browser"): Google's
@@ -62,7 +64,8 @@ class TakeoutBrowserActivity : ComponentActivity() {
             "https://takeout.google.com", "https://takeout-download.usercontent.google.com", "https://usercontent.google.com")
     }
 
-    private val worker = Executors.newSingleThreadExecutor()
+    /** One task at a time. The thread ends when idle, since a part may still be handed over as the browser closes. */
+    private val worker = ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
     private lateinit var web: WebView
     private val main = Handler(Looper.getMainLooper())
     private var links: List<String> = emptyList()

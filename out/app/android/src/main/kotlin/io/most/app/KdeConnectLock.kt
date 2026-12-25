@@ -17,24 +17,29 @@ import kotlinx.serialization.json.JsonObject
  */
 object KdeConnectLock {
     private const val TAG = "most"
+    private val order = StateOrder()
     private var callback: ConnectivityManager.NetworkCallback? = null
     /** The Wi-Fi network and its addresses last announced on, to announce again only on a change. */
     @Volatile private var announcedLink: String? = null
 
     /** A kdeconnect.state event: hold the lock while running, release it otherwise. */
-    @Synchronized
     fun onState(context: Context, evt: JsonObject) {
         val st = kdeconnectStateOf(evt) ?: return
-        if (st.running) acquire(context.applicationContext) else release(context.applicationContext)
+        order.event { follow(context.applicationContext, st.running) }
     }
+
+    /** Runs under [order]'s lock. */
+    private fun follow(app: Context, running: Boolean) = if (running) acquire(app) else release(app)
 
     /** At the service's start: follow the state the core already has, in case its event came first. */
     fun init(context: Context) {
         val app = context.applicationContext
         Thread {
             runCatching {
-                val st = AndroidCore.callBlocking("kdeconnect.status", JsonObject(emptyMap()))
-                onState(app, JsonObject(mapOf("type" to kotlinx.serialization.json.JsonPrimitive("kdeconnect.state"), "state" to st)))
+                order.read({
+                    val st = AndroidCore.callBlocking("kdeconnect.status", JsonObject(emptyMap()))
+                    kdeconnectStateOf(JsonObject(mapOf("type" to kotlinx.serialization.json.JsonPrimitive("kdeconnect.state"), "state" to st)))
+                }) { st -> if (st != null) follow(app, st.running) }
             }
         }.start()
     }

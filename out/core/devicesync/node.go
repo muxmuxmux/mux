@@ -130,6 +130,9 @@ type peerState struct {
 	acceptedHistory bool
 	observed        observedPeerAddress
 	retry           peerRetry
+	// attachmentRetry is the wait of the queued attachment attachmentID after failed uploads.
+	attachmentRetry peerRetry
+	attachmentID    string
 	chatSending     bool
 	chatPinSupport  bool
 	liveTextReady   bool
@@ -451,7 +454,7 @@ func (n *Node[T]) Sync(id string) error {
 	if peer == nil {
 		return ErrPeerNotFound
 	}
-	peer.retry = peerRetry{}
+	peer.retry, peer.attachmentRetry = peerRetry{}, peerRetry{}
 	n.queueLocked(id, true)
 	return nil
 }
@@ -612,7 +615,7 @@ func (n *Node[T]) savePeerLocked(record peerRecord) (Peer, error) {
 		previous.status.Purpose = record.Purpose
 		previous.acceptedHistory = false
 		previous.observed = observedPeerAddress{}
-		previous.retry = peerRetry{}
+		previous.retry, previous.attachmentRetry = peerRetry{}, peerRetry{}
 		n.queueLocked(record.ID, false)
 		return previous.status, nil
 	}
@@ -703,16 +706,16 @@ func (n *Node[T]) pull(id string, manual bool) {
 
 	previousAddress := record.Address
 	record, triedRecovery := n.recoverPeerAddress(peer, identity, record)
-	ctx, cancel := context.WithTimeout(peer.ctx, syncTimeout)
-	defer cancel()
 	var applied bool
 	var receiving string
 	var historyErr, chatErr error
 	hasChat := permits(record.Purpose, PurposeMessages)
 	hasHistory := permits(record.Purpose, "")
 	if hasChat {
-		chatErr = n.sendChat(ctx, identity, peer, record)
+		chatErr = n.sendChat(identity, peer, record)
 	}
+	ctx, cancel := context.WithTimeout(peer.ctx, syncTimeout)
+	defer cancel()
 	if hasHistory && peerConnectionFailed(chatErr) {
 		// All datasets share the peer's TCP endpoint. Only a failed dial
 		// rules it out for this pass. A request or response error does not.

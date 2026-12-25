@@ -178,3 +178,30 @@ func TestGenericMailSignInAgainKeepsTheAccountAcrossLetterCase(t *testing.T) {
 		}
 	}
 }
+
+// TestGenericMailSaveKeepsTheAccountAddedMeanwhile: a sign-in picks its account before its settings
+// are verified over the network. When another sign-in to the same mailbox, with the username in
+// another letter case, is kept meanwhile, both end in one account.
+func TestGenericMailSaveKeepsTheAccountAddedMeanwhile(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.deviceState(deviceParams{Network: "none"})
+	l := &genericMailLogin{c: c, network: gmail.IMAPNetwork}
+	const server, addr = "127.0.0.1:9", "alice@example.com"
+	first := incomingMailCredential{Server: server, Username: "Alice@Example.com", Password: "incoming-fixture-password"}
+	second := incomingMailCredential{Server: server, Username: addr, Password: "incoming-fixture-password"}
+	if c.genericMailAccountID(c.ctx, l.network, server, addr, first.Username) == c.genericMailAccountID(c.ctx, l.network, server, addr, second.Username) {
+		t.Fatal("the two sign-ins must start with different accounts")
+	}
+	for _, cred := range []incomingMailCredential{first, second} {
+		if _, err := l.save(c.ctx, addr, cred); err != nil {
+			t.Fatal(err)
+		}
+	}
+	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, l.network)
+	if err != nil || len(accounts) != 1 {
+		t.Fatalf("%d accounts for one mailbox: %v", len(accounts), err)
+	}
+	if got, err := c.readIncomingMailCredential(accounts[0].ID); err != nil || got.Username != second.Username {
+		t.Fatalf("the account keeps the username %q, want the last sign-in's: %v", got.Username, err)
+	}
+}

@@ -20,7 +20,7 @@ class MongolianLatinTest {
     @Test
     fun transliteratesChatRomanisation() {
         val cases = mapOf(
-            // Matus's example: "how expensive is it elsewhere".
+            // The user's example: "how expensive is it elsewhere".
             "oor gazar ymar unetei bga bol" to "өөр газар ямар үнэтэй байгаа бол",
             "sn bn uu" to "сайн байна уу",
             "Chi haana bn?" to "Чи хаана байна?",

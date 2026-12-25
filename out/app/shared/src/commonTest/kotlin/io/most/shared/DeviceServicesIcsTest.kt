@@ -61,6 +61,34 @@ class DeviceServicesIcsTest {
     }
 
     @Test
+    fun aDurationGivesTheEnd() {
+        fun day(d: Int, hour: Int = 0) = localDateTime(daysFromCivil(2026, 12, d) * 86_400_000L, hour, 0)
+        fun end(start: String, duration: String) = parseIcs(ics(start, "DURATION:$duration", "SUMMARY:Lunch with Alice"))?.endMs
+        val timed = "DTSTART:20261224T120000"
+        assertEquals(day(24, 15), end(timed, "PT3H"))
+        assertEquals(day(24, 12) + 5_415_000L, end(timed, "PT1H30M15S"))
+        assertEquals(day(25, 14), end(timed, "+P1DT2H"))
+        assertEquals(day(31, 12), end(timed, "P1W"))
+        assertEquals(day(26), end("DTSTART;VALUE=DATE:20261224", "P2D"))
+        // One that says nothing leaves the usual hour or day.
+        for (bad in listOf("-PT3H", "PT0S", "P", "3 hours", "")) assertEquals(day(24, 13), end(timed, bad), bad)
+        assertEquals(day(25), end("DTSTART;VALUE=DATE:20261224", "P"))
+        val both = parseIcs(ics(timed, "DTEND:20261224T140000", "DURATION:PT3H"))
+        assertEquals(day(24, 14), both?.endMs)
+    }
+
+    @Test
+    fun aDayWithoutAnEndEndsAtTheNextMidnightEvenWhenTheClocksChange() {
+        for (offset in 0 until 365) {
+            val date = daysFromCivil(2026, 1, 1) + offset
+            val at = localParts(localDateTime(date * 86_400_000L, 12, 0))
+            fun two(n: Int) = n.toString().padStart(2, '0')
+            val event = parseIcs(ics("DTSTART;VALUE=DATE:${at.year}${two(at.month)}${two(at.day)}"))
+            assertEquals(localDateTime((date + 1) * 86_400_000L, 0, 0), event?.endMs)
+        }
+    }
+
+    @Test
     fun aColonInsideAQuotedParameterIsNotTheStartOfTheValue() {
         val event = parseIcs(ics(
             "DTSTART;TZID=\"(UTC-05:00) Eastern Time\":20261224T120000",

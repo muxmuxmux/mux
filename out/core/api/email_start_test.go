@@ -12,8 +12,8 @@ import (
 	"most/core/sources/gmail/gmailtest"
 )
 
-// emailStartGoroutines counts the goroutines startEmail started that still run: the connection
-// and the draft import of every account started and not stopped.
+// emailStartGoroutines counts the goroutines startEmail started that still run: the connection of
+// every account started and not stopped.
 func emailStartGoroutines() int {
 	buf := make([]byte, 1<<20)
 	for {
@@ -75,5 +75,18 @@ func TestEmailStartsAtOnceLeaveOneConnection(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if n := emailStartGoroutines(); n != one {
 		t.Fatalf("%d goroutines of started accounts run, want %d", n, one)
+	}
+}
+
+// A start asked for before its account was removed does not run the account again.
+func TestRemovedEmailAccountIsNotStarted(t *testing.T) {
+	f := newEmailDraftsFixture(t)
+	c := f.core
+	if err := c.removeAccount(f.accountID); err != nil {
+		t.Fatal(err)
+	}
+	c.startEmail(c.gmailOptions(f.accountID, "alice.test@gmail.com", nil))
+	if c.gmailByID(f.accountID) != nil {
+		t.Fatal("a removed account runs again")
 	}
 }

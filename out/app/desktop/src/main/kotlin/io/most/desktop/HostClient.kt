@@ -49,6 +49,8 @@ internal fun hostDeadlineMillis(method: String): Long? = when (method) {
     // A scanned code may first need a lookup of up to 45 seconds.
     "connect.message" -> 150_000L
     "requests.accept", "requests.decline" -> 75_000L
+    // One network lookup, which Core gives 45 seconds.
+    "connect.open", "search.network", "person.linkedin_open" -> 75_000L
     // Speech blocks until it ends; the request's own deadline bounds it.
     "desktop.phone.run" -> 3 * 60_000L
     else -> 45_000L

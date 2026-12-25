@@ -123,6 +123,10 @@ internal fun SearchFilterRow(
     }
 }
 
+/** The chat a tapped row opens, or null when it can't be read: the row then stays and opens nothing. */
+internal suspend fun Api.conversationToOpen(id: Long): Conversation? =
+    try { conversation(id) } catch (e: Exception) { e.rethrowCancellation(); null }
+
 /**
  * Hub search results use source sections, or lay out a selected content type on its own.
  */
@@ -152,9 +156,7 @@ internal fun UnifiedSearchResults(
     val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
     val scope = rememberCoroutineScope()
     val openItem: (Item) -> Unit = { item -> scope.launch {
-        // A result whose chat can't be read stays in the list and opens nothing.
-        val conversation = try { api.conversation(item.conversationId) } catch (e: Exception) { e.rethrowCancellation(); null }
-        conversation?.let(onOpenConversation)
+        api.conversationToOpen(item.conversationId)?.let(onOpenConversation)
     } }
     if (res == null && destinations.isEmpty()) {
         Box(modifier.fillMaxSize().dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe)) {

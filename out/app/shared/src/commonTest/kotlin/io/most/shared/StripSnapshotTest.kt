@@ -145,4 +145,17 @@ class StripSnapshotTest {
         assertTrue("online" !in text, "online presence is never cached")
         assertTrue("blob" !in text, "no story media")
     }
+
+    @Test
+    fun aStripAnsweredBeforeTheFileIsReadKeepsTheOtherProfiles() {
+        val file = StripSnapshot.Saved(mapOf(
+            "work" to StripSnapshot.Entry(listOf(story(1, now - hour))),
+            "everything" to StripSnapshot.Entry(listOf(story(2, now - hour))),
+        ), last = "work")
+        assertEquals(file, withFile(file, null))
+        val answered = StripSnapshot.Entry(listOf(story(3, now)))
+        val merged = withFile(file, StripSnapshot.Saved(mapOf("everything" to answered), last = "everything"))
+        assertEquals(mapOf("work" to file.profiles.getValue("work"), "everything" to answered), merged.profiles)
+        assertEquals("everything", merged.last)
+    }
 }

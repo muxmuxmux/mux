@@ -1138,7 +1138,9 @@ func (c *Core) fetchGraphFeeds() {
 		changed, err := c.graph.FetchFeeds(c.ctx, graphFeedClient())
 		if err != nil {
 			c.log.Err(err).Msg("Graph failed to store a calendar feed")
-		} else if changed {
+		}
+		// One feed's failure does not hide what the others brought.
+		if changed {
 			c.graphChanged()
 		}
 	}()

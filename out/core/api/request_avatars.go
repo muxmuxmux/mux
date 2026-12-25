@@ -46,6 +46,10 @@ var requestAvatarHTTP = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") },
 }
 
+// errRequestAvatarGone is a web address that answers that it has no picture for mux, so asking again
+// at the next read would not help.
+var errRequestAvatarGone = errors.New("request picture unavailable")
+
 // fetchRequestAvatarURL downloads one picture; tests replace it.
 var fetchRequestAvatarURL = func(ctx context.Context, raw string) ([]byte, error) {
 	u, err := url.Parse(raw)
@@ -61,7 +65,11 @@ var fetchRequestAvatarURL = func(ctx context.Context, raw string) ([]byte, error
 		return nil, errors.New("request picture download failed")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+		return nil, fmt.Errorf("%w: HTTP status %d", errRequestAvatarGone, resp.StatusCode)
+	default:
 		return nil, fmt.Errorf("request picture HTTP status %d", resp.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, requestAvatarMaxBytes+1))
@@ -84,20 +92,27 @@ func (c *Core) cachedRequestAvatar(ctx context.Context, accountID, raw string) s
 }
 
 // localRequestAvatar is cachedRequestAvatar that downloads a web address it has not seen, once,
-// within a short time limit. It returns "" when the picture cannot be had.
+// within a short time limit. It returns "" when the picture cannot be had; an address without a
+// usable picture is not asked again this run.
 func (c *Core) localRequestAvatar(ctx context.Context, accountID, raw string) string {
 	got := c.cachedRequestAvatar(ctx, accountID, raw)
 	if !isWebAddress(got) {
 		return got
 	}
+	if _, bad := c.requests.badAvatars.Load(raw); bad {
+		return ""
+	}
 	ctx, cancel := context.WithTimeout(ctx, requestAvatarTimeout)
 	defer cancel()
 	data, err := fetchRequestAvatarURL(ctx, raw)
-	if err != nil || len(data) == 0 || len(data) > requestAvatarMaxBytes {
-		c.log.Debug().Err(err).Str("account", accountID).Msg("Request picture not downloaded")
-		return ""
+	if err == nil && !usableRequestAvatar(data) {
+		err = errRequestAvatarGone
 	}
-	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil || cfg.Width < 1 || cfg.Height < 1 {
+	if err != nil {
+		if errors.Is(err, errRequestAvatarGone) {
+			c.requests.badAvatars.Store(raw, true)
+		}
+		c.log.Debug().Err(err).Str("account", accountID).Msg("Request picture not downloaded")
 		return ""
 	}
 	hash, err := c.blobs.Put(data)
@@ -107,6 +122,14 @@ func (c *Core) localRequestAvatar(ctx context.Context, accountID, raw string) st
 	uri := string(c.blobs.URI(hash))
 	_ = c.Store.SetSourceState(ctx, accountID, requestAvatarStatePrefix+raw, uri)
 	return uri
+}
+
+func usableRequestAvatar(data []byte) bool {
+	if len(data) > requestAvatarMaxBytes {
+		return false
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	return err == nil && cfg.Width > 0 && cfg.Height > 0
 }
 
 // localRequestAvatars downloads the pictures of a read's requests into the blob store, so the

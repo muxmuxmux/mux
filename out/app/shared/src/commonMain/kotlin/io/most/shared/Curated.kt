@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
@@ -46,6 +47,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -73,6 +77,25 @@ internal data class ComposerDraft(
     val text: String = "",
     @SerialName("mention_context") val mentionContext: ChatMentionContext? = null,
 )
+
+/**
+ * This text after the [saved] draft it was typed without, so neither is lost (views.md "Drafts"). An
+ * email's subject line stays first.
+ */
+internal fun ComposerDraft.after(saved: ComposerDraft): ComposerDraft {
+    if (saved.text.isBlank() || saved.text == text) return this
+    if (text.isBlank()) return saved
+    val before = SubjectDraft(DraftState {}.also { it.local.value = saved })
+    val typed = SubjectDraft(DraftState {}.also { it.local.value = this })
+    val start = if (before.body.isBlank()) "" else before.body.trimEnd() + "\n"
+    val body = if (typed.body.isBlank()) before.body else start + typed.body
+    val both = DraftState {}
+    SubjectDraft(both).apply {
+        setComposerText(body, typed.mentionContext?.shifted(start.length) ?: before.mentionContext?.updated(before.body, body))
+        subject = typed.subject.ifEmpty { before.subject }
+    }
+    return both.local.value
+}
 
 /** Names a thread, or the thread of a conversation. */
 private fun threadParams(threadId: String?, conversationId: Long): JsonObject = buildJsonObject {
@@ -127,6 +150,10 @@ private val draftScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 class DraftState internal constructor(private val save: (ComposerDraft) -> Unit) : MutableState<String> {
     internal val local = mutableStateOf(ComposerDraft())
     internal var touched = false
+    /** False while the saved draft has not been read: a write would replace text the user has not seen. */
+    internal var savedRead = true
+    /** The text changed while the saved draft was unread, which is a reason to read it again. */
+    internal val changedUnread = Channel<Unit>(CONFLATED)
     internal val mentionContext get() = local.value.mentionContext
 
     override var value: String
@@ -140,7 +167,20 @@ class DraftState internal constructor(private val save: (ComposerDraft) -> Unit)
         if (draft == local.value) return
         touched = true
         local.value = draft
-        save(draft)
+        if (savedRead) save(draft) else changedUnread.trySend(Unit)
+    }
+
+    /** Shows the [saved] draft. Text typed meanwhile stays: after [saved] when reading it had [failed] before. */
+    internal fun restore(saved: ComposerDraft, failed: Boolean) {
+        savedRead = true
+        val typed = local.value
+        if (!touched || typed.text.isEmpty()) {
+            local.value = saved
+            return
+        }
+        val kept = if (failed) typed.after(saved) else typed
+        local.value = kept
+        save(kept)
     }
 
     override fun component1(): String = value
@@ -161,11 +201,28 @@ fun rememberDraft(api: Api, threadId: String? = null, conversationId: Long = 0):
             draftScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 lock.withLock { runCatching { api.setComposerDraft(threadId, conversationId, draft) } }
             }
-        }
+        }.apply { savedRead = false }
     }
     LaunchedEffect(state) {
-        val saved = runCatching { api.composerDraft(threadId, conversationId) }.getOrDefault(ComposerDraft())
-        if (!state.touched) state.local.value = saved
+        var failed = false
+        while (true) {
+            val saved = try { api.composerDraft(threadId, conversationId) } catch (e: Exception) { e.rethrowCancellation(); null }
+            if (saved != null) {
+                state.restore(saved, failed)
+                break
+            }
+            failed = true
+            merge(state.changedUnread.receiveAsFlow(), api.client.events.filter { it.type() == "core.ready" }).first()
+        }
+    }
+    DisposableEffect(state) {
+        onDispose {
+            // Left before the saved draft could be read: what was typed joins it if Core answers now.
+            val typed = state.local.value
+            if (!state.savedRead && typed.text.isNotBlank()) draftScope.launch {
+                runCatching { api.setComposerDraft(threadId, conversationId, typed.after(api.composerDraft(threadId, conversationId))) }
+            }
+        }
     }
     return state
 }

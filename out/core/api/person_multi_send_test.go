@@ -96,6 +96,12 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 		preview.Text != p.Text || len(preview.Routes) != 2 {
 		t.Fatalf("review: %+v, %v", preview, err)
 	}
+	c.personMultiSendReviews.Lock()
+	deadline := c.personMultiSendReviews.reviews[preview.ReviewID].expires
+	c.personMultiSendReviews.Unlock()
+	if deadline.IsZero() || !batteryWallOnly(deadline) {
+		t.Fatal("the review's deadline does not count the time asleep")
+	}
 	p.ReviewID = preview.ReviewID
 	wrong = p
 	wrong.ProfileID = profile.ID

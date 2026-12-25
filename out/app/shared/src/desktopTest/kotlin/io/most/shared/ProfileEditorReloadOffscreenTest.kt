@@ -2,6 +2,8 @@ package io.most.shared
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.graphics.asComposeCanvas
@@ -94,5 +96,29 @@ class ProfileEditorReloadOffscreenTest {
                 }
             } finally { scene.close() }
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
+    fun aMemberThatCannotBeReadLeavesTheOthersShown() {
+        val work = Profile("work", "Work", "work",
+            members = listOf(ProfileMember(mode = "include", personId = 1), ProfileMember(mode = "include", personId = 2)))
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "profiles.list" -> MostJson.encodeToJsonElement(ProfileList(listOf(Profile(GlobalProfileId, "Global", "global"), work)))
+                "person.get" -> if (params.long("person_id") == 1L) throw CoreError("That person could not be read")
+                    else MostJson.encodeToJsonElement(PersonDetail(2, displayName = "Bob"))
+                "prefs.get" -> buildJsonObject {}
+                else -> buildJsonArray {}
+            }
+        })
+        MuxOffscreenPanel.test({
+            val scope = rememberCoroutineScope()
+            val profiles = remember { ProfileState(api, scope) }
+            CompositionLocalProvider(LocalProfiles provides profiles) { ProfileEditScreen(api, "work", onBack = {}) }
+        }) { panel ->
+            assertTrue(panel.shows("That person could not be read"))
+            assertTrue(panel.shows("Bob"))
+        }
     }
 }

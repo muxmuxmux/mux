@@ -44,9 +44,9 @@ fun parseScopeKey(key: String): ProfileScope? {
 val Profile.scopes: List<ProfileScope>
     get() = accountIds.map { ProfileScope(it) } + repoMembers.map { ProfileScope(it.accountId, it.repo) }
 
-/** Names scopes in sentences; [account] names an account, as "GitHub" or "GitHub · matus". */
+/** Names scopes in sentences; [account] names an account, as "GitHub" or "GitHub · alice". */
 class ScopeWords(val account: (String) -> String) {
-    /** "GitHub · matus", "GitHub org acme", "GitHub repo initech/api". */
+    /** "GitHub · alice", "GitHub org acme", "GitHub repo initech/api". */
     fun long(s: ProfileScope): String = when {
         s.isAccount -> account(s.accountId)
         s.isOrg -> "GitHub org ${s.owner}"

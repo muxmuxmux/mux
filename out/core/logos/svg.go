@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"io"
 	"math"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -296,11 +297,9 @@ func RasterizeSVG(svg []byte) (out []byte, err error) {
 		Translate(-icon.ViewBox.X, -icon.ViewBox.Y)
 	img := image.NewRGBA(image.Rect(0, 0, LogoPixels, LogoPixels))
 	scanner := &boundedScanner{ScannerGV: rasterx.NewScannerGV(LogoPixels, LogoPixels, img, img.Bounds()), left: maxSVGWork}
-	for _, g := range icon.Grads {
-		scanner.stops = max(scanner.stops, len(g.Stops))
-	}
 	for i := range icon.SVGPaths {
 		p := &icon.SVGPaths[i]
+		scanner.stops = max(scanner.stops, gradientStops(p, "fillerColor"), gradientStops(p, "linerColor"))
 		p.DashOffset = shortDashOffset(p.Dash, p.DashOffset)
 	}
 	icon.Draw(rasterx.NewDasher(LogoPixels, LogoPixels, scanner), 1)
@@ -309,6 +308,17 @@ func RasterizeSVG(svg []byte) (out []byte, err error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// gradientStops counts the stops of the gradient a path is filled or stroked with. It reads the
+// path's own copy, in a private field: the document's gradients are kept by id, so a second one
+// with the same id would hide the one drawn.
+func gradientStops(p *oksvg.SvgPath, field string) int {
+	c := reflect.ValueOf(p.PathStyle).FieldByName(field).Elem()
+	if c.Kind() != reflect.Struct || c.Type() != reflect.TypeFor[rasterx.Gradient]() {
+		return 0
+	}
+	return c.FieldByName("Stops").Len()
 }
 
 // maxSVGWork bounds the drawing of one logo, in pixels visited: a hundred times what a detailed

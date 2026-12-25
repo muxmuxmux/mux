@@ -34,8 +34,8 @@ exactly one thread:
 
 ### Merged groups
 
-Matus has groups with the same people on several networks, such as "Fords Adam Nadja Eve" on both
-WhatsApp and Messenger. He merges them into one thread himself; `mux` never merges groups on its
+The user has groups with the same people on several networks, such as "Fords Adam Nadja Eve" on both
+WhatsApp and Messenger. They merge them into one thread themselves; `mux` never merges groups on its
 own.
 
 - A merged group is one hub row and one timeline that interleaves the items of all its member
@@ -629,7 +629,7 @@ to cycle profiles or hold it to pick one.
   Groups are made from these, so a group may have fewer members, or be a single member, in one
   profile than in another.
 - The unit under a GitHub account is the **organization** (the repository owner, such as
-  "initech-inc" or "matusfaro"), not the repository. While the hub is filtered to a GitHub account,
+  "initech-inc" or "alice-example"), not the repository. While the hub is filtered to a GitHub account,
   or to one of its organizations or repositories, the rail lists that account's organizations right
   under its member, most recently active first, each a small tile with the organization glyph, its
   unread badge and the owner's name (at most 8 characters) as its tag. Tapping an organization
@@ -1228,6 +1228,8 @@ Text typed in any composer is kept as a draft until it is sent.
 - The core saves the draft as the user types, a moment after typing pauses, and at once when the
   app leaves the screen or shuts down, so it survives closing the app, Android stopping it in the
   background, or the phone restarting. Reopening the conversation or thread restores the text.
+  When a saved draft cannot be read as the composer opens, it stays saved. Text typed meanwhile is
+  added after it once it can be read.
 - The hub row of a thread with a draft shows "Draft: <text>" as its preview. When a thread has
   several drafts, the newest from its thread composer or a conversation in the filtered row is
   shown. When the preview comes from a child channel with its own draft, opening the row opens
@@ -1411,8 +1413,8 @@ Membership is decided per conversation:
   merged group is claimed through the accounts of its conversations (or an explicit assignment), not
   because a member person is in a profile. Standalone and Marketplace threads likewise follow their
   account, except GitHub threads, which also follow their repository.
-- Example: with the work GitHub account's `initech/*` in Work and Matus's own repositories in
-  Personal, an issue in `initech/api` is in Work, and one in `matusfaro/most` is in Personal, even
+- Example: with the work GitHub account's `initech/*` in Work and the user's own repositories in
+  Personal, an issue in `initech/api` is in Work, and one in `alice-example/most` is in Personal, even
   when both accounts see them.
 - Example: with the whole GitHub account in Personal and `initech/*` on the same account in Work,
   every `initech` thread is in Work only and the rest of the account is in Personal. Nothing is
@@ -1492,7 +1494,7 @@ profile switcher menu. A custom profile's editor holds:
   - a broader scope in another profile, while this profile holds the row: "Personal has the rest of
     GitHub". The row's chats are this profile's; this is not a conflict.
   - An account is named by its network alone ("GitHub") while the network has one account, else
-    with the account ("GitHub · matus").
+    with the account ("GitHub · alice").
 - **Matches** (below);
 - **Notifications** (see [Profile notifications](#profile-notifications));
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
@@ -3831,6 +3833,8 @@ type). Sharing never sends anything. It fills a composer, and the user reviews a
   See [apps.md](apps.md#sharing-to-mux) for how they are chosen. Picking one skips the chooser: a
   chat target opens that exact chat, and a person target opens their person view on its default
   route (see [Reply channel](#person-view)), the same route that opening them from the hub picks.
+  If the shared text cannot be saved to that chat's draft, the chooser opens with the error and
+  everything that was shared.
 - **The chooser.** Sharing to the `mux` app itself opens **Share to**. It shows what is being
   shared (the text, or the number and names of the files), a search field, the recent chats of
   the active profile, and the people and groups that match the search. Hidden people never appear.

@@ -637,8 +637,14 @@ def focus_output(operator, checkout, temporary, output_path):
     previous_signals = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         with gzip.open(output_path, "xb") as output:
-            with subprocess.Popen(operator, cwd=checkout, env=env, start_new_session=True,
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
+            try:
+                child = subprocess.Popen(operator, cwd=checkout, env=env, start_new_session=True,
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            except OSError as error:
+                # Nothing ran, so this is a terminal result. Without one the workspace stays held for good.
+                output.write(f"The focus command could not start: {error}\n".encode(errors="replace"))
+                return 127 if isinstance(error, FileNotFoundError) else 126
+            with child:
                 if stop_after is not None:
                     request_stop()
                 # Keep draining the pipe after termination so queued diagnostics reach the receipt.

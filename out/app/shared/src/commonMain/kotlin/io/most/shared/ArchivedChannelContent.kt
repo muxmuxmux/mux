@@ -60,10 +60,7 @@ internal fun ArchivedChannelContent(api: Api, conversation: Conversation, onBack
                 loadingLatest = false
             }
         }
-        refresh()
-        api.client.events.collect { event ->
-            if (event.type() == "archive.current.changed" || event.type() == "core.ready") refresh()
-        }
+        api.client.refreshOnEvents({ it.type() == "archive.current.changed" || it.type() == "core.ready" }) { refresh() }
     }
     Scaffold(topBar = {
         TopAppBar(title = {

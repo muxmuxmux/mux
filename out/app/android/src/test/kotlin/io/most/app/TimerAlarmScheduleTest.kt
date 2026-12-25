@@ -86,13 +86,70 @@ class TimerAlarmScheduleTest {
         val state = TimerAlarmSchedule()
         val writes = mutableListOf<Pair<Long, Boolean>>()
         val apply = { due: Long, exact: Boolean -> writes.add(due to exact) }
+        val reread = { error("no event came during the pass") }
         state.schedule(100, true, apply)
         state.invalidate()
-        assertFalse(state.completeTick(true, 100, true, apply))
+        assertFalse(state.completeTick(state.beginPass(100), true, 100, true, 100, reread, apply))
         // Core can publish its next alarm before Android sees the earlier cold tick result.
-        state.schedule(200, true, apply)
-        assertFalse(state.completeTick(true, 100, true, apply))
-        assertTrue(state.completeTick(false, 200, true, apply))
+        state.onEvent(200, true, apply)
+        assertFalse(state.completeTick(state.beginPass(110), true, 100, true, 110, reread, apply))
+        assertTrue(state.completeTick(state.beginPass(120), false, 200, true, 120, reread, apply))
         assertEquals(listOf(100L to true, 200L to true), writes)
+    }
+
+    @Test
+    fun anEventDuringAPassIsNotReplacedByThePassesOlderAnswer() {
+        val state = TimerAlarmSchedule()
+        val writes = mutableListOf<Pair<Long, Boolean>>()
+        val apply = { due: Long, exact: Boolean -> writes.add(due to exact) }
+        val pass = state.beginPass(100)
+        // The pass answers with 900; a reminder for 300 is saved before the answer is applied.
+        state.onEvent(300, true, apply)
+        assertTrue(state.completeTick(pass, false, 900, true, 100, { 300L to true }, apply))
+        assertEquals(listOf(300L to true), writes)
+    }
+
+    @Test
+    fun aReadIsRepeatedWhenAnEventOvertakesIt() {
+        val state = TimerAlarmSchedule()
+        val writes = mutableListOf<Pair<Long, Boolean>>()
+        val apply = { due: Long, exact: Boolean -> writes.add(due to exact) }
+        var reads = 0
+        state.follow({
+            if (++reads == 1) {
+                state.onEvent(300, true, apply)
+                900L to true
+            } else {
+                300L to true
+            }
+        }, apply)
+        assertEquals(2, reads)
+        assertEquals(listOf(300L to true), writes)
+    }
+
+    @Test
+    fun aWakeItsPassLeftOverdueIsTriedAMinuteLaterRatherThanAtOnce() {
+        val state = TimerAlarmSchedule()
+        val writes = mutableListOf<Pair<Long, Boolean>>()
+        val apply = { due: Long, exact: Boolean -> writes.add(due to exact) }
+        val reread = { error("no event came during the pass") }
+        assertTrue(state.completeTick(state.beginPass(950), false, 900, true, 1_000, reread, apply))
+        // The core announces the same stuck wake again: the alarm stays where it is.
+        state.onEvent(900, true, apply)
+        assertEquals(listOf(61_000L to true), writes)
+        // Other work keeps its own time, and the next pass clears what it finished.
+        state.onEvent(5_000, true, apply)
+        state.invalidate()
+        assertTrue(state.completeTick(state.beginPass(61_000), false, 70_000, true, 61_000, reread, apply))
+        assertEquals(listOf(61_000L to true, 5_000L to true, 70_000L to true), writes)
+    }
+
+    @Test
+    fun aWakeThatCameDueDuringThePassKeepsItsTime() {
+        val state = TimerAlarmSchedule()
+        val writes = mutableListOf<Pair<Long, Boolean>>()
+        val apply = { due: Long, exact: Boolean -> writes.add(due to exact) }
+        assertTrue(state.completeTick(state.beginPass(950), false, 980, true, 1_000, { error("no event") }, apply))
+        assertEquals(listOf(980L to true), writes)
     }
 }

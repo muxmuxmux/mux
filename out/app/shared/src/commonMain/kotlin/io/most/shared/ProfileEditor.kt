@@ -281,7 +281,14 @@ fun ProfileEditScreen(api: Api, profileId: String, onBack: () -> Unit, onOpenThr
         state.load()
         matches = api.profileMatches(profileId)
         val ids = state.profile(profileId)?.personIds.orEmpty()
-        people = ids.associateWith { id -> people[id] ?: api.person(id) }
+        // A member that can't be read shows no details; the others still do.
+        var failure: Exception? = null
+        val found = mutableMapOf<Long, PersonDetail>()
+        for (id in ids) {
+            try { found[id] = people[id] ?: api.person(id) } catch (e: Exception) { e.rethrowCancellation(); failure = e }
+        }
+        people = found
+        failure?.let { throw it }
     }
     fun act(block: suspend () -> Unit) {
         scope.launch {

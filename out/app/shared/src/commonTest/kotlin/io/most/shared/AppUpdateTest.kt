@@ -558,6 +558,26 @@ class AppUpdateTest {
         assertEquals(1, f.notified.size, "announced once")
     }
 
+    @Test fun aDueCheckLeavesARunningInstallAlone() = runTest {
+        val f = fakes()
+        val u = updater(f)
+        u.periodic()
+        f.clock += 7 * 60 * 60_000L // The next check is due when the install starts.
+        u.autoInstall { idle() }
+        assertEquals(AppUpdateState.Status.Installing, u.state.value.status)
+        val fetched = f.fetched.size
+        f.feedError = IllegalStateException("offline")
+        f.clock += 60_000L
+        u.periodic()
+        assertEquals(fetched, f.fetched.size)
+        assertEquals(AppUpdateState.Status.Installing, u.state.value.status)
+        // Android never answered: checks go on, so the card does not stay on Installing.
+        f.feedError = null
+        f.clock += 2 * 60 * 60_000L
+        u.periodic()
+        assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+    }
+
     @Test fun pendingUserActionFallsBackToTheCardAndTap() = runTest {
         val f = fakes().apply { installerReports = InstallerStatus.PendingUserAction }
         val u = updater(f)

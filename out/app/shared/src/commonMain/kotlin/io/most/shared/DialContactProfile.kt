@@ -115,6 +115,7 @@ internal fun DialContactSaveForm(api: Api, number: String, onSaved: (Long) -> Un
     var name by remember(number) { mutableStateOf("") }
     var busy by remember(number) { mutableStateOf(false) }
     var error by remember(number) { mutableStateOf<String?>(null) }
+    val saved = remember(number) { SavedPhoneContact() }
     val scope = rememberCoroutineScope()
     OutlinedTextField(name, onValueChange = { name = it }, label = { Text("Name") },
         modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
@@ -127,7 +128,7 @@ internal fun DialContactSaveForm(api: Api, number: String, onSaved: (Long) -> Un
         val draft = PhoneContactDraft(given, family, phones = listOf(number))
         scope.launch {
             try {
-                onSaved(api.saveNewPhoneContact(draft) {
+                onSaved(api.saveNewPhoneContact(draft, saved) {
                     val (accounts, default) = PhoneContactsHook.writableAccounts?.invoke() ?: (emptyList<PhoneContactAccount>() to null)
                     defaultPhoneContactAccount(accounts, PhoneContactsHook.lastAccount?.invoke(), default)
                 })

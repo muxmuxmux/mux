@@ -53,7 +53,13 @@ object StripSnapshot {
         scope.launch {
             val text = runCatching { storage?.read() }.getOrNull()
             val loaded = text?.let { runCatching { MostJson.decodeFromString(Saved.serializer(), it) }.getOrNull() }
-            if (saved == null && loaded != null) saved = loaded
+            if (loaded != null) {
+                val shown = saved
+                val merged = withFile(loaded, shown)
+                saved = merged
+                // The save made during the read holds only its own profile.
+                if (shown != null) pending.trySend(merged)
+            }
             for (s in pending) {
                 runCatching { storage?.write(MostJson.encodeToString(Saved.serializer(), s)) }
                 delay(WRITE_INTERVAL_MS)
@@ -117,6 +123,10 @@ internal fun snapshotFor(saved: StripSnapshot.Saved, profileKey: String, now: Lo
         steam = if (now - e.steamAt in 0..StripSteamMaxAgeMs) e.steam else emptyList(),
     )
 }
+
+/** The snapshot [file] under what was [shown] while it was being read, which is newer. */
+internal fun withFile(file: StripSnapshot.Saved, shown: StripSnapshot.Saved?): StripSnapshot.Saved =
+    if (shown == null) file else shown.copy(profiles = file.profiles + shown.profiles)
 
 internal fun withoutPerson(saved: StripSnapshot.Saved, personId: Long): StripSnapshot.Saved =
     saved.copy(profiles = saved.profiles.mapValues { (_, e) ->

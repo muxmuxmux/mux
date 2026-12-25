@@ -117,6 +117,7 @@ fun groupRequests(rows: List<RequestRow>): List<Pair<String, List<RequestRow>>> 
 @Composable
 fun RequestsList(api: Api, onOpenConversation: (Long, String) -> Unit, modifier: Modifier = Modifier) {
     var list by remember { mutableStateOf<RequestList?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
     val errors = remember { mutableStateMapOf<String, String>() }
     val busy = remember { mutableStateMapOf<String, Boolean>() }
     val refresh = remember { Channel<Unit>(CONFLATED) }
@@ -130,7 +131,14 @@ fun RequestsList(api: Api, onOpenConversation: (Long, String) -> Unit, modifier:
         refresh.receiveAsFlow().collect {
             AppForeground.await() // no core reads while the app is in the background; one refresh on return
             refresh.tryReceive() // this read also covers a change that arrived during the wait
-            list = try { api.requests(profileId) } catch (e: Exception) { e.rethrowCancellation(); list ?: RequestList() }
+            try {
+                list = api.requests(profileId)
+                failed = null
+            } catch (e: Exception) {
+                // A list already shown stays; without one the failure shows, not an empty list.
+                e.rethrowCancellation()
+                failed = e.message ?: "Couldn’t load requests"
+            }
             delay(400)
         }
     }
@@ -165,11 +173,15 @@ fun RequestsList(api: Api, onOpenConversation: (Long, String) -> Unit, modifier:
                 Switch(checked = notify, onCheckedChange = { on ->
                     scope.launch { runCatching { api.setRequestsNotify(on) }; refresh.trySend(Unit) }
                 })
-                TextButton(onClick = { scope.launch { runCatching { api.refreshRequests() } } }) { Text("Refresh") }
+                TextButton(onClick = { scope.launch { runCatching { api.refreshRequests() }; refresh.trySend(Unit) } }) { Text("Refresh") }
             }
         }
         when {
-            l == null -> item(key = "loading") { Text("Loading…", modifier = Modifier.padding(16.dp)) }
+            l == null -> item(key = "loading") {
+                val problem = failed
+                if (problem == null) Text("Loading…", modifier = Modifier.padding(16.dp))
+                else Text(problem, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+            }
             l.requests.isEmpty() && l.notInContacts.isEmpty() -> item(key = "empty") {
                 Text("No requests. Message requests, friend requests and invitations show here.", modifier = Modifier.padding(16.dp))
             }

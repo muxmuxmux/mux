@@ -166,6 +166,22 @@ func (g *Graph) RemoveFeed(ctx context.Context, raw string) error {
 	return err
 }
 
+// rereadFeeds makes the next hourly fetch of each feed ask for all of it, after its events were
+// forgotten: a feed that did not change would otherwise give nothing.
+func (g *Graph) rereadFeeds(ctx context.Context) error {
+	g.feedMu.Lock()
+	defer g.feedMu.Unlock()
+	g.feedsForgotten++
+	fs, err := g.readFeeds(ctx)
+	if err != nil || len(fs) == 0 {
+		return err
+	}
+	for i := range fs {
+		fs[i].LastModified, fs[i].ETag, fs[i].Events = "", "", 0
+	}
+	return g.saveFeeds(ctx, fs)
+}
+
 // deleteFeedObservations deletes the observations of exactly one feed. Its link is matched as
 // written: a "%" or "_" in it stands for itself, and letter case counts.
 func deleteFeedObservations(ctx context.Context, db execer, feedURL string) (int64, error) {
@@ -175,11 +191,14 @@ func deleteFeedObservations(ctx context.Context, db execer, feedURL string) (int
 
 // FetchFeeds fetches every feed not fetched in the last hour. It returns whether any changed.
 // The list is not held while a feed downloads: a feed removed meanwhile stays removed with nothing
-// stored for it, and one added meanwhile stays listed.
+// stored for it, and one added meanwhile stays listed. A feed forgotten meanwhile is read whole next time.
 func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, error) {
 	if g.State() != StateOn || !g.SourceOn(ctx, SourceICS) {
 		return false, nil
 	}
+	g.feedMu.Lock()
+	forgotten := g.feedsForgotten
+	g.feedMu.Unlock()
 	fs := g.feeds(ctx)
 	now := g.now()
 	changed := false
@@ -206,7 +225,7 @@ func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, erro
 		if notModified {
 			continue
 		}
-		n, stored, err := g.storeFetchedFeed(ctx, f, events)
+		n, stored, err := g.storeFetchedFeed(ctx, f, events, forgotten)
 		if err != nil {
 			// The fetch still counts, so a feed that cannot be stored is not downloaded on every pass.
 			storeErr = errors.Join(storeErr, fmt.Errorf("store the feed of %s: %w", f.Host, err))
@@ -222,7 +241,7 @@ func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, erro
 	if changed {
 		g.dropMoments()
 	}
-	return changed, errors.Join(storeErr, g.saveFetchedFeeds(ctx, fetched))
+	return changed, errors.Join(storeErr, g.saveFetchedFeeds(ctx, fetched, forgotten))
 }
 
 // sameFeed reports whether a listed feed is the subscription a fetch started from.
@@ -231,12 +250,19 @@ func sameFeed(listed, fetched *ICSFeed) bool {
 }
 
 // storeFetchedFeed stores a fetched feed's events while the feed is still subscribed. stored is
-// false when it was removed during the fetch.
-func (g *Graph) storeFetchedFeed(ctx context.Context, f *ICSFeed, events []icsEvent) (n int, stored bool, err error) {
+// false when it was removed during the fetch, or forgotten since the pass read forgotten.
+func (g *Graph) storeFetchedFeed(ctx context.Context, f *ICSFeed, events []icsEvent, forgotten int) (n int, stored bool, err error) {
 	g.feedMu.Lock()
 	defer g.feedMu.Unlock()
+	if g.feedsForgotten != forgotten {
+		return 0, false, nil
+	}
+	current, err := g.readFeeds(ctx)
+	if err != nil {
+		return 0, false, err
+	}
 	listed := false
-	for _, cur := range g.feeds(ctx) {
+	for _, cur := range current {
 		listed = listed || sameFeed(&cur, f)
 	}
 	if !listed {
@@ -246,8 +272,9 @@ func (g *Graph) storeFetchedFeed(ctx context.Context, f *ICSFeed, events []icsEv
 	return n, err == nil, err
 }
 
-// saveFetchedFeeds writes what a pass learned about the feeds it fetched into the current list.
-func (g *Graph) saveFetchedFeeds(ctx context.Context, fetched map[string]*ICSFeed) error {
+// saveFetchedFeeds writes what a pass learned about the feeds it fetched into the current list. The
+// validators of a pass that Forget overtook are dropped, so an unchanged feed is not left empty.
+func (g *Graph) saveFetchedFeeds(ctx context.Context, fetched map[string]*ICSFeed, forgotten int) error {
 	if len(fetched) == 0 {
 		return nil
 	}
@@ -260,6 +287,9 @@ func (g *Graph) saveFetchedFeeds(ctx context.Context, fetched map[string]*ICSFee
 	for i := range current {
 		if f := fetched[current[i].URL]; f != nil && sameFeed(&current[i], f) {
 			current[i] = *f
+			if g.feedsForgotten != forgotten {
+				current[i].LastModified, current[i].ETag, current[i].Events = "", "", 0
+			}
 		}
 	}
 	return g.saveFeeds(ctx, current)

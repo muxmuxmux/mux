@@ -22,7 +22,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -81,29 +83,51 @@ internal fun ComparisonPhotoCover(api: Api, data: ComparisonPhotoPage, open: () 
 @Composable
 internal fun ComparisonPhotoGallery(api: Api, profileId: String, ids: List<Long>, cells: List<String>, revision: Int, close: () -> Unit) {
     val owner = remember(profileId, ids, cells) { "compare/$profileId/${ids.joinToString(",")}/" }
-    val requests = remember(profileId, ids, cells, revision) { mutableStateOf("") }
-    var page by remember(profileId, ids, cells, revision) { mutableStateOf<ComparisonPhotoPage?>(null) }
+    var page by remember(profileId, ids, cells) { mutableStateOf<ComparisonPhotoPage?>(null) }
+    // The pages asked for, and the ones [page] holds as of [readRevision].
+    var wanted by remember(profileId, ids, cells) { mutableIntStateOf(1) }
+    var readPages by remember(profileId, ids, cells) { mutableIntStateOf(0) }
+    var readRevision by remember(profileId, ids, cells) { mutableIntStateOf(revision) }
+    val latest by rememberUpdatedState(revision)
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
-    DisposableEffect(owner, revision) {
+    DisposableEffect(owner) {
         onDispose {
             if (MediaViewerState.start?.key?.startsWith(owner) == true) MediaViewerState.close()
         }
     }
-    LaunchedEffect(api, profileId, ids, cells, revision, requests.value, retry) {
-        val cursor = requests.value
-        loading = true
-        failed = false
-        try {
-            val next = api.comparisonPhotos(profileId, ids, cells = cells, cursor = cursor)
-            val previous = page?.photos.orEmpty().takeIf { cursor.isNotBlank() }.orEmpty()
-            page = next.copy(photos = (previous + next.photos).distinctBy { it.source to it.id })
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            failed = true
-        } finally {
-            loading = false
+    LaunchedEffect(api, profileId, ids, cells) {
+        // A change reads the pages again, and the ones shown stay until that is done.
+        snapshotFlow { Triple(latest, wanted, retry) }.collect { (change, count, _) ->
+            loading = true
+            failed = false
+            try {
+                var read = page?.takeIf { readRevision == change && readPages < count && it.nextCursor.isNotBlank() }
+                var pages = if (read == null) 0 else readPages
+                do {
+                    val next = api.comparisonPhotos(profileId, ids, cells = cells, cursor = read?.nextCursor.orEmpty())
+                    read = next.copy(photos = (read?.photos.orEmpty() + next.photos).distinctBy { it.source to it.id })
+                    pages++
+                } while (pages < count && next.nextCursor.isNotBlank())
+                page = read
+                readPages = count
+                readRevision = change
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                // Photos from before a change may no longer be shared.
+                if (readRevision != change) page = null
+                failed = true
+            } finally {
+                loading = false
+            }
+            // The viewer keeps the list it was opened with, so it closes once one of those is gone.
+            if (MediaViewerState.start?.key?.startsWith(owner) == true) {
+                val listed = page?.photos.orEmpty().mapTo(HashSet()) { it.source to it.id }
+                if (MediaViewerState.list.orEmpty().any { media -> media.photo?.let { (it.source to it.id) in listed } != true }) {
+                    MediaViewerState.close()
+                }
+            }
         }
     }
     val photos = page?.photos.orEmpty()
@@ -131,8 +155,8 @@ internal fun ComparisonPhotoGallery(api: Api, profileId: String, ids: List<Long>
                         failed -> TextButton(onClick = { retry++ }) { Text("Couldn’t load photos. Retry") }
                         page?.enabled == false -> Text("Google Photos is unavailable in this profile.")
                         photos.isEmpty() -> Text("No shared photos in this selection.")
-                        else -> page?.nextCursor?.takeIf(String::isNotBlank)?.let { cursor ->
-                            TextButton(onClick = { requests.value = cursor }) { Text("Show more photos") }
+                        else -> page?.nextCursor?.takeIf(String::isNotBlank)?.let {
+                            TextButton(onClick = { wanted = readPages + 1 }) { Text("Show more photos") }
                         }
                     }
                 }

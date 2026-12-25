@@ -302,8 +302,9 @@ Send later schedules one message in one conversation for a time the user picks.
 - Whenever the core starts, it sends everything that is due. A message sent more than two minutes
   after its time is marked **sent late**.
 - A message that cannot be sent (for example while its network is still connecting) is tried again
-  every minute for an hour after its time, then marked **failed** with the error. A failed message
-  is sent again only when the user taps **Send now**.
+  every minute for an hour after its time, then marked **failed** with the error. Messages waiting
+  to be tried again go together, once a minute, and one more that fails never puts that off. A
+  failed message is sent again only when the user taps **Send now**.
 - A message that was being sent when `mux` stopped is marked failed, not sent again, because it may
   already have gone out; the user checks the conversation and decides.
 - In a conversation, **Send later…** is in the Send menu of the person and merged-group composers,

@@ -28,6 +28,9 @@ class HostDeadlineTest {
         for (method in listOf("requests.accept", "requests.decline")) {
             assertTrue(requireNotNull(hostDeadlineMillis(method)) > 60_000, method)
         }
+        for (method in listOf("connect.open", "search.network", "person.linkedin_open")) {
+            assertTrue(requireNotNull(hostDeadlineMillis(method)) > 45_000, method)
+        }
         // Matching after an import alone may take 3 minutes.
         for (method in listOf("directory.import", "directory.import_ready_archive")) {
             assertTrue(requireNotNull(hostDeadlineMillis(method)) > 3 * 60_000, method)

@@ -325,6 +325,10 @@ func (c *Core) removeAccount(id string) error {
 		login.Delete(c.ctx, status.BridgeState{StateEvent: status.StateLoggedOut, Reason: "REMOVED_FROM_DEVICE"},
 			bridgev2.DeleteOpts{LogoutRemote: false, BlockingCleanup: true})
 	case isEmailNetwork(acc.Network):
+		// Held until the account's row is gone: a start waiting for it then finds no account.
+		lock := c.emailStartLock(id)
+		lock.Lock()
+		defer lock.Unlock()
 		c.mu.Lock()
 		h := c.gmail[id]
 		delete(c.gmail, id)

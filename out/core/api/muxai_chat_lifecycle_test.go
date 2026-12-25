@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -235,5 +236,47 @@ func TestMuxAIChatDeleteDuringAnOpenLeavesNoHandleOnTheRemovedChat(t *testing.T)
 	// SQLite may reuse the row ID; what matters is that the opened chat exists.
 	if conv, err := c.Store.GetConversation(c.ctx, reopened.ConversationID); err != nil || conv == nil {
 		t.Fatalf("muxai.open returned conversation %d, which the delete removed: %v", reopened.ConversationID, err)
+	}
+}
+
+// Stopping Core cancels a running turn and waits until it recorded its end, while the Store is still
+// open.
+func TestShutdownWaitsForARunningMuxAITurn(t *testing.T) {
+	c, _ := newBareCore(t)
+	asked, release := make(chan struct{}, 1), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // the server notices a gone client only once the body is read
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	var opened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(call(t, c, "muxai.open", nil), &opened)
+	call(t, c, "muxai.add_endpoint", map[string]string{"base_url": srv.URL + "/v1", "model": "m", "key": "sk-test"})
+	// The turn's end is announced before its slot is freed; a slow listener holds it there.
+	c.SetEventHandler(func(data []byte) {
+		var evt map[string]any
+		if _ = json.Unmarshal(data, &evt); evt["type"] == "muxai.turn" {
+			time.Sleep(300 * time.Millisecond)
+		}
+	})
+	call(t, c, "channel.send", map[string]any{"conversation_id": opened.ConversationID, "text": "Hi", "profile_id": "everything"})
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the turn did not reach its provider")
+	}
+	c.Shutdown()
+	if c.muxAIBusy() {
+		t.Fatal("Core stopped while a turn was still ending")
 	}
 }

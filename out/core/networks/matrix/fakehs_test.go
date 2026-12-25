@@ -181,6 +181,14 @@ func (f *fakeHS) serve(w http.ResponseWriter, r *http.Request) {
 		f.addRoom(roomID, []string{user})
 		f.mu.Lock()
 		f.writeJSON(w, 200, map[string]any{"room_id": roomID})
+	case p == "/_matrix/client/v3/joined_rooms":
+		joined := []string{}
+		for id, room := range f.rooms {
+			if f.isMember(room, user) {
+				joined = append(joined, id)
+			}
+		}
+		f.writeJSON(w, 200, map[string]any{"joined_rooms": joined})
 	case strings.HasPrefix(p, "/_matrix/client/v3/profile/"):
 		f.writeJSON(w, 200, map[string]any{"displayname": strings.TrimPrefix(strings.Split(segs[3], ":")[0], "@")})
 	case p == "/_matrix/client/v3/keys/upload":

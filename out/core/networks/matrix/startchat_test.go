@@ -71,6 +71,18 @@ func TestStartChatCreatesOneDirectRoom(t *testing.T) {
 	if err != nil || again.Chat == nil || again.Chat.PortalKey != first.Chat.PortalKey || len(f.created) != 1 {
 		t.Fatalf("second start chat = %+v, %v (created %d)", again, err, len(f.created))
 	}
+	// A direct chat the account has left is passed over: for another one it is still in, or a new one.
+	bobRoom, left := "!bob:"+fakeServer, "!abandoned:"+fakeServer
+	f.addRoom(bobRoom, []string{me, string(bob)})
+	f.addRoom(left, []string{string(bob)})
+	c.meta().Direct[id.RoomID(left)], c.meta().Direct[id.RoomID(bobRoom)] = bob, bob
+	if kept, err := c.ResolveIdentifier(ctx, string(bob), true); err != nil || kept.Chat == nil || string(kept.Chat.PortalKey.ID) != bobRoom || len(f.created) != 1 {
+		t.Fatalf("start chat with a left room = %+v, %v (created %d)", kept, err, len(f.created))
+	}
+	delete(c.meta().Direct, id.RoomID(bobRoom))
+	if fresh, err := c.ResolveIdentifier(ctx, string(bob), true); err != nil || fresh.Chat == nil || string(fresh.Chat.PortalKey.ID) == left || len(f.created) != 2 {
+		t.Fatalf("start chat with only a left room = %+v, %v (created %d)", fresh, err, len(f.created))
+	}
 	if _, err = c.ResolveIdentifier(ctx, me, true); err == nil {
 		t.Fatal("started a chat with myself")
 	}

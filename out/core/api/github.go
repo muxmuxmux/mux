@@ -209,6 +209,7 @@ func (c *Core) setAppVisible(on bool) {
 	}
 	if entered {
 		c.wakeAvatarBackfill()
+		c.importDraftsOnOpen()
 	}
 	for _, a := range c.githubAccounts() {
 		a.SetForeground(on)

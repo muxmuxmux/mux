@@ -337,6 +337,44 @@ func TestPeoplePassWaitsForTheInbox(t *testing.T) {
 	}
 }
 
+// TestForgetPeopleDuringAPass (graph.md "Forget what was learned from"): forgetting the people while a pass runs ends
+// that pass without storing anything of it, and the next pass starts from nothing.
+func TestForgetPeopleDuringAPass(t *testing.T) {
+	ctx := context.Background()
+	pf := newPeopleFixture(t)
+	calls := 0
+	pf.acc.opts.PeopleOn = func() bool {
+		// The second look is the profile query's, after the pass has linked the participants.
+		if calls++; calls == 2 {
+			if pf.relationOf(t, "bob") == "" {
+				t.Error("the pass has not linked anyone yet")
+			}
+			if err := pf.acc.ForgetPeople(ctx); err != nil {
+				t.Error(err)
+			}
+		}
+		return true
+	}
+	if err := pf.acc.PeoplePass(ctx); err != errPaused {
+		t.Fatalf("the forgotten pass = %v", err)
+	}
+	if p := pf.acc.loadPass(ctx); p.Running || p.LastFinished != 0 {
+		t.Fatalf("the forgotten pass was saved again: %+v", p)
+	}
+	if rel := pf.relationOf(t, "bob"); rel != "" {
+		t.Fatalf("bob = %q after forgetting", rel)
+	}
+	if read, _ := pf.s.SourceState(ctx, pf.acc.ID(), "gh/user/bob"); read != "" {
+		t.Fatal("bob's profile was stored after forgetting")
+	}
+	if err := pf.acc.PeoplePass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if pf.relationOf(t, "bob") != store.GitHubDiscussionRelation || pf.identity(t, "bob").DisplayName != "Bob Example" {
+		t.Fatal("the next pass did not learn bob again")
+	}
+}
+
 // TestPeopleSchedule (github.md "Schedule"): the first pass is due at once, then weekly by default,
 // daily or monthly when chosen, never by itself when manual, and Sync now makes one due at once.
 func TestPeopleSchedule(t *testing.T) {

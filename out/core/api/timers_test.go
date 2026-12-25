@@ -90,6 +90,58 @@ func TestTimerTickBacksOffOverdueExactWakeDuringStartup(t *testing.T) {
 	}
 }
 
+// An exact schedule still overdue after a tick ran it does not ask for an alarm in the past, which
+// would fire at once and again (battery.md "Alarms on Android"). A trigger that drops the fired mark
+// keeps the snooze due.
+func TestTimerTickPausesTheAlarmForAnOverdueSchedule(t *testing.T) {
+	clock := newTestClock(time.Date(2031, 3, 4, 2, 0, 0, 0, time.UTC))
+	c, events := newBareCoreWith(t, clock.Now, time.UTC)
+	if _, err := c.Store.DB.ExecContext(c.ctx, `CREATE TRIGGER test_snooze_stays_due AFTER UPDATE OF fired_ts ON most_reminder
+		BEGIN UPDATE most_reminder SET fired_ts = NULL WHERE thread_key = NEW.thread_key; END`); err != nil {
+		t.Fatal(err)
+	}
+	g := groupConversation(t, c, "!one:most.local", "Fords")
+	call(t, c, "reminder.set", map[string]any{"thread_id": fmt.Sprintf("c:%d", g), "due_ts": clock.Now().Add(time.Minute).UnixMilli()})
+	clock.Advance(2 * time.Minute)
+	alarm := func(method string) {
+		t.Helper()
+		var next struct {
+			Due   int64 `json:"due_ts"`
+			Exact bool  `json:"exact"`
+		}
+		if err := json.Unmarshal(call(t, c, method, nil), &next); err != nil || !next.Exact {
+			t.Fatalf("%s: next alarm: %+v, %v", method, next, err)
+		}
+		if wait := time.UnixMilli(next.Due).Sub(clock.Now()); wait != overdueAlarmPause {
+			t.Fatalf("%s: the next alarm is in %v, want %v", method, wait, overdueAlarmPause)
+		}
+	}
+	alarm("timers.tick")
+	// The pass itself tells the platform its next alarm too, and that one must not undo the pause.
+	before := len(events())
+	alarm("timers.tick")
+	alarm("timers.next")
+	told := 0
+	for _, e := range events()[before:] {
+		if e["type"] == "timers.next" {
+			told++
+			if due := int64(e["due_ts"].(float64)); due <= clock.Now().UnixMilli() {
+				t.Fatalf("the pass asked for an alarm %d ms in the past", clock.Now().UnixMilli()-due)
+			}
+		}
+	}
+	if told == 0 {
+		t.Fatal("the pass told the platform no next alarm")
+	}
+	// Another schedule due before that keeps its time; a poll does not count.
+	ms := clock.Now().UnixMilli()
+	pass := alarmPass{ticked: ms, retry: ms + 60_000}
+	dues := []timerDue{{"snooze", ms - 1000, true}, {"github", ms + 5_000, false}, {"send_later", ms + 20_000, true}}
+	if due := pass.pastOverdue(dues); due != ms+20_000 {
+		t.Fatalf("the next alarm is in %d ms, want 20 s", due-ms)
+	}
+}
+
 // TestPollsNeverSetTheExactWake (architecture.md "Timers and wake-ups"): with only background
 // polls due and the app hidden, the core asks for no exact wake-up within the next hour; the polls
 // stay on its own timer loop. A snooze is due work and does set it.

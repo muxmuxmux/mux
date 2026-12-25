@@ -93,4 +93,24 @@ class MapViewTilesTest {
         assertTrue(loads.tiles.containsKey("5/2/2"))
         assertNull(loads.tiles["5/2/2"], "a tile that could not be loaded stays empty")
     }
+
+    @Test
+    fun aLongPanLetsGoOfTheTilesSeenLongestAgo() = runTest {
+        val server = Server()
+        val loads = MapViewTileLoads<String>(backgroundScope, offScreen = 2)
+        val row = (0..5).map { Triple(5, it, 2) }
+        for (tile in row) server.answer(tile).complete("${tile.second}")
+        for (x in 0..3) {
+            loads.show(row.subList(x, x + 2), server.load)
+            runCurrent()
+        }
+        assertEquals(setOf("5/1/2", "5/2/2", "5/3/2", "5/4/2"), loads.tiles.keys.toSet())
+
+        // Back to the start: what is on screen is never let go of, however little is kept.
+        loads.show(row, server.load)
+        runCurrent()
+        assertEquals(row.map { "${it.second}" }, row.map { loads.tiles["5/${it.second}/2"] })
+        assertEquals(2, server.asked.count { it == row[0] }, "a tile let go of loads again")
+        assertEquals(1, server.asked.count { it == row[1] })
+    }
 }

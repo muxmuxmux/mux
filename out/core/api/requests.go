@@ -86,10 +86,16 @@ type RequestView struct {
 
 // requestsRuntime remembers when each account is next read.
 type requestsRuntime struct {
-	mu       sync.Mutex
-	running  bool
+	mu      sync.Mutex
+	running bool
+	// again asks the running read for another round, for accounts made due after it passed them.
+	again    bool
 	next     map[string]time.Time
 	lastRead time.Time
+	// noted makes checking and setting a message request's announced mark one step.
+	noted sync.Mutex
+	// badAvatars are the request pictures' web addresses that hold no usable picture this run.
+	badAvatars sync.Map
 }
 
 func (c *Core) requestPrefs() map[string]string {
@@ -273,17 +279,20 @@ func (c *Core) requestChanged(ctx context.Context, convID int64, request bool) {
 // noteMessageRequestItem announces a message request at its first message that would have notified
 // (requests.md "Notifications"), once per conversation.
 func (c *Core) noteMessageRequestItem(conv *store.Conversation) {
-	key := "notified/" + strconv.FormatInt(conv.ID, 10)
-	prefs := c.requestPrefs()
-	if prefs[key] != "" {
-		return
-	}
-	if err := c.Store.SetPref(c.ctx, requestsScope, key, "1"); err != nil {
+	if !c.markMessageRequestNoted("notified/" + strconv.FormatInt(conv.ID, 10)) {
 		return
 	}
 	v := c.messageRequestView(conv)
 	v.Avatar = c.messageRequestPicture(c.ctx, conv)
 	c.announceRequest(v, conv)
+}
+
+// markMessageRequestNoted sets a message request's announced mark and reports whether this call set
+// it, so two messages arriving at once announce their request once.
+func (c *Core) markMessageRequestNoted(key string) bool {
+	c.requests.noted.Lock()
+	defer c.requests.noted.Unlock()
+	return c.requestPrefs()[key] == "" && c.Store.SetPref(c.ctx, requestsScope, key, "1") == nil
 }
 
 // ---- reading the polled sources ----
@@ -301,11 +310,12 @@ func (c *Core) nextRequestsDue() int64 {
 	return next
 }
 
-// requestsOnOpen reads again when the app comes to the foreground and the last read is old.
+// requestsOnOpen reads again when the app comes to the foreground and the last read is old. A read
+// under way is a new one.
 func (c *Core) requestsOnOpen() {
 	r := &c.requests
 	r.mu.Lock()
-	stale := time.Since(r.lastRead) > requestsOpenGap
+	stale := !r.running && time.Since(r.lastRead) > requestsOpenGap
 	if stale {
 		r.next = map[string]time.Time{}
 	}
@@ -315,11 +325,13 @@ func (c *Core) requestsOnOpen() {
 	}
 }
 
-// pollRequests reads the accounts whose read is due, one run at a time, off the caller's goroutine.
+// pollRequests reads the accounts whose read is due, one run at a time, off the caller's goroutine. A
+// run under way looks at every account once more before it ends.
 func (c *Core) pollRequests() {
 	r := &c.requests
 	r.mu.Lock()
 	if r.running {
+		r.again = true
 		r.mu.Unlock()
 		return
 	}
@@ -331,8 +343,13 @@ func (c *Core) pollRequests() {
 	c.sourcesWG.Add(1)
 	go func() {
 		defer c.sourcesWG.Done()
-		defer func() { r.mu.Lock(); r.running = false; r.mu.Unlock() }()
-		c.readRequests()
+		for more := true; more; {
+			c.readRequests()
+			r.mu.Lock()
+			more = r.again && c.ctx.Err() == nil
+			r.again, r.running = false, more
+			r.mu.Unlock()
+		}
 		c.publishNextTimer()
 	}()
 }
@@ -347,17 +364,18 @@ func (c *Core) readRequests() {
 	read := false
 	for _, acc := range accounts {
 		now := time.Now()
+		// The next read is set before this one, so that a refresh during it, which forgets the times,
+		// makes the account due again.
 		r.mu.Lock()
 		due := !now.Before(r.next[acc.ID])
+		if due {
+			r.next[acc.ID] = now.Add(requestsEvery)
+		}
 		r.mu.Unlock()
 		if !due {
 			continue
 		}
 		reqs, kinds, wait, err := c.fetchRequests(acc)
-		next := now.Add(requestsEvery)
-		if wait {
-			next = now.Add(requestsRetry)
-		}
 		if kinds == nil {
 			// Nothing to read on this account's network.
 			r.mu.Lock()
@@ -365,10 +383,12 @@ func (c *Core) readRequests() {
 			r.mu.Unlock()
 			continue
 		}
-		r.mu.Lock()
-		r.next[acc.ID] = next
-		r.mu.Unlock()
 		if wait {
+			r.mu.Lock()
+			if _, ok := r.next[acc.ID]; ok {
+				r.next[acc.ID] = now.Add(requestsRetry)
+			}
+			r.mu.Unlock()
 			continue
 		}
 		read = true

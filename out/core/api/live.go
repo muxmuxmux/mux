@@ -510,16 +510,21 @@ func (c *Core) stopLeftoverLiveShares(left map[string]liveShareRecord) {
 }
 
 // sendRecordedLiveStops sends the stop of each recorded share, polling until its account is
-// connected or the wait is given up; stopped runs for each stop the network took. A timed share
-// past its end needs no stop: the network ended it at its period, so its record is forgotten.
+// connected or the wait is given up; stopped runs for each stop the network took. A stop the network
+// refuses waits twice as many passes before each next try. A timed share past its end needs no stop:
+// the network ended it at its period, so its record is forgotten.
 func (c *Core) sendRecordedLiveStops(left map[string]liveShareRecord, stopped func()) {
 	deadline := time.Now().Add(liveLeftoverGiveUp)
-	for len(left) > 0 {
+	refused, tryAt := map[string]int{}, map[string]int{}
+	for pass := 0; len(left) > 0; pass++ {
 		for id, r := range left {
 			sender := c.liveSenderFor(r.Network)
 			if sender == nil || r.UntilTS > 0 && time.Now().UnixMilli() >= r.UntilTS {
 				_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
 				delete(left, id)
+				continue
+			}
+			if pass < tryAt[id] {
 				continue
 			}
 			login := c.liveLoginFor(r.Network, r.AccountID)
@@ -535,6 +540,13 @@ func (c *Core) sendRecordedLiveStops(left map[string]liveShareRecord, stopped fu
 				networkid.MessageID(r.Msg))
 			cancel()
 			if err != nil {
+				// Only an answer spaces the tries out: a stop that found no connection goes at the next pass,
+				// so the share ends soon after the phone is back online.
+				var refusal networks.LiveRefusedError
+				if errors.As(err, &refusal) {
+					tryAt[id] = pass + 1<<min(refused[id], 4)
+					refused[id]++
+				}
 				continue
 			}
 			_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")

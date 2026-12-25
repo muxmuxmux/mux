@@ -43,13 +43,21 @@ func emitLive(e LiveEvent) {
 
 // LiveSender sends a live location in one chat: Start with the first point and how long it runs,
 // Update with later points, Stop to end it. Each is called only for a share the user started.
-// UntilStopped is whether Start takes a zero duration: a live location with no end.
+// UntilStopped is whether Start takes a zero duration: a live location with no end. Stop returns a
+// LiveRefusedError when the network answered that it did not take the stop.
 type LiveSender struct {
 	UntilStopped bool
 	Start        func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, lat, lng float64, d time.Duration) (networkid.MessageID, error)
 	Update       func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID, lat, lng float64) error
 	Stop         func(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID) error
 }
+
+// LiveRefusedError is a network's own answer that it did not take a stop, unlike a stop that got no
+// answer, as while the phone is offline.
+type LiveRefusedError struct{ Err error }
+
+func (e LiveRefusedError) Error() string { return e.Err.Error() }
+func (e LiveRefusedError) Unwrap() error { return e.Err }
 
 // LiveSenderOf is the network's live location sender, or nil.
 func LiveSenderOf(network string) *LiveSender {

@@ -659,10 +659,10 @@ func (c *Core) startMuxAIWithContext(session muxai.Session, profileID, text stri
 	}
 	s.egress[turnID] = phonetools.Egress{Provider: prov.Label, Model: model}
 	s.mu.Unlock()
-	go func() {
+	c.goMuxAITurn(func() {
 		defer cancel()
 		c.finishMuxAITurn(run, turn, bp, turn.Run(ctx))
-	}()
+	})
 	return turnID, user.ID, nil
 }
 
@@ -1054,9 +1054,26 @@ func (c *Core) claimMuxAIApprovalLocked(id string, p *muxAIPending) (*muxAIRun, 
 
 func (c *Core) resumeMuxAI(ctx context.Context, run *muxAIRun, p *muxAIPending, d muxai.Decision) {
 	c.wireMuxAIHooks(p.turn)
-	go func() {
+	c.goMuxAITurn(func() {
 		defer run.cancel()
 		c.finishMuxAITurn(run, p.turn, p.brokerP, p.turn.Resume(ctx, p.approval, d))
+	})
+}
+
+// goMuxAITurn runs a turn in the background. Shutdown cancels it and waits for its last card, so the
+// Store is still open for that. Once shutdown no longer admits calls, a turn starts cancelled.
+func (c *Core) goMuxAITurn(turn func()) {
+	c.callMu.Lock()
+	tracked := !c.callsClosed
+	if tracked {
+		c.callWG.Add(1)
+	}
+	c.callMu.Unlock()
+	go func() {
+		if tracked {
+			defer c.callWG.Done()
+		}
+		turn()
 	}()
 }
 

@@ -3,9 +3,13 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -252,6 +256,49 @@ func TestRequestPictureHostsAreRestricted(t *testing.T) {
 	for _, raw := range []string{"https://example.com/a.png", "http://cdn.discordapp.com/a.png", "file:///etc/hosts"} {
 		if _, err := fetchRequestAvatarURL(context.Background(), raw); err == nil {
 			t.Fatalf("%s was fetched", raw)
+		}
+	}
+}
+
+type requestAvatarStatus int
+
+func (s requestAvatarStatus) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: int(s), Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+}
+
+// TestUnusableRequestPicturesAreAskedForOnce: a web address that has no picture, or something that is
+// not one, is not downloaded again at every read. A download that failed on the way is.
+func TestUnusableRequestPicturesAreAskedForOnce(t *testing.T) {
+	c, _ := newBareCore(t)
+	previous := fetchRequestAvatarURL
+	t.Cleanup(func() { fetchRequestAvatarURL = previous })
+	for name, tc := range map[string]struct {
+		data []byte
+		err  error
+		want int
+	}{
+		"gone":           {nil, fmt.Errorf("%w: HTTP status 404", errRequestAvatarGone), 1},
+		"not a picture":  {[]byte("<html></html>"), nil, 1},
+		"failed request": {nil, errors.New("request picture download failed"), 3},
+	} {
+		calls := 0
+		fetchRequestAvatarURL = func(context.Context, string) ([]byte, error) { calls++; return tc.data, tc.err }
+		for range 3 {
+			if got := c.localRequestAvatar(c.ctx, "discord:1", "https://cdn.discordapp.com/avatars/"+strings.ReplaceAll(name, " ", "-")+".png"); got != "" {
+				t.Fatalf("%s: picture %q", name, got)
+			}
+		}
+		if calls != tc.want {
+			t.Errorf("%s: asked for %d times in 3 reads, want %d", name, calls, tc.want)
+		}
+	}
+
+	transport := requestAvatarHTTP.Transport
+	t.Cleanup(func() { requestAvatarHTTP.Transport = transport })
+	for status, gone := range map[int]bool{403: true, 404: true, 410: true, 429: false, 500: false, 503: false} {
+		requestAvatarHTTP.Transport = requestAvatarStatus(status)
+		if _, err := previous(c.ctx, "https://cdn.discordapp.com/a.png"); err == nil || errors.Is(err, errRequestAvatarGone) != gone {
+			t.Errorf("HTTP status %d: %v, gone should be %v", status, err, gone)
 		}
 	}
 }

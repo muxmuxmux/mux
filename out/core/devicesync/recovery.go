@@ -46,7 +46,7 @@ func (n *Node[T]) RetryUnreachable() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, peer := range n.peers {
-		peer.retry = peerRetry{}
+		peer.retry, peer.attachmentRetry = peerRetry{}, peerRetry{}
 	}
 }
 

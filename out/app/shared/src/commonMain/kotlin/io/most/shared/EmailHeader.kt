@@ -30,6 +30,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -102,13 +103,15 @@ internal fun rememberEmailDisplay(api: Api, item: Item): EmailDisplay {
                         EmailDisplay()
                     }
                 }
-                load()
-                api.client.events.collect { event ->
+                // Listening starts before the first read, so a change during it is read too.
+                api.client.events.onSubscription { load() }.collect { event ->
                     when (event.type()) {
-                        "profiles.changed", "graph.changed" -> {
+                        // Another profile may not show these names, so none stays while it is read.
+                        "profiles.changed" -> {
                             value = EmailDisplay()
                             load()
                         }
+                        "graph.changed" -> load()
                         "person.avatars_changed" -> {
                             val changed = event.changedAvatarPeople()
                             if (value.contacts.values.any { it.personId in changed }) load()

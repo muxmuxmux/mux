@@ -5,6 +5,17 @@ enum MacSystemSourcesTests {
     static func main() throws {
         try calendarReadsDoNotWaitForAnotherSource()
         print("Mac calendar reads during another source's sync passed.")
+        photoScansWaitFiveMinutesWhateverTheClockDoes()
+        print("Mac photo scan pause passed.")
+    }
+
+    static func photoScansWaitFiveMinutesWhateverTheClockDoes() {
+        let last = Date(timeIntervalSince1970: 1_000_000)
+        precondition(MacSystemSources.photoScanDue(last: nil, now: last))
+        precondition(!MacSystemSources.photoScanDue(last: last, now: last))
+        precondition(!MacSystemSources.photoScanDue(last: last, now: last + 299))
+        precondition(MacSystemSources.photoScanDue(last: last, now: last + 300))
+        precondition(MacSystemSources.photoScanDue(last: last, now: last - 3_600), "a clock set back held up the scan")
     }
 
     static func calendarReadsDoNotWaitForAnotherSource() throws {

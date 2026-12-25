@@ -4,6 +4,7 @@ package matrix
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,5 +68,30 @@ func TestStopLiveAfterRestart(t *testing.T) {
 	content := last["content"].(map[string]any)
 	if last["sender"] != me || last["state_key"] != me || content["live"] != false || content["timeout"] != float64(15*60*1000) {
 		t.Fatalf("the stop = %+v", last)
+	}
+}
+
+// A share Alice started before a restart ends when she stops it, though this run has seen nothing of
+// it but the stop, which names the event it replaces (location-sharing.md "Matrix").
+func TestPeerStopsAShareFromBeforeTheRestart(t *testing.T) {
+	e, s, _, _ := startExtras(t)
+	var mu sync.Mutex
+	var updates []LiveUpdate
+	e.mc.OnLive = func(u LiveUpdate) { mu.Lock(); updates = append(updates, u); mu.Unlock() }
+	s.c.Disconnect()
+	s.c = newClient(e.mc, s.c.login)
+	stop := func(replaces string) {
+		evt := s.ev(beaconInfoUnstable, alice, map[string]any{"live": false, "timeout": 3_600_000}, alice)
+		if replaces != "" {
+			evt["unsigned"] = map[string]any{"replaces_state": replaces}
+		}
+		s.timeline(teamRoom, evt)
+	}
+	stop("")
+	stop("$share")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(updates) != 1 || updates[0].MessageID != "$share" || !updates[0].Stopped {
+		t.Fatalf("live updates = %+v, want one stop of $share", updates)
 	}
 }

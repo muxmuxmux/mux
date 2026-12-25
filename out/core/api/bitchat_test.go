@@ -69,8 +69,8 @@ func TestBitchatThroughTheCore(t *testing.T) {
 	}
 
 	var st BitchatStatus
-	_ = json.Unmarshal(call(t, c, "bitchat.configure", map[string]any{"enabled": true, "nickname": "Matus"}), &st)
-	if !st.Enabled || !st.Running || st.Nickname != "Matus" || len(st.PeerID) != 16 || st.Mode != "open" {
+	_ = json.Unmarshal(call(t, c, "bitchat.configure", map[string]any{"enabled": true, "nickname": "Alice"}), &st)
+	if !st.Enabled || !st.Running || st.Nickname != "Alice" || len(st.PeerID) != 16 || st.Mode != "open" {
 		t.Fatalf("status after turning on: %+v", st)
 	}
 	me, _ := bitchat.ParsePeerID(st.PeerID)
@@ -107,7 +107,7 @@ func TestBitchatThroughTheCore(t *testing.T) {
 	phone := connectPhone()
 
 	in := &bitchat.Inbox{AccountID: bitchat.AccountID(me), Store: c.Store}
-	if acc, err := c.Store.GetAccount(c.ctx, in.AccountID); err != nil || acc == nil || acc.Network != "bitchat" || acc.RemoteName != "Matus" {
+	if acc, err := c.Store.GetAccount(c.ctx, in.AccountID); err != nil || acc == nil || acc.Network != "bitchat" || acc.RemoteName != "Alice" {
 		t.Fatalf("account %+v, %v", acc, err)
 	}
 
@@ -126,12 +126,12 @@ func TestBitchatThroughTheCore(t *testing.T) {
 	}
 
 	// A private message from the phone opens a DM titled with its nickname and linked to a person.
-	phone.SendPrivate(me, "PHONE-1", "hi Matus")
+	phone.SendPrivate(me, "PHONE-1", "hi Alice")
 	var dmID int64
 	waitUntil(t, func() bool {
 		dmID, _, _ = c.Store.ConversationIDByNativeID(c.ctx, in.DMConversationID(id.PeerID()))
 		items, _ := c.Store.ListItems(c.ctx, dmID, 0, 10)
-		return dmID != 0 && len(items) == 1 && items[0].Summary == "hi Matus"
+		return dmID != 0 && len(items) == 1 && items[0].Summary == "hi Alice"
 	})
 	waitUntil(t, func() bool { return phone.has(func() bool { return phone.status["PHONE-1"] == "delivered" }) })
 	conv, _ := c.Store.GetConversation(c.ctx, dmID)
@@ -175,8 +175,8 @@ func TestBitchatThroughTheCore(t *testing.T) {
 	})
 
 	// A new nickname is announced and kept on the account.
-	call(t, c, "bitchat.configure", map[string]any{"nickname": "Matus F"})
-	if acc, _ := c.Store.GetAccount(c.ctx, in.AccountID); acc.RemoteName != "Matus F" {
+	call(t, c, "bitchat.configure", map[string]any{"nickname": "Alice F"})
+	if acc, _ := c.Store.GetAccount(c.ctx, in.AccountID); acc.RemoteName != "Alice F" {
 		t.Fatalf("account name %q", acc.RemoteName)
 	}
 	if msg := callErr(c, "bitchat.configure", map[string]any{"nickname": "   "}); msg == "" {

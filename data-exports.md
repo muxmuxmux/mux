@@ -118,6 +118,8 @@ the destination profile, selected categories, and permission to import verified 
 chosen folder. Supply the import key in schedule settings. The scheduler skips self-origin files,
 validates each exact archive and target before applying, and leaves unverifiable files untouched.
 Scheduled transfer uses one operation at a time. If both jobs are due, import runs before export.
+A due job that fails is tried again 15 minutes later. When exports keep failing while the archive is
+built or saved, each failure doubles that pause, up to 4 hours. **Export now** does not wait for it.
 
 **Scheduled export** lists detected files with their status, including empty or unreadable files,
 and shows how many verified owned exports to keep. **Export now** runs the scheduled export

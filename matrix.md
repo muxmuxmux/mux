@@ -134,6 +134,9 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 - A room listed in the account's `m.direct` data, or a room with one other member and no name, is a
   `dm` conversation with that person. Any other room is a group, named by its room name, else its
   canonical alias, else its members' names.
+- A change of a room's members, name, photo or topic reads its full state again. In a named group
+  whose state lists more than 1025 people, present or past, a join, a leave or a profile change is
+  applied from its event alone, and the full state is read again after a day, a restart or a gap.
 - **Large rooms start muted:** a group with more than 20 members starts muted on this device, so
   public rooms don't notify; the user can unmute it. The network setting **Mute large rooms by
   default** (on) turns this off.
@@ -194,7 +197,8 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 - `mux` never joins, leaves, kicks, bans or reports, and hides those actions for Matrix. It creates
   a room only for **Start chat** on a person's profile (see [people.md](people.md#connect-and-add)):
   a direct chat (`is_direct`, the person invited, `m.direct` updated), on the user's explicit tap
-  or their first send to that person, never automatically.
+  or their first send to that person, never automatically. A direct chat with them that the account
+  is still in is used instead; `m.direct` can also list ones it has left.
 - **Ignore.** In a direct chat, **Block…** (labelled Ignore) adds the other user to the account's
   `m.ignored_user_list` account data, and **Unblock…** removes them, on the user's tap (see
   [people.md](people.md#on-the-network)). `mux` reads the whole list and writes it back with only that

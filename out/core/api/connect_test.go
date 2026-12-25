@@ -49,11 +49,11 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	ctx := context.Background()
 	accounts := []*store.Account{
 		{ID: "whatsapp:15145550100", Kind: "chat", Network: "whatsapp", LoginID: "15145550100", State: "CONNECTED"},
-		{ID: "telegram:42", Kind: "chat", Network: "telegram", LoginID: "42", RemoteName: "Matus", State: "CONNECTED"},
+		{ID: "telegram:42", Kind: "chat", Network: "telegram", LoginID: "42", RemoteName: "Alice", State: "CONNECTED"},
 		{ID: "signal:abc", Kind: "chat", Network: "signal", LoginID: "abc-uuid", State: "CONNECTED"},
 		{ID: "gmail:me@example.com", Kind: "email", Network: "gmail", LoginID: "me@example.com"},
-		{ID: "github:matus", Kind: "code", Network: "github", LoginID: "matus"},
-		{ID: "reddit:t2_x", Kind: "chat", Network: "reddit", LoginID: "t2_x", RemoteName: "u/matusf"},
+		{ID: "github:alice", Kind: "code", Network: "github", LoginID: "alice"},
+		{ID: "reddit:t2_x", Kind: "chat", Network: "reddit", LoginID: "t2_x", RemoteName: "u/aliceexample"},
 		{ID: "androidcontacts:device", Kind: "contacts", Network: "androidcontacts", LoginID: "x"},
 		{ID: "discord:9", Kind: "chat", Network: "discord", LoginID: "9", State: "LOGGED_OUT"},
 		{ID: "matrix:@alice:example.org", Kind: "chat", Network: "matrix", LoginID: "@alice:example.org", State: "CONNECTED"},
@@ -62,7 +62,7 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 		{ID: "quickshare:device", Kind: "files", Network: "quickshare", LoginID: "device"},
 	}
 	profiles := map[string]remoteProfile{
-		"telegram:42": {username: "@matusf", phone: "+421 900 123 456", name: "Matus Faro"},
+		"telegram:42": {username: "@aliceexample", phone: "+1 613 555 0142", name: "Alice Example"},
 		"signal:abc":  {phone: "+15145550100", username: "alice.01", link: "https://signal.me/#eu/example"},
 	}
 	res, err := c.selfCodesOf(ctx, accounts, profiles)
@@ -85,20 +85,20 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	if by["signal"].Link != "https://signal.me/#eu/example" || by["signal"].Username != "alice.01" {
 		t.Errorf("signal: %+v", by["signal"])
 	}
-	if by["telegram"].Username != "matusf" || by["telegram"].Phone != "+421900123456" {
+	if by["telegram"].Username != "aliceexample" || by["telegram"].Phone != "+16135550142" {
 		t.Errorf("telegram: %+v", by["telegram"])
 	}
-	if by["gmail"].Email != "me@example.com" || by["github"].Username != "matus" || by["reddit"].Username != "matusf" {
+	if by["gmail"].Email != "me@example.com" || by["github"].Username != "alice" || by["reddit"].Username != "aliceexample" {
 		t.Errorf("gmail, github, reddit: %+v %+v %+v", by["gmail"], by["github"], by["reddit"])
 	}
-	if res.Name != "Matus Faro" || strings.Join(res.Phones, ",") != "+15145550100,+421900123456" || strings.Join(res.Emails, ",") != "me@example.com" {
+	if res.Name != "Alice Example" || strings.Join(res.Phones, ",") != "+15145550100,+16135550142" || strings.Join(res.Emails, ",") != "me@example.com" {
 		t.Errorf("all: %q %v %v", res.Name, res.Phones, res.Emails)
 	}
 	if res.PersonID != 0 || res.Avatar != "" {
 		t.Errorf("a self person before any account identity exists: %+v", res)
 	}
 	// The self person (an identity of a logged-in account) names the code and gives its photo.
-	selfIdent := connectIdentity(t, c, "telegram", "42", "Matus F", "")
+	selfIdent := connectIdentity(t, c, "telegram", "42", "Alice E", "")
 	photoHash, err := c.blobs.Put([]byte("self photo fixture"))
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	if res, err = c.selfCodesOf(ctx, accounts, profiles); err != nil {
 		t.Fatal(err)
 	}
-	if res.PersonID != personOf(t, c, selfIdent) || res.Avatar != photo || res.Name != "Matus F" {
+	if res.PersonID != personOf(t, c, selfIdent) || res.Avatar != photo || res.Name != "Alice E" {
 		t.Errorf("self person: %+v", res)
 	}
 	if res.BitchatVerify != "" {
@@ -122,11 +122,11 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	}
 
 	// With Bitchat on, the signed verification code is included and verifies.
-	call(t, c, "bitchat.configure", map[string]any{"enabled": true, "nickname": "Matus"})
+	call(t, c, "bitchat.configure", map[string]any{"enabled": true, "nickname": "Alice"})
 	var self SelfCodes
 	_ = json.Unmarshal(call(t, c, "connect.self", nil), &self)
 	v, err := bitchat.ParseVerifyURL(self.BitchatVerify)
-	if err != nil || !v.Valid(time.Now(), bitchat.VerifyMaxAge) || v.Nickname != "Matus" {
+	if err != nil || !v.Valid(time.Now(), bitchat.VerifyMaxAge) || v.Nickname != "Alice" {
 		t.Fatalf("bitchat code %q: %v", self.BitchatVerify, err)
 	}
 	if st := bitchatStatusOf(t, c); v.Fingerprint() != st.Fingerprint {

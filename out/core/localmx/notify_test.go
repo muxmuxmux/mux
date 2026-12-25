@@ -25,7 +25,7 @@ func (c *fakeClient) FetchMessages(_ context.Context, p bridgev2.FetchMessagesPa
 	}
 	return &bridgev2.FetchMessagesResponse{Forward: true, Messages: []*bridgev2.BackfillMessage{{
 		ConvertedMessage: &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{offerPart()}},
-		Sender:           bridgev2.EventSender{Sender: "saber"},
+		Sender:           bridgev2.EventSender{Sender: "bob"},
 		ID:               "offer1",
 		Timestamp:        time.Now().Add(-2 * time.Minute),
 	}}}, nil
@@ -39,7 +39,7 @@ func offerPart() *bridgev2.ConvertedMessagePart {
 		Content: &event.MessageEventContent{MsgType: event.MsgImage, Body: "https://www.facebook.com/marketplace/item/1/",
 			FileName: "image.jpg", URL: id.ContentURIString("mxc://most.local/" + strings.Repeat("a", 64)), Info: &event.FileInfo{MimeType: "image/jpeg"}},
 		Extra: map[string]any{
-			"com.beeper.meta.full_post_title":   "Saber offered you CA$250",
+			"com.beeper.meta.full_post_title":   "Bob offered you CA$250",
 			"com.beeper.meta.caption_body_text": "Road bike, 54 cm",
 			"external_url":                      "https://www.facebook.com/marketplace/item/1/",
 		},
@@ -73,7 +73,7 @@ func TestNewChatFromBackfillNotifies(t *testing.T) {
 	room := RoomIDFor("fake", key)
 	fb.br.QueueRemoteEvent(fb.login, &simplevent.Message[string]{
 		EventMeta: simplevent.EventMeta{Type: bridgev2.RemoteEventMessage, PortalKey: key, CreatePortal: true,
-			Sender: bridgev2.EventSender{Sender: "saber"}, Timestamp: time.Now().Add(-2 * time.Minute)},
+			Sender: bridgev2.EventSender{Sender: "bob"}, Timestamp: time.Now().Add(-2 * time.Minute)},
 		ID: "offer1",
 		ConvertMessageFunc: func(context.Context, *bridgev2.Portal, bridgev2.MatrixAPI, string) (*bridgev2.ConvertedMessage, error) {
 			return &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{offerPart()}}, nil
@@ -83,7 +83,7 @@ func TestNewChatFromBackfillNotifies(t *testing.T) {
 	if !notified {
 		t.Fatal("the first message of a new chat did not notify")
 	}
-	if summary != "Saber offered you CA$250\nRoad bike, 54 cm" {
+	if summary != "Bob offered you CA$250\nRoad bike, 54 cm" {
 		t.Fatalf("offer summary = %q", summary)
 	}
 	convID, _, _ := fb.st.ConversationIDByNativeID(context.Background(), string(room))
@@ -115,7 +115,7 @@ func TestBatchNotificationPolicy(t *testing.T) {
 	batch(&mautrix.ReqBeeperBatchSend{ForwardIfNoMessages: true, Events: []*event.Event{
 		msg("$old", 3*time.Hour, alice, text("from this morning")),
 		msg("$new", -time.Second, alice, text("still available?")),
-		msg("$notice", -2*time.Second, alice, &event.MessageEventContent{MsgType: event.MsgNotice, Body: "Saber marked the listing as sold"}),
+		msg("$notice", -2*time.Second, alice, &event.MessageEventContent{MsgType: event.MsgNotice, Body: "Bob marked the listing as sold"}),
 		msg("$mine", -3*time.Second, OwnerMXID, text("yes")),
 	}})
 	cases := map[string]bool{"$old": false, "$new": true, "$notice": true, "$mine": false}
@@ -124,7 +124,7 @@ func TestBatchNotificationPolicy(t *testing.T) {
 			t.Errorf("%s notified = %v, want %v", eid, got, want)
 		}
 	}
-	if _, summary := fb.addedItem(t, "$notice"); summary != "Saber marked the listing as sold" {
+	if _, summary := fb.addedItem(t, "$notice"); summary != "Bob marked the listing as sold" {
 		t.Errorf("notice summary = %q", summary)
 	}
 

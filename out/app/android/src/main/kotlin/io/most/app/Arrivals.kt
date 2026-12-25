@@ -23,7 +23,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -54,7 +53,7 @@ object Arrivals {
     private var observer: ContentObserver? = null
     private val pending = Runnable { scanNow() }
     private val queued = AtomicBoolean(false)
-    private val hints = ConcurrentLinkedQueue<JsonObject>()
+    private val hints = ArrivalHints<JsonObject>()
     @Volatile private var app: Context? = null
 
     private fun ctx(context: Context): Context = (app ?: context.applicationContext).also {
@@ -161,15 +160,15 @@ object Arrivals {
             try {
                 val t = tree(c) ?: return@execute
                 val (files, complete) = list(c, t)
-                val sent = ArrayList<JsonObject>()
-                while (true) sent += hints.poll() ?: break
                 AndroidCore.ensureStarted(c)
-                val res = AndroidCore.callBlocking("arrivals.sync", buildJsonObject {
-                    put("files", JsonArray(files))
-                    put("hints", JsonArray(sent))
-                    put("complete", complete)
-                    put("names", namesOn(c))
-                }) as? JsonObject
+                val res = hints.handOver { sent ->
+                    AndroidCore.callBlocking("arrivals.sync", buildJsonObject {
+                        put("files", JsonArray(files))
+                        put("hints", JsonArray(sent))
+                        put("complete", complete)
+                        put("names", namesOn(c))
+                    }) as? JsonObject
+                }
                 val deferred = (res?.get("deferred") as? JsonPrimitive)?.intOrNull ?: 0
                 if (deferred > 0) main.post { schedule(HOLD_RESCAN_MS) }
             } catch (e: Exception) {

@@ -175,7 +175,11 @@ type memberRow struct {
 }
 
 func (s *Store) profileMembers(ctx context.Context) ([]memberRow, error) {
-	rows, err := s.queryer().QueryContext(ctx, `SELECT profile_id, member_key, mode, added_ts FROM most_profile_member ORDER BY added_ts, rowid`)
+	return profileMemberRows(ctx, s.queryer())
+}
+
+func profileMemberRows(ctx context.Context, q readQueryer) ([]memberRow, error) {
+	rows, err := q.QueryContext(ctx, `SELECT profile_id, member_key, mode, added_ts FROM most_profile_member ORDER BY added_ts, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -258,11 +262,9 @@ func (s *Store) UpdateProfile(ctx context.Context, id string, u ProfileSettings)
 		}
 		p.Outside = *u.Outside
 	}
-	sched := ""
+	sched, ts := "", now()
 	if u.Schedule != nil {
 		p.Schedule = *u.Schedule
-		// A changed schedule summarises only what is held from now on.
-		p.SummaryTS = now()
 	}
 	if err = ValidateWindows(p.Schedule); err != nil {
 		return nil, err
@@ -271,10 +273,15 @@ func (s *Store) UpdateProfile(ctx context.Context, id string, u ProfileSettings)
 		b, _ := json.Marshal(p.Schedule)
 		sched = string(b)
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE most_profile SET name = ?, icon = ?, color = ?, notify = ?, muted_until = ?,
-		schedule = ?, outside = ?, summary_ts = ?, updated_ts = ? WHERE id = ?`,
-		p.Name, p.Icon, p.Color, p.Notify, p.MutedUntil, sched, p.Outside, p.SummaryTS, now(), id)
-	if err != nil {
+	set := `name = ?, icon = ?, color = ?, notify = ?, muted_until = ?, schedule = ?, outside = ?, updated_ts = ?`
+	args := []any{p.Name, p.Icon, p.Color, p.Notify, p.MutedUntil, sched, p.Outside, ts}
+	if u.Schedule != nil {
+		// A changed schedule summarises only what is held from now on. Any other change leaves
+		// summary_ts alone: a summary may have been recorded since the profile was read.
+		set += `, summary_ts = ?`
+		args = append(args, ts)
+	}
+	if _, err = s.DB.ExecContext(ctx, `UPDATE most_profile SET `+set+` WHERE id = ?`, append(args, id)...); err != nil {
 		return nil, err
 	}
 	return s.GetProfile(ctx, id)
@@ -553,18 +560,21 @@ func (s *Store) ExcludeThread(ctx context.Context, threadID, profileID string, e
 	return tx.Commit()
 }
 
-// ReanchorProfileKeys moves person keys whose anchor identity was split off a person to the key that
-// stayed (people.md "Profiles").
-func (s *Store) ReanchorProfileKeys(ctx context.Context, offKeys map[string]bool, stayKey string) error {
-	all, err := s.profileMembers(ctx)
+// ReanchorPersonKeys moves what is kept by a person key whose identity was split off a person to the
+// key that stayed: hub pins (data-model.md) and profile members, assignments and exclusions
+// (people.md "Profiles"). It writes in tx, so it is saved with the split or not at all.
+func (s *Store) ReanchorPersonKeys(ctx context.Context, tx *sql.Tx, offKeys map[string]bool, stayKey string) error {
+	if err := reanchorPins(ctx, tx, offKeys, stayKey); err != nil {
+		return err
+	}
+	return reanchorProfileKeys(ctx, tx, offKeys, stayKey)
+}
+
+func reanchorProfileKeys(ctx context.Context, tx *sql.Tx, offKeys map[string]bool, stayKey string) error {
+	all, err := profileMemberRows(ctx, tx)
 	if err != nil {
 		return err
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	for _, m := range all {
 		if !offKeys[m.key] {
 			continue
@@ -577,7 +587,7 @@ func (s *Store) ReanchorProfileKeys(ctx context.Context, offKeys map[string]bool
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // ---- membership ----

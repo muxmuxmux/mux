@@ -90,7 +90,15 @@ func TestExpiredStatusMediaStartupKeepsSharedAndRecentBlobs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "unknown-store"), []byte("fictional opaque store"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	report, _, err := scanExpiredStatusMedia(ctx, main, dir, now)
+	report, found, err := scanExpiredStatusMedia(ctx, main, dir, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The unknown store alone keeps every blob, so the databases are not read for it.
+	if want := (statusMediaReport{Candidates: 3, Unclassified: 1}); report != want || len(found) != 0 {
+		t.Fatalf("a scan that can remove nothing = %+v with %d blobs, want %+v", report, len(found), want)
+	}
+	report, _, err = scanExpiredStatusMedia(ctx, main, dir, now, true)
 	if err != nil {
 		t.Fatal(err)
 	}

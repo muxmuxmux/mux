@@ -108,7 +108,7 @@ func TestRefreshPlaceholders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	n, err := s.RefreshPlaceholders(ctx, func(string, []byte) (string, string, bool) {
+	n, err := s.RefreshPlaceholders(ctx, "", func(string, []byte) (string, string, bool) {
 		return KindPending, "Waiting for this message from WhatsApp", true
 	})
 	if err != nil || n != 1 {

@@ -34,15 +34,14 @@ object Alarms {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     /**
-     * Sets (or with 0, cancels) the one alarm for the core's next due time. A wake-up the core marks
-     * not [exact] (a stretched connection check, battery.md "Alarms on Android") is inexact, so
-     * Android may batch it with other apps' wake-ups.
+     * A timers.next event: sets (or with 0, cancels) the one alarm for the core's next due time. A
+     * wake-up the core marks not exact (a stretched connection check, battery.md "Alarms on Android")
+     * is inexact, so Android may batch it with other apps' wake-ups.
      */
-    fun schedule(context: Context, dueTs: Long, exact: Boolean = true) {
-        alarmSchedule.schedule(dueTs, exact) { due, isExact ->
+    fun onNextEvent(context: Context, evt: JsonObject) =
+        alarmSchedule.onEvent(evt.long("due_ts") ?: 0, evt.exact()) { due, isExact ->
             applySchedule(context, due, isExact)
         }
-    }
 
     private fun applySchedule(context: Context, dueTs: Long, exact: Boolean): Boolean {
         val am = context.getSystemService(AlarmManager::class.java) ?: return false
@@ -83,9 +82,13 @@ object Alarms {
         withContext(Dispatchers.Main) { TimerTickJob.enqueue(context) }
     }
 
-    fun onNextEvent(context: Context, evt: JsonObject) = schedule(context, evt.long("due_ts") ?: 0, evt.exact())
-
     private fun JsonObject.exact() = (this["exact"] as? JsonPrimitive)?.content != "false"
+
+    /** The core's next wake as it stands now. */
+    private fun readNext(): Pair<Long, Boolean> {
+        val res = AndroidCore.callBlocking("timers.next", JsonObject(emptyMap())) as? JsonObject
+        return (res?.long("due_ts") ?: 0) to (res?.exact() ?: true)
+    }
 
     private val tickLock = Mutex()
 
@@ -96,11 +99,12 @@ object Alarms {
         alarmSchedule.invalidate()
         AndroidCore.ensureStarted(context)
         reportAnalyzerOpportunity(context)
+        val pass = alarmSchedule.beginPass(System.currentTimeMillis())
         val res = AndroidCore.callBlocking("timers.tick", JsonObject(emptyMap())) as? JsonObject
         val startupPending = (res?.get("startup_pending") as? JsonPrimitive)?.booleanOrNull == true
-        alarmSchedule.completeTick(startupPending, res?.long("due_ts") ?: 0, res?.exact() ?: true) { due, exact ->
-            applySchedule(context, due, exact)
-        }
+        alarmSchedule.completeTick(
+            pass, startupPending, res?.long("due_ts") ?: 0, res?.exact() ?: true, System.currentTimeMillis(), ::readNext,
+        ) { due, exact -> applySchedule(context, due, exact) }
     }
 
     internal fun retryHandoff(context: Context) {
@@ -112,8 +116,7 @@ object Alarms {
     /** At service start: arm for whatever the core already has scheduled. */
     fun refresh(context: Context) {
         try {
-            val res = AndroidCore.callBlocking("timers.next", JsonObject(emptyMap())) as? JsonObject
-            schedule(context, res?.long("due_ts") ?: 0, res?.exact() ?: true)
+            alarmSchedule.follow(::readNext) { due, exact -> applySchedule(context, due, exact) }
         } catch (e: Exception) {
             Log.w(TAG, "Could not read the next timer", e)
         }

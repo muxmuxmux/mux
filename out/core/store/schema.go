@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 78
+const schemaVersion = 79
 
 const providerFactRevisionVersion = 47
 
@@ -1269,7 +1269,23 @@ CREATE INDEX IF NOT EXISTS most_item_own_unread_idx ON most_item(conversation_id
 CREATE INDEX IF NOT EXISTS most_gphotos_photo_unsized_idx ON most_gphotos_photo(media_path) WHERE size = 0;
 CREATE INDEX IF NOT EXISTS most_tracking_source_item_idx ON most_tracking_source(item_native_id);
 `,
+	// v79: the server UID of each stored email, so the search for messages the server deleted reads
+	// no email content. EmailUIDValiditySQL and EmailUIDSQL repeat these expressions for the queries.
+	`
+CREATE INDEX IF NOT EXISTS most_item_email_uid_idx ON most_item(account_id,
+	(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.uid_validity') END),
+	(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.uid') END),
+	conversation_id) WHERE kind = 'email';
+`,
 }
+
+// EmailUIDValiditySQL and EmailUIDSQL are a stored email's UIDVALIDITY and UID, NULL when the message
+// has none or its content is not JSON. A query must use them as they are for SQLite to use
+// most_item_email_uid_idx (v79).
+const (
+	EmailUIDValiditySQL = `(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.uid_validity') END)`
+	EmailUIDSQL         = `(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.uid') END)`
+)
 
 // personMarksSchema is the user-curated person marks, forgotten identities and the person action
 // history (data-model.md "Person marks"). Marks name identities by (network, native_id) so they

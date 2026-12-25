@@ -4,8 +4,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 // A client's chat (mcp-server.md "Clients"). Fictional clients and documentation addresses only.
@@ -53,6 +56,32 @@ class McpClientScreenOffscreenTest {
             panel.click("Rotate credential")
             assertTrue(panel.shows("example-credential"))
             assertTrue(panel.mentions("\"url\": \"https://192.0.2.10:47630/mcp\""))
+        }
+    }
+
+    @Test
+    fun aLoadThatWorksClearsOnlyTheLoadError() {
+        val pushed = MutableSharedFlow<JsonObject>(extraBufferCapacity = 16)
+        var loads = false
+        val core = Core()
+        val api = Api(object : CoreClient {
+            override val events = pushed
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when {
+                method == "mcp.client.rotate" -> throw CoreError("Rotation refused")
+                method == "mcp.activity" && !loads -> throw CoreError("The activity could not be read")
+                else -> core.call(method, params)
+            }
+        })
+        MuxOffscreenPanel.test({ McpClientScreen(api, "c1") {} }) { panel ->
+            assertTrue(panel.shows("The activity could not be read"))
+            panel.click("More")
+            panel.click("Rotate credential")
+            assertTrue(panel.shows("Rotation refused"))
+            loads = true
+            assertTrue(pushed.tryEmit(buildJsonObject { put("type", "mcp.clients") }))
+            panel.frame()
+            assertFalse(panel.shows("The activity could not be read"))
+            assertTrue(panel.shows("Rotation refused"), "a reload does not hide a failed action")
         }
     }
 }

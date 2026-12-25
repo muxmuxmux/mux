@@ -226,7 +226,12 @@ func TestProfileChangesAreAllOrNothing(t *testing.T) {
 		{"assign", func() error { return s.AssignThread(ctx, pid, personal.ID) }},
 		{"exclude", func() error { return s.ExcludeThread(ctx, pid, work.ID, true) }},
 		{"reanchor", func() error {
-			return s.ReanchorProfileKeys(ctx, map[string]bool{PersonPinKey("whatsapp", "4917"): true}, PersonPinKey("whatsapp", "4918"))
+			tx, err := s.DB.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			return s.ReanchorPersonKeys(ctx, tx, map[string]bool{PersonPinKey("whatsapp", "4917"): true}, PersonPinKey("whatsapp", "4918"))
 		}},
 	} {
 		if err := c.run(); err == nil {
@@ -286,6 +291,34 @@ func TestProfileSettingsAndOrder(t *testing.T) {
 	}
 	if err = s.SetAccountMember(ctx, GlobalProfile, "x", true); err == nil {
 		t.Fatal("Global got a member")
+	}
+}
+
+// TestProfileSettingsKeepTheSummaryTime: a setting saved while a summary is recorded does not write
+// the summary time it read back; only a changed schedule starts it again.
+func TestProfileSettingsKeepTheSummaryTime(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	p, err := s.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetProfileSummaryTS(ctx, p.ID, 5000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(`CREATE TRIGGER no_summary_write BEFORE UPDATE OF summary_ts ON most_profile
+		BEGIN SELECT RAISE(ABORT, 'the summary time was written'); END`); err != nil {
+		t.Fatal(err)
+	}
+	color := "green"
+	if p, err = s.UpdateProfile(ctx, p.ID, ProfileSettings{Color: &color}); err != nil || p.Color != "green" || p.SummaryTS != 5000 {
+		t.Fatalf("after a colour change: %+v, %v", p, err)
+	}
+	if _, err = s.DB.Exec(`DROP TRIGGER no_summary_write`); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = s.UpdateProfile(ctx, p.ID, ProfileSettings{Schedule: &[]Window{}}); err != nil || p.SummaryTS <= 5000 {
+		t.Fatalf("after a schedule change: %+v, %v", p, err)
 	}
 }
 

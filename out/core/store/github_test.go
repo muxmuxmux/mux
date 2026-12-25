@@ -10,22 +10,22 @@ import (
 )
 
 func TestGitHubNativeIDAndRepoKeys(t *testing.T) {
-	ref := GitHubThreadRef{AccountID: "github:matus", Owner: "Initech", Repo: "API", Type: "pull", Number: 412}
+	ref := GitHubThreadRef{AccountID: "github:alice", Owner: "Initech", Repo: "API", Type: "pull", Number: 412}
 	id := ref.NativeID()
-	if id != "github:matus/initech/api/pull/412" {
+	if id != "github:alice/initech/api/pull/412" {
 		t.Fatalf("native id = %q", id)
 	}
 	got, ok := ParseGitHubNativeID(id)
-	if !ok || got.FullName() != "initech/api" || got.Number != 412 || got.Type != "pull" || got.AccountID != "github:matus" {
+	if !ok || got.FullName() != "initech/api" || got.Number != 412 || got.Type != "pull" || got.AccountID != "github:alice" {
 		t.Fatalf("parsed = %+v %v", got, ok)
 	}
-	for _, bad := range []string{"gmail:x/thread/1", "github:matus/a/b/commit/1", "github:matus/a/b/issue/x", "github:matus/a/issue/1"} {
+	for _, bad := range []string{"gmail:x/thread/1", "github:alice/a/b/commit/1", "github:alice/a/b/issue/x", "github:alice/a/issue/1"} {
 		if _, ok := ParseGitHubNativeID(bad); ok {
 			t.Fatalf("%q parsed", bad)
 		}
 	}
-	acc, owner, name, ok := ParseRepoKey(RepoKey("github:matus", "Initech", "*"))
-	if !ok || acc != "github:matus" || owner != "initech" || name != "*" {
+	acc, owner, name, ok := ParseRepoKey(RepoKey("github:alice", "Initech", "*"))
+	if !ok || acc != "github:alice" || owner != "initech" || name != "*" {
 		t.Fatalf("repo key = %q %q %q %v", acc, owner, name, ok)
 	}
 }
@@ -52,23 +52,23 @@ func ghConv(t *testing.T, s *Store, account, owner, repo string, n int, unread b
 func TestRepoMembersClaimGitHubThreads(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
-	_ = s.UpsertAccount(ctx, &Account{ID: "github:matus", Kind: "code", Network: GitHubNetwork, LoginID: "matus"})
-	_ = s.UpsertAccount(ctx, &Account{ID: "github:matus-work", Kind: "code", Network: GitHubNetwork, LoginID: "matus-work"})
-	api := ghConv(t, s, "github:matus-work", "initech", "api", 1, true)
-	web := ghConv(t, s, "github:matus-work", "initech", "web", 2, false)
-	own := ghConv(t, s, "github:matus", "matus", "most", 3, true)
+	_ = s.UpsertAccount(ctx, &Account{ID: "github:alice", Kind: "code", Network: GitHubNetwork, LoginID: "alice"})
+	_ = s.UpsertAccount(ctx, &Account{ID: "github:alice-work", Kind: "code", Network: GitHubNetwork, LoginID: "alice-work"})
+	api := ghConv(t, s, "github:alice-work", "initech", "api", 1, true)
+	web := ghConv(t, s, "github:alice-work", "initech", "web", 2, false)
+	own := ghConv(t, s, "github:alice", "alice", "most", 3, true)
 	// The same initech repo seen from the personal account is a different conversation.
-	personalAPI := ghConv(t, s, "github:matus", "initech", "api", 4, false)
+	personalAPI := ghConv(t, s, "github:alice", "initech", "api", 4, false)
 
 	work, _ := s.CreateProfile(ctx, "Work", "briefcase", "blue")
 	personal, _ := s.CreateProfile(ctx, "Personal", "house", "green")
-	if err := s.SetRepoMember(ctx, work.ID, "github:matus-work", "Initech", "*", true); err != nil {
+	if err := s.SetRepoMember(ctx, work.ID, "github:alice-work", "Initech", "*", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetRepoMember(ctx, personal.ID, "github:matus", "matus", "most", true); err != nil {
+	if err := s.SetRepoMember(ctx, personal.ID, "github:alice", "alice", "most", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetRepoMember(ctx, GlobalProfile, "github:matus", "matus", "most", true); err == nil {
+	if err := s.SetRepoMember(ctx, GlobalProfile, "github:alice", "alice", "most", true); err == nil {
 		t.Fatal("Global took a member")
 	}
 
@@ -94,12 +94,12 @@ func TestRepoMembersClaimGitHubThreads(t *testing.T) {
 
 	// The profile's members list the repository with its account.
 	p, _ := s.GetProfile(ctx, work.ID)
-	if len(p.Members) != 1 || p.Members[0].Repo != "initech/*" || p.Members[0].AccountID != "github:matus-work" {
+	if len(p.Members) != 1 || p.Members[0].Repo != "initech/*" || p.Members[0].AccountID != "github:alice-work" {
 		t.Fatalf("members = %+v", p.Members)
 	}
 
 	// An organization member outranks another profile's member of the whole account: not ambiguous.
-	if err = s.SetAccountMember(ctx, personal.ID, "github:matus-work", true); err != nil {
+	if err = s.SetAccountMember(ctx, personal.ID, "github:alice-work", true); err != nil {
 		t.Fatal(err)
 	}
 	matches, err := s.ProfileMatches(ctx, work.ID)
@@ -115,19 +115,19 @@ func TestRepoMembersClaimGitHubThreads(t *testing.T) {
 	if out := matches[0].Outranks; len(out) != 1 || out[0] != personal.ID {
 		t.Fatalf("outranks = %v", out)
 	}
-	if sc := matches[0].Scopes; len(sc) != 1 || sc[0] != "repo:github:matus-work/initech/*" {
+	if sc := matches[0].Scopes; len(sc) != 1 || sc[0] != "repo:github:alice-work/initech/*" {
 		t.Fatalf("scopes = %v", sc)
 	}
 
 	// The hub filters to one repository or a whole owner.
-	threads, err := s.ListThreads(ctx, HubFilter{Repos: []string{RepoKey("github:matus-work", "initech", "api")}})
+	threads, err := s.ListThreads(ctx, HubFilter{Repos: []string{RepoKey("github:alice-work", "initech", "api")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(threads) != 1 || threads[0].ConversationID != api || len(threads[0].GitHubRepos) != 1 || threads[0].GitHubRepos[0] != "initech/api" {
 		t.Fatalf("repo filter = %+v", threads)
 	}
-	threads, _ = s.ListThreads(ctx, HubFilter{Repos: []string{"repo:github:matus-work/initech/*"}})
+	threads, _ = s.ListThreads(ctx, HubFilter{Repos: []string{"repo:github:alice-work/initech/*"}})
 	if len(threads) != 2 {
 		t.Fatalf("owner filter = %d threads", len(threads))
 	}
@@ -137,16 +137,16 @@ func TestRepoMembersClaimGitHubThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(repos) != 4 || repos[0].Repo != "initech/api" || repos[0].AccountID != "github:matus-work" || repos[0].UnreadThreads != 1 {
+	if len(repos) != 4 || repos[0].Repo != "initech/api" || repos[0].AccountID != "github:alice-work" || repos[0].UnreadThreads != 1 {
 		t.Fatalf("repos = %+v", repos[0])
 	}
 	// Personal has the rest of the work account; initech is Work's.
 	repos, _ = s.GitHubRepos(ctx, "", personal.ID)
-	if len(repos) != 1 || repos[0].Repo != "matus/most" {
+	if len(repos) != 1 || repos[0].Repo != "alice/most" {
 		t.Fatalf("personal repos = %d", len(repos))
 	}
 	conv, _ := s.GetConversation(ctx, own)
-	if conv.GitHubRepo != "matus/most" {
+	if conv.GitHubRepo != "alice/most" {
 		t.Fatalf("github_repo = %q", conv.GitHubRepo)
 	}
 }

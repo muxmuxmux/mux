@@ -6,7 +6,7 @@ import kotlin.test.assertNull
 
 /** Scope notes and conflict explanations (views.md "Profile editor", "Matches and ambiguity"). */
 class ProfileScopesTest {
-    private val gh = "github:matus"
+    private val gh = "github:alice"
     private val words = ScopeWords { id -> if (id == gh) "GitHub" else "WhatsApp · +1 613…" }
     private fun acct(id: String) = ProfileMember(key = "acct:$id", mode = "include", accountId = id)
     private fun repo(r: String) = ProfileMember(key = "repo:$gh/$r", mode = "include", accountId = gh, repo = r)

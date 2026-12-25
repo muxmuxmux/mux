@@ -145,11 +145,39 @@ func TestEmailThreadMosaic(t *testing.T) {
 	if _, _, br = cells(); !near(br, green) {
 		t.Fatalf("alice's cell = %v", br)
 	}
-	// The thread becomes a person's: the mosaic goes.
+	// A picture that could not be saved is made again at the next look.
+	failWrites := func(on bool) {
+		t.Helper()
+		q := `DROP TRIGGER fail_avatar`
+		if on {
+			q = `CREATE TRIGGER fail_avatar BEFORE UPDATE OF avatar ON most_conversation BEGIN SELECT RAISE(ABORT, 'disk full'); END`
+		}
+		if _, err := c.Store.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	second := avatar()
+	if _, err = c.Store.DB.Exec(`UPDATE most_person SET avatar = ? WHERE id = ?`, pic(blue), persons["alice@mail.example"]); err != nil {
+		t.Fatal(err)
+	}
+	failWrites(true)
+	if n := c.refreshEmailMosaics(ctx); n != 0 || avatar() != second {
+		t.Fatalf("a failed write changed %d", n)
+	}
+	failWrites(false)
+	if n := c.refreshEmailMosaics(ctx); n != 1 || avatar() == second {
+		t.Fatalf("after a failed write: changed %d", n)
+	}
+	// The thread becomes a person's: the mosaic goes, also after a write that failed.
 	pid := persons["carol@mail.example"]
 	if err = c.Store.SetConversationThread(ctx, conv, "person", &pid); err != nil {
 		t.Fatal(err)
 	}
+	failWrites(true)
+	if n := c.refreshEmailMosaics(ctx); n != 0 || avatar() == "" {
+		t.Fatalf("a failed removal changed %d", n)
+	}
+	failWrites(false)
 	if n := c.refreshEmailMosaics(ctx); n != 1 || avatar() != "" {
 		t.Fatalf("person thread: changed %d, avatar %q", n, avatar())
 	}

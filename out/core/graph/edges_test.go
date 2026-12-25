@@ -450,3 +450,35 @@ func TestCommunitiesMergeTheBestPairEachTime(t *testing.T) {
 		}
 	}
 }
+
+// TestLargeEmployerLinksNobody: people whose cards name a company of more than 50 people are found
+// under it, and are not linked to each other (graph.md "Edge kinds").
+func TestLargeEmployerLinksNobody(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	var cards []ContactCard
+	ids := map[string][]int64{}
+	add := func(company string, count int) {
+		for i := range count {
+			native := fmt.Sprintf("device/%s%d", company, i)
+			ids[company] = append(ids[company], f.person(fmt.Sprintf("%s person %d", company, i), "card", "androidcontacts/"+native))
+			cards = append(cards, ContactCard{NativeID: native, Company: company})
+		}
+	}
+	add("Initech", maxGroupSize)
+	add("Globex", maxGroupSize+1)
+	f.ingest(cards...)
+	n, err := f.g.networkOf(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if small := ids["Initech"]; n.edges[pairOf(small[0], small[1])] == nil {
+		t.Error("colleagues at a company on 50 cards are not linked")
+	}
+	if large := ids["Globex"]; n.edges[pairOf(large[0], large[1])] != nil {
+		t.Error("people at a company on 51 cards are linked")
+	}
+	if len(n.orgs["Globex"]) != maxGroupSize+1 {
+		t.Errorf("%d people found at the large company", len(n.orgs["Globex"]))
+	}
+}

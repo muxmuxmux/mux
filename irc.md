@@ -22,7 +22,7 @@ AGPL. It is pinned in `out/deps.lock`.
 
 Each login is one account, `irc:<nick>@<server>` (for a bouncer, `irc:<username>@<bouncer>`), named
 "<nick> on <network>", where the network is the server's `NETWORK` name (for example
-"matus on Libera.Chat"). Several accounts can run at once, on different servers or with different
+"alice on Libera.Chat"). Several accounts can run at once, on different servers or with different
 nicks.
 
 The sign-in methods, each one user input step in the generic login UI (see

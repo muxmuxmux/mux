@@ -54,6 +54,7 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 	for roomID := range resp.Rooms.Leave {
 		c.saveGroupRosterProof(ctx, roomID, nil)
 		c.forgetRoom(roomID)
+		c.forgetBig(roomID)
 	}
 	for roomID, room := range resp.Rooms.Join {
 		if room == nil {
@@ -86,6 +87,9 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 		}
 		key := c.portalKey(roomID)
 		latest := latestMessageTS(evts)
+		if room.Timeline.Limited {
+			c.forgetBig(roomID) // member changes may be missing
+		}
 		if initial || room.Timeline.Limited {
 			// A first sight, or a gap: resync the chat; bridgev2 backfills what it is missing, from
 			// the bundled timeline on a first sight and from the homeserver after a gap.
@@ -104,6 +108,7 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 			continue
 		}
 		stateChanged := false
+		var members []*event.Event
 		for _, evt := range evts {
 			if evt.StateKey != nil {
 				if isBeaconInfo(evt.Type.Type) {
@@ -113,7 +118,9 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 					c.handleCall(key, evt, true)
 				}
 				switch evt.Type.Type {
-				case event.StateMember.Type, event.StateRoomName.Type, event.StateRoomAvatar.Type, event.StateTopic.Type:
+				case event.StateMember.Type:
+					members = append(members, evt)
+				case event.StateRoomName.Type, event.StateRoomAvatar.Type, event.StateTopic.Type:
 					stateChanged = true
 				}
 				continue
@@ -121,10 +128,14 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 			c.handleTimelineEvent(ctx, key, evt)
 		}
 		// After a gap the resync above already reads the room's state anew.
-		if stateChanged && !room.Timeline.Limited {
+		if (stateChanged || len(members) > 0) && !room.Timeline.Limited {
+			getInfo := c.GetChatInfo
+			if !stateChanged {
+				getInfo = c.memberChangeInfo(roomID, members)
+			}
 			c.queue(&simplevent.ChatResync{
 				EventMeta:       simplevent.EventMeta{Type: bridgev2.RemoteEventChatResync, PortalKey: key},
-				GetChatInfoFunc: c.GetChatInfo,
+				GetChatInfoFunc: getInfo,
 			})
 		}
 		for _, evt := range present(room.Ephemeral.Events) {

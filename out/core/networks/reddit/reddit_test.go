@@ -143,9 +143,9 @@ func message(evtID, sender, body string, ts int64, extra map[string]any) map[str
 func (f *fakeReddit) state(room string) []map[string]any {
 	switch room {
 	case dmRoom:
-		return []map[string]any{member(me, "matus"), member(alice, "alice_r")}
+		return []map[string]any{member(me, "frank"), member(alice, "alice_r")}
 	case channelRoom:
-		return []map[string]any{member(me, "matus"), member(alice, "alice_r"), member(bob, "bob_r"),
+		return []map[string]any{member(me, "frank"), member(alice, "alice_r"), member(bob, "bob_r"),
 			{"type": "m.room.name", "state_key": "", "sender": alice, "event_id": "$n", "origin_server_ts": 1, "content": map[string]any{"name": "r/golang chat"}},
 			{"type": "com.reddit.chat.type", "state_key": "", "sender": alice, "event_id": "$t", "origin_server_ts": 1, "content": map[string]any{"type": "subreddit_channel"}}}
 	}
@@ -201,7 +201,7 @@ func (f *fakeReddit) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.HasPrefix(p, "/_matrix/client/v3/profile/"):
 		user, _ := strings.CutPrefix(p, "/_matrix/client/v3/profile/")
-		names := map[string]string{me: "matus", alice: "alice_r", bob: "bob_r"}
+		names := map[string]string{me: "frank", alice: "alice_r", bob: "bob_r"}
 		f.writeJSON(w, 200, map[string]any{"displayname": names[user]})
 	case p == "/_matrix/client/v3/sync":
 		f.syncs++
@@ -367,11 +367,11 @@ func TestLoginSyncAndSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ul.ID != "t2_me" || ul.RemoteName != "u/matus" {
+	if ul.ID != "t2_me" || ul.RemoteName != "u/frank" {
 		t.Fatalf("login = %s %q", ul.ID, ul.RemoteName)
 	}
 	meta := ul.Metadata.(*UserLoginMetadata)
-	if meta.Cookies["reddit_session"] != "good" || meta.Cookies["session_tracker"] == "" || meta.DeviceID != "DEV1" || meta.Username != "matus" {
+	if meta.Cookies["reddit_session"] != "good" || meta.Cookies["session_tracker"] == "" || meta.DeviceID != "DEV1" || meta.Username != "frank" {
 		t.Fatalf("metadata = %+v", meta)
 	}
 
