@@ -1,0 +1,65 @@
+{
+  "description": "Create one ongoing Matter in the active profile. First search for the same affair. Include exact source connections if available. An incoming turn must attach the original evidence.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "content": {
+        "type": "string",
+        "maxLength": 16000
+      },
+      "summary": {
+        "type": "string",
+        "maxLength": 280
+      },
+      "next_action": {
+        "type": "string",
+        "maxLength": 1000
+      },
+      "add_links": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "message",
+                "email",
+                "person",
+                "event",
+                "tracking"
+              ]
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "conversation_id": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "profile_id",
+      "title"
+    ],
+    "additionalProperties": false
+  }
+}
