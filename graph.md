@@ -431,7 +431,8 @@ story view receipts enabled and Incognito off.
   zone, or in a zone the phone does not know, is read in the phone's zone. An attendee email matches saved email
   identities and contact-card addresses when they resolve to a single person. A repeating event
   counts by its first instance. A cancelled event is left out, and an event that two feeds list is
-  one event. Removing a feed deletes what it gave.
+  one event. Removing a feed deletes what it gave. After **Forget what was learned from**
+  Calendar feeds, the next hourly fetch reads each whole feed again.
 - **Crossing with people.** An event is one `event` entity, keyed by its link or by its title and
   day. Its people are everyone with an `attends` claim on it, everyone attending its calendar event
   and attendees of a feed's event. Each upcoming event (the coming 7 days) that a person attends is
@@ -1356,7 +1357,7 @@ is sent anywhere.
 | `group` | Both are members of the same group chat, or of the same group on an account's roster (see [directory.md](directory.md#rosters)), with at most 50 members; a group either left counts for the time they were both in it | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
 | `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it), including email the history pass read only the headers of (see [directory.md](directory.md#history-pass)) | 0.5 per email, at most 3 |
 | `meeting` | Both attend the same device calendar event, unless it was cancelled or the user declined it, including events the history pass counted (see [directory.md](directory.md#history-pass)) | 1 per event, at most 4 |
-| `org` | Both work at the same `org` (card company) | 1.5 |
+| `org` | Both work at the same `org` (card company), a company on at most 50 people | 1.5 |
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
 | `gh_thread` | Authored activity in the same GitHub issue or pull request that the authenticated account also took part in (at most 10 writers for edges) | 0.25 per thread, at most 1.5 |

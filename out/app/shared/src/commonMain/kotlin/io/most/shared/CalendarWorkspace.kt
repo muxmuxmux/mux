@@ -330,8 +330,12 @@ internal fun calendarGridAnchor(
     oldScale: Float, newScale: Float, scroll: Float, oldCentroid: Float, newCentroid: Float,
 ): Float = (scroll + oldCentroid) * (newScale / oldScale) - newCentroid
 
-internal fun calendarOnDay(event: CalendarOccurrence, day: Long, zone: String): Boolean =
-    event.start < zoneMillis(day + 1, 0, 0, zone) && event.effectiveEnd > zoneMillis(day, 0, 0, zone)
+/** Up to three calendars with something on [day]. The day's bounds are the same for every event, so they are worked out once. */
+internal fun calendarDayMarkers(events: List<CalendarOccurrence>, day: Long, zone: String): List<String> {
+    val from = zoneMillis(day, 0, 0, zone)
+    val to = zoneMillis(day + 1, 0, 0, zone)
+    return events.asSequence().filter { it.start < to && it.effectiveEnd > from }.map { it.calendarId }.distinct().take(3).toList()
+}
 
 internal fun calendarSpansDays(event: CalendarOccurrence, zone: String): Boolean =
     calendarDay(event.start, zone) != calendarDay(event.effectiveEnd - 1, zone)

@@ -689,12 +689,15 @@ internal fun HubScreen(
     }
     // Back ends selection first (views.md "Multi-select").
     PlatformBackHandler(enabled = screenActive && hubPageActive && selection.active) { selection = HubSelection.None }
+    // Each row's count is worked out once per chat list, not at every redraw of the rail. Snoozed also depends on the time.
+    val railUnread = remember(allThreads) { mutableMapOf<RailChannel?, Int>() }
+    fun countUnread(c: RailChannel?) = allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) }
     val railContent: @Composable () -> Unit = {
         ChannelRail(
             channels = railMembers,
             selected = channel,
             selectedPageKey = homeShell?.selected,
-            unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
+            unread = { c -> if (c?.filter == RailFilter.Snoozed) countUnread(c) else railUnread.getOrPut(c) { countUnread(c) } },
             onPick = { picked ->
                 if (homeShell != null) homeShell.onPickChannel(picked)
                 else if (picked?.photos == true || picked?.scheduled == true || calendar || picked?.calendar == true) leaveSearchFor { chrome.pick(picked) }
@@ -1039,14 +1042,14 @@ internal fun HubScreen(
                             },
                             onOpenConversation = onOpenConversation,
                             onOpenChannel = { id, _ -> scope.launch {
-                                val chat = api.conversation(id)
+                                val chat = api.conversationToOpen(id)
                                 if (chat != null && currentSearchProfile == profileId) onOpenConversation(chat)
                             } })
                     }
                 }
                 // The Requests filter shows the pending requests in place of the threads (requests.md).
                 channel?.requests == true -> RequestsList(api, onOpenConversation = { id, _ ->
-                    scope.launch { api.conversation(id)?.let(onOpenConversation) }
+                    scope.launch { api.conversationToOpen(id)?.let(onOpenConversation) }
                 })
                 // Only until the first hub list arrives: a slim bar, not words (views.md "Hub list").
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())

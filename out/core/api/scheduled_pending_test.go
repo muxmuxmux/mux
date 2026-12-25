@@ -23,6 +23,7 @@ func TestScheduledPerConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Shutdown()
+	core.startWG.Wait() // the start's own change names no conversation
 	var mu sync.Mutex
 	var changed [][]int64
 	core.SetEventHandler(func(data []byte) {

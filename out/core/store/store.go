@@ -1257,10 +1257,15 @@ func (s *Store) LatestIncomingItem(ctx context.Context, convID int64) (nativeID 
 
 // RefreshCardSummaries recomputes the summary of every stored message whose payload holds a Meta
 // card's text (chat-networks.md "Facebook Marketplace"), with summarize. It returns how many changed.
-func (s *Store) RefreshCardSummaries(ctx context.Context, summarize func(eventType string, payload []byte) (string, bool)) (int, error) {
+// A build that already checked every message reads only those stored since; "" checks them all.
+func (s *Store) RefreshCardSummaries(ctx context.Context, build string, summarize func(eventType string, payload []byte) (string, bool)) (int, error) {
+	after, checked, err := s.uncheckedItems(ctx, cardSummariesCheckedMeta, build)
+	if err != nil {
+		return 0, err
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, event_type, payload, summary FROM most_item
-		WHERE relation_type = '' AND (CAST(payload AS TEXT) LIKE '%com.beeper.meta.full_post_title%'
-			OR CAST(payload AS TEXT) LIKE '%com.beeper.meta.caption_body_text%')`)
+		WHERE id > ? AND relation_type = '' AND event_type <> '' AND (CAST(payload AS TEXT) LIKE '%com.beeper.meta.full_post_title%'
+			OR CAST(payload AS TEXT) LIKE '%com.beeper.meta.caption_body_text%')`, after)
 	if err != nil {
 		return 0, err
 	}
@@ -1299,15 +1304,57 @@ func (s *Store) RefreshCardSummaries(ctx context.Context, summarize func(eventTy
 		}
 		updated += int(count)
 	}
-	return updated, nil
+	return updated, checked()
+}
+
+// The meta rows of the text repairs that run at each start: the build that last checked the stored
+// messages, and the newest item it saw.
+const (
+	cardSummariesCheckedMeta = "card_summaries.checked"
+	placeholdersCheckedMeta  = "placeholders.checked"
+)
+
+// uncheckedItems returns the item ID after which a start's text repair still has to look, and a
+// function that records a finished repair. The repair applies the running build's text mapping, which
+// every message this build stores already has, so a build reads the older messages once. An empty
+// build is unknown: it checks every message and records nothing.
+func (s *Store) uncheckedItems(ctx context.Context, key, build string) (after int64, checked func() error, err error) {
+	if build == "" {
+		return 0, func() error { return nil }, nil
+	}
+	var newest int64
+	if err = s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM most_item`).Scan(&newest); err != nil {
+		return 0, nil, err
+	}
+	saved, err := s.Meta(ctx, key)
+	if err != nil {
+		return 0, nil, err
+	}
+	if by, id, ok := strings.Cut(saved, " "); ok && by == build {
+		// An unreadable or impossible position checks every message.
+		if after, err = strconv.ParseInt(id, 10, 64); err != nil || after < 0 || after > newest {
+			after = 0
+		}
+	}
+	next := build + " " + strconv.FormatInt(newest, 10)
+	return after, func() error {
+		if next == saved {
+			return nil
+		}
+		return s.SetMeta(ctx, key, next)
+	}, nil
 }
 
 // RefreshPlaceholders gives every stored WhatsApp placeholder (chat-networks.md "WhatsApp messages
 // waiting for decryption") the kind and text mapItem computes from its content. Unread counts are left
-// as they are. It returns how many changed.
-func (s *Store) RefreshPlaceholders(ctx context.Context, mapItem func(eventType string, payload []byte) (kind, summary string, ok bool)) (int, error) {
+// as they are. It returns how many changed. build limits the check as in RefreshCardSummaries.
+func (s *Store) RefreshPlaceholders(ctx context.Context, build string, mapItem func(eventType string, payload []byte) (kind, summary string, ok bool)) (int, error) {
+	after, checked, err := s.uncheckedItems(ctx, placeholdersCheckedMeta, build)
+	if err != nil {
+		return 0, err
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, event_type, payload, kind, summary FROM most_item
-		WHERE relation_type = '' AND kind = 'message' AND CAST(payload AS TEXT) LIKE '%fi.mau.whatsapp.undecryptable%'`)
+		WHERE id > ? AND relation_type = '' AND kind = 'message' AND CAST(payload AS TEXT) LIKE '%fi.mau.whatsapp.undecryptable%'`, after)
 	if err != nil {
 		return 0, err
 	}
@@ -1337,7 +1384,7 @@ func (s *Store) RefreshPlaceholders(ctx context.Context, mapItem func(eventType 
 			return 0, err
 		}
 	}
-	return len(fixes), nil
+	return len(fixes), checked()
 }
 
 // IncomingFrom counts the messages from others in a conversation from the item (ts, id) on, that item
@@ -1391,7 +1438,7 @@ func (s *Store) RecentStickerItems(ctx context.Context, limit int, sinceTS int64
 					OR CAST(x.payload AS TEXT) LIKE '%"fi.mau.autoplay":true%'
 					OR CAST(x.payload AS TEXT) LIKE '%"mimetype":"image/gif"%')))
 				AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to <> '' AND d.relates_to = x.native_id
-					AND d.relation_type = 'redaction')
+					AND d.relation_type = 'redaction' AND d.send_status <> 'failed')
 			GROUP BY x.blob_ref)
 		ORDER BY it.ts DESC LIMIT ?`, sinceTS, limit)
 	if err != nil {

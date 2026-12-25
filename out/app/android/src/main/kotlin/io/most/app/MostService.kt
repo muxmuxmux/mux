@@ -379,7 +379,7 @@ class MostService : Service() {
         alarmHandoff.serviceReady = false
         // The OS or the user stopped the service: Background access ends with it.
         if (McpAndroid.backgroundWanted(this)) Thread { McpAndroid.reportBackground(false) }.start()
-        LocalNetwork.setLocalSendRunning(this, false)
+        LocalSendAndroid.stop(this)
         watcher?.stop()
         PhoneSms.stop(this)
         watcher = null

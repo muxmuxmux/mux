@@ -77,6 +77,12 @@ func TestCalendarDirectNoticeRequiresSavedEventAndReplaysConfirmation(t *testing
 		preview.Recipients[0].ConversationID != dm {
 		t.Fatalf("unexpected preview: %+v", preview)
 	}
+	c.calendarNoticeReviews.Lock()
+	deadline := c.calendarNoticeReviews.reviews[preview.ReviewID].expires
+	c.calendarNoticeReviews.Unlock()
+	if deadline.IsZero() || !batteryWallOnly(deadline) {
+		t.Fatal("the review's deadline does not count the time asleep")
+	}
 	var count int
 	if err := c.Store.DB.QueryRowContext(c.ctx, `SELECT count(*) FROM most_blast_recipient`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("save or review enqueued notices: count=%d, err=%v", count, err)

@@ -203,7 +203,8 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   attendees on the organizer's calendar. The calendar service handles invitations and responses.
   A direct chat receives an event title and time after the exact provider event is positively
   saved and read back, including events outside the regular sync window. The reviewed destinations
-  stay fixed. An unconfirmed save or send pauses delivery. A confirmed failure can be reviewed
+  stay fixed. A review can be used for 15 minutes by the clock, counting time the device slept;
+  after that, a new review is needed. An unconfirmed save or send pauses delivery. A confirmed failure can be reviewed
   and retried one recipient at a time. A chat notice whose pre-send check keeps failing for a
   local reason shows **Waiting** with a short reason, then **Needs attention** with **Retry** and
   **Cancel**, as for a [Blast](outbound.md#sending-status-and-retry). Nothing was sent for it.

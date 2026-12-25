@@ -95,6 +95,13 @@ type Account struct {
 	// lastAllFlags is when every stored message's flags were last refreshed (session goroutine only).
 	lastAllFlags time.Time
 	mailboxes    mailboxes
+	// recent is what refreshRecentFlags has fetched of each recent message, under recentValidity
+	// (session goroutine only).
+	recent         map[uint32]*meta
+	recentValidity uint32
+
+	opsMu       sync.Mutex // serializes loading and saving the queued actions; taken after itemMu
+	opsRestored bool
 
 	wakeCh chan wakeReq
 	// busy is set while the session runs commands, which prove the connection is alive.
@@ -331,6 +338,10 @@ func (a *Account) Run(ctx context.Context) {
 func (a *Account) session(ctx context.Context) error {
 	if a.opts.Provider.Network == POP3Network {
 		return a.pop3Session(ctx)
+	}
+	// Before the first sync, whose flags must not undo them.
+	if err := a.restoreOps(ctx); err != nil {
+		return err
 	}
 	c, err := dialAccountIMAP(ctx, a.opts)
 	if err != nil {

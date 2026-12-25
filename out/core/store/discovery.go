@@ -96,9 +96,10 @@ func (s *Store) DiscoveryCandidates(ctx context.Context, now time.Time) (map[int
 			SELECT m.person_id FROM mail m LEFT JOIN most_account a ON a.id = m.account_id
 			WHERE COALESCE(a.state, '') <> 'CONNECTED' OR (m.from_me AND m.role IN ('to', 'cc', 'bcc'))
 			UNION
+			-- The few members come first, as in mail, instead of an index over every sender link.
 			SELECT m.person_id FROM members m
-			JOIN most_item_identity ii ON ii.identity_id = m.identity_id AND ii.role = 'from'
-			JOIN most_item origin ON origin.id = ii.item_id AND origin.from_me = 0 AND origin.kind = 'message'
+			CROSS JOIN most_item_identity ii ON ii.identity_id = m.identity_id AND ii.role = 'from'
+			CROSS JOIN most_item origin ON origin.id = ii.item_id AND origin.from_me = 0 AND origin.kind = 'message'
 			JOIN most_conversation c ON c.id = origin.conversation_id AND c.kind = 'group'
 			WHERE EXISTS (
 				SELECT 1 FROM most_item sent WHERE sent.conversation_id = c.id AND sent.kind = 'message'

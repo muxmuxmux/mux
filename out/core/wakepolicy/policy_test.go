@@ -195,6 +195,23 @@ func TestNearbyGrace(t *testing.T) {
 	}
 }
 
+// TestNoNetworkKeepsTheCap: with no network there is no idle connection to keep open, so a cap
+// inside Telegram's idle-timeout band stands (battery.md "Connection check", Idle timeouts).
+func TestNoNetworkKeepsTheCap(t *testing.T) {
+	s := Settings{Level: LevelBalanced, MaxMinutes: 4}
+	for _, muted := range []bool{false, true} {
+		in := with(idle(3*time.Hour), func(i *Inputs) { i.Network, i.Accounts = "none", []Account{tg(muted), wa()} })
+		d := Decide(s, in)
+		if d.Connection() != 4*time.Minute || d.Accounts[0].IntervalSec != 240 || strings.Contains(d.ConnectionReason, "idle connections") {
+			t.Errorf("no network, muted %v: %v, Telegram every %d s (%s)", muted, d.Connection(), d.Accounts[0].IntervalSec, d.ConnectionReason)
+		}
+		in.Network = "wifi"
+		if d = Decide(s, in); d.Accounts[0].IntervalSec != 100 {
+			t.Errorf("Wi-Fi, muted %v: Telegram every %d s, want 100 s", muted, d.Accounts[0].IntervalSec)
+		}
+	}
+}
+
 func TestNoAccountsNoCheck(t *testing.T) {
 	in := idle(time.Hour)
 	in.Accounts = nil

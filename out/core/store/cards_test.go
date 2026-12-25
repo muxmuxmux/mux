@@ -13,7 +13,7 @@ func TestRefreshCardSummaries(t *testing.T) {
 	conv, _, _ := s.EnsureConversation(ctx, "!m:most.local", "messenger:1", "group")
 	for _, it := range []*Item{
 		{NativeID: "$card", Summary: "Photo", EventType: "m.room.message",
-			Payload: []byte(`{"msgtype":"m.image","body":"x","com.beeper.meta.full_post_title":"Saber offered you CA$250"}`)},
+			Payload: []byte(`{"msgtype":"m.image","body":"x","com.beeper.meta.full_post_title":"Bob offered you CA$250"}`)},
 		{NativeID: "$plain", Summary: "hi", EventType: "m.room.message", Payload: []byte(`{"msgtype":"m.text","body":"hi"}`)},
 	} {
 		it.AccountID, it.ConversationID, it.Kind, it.TS = "messenger:1", conv, "message", 1000
@@ -21,11 +21,11 @@ func TestRefreshCardSummaries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	n, err := s.RefreshCardSummaries(ctx, func(string, []byte) (string, bool) { return "Saber offered you CA$250", true })
+	n, err := s.RefreshCardSummaries(ctx, "", func(string, []byte) (string, bool) { return "Bob offered you CA$250", true })
 	if err != nil || n != 1 {
 		t.Fatalf("refreshed %d, %v", n, err)
 	}
-	if it, _ := s.ItemByNativeID(ctx, "$card"); it.Summary != "Saber offered you CA$250" {
+	if it, _ := s.ItemByNativeID(ctx, "$card"); it.Summary != "Bob offered you CA$250" {
 		t.Fatalf("card summary = %q", it.Summary)
 	}
 	if hits, _ := s.Search(ctx, "offered", 5); len(hits) == 0 {
@@ -56,7 +56,7 @@ func TestRefreshCardSummariesPreservesConcurrentChanges(t *testing.T) {
 		Payload: []byte(`{"com.beeper.meta.full_post_title":"An old listing"}`)}, true); err != nil {
 		t.Fatal(err)
 	}
-	n, err := s.RefreshCardSummaries(ctx, func(string, []byte) (string, bool) {
+	n, err := s.RefreshCardSummaries(ctx, "", func(string, []byte) (string, bool) {
 		if _, err := s.DB.ExecContext(ctx, `UPDATE most_item SET payload = '{}', summary = 'Live update' WHERE native_id = ?`, nativeID); err != nil {
 			t.Error(err)
 			return "", false

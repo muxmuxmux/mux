@@ -44,6 +44,8 @@ fun MergeScreen(
     val selected = remember { mutableStateListOf<PersonSummary>() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Kept apart, so a search that works clears only the last search's error.
+    var searchError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(preselect) {
@@ -60,7 +62,14 @@ fun MergeScreen(
     }
     LaunchedEffect(query) {
         delay(if (query.isBlank()) 0 else 250)
-        results = try { api.searchPeopleCandidates(query, null, PeopleCandidateMode.Merge, limit = 80) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+        try {
+            results = api.searchPeopleCandidates(query, null, PeopleCandidateMode.Merge, limit = 80)
+            searchError = null
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            results = emptyList()
+            searchError = e.message
+        }
     }
 
     fun toggle(p: PersonSummary) {
@@ -79,7 +88,9 @@ fun MergeScreen(
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             SharedSearchField(query, { query = it }, "Search by name, phone, email or handle",
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), enabled = !busy)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
+            for (message in listOfNotNull(error, searchError).distinct()) {
+                Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp))
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 if (selectedIds.isNotEmpty()) item { SectionLabel("Selected (${selectedIds.size})") }
                 items(shown, key = PersonSummary::id) { p ->

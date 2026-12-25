@@ -20,13 +20,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 import org.jetbrains.skia.Surface
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -100,5 +104,40 @@ class RequestsOffscreenTest {
                 }
             } finally { scene.close() }
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
+    fun aFailedFirstReadIsNotAnEmptyList() {
+        val pushed = MutableSharedFlow<JsonObject>(extraBufferCapacity = 16)
+        var failing = true
+        val api = Api(object : CoreClient {
+            override val events = pushed
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                if (method == "requests.refresh") return JsonNull
+                assertEquals("requests.list", method)
+                if (failing) throw CoreError("The core is busy")
+                return MostJson.encodeToJsonElement(RequestList())
+            }
+        })
+        MuxOffscreenPanel.test({ RequestsList(api, onOpenConversation = { _, _ -> }) }) { panel ->
+            fun changed() {
+                advanceTimeBy(500)
+                assertTrue(pushed.tryEmit(buildJsonObject { put("type", "requests.changed") }))
+                panel.frame()
+            }
+            assertTrue(panel.shows("The core is busy"))
+            assertFalse(panel.mentions("No requests."))
+            // Refresh reads the list again even when nothing at the networks changed.
+            failing = false
+            advanceTimeBy(500)
+            panel.click("Refresh")
+            assertFalse(panel.shows("The core is busy"))
+            assertTrue(panel.mentions("No requests."))
+            // A list that was read stays when a later read fails.
+            failing = true
+            changed()
+            assertFalse(panel.shows("The core is busy"))
+            assertTrue(panel.mentions("No requests."))
+        }
     }
 }

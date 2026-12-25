@@ -140,7 +140,7 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 	}
 	review := personMultiSendReview{
 		owner: store.PersonMultiSendOwner{PersonID: p.PersonID, ProfileID: p.ProfileID},
-		text:  out.Text, expires: time.Now().Add(blastReviewLifetime),
+		text:  out.Text, expires: time.Now().Round(0).Add(blastReviewLifetime),
 	}
 	seen := map[string]bool{}
 	for _, selected := range p.ConversationIDs {

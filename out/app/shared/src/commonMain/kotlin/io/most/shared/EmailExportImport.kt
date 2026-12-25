@@ -50,10 +50,7 @@ internal fun EmailExportImportScreen(api: Api, itemId: Long, onBack: () -> Unit)
                     Result.failure(e)
                 }
             }
-            load()
-            api.client.events.collect { event ->
-                if (event.type() in AccountListEvents || event.type() == "profiles.changed") load()
-            }
+            api.client.refreshOnEvents({ it.type() in AccountListEvents || it.type() == "profiles.changed" }) { load() }
         }
     }
     val shortcut = display?.getOrNull()?.exportImport

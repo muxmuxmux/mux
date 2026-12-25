@@ -249,9 +249,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		if p.DueTS <= nowTS {
 			return nil, ok, errors.New("the snooze time is in the past")
 		}
-		if _, err = c.Store.ClearReminder(ctx, tid); err != nil {
-			return nil, ok, err
-		}
+		// This replaces any reminder the thread has, which stays if the new one cannot be saved.
 		if err = c.Store.SetReminderAt(ctx, tid, p.DueTS, true, true, nowTS); err != nil {
 			return nil, ok, err
 		}
@@ -338,14 +336,17 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		c.mu.Unlock()
 		if ready { // before that, the loop fires them once the UI listens
 			started := time.Now()
+			ticked := c.now().UnixMilli()
+			c.noteAlarmPass(ticked)
 			ran := c.runDue("alarm")
+			c.noteAlarmPass(ticked)
 			trigger := wakepolicy.TriggerAlarm
 			if len(ran) == 1 && ran[0] == "keepalive" {
 				trigger = wakepolicy.TriggerKeepalive
 			}
 			c.recordWake(trigger, ran, started)
 		}
-		next, exact, err := c.nextWake()
+		next, exact, err := c.platformWake()
 		result := map[string]any{"due_ts": next, "exact": exact}
 		if !ready && exact && next > 0 && next <= c.now().UnixMilli() {
 			result["startup_pending"] = true
@@ -353,7 +354,7 @@ func (c *Core) handleCurated(method string, params json.RawMessage) (result any,
 		return result, ok, err
 
 	case "timers.next":
-		next, exact, err := c.nextWake()
+		next, exact, err := c.platformWake()
 		return map[string]any{"due_ts": next, "exact": exact}, ok, err
 	}
 	return nil, false, nil
@@ -419,6 +420,8 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		// A calendar subscription's refresh the wake policy held (calendar-meetings.md "Calendars
 		// by link"); otherwise the subscription loop keeps its own hourly pace.
 		{"calendar_subscription", c.calendarSubscriptionHeld.Load(), false},
+		// The import of Gmail's drafts (email.md, Drafts).
+		{"email_drafts", c.nextDraftImportDue(), false},
 	}, nil
 }
 
@@ -527,6 +530,51 @@ func (c *Core) nextLoopDue() (int64, error) {
 	return next, nil
 }
 
+// overdueAlarmPause is how long the platform's alarm waits for a schedule its pass left overdue.
+const overdueAlarmPause = time.Minute
+
+// alarmPass is the last pass the platform's alarm ran.
+type alarmPass struct {
+	// ticked is when the pass began: what was due then has had its run.
+	ticked int64
+	// retry is when a schedule the pass left overdue may take the alarm again.
+	retry int64
+}
+
+// noteAlarmPass records an alarm's pass that began at ticked: before it runs, because the pass
+// itself publishes the next alarm, and again after it, so the pause counts from its end.
+func (c *Core) noteAlarmPass(ticked int64) {
+	c.alarmPass.Store(&alarmPass{ticked, c.now().Add(overdueAlarmPause).UnixMilli()})
+}
+
+// platformWake is the alarm the platform should hold: nextWake's, or a later one for a schedule that
+// was due at the last alarm's pass and still is.
+func (c *Core) platformWake() (int64, bool, error) {
+	next, exact, err := c.nextWake()
+	pass := c.alarmPass.Load()
+	if err != nil || pass == nil || !exact || next <= 0 || next > pass.ticked || next > c.now().UnixMilli() {
+		return next, exact, err
+	}
+	dues, err := c.timerDues()
+	if err != nil {
+		return 0, false, err
+	}
+	return pass.pastOverdue(dues), true, nil
+}
+
+// pastOverdue is the platform's next alarm when a schedule was due at the pass and still is
+// (battery.md "Alarms on Android"): an alarm at its past due time would fire at once, over and over.
+// Another exact schedule due before the pause ends keeps its time.
+func (p *alarmPass) pastOverdue(dues []timerDue) int64 {
+	next := p.retry
+	for _, d := range dues {
+		if d.exact && d.due > p.ticked {
+			next = min(next, d.due)
+		}
+	}
+	return next
+}
+
 // publishNextTimer tells the platform when to wake the core next, so Android can set its alarm
 // (apps.md "Reminders and alarms"). 0 means nothing is scheduled.
 func (c *Core) publishNextTimer() {
@@ -536,12 +584,15 @@ func (c *Core) publishNextTimer() {
 }
 
 func (c *Core) publishPlatformWake() {
-	next, exact, err := c.nextWake()
+	next, exact, err := c.platformWake()
 	if err != nil {
 		return
 	}
 	c.publish(map[string]any{"type": "timers.next", "due_ts": next, "exact": exact})
 }
+
+// timerSlack is how far ahead of its time a pass already counts a schedule as due.
+const timerSlack = 5 * time.Second
 
 // runDue runs every schedule that is due and reports what ran, for the wake history. Polls run only
 // when the wake policy allows a poll pass (battery.md "Polls").
@@ -550,7 +601,7 @@ func (c *Core) runDue(reason string) []string {
 	// A nearby grace that ran out while the CPU slept ends now.
 	c.nearbyCheck()
 	allowed := c.pollsAllowed()
-	soon := time.Now().Add(5 * time.Second).UnixMilli()
+	soon := time.Now().Add(timerSlack).UnixMilli()
 	pollDue := false
 	if dues, err := c.timerDues(); err == nil {
 		for _, d := range dues {
@@ -587,6 +638,7 @@ func (c *Core) runDue(reason string) []string {
 		c.runTrackingLookback()
 		c.runLiveTick()
 		c.releaseCalendarSubscriptions()
+		c.pollDraftImports()
 	}
 	c.fireProfileSummaries()
 	c.fireTracking()

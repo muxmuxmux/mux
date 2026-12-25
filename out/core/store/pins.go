@@ -47,7 +47,11 @@ func PersonPinKey(network, nativeID string) string { return "person:" + network 
 
 // ListPins returns every pin row, tombstones included, by position.
 func (s *Store) ListPins(ctx context.Context) ([]*Pin, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT thread_key, pinned, position, updated_ts FROM most_pin ORDER BY position, thread_key`)
+	return listPins(ctx, s.DB)
+}
+
+func listPins(ctx context.Context, q readQueryer) ([]*Pin, error) {
+	rows, err := q.QueryContext(ctx, `SELECT thread_key, pinned, position, updated_ts FROM most_pin ORDER BY position, thread_key`)
 	if err != nil {
 		return nil, err
 	}
@@ -65,11 +69,42 @@ func (s *Store) ListPins(ctx context.Context) ([]*Pin, error) {
 
 // SetPin writes one pin row.
 func (s *Store) SetPin(ctx context.Context, key string, pinned bool, position int) error {
-	_, err := s.DB.ExecContext(ctx, `
+	return setPin(ctx, s.DB, key, pinned, position)
+}
+
+func setPin(ctx context.Context, db writeExecutor, key string, pinned bool, position int) error {
+	_, err := db.ExecContext(ctx, `
 		INSERT INTO most_pin (thread_key, pinned, position, updated_ts) VALUES (?, ?, ?, ?)
 		ON CONFLICT (thread_key) DO UPDATE SET pinned = excluded.pinned, position = excluded.position, updated_ts = excluded.updated_ts`,
 		key, pinned, position, now())
 	return err
+}
+
+// reanchorPins moves the pins of offKeys to stayKey, which keeps the earliest of their positions and
+// its own.
+func reanchorPins(ctx context.Context, tx *sql.Tx, offKeys map[string]bool, stayKey string) error {
+	pins, err := listPins(ctx, tx)
+	if err != nil {
+		return err
+	}
+	stays := false
+	for _, p := range pins {
+		if !p.Pinned || !offKeys[p.Key] {
+			stays = stays || p.Pinned && p.Key == stayKey
+			continue
+		}
+		if err = setPin(ctx, tx, p.Key, false, p.Position); err != nil {
+			return err
+		}
+		if stays {
+			continue
+		}
+		stays = true
+		if err = setPin(ctx, tx, stayKey, true, p.Position); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ResolvePinKey returns the local thread ID a pin key currently names, or "" when its thread is

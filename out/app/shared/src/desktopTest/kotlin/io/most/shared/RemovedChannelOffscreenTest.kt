@@ -36,6 +36,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class RemovedChannelOffscreenTest {
@@ -85,6 +86,15 @@ class RemovedChannelOffscreenTest {
                         node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true ||
                             node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(text) == true
                     }
+                    // Rows are decoded on another thread, which the test clock does not drive.
+                    fun until(what: String, ready: () -> Boolean) {
+                        repeat(1_000) {
+                            render()
+                            if (ready()) return
+                            java.lang.Thread.sleep(10)
+                        }
+                        fail("Not shown: $what")
+                    }
                     fun changed(id: Long) = testEvents.tryEmit(buildJsonObject {
                         put("type", "item.changed")
                         put("conversation_id", id)
@@ -96,9 +106,7 @@ class RemovedChannelOffscreenTest {
 
                     pages[0].complete(listOf(Item(31, conversationId = 17, accountId = "fixture", kind = "message",
                         nativeId = "fixture-message", ts = 100, summary = "Cached message")))
-                    render()
-                    assertNotNull(label("Cached message"))
-                    assertNull(label("Loading messages"))
+                    until("the first page") { label("Cached message") != null && label("Loading messages") == null }
                     assertTrue(changed(33))
                     advanceTimeBy(400)
                     render()
@@ -122,9 +130,7 @@ class RemovedChannelOffscreenTest {
                     assertEquals(3, requests)
                     assertNotNull(label("Loading messages"))
                     pages[2].complete(emptyList())
-                    render()
-                    assertNotNull(label("No messages yet."))
-                    assertNull(label("Loading messages"))
+                    until("the empty state") { label("No messages yet.") != null && label("Loading messages") == null }
                 }
             } finally { scene.close() }
         } finally { Dispatchers.resetMain() }

@@ -298,9 +298,7 @@ internal fun CalendarDatePicker(
                 for (week in dates step 7) {
                     Row(Modifier.fillMaxWidth()) {
                         for (date in week until week + 7) {
-                            val colors = remember(events, date, zone) {
-                                events.filter { calendarOnDay(it, date, zone) }.map { it.calendarId }.distinct().take(3)
-                            }
+                            val colors = remember(events, date, zone) { calendarDayMarkers(events, date, zone) }
                             Column(
                                 Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp))
                                     .clickable { onChoose(date) }

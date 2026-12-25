@@ -260,15 +260,14 @@ fun PersonScreen(
     val timeline = rememberTimelineActions(api) { error = it }
     val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
-    val changedSources = remember(personId, profileId) { mutableSetOf<Long>() }
-    val refreshAllDispatches = remember(personId, profileId) { mutableStateOf(false) }
+    val dispatchChanges = remember(personId, profileId) { PersonDispatchChanges() }
     val opener = rememberUnreadOpener(personId, scope)
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val activeNow by rememberUpdatedState(active)
     LaunchedEffect(active) {
         if (active) {
-            refreshAllDispatches.value = true
+            dispatchChanges.addAll()
             refresh.trySend(Unit)
         }
     }
@@ -371,33 +370,33 @@ fun PersonScreen(
             loadingLatest = false
             return
         }
-        val changed = changedSources.toSet()
         val readingAccess = accessRevision
-        changedSources.clear()
-        val refreshAll = refreshAllDispatches.value
-        refreshAllDispatches.value = false
-        val page = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = MergedHistoryPage + 1))
-        if (!scopeIsCurrent() || readingAccess != accessRevision) return
-        val latest = page.historyPage(MergedHistoryPage)
-        val oldest = latest.firstOrNull()
-        val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
-        val older = entries.filter {
-            (it.item != null || it.multiSend != null) && personTimelineKey(it) !in latestKeys &&
-                (oldest == null || it.ts < oldest.ts || it.ts == oldest.ts && it.personCursor() < oldest.personCursor())
-        }.mapNotNull { entry ->
-            val dispatch = entry.multiSend ?: return@mapNotNull entry
-            val activeRoute = dispatch.routes.any { route ->
-                route.conversationId in changed || personMultiRouteLabel(route) in
-                    setOf(DeliveryLabel.Waiting, DeliveryLabel.Sending, DeliveryLabel.Retrying)
+        val shown = dispatchChanges.cover { noted ->
+            val page = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = MergedHistoryPage + 1))
+            if (!scopeIsCurrent() || readingAccess != accessRevision) return@cover false
+            val latest = page.historyPage(MergedHistoryPage)
+            val oldest = latest.firstOrNull()
+            val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
+            val older = entries.filter {
+                (it.item != null || it.multiSend != null) && personTimelineKey(it) !in latestKeys &&
+                    (oldest == null || it.ts < oldest.ts || it.ts == oldest.ts && it.personCursor() < oldest.personCursor())
+            }.mapNotNull { entry ->
+                val dispatch = entry.multiSend ?: return@mapNotNull entry
+                val activeRoute = dispatch.routes.any { route ->
+                    route.conversationId in noted.conversations || personMultiRouteLabel(route) in
+                        setOf(DeliveryLabel.Waiting, DeliveryLabel.Sending, DeliveryLabel.Retrying)
+                }
+                if (!noted.all && !activeRoute) return@mapNotNull entry
+                try {
+                    refreshPersonDispatchRow(entry, TimelineQuery(accountIds = initialAccountIds, networks = nets), ::fetchTimeline)
+                } catch (e: Exception) { e.rethrowCancellation(); dispatchChanges.putBack(noted); entry }
             }
-            if (!refreshAll && !activeRoute) return@mapNotNull entry
-            try {
-                refreshPersonDispatchRow(entry, TimelineQuery(accountIds = initialAccountIds, networks = nets), ::fetchTimeline)
-            } catch (e: Exception) { e.rethrowCancellation(); entry }
+            if (!scopeIsCurrent() || readingAccess != accessRevision) return@cover false
+            entries = if (requestedEarlier) older + latest else latest
+            if (!requestedEarlier) hasOlder = page.size > MergedHistoryPage
+            true
         }
-        if (!scopeIsCurrent() || readingAccess != accessRevision) return
-        entries = if (requestedEarlier) older + latest else latest
-        if (!requestedEarlier) hasOlder = page.size > MergedHistoryPage
+        if (!shown) return
         historyReady = true
         loadingLatest = false
 
@@ -470,7 +469,7 @@ fun PersonScreen(
                     requestedEarlier = false
                     historyReady = false
                 }
-                if (t == "hub.changed" || t == "people.changed") refreshAllDispatches.value = true
+                if (t == "hub.changed" || t == "people.changed") dispatchChanges.addAll()
                 if (t == "core.ready" || t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed" ||
                     t == "account.changed" || t == "profiles.changed" ||
                     (honorSteamSelection && t == "steam.presence.changed")) refresh.trySend(Unit)
@@ -478,7 +477,7 @@ fun PersonScreen(
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")
                     val p = person
                     if (conv == null || p == null || p.channels.any { it.id == conv }) {
-                        if (conv != null) changedSources.add(conv)
+                        if (conv != null) dispatchChanges.add(conv)
                         refresh.trySend(Unit)
                     }
                 }
@@ -843,12 +842,14 @@ fun PersonScreen(
                 }
                 if (t is ReplyTarget.Email) {
                     // The standalone draft goes with it, so Gmail drops it (email.md, Drafts).
+                    // The subject as it was at the tap: its field stays editable while a save finishes first.
+                    val sentSubject = subject
                     if (typed) {
                         val sent = typedDraftWrite.withLock {
                             val draftId = standaloneId.takeIf { to ->
                                 to.isNotBlank() && t.option.accounts.any { it.id == typedDraftOwner }
                             }.orEmpty()
-                            api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text,
+                            api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), sentSubject, text,
                                 draftId, profileId)
                         }
                         standaloneId = ""
@@ -859,8 +860,6 @@ fun PersonScreen(
                         toNewest()
                         return sent
                     }
-                    // The subject as it was at the tap: its field stays editable while a save finishes first.
-                    val sentSubject = subject
                     val sent = standaloneWrite.withLock {
                         api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), sentSubject, text,
                             standaloneId, profileId).also { standaloneId = "" }

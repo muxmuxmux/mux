@@ -258,7 +258,7 @@ marks anything on its own.
 | Action | Where | On GitHub |
 |---|---|---|
 | **Reply** | the composer | posts an issue comment (`POST /repos/{o}/{r}/issues/{n}/comments`), or a discussion comment through GraphQL. Replying to one item quotes its first lines as a markdown quote (`> @author wrote:`) above the text |
-| **React** | an item's long-press menu | adds one of GitHub's eight reactions (+1, −1, laugh, confused, heart, hooray, rocket, eyes) to that comment, review comment or opening post. Tapping the user's own reaction again removes it |
+| **React** | an item's long-press menu | adds one of GitHub's eight reactions (+1, −1, laugh, confused, heart, hooray, rocket, eyes) to that comment, review comment or opening post. Tapping the user's own reaction again removes it, also when it was already removed on GitHub |
 | **Mark read** | opening the thread | marks the notification read |
 | **Done** | the thread's menu | marks the notification done and archives the thread |
 | **Unsubscribe** | the thread's menu | ignores the thread (`PUT /notifications/threads/{id}/subscription` with `ignored: true`) and marks it done; a later mention subscribes the user again, as on GitHub |

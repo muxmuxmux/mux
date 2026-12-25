@@ -87,6 +87,14 @@ func TestCalendarAudienceReviewAndDurableConfirmation(t *testing.T) {
 		if err := json.Unmarshal(raw, &out); err != nil {
 			t.Fatal(err)
 		}
+		if out.SnapshotID != "" {
+			c.calendarAudienceReviews.Lock()
+			deadline := c.calendarAudienceReviews.snapshots[out.SnapshotID].expires
+			c.calendarAudienceReviews.Unlock()
+			if deadline.IsZero() || !batteryWallOnly(deadline) {
+				t.Fatal("the review's deadline does not count the time asleep")
+			}
+		}
 		return out
 	}
 	lookup := p

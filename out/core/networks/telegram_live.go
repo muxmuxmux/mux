@@ -17,6 +17,7 @@ import (
 	"go.mau.fi/mautrix-telegram/pkg/connector/ids"
 	gotd "go.mau.fi/mautrix-telegram/pkg/gotd/telegram"
 	"go.mau.fi/mautrix-telegram/pkg/gotd/tg"
+	"go.mau.fi/mautrix-telegram/pkg/gotd/tgerr"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 )
@@ -336,5 +337,18 @@ func telegramLiveUpdate(ctx context.Context, login *bridgev2.UserLogin, portal n
 }
 
 func telegramLiveStop(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID) error {
-	return telegramLiveEdit(ctx, login, portal, msg, &tg.InputMediaGeoLive{Stopped: true, GeoPoint: &tg.InputGeoPointEmpty{}})
+	return telegramLiveStopResult(telegramLiveEdit(ctx, login, portal, msg, &tg.InputMediaGeoLive{Stopped: true, GeoPoint: &tg.InputGeoPointEmpty{}}))
+}
+
+// telegramLiveStopResult takes Telegram's refusals that say nothing is live any more as a stop: an
+// earlier stop already landed, or the message was deleted. Sending the stop again would only be
+// refused again. Any other answer of Telegram's is a refusal.
+func telegramLiveStopResult(err error) error {
+	if tgerr.Is(err, "MESSAGE_NOT_MODIFIED", "MESSAGE_ID_INVALID") {
+		return nil
+	}
+	if _, answered := tgerr.As(err); answered {
+		return LiveRefusedError{Err: err}
+	}
+	return err
 }

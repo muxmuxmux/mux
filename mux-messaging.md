@@ -10,7 +10,10 @@ revokes its pairing grants.
 Open **Message** next to a paired device that grants direct messages to start its chat. Text, photos, and files use
 the ordinary chat composer. Each attachment can be up to 8 MiB. A sent item remains pending
 while the peer is unreachable. Mux retries to the same paired recipient using the same message
-ID. A queued attachment whose saved file is no longer on this device is marked as failed and is
+ID. An attachment gets time to upload in proportion to its size, up to about a minute and a half. When a
+reachable peer still does not accept it, the wait before the next upload doubles after each failure, up to
+10 minutes. Opening Mux, a network change on Android, a manual sync or sending another message tries it
+again at the next check. A queued attachment whose saved file is no longer on this device is marked as failed and is
 not retried, and the messages queued after it still send. A message counts as delivered when the receiving device commits it and acknowledges that
 ID. This does not indicate that anyone read it. Incognito pauses sending and receiving.
 

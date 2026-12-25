@@ -299,6 +299,46 @@ class ArchiveScheduleTest {
         assertTrue(checkNotNull(scheduler.registeredWake) > start)
     }
 
+    @Test fun lastingWriteFailuresBuildFewerAndFewerArchives() = scenario { dir, scratch ->
+        val core = Core()
+        val provider = MacArchiveScheduleFolder(dir)
+        var corruptReadback = true
+        val broken = object : ArchiveScheduleFolder by provider {
+            override fun open(entry: ArchiveFolderEntry) =
+                if (corruptReadback) "bad provider data".byteInputStream() else provider.open(entry)
+        }
+        val store = Store(ArchiveScheduleRecord(folder = dir.toString(), exporting = ArchiveScheduleSlot(due = start)))
+        val scheduler = Scheduler(core, store, scratch, broken, start)
+        val builds = mutableListOf<Long>()
+        while (builds.size < 7) {
+            val before = core.methods.count { it == "archive.current.export" }
+            scheduler.tick()
+            if (core.methods.count { it == "archive.current.export" } > before) builds += scheduler.time
+            scheduler.time = checkNotNull(scheduler.registeredWake)
+        }
+        // The pause doubles to 4 hours; the wake between two builds clears up the interrupted export.
+        assertEquals(listOf(30L, 45L, 75L, 135L, 255L, 255L), builds.zipWithNext { a, b -> (b - a) / 60_000 })
+
+        corruptReadback = false
+        while (store.record.owned.isEmpty()) {
+            scheduler.tick()
+            scheduler.time = checkNotNull(scheduler.registeredWake)
+        }
+        assertEquals(0, store.record.exporting.builtFailures)
+    }
+
+    @Test fun failuresBeforeTheScheduleWasTurnedOnDoNotLengthenItsFirstPause() = scenario { dir, scratch ->
+        val core = Core()
+        core.emptyExport = true
+        val scheduler = Scheduler(core, Store(ArchiveScheduleRecord(folder = dir.toString())), scratch,
+            MacArchiveScheduleFolder(dir), start)
+        repeat(3) { scheduler.exportNow() }
+        assertNull(scheduler.registeredWake)
+        scheduler.setExportEnabled(true)
+        scheduler.tick()
+        assertEquals(start + 15 * 60_000, scheduler.registeredWake)
+    }
+
     @Test fun restartAdoptsAnAuthenticatedPublishedExportWithoutWritingAnother() = scenario { dir, scratch ->
         val core = Core()
         val path = dir.resolve("mux-interrupted.mux").toFile().apply { writeText("complete-archive") }

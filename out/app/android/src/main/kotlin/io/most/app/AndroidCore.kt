@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The process-wide Go core. The foreground service keeps the process (and so the core) alive. */
 object AndroidCore : CoreClient {
@@ -35,9 +36,8 @@ object AndroidCore : CoreClient {
     private var started = false
     /** Completes when the core has opened; the app's calls wait for it rather than fail. */
     private val opened = kotlinx.coroutines.CompletableDeferred<Unit>()
-    /** An open is under way on some thread. */
-    @Volatile
-    private var opening = false
+    /** How many threads are opening the core, or waiting for the one that is. */
+    private val opening = AtomicInteger()
     private var steam: AndroidSteam? = null
     private var connectivity: ConnectivityManager? = null
     private var appContext: Context? = null
@@ -52,7 +52,7 @@ object AndroidCore : CoreClient {
 
     fun ensureStarted(context: Context, allowFresh: Boolean) {
         if (started) return
-        opening = true
+        opening.incrementAndGet()
         try {
             synchronized(lock) {
                 if (started) return
@@ -107,9 +107,8 @@ object AndroidCore : CoreClient {
                 Log.i(TAG, "Core started: ${res["result"]}, ${ms} ms after process start")
                 AppDiagnostics.coreStarted(android.os.SystemClock.elapsedRealtime() - openStarted, ms)
             }
-        } catch (e: Throwable) {
-            opening = false
-            throw e
+        } finally {
+            opening.decrementAndGet()
         }
     }
 
@@ -119,7 +118,7 @@ object AndroidCore : CoreClient {
      */
     private fun awaitOpen() {
         val main = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
-        if (!main && opening) {
+        if (!main && opening.get() > 0) {
             kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(OPEN_WAIT_MS) { opened.await() } }
         }
         if (!started) throw CoreError("core is not running")

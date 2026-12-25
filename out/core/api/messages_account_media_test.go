@@ -67,6 +67,14 @@ func TestDisconnectedChatNeverOffersAnotherAccountsMedia(t *testing.T) {
 	conv, _, err := c.Store.EnsureConversation(ctx, room.String(), account, "dm")
 	must(err)
 
+	// New chats, which have no conversation yet, look their account's media up directly.
+	if mf := c.accountDMMedia("slack", account); mf != nil {
+		t.Fatalf("a new chat of the disconnected account offers another account's media: %+v", mf)
+	}
+	if mf := c.accountDMMedia("slack", otherAccount); mf == nil || mf.Kinds["image"] == nil {
+		t.Fatalf("a new chat of the connected account lost its media: %+v", mf)
+	}
+
 	f, err := c.features(conv)
 	must(err)
 	if f.UnavailableReason == "" || f.Send {

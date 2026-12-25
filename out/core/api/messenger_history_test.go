@@ -404,3 +404,26 @@ func TestEncHistoryKeepsTheGapAcrossJobs(t *testing.T) {
 		t.Fatalf("the next job's first page is due after %v, want %v", got, encHistoryGap)
 	}
 }
+
+// encHistoryPausesMidPage pauses the job while its page is in flight.
+type encHistoryPausesMidPage struct{ c *Core }
+
+func (p encHistoryPausesMidPage) page(context.Context, *store.Account, int64, bool) (int, bool, bool, error) {
+	_, err := p.c.handleMessengerHistory("messenger_history.pause", json.RawMessage(`{"account_id":"messenger:me"}`))
+	return 1, false, false, err
+}
+
+func TestEncHistoryPauseDuringAPageKeepsItsStatus(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	c := newEncHistoryCore(t, &now)
+	var s encHistoryState
+	s.start([]int64{7})
+	if err := c.saveEncHistory("messenger:me", s); err != nil {
+		t.Fatal(err)
+	}
+	c.encHistoryStep(encHistoryPausesMidPage{c})
+	state, err := c.encHistoryState("messenger:me")
+	if err != nil || !state.Paused || state.Status != encHistoryPaused || state.Messages != 1 || state.Pages != 1 {
+		t.Fatalf("paused during a page: %+v, %v", state, err)
+	}
+}

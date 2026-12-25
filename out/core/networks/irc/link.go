@@ -423,13 +423,15 @@ func (l *link) current() *ircevent.Connection {
 	return l.conn
 }
 
-// unanswered returns the connection if it left its last keepalive unanswered.
-func (l *link) unanswered() *ircevent.Connection {
+// takeUnanswered returns the connection if it left its last keepalive unanswered, once: while it is
+// made again it has no keepalive that would clear the mark.
+func (l *link) takeUnanswered() *ircevent.Connection {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.silent != l.conn {
 		return nil
 	}
+	l.silent = nil
 	return l.conn
 }
 

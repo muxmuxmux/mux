@@ -2,7 +2,9 @@ package io.most.app.steam
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
 import android.util.Base64
+import android.util.Log
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import io.most.app.AndroidCore
@@ -37,6 +39,7 @@ internal class AndroidSteam(context: Context) {
     private val logins = ConcurrentHashMap<String, Pairing>()
     private val sessions = ConcurrentHashMap<String, SteamFriendsTransport>()
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val connectivity: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
     private val machineId: ByteArray = context.getSharedPreferences("steam", Context.MODE_PRIVATE).let { prefs ->
         val saved = prefs.getString("machineId", null)
         if (saved != null) Base64.decode(saved, Base64.NO_WRAP) else ByteArray(32).also { id ->
@@ -55,10 +58,15 @@ internal class AndroidSteam(context: Context) {
             }
         }
         scope.launch {
-            AndroidCore.callBlocking("steam.accounts", buildJsonObject {}).jsonArray.forEach { value ->
+            val accounts = readUntilAnswered(
+                pause = { delay(it) },
+                failed = { Log.w("most", "Could not read the Steam accounts: ${it.javaClass.simpleName}") },
+            ) { AndroidCore.callBlocking("steam.accounts", buildJsonObject {}).jsonArray }
+            accounts.forEach { value ->
                 val account = value.jsonObject
                 val id = account.string("id") ?: return@forEach
-                if (account.string("state") != "BAD_CREDENTIALS") startAccount(id)
+                // A sign-in finished while the read was retried already has its session.
+                if (account.string("state") != "BAD_CREDENTIALS" && !jobs.containsKey(id)) startAccount(id)
             }
         }
     }
@@ -229,13 +237,16 @@ internal class AndroidSteam(context: Context) {
                     break
                 }
                 state(id, "TRANSIENT_DISCONNECT")
-                delay(30_000)
+                waitToReconnect(::online) { delay(it) }
             }
         }
         jobs.put(id, job)?.cancel()
         job.invokeOnCompletion { jobs.remove(id, job) }
         job.start()
     }
+
+    /** Whether Android has any network; an unknown answer counts as one, so the retries go on. */
+    private fun online(): Boolean = connectivity == null || connectivity.activeNetwork != null
 
     private fun createTransport(account: AtomicReference<String?>) =
         SteamFriendsTransport(scope, machineId, { event ->

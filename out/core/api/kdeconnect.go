@@ -743,6 +743,7 @@ func (e *kdeconnectEvents) File(d kdeconnect.Device, f kdeconnect.IncomingFile, 
 	c := e.core()
 	tmp, err := c.blobs.TempFile()
 	if err != nil {
+		e.Notice(d, "A file was not received: "+f.Name)
 		return err
 	}
 	n, err := io.Copy(tmp, io.LimitReader(r, kdeconnect.MaxFileSize+1))
@@ -761,6 +762,7 @@ func (e *kdeconnectEvents) File(d kdeconnect.Device, f kdeconnect.IncomingFile, 
 	if err != nil {
 		// The store leaves a file it could not take in the staging folder.
 		os.Remove(tmp.Name())
+		e.Notice(d, "A file was not received: "+f.Name)
 		return err
 	}
 	e.store(d, kdeconnect.FileContent(filepath.Base(f.Name), string(c.blobs.URI(hash)), n), hash, true)

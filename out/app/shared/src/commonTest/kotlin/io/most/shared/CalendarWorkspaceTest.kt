@@ -16,8 +16,8 @@ class CalendarWorkspaceTest {
         val end = zoneMillis(monday, 0, 0, zone)
         val event = CalendarOccurrence("1", "work", start, end, true, "Team day")
         assertEquals(23 * 60 * 60 * 1000L, end - start)
-        assertTrue(calendarOnDay(event, sunday, zone))
-        assertFalse(calendarOnDay(event, monday, zone))
+        assertEquals(listOf("work"), calendarDayMarkers(listOf(event), sunday, zone))
+        assertEquals(emptyList(), calendarDayMarkers(listOf(event), monday, zone))
         assertFalse(calendarSpansDays(event, zone))
     }
 

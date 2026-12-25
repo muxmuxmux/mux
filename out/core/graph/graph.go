@@ -80,6 +80,8 @@ type Graph struct {
 
 	// feedMu guards each read and rewrite of the calendar feed list (ics.go).
 	feedMu sync.Mutex
+	// feedsForgotten counts, under feedMu, how often what the feeds gave was forgotten.
+	feedsForgotten int
 }
 
 // New makes the Graph of a data directory and opens graph.db when it exists. A Graph whose file

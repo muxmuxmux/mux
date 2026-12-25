@@ -281,7 +281,10 @@ object LiveUpdates {
 
     private fun prefs(context: Context) = context.getSharedPreferences("live_updates", Context.MODE_PRIVATE)
 
-    private fun dismissedUntil(context: Context, now: Long): Set<Long> {
+    /** Held only for the preferences, so a swipe never waits for the core; an expired entry's removal cannot take a new one. */
+    private val dismissals = Any()
+
+    private fun dismissedUntil(context: Context, now: Long): Set<Long> = synchronized(dismissals) {
         val p = prefs(context)
         val out = HashSet<Long>()
         val stale = ArrayList<String>()
@@ -290,16 +293,18 @@ object LiveUpdates {
             if (until in 1 until now) stale += k else k.toLongOrNull()?.let { out += it }
         }
         if (stale.isNotEmpty()) p.edit().apply { stale.forEach { remove(it) } }.apply()
-        return out
+        out
     }
 
     fun onDismissed(context: Context, conversationId: Long, endsAt: Long) {
-        synchronized(lock) {
-            showing.remove(conversationId)
-            // Without an end, it stays dismissed for a day.
-            val until = if (endsAt > 0) endsAt else System.currentTimeMillis() + 24 * 3_600_000L
-            prefs(context).edit().putLong(conversationId.toString(), until).apply()
-        }
+        // Without an end, it stays dismissed for a day.
+        val until = if (endsAt > 0) endsAt else System.currentTimeMillis() + 24 * 3_600_000L
+        synchronized(dismissals) { prefs(context).edit().putLong(conversationId.toString(), until).apply() }
+    }
+
+    /** The dismissed update is no longer up. Call off the main thread: a refresh holds the lock while the core answers. */
+    fun forgetShowing(conversationId: Long) {
+        synchronized(lock) { showing.remove(conversationId) }
     }
 }
 
@@ -307,7 +312,16 @@ object LiveUpdates {
 class LiveDismissReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0)
-        if (id != 0L) LiveUpdates.onDismissed(context, id, intent.getLongExtra("io.most.app.LIVE_ENDS", 0))
+        if (id == 0L) return
+        LiveUpdates.onDismissed(context, id, intent.getLongExtra("io.most.app.LIVE_ENDS", 0))
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                LiveUpdates.forgetShowing(id)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 

@@ -41,7 +41,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
-import java.util.ArrayDeque
 import java.util.UUID
 
 /**
@@ -61,8 +60,6 @@ object BitchatRadio {
     private const val MAX_FRAME = 512
     private const val CONNECT_TIMEOUT_MS = 10_000L
     private const val RETRY_AFTER_MS = 15_000L
-    private const val WRITE_TIMEOUT_MS = 2_000L
-    private const val MAX_QUEUE = 256
     private val thread = HandlerThread("bitchat").apply { start() }
     private val h = Handler(thread.looper)
     private val scanCycle = BitchatScanCycle(
@@ -74,6 +71,7 @@ object BitchatRadio {
     private lateinit var app: Context
 
     @Volatile private var status = BitchatStatus()
+    private val order = StateOrder()
     @Volatile private var appVisible = false
     /**
      * Whether mux is on screen now. [appVisible] also covers the grace after leaving the screen;
@@ -98,8 +96,11 @@ object BitchatRadio {
         var char: BluetoothGattCharacteristic? = null
         var ready = false
         var mtu = 23
-        var busy = false
-        val queue = ArrayDeque<ByteArray>()
+        val writes = BitchatWriteQueue(
+            schedule = { task, delay -> h.postDelayed(task, delay) },
+            ready = { ready },
+            write = { frame -> if (outbound) writeOut(this, frame) else notifyIn(this, frame) },
+        )
         val prepared = java.io.ByteArrayOutputStream()
     }
 
@@ -116,7 +117,9 @@ object BitchatRadio {
         }, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         h.post {
             try {
-                status = MostJson.decodeFromJsonElement(AndroidCore.callBlocking("bitchat.status", JsonObject(emptyMap())))
+                order.read({
+                    MostJson.decodeFromJsonElement<BitchatStatus>(AndroidCore.callBlocking("bitchat.status", JsonObject(emptyMap())))
+                }) { status = it }
             } catch (e: Exception) {
                 Log.w(TAG, "Bitchat: could not read the state", e)
             }
@@ -142,7 +145,7 @@ object BitchatRadio {
     fun onState(context: Context, evt: JsonObject) {
         val st = bitchatStateOf(evt) ?: return
         val wasOn = status.enabled
-        status = st
+        order.event { status = st }
         val wantsType = foregroundType(context) != 0
         if (wantsType != lastConnectedDevice) {
             lastConnectedDevice = wantsType
@@ -337,7 +340,7 @@ object BitchatRadio {
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
-            h.post { links[linkId(device, false)]?.let { it.busy = false; pump(it) } }
+            h.post { links[linkId(device, false)]?.writes?.finished() }
         }
     }
 
@@ -347,7 +350,9 @@ object BitchatRadio {
         val id = linkId(device, true)
         val now = System.currentTimeMillis()
         if (links.containsKey(id) || links.containsKey(linkId(device, false))) return
-        if (links.size >= MAX_LINKS || now - (recentlyTried[device.address] ?: 0L) < RETRY_AFTER_MS) return
+        // Phones change their Bluetooth address every few minutes: only recent tries are kept.
+        recentlyTried.values.removeAll { now - it !in 0 until RETRY_AFTER_MS }
+        if (links.size >= MAX_LINKS || device.address in recentlyTried) return
         recentlyTried[device.address] = now
         val l = Link(id, device, true)
         links[id] = l
@@ -405,11 +410,11 @@ object BitchatRadio {
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            h.post { outbound(gatt)?.let { linkUp(it); pump(it) } }
+            h.post { outbound(gatt)?.let { linkUp(it); it.writes.pump() } }
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            h.post { outbound(gatt)?.let { it.busy = false; pump(it) } }
+            h.post { outbound(gatt)?.writes?.finished() }
         }
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
@@ -430,23 +435,7 @@ object BitchatRadio {
     private fun send(linkId: String, frame: ByteArray) {
         val l = links[linkId] ?: return
         if (!l.ready) return
-        if (l.queue.size >= MAX_QUEUE) l.queue.poll() // the mesh re-sends what matters
-        l.queue.add(frame)
-        pump(l)
-    }
-
-    /** Writes the next queued frame; Android allows one GATT operation at a time per link. */
-    private fun pump(l: Link) {
-        if (l.busy || !l.ready) return
-        val frame = l.queue.poll() ?: return
-        val ok = if (l.outbound) writeOut(l, frame) else notifyIn(l, frame)
-        if (ok) {
-            l.busy = true
-            h.postDelayed({ if (l.busy) { l.busy = false; pump(l) } }, WRITE_TIMEOUT_MS)
-        } else {
-            h.postDelayed({ pump(l) }, 50)
-            l.queue.addFirst(frame)
-        }
+        l.writes.send(frame)
     }
 
     private fun writeOut(l: Link, frame: ByteArray): Boolean {

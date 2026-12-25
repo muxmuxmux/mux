@@ -109,7 +109,7 @@ the exact alarm:
   interval the wake policy sets. The core's next due time is what it reports as `timers.next`; a
   stretched keepalive may use an inexact alarm (see [battery.md](battery.md#alarms-on-android)).
 - **Polls:** periodic reads with no fixed moment: GitHub's inbox, message requests, the contact
-  directory's steps and Graph's Telegram polls. They never set the exact alarm. They run when the
+  directory's steps, Graph's Telegram polls and the import of Gmail's drafts. They never set the exact alarm. They run when the
   core is awake anyway: while the app is open, at a keepalive pass the wake policy allows, or when
   the device wakes. A poll that came due while the phone slept runs at the next of these.
 - A wake-up runs only the work that is due. A keepalive pass checks connections and nothing else,

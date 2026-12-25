@@ -40,6 +40,7 @@ class ShareChooserOffscreenTest {
     @AfterTest
     fun reset() {
         ShareHook.incoming.value = null
+        AppNavigation.requests.value?.let(AppNavigation::consumed)
     }
 
     private fun OffscreenPageProbe.reviewBoth() {
@@ -80,6 +81,40 @@ class ShareChooserOffscreenTest {
             assertFalse(shows("Share to 2 chats"), "the older share's chats are not carried over")
             assertFalse(shows("First note"))
             assertEquals(emptyList(), core.sends)
+        }
+    }
+
+    @Test
+    fun aDirectShareThatCannotBeHandedOverGoesToTheChooser() = runTest {
+        var refusing = true
+        val drafts = mutableListOf<Pair<Long?, String>>()
+        val chats = SharingCore()
+        val api = Api(object : CoreClient {
+            override val events: SharedFlow<JsonObject> = MutableSharedFlow()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "draft.get" -> MostJson.parseToJsonElement("{}")
+                "draft.set" -> {
+                    if (refusing) throw CoreError("The draft could not be saved")
+                    drafts += params.long("conversation_id") to (params["text"] as JsonPrimitive).content
+                    JsonNull
+                }
+                else -> chats.call(method, params)
+            }
+        })
+        val request = AppNavigation.requests.value
+        val direct = SharedContent("First note", destination = ShareDestination.Chat(13, "Reading group"))
+        ShareHook.incoming.value = direct
+        probePage({ ShareHost(api) }) {
+            awaitText("Share to")
+            awaitText("The draft could not be saved")
+            assertEquals(direct, ShareHook.incoming.value, "the shared text is kept")
+            assertEquals(request, AppNavigation.requests.value, "no chat opens without what was shared")
+            refusing = false
+            click("Garden group")
+            click("Open")
+            await("the share to be handed over") { ShareHook.incoming.value == null }
+            assertEquals(listOf<Pair<Long?, String>>(11L to "First note"), drafts)
+            assertEquals(emptyList(), chats.sends)
         }
     }
 }

@@ -452,6 +452,9 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 		}
 		for _, org := range slices.Sorted(maps.Keys(n.orgs)) {
 			members := n.orgs[org]
+			if len(members) > maxGroupSize {
+				continue // a company this large does not mean that its people know each other
+			}
 			for i := range members {
 				for j := i + 1; j < len(members); j++ {
 					link(members[i], members[j], EdgeOrg, 1.5, 1.5, org)

@@ -637,7 +637,8 @@ It also offers the actions the hub, person view and merge screens need:
   route IDs, Email/address and attachment capability metadata. `person.multi_send_send`
   validates the exact route IDs, shared text, optional Email subject and optional shared
   attachment, and queues the request once. An identical request ID replays its dispatch.
-  Existing review/confirm callers remain compatible. `person.multi_send_retry` retries an
+  Existing review/confirm callers remain compatible; a review can be confirmed for 15 minutes by
+  the clock, counting time the device slept. `person.multi_send_retry` retries an
   explicitly selected definite failure. Its optional `attempt` revision pins a retry to the
   specific failure last shown. `person.multi_send_failures` checks the latest 256 definite
   failures from the previous 24 hours and returns the currently retryable routes. The result holds

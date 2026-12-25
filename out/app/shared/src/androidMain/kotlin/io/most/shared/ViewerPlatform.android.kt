@@ -3,6 +3,7 @@ package io.most.shared
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -11,6 +12,7 @@ import android.widget.VideoView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -24,6 +26,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 actual fun ViewerDialog(
@@ -81,16 +85,24 @@ actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
         }
         return
     }
-    AndroidView(modifier = modifier, factory = { ctx ->
-        ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            runCatching {
-                val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(File(path)))
-                setImageDrawable(drawable)
-                (drawable as? AnimatedImageDrawable)?.start()
-            }
+    // Decoding reads the file and its first frame, so it stays off the main thread.
+    val drawable by produceState<Drawable?>(null, path) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(File(path))) }.getOrNull()
         }
-    })
+    }
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+        update = { view ->
+            val picture = drawable
+            if (view.drawable !== picture) {
+                view.setImageDrawable(picture)
+                (picture as? AnimatedImageDrawable)?.start()
+            }
+        },
+    )
 }
 
 @Composable

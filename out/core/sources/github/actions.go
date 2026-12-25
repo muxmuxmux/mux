@@ -218,7 +218,15 @@ func (a *Account) React(ctx context.Context, it *store.Item, content string, on 
 				return errors.New("remove this reaction on GitHub; mux did not add it")
 			}
 			if _, err = a.client.Do(ctx, Request{Method: http.MethodDelete, Path: path + "/" + id}); err != nil {
-				return err
+				var gone *APIError
+				if !errors.As(err, &gone) || gone.Status != http.StatusNotFound {
+					return err
+				}
+				// A 404 also means no access. When the reactions can be read, this one was removed
+				// elsewhere, which is what was asked for.
+				if _, rerr := a.client.Do(ctx, Request{Path: path + "?per_page=1"}); rerr != nil {
+					return err
+				}
 			}
 		}
 	}

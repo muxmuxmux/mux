@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -127,5 +128,46 @@ class PhoneContactSaveTest {
             moreActions(InCallUi(primary = unknown)))
         val known = unknown.copy(name = "Bob Example")
         assertEquals(listOf(MoreAction.Message, MoreAction.ContactInfo), moreActions(InCallUi(primary = known)))
+    }
+
+    @Test
+    fun savingTheSameContactAgainWhileMuxHasNotReadItBackSavesItOnce() = runTest {
+        var known = false
+        val asked = mutableSetOf<JsonElement?>()
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("contacts.card_person", method)
+                asked += params["lookup_key"]
+                return JsonObject(mapOf("person_id" to JsonPrimitive(if (known) 42 else 0)))
+            }
+        })
+        val oldRequest = PhoneContactsHook.requestSaveAccess
+        val oldCreate = PhoneContactsHook.createContact
+        val oldRemember = PhoneContactsHook.rememberAccount
+        val oldResync = PhoneContactsHook.resync
+        val created = mutableListOf<PhoneContactDraft>()
+        PhoneContactsHook.requestSaveAccess = { true }
+        PhoneContactsHook.rememberAccount = null
+        PhoneContactsHook.createContact = { _, draft -> created += draft; "card-${created.size}" }
+        try {
+            val saved = SavedPhoneContact()
+            val alice = PhoneContactDraft(given = "Alice", emails = listOf("alice@example.com"))
+            // Only reading the address book again brings the contact into mux.
+            PhoneContactsHook.resync = { known = true }
+            assertFailsWith<IllegalStateException> { api.saveNewPhoneContact(alice, saved) { local } }
+            assertEquals(42L, api.saveNewPhoneContact(alice, saved) { local })
+            assertEquals(listOf(alice), created)
+            assertEquals(setOf<JsonElement?>(JsonPrimitive("card-1")), asked)
+
+            val bob = PhoneContactDraft(given = "Bob", emails = listOf("bob@example.com"))
+            assertEquals(42L, api.saveNewPhoneContact(bob, saved) { local })
+            assertEquals(listOf(alice, bob), created)
+        } finally {
+            PhoneContactsHook.requestSaveAccess = oldRequest
+            PhoneContactsHook.createContact = oldCreate
+            PhoneContactsHook.rememberAccount = oldRemember
+            PhoneContactsHook.resync = oldResync
+        }
     }
 }

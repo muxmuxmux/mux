@@ -211,7 +211,7 @@ class TranslationTest {
     fun anExplicitPairIsUsedExactly() = runTest {
         val (core, st, tr) = setup()
         tr.installed += listOf("en", "sk")
-        // Matus's phone: his own language is Slovak, and "hi" can't be detected.
+        // A phone whose user's own language is Slovak, and "hi" can't be detected.
         core.prefs[0] = mutableMapOf(TranslatePrefs.TARGET to "sk")
         st.loadGlobal(); advanceUntilIdle()
         val r = st.translatePreview("hi", "sk", source = "en")

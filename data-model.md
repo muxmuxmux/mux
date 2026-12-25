@@ -742,7 +742,7 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
     changes derived index rows without deleting messages, media or transcripts. It reuses free
     SQLite pages within the database and can leave the file length unchanged.
   - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
-    account's UIDVALIDITY, last seen UID and the retry list of messages not stored yet. A chat account's directory sync keeps its state there
+    account's UIDVALIDITY, last seen UID, the retry list of messages not stored yet and the actions not sent yet. A chat account's directory sync keeps its state there
     too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
     backoff, the day's budget use, the last full pass, the count and the last error. A GitHub account
     keeps its inbox cursor (`Last-Modified`, poll interval, rate-limit state) under `gh/inbox` and
@@ -763,7 +763,9 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
   At startup Core acquires an exclusive advisory `core.lock` in the data root and keeps
   it until shutdown. Before starting workers, it removes a WhatsApp Status blob only if the
   Status has been expired for at least 48 hours, the regular file is at least 48 hours old, a
-  complete reference scan finds no other owner, and all scanned stores can be classified.
+  complete reference scan finds no other owner, and all scanned stores can be classified. The scan
+  ends at the first store or value it cannot classify, because nothing is removed then; a dry run
+  always scans everything.
   The sweep preserves bridge event IDs and reports only aggregate counts and bytes.
   A private `story-media-dry-run` marker reports candidates without removing files. A
   `.disable-story-media-reclaim` marker skips the sweep entirely.

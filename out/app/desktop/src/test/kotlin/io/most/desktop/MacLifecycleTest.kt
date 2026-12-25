@@ -20,6 +20,8 @@ class MacLifecycleTest {
         assertFalse(MacLifecycle.relaunchDue(lastLaunchMs = 1_000, nowMs = 5_000, paused = false))
         assertTrue(MacLifecycle.relaunchDue(lastLaunchMs = 1_000, nowMs = 1_000 + MacLifecycle.RELAUNCH_INTERVAL_MS, paused = false))
         assertFalse(MacLifecycle.relaunchDue(lastLaunchMs = 0, nowMs = 1_000, paused = true))
+        // The clock was set back an hour: the wait does not grow by that hour.
+        assertTrue(MacLifecycle.relaunchDue(lastLaunchMs = 3_600_000, nowMs = 1_000, paused = false))
     }
 
     @Test

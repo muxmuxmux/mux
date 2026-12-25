@@ -194,6 +194,29 @@ func TestFailedPartThenNext(t *testing.T) {
 	}
 }
 
+// TestBreaksWithProgressDoNotFailThePart: a part that can resume survives more breaks than there are
+// retries, as long as each connection brought enough of it.
+func TestBreaksWithProgressDoNotFailThePart(t *testing.T) {
+	old := retryProgress
+	defer func() { retryProgress = old }()
+	const breaks = 5 // each answer is cut half-way, so the last brings about 18 kB
+	for _, c := range []struct {
+		progress int64
+		state    string
+	}{{10_000, StateDone}, {1 << 30, StateFailed}} {
+		retryProgress = c.progress
+		f := &fakeServer{data: bigLibrary(t), ranges: true}
+		f.cuts.Store(breaks)
+		srv := httptest.NewServer(f)
+		d, _ := newDownloader(t)
+		p, _, err := d.Download(context.Background(), request(srv.URL, "takeout-b-001.tgz"))
+		srv.Close()
+		if p.State != c.state || (err == nil) != (c.state == StateDone) {
+			t.Errorf("with %d bytes needed: %+v %v, want %s", c.progress, p, err, c.state)
+		}
+	}
+}
+
 // waitFor polls a condition for up to 5 seconds.
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()

@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -282,13 +283,20 @@ internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetai
                 (event.type() == "prefs.changed" && (event["key"] as? JsonPrimitive)?.content == ActiveProfilePref)) revision++
         }
     }
-    val result by produceState<Result<CalendarEventDetail?>?>(null, api, route, profileReady, activeProfile, access, version, retry, revision) {
-        value = null
-        if (profileReady) value = try {
-            Result.success(api.resolveCalendarEvent(route.event, route.profileId, activeProfile, access))
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            Result.failure(e)
+    // A calendar change reads the event again. The one shown, and its scroll position, stay meanwhile;
+    // Edit and Delete wait, because they act on the event as it was read.
+    var rereading by remember(route) { mutableStateOf(false) }
+    val result by key(api, route, profileReady, activeProfile, access) {
+        produceState<Result<CalendarEventDetail?>?>(null, version, retry, revision) {
+            if (value?.getOrNull() == null) value = null
+            rereading = true
+            if (profileReady) value = try {
+                Result.success(api.resolveCalendarEvent(route.event, route.profileId, activeProfile, access))
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                Result.failure(e)
+            }
+            rereading = false
         }
     }
     val detail = result?.getOrNull().takeIf { profileReady }
@@ -351,24 +359,24 @@ internal fun CalendarEventDetailsPage(api: Api, route: Screen.CalendarEventDetai
             TopAppBar(title = { Text("Event details") }, navigationIcon = { BackIconButton(onBack) },
                 actions = {
                     if (CalendarHook.delete != null && deleteOptions.isNotEmpty()) Box {
-                        TextButton(enabled = !deleting && !deleteOutcomeUnknown, onClick = {
+                        TextButton(enabled = !deleting && !deleteOutcomeUnknown && !rereading, onClick = {
                             val option = deleteOptions.singleOrNull()
                             if (option == null) deleteMenu = true else deleteSelection.choose(option)
                         }) { Text("Delete event") }
                         DropdownMenu(expanded = deleteMenu, onDismissRequest = { deleteMenu = false }) {
-                            for (option in deleteOptions) DropdownMenuItem(text = { Text(option.scope.label) }, onClick = {
+                            for (option in deleteOptions) DropdownMenuItem(text = { Text(option.scope.label) }, enabled = !rereading, onClick = {
                                 deleteMenu = false
                                 deleteSelection.choose(option)
                             })
                         }
                     }
                     if (editor != null && editOptions.isNotEmpty()) Box {
-                        IconButton(enabled = !deleting, onClick = {
+                        IconButton(enabled = !deleting && !rereading, onClick = {
                             editOptions.singleOrNull()?.let(::edit) ?: run { scopeMenu = true }
                         }) { Icon(Glyphs.Compose, contentDescription = "Edit event") }
                         DropdownMenu(expanded = scopeMenu, onDismissRequest = { scopeMenu = false }) {
                             for (option in editOptions) DropdownMenuItem(
-                                text = { Text(option.scope.label) }, onClick = { edit(option) },
+                                text = { Text(option.scope.label) }, enabled = !rereading, onClick = { edit(option) },
                             )
                         }
                     }

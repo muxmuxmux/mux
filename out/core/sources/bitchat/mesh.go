@@ -717,9 +717,11 @@ func (n *Node) handlePublic(p *Packet) {
 	q := n.peers[p.Sender]
 	info := unnamedPeer(p.Sender)
 	if q != nil {
-		// Without an announcement there is no key to check with, as for a peer not seen at all.
-		if p.Signature != nil && q.signingKey != nil && !Verify(p, q.signingKey) {
-			n.opts.Log.Debug().Msg("Bitchat: public message signature failed")
+		// Without an announcement there is no key to check with, as for a peer not seen at all. With
+		// one, a missing signature is refused too: leaving it off would let anyone write in the
+		// peer's name.
+		if q.signingKey != nil && !Verify(p, q.signingKey) {
+			n.opts.Log.Debug().Bool("signed", p.Signature != nil).Msg("Bitchat: public message signature failed")
 			return
 		}
 		info = q.info

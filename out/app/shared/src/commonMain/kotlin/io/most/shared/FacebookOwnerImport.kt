@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -103,8 +104,8 @@ internal fun rememberFacebookImportedOwner(api: Api, accountId: String, enabled:
                     null
                 }
             }
-            refresh()
-            api.client.events.collect { event ->
+            // Listening starts before the first read, so a change during it is read too.
+            api.client.events.onSubscription { refresh() }.collect { event ->
                 val changed = (event["account_id"] as? JsonPrimitive)?.content
                 if (changed != null && changed != accountId) return@collect
                 when (event.type()) {

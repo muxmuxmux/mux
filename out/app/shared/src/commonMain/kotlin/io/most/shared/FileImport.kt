@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -144,6 +146,13 @@ private data class FacebookFileReview(val file: PickedExport, val incremental: B
 private suspend fun Api.fileImportStatus(id: String): FileImportStatus =
     client.request("directory.import_status", buildJsonObject { put("account_id", id) })
 
+/** Whether an event may change [accountId]'s import status; one that names no account may change any. */
+internal fun JsonObject.importChangedFor(accountId: String): Boolean {
+    if (type() != "directory.import_changed") return false
+    val changed = (this["account_id"] as? JsonPrimitive)?.content
+    return changed == null || changed == accountId
+}
+
 internal fun accountImportLabels(
     network: String, status: FileImportStatus?, watching: Boolean?, legacy: Boolean, attentionText: String = "",
 ): Pair<String, String?> {
@@ -168,8 +177,7 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, ownerLabel
         suspend fun load() {
             status = try { api.fileImportStatus(owner.id) } catch (e: Exception) { e.rethrowCancellation(); null }
         }
-        load()
-        api.client.events.collect { if (it.type() == "directory.import_changed") load() }
+        api.client.refreshOnEvents({ it.importChangedFor(owner.id) }) { load() }
     }
     val provider = AccountExportGuide.forNetwork(network)?.provider ?: networkLabel(network)
     val importAttention = owner.attention?.takeIf { status == null && it.isProviderImportAttention() }
@@ -228,11 +236,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         }
     }
     LaunchedEffect(api, accountId) {
-        load()
-        api.client.events.collect { event ->
-            val account = (event["account_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-            if (event.type() == "directory.import_changed" && (account == null || account == accountId)) load()
-        }
+        api.client.refreshOnEvents({ it.importChangedFor(accountId) }) { load() }
     }
     suspend fun importFile(file: PickedExport, incremental: Boolean, ownerProfileDigest: String? = null) {
         if (busy || visibleTarget != target) return

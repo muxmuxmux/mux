@@ -12,18 +12,18 @@ func TestVerifyURLRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Unix(1_800_000_000, 0)
-	s, err := id.VerifyURL("Matus F", now, nil)
+	s, err := id.VerifyURL("Alice E", now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(s, "bitchat://verify?v=1&noise=") || !strings.Contains(s, "&nick=Matus%20F&") || strings.Contains(s, "+") {
+	if !strings.HasPrefix(s, "bitchat://verify?v=1&noise=") || !strings.Contains(s, "&nick=Alice%20E&") || strings.Contains(s, "+") {
 		t.Fatalf("code: %s", s)
 	}
 	v, err := ParseVerifyURL(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Nickname != "Matus F" || v.Fingerprint() != id.Fingerprint() || v.PeerID() != id.PeerID() {
+	if v.Nickname != "Alice E" || v.Fingerprint() != id.Fingerprint() || v.PeerID() != id.PeerID() {
 		t.Fatalf("parsed: %+v", v)
 	}
 	if !v.Valid(now.Add(time.Minute), VerifyMaxAge) {

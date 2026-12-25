@@ -46,8 +46,8 @@ func TestRepositoryEvents(t *testing.T) {
 		Reason: "subscribed", Unread: true, Updated: at.Add(5 * time.Second)})
 	f.poll(t)
 
-	ref := store.GitHubThreadRef{AccountID: "github:matus", Owner: "example-org", Repo: "api", Type: store.GitHubRepoEvents}
-	if ref.NativeID() != "github:matus/example-org/api/repo" {
+	ref := store.GitHubThreadRef{AccountID: "github:alice", Owner: "example-org", Repo: "api", Type: store.GitHubRepoEvents}
+	if ref.NativeID() != "github:alice/example-org/api/repo" {
 		t.Fatalf("native ID = %s", ref.NativeID())
 	}
 	if back, ok := store.ParseGitHubNativeID(ref.NativeID()); !ok || back != ref {
@@ -95,7 +95,7 @@ func TestRepositoryEvents(t *testing.T) {
 		}
 	}
 	// A successful check suite is no item and no conversation.
-	if id, _, _ := f.s.ConversationIDByNativeID(ctx, "github:matus/example-org/web/repo"); id != 0 {
+	if id, _, _ := f.s.ConversationIDByNativeID(ctx, "github:alice/example-org/web/repo"); id != 0 {
 		t.Fatal("a successful check suite made a conversation")
 	}
 	// Only the two check suite failures notified, in the repository conversation.
@@ -184,7 +184,7 @@ func TestRepositoryEventsDoneElsewhere(t *testing.T) {
 	alert := f.gh.Add(&githubtest.Thread{Repo: "example-org/api", Type: "RepositoryVulnerabilityAlert", Title: "Example advisory",
 		Reason: "security_alert", Unread: true, Updated: f.now.Add(-time.Hour)})
 	f.poll(t)
-	ref := store.GitHubThreadRef{AccountID: "github:matus", Owner: "example-org", Repo: "api", Type: store.GitHubRepoEvents}
+	ref := store.GitHubThreadRef{AccountID: "github:alice", Owner: "example-org", Repo: "api", Type: store.GitHubRepoEvents}
 	if c := f.conv(t, ref); c.UnreadCount != 1 || f.sink.notified != 0 {
 		t.Fatalf("first sync: %+v notified %d", c, f.sink.notified)
 	}
@@ -195,7 +195,7 @@ func TestRepositoryEventsDoneElsewhere(t *testing.T) {
 	if !c.Archived || c.UnreadCount != 0 {
 		t.Fatalf("after done elsewhere: %+v", c)
 	}
-	repos, err := f.s.GitHubRepos(ctx, "github:matus", "")
+	repos, err := f.s.GitHubRepos(ctx, "github:alice", "")
 	if err != nil || len(repos) != 1 || repos[0].Repo != "example-org/api" {
 		t.Fatalf("repositories = %+v %v", repos, err)
 	}

@@ -256,15 +256,15 @@ func (e *testEnv) state(t *testing.T, ul *bridgev2.UserLogin) status.BridgeState
 func TestDirectServer(t *testing.T) {
 	ctx := context.Background()
 	e := startEnv(t, true)
-	e.fake.locked(func() { e.fake.accounts["matus"] = "secret" })
+	e.fake.locked(func() { e.fake.accounts["frank"] = "secret" })
 	e.fake.addHistory("#most", fakeLine{ts: time.Now().Add(-time.Hour), source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"#most", "earlier"}})
 	ul, err := e.login(t, FlowServer, map[string]string{
-		FieldNick: "Matus", FieldAuth: OptSASL, FieldAccount: "matus", FieldPassword: "secret", FieldChannels: "most",
+		FieldNick: "Frank", FieldAuth: OptSASL, FieldAccount: "frank", FieldPassword: "secret", FieldChannels: "most",
 	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ul.ID != "matus@127.0.0.1" || ul.RemoteName != "Matus on ExampleNet" {
+	if ul.ID != "frank@127.0.0.1" || ul.RemoteName != "Frank on ExampleNet" {
 		t.Fatalf("login = %s %q", ul.ID, ul.RemoteName)
 	}
 	ch := e.conversation(t, ul.ID, "#most")
@@ -278,14 +278,14 @@ func TestDirectServer(t *testing.T) {
 	// A live channel message and a query.
 	e.fake.deliver("", fakeLine{source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"#most", "hello \x02everyone\x02"}}, "#most")
 	e.waitItem(t, ch, "the channel message", func(it *store.Item) bool { return it.Summary == "hello everyone" })
-	e.fake.deliver("", fakeLine{source: "Bob!b@example.net", cmd: "PRIVMSG", params: []string{"Matus", "\x01ACTION waves\x01"}}, "")
+	e.fake.deliver("", fakeLine{source: "Bob!b@example.net", cmd: "PRIVMSG", params: []string{"Frank", "\x01ACTION waves\x01"}}, "")
 	dm := e.conversation(t, ul.ID, "bob")
 	if dm.Kind != "dm" || dm.Muted {
 		t.Fatalf("query = %+v", dm)
 	}
 	e.waitItem(t, dm, "the action", func(it *store.Item) bool { return strings.Contains(it.Summary, "waves") })
 	// CTCP requests are not answered.
-	e.fake.deliver("", fakeLine{source: "Bob!b@example.net", cmd: "PRIVMSG", params: []string{"Matus", "\x01VERSION\x01"}}, "")
+	e.fake.deliver("", fakeLine{source: "Bob!b@example.net", cmd: "PRIVMSG", params: []string{"Frank", "\x01VERSION\x01"}}, "")
 
 	// A message typed in most: two lines, echoed by the server, stored once with the server's ID.
 	e.send(t, ul.ID, "bob", &event.MessageEventContent{MsgType: event.MsgText, Body: "hi bob\nsecond line"})
@@ -299,7 +299,7 @@ func TestDirectServer(t *testing.T) {
 	dmKey := networkid.PortalKey{ID: "bob", Receiver: ul.ID}
 	waitFor(t, "the sent message under its server ID", func() bool {
 		last, _ := e.br.DB.Message.GetLastPartAtOrBeforeTime(ctx, dmKey, time.Now().Add(time.Minute))
-		return last != nil && last.SenderID == "127.0.0.1/matus" && isServerMsgID(last.ID)
+		return last != nil && last.SenderID == "127.0.0.1/frank" && isServerMsgID(last.ID)
 	})
 	time.Sleep(300 * time.Millisecond)
 	for _, it := range e.items(dm) {
@@ -352,12 +352,12 @@ func TestDirectServer(t *testing.T) {
 // TestRefusedPassword shows the server's refusal on the login screen.
 func TestRefusedPassword(t *testing.T) {
 	e := startEnv(t, true)
-	e.fake.locked(func() { e.fake.accounts["matus"] = "secret" })
-	_, err := e.login(t, FlowServer, map[string]string{FieldNick: "matus", FieldAuth: OptSASL, FieldPassword: "wrong"}, "")
+	e.fake.locked(func() { e.fake.accounts["frank"] = "secret" })
+	_, err := e.login(t, FlowServer, map[string]string{FieldNick: "frank", FieldAuth: OptSASL, FieldPassword: "wrong"}, "")
 	if err == nil || !strings.Contains(err.Error(), "refused the password") {
 		t.Fatalf("err = %v", err)
 	}
-	_, err = e.login(t, FlowServer, map[string]string{FieldNick: "matus", FieldAuth: OptServerPwd, FieldPassword: "wrong"}, "")
+	_, err = e.login(t, FlowServer, map[string]string{FieldNick: "frank", FieldAuth: OptServerPwd, FieldPassword: "wrong"}, "")
 	if err == nil || !strings.Contains(err.Error(), "refused the password") {
 		t.Fatalf("PASS err = %v", err)
 	}
@@ -367,7 +367,7 @@ func TestRefusedPassword(t *testing.T) {
 func TestSASLExternal(t *testing.T) {
 	e := startEnv(t, true)
 	e.fake.locked(func() { e.fake.external = true })
-	ul, err := e.login(t, FlowServer, map[string]string{FieldNick: "matus", FieldAuth: OptSASLCert}, clientCertPEM(t))
+	ul, err := e.login(t, FlowServer, map[string]string{FieldNick: "frank", FieldAuth: OptSASLCert}, clientCertPEM(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,13 +381,13 @@ func TestSASLExternal(t *testing.T) {
 func TestSojuNetworks(t *testing.T) {
 	e := startEnv(t, false)
 	e.fake.locked(func() {
-		e.fake.accounts["matus"] = "pw"
-		e.fake.accounts["matus/libera"] = "pw"
-		e.fake.accounts["matus/oftc"] = "pw"
+		e.fake.accounts["frank"] = "pw"
+		e.fake.accounts["frank/libera"] = "pw"
+		e.fake.accounts["frank/oftc"] = "pw"
 		e.fake.caps["soju.im/bouncer-networks"] = ""
 		e.fake.networks = []BouncerNetwork{{ID: "1", Name: "libera", Host: "irc.libera.chat"}, {ID: "2", Name: "oftc", Host: "irc.oftc.net"}}
 	})
-	ul, err := e.login(t, FlowBouncer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldUsername: "matus", FieldPassword: "pw"}, "")
+	ul, err := e.login(t, FlowBouncer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldUsername: "frank", FieldPassword: "pw"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,8 +396,8 @@ func TestSojuNetworks(t *testing.T) {
 		t.Fatalf("metadata = %+v", meta)
 	}
 	waitFor(t, "both networks connected", func() bool { return e.state(t, ul) == status.StateConnected })
-	e.fake.deliver("1", fakeLine{source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"matus", "on libera"}}, "")
-	e.fake.deliver("2", fakeLine{source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"matus", "on oftc"}}, "")
+	e.fake.deliver("1", fakeLine{source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"frank", "on libera"}}, "")
+	e.fake.deliver("2", fakeLine{source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"frank", "on oftc"}}, "")
 	libera := e.conversation(t, ul.ID, portalID("1", "alice"))
 	oftc := e.conversation(t, ul.ID, portalID("2", "alice"))
 	e.waitItem(t, libera, "libera's message", func(it *store.Item) bool { return it.Summary == "on libera" })
@@ -425,6 +425,9 @@ func TestSojuNetworks(t *testing.T) {
 	if !c.Reset() {
 		t.Fatal("no reset")
 	}
+	if c.Reset() {
+		t.Fatal("a connection being made again was reset again")
+	}
 	opened := func() (n int) {
 		e.fake.locked(func() { n = e.fake.conns - conns })
 		return n
@@ -445,12 +448,12 @@ func TestReplayWithoutDuplicates(t *testing.T) {
 		delete(e.fake.caps, "draft/chathistory")
 		delete(e.fake.caps, "sasl")
 	})
-	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone}, "")
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNone}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "connected", func() bool { return e.state(t, ul) == status.StateConnected })
-	line := fakeLine{ts: time.Now().Add(-time.Minute).Truncate(time.Millisecond), source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"matus", "replayed"}}
+	line := fakeLine{ts: time.Now().Add(-time.Minute).Truncate(time.Millisecond), source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"frank", "replayed"}}
 	e.fake.deliver("", line, "")
 	dm := e.conversation(t, ul.ID, "alice")
 	e.waitItem(t, dm, "the message", func(it *store.Item) bool { return it.Summary == "replayed" })
@@ -463,7 +466,7 @@ func TestReplayWithoutDuplicates(t *testing.T) {
 		return n > conns && e.state(t, ul) == status.StateConnected
 	})
 	e.fake.deliver("", line, "")
-	e.fake.deliver("", fakeLine{source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"matus", "after"}}, "")
+	e.fake.deliver("", fakeLine{source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"frank", "after"}}, "")
 	e.waitItem(t, dm, "the new message", func(it *store.Item) bool { return it.Summary == "after" })
 	n := 0
 	for _, it := range e.items(dm) {
@@ -481,7 +484,7 @@ func TestReplayWithoutDuplicates(t *testing.T) {
 func TestPauseWhileClosed(t *testing.T) {
 	e := startEnv(t, false)
 	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
-	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone, FieldChannels: "#most"}, "")
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNone, FieldChannels: "#most"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +510,7 @@ func TestPauseWhileClosed(t *testing.T) {
 func TestKeepaliveUnanswered(t *testing.T) {
 	e := startEnv(t, false)
 	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
-	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone}, "")
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNone}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +538,7 @@ func TestKeepaliveUnanswered(t *testing.T) {
 func TestStartQuery(t *testing.T) {
 	e := startEnv(t, false)
 	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
-	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone}, "")
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNone}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,13 +561,13 @@ func TestNickServIdentify(t *testing.T) {
 	ctx := context.Background()
 	e := startEnv(t, false)
 	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
-	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNickServ, FieldPassword: "pw"}, "")
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNickServ, FieldPassword: "pw"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "IDENTIFY", func() bool {
 		for _, m := range e.fake.got("PRIVMSG") {
-			if m.Params[0] == "NickServ" && m.Params[1] == "IDENTIFY matus pw" {
+			if m.Params[0] == "NickServ" && m.Params[1] == "IDENTIFY frank pw" {
 				return true
 			}
 		}
@@ -584,7 +587,7 @@ func TestFailedSendLeavesNoPendingEcho(t *testing.T) {
 	ctx := context.Background()
 	e := startEnv(t, false)
 	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
-	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone, FieldChannels: "most"}, "")
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNone, FieldChannels: "most"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -624,7 +627,7 @@ func TestReturnWhileClosing(t *testing.T) {
 	ctx := context.Background()
 	e := startEnv(t, false)
 	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
-	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone, FieldChannels: "most"}, "")
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNone, FieldChannels: "most"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

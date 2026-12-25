@@ -151,26 +151,25 @@ fun ShareHost(api: Api) {
     val profiles = LocalProfiles.current
     if (profiles?.loaded == false) return
     val draftProfile = profiles?.active ?: GlobalProfileId
+    // A direct share that could not be handed over goes to the chooser, so what was shared is kept.
+    var notOpened by remember { mutableStateOf<Pair<SharedContent, String>?>(null) }
+    val openError = notOpened?.takeIf { it.first === content }?.second
     val destination = content.destination
-    if (destination != null) {
+    if (destination != null && openError == null) {
         LaunchedEffect(content) {
             val err = runAction { api.openShared(content, destination, draftProfile) }
-            if (err != null) AppNavigation.request(when (destination) {
-                is ShareDestination.Chat -> NavRequest.Conversation(destination.conversationId, destination.title)
-                is ShareDestination.Person -> NavRequest.Person(destination.personId, destination.profileId)
-            })
-            ShareHook.incoming.compareAndSet(content, null)
+            if (err != null) notOpened = content to err else ShareHook.incoming.compareAndSet(content, null)
         }
         return
     }
     // Each share gets its own chooser, so a newer one never joins an older one's text and chats.
     key(content) {
-        ShareChooser(api, content, onSend = { sent = content }, onDone = { sent = null; ShareHook.incoming.compareAndSet(content, null) })
+        ShareChooser(api, content, openError, onSend = { sent = content }, onDone = { sent = null; ShareHook.incoming.compareAndSet(content, null) })
     }
 }
 
 @Composable
-private fun ShareChooser(api: Api, content: SharedContent, onSend: () -> Unit, onDone: () -> Unit) {
+private fun ShareChooser(api: Api, content: SharedContent, openError: String?, onSend: () -> Unit, onDone: () -> Unit) {
     val profileId = LocalProfiles.current?.scopeId
     val draftProfile = LocalProfiles.current?.active ?: GlobalProfileId
     val accounts = LocalAccounts.current
@@ -182,7 +181,7 @@ private fun ShareChooser(api: Api, content: SharedContent, onSend: () -> Unit, o
     val selected = remember(profileId) { mutableStateListOf<ShareRow>() }
     var reviewing by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf(openError) }
 
     LaunchedEffect(profileId) {
         threads = try { api.threads(HubFilter(profileId = profileId), 80) } catch (e: Exception) {

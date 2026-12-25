@@ -5,6 +5,7 @@ package networks
 import (
 	"context"
 	"errors"
+	"net"
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
@@ -147,7 +148,16 @@ func matrixLiveStop(ctx context.Context, login *bridgev2.UserLogin, portal netwo
 	if err != nil {
 		return err
 	}
-	return c.StopLive(ctx, portal, msg)
+	return matrixLiveStopResult(c.StopLive(ctx, portal, msg))
+}
+
+// matrixLiveStopResult marks an error that is not a failed connection or a timeout as a refusal.
+func matrixLiveStopResult(err error) error {
+	var unanswered net.Error
+	if err == nil || errors.As(err, &unanswered) {
+		return err
+	}
+	return LiveRefusedError{Err: err}
 }
 
 // wakeMatrix interrupts the waiting long-poll, so the next sync runs at once on the phone's new

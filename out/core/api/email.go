@@ -36,6 +36,8 @@ type gmailHandle struct {
 	acc    *gmail.Account
 	cancel context.CancelFunc
 	done   chan struct{}
+	// drafts is when the account's Gmail drafts are read next; Core.mu guards it.
+	drafts draftPoll
 }
 
 // gmailServers lets tests point the Gmail source at local fake servers.
@@ -224,6 +226,9 @@ func (c *Core) startEmail(opts gmail.Options) {
 	lock := c.emailStartLock(accountID)
 	lock.Lock()
 	defer lock.Unlock()
+	if acc, err := c.Store.GetAccount(c.ctx, accountID); err == nil && acc == nil {
+		return // removed since this start was asked for
+	}
 	c.mu.Lock()
 	old := c.gmail[accountID]
 	delete(c.gmail, accountID)
@@ -237,6 +242,9 @@ func (c *Core) startEmail(opts gmail.Options) {
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	h := &gmailHandle{acc: gmail.New(opts), cancel: cancel, done: make(chan struct{})}
+	if h.acc.SyncsDrafts() { // Outlook's drafts stay on the device (email.md, Outlook)
+		h.drafts.next = batteryWallNow().Add(draftImportStart)
+	}
 	c.mu.Lock()
 	c.gmail[accountID] = h
 	c.mu.Unlock()
@@ -246,14 +254,7 @@ func (c *Core) startEmail(opts gmail.Options) {
 		defer close(h.done)
 		h.acc.Run(ctx)
 	}()
-	if !h.acc.SyncsDrafts() {
-		return // drafts stay on the device (email.md, Outlook)
-	}
-	c.sourcesWG.Add(1)
-	go func() {
-		defer c.sourcesWG.Done()
-		c.runDraftImport(ctx, accountID)
-	}()
+	c.wakeReminderLoop() // for the draft import
 }
 
 // gmailAccount returns the running email account (Gmail or Outlook) a conversation belongs to, or nil.

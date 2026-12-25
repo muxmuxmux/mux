@@ -400,11 +400,13 @@ func (c *Core) markPollPass() {
 	}
 }
 
-// openPollWindow lets polls run for a short while after a device wake.
+// openPollWindow lets polls run for a short while after a device wake, and has the timer loop run
+// the ones that were held: it read its schedules while they still were.
 func (c *Core) openPollWindow() {
 	c.battery.mu.Lock()
 	c.battery.wakeUntil = batteryWallNow().Add(pollWakeWindow)
 	c.battery.mu.Unlock()
+	c.wakeReminderLoop()
 }
 
 // recordWake adds one wake-up to the history.
@@ -470,7 +472,7 @@ func (c *Core) batteryStatus() (*BatteryStatus, error) {
 			st.Schedules = append(st.Schedules, BatterySchedule{Owner: x.owner, DueTS: x.due, Exact: x.exact})
 		}
 	}
-	st.NextWakeTS, st.NextWakeExact, _ = c.nextWake()
+	st.NextWakeTS, st.NextWakeExact, _ = c.platformWake()
 	c.keepalive.mu.Lock()
 	if !c.keepalive.last.IsZero() {
 		st.LastCheckTS = c.keepalive.last.UnixMilli()
@@ -608,6 +610,9 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		f := BatteryFeature{ID: "email", Title: "Email", On: n > 0, Link: "accounts"}
 		if f.On {
 			f.State, f.Cadence = strconv.Itoa(n)+" account(s) on IMAP IDLE", "Checked at each connection check"
+			if byNetwork["gmail"] > 0 {
+				f.Cadence += "; Gmail drafts every " + wakepolicy.FormatDuration(draftImportPeriod) + "; " + d.PollReason
+			}
 		} else {
 			f.State, f.Cadence = "No account", "Never"
 		}

@@ -146,10 +146,7 @@ fun AssistantApprovalSettings(api: Api) {
         }
     }
     LaunchedEffect(api) {
-        refresh()
-        api.client.events.collect { e ->
-            if (e.type() == "approval.policy.changed") refresh()
-        }
+        api.client.refreshOnEvents({ it.type() == "approval.policy.changed" }) { refresh() }
     }
     Column(Modifier.fillMaxWidth()) {
         Text("What mux may do without asking", style = MaterialTheme.typography.titleSmall,

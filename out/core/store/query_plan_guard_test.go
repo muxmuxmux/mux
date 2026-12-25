@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	sqlite3 "github.com/mattn/go-sqlite3"
 )
@@ -251,6 +252,11 @@ func TestRareItemLookupsFindItemsByIndex(t *testing.T) {
 			_, err := s.ItemsKeyset(ctx, ItemPage{ConversationID: 1, BeforeTS: 1000, BeforeID: 9})
 			return err
 		}, "ORDER BY it.ts DESC", "most_item_conversation_ts_idx (conversation_id=? AND ts<?)", []string{"SCAN it"}},
+		{"callers left out of discovery", func() error {
+			_, err := s.DiscoveryCandidates(ctx, time.UnixMilli(5000))
+			return err
+		}, "most_discovery_always_show", "SEARCH ii USING INDEX most_item_identity_identity_idx (identity_id=?)",
+			[]string{"ii USING AUTOMATIC", "SCAN ii", "SCAN origin", "SCAN it"}},
 		{"voice clips of a person", func() error {
 			_, err := s.PersonVoiceClips(ctx, 7, false, 0)
 			return err

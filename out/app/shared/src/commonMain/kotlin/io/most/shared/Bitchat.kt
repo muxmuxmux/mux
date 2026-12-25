@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -188,12 +189,14 @@ fun BitchatSettingsSection(api: Api) {
     var confirmForget by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(api) {
-        try {
-            st = api.bitchatStatus().also { nick = it.nickname }
-        } catch (e: Exception) {
-            e.rethrowCancellation(); error = e.message
-        }
-        api.client.events.collect { evt -> bitchatStateOf(evt)?.let { st = it; if (nick.isBlank()) nick = it.nickname } }
+        // Listening starts before the read, so a state that arrives during it is applied after it.
+        api.client.events.onSubscription {
+            try {
+                st = api.bitchatStatus().also { nick = it.nickname }
+            } catch (e: Exception) {
+                e.rethrowCancellation(); error = e.message
+            }
+        }.collect { evt -> bitchatStateOf(evt)?.let { st = it; if (nick.isBlank()) nick = it.nickname } }
     }
     fun run(block: suspend () -> BitchatStatus) {
         busy = true
@@ -254,8 +257,8 @@ fun BitchatSettingsSection(api: Api) {
 fun BitchatNearbyChip(api: Api) {
     var st by remember { mutableStateOf<BitchatStatus?>(null) }
     LaunchedEffect(api) {
-        st = runCatching { api.bitchatStatus() }.getOrNull()
-        api.client.events.collect { evt -> bitchatStateOf(evt)?.let { st = it } }
+        api.client.events.onSubscription { st = runCatching { api.bitchatStatus() }.getOrNull() }
+            .collect { evt -> bitchatStateOf(evt)?.let { st = it } }
     }
     val s = st ?: return
     Text(

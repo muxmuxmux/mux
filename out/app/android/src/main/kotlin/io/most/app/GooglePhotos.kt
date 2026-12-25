@@ -156,7 +156,7 @@ object GooglePhotos {
 
     private var mediaObserver: ContentObserver? = null
     private val indexedThisStart = AtomicBoolean(false)
-    private val indexing = AtomicBoolean(false)
+    private val indexing = PassRequests()
     /** A first pass that stopped with items left (the app went to the background, not charging). */
     @Volatile private var indexPending = false
     private val reindex = Runnable { app?.let { indexNow(it) } }
@@ -185,24 +185,27 @@ object GooglePhotos {
 
     /**
      * One pass of the phone's own photo index, on the worker; does nothing without photo access or
-     * while a pass runs. A pass reads at most 300 new items; while more remain and the app is open
-     * or the phone charging, the next batch follows a few seconds later, so the first full pass
-     * finishes in the background of normal use without draining the battery (battery.md).
+     * while a pass runs, except that another pass follows it. A pass reads at most 300 new items;
+     * while more remain and the app is open or the phone charging, the next batch follows a few
+     * seconds later, so the first full pass finishes in the background of normal use without draining
+     * the battery (battery.md).
      */
     fun indexNow(context: Context) {
         val c = context.applicationContext
         app = c
-        if (!mediaGranted(c) || !indexing.compareAndSet(false, true)) return
+        if (!mediaGranted(c) || !indexing.ask()) return
         worker.execute {
+            indexing.begin()
+            var carryOn = false
             try {
                 val more = indexDevicePhotos(c)
-                val carryOn = more && (Notifications.appResumed || charging(c))
+                carryOn = more && (Notifications.appResumed || charging(c))
                 indexPending = more && !carryOn
-                if (carryOn) main.post { main.removeCallbacks(reindex); main.postDelayed(reindex, 5_000L) }
             } catch (e: Exception) {
                 Log.w(TAG, "Indexing the phone's photos failed: ${e.javaClass.simpleName}")
             } finally {
-                indexing.set(false)
+                val askedAgain = indexing.end()
+                if (carryOn || askedAgain) main.post { main.removeCallbacks(reindex); main.postDelayed(reindex, 5_000L) }
             }
         }
     }
@@ -604,10 +607,12 @@ object GooglePhotos {
      */
     @Volatile private var passItems: Map<String, MediaItem>? = null
     private val passPending = ArrayDeque<String>()
+    /** The passes begun so far: a listing read before the newest one is not kept for later batches. */
+    private var passes = 0
 
     /** Forgets the pass, so the next batch lists MediaStore and syncs again. */
     private fun newPass() {
-        synchronized(passPending) { passItems = null; passPending.clear() }
+        synchronized(passPending) { passes++; passItems = null; passPending.clear() }
     }
 
     fun locationGranted(c: Context): Boolean =
@@ -631,6 +636,7 @@ object GooglePhotos {
         GPhotosHook.locationAccess.value = withLocation
         var items = passItems
         if (items == null) {
+            val pass = synchronized(passPending) { passes }
             val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE,
                 MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DATE_MODIFIED)
             fun scan(video: Boolean) = scanCollection(c, video, columns) { base, cursor ->
@@ -651,7 +657,7 @@ object GooglePhotos {
             synchronized(passPending) {
                 passPending.clear()
                 passPending.addAll((res["new"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content })
-                passItems = all
+                if (passes == pass) passItems = all
             }
             items = all
         }

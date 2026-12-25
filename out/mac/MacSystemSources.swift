@@ -188,9 +188,7 @@ final class MacSystemSources {
             resetPhotoScan()
             lastPhotoScan = nil
         }
-        if photoCursor == nil, let lastPhotoScan, Date().timeIntervalSince(lastPhotoScan) < 300 {
-            return access
-        }
+        if photoCursor == nil, !Self.photoScanDue(last: lastPhotoScan, now: Date()) { return access }
         let stops = published.withLock { photoStops }
         do {
             if photoScanID == nil { photoScanID = UUID() }
@@ -215,6 +213,12 @@ final class MacSystemSources {
             resetPhotoScan()
             return "error"
         }
+    }
+
+    /// Whether 5 minutes passed since the last whole scan. A clock set back since then ends the wait.
+    static func photoScanDue(last: Date?, now: Date) -> Bool {
+        guard let last else { return true }
+        return !(0..<300).contains(now.timeIntervalSince(last))
     }
 
     private func resetPhotoScan() {

@@ -286,6 +286,41 @@ internal suspend fun refreshPersonDispatchRow(
     return row
 }
 
+/**
+ * What changed for a person's loaded multi-send rows since the read that last showed them. A read
+ * takes what was noted before it began, and puts it back for the next read when it shows nothing.
+ */
+internal class PersonDispatchChanges {
+    /** The changed [conversations], or with [all] every row's. */
+    class Noted(val conversations: Set<Long>, val all: Boolean)
+
+    private val conversations = mutableSetOf<Long>()
+    private var all = false
+
+    fun add(conversationId: Long) { conversations += conversationId }
+
+    fun addAll() { all = true }
+
+    fun putBack(noted: Noted) {
+        conversations += noted.conversations
+        if (noted.all) all = true
+    }
+
+    /** Runs [read], which returns whether it showed the rows, and hands that on. */
+    suspend fun cover(read: suspend (Noted) -> Boolean): Boolean {
+        val noted = Noted(conversations.toSet(), all)
+        conversations.clear()
+        all = false
+        var shown = false
+        try {
+            shown = read(noted)
+        } finally {
+            if (!shown) putBack(noted)
+        }
+        return shown
+    }
+}
+
 internal fun personMultiRouteLabel(route: PersonMultiSendRoute): DeliveryLabel = when {
     route.status == "failed" || route.itemStatus == "failed" -> DeliveryLabel.Failed
     route.status == "uncertain" -> DeliveryLabel.Unconfirmed

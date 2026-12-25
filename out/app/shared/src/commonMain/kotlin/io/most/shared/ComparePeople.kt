@@ -34,6 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -244,10 +245,11 @@ internal fun ComparePeopleScreen(
             if (event.type() in comparisonPhotoEvents) photoRevision++
         }
     }
-    val cover by produceState(ComparisonPhotoPage(), api, profileId, ids, tab, active, photoRevision, comparison != null) {
-        value = ComparisonPhotoPage()
-        if (active && tab == ComparisonTab.Overview && comparison != null) {
-            value = try { api.comparisonPhotos(profileId, ids, preview = true) }
+    // The cover and the Map's stacks stay shown while a change reads them again.
+    val cover by key(api, profileId, ids) {
+        produceState(ComparisonPhotoPage(), tab, active, photoRevision, comparison != null) {
+            value = if (!active || tab != ComparisonTab.Overview || comparison == null) ComparisonPhotoPage()
+            else try { api.comparisonPhotos(profileId, ids, preview = true) }
             catch (e: Exception) { e.rethrowCancellation(); ComparisonPhotoPage() }
         }
     }
@@ -562,10 +564,11 @@ private fun ComparisonMap(
     val density = LocalDensity.current
     val active = LocalScreenActive.current
     val world = remember { PhotoCellQuery(0, 4, -90.0, -180.0, 90.0, 180.0) }
-    val anchors by produceState<List<GPhotosMapCell>?>(null, api, profileId, ids, active, photoRevision) {
-        value = null
-        if (active) value = try { api.comparisonPhotos(profileId, ids, viewport = world).cells }
-        catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+    val anchors by key(api, profileId, ids) {
+        produceState<List<GPhotosMapCell>?>(null, active, photoRevision) {
+            if (active) value = try { api.comparisonPhotos(profileId, ids, viewport = world).cells }
+            catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        }
     }
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (map.people.isEmpty() && anchors == null) {

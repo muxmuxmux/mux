@@ -46,6 +46,6 @@ class DiscordTest {
         assertEquals(2, withSpaceChannels(listOf(whatsapp, discord), listOf(t1, t2), whatsapp).size)
         // A remembered guild resolves from its key alone.
         assertEquals("discord:1", spaceRailChannel("space:discord:1/*42")?.accountId)
-        assertNull(spaceRailChannel("repo:github:matus/a/b"))
+        assertNull(spaceRailChannel("repo:github:alice/a/b"))
     }
 }

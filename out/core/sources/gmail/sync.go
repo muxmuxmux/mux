@@ -508,9 +508,9 @@ func (f localFlags) seen(it *store.Item, flags []string) bool {
 // than the 30-day window never keep a stale read state (email.md, First sync).
 func (a *Account) refreshAllFlags(ctx context.Context, c *client.Client, validity uint32, touched map[int64]bool) error {
 	st := a.opts.Store
-	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, native_id, CAST(json_extract(payload, '$.uid') AS INTEGER),
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, native_id, CAST(`+store.EmailUIDSQL+` AS INTEGER),
 			COALESCE(json_extract(payload, '$.seen'), 0), COALESCE(json_extract(payload, '$.starred'), 0), COALESCE(json_extract(payload, '$.labels'), '')
-		FROM most_item WHERE account_id = ? AND kind = 'email' AND json_extract(payload, '$.uid_validity') = ? AND json_extract(payload, '$.uid') > 0`,
+		FROM most_item WHERE account_id = ? AND kind = 'email' AND `+store.EmailUIDValiditySQL+` = ? AND `+store.EmailUIDSQL+` > 0`,
 		a.opts.AccountID, validity)
 	if err != nil {
 		return err
@@ -617,11 +617,65 @@ func (a *Account) refreshRecentFlags(ctx context.Context, c *client.Client, vali
 	if err != nil {
 		return fmt.Errorf("search: %w", err)
 	}
-	ms, err := fetchMetas(c, a.metaFetch(inboxLabel), true, uids)
+	if a.recentValidity != validity {
+		a.recent, a.recentValidity = nil, validity
+	}
+	// Only the flags and labels of a message can change, so the rest is fetched once.
+	recent := make(map[uint32]*meta, len(uids))
+	var known, unknown []uint32
+	for _, uid := range uids {
+		if m := a.recent[uid]; m != nil {
+			recent[uid] = m
+			known = append(known, uid)
+		} else {
+			unknown = append(unknown, uid)
+		}
+	}
+	mf := a.metaFetch(inboxLabel)
+	ms, err := fetchMetas(c, mf, true, unknown)
 	if err != nil {
 		return err
 	}
-	return a.applyFlags(ctx, ms, validity, touched)
+	for _, m := range ms {
+		recent[m.uid] = m
+	}
+	refreshed, err := fetchFlags(c, mf, known, recent)
+	if err != nil {
+		return err
+	}
+	a.recent = recent
+	return a.applyFlags(ctx, append(ms, refreshed...), validity, touched)
+}
+
+// fetchFlags reads the current flags and labels of messages whose other fields are known.
+func fetchFlags(c *client.Client, mf metaFetch, uids []uint32, known map[uint32]*meta) ([]*meta, error) {
+	items := []imap.FetchItem{imap.FetchUid, imap.FetchFlags}
+	if mf.gmail {
+		items = append(items, "X-GM-LABELS")
+	}
+	var out []*meta
+	for _, set := range seqSets(uids) {
+		ch := make(chan *imap.Message, 64)
+		errc := make(chan error, 1)
+		go func() { errc <- c.UidFetch(set, items, ch) }()
+		for got := range ch {
+			m := known[got.Uid]
+			labels, labelled := got.Items["X-GM-LABELS"]
+			if m == nil || mf.gmail && !labelled {
+				continue
+			}
+			fresh := *m
+			fresh.seq, fresh.flags = got.SeqNum, got.Flags
+			if mf.gmail {
+				fresh.labels = labelList(labels)
+			}
+			out = append(out, &fresh)
+		}
+		if err := <-errc; err != nil {
+			return nil, fmt.Errorf("fetch flags: %w", err)
+		}
+	}
+	return out, nil
 }
 
 // applyFlags updates stored items whose \Seen flag, labels or UID changed on the server.
@@ -1139,29 +1193,17 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 	if !inserted {
 		return convID, a.applyKnown(ctx, []*meta{m}, validity, map[int64]bool{})
 	}
-	if markedSelf {
-		if err = st.AddSelfMail(ctx, it.NativeID); err != nil {
-			return 0, err
-		}
+	if err = a.linkParticipants(ctx, it, parsed, ids, markedSelf); err != nil {
+		// Without its item the message is stored again, whole, by the retry.
+		late, cancel := lateContext(ctx)
+		defer cancel()
+		return 0, errors.Join(err, st.DeleteItem(late, it.ID))
 	}
 	var senderDomain string
 	if gm && !fromMe {
 		// Gmail's DMARC verdict on the sender (sender-logos.md "Authenticated senders").
 		if senderDomain, err = RecordSenderAuth(ctx, st, raw, from.Addr, it.TS); err != nil {
 			a.log.Warn().Err(err).Msg("Failed to keep the sender's authentication result")
-		}
-	}
-	for role, list := range map[string][]Address{"to": parsed.To, "cc": parsed.Cc} {
-		for _, addr := range list {
-			id, err := a.identity(ctx, ids, addr)
-			if err != nil {
-				return 0, err
-			}
-			if id != 0 {
-				if err = st.AddItemIdentity(ctx, it.ID, id, role); err != nil {
-					return 0, err
-				}
-			}
 		}
 	}
 	st.MarkThreadsDirty()
@@ -1201,6 +1243,31 @@ func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parse
 		}
 	}
 	return convID, nil
+}
+
+// linkParticipants records who an email just stored was sent to, and that the user's own address
+// sent it (email.md, Participants and Direction).
+func (a *Account) linkParticipants(ctx context.Context, it *store.Item, parsed *Parsed, ids identityCache, markedSelf bool) error {
+	st := a.opts.Store
+	if markedSelf {
+		if err := st.AddSelfMail(ctx, it.NativeID); err != nil {
+			return err
+		}
+	}
+	for role, list := range map[string][]Address{"to": parsed.To, "cc": parsed.Cc} {
+		for _, addr := range list {
+			id, err := a.identity(ctx, ids, addr)
+			if err != nil {
+				return err
+			}
+			if id != 0 {
+				if err = st.AddItemIdentity(ctx, it.ID, id, role); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // finishConversations recomputes the unread count and archive state of threads that changed
@@ -1329,7 +1396,7 @@ func (a *Account) MarkThreadSeen(ctx context.Context, convID int64) error {
 		return err
 	}
 	for validity, uids := range byValidity {
-		a.queue(storeOp("read", true, "FLAGS.SILENT", imap.SeenFlag), uids, validity)
+		a.queue(ctx, storeOp("read", true, "FLAGS.SILENT", imap.SeenFlag), uids, validity)
 	}
 	if len(byValidity) > 0 {
 		a.Kick()

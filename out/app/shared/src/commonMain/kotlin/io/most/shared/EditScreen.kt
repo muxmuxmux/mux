@@ -124,8 +124,13 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
     var results by remember { mutableStateOf<List<PersonSummary>>(emptyList()) }
     val unlinked = remember { mutableStateListOf<Int>() } // row indexes
     val added = remember { mutableStateListOf<PersonSummary>() }
+    // What a Save merged before its split failed: those people are gone, so saving again must not name them.
+    val merged = remember { mutableSetOf<Long>() }
+    var mergedPerson by remember { mutableStateOf(personId) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Kept apart from the others, so the next search that works clears it.
+    var searchError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(personId) {
@@ -135,7 +140,8 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
         if (query.isNotBlank()) delay(250)
         results = try {
             api.searchPeopleCandidates(query, null, PeopleCandidateMode.Merge, limit = 60).filter { !it.isSelf && it.id != personId }
-        } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+                .also { searchError = null }
+        } catch (e: Exception) { e.rethrowCancellation(); searchError = e.message; emptyList() }
     }
     val p = person
     val rows = p?.let { identityRows(it.identities) } ?: emptyList()
@@ -145,17 +151,20 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
         query = query, onQuery = { query = it }, searchHint = "Search contacts to link",
         link = added.size, unlink = unlinked.size,
         canSave = rows.isEmpty() || unlinked.size < rows.size || added.isNotEmpty(),
-        busy = busy, error = error, onBack = onBack,
+        busy = busy, error = error ?: searchError, onBack = onBack,
         onSave = save@{
             if (busy) return@save
             busy = true
             scope.launch {
                 try {
-                    var id = personId
-                    if (added.isNotEmpty()) id = api.merge(listOf(personId) + added.map { it.id }).personId
+                    val joining = added.map { it.id } - merged
+                    if (joining.isNotEmpty()) {
+                        mergedPerson = api.merge(listOf(mergedPerson) + joining).personId
+                        merged += joining
+                    }
                     val off = unlinked.flatMap { rows[it].identities.map { ii -> ii.id } }
-                    if (off.isNotEmpty()) api.split(id, off)
-                    onDone(id)
+                    if (off.isNotEmpty()) api.split(mergedPerson, off)
+                    onDone(mergedPerson)
                 } catch (e: Exception) {
                     e.rethrowCancellation()
                     error = e.message
@@ -199,6 +208,8 @@ fun EditGroupScreen(api: Api, conversationId: Long, onBack: () -> Unit, onDone: 
     var query by remember { mutableStateOf("") }
     val unlinked = remember { mutableStateListOf<Long>() } // conversation IDs
     val added = remember { mutableStateListOf<Long>() } // group IDs (anchor or conversation)
+    // What a Save merged before an unlink failed: merging it again could pull back a conversation that is already out.
+    val merged = remember { mutableSetOf<Long>() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -232,9 +243,18 @@ fun EditGroupScreen(api: Api, conversationId: Long, onBack: () -> Unit, onDone: 
             scope.launch {
                 try {
                     val keep = convs.map { it.id }.filter { it !in unlinked }
-                    var anchor = keep.firstOrNull() ?: conversationId
-                    if (added.isNotEmpty()) anchor = api.mergeGroups(listOf(anchor) + added)
-                    for (c in unlinked) api.splitGroup(c)
+                    var anchor = keep.firstOrNull() ?: merged.firstOrNull() ?: conversationId
+                    val joining = added - merged
+                    if (joining.isNotEmpty()) {
+                        anchor = api.mergeGroups(listOf(anchor) + joining)
+                        merged += joining
+                    }
+                    for (c in unlinked.toList()) {
+                        api.splitGroup(c)
+                        // It is out now: saving again after a later one fails must not split it again.
+                        unlinked.remove(c)
+                        group = group?.let { g -> g.copy(conversations = g.conversations.filter { it.id != c }) }
+                    }
                     onDone(anchor)
                 } catch (e: Exception) {
                     e.rethrowCancellation()

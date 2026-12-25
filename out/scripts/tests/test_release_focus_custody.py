@@ -127,6 +127,26 @@ def record(name, data):
         self.assertEqual(after["removed"], ["scratch/focus-focused"])
         self.verify_evidence(status=19, missing=(EVIDENCE,))
 
+    def refuse_to_start(self, command, status):
+        args = self.arguments("")
+        args[args.index("--") + 1:] = [command]
+        result = subprocess.run(args, env=self.env, cwd=self.repo, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        after = json.loads(result.stdout.splitlines()[-1])
+        self.assertEqual((after["removed"], after["held"]), (["scratch/focus-focused"], []))
+        self.assertFalse(self.workspace.exists())
+        terminal = json.loads((self.run_dir / "focus-terminal.json").read_bytes())
+        self.assertEqual((terminal["exit"], terminal["missing"]), (status, [EVIDENCE]))
+        self.assertIn(b"could not start", gzip.decompress((self.run_dir / "operator.log.gz").read_bytes()))
+
+    def test_missing_command_is_recorded_and_retires_its_workspace(self):
+        self.refuse_to_start(self.repo / "no-such-command", 127)
+
+    def test_command_without_permission_is_recorded_and_retires_its_workspace(self):
+        plain = self.repo / "plain-file"
+        plain.write_text("not a program")
+        self.refuse_to_start(plain, 126)
+
     def test_explicit_retry_hold_is_revisited_by_normal_local_run(self):
         *_, after = self.invoke(self.operator() + "raise SystemExit(9)\n", ("--hold-for", "test retry owner"), status=9)
         self.assertEqual(after["held"], ["focused"])

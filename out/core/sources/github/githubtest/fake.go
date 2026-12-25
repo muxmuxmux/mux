@@ -79,11 +79,13 @@ type Server struct {
 	*httptest.Server
 	Token string
 
-	mu           sync.Mutex
-	Threads      []*Thread
-	Users        map[string]string // login -> public email
-	nextID       int64
-	lastModified time.Time
+	mu      sync.Mutex
+	Threads []*Thread
+	Users   map[string]string // login -> public email
+	// ReactionsGone makes every reaction already removed; ReactionsHidden answers 404 for them all.
+	ReactionsGone, ReactionsHidden bool
+	nextID                         int64
+	lastModified                   time.Time
 	// RateLimited answers the next request with a secondary rate limit of RetryAfter seconds.
 	RateLimited int
 	// Requests counts requests by "METHOD path".
@@ -96,7 +98,7 @@ type Server struct {
 	DevicePending int
 	// Following is who the token's user follows (/user/following/{login}).
 	Following map[string]bool
-	// Login is the token's user ("Matus" when empty).
+	// Login is the token's user ("Alice" when empty).
 	Login string
 	// Scopes is the X-OAuth-Scopes header of every answer ("-" for none, as for a fine-grained token).
 	Scopes string
@@ -321,7 +323,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]any{"login": s.Login, "name": ""})
 			return
 		}
-		writeJSON(w, 200, map[string]any{"login": "Matus", "name": "Matus Faro"})
+		writeJSON(w, 200, map[string]any{"login": "Alice", "name": "Alice Example"})
 	case strings.HasPrefix(p, "/users/"):
 		login := strings.TrimPrefix(p, "/users/")
 		writeJSON(w, 200, map[string]any{"login": login, "name": strings.ToUpper(login[:1]) + login[1:], "email": s.Users[login]})
@@ -488,9 +490,14 @@ func (s *Server) serveRepo(w http.ResponseWriter, r *http.Request, repo, rest st
 		}
 		_ = json.Unmarshal(body, &in)
 		s.nextID++
-		if r.Method == http.MethodPost {
+		switch {
+		case r.Method == http.MethodPost:
 			writeJSON(w, 201, map[string]any{"id": s.nextID, "content": in.Content})
-		} else {
+		case s.ReactionsHidden, r.Method == http.MethodDelete && s.ReactionsGone:
+			writeJSON(w, 404, map[string]string{"message": "Not Found"})
+		case r.Method == http.MethodGet:
+			writeJSON(w, 200, []any{})
+		default:
 			w.WriteHeader(http.StatusNoContent)
 		}
 		return
@@ -574,7 +581,7 @@ func (s *Server) serveRepo(w http.ResponseWriter, r *http.Request, repo, rest st
 			}
 			_ = json.Unmarshal(body, &in)
 			s.nextID++
-			c := &Comment{ID: s.nextID, NodeID: fmt.Sprintf("C_%d", s.nextID), User: "Matus", Body: in.Body, CreatedAt: time.Now()}
+			c := &Comment{ID: s.nextID, NodeID: fmt.Sprintf("C_%d", s.nextID), User: "Alice", Body: in.Body, CreatedAt: time.Now()}
 			if s.Login != "" {
 				c.User = s.Login
 			}
@@ -655,7 +662,7 @@ func (s *Server) serveGraphQL(w http.ResponseWriter, body []byte) {
 		for _, t := range s.Threads {
 			if fmt.Sprintf("D_%d", t.Number) == in.Variables["id"] {
 				s.nextID++
-				c := &Comment{ID: s.nextID, NodeID: fmt.Sprintf("DC_%d", s.nextID), User: "Matus", Body: fmt.Sprint(in.Variables["body"]), CreatedAt: time.Now()}
+				c := &Comment{ID: s.nextID, NodeID: fmt.Sprintf("DC_%d", s.nextID), User: "Alice", Body: fmt.Sprint(in.Variables["body"]), CreatedAt: time.Now()}
 				if s.Login != "" {
 					c.User = s.Login
 				}

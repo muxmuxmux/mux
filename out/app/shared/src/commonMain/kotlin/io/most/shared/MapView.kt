@@ -55,20 +55,32 @@ private fun latOf(y: Double) = atan(kotlin.math.sinh(PI * (1 - 2 * y))) * 180.0 
 /** The map's centre and zoom. */
 data class MapCamera(val lat: Double, val lng: Double, val zoom: Int)
 
+/** How many off-screen tiles a map keeps, a few screens of panning: about 16 MB of 256-pixel tiles. */
+private const val OffScreenTiles = 64
+
 /**
  * The tiles a map has asked for. A tile's load goes on while the tile stays on screen, however
- * often the tiles on screen change, and stops once the tile is off screen.
+ * often the tiles on screen change, and stops once the tile is off screen. The map keeps the
+ * [offScreen] tiles that were on screen last and lets go of older ones.
  */
-internal class MapViewTileLoads<T : Any>(private val scope: CoroutineScope) {
+internal class MapViewTileLoads<T : Any>(private val scope: CoroutineScope, private val offScreen: Int = OffScreenTiles) {
     /** The answers by "z/x/y"; null is a tile that could not be loaded. */
     val tiles = mutableStateMapOf<String, T?>()
     private val loading = HashMap<String, Job>()
+    /** The kept tiles' keys, those on screen last at the end. */
+    private val kept = LinkedHashSet<String>()
 
     /** Starts loading the tiles of [needed] (z, x, y) that have no answer and no load under way. */
     fun show(needed: Collection<Triple<Int, Int, Int>>, load: suspend (z: Int, x: Int, y: Int) -> T?) {
         val wanted = needed.associateBy { "${it.first}/${it.second}/${it.third}" }
         val gone = loading.keys.filter { it !in wanted }
         for (key in gone) loading.remove(key)?.cancel()
+        kept.removeAll(wanted.keys)
+        kept.addAll(wanted.keys)
+        for (key in kept.take((kept.size - wanted.size - offScreen).coerceAtLeast(0))) {
+            kept.remove(key)
+            tiles.remove(key)
+        }
         for ((key, t) in wanted) {
             if (tiles.containsKey(key) || loading.containsKey(key)) continue
             val job = scope.launch {

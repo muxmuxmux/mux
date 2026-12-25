@@ -20,7 +20,7 @@ The core's schedules fall into three kinds (see
   60 s and the cap.
 - **Polls** (GitHub's inbox, message requests, the contact directory's steps, Graph's Telegram
   stories and birthdays and its calendar feeds, sender-logo lookups, Tracking's lookback, live
-  updates and Android Live Update ticks) never wake the phone
+  updates, Android Live Update ticks and the import of Gmail's drafts) never wake the phone
   themselves. The policy decides whether they run at
   the passes the phone makes anyway, at most every 30 minutes, or only when the phone wakes for the
   user.
@@ -119,7 +119,8 @@ of rules, applied in this order.
   band, stretched or the muted cap, becomes 100 s for its accounts ("Telegram closes idle
   connections after about 2 min → Telegram checked every 100 s"). Just past the timeout every
   check would find the connection closed and reconnect, which costs more than the extra pings; from
-  5 minutes on the reconnects are few enough to save. Only Telegram is in the table: the other
+  5 minutes on the reconnects are few enough to save. With no network (rule 5) the band does not
+  apply: there is no connection to keep open, so the cap stands. Only Telegram is in the table: the other
   networks' drops on the test phone were network changes and Doze, not idle timeouts.
 - A signal that applies to nothing (Night outside its hours, Battery Saver off) is still listed,
   inactive, so the page shows what is considered. Under rules 1 to 4 the stretching signals are
@@ -139,6 +140,10 @@ of rules, applied in this order.
 A poll pass runs every poll that is due. GitHub's own timer waits for the next allowed pass the same
 way. A poll that waits runs on the next allowed pass; nothing is skipped. The time of the last poll
 pass is kept, so a restart of `mux` does not start a pass before the 30 minutes are up.
+
+The import of Gmail's drafts (see [email.md](email.md)) is due every 5 minutes per account, and at
+once when the app opens. It also repeats draft saves and deletions that failed, so those wait for the
+same passes and are kept until they succeed.
 
 ### Exact schedules
 
@@ -163,13 +168,20 @@ reminders are among them.
   around a start. The app sets the alarm only when the time or exactness differs from the alarm it
   holds (or after it fired), so the phone holds one alarm. Android serializes
   setting or cancelling that alarm with updating its recorded state. If the
-  platform write fails, a subsequent report can retry it.
+  platform write fails, a subsequent report can retry it. A time read from the core never replaces a
+  wake-up the core announced during that read.
+- A schedule that was due before a timer pass and is still due after it, for example because its work
+  failed, does not set the alarm for the past again. The alarm tries it a minute later. While the
+  phone is awake, the core's own timer retries it sooner.
 - A device recovery check or an already-awake Core timer pass that claims a connection check
   updates Android's alarm from the new deadline. The alarm still uses any earlier exact reminder
   or scheduled action.
 - The core logs the policy's outcome at info ("Wake policy": level, interval, exactness, poll mode,
   active signals, muted account count and the reasons) each time it changes, and "Device state"
   carries every signal above, the muted channels only as a count.
+- An exact schedule that is still overdue after the alarm's pass ran it, such as one whose write
+  keeps failing, asks for the next alarm a minute later, or when an exact schedule of another kind
+  is due if that is sooner, so it cannot fire the alarm again and again without a pause.
 - `timers.next` and the `timers.next` event carry `exact` (true or false) with `due_ts`.
 - Doze limits allow-while-idle alarms: a battery-exempt app may fire them about once a minute, others
   once per 9 minutes **[unverified on One UI]**. Stretched intervals stay well within both.
@@ -279,7 +291,7 @@ reads `battery.status` every 3 seconds, so it updates live.
    - Quick Share arrivals (the folder observer and its 15-minute scan);
    - IRC direct connections (open while `mux` is open, or Always);
    - Matrix sync (the 30-second long-poll);
-   - Email (IMAP IDLE);
+   - Email (IMAP IDLE; Gmail's drafts are a poll every 5 minutes);
    - Graph's Telegram stories (every 45 min) and birthdays (every 7 h);
    - GitHub, message requests and the contact directory (polls);
    - Sender logos (a poll at most hourly, looking up each due domain at most once a day, see

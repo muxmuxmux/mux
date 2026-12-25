@@ -272,9 +272,11 @@ archive preserve those bytes and the terminal command result.
 The focus wrapper can retire its workspace after the command ends and the
 retained evidence reads back. It checks the signed checkout and protects
 unknown or changed files. A failed or interrupted test retains its output
-and revision. An active retry or diagnosis can pin that workspace using a
-private hold record. Later coordinated release steps revisit completed focus
-records when the owner clears the hold.
+and revision. A command that cannot start ran nothing, so it is recorded as a
+failed test, with exit status 127 when it is not found and 126 otherwise.
+An active retry or diagnosis can pin that workspace using a private hold
+record. Later coordinated release steps revisit completed focus records when
+the owner clears the hold.
 
 Use the existing release records to bind working binaries to an independent
 verified artifact before retiring duplicates. Retain one canonical artifact and

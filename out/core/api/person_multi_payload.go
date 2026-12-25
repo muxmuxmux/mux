@@ -72,14 +72,9 @@ func personMultiRouteMedia(conv *store.Conversation, media *MediaFeatures) *Medi
 }
 
 // personMultiAccountMedia is what a new 1:1 on this exact account takes, or nil while the account is
-// not signed in: chatLogin falls back to another account of the network, whose media say nothing
-// about this route.
+// not signed in.
 func (c *Core) personMultiAccountMedia(network, accountID string) *MediaFeatures {
-	h, login, err := c.chatLogin(network, accountID)
-	if err != nil || localmx.AccountID(network, login.ID) != accountID {
-		return nil
-	}
-	return personMultiChatMedia(c.dmMediaOf(h, login))
+	return personMultiChatMedia(c.accountDMMedia(network, accountID))
 }
 
 func personMultiAddressAllowed(a DirectAddressRoute) bool {

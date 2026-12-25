@@ -625,6 +625,56 @@ func TestSelfPersonAndThreads(t *testing.T) {
 	}
 }
 
+// TestFailedSplitMovesNothing: the pins and the split are saved together or not at all.
+func TestFailedSplitMovesNothing(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	a := f.ident("whatsapp", "16135550101", "Alice", "phone:+16135550101")
+	b := f.ident("telegram", "2", "Alice B")
+	f.recompute()
+	merged, _, err := f.e.Merge(ctx, []int64{f.personOf(a), f.personOf(b)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, key := range []string{store.PersonPinKey("telegram", "2"), store.PersonPinKey("whatsapp", "16135550101")} {
+		if err = f.s.SetPin(ctx, key, true, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pins := func() string {
+		t.Helper()
+		list, err := f.s.ListPins(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range list {
+			out = append(out, fmt.Sprintf("%s %t %d", p.Key, p.Pinned, p.Position))
+		}
+		return strings.Join(out, " ")
+	}
+	before := pins()
+	if _, err = f.s.DB.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON most_merge_op BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = f.e.Split(ctx, merged, []int64{b}); err == nil {
+		t.Fatal("a split that was not saved was not reported")
+	}
+	if after := pins(); after != before {
+		t.Fatalf("a failed split left the pins %s; want %s", after, before)
+	}
+	if _, err = f.s.DB.Exec(`DROP TRIGGER refuse`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = f.e.Split(ctx, merged, []int64{b}); err != nil {
+		t.Fatal(err)
+	}
+	// The part that stayed keeps the earliest position of its pins.
+	if got, want := pins(), "person:telegram/2 false 0 person:whatsapp/16135550101 true 0"; got != want {
+		t.Fatalf("pins after the split: %s; want %s", got, want)
+	}
+}
+
 func TestPinsFollowMergesAndSplits(t *testing.T) {
 	f := newFixture(t)
 	ctx := f.ctx

@@ -4,6 +4,8 @@ package networks
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	telegram "go.mau.fi/mautrix-telegram/pkg/connector"
 	gotd "go.mau.fi/mautrix-telegram/pkg/gotd/telegram"
 	"go.mau.fi/mautrix-telegram/pkg/gotd/tg"
+	"go.mau.fi/mautrix-telegram/pkg/gotd/tgerr"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 )
@@ -146,5 +149,25 @@ func TestTelegramSentID(t *testing.T) {
 	res = &tg.Updates{Updates: []tg.UpdateClass{&tg.UpdateNewMessage{Message: geoLive(14, 1000, 0, 900, true)}}}
 	if id := telegramSentID(res, user); id != "14" {
 		t.Fatalf("new message: %q", id)
+	}
+}
+
+// A stop Telegram refuses because nothing is live any more counts as one; any other refusal does not.
+func TestTelegramLiveStopResult(t *testing.T) {
+	for _, ended := range []string{"MESSAGE_NOT_MODIFIED", "MESSAGE_ID_INVALID"} {
+		if err := telegramLiveStopResult(fmt.Errorf("edit: %w", tgerr.New(400, ended))); err != nil {
+			t.Errorf("%s: %v", ended, err)
+		}
+	}
+	for err, refused := range map[error]bool{tgerr.New(420, "FLOOD_WAIT_30"): true, tgerr.New(400, "PEER_ID_INVALID"): true,
+		context.DeadlineExceeded: false, errors.New("engine was closed"): false} {
+		got := telegramLiveStopResult(err)
+		var refusal LiveRefusedError
+		if !errors.Is(got, err) || errors.As(got, &refusal) != refused {
+			t.Errorf("%v became %#v, refused should be %v", err, got, refused)
+		}
+	}
+	if err := telegramLiveStopResult(nil); err != nil {
+		t.Error(err)
 	}
 }

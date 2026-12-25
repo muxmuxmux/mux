@@ -22,7 +22,7 @@ func TestCatchUpReadsEveryPage(t *testing.T) {
 	e := startEnv(t, false)
 	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
 	e.fake.addHistory("#most", fakeLine{ts: time.Now().Add(-2 * time.Hour), source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"#most", "earlier"}})
-	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "matus", FieldAuth: OptNone, FieldChannels: "most"}, "")
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNone, FieldChannels: "most"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,5 +68,58 @@ func TestCatchUpReadsEveryPage(t *testing.T) {
 	})
 	if err != nil || !older.HasMore || len(older.Messages) != 49 {
 		t.Fatalf("a page with a line that is not a message: %d messages, more=%v, %v", len(older.Messages), older != nil && older.HasMore, err)
+	}
+}
+
+// Scrolling back keeps the messages of the millisecond a page begins in, and still gets past it.
+func TestScrollBackKeepsTheMillisecondOfAPageBoundary(t *testing.T) {
+	ctx := context.Background()
+	e := startEnv(t, false)
+	e.fake.locked(func() { delete(e.fake.caps, "sasl") })
+	at := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	for i, ts := range []time.Time{at.Add(-time.Second), at, at, at.Add(time.Second)} {
+		e.fake.addHistory("#most", fakeLine{ts: ts, msgid: fmt.Sprint("m", i), source: "alice!a@example.net", cmd: "PRIVMSG", params: []string{"#most", fmt.Sprint("message ", i)}})
+	}
+	ul, err := e.login(t, FlowServer, map[string]string{FieldHost: "", FieldTLS: OptPlain, FieldNick: "frank", FieldAuth: OptNone, FieldChannels: "most"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "connected", func() bool { return e.state(t, ul) == status.StateConnected })
+	e.waitItem(t, e.conversation(t, ul.ID, "#most"), "the first history", func(it *store.Item) bool { return it.Summary == "message 3" })
+	portal, err := e.br.GetExistingPortalByKey(ctx, networkid.PortalKey{ID: "#most", Receiver: ul.ID})
+	if err != nil || portal == nil {
+		t.Fatal("no channel portal", err)
+	}
+	c := ul.Client.(*IRCClient)
+	cursor := networkid.PaginationCursor("timestamp=" + serverTime(at.Add(time.Minute)))
+	seen := map[networkid.MessageID]bool{}
+	for page := 0; len(seen) < 4; page++ {
+		resp, err := c.FetchMessages(ctx, bridgev2.FetchMessagesParams{Portal: portal, Cursor: cursor, Count: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range resp.Messages {
+			seen[m.ID] = true
+		}
+		cursor = resp.Cursor
+		if page == 4 || !resp.HasMore {
+			break
+		}
+	}
+	if len(seen) != 4 {
+		t.Fatalf("scrolled back over %v, want all four messages", seen)
+	}
+
+	// A page whose messages are all stored brings none of them again.
+	again, err := c.FetchMessages(ctx, bridgev2.FetchMessagesParams{
+		Portal: portal, AnchorMessage: &database.Message{ID: "m1", Timestamp: at}, Count: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range again.Messages {
+		if m.ID != "m0" {
+			t.Fatalf("read the stored %s again", m.ID)
+		}
 	}
 }

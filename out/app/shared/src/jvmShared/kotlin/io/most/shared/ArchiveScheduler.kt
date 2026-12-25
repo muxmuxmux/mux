@@ -21,6 +21,8 @@ const val ArchiveWeekMillis = 7 * 24 * 60 * 60 * 1000L
 private const val MaxOwnedArchives = 20
 private const val MaxRememberedDigests = 2048
 private const val RetryMillis = 15 * 60 * 1000L
+/** Repeated costly failures grow the pause up to 16 times, 4 hours. */
+private const val MaxRetryDoublings = 4
 private val categoriesSupported = setOf("contacts", "history", "graph")
 
 @Serializable
@@ -31,6 +33,8 @@ data class ArchiveScheduleSlot(
     val message: String = "",
     val profile: String? = null,
     val categories: Set<String> = emptySet(),
+    /** Tries in a row that failed while an archive was built or saved. */
+    val builtFailures: Int = 0,
 ) {
     fun wakeAt(): Long? = due?.let { maxOf(it, retry ?: it) }
 
@@ -40,9 +44,16 @@ data class ArchiveScheduleSlot(
             retry = null,
             success = if (successful) now else success,
             message = status,
+            builtFailures = 0,
         )
 
     fun failed(now: Long, status: String) = copy(retry = due?.let { now + RetryMillis }, message = status)
+
+    /** A failure that cost building an archive: each one in a row doubles the pause before the next try. */
+    fun failedAfterBuild(now: Long, status: String) = copy(
+        retry = due?.let { now + (RetryMillis shl minOf(builtFailures, MaxRetryDoublings)) },
+        message = status, builtFailures = builtFailures + 1,
+    )
 }
 
 @Serializable
@@ -154,7 +165,7 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
             // A grant to a different folder never transfers consent or deletion rights.
             persist(record.copy(folder = id, folderConflict = false,
                 importing = record.importing.copy(due = null, retry = null, message = ""),
-                exporting = record.exporting.copy(due = null, retry = null, message = ""),
+                exporting = record.exporting.copy(due = null, retry = null, message = "", builtFailures = 0),
                 owned = emptyList(), pendingExport = null,
                 previousDigests = remember(record.owned.map { it.fingerprint.sha256 } +
                     listOfNotNull(record.pendingExport?.fingerprint?.sha256)),
@@ -183,7 +194,9 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
         if (enabled) requireFolder()
         val old = record.exporting
         persist(record.copy(exporting = old.copy(due = if (enabled) old.due ?: now() else null,
-            retry = old.retry?.takeIf { enabled }, message = "")))
+            retry = old.retry?.takeIf { enabled }, message = "",
+            // Failures before the schedule was turned on do not lengthen its first pause.
+            builtFailures = if (enabled && old.due != null) old.builtFailures else 0)))
     }
 
     override suspend fun setExportRetention(keep: Int) = locked {
@@ -412,7 +425,7 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
             val visible = selected.entries().associateBy { it.id }
             val stillPresent = record.owned.filter { it.entry.id in visible || !selected.confirmedMissing(it.entry) }
             if (stillPresent.size >= MaxOwnedArchives) {
-                persist(record.copy(exporting = slot.failed(now(), "Too many old exports could not be removed safely. Check the folder.")))
+                persist(record.copy(exporting = slot.failedAfterBuild(now(), "Too many old exports could not be removed safely. Check the folder.")))
                 return
             }
             val name = "mux-${java.time.Instant.ofEpochMilli(now()).toString().replace(':', '-')}-${UUID.randomUUID()}.mux"
@@ -437,7 +450,11 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
             val failure = archiveExportFailure(true, phase, error)
             val status = if (committed) "Export verified. Some older files could not be removed safely."
                 else "${failure.message} Older files were kept."
-            val next = if (committed) record.exporting.copy(message = status) else slot.failed(now(), status)
+            val next = when {
+                committed -> record.exporting.copy(message = status)
+                phase == ArchiveExportStage.Destination -> slot.failed(now(), status)
+                else -> slot.failedAfterBuild(now(), status)
+            }
             persist(record.copy(exporting = next))
         } finally {
             draft?.let(::cleanStage)

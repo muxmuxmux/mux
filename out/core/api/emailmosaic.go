@@ -186,11 +186,11 @@ func (c *Core) refreshEmailMosaics(ctx context.Context, threads ...int64) int {
 			c.log.Warn().Err(err).Msg("Failed to make an email thread picture")
 			continue
 		}
-		if err = c.Store.SetSourceStateJSON(ctx, mosaicAccount, key, mosaicState{Signature: sig, Avatar: avatar}); err != nil {
+		if err = c.saveMosaic(ctx, conv, mosaicState{Signature: sig, Avatar: avatar}); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to save an email thread picture")
 			continue
 		}
 		if avatar != cv.Avatar {
-			_ = c.Store.SetConversationAvatar(ctx, conv, avatar)
 			n++
 		}
 	}
@@ -204,13 +204,37 @@ func (c *Core) refreshEmailMosaics(ctx context.Context, threads ...int64) int {
 		var prev mosaicState
 		if json.Unmarshal([]byte(raw), &prev) == nil {
 			if cv, err := c.Store.GetConversation(ctx, conv); err == nil && cv != nil && cv.Avatar == prev.Avatar && cv.Avatar != "" {
-				_ = c.Store.SetConversationAvatar(ctx, conv, "")
+				if err = c.Store.SetConversationAvatar(ctx, conv, ""); err != nil {
+					continue // the state stays, so the next look tries again
+				}
 				n++
 			}
 		}
 		_ = c.Store.SetSourceState(ctx, mosaicAccount, k, "")
 	}
 	return n
+}
+
+// saveMosaic stores a thread's picture and its state together. A state that named a picture the
+// thread does not show would keep it from being made again.
+func (c *Core) saveMosaic(ctx context.Context, conv int64, state mosaicState) error {
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	tx, err := c.Store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `INSERT INTO most_source_state (account_id, key, value) VALUES (?, ?, ?)
+		ON CONFLICT (account_id, key) DO UPDATE SET value = excluded.value`, mosaicAccount, emailMosaicKey(conv), string(raw)); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE most_conversation SET avatar = ? WHERE id = ? AND avatar IS NOT ?`, state.Avatar, conv, state.Avatar); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // mosaicSignature names what a mosaic is made of: each sender and their picture, in order.

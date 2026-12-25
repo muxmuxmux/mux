@@ -30,6 +30,7 @@ const (
 	encHistoryConfirmAt = 2
 	encHistoryOffline   = time.Minute
 	encHistoryIdle      = time.Hour
+	encHistoryPaused    = "Paused."
 )
 
 var (
@@ -241,6 +242,9 @@ func (c *Core) encHistoryStep(pager encHistoryPager) time.Duration {
 			c.log.Warn().Err(err).Msg("Messenger encrypted history page failed")
 		}
 		current.afterPage(now, added, done, err)
+	}
+	if current.Paused {
+		current.Status = encHistoryPaused // paused while the page was in flight
 	}
 	if c.saveEncHistory(accountID, current) != nil {
 		return encHistoryOffline
@@ -482,7 +486,7 @@ func (c *Core) handleMessengerHistory(method string, params json.RawMessage) (an
 		state, err := c.encHistoryState(p.Account)
 		if err == nil {
 			if method == "messenger_history.pause" && state.Active {
-				state.Paused, state.Status = true, "Paused."
+				state.Paused, state.Status = true, encHistoryPaused
 			} else if method == "messenger_history.resume" && state.Active {
 				state.Paused, state.Status = false, "Restoring encrypted chat history."
 			}

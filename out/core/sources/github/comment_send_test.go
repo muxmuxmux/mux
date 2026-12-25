@@ -21,10 +21,10 @@ func (fn commentRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) 
 func commentThread(t *testing.T, f *fixture, kind string) *store.Conversation {
 	t.Helper()
 	past := f.now.Add(-time.Hour)
-	f.gh.Add(&githubtest.Thread{Repo: "example/project", Number: 23, Type: kind, Title: "Example", User: "alice",
+	f.gh.Add(&githubtest.Thread{Repo: "example/project", Number: 23, Type: kind, Title: "Example", User: "bob",
 		Body: "Original post", Created: past, Updated: past})
 	f.poll(t)
-	return f.conv(t, store.GitHubThreadRef{AccountID: "github:matus", Owner: "example", Repo: "project", Type: strings.ToLower(kind), Number: 23})
+	return f.conv(t, store.GitHubThreadRef{AccountID: "github:alice", Owner: "example", Repo: "project", Type: strings.ToLower(kind), Number: 23})
 }
 
 func TestGitHubCommentRetentionBoundaries(t *testing.T) {
@@ -50,7 +50,7 @@ func TestGitHubCommentRetentionBoundaries(t *testing.T) {
 			}
 			requests := 0
 			var pendingID int64
-			const body = "> @alice wrote:\n> Original post\n\nAgreed"
+			const body = "> @bob wrote:\n> Original post\n\nAgreed"
 			f.acc.client.HTTP.Transport = commentRoundTrip(func(req *http.Request) (*http.Response, error) {
 				requests++
 				current, err := f.s.ConversationItems(ctx, conv.ID)
@@ -95,7 +95,7 @@ func TestGitHubCommentRetentionBoundaries(t *testing.T) {
 				}
 			}
 			r, _ := store.ParseGitHubNativeID(conv.NativeID)
-			if err = f.acc.storeItem(ctx, conv.ID, r, "comment/123", ghUser{Login: "matus"}, "",
+			if err = f.acc.storeItem(ctx, conv.ID, r, "comment/123", ghUser{Login: "alice"}, "",
 				&Payload{Type: "comment", ID: 123, Body: body, UpdatedAt: "later"}, false, map[string]bool{}); err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +180,7 @@ func TestGitHubCommentSyncUsesExactReceiptAfterPromotionFailure(t *testing.T) {
 	}
 	// A new account instance has no memory of the attempt and uses only the stored exact ID.
 	resumed := New(f.acc.opts)
-	if err = resumed.storeItem(ctx, conv.ID, r, "comment/321", ghUser{Login: "matus"}, "",
+	if err = resumed.storeItem(ctx, conv.ID, r, "comment/321", ghUser{Login: "alice"}, "",
 		&Payload{Type: "comment", ID: 321, Body: "Exact receipt"}, false, map[string]bool{}); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestGitHubCommentConcurrentSyncKeepsSameRow(t *testing.T) {
 	f.acc.client.HTTP.Transport = commentRoundTrip(func(req *http.Request) (*http.Response, error) {
 		go func() {
 			close(syncStarted)
-			syncDone <- replacement.storeItem(ctx, conv.ID, r, "comment/456", ghUser{Login: "matus"}, "",
+			syncDone <- replacement.storeItem(ctx, conv.ID, r, "comment/456", ghUser{Login: "alice"}, "",
 				&Payload{Type: "comment", ID: 456, Body: "Concurrent post"}, false, map[string]bool{})
 		}()
 		<-syncStarted
@@ -295,7 +295,7 @@ func TestGitHubCommentRetryUsesSamePendingRowAndFrozenBody(t *testing.T) {
 	}()
 	select {
 	case request := <-entered:
-		if request != "/repos/example/project/issues/23/comments > @alice wrote:\n> Original post\n\nRetry this" {
+		if request != "/repos/example/project/issues/23/comments > @bob wrote:\n> Original post\n\nRetry this" {
 			t.Fatalf("unexpected frozen GitHub request: %s", request)
 		}
 	case <-time.After(3 * time.Second):

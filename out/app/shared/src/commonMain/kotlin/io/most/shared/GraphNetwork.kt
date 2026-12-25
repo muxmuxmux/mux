@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -239,6 +243,35 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
     }
 }.build()
 
+/**
+ * Keeps the Advanced sliders' changes (graph.md "Advanced"): half a second after the last one, or at
+ * once when the page closes first. [loaded] is what was read, null until then; it is not written back.
+ */
+@Composable
+internal fun SaveForceOverrides(api: Api, overrides: ForceOverrides, loaded: ForceOverrides?) {
+    if (loaded == null) return
+    val shown by rememberUpdatedState(overrides)
+    // Null while a write runs or after one failed: what is kept is not known then.
+    var kept by remember(api, loaded) { mutableStateOf<ForceOverrides?>(loaded) }
+    LaunchedEffect(api, loaded, overrides) {
+        if (overrides == kept) return@LaunchedEffect
+        delay(500)
+        kept = null
+        try {
+            api.setPref(0, ForceOverrides.PrefKey, overrides.encode())
+            kept = overrides
+        } catch (e: Exception) { e.rethrowCancellation() }
+    }
+    DisposableEffect(api, loaded) {
+        onDispose {
+            val last = shown
+            if (last != kept) CoroutineScope(Dispatchers.Default).launch {
+                try { api.setPref(0, ForceOverrides.PrefKey, last.encode()) } catch (e: Exception) { e.rethrowCancellation() }
+            }
+        }
+    }
+}
+
 /** The Graph page: everyone linked, live; search, filters, share and zoom. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -287,7 +320,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var unlinkedFailed by remember(api, networkScope) { mutableStateOf(false) }
     // The Advanced sliders' changes, kept in the global prefs.
     var overrides by remember { mutableStateOf(ForceOverrides()) }
-    var overridesLoaded by remember { mutableStateOf(false) }
+    var savedOverrides by remember { mutableStateOf<ForceOverrides?>(null) }
+    val overridesLoaded = savedOverrides != null
     // Show me (graph.md "Show me"): off by default, kept in the global prefs.
     var showMe by remember { mutableStateOf(false) }
     // The small-graph card (graph.md "Graph page"): its syncing line, Dismiss for this visit, and Add more sources.
@@ -307,67 +341,65 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
         }
     }
     val filterWantsUnlinked = filters.wantsUnlinked
-    LaunchedEffect(api, active, networkScope, requestedRevision, circleSize, filterWantsUnlinked) {
+    LaunchedEffect(api, active, networkScope, circleSize, filterWantsUnlinked) {
+        if (!active) return@LaunchedEffect
         val size = circleSize
-        val revision = requestedRevision
-        val regroup = size != appliedCircleSize
-        if (!active || (!regroup && networkRevision == revision)) return@LaunchedEffect
-        fun current() = currentActive && circleSize == size && requestedRevision == revision &&
-            filters.wantsUnlinked == filterWantsUnlinked
-        failed = false
-        try {
-            if (regroup) delay(180)
-            val fresh = api.graphNetwork(profileId = networkScope, circleSize = size)
-            ensureActive()
-            if (!current()) return@LaunchedEffect
-            val needUnlinked = filterWantsUnlinked || withUnlinked != null ||
-                (initialPerson != null && pickedId == initialPerson && fresh.nodes.none { it.person.id == initialPerson })
-            val expanded = if (regroup && needUnlinked && fresh.state == "on")
-                api.graphNetwork(unlinked = true, profileId = networkScope, circleSize = size) else null
-            ensureActive()
-            if (!current()) return@LaunchedEffect
-            if (fresh.state != "on") {
-                GraphNetworkPrefetch.clear()
-                GraphLayouts.clear(api)
-            } else if (size == 0) GraphNetworkPrefetch.put(api, networkScope, fresh)
-            Snapshot.withMutableSnapshot {
-                if (regroup) {
-                    val before = if (filterWantsUnlinked) withUnlinked ?: net else net
-                    val after = if (filterWantsUnlinked) expanded ?: fresh else fresh
-                    if (filters.circle?.let { !sameGraphCircle(before, after, it) } == true) filters = filters.copy(circle = null)
-                    if (pickedCircleId?.let { !sameGraphCircle(before, after, it) } == true) pickedCircleId = null
-                    withUnlinked = expanded
-                    unlinkedRevision = if (expanded == null) -1 else revision
-                    unlinkedFailed = false
-                    appliedCircleSize = size
-                    circleRegroupVersion++
+        fun current() = currentActive && circleSize == size && filters.wantsUnlinked == filterWantsUnlinked
+        // A change during a read waits for it and is read next, so steady syncing cannot keep the page from loading.
+        snapshotFlow { requestedRevision }.collect { revision ->
+            val regroup = size != appliedCircleSize
+            if (!regroup && networkRevision == revision) return@collect
+            failed = false
+            try {
+                if (regroup) delay(180)
+                val fresh = api.graphNetwork(profileId = networkScope, circleSize = size)
+                ensureActive()
+                if (!current()) return@collect
+                val needUnlinked = filterWantsUnlinked || withUnlinked != null ||
+                    (initialPerson != null && pickedId == initialPerson && fresh.nodes.none { it.person.id == initialPerson })
+                val expanded = if (regroup && needUnlinked && fresh.state == "on")
+                    api.graphNetwork(unlinked = true, profileId = networkScope, circleSize = size) else null
+                ensureActive()
+                if (!current()) return@collect
+                if (fresh.state != "on") {
+                    GraphNetworkPrefetch.clear()
+                    GraphLayouts.clear(api)
+                } else if (size == 0 && requestedRevision == revision) GraphNetworkPrefetch.put(api, networkScope, fresh)
+                Snapshot.withMutableSnapshot {
+                    if (regroup) {
+                        val before = if (filterWantsUnlinked) withUnlinked ?: net else net
+                        val after = if (filterWantsUnlinked) expanded ?: fresh else fresh
+                        if (filters.circle?.let { !sameGraphCircle(before, after, it) } == true) filters = filters.copy(circle = null)
+                        if (pickedCircleId?.let { !sameGraphCircle(before, after, it) } == true) pickedCircleId = null
+                        withUnlinked = expanded
+                        unlinkedRevision = if (expanded == null) -1 else revision
+                        unlinkedFailed = false
+                        appliedCircleSize = size
+                        circleRegroupVersion++
+                    }
+                    net = fresh
+                    networkRevision = revision
                 }
-                net = fresh
-                networkRevision = revision
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (current()) failed = true
             }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            if (current()) failed = true
         }
     }
     LaunchedEffect(Unit) {
         val prefs = runCatching { api.prefs(0) }.getOrNull().orEmpty()
         overrides = ForceOverrides.decode(prefs[ForceOverrides.PrefKey])
         showMe = showMeOf(prefs[ShowMePrefKey])
-        overridesLoaded = true
+        savedOverrides = overrides
     }
-    LaunchedEffect(overrides) {
-        if (!overridesLoaded) return@LaunchedEffect
-        kotlinx.coroutines.delay(500)
-        try { api.setPref(0, ForceOverrides.PrefKey, overrides.encode()) } catch (e: Exception) { e.rethrowCancellation() }
-    }
+    SaveForceOverrides(api, overrides, savedOverrides)
     val wantFocusFallback = initialPerson != null && pickedId == initialPerson && net?.nodes?.none { it.person.id == initialPerson } == true
     val wantUnlinked = filters.wantsUnlinked || wantFocusFallback
-    LaunchedEffect(api, active, networkScope, wantUnlinked, networkRevision, appliedCircleSize, net?.state) {
-        val revision = networkRevision
+    LaunchedEffect(api, active, networkScope, wantUnlinked, appliedCircleSize, net?.state) {
         val size = appliedCircleSize
-        fun current() = currentActive && size == appliedCircleSize && revision == networkRevision
-        if (current() && wantUnlinked && net?.state == "on" && unlinkedRevision != revision) {
+        fun current() = currentActive && size == appliedCircleSize
+        if (wantUnlinked && net?.state == "on") snapshotFlow { networkRevision }.collect { revision ->
+            if (!current() || unlinkedRevision == revision) return@collect
             unlinkedFailed = false
             try {
                 val expanded = api.graphNetwork(unlinked = true, profileId = networkScope, circleSize = size)

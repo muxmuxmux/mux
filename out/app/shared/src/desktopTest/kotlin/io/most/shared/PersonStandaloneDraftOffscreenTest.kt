@@ -40,7 +40,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
-/** The person view's new-email draft while its email is being sent (email.md "Drafts"). */
+/** The new-email draft of the person view and of a typed address while its email is being sent (email.md "Drafts"). */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class PersonStandaloneDraftOffscreenTest {
     @Test
@@ -49,7 +49,10 @@ class PersonStandaloneDraftOffscreenTest {
     @Test
     fun aSendTappedDuringASaveTakesTheDraftThatSaveMakes() = sendNewEmail(duringSave = true)
 
-    private fun sendNewEmail(duringSave: Boolean) = runTest {
+    @Test
+    fun aSendToATypedAddressDuringASaveTakesTheDraftAndTheSubjectItHad() = sendNewEmail(duringSave = true, typed = true)
+
+    private fun sendNewEmail(duringSave: Boolean, typed: Boolean = false) = runTest {
         val address = EmailAddressOption("alice@example.com", defaultAccountId = "mail",
             accounts = listOf(EmailAccountOption("mail", "me@example.com")))
         val saves = CopyOnWriteArrayList<JsonObject>()
@@ -64,6 +67,10 @@ class PersonStandaloneDraftOffscreenTest {
             override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
                 "person.get" -> MostJson.encodeToJsonElement(PersonDetail(1, displayName = "Alice"))
                 "person.detail_email" -> MostJson.encodeToJsonElement(address)
+                "email.address_details" -> MostJson.encodeToJsonElement(EmailAddressDetails(address, mailAccountIds = listOf("mail")))
+                // A typed address continues its saved draft; the person view starts from the thread's.
+                "email.drafts" -> MostJson.encodeToJsonElement(if (!typed) emptyList<EmailDraft>()
+                    else listOf(EmailDraft("draft-0", "mail", listOf(address.address), subject = "Lunch", body = "See you")))
                 // The thread's saved draft: a subject line behind its marker, then the body.
                 "draft.get" -> buildJsonObject {
                     if (params.text("thread_id") == "p:1") put("text", "\u2063Subject: Lunch\nSee you at noon")
@@ -102,8 +109,8 @@ class PersonStandaloneDraftOffscreenTest {
                 Surface.makeRasterN32Premul(360, 720).use { surface ->
                     scene.setContent {
                         MaterialTheme {
-                            PersonScreen(api, 1, onBack = {}, onOpenConversation = { _, _ -> }, onOpenProfile = {},
-                                preferredEmail = address.address)
+                            PersonScreen(api, if (typed) 0 else 1, onBack = {}, onOpenConversation = { _, _ -> }, onOpenProfile = {},
+                                preferredEmail = if (typed) "" else address.address, typedEmail = if (typed) address.address else "")
                         }
                     }
                     var frame = 0L
@@ -124,11 +131,18 @@ class PersonStandaloneDraftOffscreenTest {
                         yield(this@nodes)
                         children.forEach { yieldAll(it.nodes()) }
                     }
+                    fun field(text: String) = owners.asSequence().flatMap { it.rootSemanticsNode.nodes() }.firstOrNull { node ->
+                        node.config.getOrNull(SemanticsProperties.EditableText)?.text == text
+                    }?.config?.getOrNull(SemanticsActions.SetText)?.action
                     fun send() = owners.asSequence().flatMap { it.rootSemanticsNode.nodes() }.firstOrNull { node ->
                         node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Send") == true
                     }?.config?.getOrNull(SemanticsActions.OnClick)?.action
 
                     settle("the composer") { send() != null }
+                    if (typed) {
+                        settle("the typed address's draft") { field("See you") != null }
+                        assertTrue(assertNotNull(field("See you"))(AnnotatedString("See you at noon")))
+                    }
                     // The save's wait starts a frame after the composer shows, so each poll renders before the clock moves.
                     settle("the typed draft's save") { advanceTimeBy(900); saves.isNotEmpty() }
                     assertEquals(listOf("Lunch" to "See you at noon"), saves.map { it.text("subject") to it.text("body") })
@@ -139,10 +153,7 @@ class PersonStandaloneDraftOffscreenTest {
                         render()
                         assertTrue(sends.isEmpty(), "sent without the draft being saved: $sends")
                         // Its subject is the one it was sent with, not what the field says by then.
-                        val field = owners.asSequence().flatMap { it.rootSemanticsNode.nodes() }.first { node ->
-                            node.config.getOrNull(SemanticsProperties.EditableText)?.text == "Lunch"
-                        }
-                        assertTrue(assertNotNull(field.config.getOrNull(SemanticsActions.SetText)?.action)(AnnotatedString("Dinner")))
+                        assertTrue(assertNotNull(field("Lunch"))(AnnotatedString("Dinner")))
                         render()
                         saved.complete(Unit)
                     }

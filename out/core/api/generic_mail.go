@@ -246,11 +246,19 @@ func (l *genericMailLogin) SubmitUserInput(ctx context.Context, values map[strin
 			return l.step(err.Error()), nil
 		}
 	}
+	return l.save(ctx, addr, cred)
+}
+
+// save keeps a verified sign-in and starts its account. The account is picked again here, under the
+// lock: another sign-in to the same mailbox may have added it while this one was being verified.
+func (l *genericMailLogin) save(ctx context.Context, addr string, cred incomingMailCredential) (*bridgev2.LoginStep, error) {
+	c := l.c
 	c.genericMailMu.Lock()
 	defer c.genericMailMu.Unlock()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	id := c.genericMailAccountID(ctx, l.network, cred.Server, addr, cred.Username)
 	secretKey := genericMailSecretKey(id)
 	previous, err := c.secrets.Get(secretKey)
 	if err != nil && !errors.Is(err, secrets.ErrNotFound) {
@@ -260,7 +268,6 @@ func (l *genericMailLogin) SubmitUserInput(ctx context.Context, values map[strin
 		var saved incomingMailCredential
 		if json.Unmarshal([]byte(previous), &saved) == nil {
 			cred.SMTP = saved.SMTP
-			opts.OutgoingSMTP = saved.SMTP
 		}
 	}
 	raw, err := json.Marshal(cred)
@@ -278,7 +285,7 @@ func (l *genericMailLogin) SubmitUserInput(ctx context.Context, values map[strin
 		}
 		return nil, errors.Join(err, c.secrets.Delete(secretKey))
 	}
-	c.startEmail(opts)
+	c.startEmail(c.genericMailOptions(id, addr, l.network, cred))
 	c.publishAccount(id)
 	return &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeComplete, StepID: "most." + l.network + ".complete",

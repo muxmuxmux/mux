@@ -74,8 +74,8 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(gh.Close)
 	s := openStore(t)
 	f := &fixture{gh: gh, s: s, sink: &testSink{}, now: time.Now()}
-	_ = s.UpsertAccount(context.Background(), &store.Account{ID: "github:matus", Kind: "code", Network: Network, LoginID: "matus"})
-	f.acc = New(Options{Login: "Matus", Token: token, Store: s, Sink: f.sink, Log: zerolog.Nop(), API: gh.URL,
+	_ = s.UpsertAccount(context.Background(), &store.Account{ID: "github:alice", Kind: "code", Network: Network, LoginID: "alice"})
+	f.acc = New(Options{Login: "Alice", Token: token, Store: s, Sink: f.sink, Log: zerolog.Nop(), API: gh.URL,
 		Now: func() time.Time { return f.now }})
 	return f
 }
@@ -105,19 +105,19 @@ func TestPollIssuesPullsAndDiscussions(t *testing.T) {
 	issue := f.gh.Add(&githubtest.Thread{Repo: "Initech/api", Number: 12, Type: "Issue", Title: "Login redirect loops", User: "nadja",
 		Body: "Steps:\n\n```\ncurl /login\n```\nIt **loops**.", Created: past, Reason: "mention", Unread: true, Updated: past})
 	f.gh.AddComment(issue, "dave", "Same here", past.Add(time.Minute))
-	f.gh.AddComment(issue, "Matus", "Looking", past.Add(2*time.Minute))
+	f.gh.AddComment(issue, "Alice", "Looking", past.Add(2*time.Minute))
 	f.gh.Add(&githubtest.Thread{Repo: "initech/web", Number: 7, Type: "PullRequest", Title: "Fix header", User: "dave", Body: "Fixes #12",
 		Created: past, Reason: "review_requested", Unread: true, Updated: past, HeadSHA: "abc", Checks: []string{"success", "failure"},
 		Reviews:        []*githubtest.Review{{ID: 1, User: "nadja", State: "APPROVED", At: past}, {ID: 2, User: "eve", State: "COMMENTED", At: past}},
 		ReviewComments: []*githubtest.Comment{{ID: 99, User: "nadja", Body: "nit: rename", Path: "src/app.go", Line: 4, CreatedAt: past}}})
-	f.gh.Add(&githubtest.Thread{Repo: "matus/most", Number: 3, Type: "Discussion", Title: "Ideas", User: "eve", Body: "What next?",
+	f.gh.Add(&githubtest.Thread{Repo: "alice/most", Number: 3, Type: "Discussion", Title: "Ideas", User: "eve", Body: "What next?",
 		Created: past, Reason: "subscribed", Updated: past,
 		Comments: []*githubtest.Comment{{ID: 5, NodeID: "DC_5", User: "dave", Body: "GitHub!", CreatedAt: past}}})
-	f.gh.Add(&githubtest.Thread{Repo: "matus/most", Number: 0, Type: "Release", Title: "v1", Updated: past})
+	f.gh.Add(&githubtest.Thread{Repo: "alice/most", Number: 0, Type: "Release", Title: "v1", Updated: past})
 
 	f.poll(t)
 
-	issueRef := store.GitHubThreadRef{AccountID: "github:matus", Owner: "initech", Repo: "api", Type: "issue", Number: 12}
+	issueRef := store.GitHubThreadRef{AccountID: "github:alice", Owner: "initech", Repo: "api", Type: "issue", Number: 12}
 	c := f.conv(t, issueRef)
 	if c.Title != "initech/api#12 Login redirect loops" || c.Kind != "thread" || c.UnreadCount != 1 || c.GitHubRepo != "initech/api" {
 		t.Fatalf("issue conversation = %+v", c)
@@ -137,7 +137,7 @@ func TestPollIssuesPullsAndDiscussions(t *testing.T) {
 		t.Fatalf("identity = %+v keys %v", ident, keys)
 	}
 
-	prc := f.conv(t, store.GitHubThreadRef{AccountID: "github:matus", Owner: "initech", Repo: "web", Type: "pull", Number: 7})
+	prc := f.conv(t, store.GitHubThreadRef{AccountID: "github:alice", Owner: "initech", Repo: "web", Type: "pull", Number: 7})
 	items, _ = f.s.ConversationItems(ctx, prc.ID)
 	var types []string
 	for _, it := range items {
@@ -153,7 +153,7 @@ func TestPollIssuesPullsAndDiscussions(t *testing.T) {
 		t.Fatalf("pull state = %+v", ts)
 	}
 
-	dc := f.conv(t, store.GitHubThreadRef{AccountID: "github:matus", Owner: "matus", Repo: "most", Type: "discussion", Number: 3})
+	dc := f.conv(t, store.GitHubThreadRef{AccountID: "github:alice", Owner: "alice", Repo: "most", Type: "discussion", Number: 3})
 	items, _ = f.s.ConversationItems(ctx, dc.ID)
 	if len(items) != 2 || dc.UnreadCount != 0 {
 		t.Fatalf("discussion items = %d unread %d", len(items), dc.UnreadCount)
@@ -205,7 +205,7 @@ func TestReadDoneAndUnsubscribeSyncBothWays(t *testing.T) {
 	c := f.gh.Add(&githubtest.Thread{Repo: "initech/api", Number: 3, Type: "Issue", Title: "C", User: "dave", Body: "c", Created: past, Reason: "comment", Unread: true, Updated: past})
 	f.poll(t)
 	ref := func(n int) store.GitHubThreadRef {
-		return store.GitHubThreadRef{AccountID: "github:matus", Owner: "initech", Repo: "api", Type: "issue", Number: n}
+		return store.GitHubThreadRef{AccountID: "github:alice", Owner: "initech", Repo: "api", Type: "issue", Number: n}
 	}
 
 	// Read in most marks the notification read on GitHub.
@@ -256,9 +256,9 @@ func TestReplyQuoteAndReactions(t *testing.T) {
 	f := newFixture(t)
 	past := f.now.Add(-time.Hour)
 	issue := f.gh.Add(&githubtest.Thread{Repo: "initech/api", Number: 5, Type: "Issue", Title: "X", User: "dave", Body: "first line\n> old quote\nsecond", Created: past, Updated: past})
-	f.gh.Add(&githubtest.Thread{Repo: "matus/most", Number: 9, Type: "Discussion", Title: "Talk", User: "eve", Body: "hi", Created: past, Updated: past})
+	f.gh.Add(&githubtest.Thread{Repo: "alice/most", Number: 9, Type: "Discussion", Title: "Talk", User: "eve", Body: "hi", Created: past, Updated: past})
 	f.poll(t)
-	conv := f.conv(t, store.GitHubThreadRef{AccountID: "github:matus", Owner: "initech", Repo: "api", Type: "issue", Number: 5})
+	conv := f.conv(t, store.GitHubThreadRef{AccountID: "github:alice", Owner: "initech", Repo: "api", Type: "issue", Number: 5})
 	items, _ := f.s.ConversationItems(ctx, conv.ID)
 	it, err := f.acc.Reply(ctx, conv, "Agreed", items[0])
 	if err != nil {
@@ -287,12 +287,33 @@ func TestReplyQuoteAndReactions(t *testing.T) {
 	if f.gh.Count("DELETE /repos/initech/api/issues/5/reactions/") != 1 {
 		t.Fatal("reaction not removed on GitHub")
 	}
+	// Removing one that was already removed elsewhere works; one the token cannot see is an error.
+	react := func(on bool) (*store.Item, error) {
+		cur, err := f.s.GetItem(ctx, items[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = f.acc.React(ctx, cur, "rocket", on)
+		cur, _ = f.s.GetItem(ctx, items[0].ID)
+		return cur, err
+	}
+	if _, err = react(true); err != nil {
+		t.Fatal(err)
+	}
+	f.gh.Lock(func() { f.gh.ReactionsGone, f.gh.ReactionsHidden = true, true })
+	if cur, err := react(false); err == nil || !strings.Contains(string(cur.Payload), "rocket") {
+		t.Fatalf("a reaction the token cannot see: %v", err)
+	}
+	f.gh.Lock(func() { f.gh.ReactionsHidden = false })
+	if cur, err := react(false); err != nil || strings.Contains(string(cur.Payload), "rocket") {
+		t.Fatalf("a reaction removed elsewhere: %v", err)
+	}
 	if err = f.acc.React(ctx, got, "party", true); err == nil {
 		t.Fatal("unknown reaction accepted")
 	}
 
 	// Discussion replies go through GraphQL.
-	dconv := f.conv(t, store.GitHubThreadRef{AccountID: "github:matus", Owner: "matus", Repo: "most", Type: "discussion", Number: 9})
+	dconv := f.conv(t, store.GitHubThreadRef{AccountID: "github:alice", Owner: "alice", Repo: "most", Type: "discussion", Number: 9})
 	if _, err = f.acc.Reply(ctx, dconv, "Sounds good", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +343,7 @@ func TestRateLimitAndBadToken(t *testing.T) {
 	f.now = f.now.Add(3 * time.Minute)
 	f.poll(t)
 
-	bad := New(Options{Login: "matus", Token: "ghp_wrong", Store: f.s, Sink: f.sink, Log: zerolog.Nop(), API: f.gh.URL})
+	bad := New(Options{Login: "alice", Token: "ghp_wrong", Store: f.s, Sink: f.sink, Log: zerolog.Nop(), API: f.gh.URL})
 	if err = bad.Poll(ctx); !errors.Is(err, ErrBadCredentials) {
 		t.Fatalf("bad token = %v", err)
 	}
@@ -351,7 +372,7 @@ func TestCadenceAcrossRestart(t *testing.T) {
 	f := newFixture(t)
 	f.poll(t)
 	restarted := func() (*Account, func() int, context.CancelFunc) {
-		a := New(Options{Login: "Matus", Token: token, Store: f.s, Sink: f.sink, Log: zerolog.Nop(), API: f.gh.URL,
+		a := New(Options{Login: "Alice", Token: token, Store: f.s, Sink: f.sink, Log: zerolog.Nop(), API: f.gh.URL,
 			Now: func() time.Time { return f.now }})
 		polls := make(chan error, 8)
 		a.synced = func(err error) { polls <- err }
@@ -398,7 +419,7 @@ func TestVerifyAndDeviceFlow(t *testing.T) {
 	gh := githubtest.New(token)
 	defer gh.Close()
 	res, err := Verify(ctx, gh.URL, token)
-	if err != nil || res.Login != "Matus" || res.Name != "Matus Faro" || res.Kind != "ok" || res.Status != 200 || res.Scopes != "notifications, repo, read:org, read:user" {
+	if err != nil || res.Login != "Alice" || res.Name != "Alice Example" || res.Kind != "ok" || res.Status != 200 || res.Scopes != "notifications, repo, read:org, read:user" {
 		t.Fatalf("verify = %+v %v", res, err)
 	}
 	// Each failure says why, with its kind and status for the log.

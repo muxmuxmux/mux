@@ -23,22 +23,29 @@ import kotlinx.serialization.json.JsonObject
 object LocalSendAndroid {
     private const val CHANNEL = "localsend"
     private const val OFFER_ID = 700_001
+    private val order = StateOrder()
+
     /**
      * A localsend.state event: receiving multicast needs the lock, held only while LocalSend runs.
      * The lock is shared with the other local-network sources (MulticastLocks).
      */
     fun onState(context: Context, evt: JsonObject) {
         val st = localsendStateOf(evt) ?: return
-        LocalNetwork.setLocalSendRunning(context, st.running, st.link)
+        order.event { LocalNetwork.setLocalSendRunning(context, st.running, st.link) }
     }
+
+    /** The service stopped: LocalSend's hold on the lock goes with it. */
+    fun stop(context: Context) = order.event { LocalNetwork.setLocalSendRunning(context, false) }
 
     /** Reads LocalSend's state once, for a state event sent before the service listened. */
     fun sync(context: Context) {
         runCatching {
-            val st = AndroidCore.callBlocking("localsend.status", kotlinx.serialization.json.buildJsonObject {})
-            onState(context, kotlinx.serialization.json.buildJsonObject {
-                put("type", kotlinx.serialization.json.JsonPrimitive("localsend.state")); put("state", st)
-            })
+            order.read({
+                val st = AndroidCore.callBlocking("localsend.status", kotlinx.serialization.json.buildJsonObject {})
+                localsendStateOf(kotlinx.serialization.json.buildJsonObject {
+                    put("type", kotlinx.serialization.json.JsonPrimitive("localsend.state")); put("state", st)
+                })
+            }) { st -> if (st != null) LocalNetwork.setLocalSendRunning(context, st.running, st.link) }
         }
     }
 

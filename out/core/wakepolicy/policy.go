@@ -365,8 +365,12 @@ func Decide(s Settings, in Inputs) Decision {
 			ad.Reason = why + " → " + a.Name + " checked every " + FormatDuration(capD)
 			add("muted:"+a.ID, true, why, a.Name+" not kept alive between checks", 1)
 		}
-		// A network that closes idle connections is never checked just past its timeout.
-		iv, banded := IdleBand(a.Network, time.Duration(ad.IntervalSec)*time.Second)
+		// A network that closes idle connections is never checked just past its timeout. With no
+		// network there is no connection to keep open, and the cap stands.
+		iv, banded := time.Duration(ad.IntervalSec)*time.Second, false
+		if !noNet {
+			iv, banded = IdleBand(a.Network, iv)
+		}
 		if banded {
 			ad.IntervalSec = int64(iv / time.Second)
 			ad.Reason = a.Name + " closes idle connections after about 2 min → " + a.Name + " checked every " + FormatDuration(iv)

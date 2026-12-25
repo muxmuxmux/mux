@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -64,8 +65,8 @@ internal fun rememberLinkedInChatArchive(api: Api, conversationId: Long?): Linke
                 value = null
             }
         }
-        load()
-        api.client.events.collect { if (it.type() == "directory.import_changed") load() }
+        // Reads once subscribed, so an import that finishes during the first read is not lost.
+        api.client.events.onSubscription { load() }.collect { if (it.type() == "directory.import_changed") load() }
     }
     return archive
 }

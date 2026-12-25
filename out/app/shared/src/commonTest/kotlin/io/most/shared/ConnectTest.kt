@@ -8,12 +8,12 @@ import kotlin.test.assertTrue
 
 class ConnectTest {
     private val self = SelfCodes(
-        name = "Matus Faro",
+        name = "Alice Example",
         phones = listOf("+15145550100"),
         emails = listOf("me@example.com"),
         accounts = listOf(
             SelfAccount("whatsapp", "whatsapp:15145550100", nativeId = "15145550100", phone = "+15145550100"),
-            SelfAccount("telegram", "telegram:42", nativeId = "42", username = "matusf", phone = "+421900123456"),
+            SelfAccount("telegram", "telegram:42", nativeId = "42", username = "alicee", phone = "+421900123456"),
             SelfAccount("signal", "signal:u", nativeId = "uuid", phone = "+15145550100"),
             SelfAccount("messenger", "messenger:1", nativeId = "100004"),
             SelfAccount("linkedin", "linkedin:a", nativeId = "ACoAAB1", username = "alice-example"),
@@ -21,9 +21,9 @@ class ConnectTest {
             SelfAccount("discord", "discord:9", nativeId = "80351110224678912"),
             SelfAccount("slack", "slack:T1-U1", nativeId = "T1-U1"),
             SelfAccount("gmail", "gmail:me", nativeId = "me@example.com", email = "me@example.com"),
-            SelfAccount("github", "github:matus", nativeId = "matus", username = "matus"),
-            SelfAccount("reddit", "reddit:t2", nativeId = "t2_x", username = "matusf"),
-            SelfAccount("instagram", "instagram:1", nativeId = "1", username = "matus.ig"),
+            SelfAccount("github", "github:alice", nativeId = "alice", username = "alice"),
+            SelfAccount("reddit", "reddit:t2", nativeId = "t2_x", username = "alicee"),
+            SelfAccount("instagram", "instagram:1", nativeId = "1", username = "alice.ig"),
             SelfAccount("x", "x:1", nativeId = "12345"),
         ),
         bitchatVerify = "bitchat://verify?v=1&noise=aa&sig=bb",
@@ -36,22 +36,22 @@ class ConnectTest {
         assertEquals("whatsapp", codes.first().network, "the first network code comes first; there is no all-in-one code")
         assertTrue(codes.none { it.content.startsWith("BEGIN:VCARD") })
         assertEquals("https://wa.me/15145550100", by["whatsapp"])
-        assertEquals("https://t.me/matusf", by["telegram"])
+        assertEquals("https://t.me/alicee", by["telegram"])
         assertEquals("https://signal.me/#p/+15145550100", by["signal"])
         assertEquals("https://www.messenger.com/t/100004", by["messenger"])
         assertEquals("https://www.linkedin.com/in/alice-example?fromQR=1", by["linkedin"])
         assertEquals(1, codes.count { it.network == "linkedin" }, "a LinkedIn account without its public slug has no code")
         assertEquals("https://discord.com/users/80351110224678912", by["discord"])
-        assertEquals("https://github.com/matus", by["github"])
-        assertEquals("https://www.reddit.com/user/matusf", by["reddit"])
-        assertEquals("https://www.instagram.com/matus.ig", by["instagram"])
+        assertEquals("https://github.com/alice", by["github"])
+        assertEquals("https://www.reddit.com/user/alicee", by["reddit"])
+        assertEquals("https://www.instagram.com/alice.ig", by["instagram"])
         assertEquals("https://x.com/intent/user?user_id=12345", by["x"])
         assertEquals("bitchat://verify?v=1&noise=aa&sig=bb", by["bitchat"])
         assertNull(by["slack"], "Slack has no code")
         assertNull(by["gmail"], "email is its own chip")
         assertEquals(listOf("tel:+15145550100", "tel:+421900123456"), codes.filter { it.network == "phone" }.map { it.content })
         assertEquals(listOf("mailto:me@example.com"), codes.filter { it.network == "email" }.map { it.content })
-        assertEquals("@matusf", codes.first { it.network == "telegram" }.handle)
+        assertEquals("@alicee", codes.first { it.network == "telegram" }.handle)
         assertEquals("Telegram", codes.first { it.network == "telegram" }.label)
     }
 
@@ -124,7 +124,7 @@ class ConnectTest {
     fun shareTextCarriesTheLink() {
         val codes = selfQrCodes(self).associateBy { it.network }
         assertEquals("Add me on WhatsApp: https://wa.me/15145550100", shareText(codes.getValue("whatsapp"), "Alice Example", own = true))
-        assertEquals("Alice Example on Telegram: https://t.me/matusf", shareText(codes.getValue("telegram"), "Alice Example", own = false))
+        assertEquals("Alice Example on Telegram: https://t.me/alicee", shareText(codes.getValue("telegram"), "Alice Example", own = false))
         assertEquals("Verify me on Bitchat: bitchat://verify?v=1&noise=aa&sig=bb", shareText(codes.getValue("bitchat"), "", own = true))
         assertEquals("My email: me@example.com", shareText(codes.getValue("email"), "", own = true))
         assertEquals("me@example.com", copyValue(codes.getValue("email")))
@@ -191,9 +191,9 @@ class ConnectTest {
         scan("https://discord.com/invite/abc").let { assertEquals(ScanKind.Invite, it.kind) }
         scan("https://www.facebook.com/profile.php?id=100004").let { assertEquals("messenger", it.network); assertEquals("100004", it.nativeId) }
         scan("https://m.me/100004").let { assertEquals("100004", it.nativeId) }
-        scan("https://github.com/matus").let { assertEquals("github", it.network); assertEquals("matus", it.username) }
-        scan("https://github.com/matus/most").let { assertEquals(ScanKind.Link, it.kind) }
-        scan("https://www.reddit.com/user/matusf").let { assertEquals("reddit", it.network); assertEquals("matusf", it.username) }
+        scan("https://github.com/alice").let { assertEquals("github", it.network); assertEquals("alice", it.username) }
+        scan("https://github.com/alice/most").let { assertEquals(ScanKind.Link, it.kind) }
+        scan("https://www.reddit.com/user/alicee").let { assertEquals("reddit", it.network); assertEquals("alicee", it.username) }
         // A profile link is kept as the card's URL.
         assertEquals(listOf("https://x.com/nadjab"), scan("https://x.com/nadjab").urls)
     }
@@ -264,8 +264,8 @@ class ConnectTest {
 
     @Test
     fun bitchatGenericAndText() {
-        scan("bitchat://verify?v=1&noise=aa&sign=bb&nick=Matus%20F&ts=1&nonce=n&sig=cc").let {
-            assertEquals(ScanKind.Bitchat, it.kind); assertEquals("bitchat", it.network); assertEquals("Matus F", it.name)
+        scan("bitchat://verify?v=1&noise=aa&sign=bb&nick=Alice%20F&ts=1&nonce=n&sig=cc").let {
+            assertEquals(ScanKind.Bitchat, it.kind); assertEquals("bitchat", it.network); assertEquals("Alice F", it.name)
         }
         scan("https://example.com/page?x=1").let { assertEquals(ScanKind.Link, it.kind); assertEquals("https://example.com/page?x=1", it.link) }
         scan("WIFI:S:home;T:WPA;P:secret;;").let { assertEquals(ScanKind.Text, it.kind); assertFalse(it.savable) }

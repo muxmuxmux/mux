@@ -153,8 +153,8 @@ protocol; no code is copied from those GPL projects.
 - **Files:** the sender listens on the first free TCP port from 1739 to 1764 and names it in
   `payloadTransferInfo.port`; the receiver connects to it and is the TLS client, with the same
   certificate checks. The sender stops waiting after 30 seconds. `mux` accepts files up to
-  512 MiB; a larger one is refused, with a notice in the conversation. A notification's icon is not
-  fetched.
+  512 MiB; a larger one is refused, with a notice in the conversation, as is one that does not
+  arrive whole or cannot be saved. A notification's icon is not fetched.
 - **Self-healing:** KDE Connect recovers without an app restart while it runs. The checks are
   driven by events and cost no wake-ups while the app is in the background.
   - The TCP listener and the UDP discovery socket are supervised. If either stops with an error,

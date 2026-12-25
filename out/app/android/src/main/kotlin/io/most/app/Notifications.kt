@@ -254,15 +254,16 @@ object Notifications {
 
     @Volatile
     private var accountsCache: List<Account>? = null
+    private val accountsOrder = StateOrder()
 
     /** Accounts changed: re-read them on the next notification. */
-    fun onAccountsChanged() {
-        accountsCache = null
-    }
+    fun onAccountsChanged() = accountsOrder.event { accountsCache = null }
 
     private fun accounts(): List<Account> = accountsCache ?: runCatching {
-        MostJson.decodeFromJsonElement(kotlinx.serialization.serializer<List<Account>>(), AndroidCore.callBlocking("accounts.list", JsonObject(emptyMap())))
-    }.onSuccess { accountsCache = it }.getOrDefault(emptyList())
+        accountsOrder.read({
+            MostJson.decodeFromJsonElement(kotlinx.serialization.serializer<List<Account>>(), AndroidCore.callBlocking("accounts.list", JsonObject(emptyMap())))
+        }) { accountsCache = it }
+    }.getOrDefault(emptyList())
 
     /** The conversation's account when its network has more than one, else null. */
     private fun accountOf(conv: Conversation): Account? {
@@ -676,6 +677,7 @@ object Notifications {
         synchronized(this) {
             val lines = history[conversationId] ?: return
             lines.addLast(Line("Reply not sent: $error", System.currentTimeMillis(), null, null, ""))
+            while (lines.size > MAX_LINES) lines.removeFirst()
         }
         post(context, conversationId, alert = false)
     }

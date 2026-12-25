@@ -227,7 +227,13 @@ func (c *MatrixClient) handleBeaconInfo(key networkid.PortalKey, evt *event.Even
 		return
 	}
 	infoID, b := c.beacons.endOf(key, sender)
-	if b == nil || !b.created {
+	if b == nil {
+		// A share from before this session: the event the stop replaces is the one that started it.
+		infoID = evt.Unsigned.ReplacesState
+	} else if !b.created {
+		return
+	}
+	if infoID == "" {
 		return
 	}
 	c.emitLive(LiveUpdate{MessageID: networkid.MessageID(infoID), Updated: time.UnixMilli(evt.Timestamp), Stopped: true})

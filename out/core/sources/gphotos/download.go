@@ -55,6 +55,10 @@ func newTransport() *http.Transport {
 		HTTP2: &http.HTTP2Config{SendPingTimeout: 30 * time.Second, PingTimeout: 15 * time.Second}}
 }
 
+// retryProgress is how much a resumable part must have received since its last break for the
+// retries to be counted from the start again (google-photos.md "Resuming").
+var retryProgress int64 = 256 << 20
+
 // DefaultBackoff is the wait before each retry of a broken connection.
 var DefaultBackoff = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, 2 * time.Minute, 5 * time.Minute}
 
@@ -585,7 +589,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 			pr.CloseWithError(errStop)
 			parsed <- err
 		}()
-		offset := start
+		offset, broke := start, start
 		rangeOK := false
 		var fetchErr error
 		for {
@@ -650,6 +654,10 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 			if errors.Is(err, errStalled) {
 				d.note("stalled", p.ID, offset, fails)
 			}
+			if rangeOK && offset-broke >= retryProgress {
+				fails = 0
+			}
+			broke = offset
 			fails++
 			update(func() { p.Attempts = fails })
 			if fails > len(backoff) {

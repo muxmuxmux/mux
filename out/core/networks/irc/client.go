@@ -545,7 +545,10 @@ func (c *IRCClient) Wake(ctx context.Context) (checked, unanswered bool) {
 func (c *IRCClient) Reset() bool {
 	any := false
 	for _, l := range c.links {
-		if conn := l.unanswered(); conn != nil && !c.paused.Load() {
+		if c.paused.Load() {
+			break
+		}
+		if conn := l.takeUnanswered(); conn != nil {
 			conn.Reconnect()
 			any = true
 		}

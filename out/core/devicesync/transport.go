@@ -396,6 +396,17 @@ func (n *Node[T]) peerCallFrom(ctx context.Context, identity tls.Certificate, pe
 	if !validEndpoint(peer.Address, n.allowLoopback) {
 		return ErrInvalidAddress
 	}
+	data, err := json.Marshal(request)
+	if err != nil {
+		return ErrInvalidResponse
+	}
+	timeout, answerTimeout := requestTimeout, 5*time.Second
+	if path == messagePath {
+		// The wait for an answer includes what the system still holds of the request, so a slow link
+		// needs the whole limit for it.
+		timeout = chatTimeout(int64(len(data)))
+		answerTimeout = max(answerTimeout, timeout-requestTimeout)
+	}
 	dialer := &net.Dialer{Timeout: 3 * time.Second}
 	if localIP.IsValid() {
 		dialer.LocalAddr = net.TCPAddrFromAddrPort(netip.AddrPortFrom(localIP, 0))
@@ -404,25 +415,25 @@ func (n *Node[T]) peerCallFrom(ctx context.Context, identity tls.Certificate, pe
 		DialContext:            dialer.DialContext,
 		TLSClientConfig:        pinnedPeerTLS(identity, peer.ID),
 		TLSHandshakeTimeout:    4 * time.Second,
-		ResponseHeaderTimeout:  5 * time.Second,
+		ResponseHeaderTimeout:  answerTimeout,
 		MaxResponseHeaderBytes: 8192,
 		DisableKeepAlives:      true,
 		DisableCompression:     true,
 	}
 	defer transport.CloseIdleConnections()
 	client := http.Client{
-		Transport: transport, Timeout: requestTimeout,
+		Transport: transport, Timeout: timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	data, err := json.Marshal(request)
-	if err != nil {
-		return ErrInvalidResponse
+	var sent io.Reader = bytes.NewReader(data)
+	if path == messagePath {
+		sent = allowedReader{sent, n.allowed}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"https://"+peer.Address+path, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+peer.Address+path, sent)
 	if err != nil {
 		return ErrInvalidAddress
 	}
+	req.ContentLength = int64(len(data))
 	req.Header.Set("Content-Type", "application/json")
 	if path == historyPath && n.opts.LiveText != nil && n.opts.LiveText.Receive != nil {
 		req.Header.Set(liveTextHeader, "1")
@@ -496,6 +507,8 @@ func peerDialError(err error) error {
 	switch {
 	case errors.Is(err, ErrUntrusted):
 		return ErrUntrusted
+	case errors.Is(err, ErrPaused):
+		return ErrPaused
 	case errors.Is(err, syscall.ECONNREFUSED):
 		route.status = "peer_refused"
 	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):

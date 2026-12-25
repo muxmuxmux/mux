@@ -321,6 +321,9 @@ func (g *Graph) Forget(ctx context.Context, source string) error {
 	}
 	g.dropRhythm()
 	g.gen.Add(1)
+	if source == SourceICS {
+		return g.rereadFeeds(ctx)
+	}
 	return nil
 }
 

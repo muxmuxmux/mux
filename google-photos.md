@@ -452,7 +452,9 @@ the downloads fetch are counted in Diagnostics (see [diagnostics.md](diagnostics
 
 **Resuming.** The core keeps each part's progress (bytes read, sidecars read, its state). A
 connection that breaks is retried with backoff (5 s, 15 s, 45 s, 2 min, 5 min); after that the part
-fails, and **Download in mux** on the export's card hands it over again. A connection on which no
+fails, and **Download in mux** on the export's card hands it over again. A part that can resume and
+received at least 256 MB since its last break starts the retries again from 5 s, so a few breaks
+spread over a 50 GB part do not fail it. A connection on which no
 byte arrives for 60 seconds counts as broken: an idle watchdog cancels the request, so a read on a
 connection left half-open (a phone waking on another network) never waits forever; time spent
 handing bytes to the reader does not count. Connecting, the TLS handshake and the answer's headers

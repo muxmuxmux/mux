@@ -89,7 +89,8 @@ unstable ones Element sends.
 - The first `beacon` that references it becomes the live location message in the chat, at the
   share's start time, with the first point; every beacon after it is a new position. A beacon of a
   share that started before this session reads its `beacon_info` from the homeserver once.
-- A `beacon_info` from the same sharer with `live` false stops it.
+- A `beacon_info` from the same sharer with `live` false stops it. A share that started before this
+  session is found by the event the homeserver says this one replaces.
 - Beacons are message events, so in encrypted rooms they arrive encrypted and are decrypted like
   messages; `beacon_info` is room state and stays in the clear, as in Element.
 - Sending: Share sends `org.matrix.msc3672.beacon_info` with the user as state key, `live` true,
@@ -162,6 +163,7 @@ a risk to the account ([safety.md](safety.md)).
   chat. Telegram also ends a timed share at the period it was started with. A stop the network
   does not take, as while the phone is offline, is sent again once the account is connected, for up
   to ten minutes, and after that at mux's next start; the share takes no more positions meanwhile.
+  A stop the network answers with a refusal is sent again less and less often in that time.
 - A share never outlives the app's process: the core records each running share, and at its next
   start sends the stop for any share still recorded (after a crash, a reboot, an app update or a
   force stop) as soon as that account is connected, and never resumes one. A share Until I stop

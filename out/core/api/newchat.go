@@ -356,9 +356,7 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 			}
 			o := *opt
 			o.AccountID = accountID
-			if h, login, err := c.chatLogin(network, accountID); err == nil {
-				o.Media = c.dmMediaOf(h, login)
-			}
+			o.Media = c.accountDMMedia(network, accountID)
 			out = append(out, &o)
 		}
 	}

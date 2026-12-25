@@ -108,21 +108,6 @@ internal suspend fun Api.sendGallerySelection(
     return GallerySubmission(submitted, firstError?.let { "Submitted $submitted of ${files.size} files. $it" })
 }
 
-/** Reads coordinates from "48.14, 17.10", a geo: URI or a pasted map link; null when there are none. */
-fun parseLatLng(text: String): Pair<Double, Double>? {
-    val patterns = listOf(
-        Regex("!3d(-?\\d+(?:\\.\\d+)?)!4d(-?\\d+(?:\\.\\d+)?)"),
-        Regex("(-?\\d{1,2}(?:\\.\\d+)?)\\s*,\\s*(-?\\d{1,3}(?:\\.\\d+)?)"),
-    )
-    for (re in patterns) {
-        val m = re.find(text) ?: continue
-        val lat = m.groupValues[1].toDoubleOrNull() ?: continue
-        val lng = m.groupValues[2].toDoubleOrNull() ?: continue
-        if (lat in -90.0..90.0 && lng in -180.0..180.0 && !(lat == 0.0 && lng == 0.0)) return lat to lng
-    }
-    return null
-}
-
 private fun formatDuration(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
@@ -478,7 +463,7 @@ fun ComposerMediaButtons(
     val liveRunner = rememberLiveShareRunner()
 
     fun send(block: suspend (Long) -> Unit) {
-        if (!canSend) return
+        if (!canSend || sending) return
         sending = true
         scope.launch {
             // A "new chat" target starts its 1:1 only now, on the user's tap on Send.

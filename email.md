@@ -105,10 +105,16 @@ triggers arrival rules or notifications, or adds new unread badges.
     every keystroke: the new version is appended to Drafts with `\Draft`, and the previous version
     moves to Trash. A reply draft carries the thread's `In-Reply-To` and `References` and goes to
     the reply-all recipients. Clearing the draft in `mux` deletes it in Gmail; sending removes it.
-    A save or deletion that failed, or that closing `mux` cut short, is made again at the next import.
+    A save or deletion that failed, or that closing `mux` cut short, is kept and made again at
+    the next import.
   - **Closing:** closing a new email keeps everything typed so far as its draft, including text typed
     just before closing. Sending or **Discard** removes the draft, and no later save brings it back.
-  - **Import:** Gmail's drafts are read on connect and every 5 minutes, on a connection of their own.
+  - **Import:** Gmail's drafts are read on a connection of their own, as a poll (see
+    [battery.md](battery.md#polls)): every 5 minutes while the app is open, the screen is on or the
+    phone is charging, once when the app opens, and otherwise only at the poll passes the wake policy
+    allows. The first read is due 10 seconds after the account starts. While the phone is idle,
+    changes made to drafts in Gmail, and repeats of failed saves and deletions, therefore wait for
+    the next of these.
     A draft deleted in Gmail is deleted in `mux` unless it was edited there since.
   - **Identity:** each saved draft is remembered by its Gmail UID and its `Message-ID`. When Gmail
     does not show a just-saved draft at once, the `Message-ID` still finds it: the next import learns
@@ -190,7 +196,8 @@ interruption because stored messages are skipped by Message-ID.
 ### Actions
 
 Email threads and single messages offer these actions. Each runs only on the user's tap, takes
-effect in `mux` at once and is applied to Gmail over IMAP, queued until the connection is up:
+effect in `mux` at once and is applied to Gmail over IMAP, queued until the connection is up, also
+across a restart of `mux`:
 
 | Action | On Gmail | On a thread |
 |---|---|---|

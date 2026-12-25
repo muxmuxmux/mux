@@ -203,11 +203,11 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 	}
 	for validity, uids := range byValidity {
 		if action == ActionMoveToLabel {
-			a.queue(storeOp("label", true, "X-GM-LABELS", label), uids, validity)
-			a.queue(storeOp("archive", false, "X-GM-LABELS", `\Inbox`), uids, validity)
+			a.queue(ctx, storeOp("label", true, "X-GM-LABELS", label), uids, validity)
+			a.queue(ctx, storeOp("archive", false, "X-GM-LABELS", `\Inbox`), uids, validity)
 			continue
 		}
-		a.queue(o, uids, validity)
+		a.queue(ctx, o, uids, validity)
 	}
 	var receiptErr error
 	if removed {
@@ -263,11 +263,12 @@ func without(list []string, v string) []string {
 	return out
 }
 
-func (a *Account) queue(o op, uids []uint32, validity uint32) {
+func (a *Account) queue(ctx context.Context, o op, uids []uint32, validity uint32) {
 	o.uids, o.validity = uids, validity
 	a.mu.Lock()
 	a.pending = append(a.pending, o)
 	a.mu.Unlock()
+	a.saveOps(ctx)
 }
 
 // flushOps sends queued changes. A change the server refuses is dropped and logged, so it cannot
@@ -283,6 +284,9 @@ func (a *Account) flushOps(ctx context.Context, c *client.Client) error {
 		a.mu.Lock()
 		a.inFlight = nil
 		a.mu.Unlock()
+		if len(ops) > 0 {
+			a.saveOps(ctx)
+		}
 	}()
 	for i, o := range ops {
 		if o.validity != validity {
@@ -313,7 +317,7 @@ func (a *Account) flushOps(ctx context.Context, c *client.Client) error {
 			a.log.Debug().Str("action", o.what).Int("messages", len(o.uids)).Msg("Applied an email action on the server")
 			continue
 		}
-		if isNetworkError(err) {
+		if isNetworkError(err) || ctx.Err() != nil {
 			a.mu.Lock()
 			a.pending = append(append([]op{}, ops[i:]...), a.pending...)
 			a.mu.Unlock()
@@ -327,8 +331,8 @@ func (a *Account) flushOps(ctx context.Context, c *client.Client) error {
 // removeExpunged drops stored messages the server no longer has in All Mail (email.md, Deletions).
 func (a *Account) removeExpunged(ctx context.Context, c *client.Client, validity uint32, touched map[int64]bool) error {
 	st := a.opts.Store
-	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, CAST(json_extract(payload, '$.uid') AS INTEGER) FROM most_item
-		WHERE account_id = ? AND kind = 'email' AND json_extract(payload, '$.uid_validity') = ? AND json_extract(payload, '$.uid') > 0`,
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, CAST(`+store.EmailUIDSQL+` AS INTEGER) FROM most_item
+		WHERE account_id = ? AND kind = 'email' AND `+store.EmailUIDValiditySQL+` = ? AND `+store.EmailUIDSQL+` > 0`,
 		a.opts.AccountID, validity)
 	if err != nil {
 		return err

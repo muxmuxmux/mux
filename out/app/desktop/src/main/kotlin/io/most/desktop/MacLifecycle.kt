@@ -26,9 +26,9 @@ internal object MacLifecycle {
     /** Set once mux starts quitting: from then on it never starts the host again. */
     @Volatile var quitting = false
 
-    /** Whether the window should start the host now, after it last tried at [lastLaunchMs]. */
+    /** Whether the window should start the host now, after it last tried at [lastLaunchMs]; a clock set back ends the wait. */
     fun relaunchDue(lastLaunchMs: Long, nowMs: Long, paused: Boolean, quitting: Boolean = this.quitting): Boolean =
-        !paused && !quitting && (lastLaunchMs == 0L || nowMs - lastLaunchMs >= RELAUNCH_INTERVAL_MS)
+        !paused && !quitting && (lastLaunchMs == 0L || nowMs - lastLaunchMs !in 0 until RELAUNCH_INTERVAL_MS)
 
     /** The pause before the window looks for the host again, after [failures] tries in a row. */
     fun reconnectDelayMs(failures: Int): Long = if (failures <= 60) 1_000 else 5_000

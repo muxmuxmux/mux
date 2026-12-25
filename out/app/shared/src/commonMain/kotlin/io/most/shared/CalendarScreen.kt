@@ -217,8 +217,9 @@ internal fun CalendarWorkspaceContent(
         }
     }
     val events = remember(read.events, now) { read.events.orEmpty().filter { !it.isDelivery || it.effectiveEnd > now } }
-    val results by produceState(emptyList<CalendarOccurrence>(), query, events) {
-        value = emptyList()
+    // Null while a search waits or runs, which is not the same as finding nothing.
+    val results by produceState<List<CalendarOccurrence>?>(null, query, events) {
+        value = null
         if (!query.isNullOrBlank()) {
             delay(170)
             value = events.filter { calendarMatch(it, query) }
@@ -248,7 +249,11 @@ internal fun CalendarWorkspaceContent(
                 query != null && query.isBlank() -> CalendarMessage("Search Calendar")
                 read.failed && read.events == null -> CalendarMessage("Calendar items could not be loaded", onRetry = { retry++ })
                 read.events == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                query != null -> CalendarAgenda(api, results, zone, today, now, onOpen = open, calendars = calendars, searching = true)
+                query != null -> {
+                    val found = results
+                    if (found == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else CalendarAgenda(api, found, zone, today, now, onOpen = open, calendars = calendars, searching = true)
+                }
                 sources.isEmpty && events.isEmpty() -> {
                     if (requestPhoneAccess) PhoneCalendarCard(Modifier.padding(top = 12.dp))
                     CalendarMessage(

@@ -236,6 +236,20 @@ type countingReader struct {
 	n atomic.Int64
 }
 
+// importReader ends an import's read once the import is stopped. A stream's media pass through
+// without a batch to stop at.
+type importReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r importReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
 func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n.Add(int64(n))
@@ -292,7 +306,7 @@ func ImportFile(ctx context.Context, st *store.Store, f *os.File, name string, o
 	switch {
 	case err != nil:
 	case !seekable:
-		cr := &countingReader{r: f}
+		cr := &countingReader{r: importReader{ctx, f}}
 		err = ReadStream(cr, r.visitor())
 		p.Bytes = cr.n.Load()
 		if err != nil && !errors.Is(err, ErrNotArchive) && !errors.Is(err, ErrNotStreamable) && !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -305,11 +319,14 @@ func ImportFile(ctx context.Context, st *store.Store, f *os.File, name string, o
 			}
 		})
 	case format == FormatTgz:
-		cr := &countingReader{r: f}
+		cr := &countingReader{r: importReader{ctx, f}}
 		err = ReadTgz(cr, r.visitor())
 		p.Bytes = cr.n.Load()
 	default:
 		err = ErrNotArchive
+	}
+	if err != nil && ctx.Err() != nil {
+		err = ctx.Err() // stopped, however the reader worded it
 	}
 	if err == nil {
 		err = r.flush()

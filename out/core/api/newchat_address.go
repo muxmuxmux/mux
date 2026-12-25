@@ -328,9 +328,7 @@ func (c *Core) scopedNewChatOptions(ctx context.Context, person *people.PersonDe
 		option := &NewChatOption{Network: route.Network, DisplayName: networkDisplayName(route.Network),
 			AccountID: route.AccountID, IdentityID: route.IdentityID, Handle: route.Address, Available: true,
 			Address: route.Address}
-		if h, login, err := c.chatLogin(route.Network, route.AccountID); err == nil {
-			option.Media = c.dmMediaOf(h, login)
-		}
+		option.Media = c.accountDMMedia(route.Network, route.AccountID)
 		out = append(out, option)
 	}
 	return out

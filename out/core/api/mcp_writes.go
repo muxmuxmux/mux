@@ -342,10 +342,9 @@ func (c *Core) executeChatAction(ctx context.Context, call *tb.Call, _ *tb.Revie
 	case "unarchive":
 		err = c.Store.UnarchiveThread(ctx, a.threadID)
 	case "remind":
-		if _, err = c.Store.ClearReminder(ctx, a.threadID); err == nil {
-			if err = c.Store.SetReminderAt(ctx, a.threadID, a.dueMS, true, true, now); err == nil {
-				err = c.Store.ArchiveThreadAt(ctx, a.threadID, now)
-			}
+		// This replaces any reminder the thread has, which stays if the new one cannot be saved.
+		if err = c.Store.SetReminderAt(ctx, a.threadID, a.dueMS, true, true, now); err == nil {
+			err = c.Store.ArchiveThreadAt(ctx, a.threadID, now)
 		}
 		if err == nil {
 			c.remindersChanged()

@@ -262,10 +262,7 @@ func (e *Engine) Split(ctx context.Context, personID int64, identityIDs []int64)
 	if err != nil {
 		return 0, nil, err
 	}
-	if err = e.reanchorPins(ctx, offRefs, fromRefs); err != nil {
-		return 0, nil, err
-	}
-	if err = e.appendOp(ctx, OpSplit, OpArgs{Off: offRefs, From: fromRefs}); err != nil {
+	if err = e.saveSplit(ctx, offRefs, fromRefs); err != nil {
 		return 0, nil, err
 	}
 	change, err := e.recomputeLocked(ctx)
@@ -276,31 +273,24 @@ func (e *Engine) Split(ctx context.Context, personID int64, identityIDs []int64)
 	return p, change, err
 }
 
-func (e *Engine) reanchorPins(ctx context.Context, off, from []Ref) error {
-	pins, err := e.s.ListPins(ctx)
+// saveSplit writes the split op and moves the pins and profile rows it affects, all or none.
+func (e *Engine) saveSplit(ctx context.Context, off, from []Ref) error {
+	tx, err := e.s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = tx.Rollback() }()
 	offKeys := map[string]bool{}
 	for _, r := range off {
 		offKeys[store.PersonPinKey(r.Network, r.NativeID)] = true
 	}
-	for _, p := range pins {
-		if !p.Pinned || !offKeys[p.Key] {
-			continue
-		}
-		if err = e.s.SetPin(ctx, p.Key, false, p.Position); err != nil {
-			return err
-		}
-		if err = e.s.SetPin(ctx, store.PersonPinKey(from[0].Network, from[0].NativeID), true, p.Position); err != nil {
-			return err
-		}
+	if err = e.s.ReanchorPersonKeys(ctx, tx, offKeys, store.PersonPinKey(from[0].Network, from[0].NativeID)); err != nil {
+		return err
 	}
-	// Profile members, assignments and exclusions stay with the person too (people.md "Profiles").
-	if len(from) > 0 {
-		return e.s.ReanchorProfileKeys(ctx, offKeys, store.PersonPinKey(from[0].Network, from[0].NativeID))
+	if err = appendOpOn(ctx, tx, OpSplit, OpArgs{Off: off, From: from}); err != nil {
+		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 // Rename names a person; an empty name returns to the automatic name.

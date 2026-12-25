@@ -17,7 +17,7 @@ class BitchatTest {
     @Test
     fun stateEvent() {
         val evt = Json.parseToJsonElement(
-            """{"type":"bitchat.state","state":{"enabled":true,"mode":"always","nickname":"Matus","peer_id":"0011223344556677","nearby":3,"links":2,"running":true}}""",
+            """{"type":"bitchat.state","state":{"enabled":true,"mode":"always","nickname":"Alice","peer_id":"0011223344556677","nearby":3,"links":2,"running":true}}""",
         ).jsonObject
         val st = bitchatStateOf(evt)!!
         assertEquals(true, st.enabled)

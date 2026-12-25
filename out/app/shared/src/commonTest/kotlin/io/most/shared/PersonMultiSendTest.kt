@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -275,5 +276,25 @@ class PersonMultiSendTest {
             listOf(replacement)
         })
         assertEquals(old, refreshPersonDispatchRow(old, scope) { listOf(replacement.copy(ts = 8)) })
+    }
+
+    @Test
+    fun changesNotedForAReadThatShowsNothingCountForTheNextRead() = runTest {
+        val changes = PersonDispatchChanges()
+        val covered = mutableListOf<Pair<Set<Long>, Boolean>>()
+        suspend fun read(shown: Boolean = true, during: () -> Unit = {}) = changes.cover { noted ->
+            covered += noted.conversations to noted.all
+            during()
+            shown
+        }
+        changes.add(4)
+        assertFailsWith<CoreError> { read { throw CoreError("The core is busy") } }
+        changes.addAll()
+        assertFalse(read(shown = false) { changes.add(5) })
+        assertTrue(read { changes.add(6) })
+        assertTrue(read())
+        assertTrue(read())
+        assertEquals(listOf(setOf(4L) to false, setOf(4L) to true, setOf(4L, 5L) to true, setOf(6L) to false,
+            emptySet<Long>() to false), covered)
     }
 }
