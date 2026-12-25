@@ -1,0 +1,27 @@
+{
+  "description": "Call this when the user's instruction needs an action you have no tool for in this scheduled run, such as sending, drafting or changing something. Name the kind of action; the user is told in the chat and can ask for it. Nothing is done.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "action"
+    ],
+    "properties": {
+      "action": {
+        "enum": [
+          "calendar",
+          "chat_action",
+          "contacts",
+          "delete",
+          "device",
+          "draft",
+          "followup",
+          "other_change",
+          "send_email",
+          "send_message",
+          "settings"
+        ]
+      }
+    }
+  }
+}

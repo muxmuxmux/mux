@@ -1,0 +1,21 @@
+{
+  "description": "Returns one cached story's metadata and caption. Media is not returned. Reading sends no view receipt.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "account_id": {
+        "type": "string"
+      },
+      "story_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "account_id",
+      "story_id"
+    ]
+  }
+}
