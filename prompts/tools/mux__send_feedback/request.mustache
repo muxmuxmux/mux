@@ -1,0 +1,59 @@
+{
+  "description": "Sends the user's feedback or bug report to the mux developers (mux.feedback@smotana.com) as a redacted report ZIP, from one of the user's email accounts that can send. Pass from_account only as the user chose it; if it is missing or cannot send, the call fails and lists the accounts that can send, so ask the user which one. Send follows the user's approval settings. Report only the outcome the result gives: queued is not delivered.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "message": {
+        "type": "string",
+        "minLength": 1,
+        "description": "What happened, in the user's words."
+      },
+      "from_account": {
+        "type": "string",
+        "description": "Account ID of the user's email account to send from."
+      },
+      "subject": {
+        "type": "string",
+        "description": "Defaults to \"mux feedback\"."
+      },
+      "recent_logs": {
+        "type": "boolean",
+        "default": true
+      },
+      "diagnostics_snapshot": {
+        "type": "boolean",
+        "default": true
+      },
+      "device_os": {
+        "type": "boolean",
+        "default": true
+      },
+      "app_version": {
+        "type": "boolean",
+        "default": true,
+        "description": "Always included."
+      },
+      "account_health": {
+        "type": "boolean",
+        "default": true
+      },
+      "screenshot": {
+        "type": "boolean",
+        "default": true
+      },
+      "include_personal_data": {
+        "type": "boolean",
+        "default": false
+      },
+      "request_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "message"
+    ]
+  }
+}
