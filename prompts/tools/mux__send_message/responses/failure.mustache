@@ -1,0 +1,48 @@
+{{#approval_required}}
+{{>includes/replies/approval-required.mustache}}
+{{/approval_required}}
+{{#body_length}}
+body must be 1 to {{{limit}}} characters
+{{/body_length}}
+{{#chat_is_a_pending_request}}
+this chat is a pending request; accept it in Mux first
+{{/chat_is_a_pending_request}}
+{{#invalid_route_reference}}
+route_ref must come from a chat or mux_list_routes
+{{/invalid_route_reference}}
+{{#message_was_not_sent}}
+the message was not sent
+{{/message_was_not_sent}}
+{{#mux_cannot_send_to_this}}
+Mux cannot send to this chat now
+{{/mux_cannot_send_to_this}}
+{{#no_such_message}}
+no such message
+{{/no_such_message}}
+{{#choose_one_message_destination}}
+Use a person_id with an optional account_id, or an exact route_ref by itself.
+{{/choose_one_message_destination}}
+{{#no_such_contact}}
+No contact with that ID is available in this profile and grant.
+{{/no_such_contact}}
+{{#person_scope_required}}
+Contact-addressed sends need the People grant. Use an exact chat route or request that grant in Mux.
+{{/person_scope_required}}
+{{#contact_routes_unavailable}}
+Contact routes could not be checked. Try again or choose an exact chat.
+{{/contact_routes_unavailable}}
+{{#default_chat_unavailable}}
+No saved default chat is available here. List the contact's routes and ask the user to choose, or check the default in Mux.
+{{/default_chat_unavailable}}
+{{#account_chat_unavailable}}
+This account has no eligible direct chat with the contact. List the contact's routes and check the requested account.
+{{/account_chat_unavailable}}
+{{#account_chats_ambiguous}}
+This account has several eligible chats with the contact. Ask which chat to use and pass its exact route_ref.
+{{/account_chats_ambiguous}}
+{{#message_destination_changed}}
+The message or destination changed since review. Propose it again.
+{{/message_destination_changed}}
+{{#exact_route_required}}
+Choose the exact chat and pass its route_ref.
+{{/exact_route_required}}
