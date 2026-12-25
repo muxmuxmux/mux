@@ -20,15 +20,23 @@ on-device transcript (see [apps.md](apps.md#on-device-language-tools)).
 
 ## Android assistant shortcut
 
-In **Settings → Talk mode → Android assistant shortcut**, open Android’s default app settings
-and select **mux** as the digital assistant. On devices that dispatch Android’s assistant shortcut
-to the selected app, use the system assistant gesture or button while the phone is unlocked. mux
-opens its floating AI chat and starts Talk in the active profile, subject to microphone permission.
-Tap the Talk area to send to the selected Mux AI provider, or cancel to discard the recording.
-The shortcut works even with the floating button hidden. It takes no text, screenshot or page
-context from the other app. Incognito pauses Mux AI, and leaving the chat or sending mux into the
-background cancels the recording. Use Android’s default app settings to switch assistants again.
-The gesture and buttons available depend on the phone. mux has no wake phrase or idle listening.
+In **Settings → Talk mode → Android assistant shortcut**, select **mux** as the digital assistant
+in Android settings. While the phone is unlocked, the system assistant gesture or button opens
+Floating Mux AI over the app on screen. Back, tapping outside the panel, or closing it returns to
+that app. An explicit link to Mux settings or another Mux screen opens the app.
+
+The panel uses the selected Mux AI provider and the active Mux profile, even if the in-app floating
+button is hidden. If the provider is ready, the shortcut starts Talk after the usual microphone
+permission. The Android permission dialog belongs to the assistant surface and returns to it.
+Tap the Talk area to send, or cancel to discard the recording. Dismissing or leaving the panel
+cancels recording. Incognito pauses Mux AI, and changing profiles closes the open assistant panel.
+In native sessions, Mux asks Android to withhold the other app’s text, screenshots and assist
+context. The compatibility panel ignores any assist context Android passes to it.
+
+The gesture and buttons depend on the phone. On Android 12 and newer, newly selected Mux
+assistant sessions use Android’s assistant layer. Android can also dispatch the shortcut directly
+to Mux’s translucent assistant panel. Neither route starts the main Mux screen for the gesture.
+Use Android's defaults to change assistants. The shortcut never listens for a wake phrase.
 
 ## The talk area
 
@@ -91,12 +99,14 @@ model), so mux loads it ahead of the first press:
 - Loading starts in the background when Talk mode opens, when the mux chat opens, and when the
   user presses the microphone in any composer (recording starts at once while it loads). When
   the active installed model changes while Talk mode is open, the selected model loads too. Having
-  the microphone on screen loads nothing, because the model is large. With a mux voice chosen,
-  opening Talk mode also loads that voice.
+  the microphone on screen loads nothing, because the model is large. With multiple models
+  installed, preloading waits for the saved selection to avoid loading a second model unnecessarily.
+  With a mux voice chosen, opening Talk mode also loads that voice.
 - While it loads, the talk area says "Loading speech… hold to talk" (or "tap to talk"). Pressing
-  works at once: the recording starts, and the transcript follows when the model is ready.
-  A released recording shows "Preparing speech model…" while the engine is occupied or
-  the selected model is loading, then "Finishing transcript…" during recognition.
+  works at once: the recording starts and shows "Listening… · Loading speech model" while the
+  model loads, then displays the transcript as it becomes available. A released recording shows
+  "Preparing speech model…" while the engine is occupied or the selected model is loading,
+  then "Finishing transcript…" during recognition.
 - Talk waits for the engine and model until they are ready, preparation fails, or the user cancels.
   Recognition has no elapsed-time cutoff in Talk. A model download is separate from processing a recording.
 - The model stays loaded while Talk mode or the voice panel is open and for 3 minutes after, so a

@@ -34,6 +34,31 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+/** Voice activation applies only to the interaction that is currently opening. */
+class SystemVoiceRequest(invokedAt: TimeMark = TimeSource.Monotonic.markNow()) {
+    private val expires = invokedAt + 15.seconds
+    val isFresh: Boolean get() = !expires.hasPassedNow()
+    internal val remainingMs: Long get() = (-expires.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0)
+}
+
+internal class FloatingMuxAIHost(
+    val foreground: StateFlow<Boolean>,
+    val profile: StateFlow<String?>,
+    val profiles: StateFlow<ProfileState?>,
+    val page: StateFlow<MuxPageContext?>,
+    val incognito: () -> Boolean,
+    val requestTalkPermission: (() -> Unit)? = null,
+    val revalidate: (suspend (String) -> Boolean)? = null,
+)
+
+private val InAppFloatingMuxAIHost = FloatingMuxAIHost(
+    FloatingMuxAIPage.foreground, FloatingMuxAIPage.profile, FloatingMuxAIPage.profileState,
+    FloatingMuxAIPage.current, { IncognitoState.on },
+)
 
 class FloatingMuxAIState {
     var expanded by mutableStateOf(false)
@@ -68,13 +93,13 @@ class FloatingMuxAIState {
     internal var talkRequest by mutableStateOf(0)
         private set
     private var talkStartedOutsideMux by mutableStateOf<Boolean?>(null)
-    private var systemVoice: Pair<String, NavRequest.SystemVoice>? = null
+    private var systemVoice: Pair<String, SystemVoiceRequest>? = null
     var talkStatus by mutableStateOf<String?>(null)
         private set
     internal val talkPending: Boolean get() = talkStartedOutsideMux != null && !showingTalk
     internal val mayUsePageContext: Boolean get() = talkStartedOutsideMux != true
 
-    internal fun openSystemTalk(profileId: String, request: NavRequest.SystemVoice) {
+    internal fun openSystemTalk(profileId: String, request: SystemVoiceRequest) {
         if (!request.isFresh) return
         open()
         if (!prepareTalk(contextFree = true)) return
@@ -137,18 +162,24 @@ class FloatingMuxAIState {
 internal class FloatingMuxAIContent(
     val state: FloatingMuxAIState,
     val profileId: String,
+    private val host: FloatingMuxAIHost = InAppFloatingMuxAIHost,
 ) {
+    fun activeTalkProfile(): String? = profileId.takeIf {
+        host.foreground.value && host.profile.value == it && !host.incognito()
+    }
+
     fun talk() {
-        if (!FloatingMuxAIPage.foreground.value || FloatingMuxAIPage.profile.value != profileId ||
-            IncognitoState.on || !state.prepareTalk()) return
-        state.resumeTalk()
+        if (activeTalkProfile() == null) return
+        val requestPermission = host.requestTalkPermission
+        if (requestPermission != null) requestPermission()
+        else if (state.prepareTalk(contextFree = host.page.value == null)) state.resumeTalk()
     }
 
     suspend fun send(api: Api, conversationId: Long, text: String): Item? {
-        check(FloatingMuxAIPage.foreground.value && FloatingMuxAIPage.profile.value == profileId && !IncognitoState.on) {
+        check(activeTalkProfile() != null && host.revalidate?.invoke(profileId) != false && activeTalkProfile() != null) {
             "The active Mux profile changed. Review the message and try again."
         }
-        val page = FloatingMuxAIPage.current.value?.takeIf { state.mayUsePageContext && it.profileId == profileId }
+        val page = host.page.value?.takeIf { state.mayUsePageContext && it.profileId == profileId }
         if (page != null) {
             val capture = page.mapCapture
             val reference = page.reference()
@@ -156,8 +187,8 @@ internal class FloatingMuxAIContent(
                 api.askMuxAIFromPage(profileId, reference, text)
             } else {
                 val map = capture.snapshot() ?: error("The map view isn't ready. Wait for the map and try again.")
-                check(FloatingMuxAIPage.foreground.value && FloatingMuxAIPage.current.value === page &&
-                    FloatingMuxAIPage.profile.value == profileId && !IncognitoState.on) {
+                check(host.foreground.value && host.page.value === page &&
+                    host.profile.value == profileId && !host.incognito()) {
                     "The map changed while capturing it. Check the visible map and try again."
                 }
                 val selection = reference.takeIf { it.page == MuxAIPage.Map } ?: MuxAIPageContext(MuxAIPage.Map)
@@ -185,10 +216,16 @@ internal fun FloatingMuxAIButton(expanded: Boolean, action: () -> Unit, modifier
 }
 
 @Composable
-internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> Unit) {
-    val profile by FloatingMuxAIPage.profile.collectAsState()
-    val page by FloatingMuxAIPage.current.collectAsState()
-    val profiles by FloatingMuxAIPage.profileState.collectAsState()
+internal fun FloatingMuxAI(
+    api: Api,
+    state: FloatingMuxAIState,
+    onClose: () -> Unit,
+    host: FloatingMuxAIHost = InAppFloatingMuxAIHost,
+    onNavigate: (NavRequest) -> Unit = AppNavigation::request,
+) {
+    val profile by host.profile.collectAsState()
+    val page by host.page.collectAsState()
+    val profiles by host.profiles.collectAsState()
     val focus = LocalFocusManager.current
     val close = {
         focus.clearFocus()
@@ -201,8 +238,8 @@ internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> U
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         val current = profile
-        if (IncognitoState.on || current == null) {
-            FloatingMuxAIStatus(if (IncognitoState.on) "Mux AI is paused in Incognito." else "Waiting for Mux…")
+        if (host.incognito() || current == null) {
+            FloatingMuxAIStatus(if (host.incognito()) "Mux AI is paused in Incognito." else "Waiting for Mux…")
         } else androidx.compose.runtime.key(api, current) {
             var id by remember { mutableStateOf<Long?>(null) }
             var failed by remember { mutableStateOf(false) }
@@ -216,16 +253,16 @@ internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> U
             val conversation = carried ?: id
             when {
                 conversation != null -> CompositionLocalProvider(
-                    LocalFloatingMuxAI provides FloatingMuxAIContent(state, current),
+                    LocalFloatingMuxAI provides FloatingMuxAIContent(state, current, host),
                     LocalProfiles provides profiles,
                     LocalCalendarOpenEvent provides { event ->
                         val scopeId = profiles?.scopeId
                         close()
-                        AppNavigation.request(NavRequest.CalendarReceipt(event, current, scopeId))
+                        onNavigate(NavRequest.CalendarReceipt(event, current, scopeId))
                     },
                     LocalOpenMuxAIToolSource provides { link, destination, sourceProfile ->
                         close()
-                        AppNavigation.request(NavRequest.MuxLink(link, destination, current, sourceProfile))
+                        onNavigate(NavRequest.MuxLink(link, destination, current, sourceProfile))
                     },
                 ) {
                     Column(Modifier.fillMaxSize()) {
@@ -238,11 +275,11 @@ internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> U
                                 api, conversation, MuxAIName, onBack = close,
                                 onOpenMuxSettings = {
                                     close()
-                                    AppNavigation.request(NavRequest.Settings("mux-ai"))
+                                    onNavigate(NavRequest.Settings("mux-ai"))
                                 },
                                 onOpenMuxLink = { link, destination ->
                                     close()
-                                    AppNavigation.request(NavRequest.MuxLink(link, destination, current))
+                                    onNavigate(NavRequest.MuxLink(link, destination, current))
                                 },
                             )
                         }
@@ -258,7 +295,7 @@ internal fun FloatingMuxAI(api: Api, state: FloatingMuxAIState, onClose: () -> U
 }
 
 @Composable
-private fun FloatingMuxAIStatus(message: String) {
+internal fun FloatingMuxAIStatus(message: String) {
     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
         Text(message)
     }

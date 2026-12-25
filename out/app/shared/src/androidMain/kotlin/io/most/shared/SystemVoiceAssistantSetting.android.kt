@@ -35,7 +35,7 @@ internal actual fun SystemVoiceAssistantSetting() {
     }
     Text("Android assistant shortcut", style = MaterialTheme.typography.titleSmall)
     Text(
-        if (enabled) "Use your phone’s assistant gesture or button to start Mux AI Talk while unlocked."
+        if (enabled) "Use your phone’s assistant gesture or button to open Floating Mux AI over the current app while unlocked."
         else "Choose mux as the digital assistant to use your phone’s assistant gesture or button.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

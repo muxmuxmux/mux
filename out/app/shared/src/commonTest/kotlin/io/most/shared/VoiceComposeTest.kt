@@ -251,6 +251,97 @@ class VoiceComposeTest {
     }
 
     @Test
+    fun talkRetriesAnEmptyColdPreviewAsSoonAsMoreSpeechArrives() = runTest {
+        val rec = FakeVoiceRecorder()
+        val firstModelLoad = CompletableDeferred<Unit>()
+        val calls = mutableListOf<Int>()
+        val tr = object : LiveTranscriber {
+            override val ready = true
+            override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                firstModelLoad.await()
+                onInferenceStarted()
+                calls += samples.size
+                return if (calls.size == 1) "" else "heard it"
+            }
+        }
+        val s = VoiceSession(rec, VoiceSendability.No("No voice notes"), Long.MAX_VALUE, tr, this, talk = true)
+        s.start()
+        rec.feed(1.0)
+        s.transcribeIfDue(regularRefresh = false)
+        runCurrent()
+        assertTrue(s.waitingForModel)
+        rec.feed(1.0)
+        firstModelLoad.complete(Unit)
+        runCurrent()
+        assertEquals("", s.transcript)
+        s.transcribeIfDue(regularRefresh = false)
+        runCurrent()
+        assertEquals("heard it", s.transcript)
+        assertEquals(listOf(16_000, 32_000), calls)
+    }
+
+    @Test
+    fun talkBoundsPreviewWorkButFinishesTheEntireCapturedChunk() = runTest {
+        val rec = FakeVoiceRecorder()
+        val calls = mutableListOf<Pair<String, Int>>()
+        val tr = object : LiveTranscriber {
+            override val ready = true
+            override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                onInferenceStarted()
+                calls += "preview" to samples.size
+                return "preview"
+            }
+            override suspend fun transcribeChunk(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                onInferenceStarted()
+                calls += "final" to samples.size
+                return "complete"
+            }
+        }
+        val s = VoiceSession(rec, VoiceSendability.No("No voice notes"), Long.MAX_VALUE, tr, this, talk = true)
+        s.start()
+        rec.feed(14.0)
+        s.transcribeIfDue()
+        runCurrent()
+        assertEquals("preview", s.transcript)
+        assertEquals(0L, s.transcribedMs)
+        assertTrue(s.finishTalk(needsTranscript = true))
+        assertEquals("complete", s.completeTalkTranscript)
+        assertEquals(listOf("preview" to 128_000, "final" to 224_000), calls)
+    }
+
+    @Test
+    fun talkStartsACompletedChunkWithoutWaitingForTheNextPreviewTick() = runTest {
+        val rec = FakeVoiceRecorder()
+        val calls = mutableListOf<Pair<String, Int>>()
+        val tr = object : LiveTranscriber {
+            override val ready = true
+            override suspend fun transcribe(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                onInferenceStarted()
+                calls += "preview" to samples.size
+                return "preview"
+            }
+            override suspend fun transcribeChunk(samples: FloatArray, onInferenceStarted: () -> Unit): String {
+                onInferenceStarted()
+                calls += "final" to samples.size
+                return "complete"
+            }
+        }
+        val s = VoiceSession(rec, VoiceSendability.No("No voice notes"), Long.MAX_VALUE, tr, this, talk = true)
+        s.start()
+        rec.feed(24.5)
+        s.transcribeIfDue()
+        runCurrent()
+        rec.feed(0.5)
+        s.transcribeIfDue(regularRefresh = false)
+        runCurrent()
+        assertEquals(listOf("preview" to 128_000, "final" to 400_000), calls)
+        assertEquals(25_000, s.transcribedMs)
+        assertTrue(s.finishTalk(needsTranscript = true))
+        assertEquals("complete", s.completeTalkTranscript)
+        assertEquals(2, calls.size, "Stop reuses the completed full chunk")
+    }
+
+    @Test
     fun noPassRunsWithoutNewAudioOrWhileOneRuns() = runTest {
         val (s, rec, tr) = session()
         rec.feed(2.0)

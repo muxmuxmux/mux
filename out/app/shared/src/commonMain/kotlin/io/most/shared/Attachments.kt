@@ -333,9 +333,10 @@ fun ComposerMediaButtons(
     var talk by remember { mutableStateOf(TalkLaunch.take(conversationId)) }
     var listeningProfile by remember(conversationId) { mutableStateOf<String?>(null) }
 
-    fun muxTalkProfile(): String? = FloatingMuxAIPage.profile.value?.takeIf { active ->
-        talkMux && FloatingMuxAIPage.foreground.value && !IncognitoState.on &&
-            (floating == null || active == floating.profileId)
+    fun muxTalkProfile(): String? {
+        if (!talkMux) return null
+        if (floating != null) return floating.activeTalkProfile()
+        return FloatingMuxAIPage.profile.value?.takeIf { FloatingMuxAIPage.foreground.value && !IncognitoState.on }
     }
 
     fun muxTalkFailure(message: String) {

@@ -282,13 +282,34 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         override val ready: Boolean get() = LanguageTools.speech.available && activeModel != null
         // Loading the model ahead of the first press (talk-mode.md "Loading speech").
         private var warmingModel by mutableStateOf<String?>(null)
+        private var awaitingModelPreference by mutableStateOf(false)
 
         override val loading: Boolean
-            get() = warmingModel?.let { !LanguageTools.speech.isLoaded(it) } == true
+            get() = awaitingModelPreference || warmingModel?.let { !LanguageTools.speech.isLoaded(it) } == true
 
         override fun warmUp() {
+            if (!LanguageTools.speech.available) return
+            // With two installed models, loading the default before reading preferences can put
+            // the wrong model under the engine lock just when the user starts speaking.
+            if (globalPrefs == null && installedModels.size > 1) {
+                if (awaitingModelPreference) return
+                loadGlobal()
+                globalPrefsLoad?.let { preferences ->
+                    awaitingModelPreference = true
+                    scope.launch {
+                        try {
+                            preferences.join()
+                            if (globalPrefs != null) warmUp()
+                        } finally {
+                            awaitingModelPreference = false
+                        }
+                    }
+                    return
+                }
+                if (globalPrefs == null) return
+            }
             val model = activeModel ?: return
-            if (!LanguageTools.speech.available || LanguageTools.speech.isLoaded(model)) return
+            if (LanguageTools.speech.isLoaded(model)) return
             if (warmingModel == model) return
             warmingModel = model
             scope.launch {
@@ -316,8 +337,8 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
 
         private suspend fun recognize(samples: FloatArray, livePreview: Boolean, onInferenceStarted: () -> Unit): String {
             val waitStart = nowMillis()
-            // Native inference can't be interrupted. Let the caller stop waiting without releasing
-            // the shared lock until the native call returns.
+            // The lock belongs to the native call until it returns, even if the caller has
+            // stopped waiting. Android previews can stop early at a Whisper cancellation check.
             val job = scope.async {
                 engineLock.withLock {
                     val model = activeModel ?: throw IllegalStateException("No speech model is installed")

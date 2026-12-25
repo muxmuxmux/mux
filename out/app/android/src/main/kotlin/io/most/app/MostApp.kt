@@ -9,6 +9,9 @@ import kotlinx.coroutines.launch
 class MostApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Android keeps this small assistant component bound. The session UI opens the one Core
+        // in the normal app process only when the system actually invokes the assistant.
+        if (Application.getProcessName() == "$packageName:assistant") return
         // Crashes are kept for the next start (diagnostics.md).
         AppDiagnostics.install(this)
         // Hide mux from screen sharing (safety.md "Screen sharing"), before the first activity.
