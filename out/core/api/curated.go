@@ -776,6 +776,9 @@ func (c *Core) fireReminder(r *store.Reminder, ts int64) error {
 	// Every snooze notifies (views.md "Reminders and snooze").
 	evt := map[string]any{"type": "reminder.fired", "thread_id": r.ThreadID, "title": t.Title,
 		"conversation_id": t.ConversationID, "kind": t.Kind, "network": t.PreviewNetwork, "avatar": t.Avatar}
+	if len(t.Networks) == 1 {
+		evt["icon_network"] = t.Networks[0]
+	}
 	if conv, err := c.Store.GetConversation(c.ctx, t.ConversationID); err == nil {
 		category := conversationNoticeCategory(conv)
 		if conv != nil && (conv.Kind == "tracking" || conv.Network == "tracking") {

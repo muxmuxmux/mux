@@ -342,7 +342,7 @@ disclaimer.
 - The launcher icon shows the mux mark in white on a deep teal background. It shows no third-party
   brand.
   - The adaptive icon has a vector foreground and a monochrome layer for themed icons.
-  - Legacy and round launcher assets and the notification icon use the same mark.
+  - Legacy and round launcher assets and Mux's general notification icon use the same mark.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
@@ -595,10 +595,13 @@ release evidence.
 - **Lock screen:** every message notification has a public version for a secure lock screen that
   hides sensitive content. It names only the network and the number of new messages, with no
   sender, text or picture; Android's lock-screen settings decide which version is shown.
-- **Network icon:** the notification's small icon, shown in the status bar and the notification
-  header, is the network's monochrome glyph, the same mark the app uses everywhere (envelope for
-  email, the WhatsApp bubble for WhatsApp). The header keeps the app name. The icons are vector
-  drawables generated from the app's glyph set by `out/scripts/gen-network-icons.py`.
+- **Network icon:** messages, calls, codes, requests, send failures and provider-specific imports
+  use the source's monochrome glyph as their Android small icon, including in any redacted version.
+  A stack of conversations or a quiet-hours or profile summary uses the source glyph when all its
+  entries have the same known source. Mux's general icon identifies mixed-source stacks and
+  notifications without a distinct source. Android keeps Mux as the posting app and can show its
+  app icon in compact lock-screen views. The vector drawables are generated from the app's glyph
+  set by `out/scripts/gen-network-icons.py`.
 - **Avatars:** the sender's picture is the one the app shows for them: their chosen, contact or
   network photo, else their sender logo (see [sender-logos.md](sender-logos.md#picture-priority)),
   else the app's letter avatar: the first letter (a phone number's last 3 digits, see
@@ -712,7 +715,9 @@ release evidence.
   set (`TIME_SET`) or the time zone changes, the app asks the core to fire what is now due and sets
   the alarm again for the core's next due time.
 - A snooze that comes due posts a notification on the "Reminders" channel, naming the chat
-  ("Snoozed: <chat>"). Tapping it opens the chat.
+  ("Snoozed: <chat>"). A snoozed chat with one source uses its network glyph. An event reminder
+  uses its calendar account's glyph, or a calendar symbol if the account has no mark. Tapping
+  opens the chat or event.
 - The same mechanism serves the core's other exact schedules.
 
 ### Android incoming calls

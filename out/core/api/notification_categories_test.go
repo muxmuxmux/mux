@@ -126,6 +126,23 @@ func TestNotificationCategorySummaryKeepsOtherCategoryAndSkipsBacklog(t *testing
 	if summary == nil || summary["total"] != float64(1) {
 		t.Fatalf("Email off should leave the one Chat item: %+v", summary)
 	}
+	sources := func(event map[string]any) map[string]bool {
+		t.Helper()
+		rows, ok := event["conversations"].([]any)
+		if !ok {
+			t.Fatalf("summary missing conversation rows: %+v", event)
+		}
+		result := map[string]bool{}
+		for _, value := range rows {
+			row := value.(map[string]any)
+			network, _ := row["network"].(string)
+			result[network] = true
+		}
+		return result
+	}
+	if got := sources(summary); len(got) != 1 || !got["whatsapp"] {
+		t.Fatalf("one-source summary icon identity: %v", got)
+	}
 	setNoticeCategory(t, c.Core, noticeEmail, true)
 	if c.noticeAllowed(c.ctx, noticeEmail, initial.UnixMilli()) || !c.noticeAllowed(c.ctx, noticeEmail, clock.Now().UnixMilli()) {
 		t.Fatal("Email re-enabled with an incorrect replay cutoff")
@@ -145,5 +162,8 @@ func TestNotificationCategorySummaryKeepsOtherCategoryAndSkipsBacklog(t *testing
 	summary = lastEvent(c.Events(), "profiles.summary")
 	if summary == nil || summary["total"] != float64(2) {
 		t.Fatalf("new Email after re-enable did not join the summary: %+v", summary)
+	}
+	if got := sources(summary); len(got) != 2 || !got["whatsapp"] || !got["gmail"] {
+		t.Fatalf("mixed summary should expose each source: %v", got)
 	}
 }

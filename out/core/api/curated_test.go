@@ -398,6 +398,9 @@ func TestReminderFiresAndSnoozeHides(t *testing.T) {
 			for _, e := range events() {
 				if e["type"] == "reminder.fired" && e["thread_id"] == t1 && e["title"] == "Fords" {
 					fired++
+					if e["icon_network"] != "whatsapp" {
+						t.Fatalf("wrong snoozed thread icon source: %v", e["icon_network"])
+					}
 				}
 			}
 			if fired != 1 {

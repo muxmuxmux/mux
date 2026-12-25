@@ -19,6 +19,7 @@ internal data class StackConversation<T>(
     val channel: String,
     val destination: T?,
     val hasPrivateCollage: Boolean = false,
+    val network: String = "",
 )
 
 internal data class ConversationSummary<T>(
@@ -28,6 +29,7 @@ internal data class ConversationSummary<T>(
     val publicTitle: String,
     val destination: T?,
     val mirrorChildCollage: Boolean,
+    val network: String,
 )
 
 // Children are supplied newest first, after applying the current category and channel policy.
@@ -47,7 +49,8 @@ internal fun <T> conversationSummary(children: List<StackConversation<T>>): Conv
         .filter { it.channel == children.firstOrNull()?.channel }
         .mapNotNull { it.title?.takeIf(String::isNotBlank) }
         .take(6).toList() else emptyList()
-    return ConversationSummary(title, preview, lines, count, only?.destination, only?.hasPrivateCollage == true)
+    val network = sharedNotificationSource(children.map { it.network })
+    return ConversationSummary(title, preview, lines, count, only?.destination, only?.hasPrivateCollage == true, network)
 }
 
 internal fun canRemoveStackSummary(hasGroupedChild: Boolean, hasPendingPost: Boolean): Boolean =

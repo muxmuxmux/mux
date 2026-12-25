@@ -95,14 +95,18 @@ func (c *Core) calendarNoticeEvent(item *store.Item, p *devicecalendar.Payload, 
 	if err != nil || delivery.Level < store.LevelSilent {
 		return nil, err
 	}
-	return map[string]any{
+	event := map[string]any{
 		"type": "event.reminder", "category": "calendar", "notice_key": n.key(),
 		"item_id": item.ID, "delivery": delivery.Level.String(), "profile_id": delivery.ProfileID,
 		"due_ts":          n.Start - int64(n.Minutes)*time.Minute.Milliseconds(),
 		"conversation_id": item.ConversationID, "title": p.Title, "start_ts": item.TS, "end_ts": p.End,
 		"all_day": p.AllDay, "location": p.Location, "join_url": p.JoinURL, "join_kind": p.JoinKind,
 		"minutes": n.Minutes, "avatar_key": c.reminderAvatarKey(item, delivery.ProfileID),
-	}, nil
+	}
+	if account, err := c.Store.GetAccount(c.ctx, item.AccountID); err == nil && account != nil {
+		event["network"] = account.Network
+	}
+	return event, nil
 }
 
 // pendingCalendarNotices recovers notices emitted while Android's foreground service was starting.

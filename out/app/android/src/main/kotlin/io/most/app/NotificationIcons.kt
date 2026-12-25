@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.RectF
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -60,13 +61,28 @@ object NotificationIcons {
         return bitmap.asAndroidBitmap()
     }
 
+    /** Use the app's drawable for its own notices or when no network mark is known. */
+    @DrawableRes
+    internal fun noticeSmallIcon(network: String): Int {
+        val glyph = smallIcon(network)
+        return if (glyph == R.drawable.ic_net_generic || glyph == R.drawable.ic_net_muxai) {
+            R.drawable.ic_notification
+        } else glyph
+    }
+
+    @DrawableRes
+    internal fun calendarSmallIcon(network: String): Int =
+        noticeSmallIcon(network).takeUnless { it == R.drawable.ic_notification } ?: R.drawable.ic_net_calendar
+
     /** The status-bar and header icon of a network. */
+    @DrawableRes
     fun smallIcon(network: String): Int = when (networkIconSource(network)) {
         "whatsapp" -> R.drawable.ic_net_whatsapp
         "messenger" -> R.drawable.ic_net_messenger
         "telegram" -> R.drawable.ic_net_telegram
         "gmessages" -> R.drawable.ic_net_gmessages
-        "androidsms", "imessage" -> R.drawable.ic_net_androidsms
+        "androidsms" -> R.drawable.ic_net_androidsms
+        "imessage" -> R.drawable.ic_net_imessage
         "linkedin" -> R.drawable.ic_net_linkedin
         "slack" -> R.drawable.ic_net_slack
         "github" -> R.drawable.ic_net_github
@@ -92,7 +108,7 @@ object NotificationIcons {
         "gphotos" -> R.drawable.ic_net_gphotos
         "macphotos" -> R.drawable.ic_net_macphotos
         "gcal" -> R.drawable.ic_net_gcal
-        "androidcalendar", "maccalendar" -> R.drawable.ic_net_calendar
+        "androidcalendar", "maccalendar", "calendarfeed" -> R.drawable.ic_net_calendar
         "tracking" -> R.drawable.ic_net_tracking
         "marketplace" -> R.drawable.ic_net_marketplace
         "androidcalllog" -> R.drawable.ic_net_phone
@@ -235,3 +251,7 @@ object NotificationIcons {
         }
     }
 }
+
+/** Keep distinct providers separate even when they use the same glyph, such as IMAP and POP3. */
+internal fun sharedNotificationSource(networks: Iterable<String>): String =
+    networks.map(::networkIconSource).distinct().singleOrNull().orEmpty()

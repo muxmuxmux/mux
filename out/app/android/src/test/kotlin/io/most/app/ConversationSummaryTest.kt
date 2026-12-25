@@ -59,6 +59,18 @@ class ConversationSummaryTest {
         assertTrue(canRemoveStackSummary(hasGroupedChild = false, hasPendingPost = false))
     }
 
+    @Test fun stackSourceFollowsTheSurvivingChildren() {
+        val whatsapp = StackConversation("Alice", "A new message", "profile", "conversation/42", network = "whatsapp")
+        val anotherWhatsApp = whatsapp.copy(title = "Bob", destination = "conversation/43")
+        val gmail = whatsapp.copy(title = "Mail", destination = "conversation/44", network = "gmail")
+        assertEquals("whatsapp", conversationSummary(listOf(whatsapp)).network)
+        assertEquals("whatsapp", conversationSummary(listOf(whatsapp, anotherWhatsApp)).network)
+        assertEquals("", conversationSummary(listOf(whatsapp, anotherWhatsApp, gmail)).network)
+        assertEquals("gmail", conversationSummary(listOf(gmail)).network)
+        assertEquals("", conversationSummary(listOf(whatsapp, gmail.copy(network = ""))).network)
+        assertEquals("", conversationSummary<String>(emptyList()).network)
+    }
+
     @Test fun onlyASinglePrivateCollageCanAppearOnTheStackSummary() {
         val group = StackConversation("Study group", "Coffee at noon?", "chat", "conversation/42", hasPrivateCollage = true)
         val direct = StackConversation("Bob", "A document", "email", "conversation/43")

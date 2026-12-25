@@ -411,13 +411,14 @@ func (c *Core) nextProfileEdge() int64 {
 	return next
 }
 
-// summaryLine is one chat of a summary.
+// summaryLine is one chat or Blast of a summary.
 type summaryLine struct {
 	ConversationID int64  `json:"conversation_id,omitempty"`
 	BlastID        int64  `json:"blast_id,omitempty"`
 	Title          string `json:"title"`
 	Count          int    `json:"count"`
 	Category       string `json:"category"`
+	Network        string `json:"network,omitempty"`
 }
 
 // fireProfileSummaries announces the summaries that came due: a profile's at the start of its
@@ -617,6 +618,9 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 				line, seen := blastLines[key]
 				if !seen {
 					blastOrder = append(blastOrder, key)
+					line.Network = conv.Network
+				} else if line.Network != conv.Network {
+					line.Network = ""
 				}
 				line.BlastID, line.Title, line.Count, line.Category = b.GroupID, b.GroupName, line.Count+n, category
 				blastLines[key] = line
@@ -624,7 +628,8 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 			}
 		}
 		if remaining > 0 {
-			lines = append(lines, summaryLine{ConversationID: convID, Title: conv.Title, Count: remaining, Category: category})
+			lines = append(lines, summaryLine{ConversationID: convID, Title: conv.Title, Count: remaining,
+				Category: category, Network: conv.Network})
 			total += remaining
 		}
 	}
