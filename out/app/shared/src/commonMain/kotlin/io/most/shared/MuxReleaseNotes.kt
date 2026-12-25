@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.125", "2026-12-25", "Show imported chat messages alongside the control for loading earlier history."),
     release("1.0.124", "2026-12-25", "Open linked Matters from conversations and get alerted when a Matter needs a concrete action.", "Keep chats unread when the Mac window is closed, minimized, or hidden, and replace an existing archive export.", "Import old missed calls as read, finish approved MCP actions after disconnects, and remove sign-ins file transfer."),
     release("1.0.123", "2026-12-25", "Sync Gmail drafts with less background work and keep queued Gmail actions through a restart.", "Keep Calendar events visible while they refresh and prevent duplicate sends for attachments, locations, and events.", "Recover an open email when macOS restarts its web process and release Android’s Wi-Fi multicast lock when the connection stops."),
     release("1.0.122", "2026-12-25", "Keep messages unread while Mux is in the background, and mark chats read when they’re open in a floating window.", "Keep new text in the composer while a scheduled or translated message is sent.", "Keep Search open if a chat can’t load, and load a person’s photos when their photo strip comes into view."),
