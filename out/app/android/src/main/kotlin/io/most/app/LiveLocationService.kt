@@ -40,6 +40,7 @@ import io.most.shared.LiveHeartbeatMs
 import io.most.shared.LiveShareInfo
 import io.most.shared.liveCadence
 import io.most.shared.liveNotificationText
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -71,6 +72,8 @@ class LiveLocationService : Service() {
     // While still, no update arrives; the core still wants a heartbeat (battery.md "Live location").
     private val heartbeat = object : Runnable {
         override fun run() {
+            endExpired()
+            if (shares.isEmpty()) return
             last?.let { send(it) }
             main.postDelayed(this, LiveHeartbeatMs)
         }
@@ -206,7 +209,10 @@ class LiveLocationService : Service() {
     private fun watchBattery() {
         if (batteryReceiver != null) return
         val r = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = applyCadence()
+            override fun onReceive(context: Context, intent: Intent) {
+                endExpired()
+                if (shares.isNotEmpty()) applyCadence()
+            }
         }
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply { addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) }
         runCatching { ContextCompat.registerReceiver(this, r, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
@@ -241,14 +247,30 @@ class LiveLocationService : Service() {
     private fun send(loc: Location) {
         val ids = shares.keys.toList()
         core.execute {
+            var failed = false
             for (id in ids) {
                 runCatching {
                     AndroidCore.callBlocking("live.update", buildJsonObject {
                         put("share_id", id); put("lat", loc.latitude); put("lng", loc.longitude)
                     })
-                }.onFailure { main.post { endShare(id, tellCore = false) } }
+                }.onFailure { failed = true }
             }
+            // An update the network did not take, offline for example, leaves the share running: it
+            // keeps its notification and Stop until the core has ended it.
+            if (failed) for (id in endedLiveShares(ids, runningShares())) main.post { endShare(id, tellCore = false) }
         }
+    }
+
+    /** The shares the core still runs, or null when it does not answer. */
+    private fun runningShares(): List<String>? = runCatching {
+        (AndroidCore.callBlocking("live.list", JsonObject(emptyMap())) as JsonArray)
+            .map { ((it as JsonObject).getValue("share_id") as JsonPrimitive).content }
+    }.getOrNull()
+
+    /** A handler's timer stands still while the phone sleeps, so the end time is also read off the clock. */
+    private fun endExpired() {
+        val now = System.currentTimeMillis()
+        shares.values.filter { it.untilTs in 1..now }.map { it.id }.forEach { endShare(it, tellCore = false) }
     }
 
     private fun stopShare(id: String) = endShare(id, tellCore = true)
@@ -297,3 +319,7 @@ class LiveLocationService : Service() {
         }
     }
 }
+
+/** The shares of [sent] the core no longer runs; none while [running] is unknown. */
+internal fun endedLiveShares(sent: List<String>, running: List<String>?): List<String> =
+    if (running == null) emptyList() else sent.filter { it !in running }

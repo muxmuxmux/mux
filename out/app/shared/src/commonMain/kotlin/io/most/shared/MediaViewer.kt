@@ -57,6 +57,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -288,6 +289,19 @@ private fun PhotoViewerDetails(photo: GPhotosPersonPhoto, availability: PhotoAva
 /** A decoded copy of a picture: the whole of it at [sample], or the part [rect] of it. */
 private class ViewerBitmap(val image: ImageBitmap, val sample: Int, val rect: SourceRect? = null)
 
+/** Opens the region source of [path] off the UI thread; a page left meanwhile closes it instead. */
+internal suspend fun openViewerRegionOrClose(
+    path: String, open: (String) -> ViewerRegionSource? = ::openViewerRegionSource,
+): ViewerRegionSource? {
+    var source: ViewerRegionSource? = null
+    return try {
+        withContext(Dispatchers.Default) { open(path).also { source = it } }
+    } catch (e: CancellationException) {
+        source?.close()
+        throw e
+    }
+}
+
 /**
  * One picture: the thumbnail at once, then the picture decoded at the screen's size (crossfading
  * in), then, zoomed past that, the visible part at full detail; pinch, pan, double tap, swipe down.
@@ -371,7 +385,7 @@ private fun ViewerPage(
             if (cur?.rect != null && cur.sample == want && cur.rect.contains(visible)) return@collectLatest
             val rect = expandRect(visible, 0.25f, i.width, i.height)
             val sample = cappedSample(rect, want)
-            val source = regions[0] ?: withContext(Dispatchers.Default) { openViewerRegionSource(p) }?.also { regions[0] = it } ?: return@collectLatest
+            val source = regions[0] ?: openViewerRegionOrClose(p)?.also { regions[0] = it } ?: return@collectLatest
             val img = withContext(Dispatchers.Default) { source.decode(i, rect, sample) } ?: return@collectLatest
             detail = ViewerBitmap(img, sample, rect)
         }

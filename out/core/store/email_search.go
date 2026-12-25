@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // EmailQuery finds stored email for tools that search on the user's behalf (mux-ai.md "Tools and
@@ -73,6 +74,43 @@ func likeArg(s string) string {
 	return "%" + r.Replace(strings.ToLower(strings.TrimSpace(s))) + "%"
 }
 
+// emailMatch returns cond and the pattern its placeholders take to find s. SQLite's lower() and
+// LIKE fold ASCII letters only, so an s with any other cased letter is matched with a GLOB that
+// accepts each case of that letter.
+func emailMatch(cond, s string) (string, string) {
+	if glob, ok := emailFoldGlob(s); ok {
+		return strings.ReplaceAll(cond, `LIKE ? ESCAPE '\'`, `GLOB ?`), glob
+	}
+	return cond, likeArg(s)
+}
+
+// emailFoldGlob is likeArg(s) as a GLOB pattern, for an s with a cased letter outside ASCII.
+func emailFoldGlob(s string) (string, bool) {
+	var b strings.Builder
+	folds := false
+	b.WriteByte('*')
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		switch {
+		case r == '*' || r == '?' || r == '[':
+			b.WriteByte('[')
+			b.WriteRune(r)
+			b.WriteByte(']')
+		case r < utf8.RuneSelf || unicode.SimpleFold(r) == r:
+			b.WriteRune(r)
+		default:
+			folds = true
+			b.WriteByte('[')
+			b.WriteRune(r)
+			for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+				b.WriteRune(other)
+			}
+			b.WriteByte(']')
+		}
+	}
+	b.WriteByte('*')
+	return b.String(), folds
+}
+
 // SearchEmail runs an EmailQuery.
 func (s *Store) SearchEmail(ctx context.Context, q EmailQuery) (EmailHits, error) {
 	if q.Limit <= 0 {
@@ -82,6 +120,15 @@ func (s *Store) SearchEmail(ctx context.Context, q EmailQuery) (EmailHits, error
 	ids, err := s.searchEmail(ctx, q, words, true)
 	if err != nil || len(ids) > 0 || len(words) < 2 {
 		return EmailHits{IDs: ids}, err
+	}
+	if q.BeforeTS > 0 {
+		// An empty later page relaxes only when the first page does: otherwise the email matching
+		// every word has run out, and the list must not continue with partial matches.
+		first := q
+		first.BeforeTS, first.BeforeID, first.Limit = 0, 0, 1
+		if every, err := s.searchEmail(ctx, first, words, true); err != nil || len(every) > 0 {
+			return EmailHits{}, err
+		}
 	}
 	ids, err = s.searchEmail(ctx, q, words, false)
 	return EmailHits{IDs: ids, AnyWord: len(ids) > 0}, err
@@ -110,20 +157,20 @@ func (s *Store) searchEmail(ctx context.Context, q EmailQuery, words []string, a
 		add(`(it.ts < ? OR (it.ts = ? AND it.id < ?))`, q.BeforeTS, q.BeforeTS, q.BeforeID)
 	}
 	if f := strings.TrimSpace(q.From); f != "" {
-		l := likeArg(f)
 		// The sender identity is indexed; the payload is read only for mail stored without one.
-		add(`(EXISTS (SELECT 1 FROM most_identity i WHERE i.id = it.sender_identity_id AND `+personLike+`)
+		cond, l := emailMatch(`(EXISTS (SELECT 1 FROM most_identity i WHERE i.id = it.sender_identity_id AND `+personLike+`)
 			OR (it.sender_identity_id IS NULL AND (
 				lower(COALESCE(json_extract(it.payload, '$.from.addr'), '')) LIKE ? ESCAPE '\'
-				OR lower(COALESCE(json_extract(it.payload, '$.from.name'), '')) LIKE ? ESCAPE '\')))`, l, l, l, l, l)
+				OR lower(COALESCE(json_extract(it.payload, '$.from.name'), '')) LIKE ? ESCAPE '\')))`, f)
+		add(cond, l, l, l, l, l)
 	}
 	if t := strings.TrimSpace(q.To); t != "" {
-		l := likeArg(t)
-		add(`EXISTS (SELECT 1 FROM most_item_identity ii JOIN most_identity i ON i.id = ii.identity_id
-			WHERE ii.item_id = it.id AND ii.role IN ('to', 'cc') AND `+personLike+`)`, l, l, l)
+		cond, l := emailMatch(`EXISTS (SELECT 1 FROM most_item_identity ii JOIN most_identity i ON i.id = ii.identity_id
+			WHERE ii.item_id = it.id AND ii.role IN ('to', 'cc') AND `+personLike+`)`, t)
+		add(cond, l, l, l)
 	}
 	if sub := strings.TrimSpace(q.Subject); sub != "" {
-		add(`lower(COALESCE(json_extract(it.payload, '$.subject'), it.summary)) LIKE ? ESCAPE '\'`, likeArg(sub))
+		add(emailMatch(`lower(COALESCE(json_extract(it.payload, '$.subject'), it.summary)) LIKE ? ESCAPE '\'`, sub))
 	}
 	base := strings.Join(where, " AND ")
 	baseArgs := append([]any(nil), args...)
@@ -134,12 +181,12 @@ func (s *Store) searchEmail(ctx context.Context, q EmailQuery, words []string, a
 		var conds []string
 		var wargs []any
 		for _, w := range words {
-			l := likeArg(w)
-			conds = append(conds, `(lower(it.summary) LIKE ? ESCAPE '\'
+			cond, l := emailMatch(`(lower(it.summary) LIKE ? ESCAPE '\'
 				OR EXISTS (SELECT 1 FROM most_identity i WHERE i.id = it.sender_identity_id AND `+personLike+`)
 				OR EXISTS (SELECT 1 FROM most_item_identity ii JOIN most_identity i ON i.id = ii.identity_id
 					WHERE ii.item_id = it.id AND ii.role IN ('to', 'cc') AND `+personLike+`)
-				OR (it.id IN (SELECT id FROM recent) AND lower(COALESCE(json_extract(it.payload, '$.text'), '')) LIKE ? ESCAPE '\'))`)
+				OR (it.id IN (SELECT id FROM recent) AND lower(COALESCE(json_extract(it.payload, '$.text'), '')) LIKE ? ESCAPE '\'))`, w)
+			conds = append(conds, cond)
 			wargs = append(wargs, l, l, l, l, l, l, l, l)
 		}
 		join := " AND "

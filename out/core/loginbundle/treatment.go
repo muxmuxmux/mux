@@ -1,7 +1,6 @@
 package loginbundle
 
-// Treatment is what happens to one account type's sign-in when the phone exports a sign-in file
-// (data-exports.md "Sign-ins between devices").
+// Treatment is what happens to one account type's sign-in when the core writes a sign-in file.
 type Treatment string
 
 const (

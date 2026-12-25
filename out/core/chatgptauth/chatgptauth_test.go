@@ -473,6 +473,59 @@ func TestConcurrentRefreshIsSerialized(t *testing.T) {
 	}
 }
 
+// The account's status shows at once while a refresh waits for the network.
+func TestStatusDoesNotWaitForARefresh(t *testing.T) {
+	f, clk, store := setup(t)
+	a := New(store, "acct1", f.config())
+	signIn(t, a)
+	clk.Add(2 * time.Hour)
+	gate := make(chan struct{})
+	f.refreshGate = gate
+	refreshed, read := make(chan struct{}), make(chan Status, 1)
+	go func() { defer close(refreshed); _, _ = a.Token(context.Background()) }()
+	time.Sleep(50 * time.Millisecond)
+	go func() { st, _ := a.Status(); read <- st }()
+	select {
+	case st := <-read:
+		if !st.SignedIn {
+			t.Errorf("status = %+v", st)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("status waited for the refresh")
+	}
+	close(gate)
+	<-refreshed
+}
+
+// Stopping a reply while its refresh is under way keeps the rotated token, so the sign-in lives on.
+func TestStoppedCallerKeepsTheRotatedToken(t *testing.T) {
+	f, clk, store := setup(t)
+	a := New(store, "acct1", f.config())
+	signIn(t, a)
+	clk.Add(2 * time.Hour)
+	gate := make(chan struct{})
+	f.refreshGate = gate
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = a.Token(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+	close(gate)
+	<-done
+	if err := a.Refresh(context.Background()); err != nil {
+		t.Fatalf("refresh after a stopped one: %v", err)
+	}
+	if st, err := a.Status(); err != nil || !st.SignedIn || st.NeedsSignIn {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+	// A caller that stopped before anything was sent spends no token.
+	before := f.refreshes
+	if err := a.Refresh(ctx); !errors.Is(err, context.Canceled) || f.refreshes != before {
+		t.Fatalf("stopped caller: %v, %d refreshes", err, f.refreshes-before)
+	}
+}
+
 func TestHTTPClientRefreshesOnceAfter401(t *testing.T) {
 	f, _, store := setup(t)
 	a := New(store, "acct1", f.config())

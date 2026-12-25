@@ -11,7 +11,8 @@ code=${6:?Need release version code}
 sdk="${ANDROID_HOME:?Need Android SDK}/build-tools/36.0.0"
 script=$(cd "$(dirname "$0")" && pwd)
 edition=${7:-direct-and-play}
-[[ "$edition" == direct || "$edition" == direct-and-play ]]
+# The Bash that macOS ships does not stop at a failed [[ ]] by itself, so each check exits explicitly.
+[[ "$edition" == direct || "$edition" == direct-and-play ]] || { echo "Unknown Android edition $edition." >&2; exit 1; }
 keys=(MUX_DIRECT_KEYSTORE MUX_DIRECT_KEYSTORE_PASSWORD MUX_DIRECT_KEY_ALIAS MUX_DIRECT_CERT_SHA256)
 if [[ "$edition" == direct-and-play ]]; then
     keys+=(MUX_PLAY_UPLOAD_KEYSTORE MUX_PLAY_UPLOAD_PASSWORD MUX_PLAY_UPLOAD_ALIAS MUX_PLAY_UPLOAD_CERT_SHA256)
@@ -23,9 +24,11 @@ for name in "${keys[@]}"; do
     fi
 done
 debug_cert=313ba133c565062a4151a30a03c074a3f78d95b3ea11a4ce1148579db288badc
-[[ "$MUX_DIRECT_CERT_SHA256" =~ ^[a-f0-9]{64}$ && "$MUX_DIRECT_CERT_SHA256" != "$debug_cert" ]]
+[[ "$MUX_DIRECT_CERT_SHA256" =~ ^[a-f0-9]{64}$ && "$MUX_DIRECT_CERT_SHA256" != "$debug_cert" ]] ||
+    { echo "Invalid direct signing certificate digest." >&2; exit 1; }
 if [[ "$edition" == direct-and-play ]]; then
-    [[ "$MUX_PLAY_UPLOAD_CERT_SHA256" =~ ^[a-f0-9]{64}$ && "$MUX_PLAY_UPLOAD_CERT_SHA256" != "$debug_cert" ]]
+    [[ "$MUX_PLAY_UPLOAD_CERT_SHA256" =~ ^[a-f0-9]{64}$ && "$MUX_PLAY_UPLOAD_CERT_SHA256" != "$debug_cert" ]] ||
+        { echo "Invalid Play upload certificate digest." >&2; exit 1; }
 fi
 signing=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/mux-signing.XXXXXXXX")
 trap 'rm -rf "$signing"' EXIT

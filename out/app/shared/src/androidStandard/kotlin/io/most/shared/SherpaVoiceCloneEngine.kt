@@ -473,8 +473,16 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
                 }
                 if (generation.get() == gen) 1 else 0
             })
-            // Let the queued audio play out before the next utterance.
-            while (generation.get() == gen && out.playbackHeadPosition < written) java.lang.Thread.sleep(20)
+            // A streaming track starts once its buffer has filled, which speech shorter than the buffer
+            // never does by itself.
+            val silence = silentFrames(written, out.bufferCapacityInFrames)
+            if (silence > 0 && generation.get() == gen) out.write(FloatArray(silence), 0, silence, AudioTrack.WRITE_NON_BLOCKING)
+            // Let the queued audio play out before the next utterance. An output that stops advancing
+            // must not hold the speech thread, so the wait ends soon after the audio should have.
+            val limit = System.nanoTime() + (written * 1_000 / rateHz + PLAY_OUT_MARGIN_MS) * 1_000_000
+            while (generation.get() == gen && out.playbackHeadPosition < written && System.nanoTime() < limit) {
+                java.lang.Thread.sleep(20)
+            }
             return written > 0
         } finally {
             runCatching { out.stop() }
@@ -531,6 +539,8 @@ class SherpaVoiceCloneEngine(context: Context) : VoiceCloneEngine {
         private const val BUILD_SAMPLES = 180 * RATE
         private const val CLEAN_DB = 20.0
         private const val NOISY_DB = 10.0
+        /** How much longer than the audio itself its last buffer may take to play. */
+        private const val PLAY_OUT_MARGIN_MS = 2_000L
         /** CAM++ cosine similarity above which two pieces are taken as one speaker. */
         private const val SAME_SPEAKER = 0.45f
 

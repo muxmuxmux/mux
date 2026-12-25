@@ -165,6 +165,7 @@ internal fun HubScreen(
         launch { while (true) { delay(5 * 60_000L); AppForeground.await(); again.trySend(Unit) } }
         for (u in again) {
             AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            again.tryReceive() // this read also covers a change that arrived during the wait
             try { accounts = api.accounts() } catch (e: Exception) { e.rethrowCancellation() }
             delay(2_000) // Google Photos progress arrives often while a part is read
         }
@@ -271,6 +272,7 @@ internal fun HubScreen(
         changes.trySend(Unit)
         changes.receiveAsFlow().collect {
             AppForeground.await()
+            changes.tryReceive() // this read also covers a change that arrived during the wait
             try {
                 val active = api.followUps(scopedProfile, false, followUpQuery, followUpScope)
                 val past = if (followUpFilter) api.followUps(scopedProfile, true, followUpQuery, followUpScope) else emptyList()
@@ -341,6 +343,7 @@ internal fun HubScreen(
         railRefresh.trySend(Unit)
         railRefresh.receiveAsFlow().collect {
             AppForeground.await()
+            railRefresh.tryReceive() // this read also covers a change that arrived during the wait
             try {
                 accounts = api.accounts()
                 labels = api.labels()
@@ -371,6 +374,7 @@ internal fun HubScreen(
         }
         refresh.receiveAsFlow().collect {
             AppForeground.await()
+            refresh.tryReceive() // this read also covers a change that arrived during the wait
             val readingRevision = revisions.value
             paging.refreshedAt = null
             paging.refreshing = true
@@ -528,6 +532,7 @@ internal fun HubScreen(
     LaunchedEffect(api, graphOn, graphProfileId) {
         if (!graphOn) return@LaunchedEffect
         kotlinx.coroutines.delay(25_000)
+        AppForeground.await() // no core reads while the app is in the background
         try { GraphNetworkPrefetch.warm(api, graphProfileId) } catch (e: Exception) { e.rethrowCancellation() }
     }
     val focusManager = LocalFocusManager.current
@@ -611,10 +616,10 @@ internal fun HubScreen(
     // Inbox (views.md "Drafts").
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
     val railRows = if (ownsRail) allThreads else threads.orEmpty()
-    val draftCount = railRows.count { it.draft.isNotBlank() } + emailDrafts.size
+    val draftCount = remember(railRows) { railRows.count { it.draft.isNotBlank() } } + emailDrafts.size
     val railEvidenceReady = threads != null && (!ownsRail || railRowsLoaded)
     // Mentions hides once no unread mention is left, like Drafts (views.md "Channel rail").
-    val mentionCount = railRows.count { it.unreadMention }
+    val mentionCount = remember(railRows) { railRows.count { it.unreadMention } }
     LaunchedEffect(mentionCount, channel, railEvidenceReady) {
         if (railEvidenceReady && mentionCount == 0 && channel?.filter == RailFilter.Mentions) chrome.pick(null)
     }
@@ -626,9 +631,15 @@ internal fun HubScreen(
     val railCounts by railCountState
     // The rail's entries (views.md "Channel rail"): the profile's channels, in groups, with a selected
     // GitHub account's organizations and a Discord account's guilds after it; then each label.
-    val railMembers = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts, allThreads), allThreads, profileId,
-        channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel)
-    val railLabels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel)
+    // Each is a function of its keys alone and walks every thread, so it is kept until one changes.
+    val customProfiles = profiles?.custom
+    val railMembers = remember(accounts, allThreads, profileId, channel, customProfiles) {
+        withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts, allThreads), allThreads, profileId,
+            channel, accounts, customProfiles), allThreads, channel), allThreads, channel)
+    }
+    val railLabels = remember(labels, allThreads, profileId, channel) {
+        profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel)
+    }
     val graphOn = LocalGraph.current?.state == "on"
     // The Map entry's live dot: people sharing a live location now (views.md "Channel rail").
     val liveCount = rememberLiveSharingCount(api, enabled = graphOn)
@@ -641,7 +652,10 @@ internal fun HubScreen(
         requests = railCounts.requestsShown, requestCount = railCounts.requests,
         mentions = mentionCount,
         photos = (photoStats?.people ?: 0) > 0, calendar = CalendarHook.workspaceAvailable)
-    val railShown = railSections(railViews(railViewState), railMembers, railLabels, railChrome.railLayout)
+    val railLayout = railChrome.railLayout
+    val railShown = remember(railViewState, railMembers, railLabels, railLayout) {
+        railSections(railViews(railViewState), railMembers, railLabels, railLayout)
+    }
     // A selected group follows its visible members and its layout in the active profile.
     LaunchedEffect(railShown, channel?.key, answered, ownsRail, railRowsLoaded) {
         if (!ownsRail) return@LaunchedEffect

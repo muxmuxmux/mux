@@ -244,7 +244,9 @@ items arrive silently.
   scope or sign-in is needed. Teams of an organisation that uses SAML single sign-on are listed only
   once the token is authorised for it **[unverified]**. When GitHub refuses the list (for example a
   token with only `public_repo`), the settings say so and offer the per-organisation switch alone,
-  for every organisation whose repositories have appeared, never the user's own login.
+  for every organisation whose repositories have appeared, never the user's own login. When GitHub
+  cannot be reached, is limiting requests or answers `5xx`, the settings show the teams read last
+  and the rules stay as they are; the list is read again the next time it is wanted.
 - Each change of a rule, and a team list GitHub refuses, is logged at INFO with the organisation and
   team or the HTTP status, never message text.
 
@@ -328,7 +330,10 @@ bursts and content creation. `mux` stays far below them:
   `Retry-After` when present, else `X-RateLimit-Reset` when `X-RateLimit-Remaining` is 0, else one
   minute, doubling on each repeat up to one hour. The account shows "Rate limited until 14:05" in
   amber and recovers by itself.
-- `5xx` answers and network errors retry at the next poll with the same doubling backoff.
+- When the inbox request itself gets a `5xx` answer or a network error, the next automatic poll waits
+  at least one minute, doubling on each repeat up to one hour, until the inbox answers. The app
+  coming on screen, the device waking and **Sync now** still poll at once, within `X-Poll-Interval`.
+  A single thread that fails is read again at the next poll and holds nothing else back.
 - The [people pass](#people-from-github) has its own pacing, at most a tenth of GitHub's limits,
   and never delays the inbox (see [Pacing](#pacing)). GitHub has no live people search (see
   [directory.md](directory.md#rate-limits)).

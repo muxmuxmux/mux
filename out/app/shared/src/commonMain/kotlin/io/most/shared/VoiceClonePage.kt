@@ -126,7 +126,7 @@ fun VoiceClonePage(api: Api, personId: Long, onBack: () -> Unit, forMux: Boolean
                 .filter { !it.fromMe && it.kind == "message" && it.senderIdentityId in ids && it.summary.length >= 12 && !isVoiceNote(it) }
                 .takeLast(15).map { it.summary }
         } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-        language = dominantLanguage(texts.map { LanguageTools.translation.identify(it) })
+        language = dominantLanguage(texts.map { detectedLanguage(it) })
     }
 
     val clips: List<CloneClip> = remember(notes, samples) {

@@ -24,6 +24,8 @@ func (c *Core) headerParticipants(ctx context.Context, conversationIDs []int64, 
 		addr  string
 	}
 	var pending []face
+	// An account's own addresses are read once for all of its threads.
+	selves := map[string]func(string) bool{}
 	for _, convID := range conversationIDs {
 		conv, err := c.reads.GetConversation(ctx, convID)
 		if err != nil {
@@ -39,9 +41,12 @@ func (c *Core) headerParticipants(ctx context.Context, conversationIDs []int64, 
 			}
 			continue
 		}
-		self, err := c.selfEmail(ctx, conv.AccountID)
-		if err != nil {
-			return nil, err
+		self := selves[conv.AccountID]
+		if self == nil {
+			if self, err = c.selfEmail(ctx, conv.AccountID); err != nil {
+				return nil, err
+			}
+			selves[conv.AccountID] = self
 		}
 		seen := map[string]bool{}
 		var members []store.AvatarMember

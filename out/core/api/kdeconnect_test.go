@@ -13,6 +13,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"most/core/localmx"
 	"most/core/sources/kdeconnect"
 	"most/core/store"
 )
@@ -433,5 +434,26 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	_ = json.Unmarshal(call(t, c, "kdeconnect.configure", map[string]any{"enabled": true}), &st)
 	if st.DeviceID == acc.LoginID || len(st.DeviceID) != 32 {
 		t.Fatalf("identity not replaced: %+v", st)
+	}
+}
+
+// TestKDEConnectFileLeavesNoStagingFileWhenTheStoreRefuses: a received file the blob store cannot
+// take is removed from the staging folder instead of staying there until the next start.
+func TestKDEConnectFileLeavesNoStagingFileWhenTheStoreRefuses(t *testing.T) {
+	c, _ := newBareCore(t)
+	payload := []byte("a received file the store cannot take")
+	hash := localmx.BlobContentHash(payload)
+	// A plain file where the blob's folder belongs makes the store refuse the file.
+	if err := os.WriteFile(filepath.Join(c.blobs.Dir, hash[:2]), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := (*kdeconnectEvents)(c).File(kdeconnect.Device{ID: strings.Repeat("a", 32), Name: "Laptop"},
+		kdeconnect.IncomingFile{Name: "notes.txt", Size: int64(len(payload))}, bytes.NewReader(payload))
+	if err == nil {
+		t.Fatal("the store took a file it has no folder for")
+	}
+	left, err := filepath.Glob(filepath.Join(c.blobs.Dir, "tmp", "stream-*"))
+	if err != nil || len(left) != 0 {
+		t.Fatalf("staging files left behind: %v, %v", left, err)
 	}
 }

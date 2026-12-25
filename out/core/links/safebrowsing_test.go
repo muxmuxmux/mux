@@ -18,6 +18,9 @@ import (
 func TestCanonicalize(t *testing.T) {
 	cases := map[string]string{
 		"http://host/%25%32%35":                     "host/%25",
+		"http://host/%25%32%35%25%32%35":            "host/%25%25",
+		"http://host/%%%25%32%35asd%%":              "host/%25%25%25asd%25%25",
+		"http://host/a%20b%zz?q=100%&next=%2541":    "host/a%20b%25zz?q=100%25&next=A",
 		"http://www.GOOgle.com/":                    "www.google.com/",
 		"http://3279880203/blah":                    "195.127.0.11/blah",
 		"http://www.google.com/blah/..":             "www.google.com/",
@@ -116,6 +119,65 @@ func TestLookupSendsOnlyPrefixes(t *testing.T) {
 	}
 	if _, err := sb.Lookup(ctx, "", "https://evil.example/"); err == nil {
 		t.Fatal("no key must fail")
+	}
+}
+
+// TestLookupKeepsShortLivedThreats: a listed site is reported when Google allows no caching of the
+// answer, and when a cached part of it ends while the rest is being asked for.
+func TestLookupKeepsShortLivedThreats(t *testing.T) {
+	bad := sha256.Sum256([]byte("evil.example/"))
+	now := time.Unix(1_800_000_000, 0)
+	duration, asking := "0s", func() {}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asking()
+		for _, p := range r.URL.Query()["hashPrefixes"] {
+			if p == base64.StdEncoding.EncodeToString(bad[:4]) {
+				fmt.Fprintf(w, `{"fullHashes":[{"fullHash":%q,"fullHashDetails":[{"threatType":"MALWARE"}]}],"cacheDuration":%q}`,
+					base64.StdEncoding.EncodeToString(bad[:]), duration)
+				return
+			}
+		}
+		fmt.Fprintf(w, `{"cacheDuration":%q}`, duration)
+	}))
+	defer srv.Close()
+	sb := &SafeBrowsing{Client: srv.Client(), Endpoint: srv.URL, Now: func() time.Time { return now }}
+	lookup := func(address string) {
+		t.Helper()
+		if threats, err := sb.Lookup(context.Background(), "test-key", address); err != nil || !reflect.DeepEqual(threats, []string{"MALWARE"}) {
+			t.Fatalf("%s: threats %v, %v", address, threats, err)
+		}
+	}
+	lookup("https://evil.example/")
+
+	duration = "300s"
+	lookup("https://evil.example/")
+	asking = func() { now = now.Add(301 * time.Second) }
+	lookup("https://evil.example/other")
+}
+
+// TestLookupForgetsExpiredAnswers: answers past their cache duration do not pile up.
+func TestLookupForgetsExpiredAnswers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var full []string
+		for _, p := range r.URL.Query()["hashPrefixes"] {
+			raw, _ := base64.StdEncoding.DecodeString(p)
+			full = append(full, fmt.Sprintf(`{"fullHash":%q,"fullHashDetails":[{"threatType":"MALWARE"}]}`,
+				base64.StdEncoding.EncodeToString(append(raw, make([]byte, 28)...))))
+		}
+		fmt.Fprintf(w, `{"fullHashes":[%s],"cacheDuration":"300s"}`, strings.Join(full, ","))
+	}))
+	defer srv.Close()
+	now := time.Unix(1_800_000_000, 0)
+	sb := &SafeBrowsing{Client: srv.Client(), Endpoint: srv.URL, Now: func() time.Time { return now }}
+	for i := range 20 {
+		if _, err := sb.Lookup(context.Background(), "test-key", fmt.Sprintf("https://site%d.example/", i)); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(200 * time.Second)
+	}
+	// Each address has one hash; two answers are at most 300 seconds old.
+	if len(sb.prefixes) > 2 || len(sb.full) > 2 {
+		t.Fatalf("%d prefixes and %d hashes kept", len(sb.prefixes), len(sb.full))
 	}
 }
 

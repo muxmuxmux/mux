@@ -156,7 +156,7 @@ func (bc *BonjourConnector) SetLink(link *Link) {
 	c := bc.client
 	bc.mu.Unlock()
 	if c != nil {
-		c.linkChanged(link)
+		c.linkChanged()
 	}
 }
 

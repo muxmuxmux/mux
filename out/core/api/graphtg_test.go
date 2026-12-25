@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"most/core/graph"
 	"most/core/networks"
 	"most/core/store"
+	"most/core/wakepolicy"
 )
 
 // errFlood stands for Telegram's FLOOD_WAIT (3077).
@@ -203,4 +205,41 @@ func TestGraphTelegramBirthdaysFloodWait(t *testing.T) {
 	if birthdays != 2 {
 		t.Fatalf("after the flood wait: %d birthdays calls, want 2", birthdays)
 	}
+}
+
+// TestGraphTelegramPollRunsInTheCountedPass (battery.md "Polls"): a throttled poll pass runs every
+// poll that is due. The pass is counted before it reaches Graph, and the Telegram fetch still runs
+// in it instead of waiting for a pass in which no other poll is due.
+func TestGraphTelegramPollRunsInTheCountedPass(t *testing.T) {
+	clock := newTestClock(time.Now())
+	c, _ := newBareCoreWith(t, clock.Now, nil)
+	ctx := context.Background()
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram", BridgeID: "telegram", LoginID: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "account.set_prefs", map[string]any{"account_id": "telegram:1", "stories_enabled": true})
+	// The poll asks for the account's login only once a fetch is due; no fetch follows.
+	var asked atomic.Int32
+	c.graphTGLogin = func(*store.Account) (*bridgev2.UserLogin, error) {
+		asked.Add(1)
+		return nil, errors.New("the account is not connected")
+	}
+	// First sight schedules the first fetch an hour out.
+	c.graph.TelegramDue(ctx, graph.TGFetchStories, "telegram:1")
+	clock.Advance(2 * time.Hour)
+	// A throttled pass that was allowed and has just been counted, as the timer pass does.
+	c.battery.mu.Lock()
+	c.battery.cached = &wakepolicy.Decision{PollMode: wakepolicy.PollThrottle, PollEverySec: 1800}
+	c.battery.cachedAt = time.Now()
+	c.battery.wakeUntil = time.Time{}
+	c.battery.mu.Unlock()
+	c.markPollPass()
+	if c.pollsAllowed() {
+		t.Fatal("the fixture's poll pass was not counted")
+	}
+	// Repeated: a poll the start began may still hold the single run.
+	waitUntil(t, func() bool {
+		c.fireGraph(true)
+		return asked.Load() > 0
+	})
 }

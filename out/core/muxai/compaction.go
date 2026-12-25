@@ -297,9 +297,23 @@ func (t *Turn) compact(ctx context.Context, st *loopState, items []Item, prev *I
 			break
 		}
 	}
-	// Never end the span between a call and its result, and keep the latest user instruction.
-	for split > coveredEnd+1 && split < len(items) && items[split].Kind == KindToolResult {
-		split--
+	// Never end the span between a call and its result: parallel calls are stored one after another
+	// before their results, so keep the call of every result that stays.
+	latest, callOf := map[string]int{}, map[int]int{}
+	for i := coveredEnd + 1; i < len(items); i++ {
+		switch items[i].Kind {
+		case KindToolCall:
+			latest[items[i].CallID] = i
+		case KindToolResult:
+			if call, ok := latest[items[i].CallID]; ok {
+				callOf[i] = call
+			}
+		}
+	}
+	for i := len(items) - 1; i >= split; i-- {
+		if call, ok := callOf[i]; ok {
+			split = min(split, call)
+		}
 	}
 	data := struct {
 		PreviousSummary string            `json:"previous_summary,omitempty"`

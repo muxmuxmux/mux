@@ -89,6 +89,7 @@ func most_init(configJSON *C.char) *C.char {
 	c.SetEventHandler(dispatch)
 	core = c
 	coreDataDir = cfg.DataDir
+	sweepAnalyzerProvisions(cfg.DataDir)
 	installMuxAIGranite(c, cfg.DataDir)
 	return result(api.Response{OK: true, Result: api.Version})
 }

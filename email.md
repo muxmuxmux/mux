@@ -37,7 +37,8 @@ triggers arrival rules or notifications, or adds new unread badges.
   older messages never keep a stale read state.
 - **Threads:** each `X-GM-THRID` is one conversation of kind `email_thread`, titled with the thread's
   subject. Each message is one `email` item keyed by its `Message-ID`, so a sent message that comes
-  back through IMAP is the same item.
+  back through IMAP is the same item. When the server holds several copies of a message, the item
+  follows the newest one.
 - **Authentication:** each fetched message keeps the result of its topmost `Authentication-Results`
   header, the one the user's mail server added (`mx.google.com` for Gmail): the DMARC result and
   the From domain it was checked for. Tracking uses it as its anti-phishing gate (see
@@ -104,6 +105,9 @@ triggers arrival rules or notifications, or adds new unread badges.
     every keystroke: the new version is appended to Drafts with `\Draft`, and the previous version
     moves to Trash. A reply draft carries the thread's `In-Reply-To` and `References` and goes to
     the reply-all recipients. Clearing the draft in `mux` deletes it in Gmail; sending removes it.
+    A save or deletion that failed, or that closing `mux` cut short, is made again at the next import.
+  - **Closing:** closing a new email keeps everything typed so far as its draft, including text typed
+    just before closing. Sending or **Discard** removes the draft, and no later save brings it back.
   - **Import:** Gmail's drafts are read on connect and every 5 minutes, on a connection of their own.
     A draft deleted in Gmail is deleted in `mux` unless it was edited there since.
   - **Identity:** each saved draft is remembered by its Gmail UID and its `Message-ID`. When Gmail
@@ -155,10 +159,15 @@ quarantined, and one message never stops the messages after it.
   failure. A message the server returned without its body is fetched again on its own, the way a
   large message is (see Attachments under [Rendering](#rendering)). A message gone from the
   server leaves the list. A new UIDVALIDITY clears it.
+- **POP3:** the Inbox follows the same rules, with the message's UIDL in place of its UID. A message
+  the server refuses to hand over counts as one it did not return (`missing`), and it is
+  quarantined only once the server has handed over another message since: until then the fault
+  may be the server's, and the message is tried again every hour. A message of the initial sync
+  that is stored late still arrives without a notification.
 - **Unreadable messages:** a message that can never be read is quarantined at once: its MIME
   does not parse, or its header exceeds the 256 KiB preview limit. A message that still fails on
   its fifth attempt is quarantined too. Quarantine stores a placeholder `email` item titled
-  **Unreadable message** whose text notes the message's raw size. It goes into the account's
+  **Unreadable message** whose text notes the message's raw size, when the server gave it. It goes into the account's
   **Unreadable messages** conversation for that mailbox, one per mailbox. It keeps the message's
   UID, flags and labels, so read state and the account's usual actions still apply to the
   message on the server. No original is cached and it never notifies.

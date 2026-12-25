@@ -146,6 +146,10 @@ fun VoiceNotePlayer(api: Api, item: Item) {
     val (duration, wave) = item.voiceInfo()
     var playing by remember { mutableStateOf(false) }
     val position = remember { mutableIntStateOf(0) }
+    // The conversation's player goes on while this row is scrolled away: a row that returns picks it up.
+    LaunchedEffect(path) {
+        if (path != null) { position.intValue = player.positionMs(path); playing = player.isPlaying(path) }
+    }
     LaunchedEffect(playing, path) {
         while (playing && path != null) {
             position.intValue = player.positionMs(path)

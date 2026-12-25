@@ -218,10 +218,12 @@ func (c *Core) keepaliveAccounts() []wakepolicy.Account {
 
 // allChatsMuted reports whether an account has chats and every one of them is muted.
 func (c *Core) allChatsMuted(ctx context.Context, accountID string) bool {
-	var total, unmuted int
-	err := c.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(CASE WHEN muted = 0 THEN 1 ELSE 0 END), 0)
-		FROM most_conversation WHERE account_id = ?`, accountID).Scan(&total, &unmuted)
-	return err == nil && total > 0 && unmuted == 0
+	// Two seeks on the (account_id, muted) index rather than a count over every chat of the
+	// account: this runs for each keepalive account on every wake decision.
+	var chats, unmuted bool
+	err := c.Store.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_conversation WHERE account_id = ?),
+		EXISTS (SELECT 1 FROM most_conversation WHERE account_id = ? AND muted = 0)`, accountID, accountID).Scan(&chats, &unmuted)
+	return err == nil && chats && !unmuted
 }
 
 // policyInputs gathers one snapshot of the policy's inputs (battery.md "Inputs").

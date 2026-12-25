@@ -247,6 +247,8 @@ private fun rememberPersonStoryFeed(api: Api, personId: Long, groupId: Long = 0)
             }
         }
         for (ignored in refreshes) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            refreshes.tryReceive() // this read also covers a change that arrived during the wait
             try { stories = api.graphStories(personId, profileId, groupId) } catch (e: Exception) {
                 e.rethrowCancellation()
                 if (stories == null) stories = emptyList()
@@ -866,6 +868,8 @@ internal fun rememberProfileConnections(api: Api, personId: Long, profileId: Str
             }
         }
         for (ignored in data.refreshes) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            data.refreshes.tryReceive() // this read also covers a change that arrived during the wait
             try {
                 data.links = api.graphAllConnections(personId, 14, profileId)
             } catch (e: Exception) {

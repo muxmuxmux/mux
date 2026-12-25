@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -227,7 +228,8 @@ func TestCookieSubmitTwice(t *testing.T) {
 		r, err := core.loginSubmit(id, "cookies", map[string]string{"c": "1"})
 		second <- result{r, err}
 	}()
-	time.Sleep(50 * time.Millisecond) // let the second submit wait on the session
+	// Release the first submit only once the second waits on the session.
+	loginStepsAwaitQueuedSubmit()
 	close(proc.release)
 	for name, ch := range map[string]chan result{"first": first, "second": second} {
 		r := <-ch
@@ -349,6 +351,24 @@ func TestMessengerBrowserReconnectBindsTheExistingAccount(t *testing.T) {
 	}
 	if _, err = c.loginSubmit(resp.LoginID, "cookies", map[string]string{"c_user": "112", "c": "fixture"}); err == nil || proc.got != nil {
 		t.Fatal("a deleted target account reached the connector")
+	}
+}
+
+// loginStepsAwaitQueuedSubmit returns once a goroutine is parked on the session lock inside
+// loginSubmit, read from the goroutine dump. Where the runtime does not name that state, it
+// returns after a wait long enough for the submit to have reached the lock.
+func loginStepsAwaitQueuedSubmit() {
+	buf := make([]byte, 4<<20)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, g := range bytes.Split(buf[:runtime.Stack(buf, true)], []byte("\n\n")) {
+			header, _, _ := bytes.Cut(g, []byte("\n"))
+			if bytes.Contains(header, []byte("[sync.Mutex.Lock")) && bytes.Contains(g, []byte("(*Core).loginSubmit(")) &&
+				!bytes.Contains(g, []byte("(*Core).loginSession(")) {
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

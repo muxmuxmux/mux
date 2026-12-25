@@ -101,7 +101,7 @@ type Runner struct {
 	mu     sync.Mutex
 	nextAt map[string]time.Time // per network: no broadcast send before this time
 	inited map[string]bool
-	// checks holds reviewed lanes whose readiness check failed for a transient reason.
+	// checks holds recipients whose readiness check failed for a transient reason.
 	checks map[int64]checkRetry
 }
 
@@ -117,6 +117,21 @@ func (r *Runner) forgetCheck(ctx context.Context, id int64) {
 		delete(r.checks, id)
 		_ = r.Store.ClearBlastCheck(ctx, id)
 	}
+}
+
+// deferCheck counts a transient readiness failure of a recipient and sets when it is checked next.
+func (r *Runner) deferCheck(ctx context.Context, id int64, now time.Time) checkRetry {
+	c := r.checks[id]
+	c.failures++
+	if c.first.IsZero() {
+		c.first = now
+	}
+	c.at = now.Add(checkBackoff(c.failures))
+	r.checks[id] = c
+	// Persisting is best effort: the recipient still waits in memory if it fails.
+	_ = r.Store.SetBlastCheck(ctx, id, store.BlastCheck{Failures: c.failures,
+		FirstTS: c.first.UnixMilli(), NextTS: c.at.UnixMilli()})
+	return c
 }
 
 // checkBackoff is the wait after the given number of consecutive transient readiness failures.
@@ -186,7 +201,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 		if ctx.Err() != nil {
 			break
 		}
-		if held[rc.Network] {
+		if held[rc.Network] || rc.FrozenAccountID != "" && tried[[2]string{rc.Network, rc.FrozenAccountID}] {
 			continue
 		}
 		conv, err := r.Store.GetConversation(ctx, rc.ConversationID)
@@ -270,20 +285,12 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 				case errors.Is(err, ErrRouteUnavailable):
 					r.forgetCheck(ctx, rc.ID)
 					err = r.Store.FailRecipient(ctx, rc.ID, ErrRouteUnavailable.Error())
+					retry = now // the next recipient on this account can go now
 				default:
 					// Nothing has been handed to a provider yet, so checking again later
 					// cannot duplicate a send. The lane waits with a growing backoff, then
 					// needs the user's attention.
-					c := r.checks[rc.ID]
-					c.failures++
-					if c.first.IsZero() {
-						c.first = now
-					}
-					c.at = now.Add(checkBackoff(c.failures))
-					r.checks[rc.ID] = c
-					// Persisting is best effort: the lane still waits in memory if it fails.
-					_ = r.Store.SetBlastCheck(ctx, rc.ID, store.BlastCheck{Failures: c.failures,
-						FirstTS: c.first.UnixMilli(), NextTS: c.at.UnixMilli()})
+					c := r.deferCheck(ctx, rc.ID, now)
 					reason := waitReason(err)
 					if c.failures >= AttentionChecks || now.Sub(c.first) >= AttentionAfter {
 						if r.Store.MarkRecipientNeedsAttention(ctx, rc.ID, reason) == nil {
@@ -300,6 +307,11 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 				if err != nil {
 					return next, err
 				}
+			} else if errors.Is(err, ErrOffline) {
+				r.forgetCheck(ctx, rc.ID)
+			} else {
+				// A one-off recipient stays queued, checked again with the same growing delay.
+				retry = r.deferCheck(ctx, rc.ID, now).at
 			}
 			later(retry)
 			continue

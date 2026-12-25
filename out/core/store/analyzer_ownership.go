@@ -386,7 +386,7 @@ func analyzerOwnershipSource(ctx context.Context, q readQueryer, profile string,
 		JOIN most_analyzer_owner_scope o ON o.scope_id=p.scope_id AND i.ts>=o.cutover_ts
 		JOIN most_analyzer_ref r ON r.item_id=p.item_id AND r.fingerprint=p.fingerprint AND r.profile_id=?
 		WHERE p.item_id=? AND p.scope_id=? AND p.fingerprint=? AND i.from_me=0 AND i.relation_type=''
-		AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to=i.native_id AND d.relation_type='redaction' AND d.send_status<>'failed')`,
+		AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to=i.native_id AND d.relates_to<>'' AND d.relation_type='redaction' AND d.send_status<>'failed')`,
 		account, ref.ConversationID, profile, ref.ItemID, binding.ScopeID, ref.Fingerprint).Scan(&source.Key, &native, &kind, &summary, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return analyzerOwnedSource{}, errAnalyzerOwnerSourceChanged

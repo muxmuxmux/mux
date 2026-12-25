@@ -139,6 +139,19 @@ const (
 	maxJSONBody   = 8 << 20
 )
 
+// Limits of discovery (localsend.md "Protocol").
+const (
+	maxDevices = 500
+	maxAnswers = 32
+)
+
+// answerKey is one device's announcement on one link.
+type answerKey struct {
+	fingerprint, ip string
+	port            int
+	epoch           uint64
+}
+
 // Peer is one running LocalSend device.
 type Peer struct {
 	opt         Options
@@ -149,8 +162,10 @@ type Peer struct {
 	mu      sync.Mutex
 	alias   string
 	devices map[string]*Device
-	in      *inSession
-	pins    map[string]int // wrong PIN tries per sender address
+	// answering holds the announcements being answered now.
+	answering map[answerKey]bool
+	in        *inSession
+	pins      map[string]int // wrong PIN tries per sender address
 
 	ln               net.Listener
 	srv              *http.Server
@@ -222,7 +237,7 @@ func NewPeer(opt Options) (*Peer, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Peer{opt: opt, fingerprint: opt.Identity.Fingerprint(), cert: cert, log: opt.Log, alias: cleanAlias(opt.Alias),
-		devices: map[string]*Device{}, scanSlots: make(chan struct{}, 32), pins: map[string]int{}, ctx: ctx, cancel: cancel,
+		devices: map[string]*Device{}, answering: map[answerKey]bool{}, scanSlots: make(chan struct{}, 32), pins: map[string]int{}, ctx: ctx, cancel: cancel,
 		health: make(chan struct{}, 1), foreground: opt.Foreground}, nil
 }
 
@@ -444,10 +459,24 @@ func (p *Peer) listenMulticast(mc Multicast) {
 			IP: ip, Port: port, Protocol: protocol}, &epoch, false)
 		if in.wantsAnswer() {
 			d := Device{Fingerprint: in.Fingerprint, IP: ip, Port: port, Protocol: protocol}
+			key := answerKey{normFP(d.Fingerprint), ip, port, epoch}
+			// Devices repeat an announcement within seconds; one answer at a time is enough.
+			p.mu.Lock()
+			skip := p.answering[key] || len(p.answering) >= maxAnswers
+			if !skip {
+				p.answering[key] = true
+			}
+			p.mu.Unlock()
+			if skip {
+				continue
+			}
 			p.wg.Add(1)
 			go func() {
 				defer p.wg.Done()
 				p.answer(d, epoch)
+				p.mu.Lock()
+				delete(p.answering, key)
+				p.mu.Unlock()
 			}()
 		}
 	}
@@ -492,6 +521,10 @@ func (p *Peer) sawOnLink(d Device, epoch *uint64, registered bool) {
 		p.mu.Unlock()
 		return
 	}
+	if old == nil && !p.roomForDeviceLocked(d) {
+		p.mu.Unlock()
+		return
+	}
 	if d.Alias == "" && old != nil {
 		d.Alias = old.Alias
 	}
@@ -511,6 +544,27 @@ func (p *Peer) sawOnLink(d Device, epoch *uint64, registered bool) {
 	if changed && p.opt.Events != nil {
 		p.opt.Events.DevicesChanged()
 	}
+}
+
+// roomForDeviceLocked makes room for one more device. At maxDevices it forgets the one heard longest
+// ago, an unproven one first; false means d itself is unproven and every other is proven and nearby.
+func (p *Peer) roomForDeviceLocked(d Device) bool {
+	if len(p.devices) < maxDevices {
+		return true
+	}
+	var oldest string
+	var least *Device
+	for key, o := range p.devices {
+		if least == nil || (o.Authenticated == least.Authenticated && o.LastSeen.Before(least.LastSeen)) ||
+			(!o.Authenticated && least.Authenticated) {
+			oldest, least = key, o
+		}
+	}
+	if least.Authenticated && !d.Authenticated && d.LastSeen.Sub(least.LastSeen) <= p.opt.DeviceTTL {
+		return false
+	}
+	delete(p.devices, oldest)
+	return true
 }
 
 // Devices lists the devices heard recently, by alias.

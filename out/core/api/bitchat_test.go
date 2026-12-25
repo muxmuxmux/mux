@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/base64"
 	"encoding/json"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -29,10 +30,11 @@ func (p *phonePeer) PublicMessage(_ bitchat.PeerInfo, _, text string, _ time.Tim
 	p.public = append(p.public, text)
 	p.mu.Unlock()
 }
-func (p *phonePeer) PrivateMessage(_ bitchat.PeerInfo, _, text string, _ time.Time) {
+func (p *phonePeer) PrivateMessage(_ bitchat.PeerInfo, _, text string, _ time.Time) error {
 	p.mu.Lock()
 	p.private = append(p.private, text)
 	p.mu.Unlock()
+	return nil
 }
 func (p *phonePeer) MessageStatus(id, status, _ string) {
 	p.mu.Lock()
@@ -266,5 +268,52 @@ func TestBitchatStopsWhileItsNodeReportsAnEvent(t *testing.T) {
 	}
 	if st := bitchatStatusOf(t, c); st.Running || st.Nearby != 0 {
 		t.Fatalf("status after the stop: %+v", st)
+	}
+}
+
+// TestBitchatStartRestoresALargeOutbox: a start hands every undelivered private message of the
+// last day to the node's goroutine through its bounded work queue, and that goroutine takes the
+// runtime's lock to report each message a full per-peer outbox drops. A start with more of them
+// than the outbox and the queue hold must not leave the two waiting for each other.
+func TestBitchatStartRestoresALargeOutbox(t *testing.T) {
+	c, _ := newBareCore(t)
+	call(t, c, "bitchat.configure", map[string]any{"enabled": true, "nickname": "Alice"})
+	_, in := c.bitchatNode()
+	id, err := bitchat.NewIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := in.DMConversation(c.ctx, bitchat.PeerInfo{ID: id.PeerID(), Nickname: "Bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The outbox keeps 100 messages a peer and the work queue holds 256.
+	const undelivered, kept = 400, 100
+	first := time.Now().Add(-time.Hour)
+	for i := range undelivered {
+		if _, err = in.Outgoing(c.ctx, conv, "fixture-"+strconv.Itoa(i), "Hello", first.Add(time.Duration(i)*time.Second), "pending"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call(t, c, "bitchat.configure", map[string]any{"enabled": false})
+	started := make(chan string, 1)
+	go func() { started <- callErr(c, "bitchat.configure", map[string]any{"enabled": true}) }()
+	select {
+	case msg := <-started:
+		if msg != "" {
+			t.Fatalf("start: %s", msg)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the start and the node wait for each other while the outbox is restored")
+	}
+	node, _ := c.bitchatNode()
+	node.Peers() // answered by the node's goroutine once it handled every restored message
+	var pending, uncertain int
+	if err = c.Store.DB.QueryRowContext(c.ctx, `SELECT COALESCE(SUM(send_status = 'pending'), 0),
+		COALESCE(SUM(send_status = 'uncertain'), 0) FROM most_item WHERE conversation_id = ?`, conv).Scan(&pending, &uncertain); err != nil {
+		t.Fatal(err)
+	}
+	if pending != kept || uncertain != undelivered-kept {
+		t.Fatalf("after the restore %d are pending and %d uncertain, want %d and %d", pending, uncertain, kept, undelivered-kept)
 	}
 }

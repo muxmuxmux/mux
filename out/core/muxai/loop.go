@@ -312,7 +312,7 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 		}
 		// Only approval resumption can continue the remaining calls in the same response.
 		if p, err := t.runOpenCalls(ctx, st, byName, owners); err != nil || p != nil {
-			if errors.Is(err, context.Canceled) {
+			if err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil) {
 				return t.cancelled(st)
 			}
 			if p != nil {
@@ -458,6 +458,14 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 		if len(calls) == 0 {
 			return res(StatusCompleted, nil, nil)
 		}
+		// Some servers number calls from the start in every response. A result is matched to its call
+		// by ID, so a repeated one would look answered already and its call would never run.
+		used := map[string]bool{"": true}
+		for _, it := range items {
+			if it.Kind == KindToolCall {
+				used[it.CallID] = true
+			}
+		}
 		for i, c := range calls {
 			args, reason := c.Args, ""
 			descriptor, known := byName[c.Tool]
@@ -478,9 +486,10 @@ func (t *Turn) loop(ctx context.Context, rs *resumeState) Result {
 				// A call that wrote no reply keeps its usage on its first tool call.
 				it.Usage = usageOf(done)
 			}
-			if it.CallID == "" {
+			if used[it.CallID] {
 				it.CallID = newID("c_")
 			}
+			used[it.CallID] = true
 			if it.Tool == NotifyMatterTool {
 				if t.matterNoticeArgs == nil {
 					t.matterNoticeArgs = make(map[string]json.RawMessage)

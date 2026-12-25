@@ -29,6 +29,15 @@ class MapsDirectionsTest {
     }
 
     @Test
+    fun pointsNearTheMeridianAndTheEquatorAreWrittenInPlainDecimals() {
+        assertEquals("51.4779,0.0005", MapsTarget(51.4779, 0.0005).destination)
+        assertEquals("geo:0,0?q=-0.0000123,-0.0009", placeUri(MapsTarget(-0.0000123, -0.0009)))
+        assertEquals("geo:51.4779,-0.0002?q=51.4779,-0.0002(Park)", geoLink(51.4779, -0.0002, "Park"))
+        assertEquals("geo:0.0,33.0?q=0.0,33.0", geoLink(0.00000001, 33.0, ""))
+        assertEquals("geo:48.21,16.37?q=48.21,16.37", geoLink(48.21, 16.37, ""))
+    }
+
+    @Test
     fun macOsUsesAppleMaps() {
         assertEquals("maps://?daddr=12%20Example%20Street%2C%20Springfield", appleMapsDirections(home))
     }

@@ -70,3 +70,41 @@ func TestLabelsOnThreadsAndHubFilter(t *testing.T) {
 		t.Fatal("label rows left")
 	}
 }
+
+// Two labels cannot share a name in any capitalisation, for letters outside ASCII too.
+func TestLabelNamesAreUniqueInAnyCapitalisation(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	school, err := s.CreateLabel(ctx, "Škola", "green")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"škola", "ŠKOLA", "Škola"} {
+		if _, err = s.CreateLabel(ctx, name, "red"); err == nil {
+			t.Fatalf("duplicate name %q accepted", name)
+		}
+	}
+	plain, err := s.CreateLabel(ctx, "Skola", "blue")
+	if err != nil {
+		t.Fatalf("a different name was refused: %v", err)
+	}
+	if err = s.UpdateLabel(ctx, plain.ID, "ŠKOLA", "blue"); err == nil {
+		t.Fatal("rename onto an existing name accepted")
+	}
+	if err = s.UpdateLabel(ctx, school.ID, "ŠKOLA", "teal"); err != nil {
+		t.Fatalf("a label could not change its own capitalisation: %v", err)
+	}
+
+	// Labels that already share a name can still be recoloured.
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO most_label (name, color, created_ts, updated_ts) VALUES ('école', 'red', 1, 1), ('École', 'red', 1, 1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _ := res.LastInsertId()
+	if err = s.UpdateLabel(ctx, second, "École", "purple"); err != nil {
+		t.Fatalf("recolouring a label that keeps its name: %v", err)
+	}
+	if l, _ := s.GetLabel(ctx, second); l == nil || l.Color != "purple" {
+		t.Fatalf("label = %+v", l)
+	}
+}

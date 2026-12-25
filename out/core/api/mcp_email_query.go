@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -73,9 +74,13 @@ func relativeAge(v string) (time.Duration, bool) {
 	if m == nil {
 		return 0, false
 	}
-	n, _ := strconv.Atoi(m[1])
+	n, err := strconv.ParseInt(m[1], 10, 64)
 	unit := map[string]time.Duration{"h": time.Hour, "d": 24 * time.Hour, "w": 7 * 24 * time.Hour,
 		"m": 30 * 24 * time.Hour, "y": 365 * 24 * time.Hour}[m[2]]
+	// An age too long to count as a duration bounds nothing.
+	if err != nil || n > int64(math.MaxInt64/unit) {
+		return 0, false
+	}
 	return time.Duration(n) * unit, true
 }
 

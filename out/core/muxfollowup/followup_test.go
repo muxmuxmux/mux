@@ -133,6 +133,11 @@ func TestCreateRelativeAndWallTimes(t *testing.T) {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
+	// So many minutes that the duration would wrap around to 26 seconds.
+	if fu, err := f.svc.Create(context.Background(), profile, "turn_1", "remind me later to stretch",
+		Request{When: When{InMinutes: intp(307445735)}}); err == nil {
+		t.Errorf("accepted a delay of centuries: %+v", fu)
+	}
 	if len(f.events) != 6 || f.events[0].Kind != "created" {
 		t.Fatalf("events: %d", len(f.events))
 	}

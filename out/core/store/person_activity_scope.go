@@ -26,6 +26,10 @@ func (s *Store) profileConversationsJSON(ctx context.Context, profileID string) 
 	return string(raw), err
 }
 
+// inProfileConversations narrows personActivityScope to the conversations of a JSON array. The unary
+// plus leaves the person's own chats and messages to find the items, not every chat of the profile.
+const inProfileConversations = ` AND +it.conversation_id IN (SELECT value FROM json_each(?))`
+
 // ScopedPersonActivity is PersonActivity narrowed to the conversations in profileID: All activity
 // in a profile shows only what happened in that profile's conversations.
 func (s *Store) ScopedPersonActivity(ctx context.Context, personID int64, profileID string, q TimelineQuery) ([]*TimelineEntry, error) {
@@ -36,7 +40,7 @@ func (s *Store) ScopedPersonActivity(ctx context.Context, personID int64, profil
 	if err != nil {
 		return nil, err
 	}
-	return s.personActivity(ctx, `(`+personActivityScope+`) AND it.conversation_id IN (SELECT value FROM json_each(?))`,
+	return s.personActivity(ctx, `(`+personActivityScope+`)`+inProfileConversations,
 		[]any{personID, personID, personID, scope}, q)
 }
 
@@ -49,7 +53,7 @@ func (s *Store) ScopedPersonActivityNetworks(ctx context.Context, personID int64
 	if err != nil {
 		return nil, err
 	}
-	return s.personActivityNetworks(ctx, `(`+personActivityScope+`) AND it.conversation_id IN (SELECT value FROM json_each(?))`,
+	return s.personActivityNetworks(ctx, `(`+personActivityScope+`)`+inProfileConversations,
 		[]any{personID, personID, personID, scope})
 }
 

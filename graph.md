@@ -423,9 +423,15 @@ story view receipts enabled and Incognito off.
   event. Facebook's "<Name> is going to <event>" gives that person's `attends`.
 - **Calendar feeds**: the user pastes an ICS link (Settings → Graph → Calendar feeds → Add). The
   core fetches it hourly with `If-Modified-Since`, from that host only, and reads its events of the
-  coming 30 days: title, time, place, link and attendees. An attendee email matches saved email
+  coming 30 days: title, time, place, link and attendees. The hourly fetch is a poll
+  ([battery.md](battery.md#polls)): it runs at the passes the wake policy allows, and a new feed is
+  fetched when it is added. The day's first fetch reads the whole feed again, so an event the 30 days
+  have just reached is read from a feed that did not change. A redirect to another host is not
+  followed: the feed shows the link it was sent to, which the user can add instead. A time without a
+  zone, or in a zone the phone does not know, is read in the phone's zone. An attendee email matches saved email
   identities and contact-card addresses when they resolve to a single person. A repeating event
-  counts by its first instance. Removing a feed deletes what it gave.
+  counts by its first instance. A cancelled event is left out, and an event that two feeds list is
+  one event. Removing a feed deletes what it gave.
 - **Crossing with people.** An event is one `event` entity, keyed by its link or by its title and
   day. Its people are everyone with an `attends` claim on it, everyone attending its calendar event
   and attendees of a feed's event. Each upcoming event (the coming 7 days) that a person attends is

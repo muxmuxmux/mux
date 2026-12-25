@@ -67,6 +67,8 @@ type Engine struct {
 
 	suggestions      []*Suggestion
 	groupSuggestions []*GroupSuggestion
+	// unreported is what a recomputation that failed halfway had written; the next one reports it.
+	unreported *Change
 	// marketplaceOnly is swapped whole at each recomputation, so reading it never waits for one.
 	marketplaceOnly       atomic.Pointer[map[int64]bool]
 	nameChoices           atomic.Pointer[map[int64]NameChoice]
@@ -751,28 +753,46 @@ func (e *Engine) Recompute(ctx context.Context) (*Change, error) {
 }
 
 func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
+	change := &Change{}
+	if p := e.unreported; p != nil {
+		*change = *p
+	}
+	if err := e.recomputeInto(ctx, change); err != nil {
+		e.unreported = change
+		return nil, err
+	}
+	e.unreported = nil
+	return change, nil
+}
+
+// recomputeInto adds what a recomputation changes to change, also when a later step of it fails.
+func (e *Engine) recomputeInto(ctx context.Context, change *Change) error {
 	t0 := time.Now()
 	settings, err := e.s.SuggestionSettings(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("suggestion settings: %w", err)
+		return fmt.Errorf("suggestion settings: %w", err)
 	}
 	snap, err := e.load(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("load people: %w", err)
+		return fmt.Errorf("load people: %w", err)
 	}
 	tLoad := time.Since(t0)
 	g := group(snap.members, snap.ops)
 	plans, err := e.plan(ctx, snap, g)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	e.logoTargets, e.domainPersons, e.domainPersonal = snap.logoTargets, snap.logos.DomainPersons, snap.logos.DomainPersonal
 	e.personal = snap.personal
-	change := &Change{Identities: len(snap.idents)}
+	change.Identities = len(snap.idents)
 	t1 := time.Now()
-	if change.Persons, err = e.writePersons(ctx, snap, g, plans, change); err != nil {
-		return nil, fmt.Errorf("write persons: %w", err)
+	avatars := change.Avatars
+	persons, err := e.writePersons(ctx, snap, g, plans, change)
+	if err != nil {
+		change.Avatars = avatars // nothing was written
+		return fmt.Errorf("write persons: %w", err)
 	}
+	change.Persons = change.Persons || persons
 	personOf := map[int64]int64{} // identity ID → person ID
 	selfPersons := map[int64]bool{}
 	nameChoices := map[int64]NameChoice{}
@@ -792,25 +812,28 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	}
 	mailChanged, err := e.syncMarkedMail(ctx, snap)
 	if err != nil {
-		return nil, fmt.Errorf("marked mail: %w", err)
+		return fmt.Errorf("marked mail: %w", err)
 	}
+	change.Activities = change.Activities || mailChanged
 	change.Write = time.Since(t1)
 	t1 = time.Now()
 	tc := time.Now()
-	if change.Conversations, change.Activities, err = e.classify(ctx, snap, plans, personOf, selfPersons); err != nil {
-		return nil, fmt.Errorf("classify threads: %w", err)
+	conversations, activities, err := e.classify(ctx, snap, plans, personOf, selfPersons)
+	if err != nil {
+		return fmt.Errorf("classify threads: %w", err)
 	}
+	change.Conversations = append(change.Conversations, conversations...)
+	change.Activities = change.Activities || activities
 	tThreads := time.Since(tc)
 	tc = time.Now()
 	groupChanged, groupSugg, err := e.groupThreads(ctx, snap, personOf, selfPersons)
 	tGroups := time.Since(tc)
 	if err != nil {
-		return nil, fmt.Errorf("merge groups: %w", err)
+		return fmt.Errorf("merge groups: %w", err)
 	}
 	change.Conversations = append(change.Conversations, groupChanged...)
-	change.Activities = change.Activities || mailChanged
 	if snap.marketplaceOnly, err = e.loadMarketplaceOnly(ctx); err != nil {
-		return nil, fmt.Errorf("marketplace identities: %w", err)
+		return fmt.Errorf("marketplace identities: %w", err)
 	}
 	mp := snap.marketplaceOnly
 	e.marketplaceOnly.Store(&mp)
@@ -822,13 +845,16 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	if e.DiscoveryExcluded != nil {
 		excluded = e.DiscoveryExcluded(ctx)
 	}
-	sugg := e.suggest(ctx, snap, g, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	sugg, err := e.suggest(ctx, snap, g, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	if err != nil {
+		return fmt.Errorf("suggest people: %w", err)
+	}
 	change.Suggest = time.Since(t1)
 	change.Load = tLoad
-	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)
+	change.SuggestionsChanged = change.SuggestionsChanged || !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)
 	e.suggestions = sugg
 	e.groupSuggestions = groupSugg
-	return change, nil
+	return nil
 }
 
 // plan assigns each group a person ID (keeping the old ID of the person that held most of its

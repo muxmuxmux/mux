@@ -105,10 +105,12 @@ func (a *Account) Invitations(ctx context.Context) ([]Invitation, error) {
 	}
 	var orgs []apiOrgMembership
 	resp, err = a.client.GetJSON(ctx, "/user/memberships/orgs?state=pending&per_page=100", in.OrgETag, &orgs)
-	if err != nil {
+	var apiErr *APIError
+	refused := errors.As(err, &apiErr) && apiErr.unreadable() // a token without read:org still lists repositories
+	if err != nil && !refused {
 		return nil, err
 	}
-	if !resp.NotModified {
+	if !refused && !resp.NotModified {
 		in.Orgs = in.Orgs[:0]
 		for _, m := range orgs {
 			if m.State != "pending" || m.Organization.Login == "" {

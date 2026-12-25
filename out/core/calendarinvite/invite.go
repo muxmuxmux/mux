@@ -191,6 +191,7 @@ func unfold(raw []byte, max int) []string {
 	if len(raw) > max || bytes.IndexByte(raw, 0) >= 0 {
 		return nil
 	}
+	raw = bytes.TrimPrefix(raw, []byte("\ufeff")) // the byte order mark Windows programs write
 	var lines []string
 	var logical []byte
 	haveLine := false

@@ -37,7 +37,9 @@ func TestStretchedKeepaliveCatchUp(t *testing.T) {
 		}
 	}
 	room := RoomIDFor("fake", key)
-	native := func(msgID string) string { return string(DeterministicEventID(room, key, networkid.MessageID(msgID), "")) }
+	native := func(msgID string) string {
+		return string(DeterministicEventID(room, key, networkid.MessageID(msgID), ""))
+	}
 
 	// Before the drop: a live message notifies.
 	start := time.Now().Add(-9 * time.Minute)

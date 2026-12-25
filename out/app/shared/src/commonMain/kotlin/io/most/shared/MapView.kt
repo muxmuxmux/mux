@@ -151,9 +151,11 @@ fun MapView(camera: MapCamera, services: DeviceServices, modifier: Modifier = Mo
     }
 }
 
+private val GeoUriPoint = Regex("^geo:(-?\\d+(?:\\.\\d+)?),(-?\\d+(?:\\.\\d+)?)")
+
 /** Reads latitude and longitude from a geo: URI ("geo:48.1,17.1;u=35"), or null. */
 fun parseGeoUri(uri: String): Pair<Double, Double>? {
-    val m = Regex("^geo:(-?\\d+(?:\\.\\d+)?),(-?\\d+(?:\\.\\d+)?)").find(uri.trim()) ?: return null
+    val m = GeoUriPoint.find(uri.trim()) ?: return null
     val lat = m.groupValues[1].toDoubleOrNull() ?: return null
     val lng = m.groupValues[2].toDoubleOrNull() ?: return null
     return if (lat in -90.0..90.0 && lng in -180.0..180.0) lat to lng else null
@@ -161,6 +163,7 @@ fun parseGeoUri(uri: String): Pair<Double, Double>? {
 
 /** The map link that opens a point in the phone's maps app. */
 fun geoLink(lat: Double, lng: Double, label: String): String {
-    val q = label.replace(Regex("[()]"), " ").trim()
-    return "geo:$lat,$lng?q=$lat,$lng" + if (q.isNotEmpty()) "(${q.replace(" ", "+")})" else ""
+    val q = label.replace(MapLabelParens, " ").trim()
+    val point = mapsPoint(lat, lng)
+    return "geo:$point?q=$point" + if (q.isNotEmpty()) "(${q.replace(" ", "+")})" else ""
 }

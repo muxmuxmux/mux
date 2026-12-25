@@ -123,10 +123,11 @@ fun selfCandidateNote(c: SelfAddress): String = when {
 @Composable
 fun MyAddressesPage(api: Api) {
     var data by remember { mutableStateOf<SelfAddresses?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     suspend fun load() {
-        data = try { api.selfAddresses() } catch (e: Exception) { e.rethrowCancellation(); error = e.message; data }
+        try { data = api.selfAddresses(); loadError = null } catch (e: Exception) { e.rethrowCancellation(); loadError = e.message }
     }
     LaunchedEffect(api) {
         load()
@@ -139,7 +140,7 @@ fun MyAddressesPage(api: Api) {
         "Mail sent from them counts as yours.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+    (error ?: loadError)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
     val d = data
     if (d == null) {
         Text("Loading…", modifier = Modifier.padding(16.dp))

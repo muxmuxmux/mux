@@ -399,7 +399,7 @@ func (s Spec) Validate() error {
 	if s.Limits.DailyRuns < 1 || s.Limits.DailyRuns > MaxDailyRuns {
 		return invalid("daily_run_limit", map[string]any{"limit": MaxDailyRuns})
 	}
-	if s.Limits.CooldownSeconds < 0 || time.Duration(s.Limits.CooldownSeconds)*time.Second > maxCooldown {
+	if s.Limits.CooldownSeconds < 0 || s.Limits.CooldownSeconds > int(maxCooldown/time.Second) {
 		return invalid("cooldown_range", nil)
 	}
 	if s.OneShot && s.ExpiresAt == nil {

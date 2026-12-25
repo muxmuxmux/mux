@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/png"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -461,6 +462,29 @@ func TestPeoplePassReadsProfilesAgainAfterAServerError(t *testing.T) {
 	}
 }
 
+// GitHub refusing a whole profile query says nothing about its logins: the pass goes on without
+// them and the next one reads them, rather than none for a week.
+func TestPeoplePassReadsProfilesNextTimeAfterARefusedQuery(t *testing.T) {
+	ctx := context.Background()
+	pf := newPeopleFixture(t)
+	pf.gh.People.ProfilesRefused = 1
+	if err := pf.acc.PeoplePass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := pf.s.SourceState(ctx, pf.acc.ID(), "gh/user/bob"); v != "" {
+		t.Fatalf("a profile GitHub did not answer was marked read: %s", v)
+	}
+	if last := pf.acc.loadPass(ctx).Last; last == nil || last.Errors != 1 {
+		t.Fatalf("pass after a refused query = %+v", last)
+	}
+	if err := pf.acc.PeoplePass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if bob := pf.identity(t, "bob"); bob.DisplayName != "Bob Example" {
+		t.Fatalf("bob's profile was not read by the next pass: %+v", bob)
+	}
+}
+
 // The pass's summaries belong to the goroutine running the pass. The inbox looks profiles up on
 // its own goroutine through the same code: beside a running pass it counts nothing into them.
 func TestInboxProfileLookupLeavesThePassSummaryAlone(t *testing.T) {
@@ -476,5 +500,47 @@ func TestInboxProfileLookupLeavesThePassSummaryAlone(t *testing.T) {
 	}
 	if s := running.Steps[0]; len(s.Counts) != 0 || len(s.Skips) != 0 {
 		t.Fatalf("the inbox's lookup counted into the pass's step: %+v", s)
+	}
+}
+
+// The inbox, the pass and a contact's refresh link emails at the same time, and the user can tick
+// two teams quickly: each change of the shared row keeps the others'.
+func TestConcurrentEmailLinksAndTeamRulesAreAllKept(t *testing.T) {
+	ctx := context.Background()
+	f := newAliceFixture(t)
+	const n = 24
+	var wg sync.WaitGroup
+	errs := make(chan error, 2*n)
+	for i := 0; i < n; i++ {
+		login := fmt.Sprintf("user%d", i)
+		id, _, err := f.s.EnsureIdentity(ctx, Network, login, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, err := f.acc.addEmailKey(ctx, id, login, login+"@example.com")
+			errs <- err
+		}()
+		go func() {
+			defer wg.Done()
+			errs <- f.acc.SetTeamMention(ctx, "example-org", login, true)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string][]string{}
+	if _, err := f.s.SourceStateJSON(ctx, f.acc.ID(), emailsKey, &seen); err != nil || len(seen) != n {
+		t.Fatalf("%d of %d emails kept, %v", len(seen), n, err)
+	}
+	rules, err := f.acc.teamRules(ctx)
+	if err != nil || len(rules["example-org"].Teams) != n {
+		t.Fatalf("%d of %d team rules kept, %v", len(rules["example-org"].Teams), n, err)
 	}
 }

@@ -15,14 +15,14 @@ func rosterStore(t *testing.T) (*Store, context.Context) {
 func TestApplyRosterHistory(t *testing.T) {
 	st, ctx := rosterStore(t)
 	ids := map[string]int64{}
-	for _, n := range []string{"421905000101", "421905000102", "421905000103"} {
+	for _, n := range []string{"16135550101", "16135550102", "16135550103"} {
 		id, _, err := st.EnsureIdentity(ctx, "whatsapp", n, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids[n] = id
 	}
-	a, b, c := ids["421905000101"], ids["421905000102"], ids["421905000103"]
+	a, b, c := ids["16135550101"], ids["16135550102"], ids["16135550103"]
 	read := func(now int64, full bool, groups ...RosterGroup) {
 		t.Helper()
 		if err := st.ApplyRoster(ctx, RosterRead{AccountID: "whatsapp:1", Groups: groups, Full: full, Now: now}); err != nil {
@@ -77,7 +77,7 @@ func TestRosterUpgradeFromV57(t *testing.T) {
 	if err := s.upgradeTo(ctx, 57); err != nil {
 		t.Fatal(err)
 	}
-	id, _, err := s.EnsureIdentity(ctx, "whatsapp", "421905000101", "")
+	id, _, err := s.EnsureIdentity(ctx, "whatsapp", "16135550101", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,8 +134,8 @@ func TestGraphKnownPeopleRosterGroups(t *testing.T) {
 		}
 		return id, pid
 	}
-	cousin, cousinP := member("4219050002")
-	stranger, strangerP := member("4219050003")
+	cousin, cousinP := member("16135550102")
+	stranger, strangerP := member("16135550103")
 	err := s.ApplyRoster(ctx, RosterRead{AccountID: "whatsapp:1", Now: 1, Groups: []RosterGroup{
 		{NativeID: "family", Size: 8, Members: []int64{cousin}},
 		{NativeID: "town", Size: 400, Members: []int64{stranger}},
@@ -209,8 +209,8 @@ func TestRosterRunTouchAndLeave(t *testing.T) {
 // roster read keeps the counts.
 func TestApplyRosterActivity(t *testing.T) {
 	s, ctx := rosterStore(t)
-	a, _, _ := s.EnsureIdentity(ctx, "whatsapp", "421905000101", "")
-	b, _, _ := s.EnsureIdentity(ctx, "whatsapp", "421905000102", "")
+	a, _, _ := s.EnsureIdentity(ctx, "whatsapp", "16135550101", "")
+	b, _, _ := s.EnsureIdentity(ctx, "whatsapp", "16135550102", "")
 	err := s.ApplyRosterActivity(ctx, "whatsapp:1", []RosterActivity{{NativeID: "old@g.us", Members: []RosterMemberActivity{
 		{IdentityID: a, Messages: 12, FirstTS: 1000, LastTS: 5000},
 		{IdentityID: b, Messages: 3, FirstTS: 2000, LastTS: 3000},

@@ -88,20 +88,18 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 	days := make([][]Card, Days+1)
 	birthdaySoon := map[int64]time.Time{}
 
-	if g.SourceOn(ctx, SourceContacts) {
-		cards, err := g.dateCards(ctx, day0, hidden)
-		if err != nil {
-			return nil, err
+	dates, err := g.dateCards(ctx, day0, hidden)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range dates {
+		if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
+			continue
 		}
-		for _, c := range cards {
-			if s, ok := states[c.Key]; ok && s.hides(nowMS, 0) {
-				continue
-			}
-			off := dayOffset(day0, c.TS, loc)
-			days[off] = append(days[off], c)
-			if c.Kind == KindBirthday {
-				birthdaySoon[c.Person.ID] = time.UnixMilli(c.TS).In(loc)
-			}
+		off := dayOffset(day0, c.TS, loc)
+		days[off] = append(days[off], c)
+		if c.Kind == KindBirthday {
+			birthdaySoon[c.Person.ID] = time.UnixMilli(c.TS).In(loc)
 		}
 	}
 	if g.SourceOn(ctx, SourceCalendar) {
@@ -301,8 +299,11 @@ func isLeap(y int) bool { return y%4 == 0 && (y%100 != 0 || y%400 == 0) }
 // dateCards are the birthdays and anniversaries of today and the coming 7 days.
 func (g *Graph) dateCards(ctx context.Context, day0 time.Time, hidden map[string]bool) ([]Card, error) {
 	claims, err := g.activeClaims(ctx, []string{PredBornOn, PredAnniversaryOn}, nil)
-	if err != nil || len(claims) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if claims = g.ofSourcesOn(ctx, claims); len(claims) == 0 {
+		return nil, nil
 	}
 	nets := map[string]bool{}
 	for _, c := range claims {
@@ -498,6 +499,9 @@ func (g *Graph) upcomingEvents(ctx context.Context, day0, now time.Time) ([]upco
 		}
 	}
 	prow.Close()
+	if err = prow.Err(); err != nil {
+		return nil, nil, nil, err
+	}
 	ps, err := g.loadPeople(ctx, personIDs, nil)
 	if err != nil {
 		return nil, nil, nil, err

@@ -365,3 +365,65 @@ func TestRecentlyNamesEachFactsPerson(t *testing.T) {
 		t.Fatalf("recent %v (alice %d, bob %d)", got, alice, bob)
 	}
 }
+
+// TestBirthdayWishesNameTheOtherPerson: a wish in a chat that lists the user's own ghost beside the
+// other person gives that person the birthday, never the user; with two others, nobody.
+func TestBirthdayWishesNameTheOtherPerson(t *testing.T) {
+	f := newFixture(t)
+	me := f.person("Me Example", "engaged", "whatsapp/aa-me")
+	if _, err := f.st.DB.Exec(`UPDATE most_person SET is_self = 1 WHERE id = ?`, me); err != nil {
+		t.Fatal(err)
+	}
+	ben := f.person("Ben Kral", "engaged", "whatsapp/ben")
+	f.person("Alice Example", "engaged", "whatsapp/alice")
+	f.person("Bob Example", "engaged", "whatsapp/bob")
+	for _, y := range []int{2024, 2025} {
+		f.msg("dm-ben", []string{"whatsapp/aa-me", "whatsapp/ben"}, "", "Happy birthday!", time.Date(y, 11, 25, 10, 0, 0, 0, f.loc))
+		f.msg("two", []string{"whatsapp/alice", "whatsapp/bob"}, "", "Happy birthday!", time.Date(y, 11, 26, 10, 0, 0, 0, f.loc))
+	}
+	f.on()
+	f.scan()
+	cards := f.cards(KindBirthday)
+	if len(cards) != 1 || cards[0].Person.ID != ben || cards[0].Day != "2026-11-25" {
+		t.Fatalf("birthdays %+v", cards)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_claim WHERE predicate = 'born_on'`); n != 1 {
+		t.Fatalf("%d birthday claims", n)
+	}
+}
+
+// TestUnreadableMetaIsAnError: a kept value that cannot be read is an error, not an absent one, so
+// a pass that builds on it stops instead of replacing it.
+func TestUnreadableMetaIsAnError(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	db, err := f.g.conn(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := metaGetTx(f.ctx, db, "wish/none"); v != "" || err != nil {
+		t.Fatalf("absent value %q, %v", v, err)
+	}
+	if _, err = db.Exec(`ALTER TABLE g_meta RENAME TO g_meta_away`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = metaGetTx(f.ctx, db, "wish/none"); err == nil {
+		t.Fatal("an unreadable value reads as absent")
+	}
+}
+
+// TestTrimPlaceKeepsTheWholeName: the rest of a sentence is cut off a place's name exactly, also
+// when the name has a letter whose lower case is longer or shorter.
+func TestTrimPlaceKeepsTheWholeName(t *testing.T) {
+	for in, want := range map[string]string{
+		"Lisbon last month":    "Lisbon",
+		"Vienna And I love it": "Vienna",
+		"New York.":            "New York",
+		"İstanbul and love it": "İstanbul",
+		"ȺȺȺ in spring":        "ȺȺȺ",
+	} {
+		if got := trimPlace(in); got != want {
+			t.Errorf("trimPlace(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -49,7 +49,7 @@ func postForm(ctx context.Context, endpoint string, form url.Values, v any) erro
 		return err
 	}
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("GitHub answered %d", resp.StatusCode)
+		return &APIError{Status: resp.StatusCode}
 	}
 	return json.Unmarshal(data, v)
 }
@@ -104,6 +104,9 @@ func PollDeviceToken(ctx context.Context, loginBase, clientID string, dc *Device
 		}
 		err := postForm(ctx, loginBase+"/login/oauth/access_token", url.Values{"client_id": {clientID}, "device_code": {dc.DeviceCode},
 			"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}}, &out)
+		if unanswered(ctx, err) {
+			continue // the code stays valid: ask again at the next interval
+		}
 		if err != nil {
 			return "", err
 		}

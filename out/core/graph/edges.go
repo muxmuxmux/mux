@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -449,7 +450,8 @@ func (g *Graph) networkOfProfile(ctx context.Context, profileID string) (*networ
 			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 			n.orgs[display[key]] = ids
 		}
-		for org, members := range n.orgs {
+		for _, org := range slices.Sorted(maps.Keys(n.orgs)) {
+			members := n.orgs[org]
 			for i := range members {
 				for j := i + 1; j < len(members); j++ {
 					link(members[i], members[j], EdgeOrg, 1.5, 1.5, org)
@@ -522,7 +524,8 @@ type Connection struct {
 
 var kindOrderEdge = []string{EdgeFamily, EdgeHousehold, EdgeLabel, EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread, EdgeGHThread}
 
-func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
+// describeEdge says a link in words; loc is the zone whose calendar its months are in.
+func describeEdge(e *edge, loc *time.Location) (string, []EdgeKind, []Evidence) {
 	var parts []string
 	var kinds []EdgeKind
 	var why []Evidence
@@ -557,7 +560,7 @@ func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 		case EdgePhoto:
 			line := plural(k.Count, "photo", "photos") + " together"
 			if k.Last > 0 {
-				line += ", last in " + time.UnixMilli(k.Last).Format("Jan 2006")
+				line += ", last in " + monthYear(k.Last, loc)
 			}
 			parts = append(parts, line)
 			for _, ev := range k.Evidence {
@@ -631,12 +634,13 @@ func (g *Graph) Connections(ctx context.Context, personID int64, limit int) ([]C
 	if limit > 0 {
 		es = firstEdges(es, limit)
 	}
+	loc := g.loc()
 	for _, e := range es {
 		other := e.a
 		if other == personID {
 			other = e.b
 		}
-		line, kinds, why := describeEdge(e)
+		line, kinds, why := describeEdge(e, loc)
 		out = append(out, Connection{Person: *n.persons[other], Weight: math.Round(e.weight*10) / 10, Line: line, Kinds: kinds, Why: why})
 	}
 	return out, nil
@@ -692,12 +696,11 @@ func (g *Graph) Circles(ctx context.Context) (*CirclesResult, error) {
 	for _, id := range nodes {
 		byLabel[label[id]] = append(byLabel[label[id]], id)
 	}
-	strength := func(id int64) float64 {
-		s := 0.0
+	strength := map[int64]float64{}
+	for _, id := range nodes {
 		for _, e := range n.adj[id] {
-			s += e.weight
+			strength[id] += e.weight
 		}
-		return s
 	}
 	var labels []int64
 	for l, members := range byLabel {
@@ -716,7 +719,7 @@ func (g *Graph) Circles(ctx context.Context) (*CirclesResult, error) {
 	hs, _, _ := g.homes(ctx, hidden)
 	for _, l := range labels {
 		members := byLabel[l]
-		sort.SliceStable(members, func(i, j int) bool { return strength(members[i]) > strength(members[j]) })
+		sort.SliceStable(members, func(i, j int) bool { return strength[members[i]] > strength[members[j]] })
 		in := map[int64]bool{}
 		for _, m := range members {
 			in[m] = true
@@ -862,23 +865,43 @@ func communities(ctx context.Context, nodes []int64, edges map[pair]*edge, resol
 		a[e.b] += w
 	}
 	members := map[int64][]int64{}
-	for _, id := range nodes {
+	at := make(map[int64]int, len(nodes))
+	for i, id := range nodes {
 		members[id] = []int64{id}
+		at[id] = i
+	}
+	// partners[at[i]] is the later community j whose merge with i raises modularity most, and by
+	// how much; none has j 0. A merge changes only the pairs of the merged community, so the other
+	// communities keep theirs.
+	type partner struct {
+		j  int64
+		dq float64
+	}
+	partners := make([]partner, len(nodes))
+	choose := func(i int64) {
+		var p partner
+		for j, w := range ew[i] {
+			if j <= i {
+				continue
+			}
+			dq := 2 * (w - resolution*a[i]*a[j])
+			if dq > p.dq || (dq == p.dq && j < p.j) {
+				p = partner{j, dq}
+			}
+		}
+		partners[at[i]] = p
+	}
+	for _, id := range nodes {
+		choose(id)
 	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		bi, bj, best := int64(0), int64(0), 0.0
-		for i, row := range ew {
-			for j, w := range row {
-				if j <= i {
-					continue
-				}
-				dq := 2 * (w - resolution*a[i]*a[j])
-				if dq > best || (dq == best && (i < bi || (i == bi && j < bj))) {
-					bi, bj, best = i, j, dq
-				}
+		for i, id := range nodes {
+			if p := partners[i]; p.dq > best || (p.dq == best && id < bi) {
+				bi, bj, best = id, p.j, p.dq
 			}
 		}
 		if best <= 1e-12 {
@@ -899,6 +922,24 @@ func communities(ctx context.Context, nodes []int64, edges map[pair]*edge, resol
 		delete(a, bj)
 		members[bi] = append(members[bi], members[bj]...)
 		delete(members, bj)
+		partners[at[bj]] = partner{}
+		choose(bi)
+		for k, w := range ew[bi] {
+			p := partners[at[k]]
+			if k > bi {
+				if p.j == bj {
+					choose(k)
+				}
+				continue
+			}
+			dq := 2 * (w - resolution*a[k]*a[bi])
+			switch {
+			case dq > p.dq || (dq == p.dq && bi <= p.j):
+				partners[at[k]] = partner{bi, dq}
+			case p.j == bi || p.j == bj:
+				choose(k)
+			}
+		}
 	}
 	for root, ms := range members {
 		low := root

@@ -3,6 +3,7 @@ package toolbroker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"sort"
 	"time"
@@ -106,6 +107,7 @@ func (b *Broker) claimRequest(c *Call, ss *session, wait bool) (*Result, string,
 	busy := func() *Result {
 		return &Result{Tool: c.Tool, Error: Errorf(ErrBusy, "this request is already in progress")}
 	}
+	b.expireDue()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, e := b.lookupLocked(Principal{key: c.key, epoch: c.epoch}); e != nil {
@@ -118,7 +120,6 @@ func (b *Broker) claimRequest(c *Call, ss *session, wait bool) (*Result, string,
 		if p.argsDigest != binding.argsDigest || p.Tool != binding.tool {
 			return mismatch(), "", nil
 		}
-		b.expireLocked(p, b.opts.Now())
 		if !p.automatic && !wait {
 			return &Result{Tool: c.Tool, Proposal: p.ref()}, p.ID, nil
 		}
@@ -127,7 +128,8 @@ func (b *Broker) claimRequest(c *Call, ss *session, wait bool) (*Result, string,
 			if b.waiters[p.ID] != nil {
 				return &Result{Tool: c.Tool, Error: Errorf(ErrApprovalRequired, "this request is already waiting for the user's decision")}, p.ID, nil
 			}
-			b.waiters[p.ID] = make(chan decision, 1)
+			c.waiter = make(chan decision, 1)
+			b.waiters[p.ID] = c.waiter
 			return &Result{Tool: c.Tool, Proposal: p.ref()}, p.ID, nil
 		case OpExecuted, OpFailed, OpStale:
 			if p.Outcome == nil {
@@ -166,22 +168,16 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wai
 	}
 	argsDigest := canonicalDigest(c.Args)
 
+	b.expireDue()
 	b.mu.Lock()
-	pending := 0
 	now := b.opts.Now()
-	for _, p := range b.proposals {
-		b.expireLocked(p, now)
-		if p.key == c.key && (p.State == OpPending || p.State == OpApproved) {
-			pending++
-		}
-	}
-	if pending >= ss.limits.MaxPending {
-		b.mu.Unlock()
-		return fail(Errorf(ErrRateLimited, "too many proposals awaiting review"))
-	}
+	full := b.reviewsFullLocked(c.key, ss)
 	b.mu.Unlock()
+	if full != nil {
+		return fail(full)
+	}
 
-	rv, err := safePrepare(ctx, t, c)
+	rv, err := b.prepare(ctx, t, c)
 	if err != nil {
 		return fail(AsError(err))
 	}
@@ -211,13 +207,20 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wai
 		b.mu.Unlock()
 		return fail(err)
 	}
+	// Another call of this session may have added a review while this one was prepared.
+	if full := b.reviewsFullLocked(c.key, ss); full != nil {
+		b.mu.Unlock()
+		return fail(full)
+	}
 	b.proposals[p.ID] = p
 	if c.RequestID != "" {
 		ss.requests[c.RequestID] = p.ID
 	}
 	if wait {
-		// Registered with the proposal, so a decision can never arrive before anyone waits for it.
-		b.waiters[p.ID] = make(chan decision, 1)
+		// Registered with the proposal, and kept by the call, so a decision that arrives before the
+		// call starts to wait is still its to carry out.
+		c.waiter = make(chan decision, 1)
+		b.waiters[p.ID] = c.waiter
 	}
 	snap := p.snapshot()
 	b.mu.Unlock()
@@ -228,6 +231,20 @@ func (b *Broker) propose(ctx context.Context, t *Tool, c *Call, ss *session, wai
 	r := &Result{Tool: t.Name, Proposal: snap.ref()}
 	_ = r.SetData(map[string]any{"status": "waiting_for_user", "operation_id": p.ID})
 	return r, p.ID
+}
+
+// reviewsFullLocked refuses another review when the session already has its most open ones.
+func (b *Broker) reviewsFullLocked(key string, ss *session) *Error {
+	open := 0
+	for _, p := range b.proposals {
+		if p.key == key && (p.State == OpPending || p.State == OpApproved) {
+			open++
+		}
+	}
+	if open >= ss.limits.MaxPending {
+		return Errorf(ErrRateLimited, "too many proposals awaiting review")
+	}
+	return nil
 }
 
 // decision is what a waiting call learns: an approval ref, or the state that ended the wait.
@@ -251,7 +268,7 @@ func (b *Broker) signalLocked(id string, d decision) {
 // action's real outcome (mcp-server.md "Actions and approvals"). An approved action runs here.
 func (b *Broker) await(ctx context.Context, t *Tool, c *Call, id string) (*Result, string) {
 	b.mu.Lock()
-	ch := b.waiters[id]
+	ch := c.waiter
 	p := b.proposals[id]
 	b.mu.Unlock()
 	if ch == nil || p == nil {
@@ -275,6 +292,7 @@ func (b *Broker) await(ctx context.Context, t *Tool, c *Call, id string) (*Resul
 	case d.ref != "":
 		// The user approved: run it even if the caller has gone, so the outcome is never unknown
 		// to Mux; the caller learns it from the operation status.
+		c.deadline = b.callDeadline(c.Source) // the user's time to decide was not Mux's work
 		return b.executeRef(context.WithoutCancel(ctx), t, c, d.ref)
 	case d.state == OpDeclined:
 		return &Result{Tool: t.Name, Error: Errorf(ErrDenied, "the user declined; nothing was done")}, id
@@ -303,7 +321,11 @@ func (b *Broker) endWait(id string, ch chan decision, state OpState) decision {
 		snap = p.snapshot()
 	}
 	b.mu.Unlock()
-	if snap != nil {
+	switch {
+	case snap == nil:
+	case state == OpExpired:
+		b.reportExpired([]*Proposal{snap})
+	default:
 		b.notifyProposals([]*Proposal{snap})
 	}
 	return decision{state: state}
@@ -348,6 +370,39 @@ func reviewDigest(args json.RawMessage, rv *Review) string {
 	return canonicalDigest(args, parts...)
 }
 
+// callDeadline is when Mux's own work on a call starting now must end, or zero for no limit.
+func (b *Broker) callDeadline(src Source) time.Time {
+	if src != SourceMCPClient {
+		return time.Time{}
+	}
+	return time.Now().Add(b.opts.CallLimit)
+}
+
+// bounded limits ctx to what is left of the call's time.
+func (c *Call) bounded(ctx context.Context) (context.Context, context.CancelFunc) {
+	if c.deadline.IsZero() {
+		return ctx, func() {}
+	}
+	return context.WithDeadline(ctx, c.deadline)
+}
+
+// overtime names the call limit as the reason when it stopped work that the caller still wanted.
+func overtime(ctx, work context.Context, err error) error {
+	if err == nil || ctx.Err() != nil || !errors.Is(work.Err(), context.DeadlineExceeded) || AsError(err).Class != ErrInternal {
+		return err
+	}
+	return Errorf(ErrTemporarilyUnavailable, "this took too long, so nothing was done; try again later")
+}
+
+// prepare runs a tool's Prepare within the call's time. The action itself is never bounded: a
+// dispatch that is cut short would have an uncertain outcome.
+func (b *Broker) prepare(ctx context.Context, t *Tool, c *Call) (*Review, error) {
+	work, cancel := c.bounded(ctx)
+	defer cancel()
+	rv, err := safePrepare(work, t, c)
+	return rv, overtime(ctx, work, err)
+}
+
 func safePrepare(ctx context.Context, t *Tool, c *Call) (rv *Review, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -382,6 +437,30 @@ func (b *Broker) expireLocked(p *Proposal, now time.Time) bool {
 		return true
 	}
 	return false
+}
+
+// expireDue expires every outdated proposal and reports each one once. Whatever reads proposals
+// calls it first, so expiry needs no timer.
+func (b *Broker) expireDue() {
+	b.mu.Lock()
+	now := b.opts.Now()
+	var expired []*Proposal
+	for _, p := range b.proposals {
+		if b.expireLocked(p, now) {
+			expired = append(expired, p.snapshot())
+		}
+	}
+	b.mu.Unlock()
+	b.reportExpired(expired)
+}
+
+// reportExpired records and announces proposals that ran out unused.
+func (b *Broker) reportExpired(ps []*Proposal) {
+	for _, p := range ps {
+		b.audit(AuditEntry{Event: AuditExpired, Source: p.Source, SessionID: p.SessionID, Tool: p.Tool,
+			Outcome: "ok", ProfileID: p.Profile, Operation: p.ID})
+	}
+	b.notifyProposals(ps)
 }
 
 // expireSessionLocked cancels every open proposal of a session.
@@ -424,7 +503,7 @@ func (b *Broker) Approve(proposalID string) (string, error) {
 	if b.expireLocked(p, now) {
 		snap := p.snapshot()
 		b.mu.Unlock()
-		b.notifyProposals([]*Proposal{snap})
+		b.reportExpired([]*Proposal{snap})
 		return "", Errorf(ErrStaleReview, "review expired")
 	}
 	if p.State != OpPending {
@@ -515,7 +594,7 @@ func (b *Broker) executeRef(ctx context.Context, t *Tool, c *Call, ref string) (
 	if b.expireLocked(p, now) {
 		snap := p.snapshot()
 		b.mu.Unlock()
-		b.notifyProposals([]*Proposal{snap})
+		b.reportExpired([]*Proposal{snap})
 		return fail(Errorf(ErrStaleReview, "approval expired"), p.ID)
 	}
 	if p.State != OpApproved || p.key != c.key || p.epoch != c.epoch || p.Tool != t.Name ||
@@ -541,7 +620,7 @@ func (b *Broker) executeRef(ctx context.Context, t *Tool, c *Call, ref string) (
 		b.notifyProposals([]*Proposal{snap})
 		return r, p.ID
 	}
-	rv, err := safePrepare(ctx, t, c)
+	rv, err := b.prepare(ctx, t, c)
 	if err != nil {
 		return finish(OpFailed, &Result{Tool: t.Name, Error: AsError(err)})
 	}
@@ -607,6 +686,7 @@ func safeExecute(ctx context.Context, t *Tool, c *Call, rv *Review) (r *Result, 
 
 // Operation returns a proposal owned by p's session, for get_operation. Others are not_found.
 func (b *Broker) Operation(p Principal, id string) (*Proposal, error) {
+	b.expireDue()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ss, err := b.lookupLocked(p)
@@ -617,7 +697,6 @@ func (b *Broker) Operation(p Principal, id string) (*Proposal, error) {
 	if op == nil || op.key != p.key || (op.automatic && op.epoch != ss.epoch) {
 		return nil, Errorf(ErrNotFound, "no such operation")
 	}
-	b.expireLocked(op, b.opts.Now())
 	return op.snapshot(), nil
 }
 
@@ -628,12 +707,11 @@ func (c *Call) Operation(id string) (*Proposal, error) {
 
 // Proposals returns a session's proposals, newest last. Host-only (approval cards).
 func (b *Broker) Proposals(sessionKey string) []*Proposal {
+	b.expireDue()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	now := b.opts.Now()
 	var out []*Proposal
 	for _, p := range b.proposals {
-		b.expireLocked(p, now)
 		if p.key == sessionKey {
 			out = append(out, p.snapshot())
 		}
@@ -644,40 +722,26 @@ func (b *Broker) Proposals(sessionKey string) []*Proposal {
 
 // Proposal returns one proposal by ID. Host-only.
 func (b *Broker) Proposal(id string) (*Proposal, bool) {
+	b.expireDue()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := b.proposals[id]
 	if p == nil {
 		return nil, false
 	}
-	b.expireLocked(p, b.opts.Now())
 	return p.snapshot(), true
 }
 
-// Sweep expires outdated proposals and forgets settled ones older than keep. Hosts call it
-// periodically; it returns the proposals that changed state.
-func (b *Broker) Sweep(keep time.Duration) []*Proposal {
-	b.mu.Lock()
-	now := b.opts.Now()
-	var changed []*Proposal
+// forgetClosedLocked drops the settled operations of sessions that ended at least an ApprovalTTL
+// ago. A live session keeps every operation: a repeated request_id must find the original, however
+// old, and never run again. A closed session's key cannot return, so nothing can ask for its
+// operations.
+func (b *Broker) forgetClosedLocked(now time.Time) {
 	for id, p := range b.proposals {
-		if b.expireLocked(p, now) {
-			changed = append(changed, p.snapshot())
-		}
-		if p.State != OpPending && p.State != OpApproved && p.State != OpExecuting && now.Sub(p.Updated) > keep {
+		if b.sessions[p.key] == nil && p.State != OpExecuting && now.Sub(p.Updated) >= b.opts.ApprovalTTL {
 			delete(b.proposals, id)
-			if ss := b.sessions[p.key]; ss != nil && p.RequestID != "" {
-				delete(ss.requests, p.RequestID)
-			}
 		}
 	}
-	b.mu.Unlock()
-	b.notifyProposals(changed)
-	for _, p := range changed {
-		b.audit(AuditEntry{Event: AuditExpired, Source: p.Source, SessionID: p.SessionID, Tool: p.Tool,
-			Outcome: "ok", ProfileID: p.Profile, Operation: p.ID})
-	}
-	return changed
 }
 
 // errOutsideConversations refuses a change outside the grant's conversation binding.

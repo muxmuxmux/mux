@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,24 +16,33 @@ import (
 
 func TestProgressWatchCancelsOnlyWithoutProgress(t *testing.T) {
 	const idle = 80 * time.Millisecond
-	ctx, watch, cancel := watchProgress(context.Background(), idle, time.Minute)
+	// The test moves the watch's clock itself, so a slow machine cannot make progress look stalled.
+	start := time.Now()
+	var elapsed atomic.Int64
+	clock := func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+	ctx, watch, cancel := watchProgressAt(context.Background(), idle, time.Minute, clock)
 	defer cancel()
+	// looks gives the watch real time to read the clock a few times.
+	looks := func() { time.Sleep(idle / 2) }
 	for range 8 {
-		time.Sleep(idle / 4)
+		elapsed.Add(int64(idle / 2))
+		looks()
 		watch.touch()
 	}
 	if ctx.Err() != nil || watch.Stalled(ctx) {
 		t.Fatal("an import that keeps making progress was cancelled")
 	}
 	release := watch.hold()
-	time.Sleep(2 * idle)
+	elapsed.Add(int64(2 * idle))
+	looks()
 	if ctx.Err() != nil {
 		t.Fatal("held local work was cancelled")
 	}
 	release()
+	elapsed.Add(int64(2 * idle))
 	select {
 	case <-ctx.Done():
-	case <-time.After(5 * idle):
+	case <-time.After(30 * time.Second):
 		t.Fatal("a stalled import was not cancelled")
 	}
 	if !watch.Stalled(ctx) {

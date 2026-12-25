@@ -24,6 +24,7 @@ private val time = Regex("""\b(\d{1,2}):(\d{2})\b""")
 private val decimal = Regex("""\b(\d+)\.(\d+)\b""")
 private val grouped = Regex("""\b\d{1,3}(?:,\d{3})+\b""")
 private val integer = Regex("""\d+""")
+private val curlyApostrophe = Regex("""(?<=\p{L})’(?=\p{L})""")
 
 private fun digitByDigit(digits: String): String = digits.map { c -> c.digitToIntOrNull()?.let { ones[it] } ?: c.toString() }.joinToString(" ")
 
@@ -31,9 +32,12 @@ private fun digitByDigit(digits: String): String = digits.map { c -> c.digitToIn
 private fun wholeNumberWords(digits: String): String =
     digits.takeIf { it.length <= 12 }?.toLongOrNull()?.let(::numberWords) ?: digitByDigit(digits)
 
-/** Spells out times, decimals, numbers and a few symbols, so the lexicon can read them. */
+/**
+ * Spells out times, decimals, numbers and a few symbols, so the lexicon can read them; its
+ * contractions have a straight apostrophe, while replies often use a curly one.
+ */
 fun spellForLexicon(text: String): String {
-    var s = time.replace(text) { m ->
+    var s = time.replace(curlyApostrophe.replace(text, "'")) { m ->
         val h = m.groupValues[1].toLong()
         val min = m.groupValues[2].toLong()
         numberWords(h) + when {

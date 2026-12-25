@@ -2,7 +2,6 @@ package gmail
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -65,6 +64,9 @@ func (a *Account) Lookback(ctx context.Context, days, limit int) (*LookbackResul
 			_ = c.Terminate()
 		}
 	}()
+	// A search the server is slow to answer would otherwise outlive ctx by its timeout.
+	stop := context.AfterFunc(ctx, func() { _ = c.Terminate() })
+	defer stop()
 	if err = a.opts.Auth.LoginIMAP(c); err != nil {
 		if isNetworkError(err) {
 			return nil, err
@@ -125,13 +127,11 @@ func (a *Account) Lookback(ctx context.Context, days, limit int) (*LookbackResul
 	if err != nil {
 		// The next lookback skips what this one stored, so those threads get their unread count
 		// and archive state now, even when ctx has ended.
-		finalize, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		return res, errors.Join(err, a.finishConversations(finalize, touched))
+		return res, a.finishPass(ctx, touched, err)
 	}
 	a.warnFailures(failures)
 	res.Stored = len(fresh) - len(failures)
-	return res, a.finishConversations(ctx, touched)
+	return res, a.finishPass(ctx, touched, nil)
 }
 
 // gmailRawSearch runs UID SEARCH X-GM-RAW, Gmail's own search syntax over IMAP.

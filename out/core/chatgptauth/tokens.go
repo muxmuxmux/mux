@@ -204,8 +204,14 @@ func (a *Account) refreshLocked(ctx context.Context, grant *string) error {
 		a.access = ""
 		return ErrSignInAgain
 	}
-	rctx, cancel := context.WithTimeout(ctx, issuerTimeout)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// The issuer rotates the token as it answers. A caller that stops waits a little for the
+	// answer, because a rotated token that is never saved would end the sign-in.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), issuerTimeout)
 	defer cancel()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(refreshGrace, cancel) })()
 	tr, err := a.tokenRequest(rctx, "refresh", url.Values{
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {rec.RefreshToken},

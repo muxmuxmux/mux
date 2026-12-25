@@ -73,7 +73,7 @@ When a safety rule requires review, the call waits for the user’s decision
 | `list_calendar_events` | [calendar_ref], start and end or when, [query], page | calendar | Occurrences starting in a range of at most 92 days; attendee counts only. Without `calendar_ref`, every granted calendar in the profile, merged and sorted by start, each occurrence naming its calendar and calendar account. `when` is `today`, `tomorrow` or `this_week` (Monday to Monday), computed in the device's time zone from local midnight, and cannot be combined with `start` or `end`. `start` and `end` carry the device's UTC offset. A `calendar_ref` that `list_calendars` would not list for this grant is `invalid_argument`, never an empty result |
 | `get_calendar_event` | calendar_ref, event_ref | calendar | One occurrence; attendee names and addresses only with the People grant |
 | `calendar_create` | calendar_ref, title, start, end, timezone, [all_day, location, notes] | calendar + calendar.create | Adds an event without guests to an existing writable, visible synced calendar. On approval, the app's calendar adapter writes it and returns the provider's event ID. An unconfirmed write reports `unknown`. Guests and direct notices come later |
-| `search_email` | [query, from, to, subject, account_ids, folders, time_range], page | email | Stored email, newest first. Every filter is optional; with none it lists the newest email. `from` and `to` match a name, address or domain; `query` keywords match the subject, the whole body and the sender and recipients; Gmail-style operators in `query` (`from:`, `to:`, `subject:`, `newer_than:7d`, `older_than:`, `after:`, `before:`, `in:`) become filters. Dates take RFC 3339 or `YYYY-MM-DD`. Hits are previews of up to 400 characters with the IDs `get_email` takes |
+| `search_email` | [query, from, to, subject, account_ids, folders, time_range], page | email | Stored email, newest first. Every filter is optional; with none it lists the newest email. `from` and `to` match a name, address or domain; `query` keywords match the subject, the whole body and the sender and recipients; Gmail-style operators in `query` (`from:`, `to:`, `subject:`, `newer_than:7d`, `older_than:`, `after:`, `before:`, `in:`) become filters, and one whose date or age cannot be read, or whose age is too long to be a date, is ignored. Dates take RFC 3339 or `YYYY-MM-DD`. Hits are previews of up to 400 characters with the IDs `get_email` takes |
 | `get_email` | account_id, item_id | email | Local sanitized text and permitted headers; no remote images |
 | `list_attachments` | item_ref, page | the item's domain | Cached attachment metadata, without provider download links |
 | `download_attachment` | item_ref, attachment_id | the item's domain + attachments | Later phase: bounded cached content; no device paths or arbitrary URLs |
@@ -144,7 +144,8 @@ chosen. Calls for a locked or inactive profile are rejected where Mux policy blo
 Mux shows the server URL, trust instructions and a random 256-bit bearer credential once, in the
 local UI. The user transfers it out of band after checking the URL and, for HTTPS, the certificate fingerprint.
 OAuth enrollment uses the same named client and grant. Each client row shows **Connected** or
-**Last used**. Its chat offers **Edit access**, **Rotate credential** and **Revoke**.
+**Last used**. Its chat offers **Edit access**, **Rotate credential** and **Revoke**. **Edit access**
+keeps the client's expiry unless the user picks a new one.
 
 Mux stores only a verifier for each credential, in the encrypted secret store. It compares
 verifiers in constant time. Credentials never appear in URLs, logs, backups, sample configuration
@@ -187,7 +188,8 @@ Immediately before the action, Mux checks the grant, profile, recipient mapping,
 and network limits again. If anything changed, the action is refused as **stale** and nothing is
 sent. In the same session, an identical request with the same `request_id` reuses the original
 operation, including writes allowed by settings. A duplicate while dispatch is in progress does
-not dispatch again. A changed payload under the same ID is rejected. Automatic writes recheck the
+not dispatch again. A changed payload under the same ID is rejected. Mux keeps each operation and
+its `request_id` until the session ends. Automatic writes recheck the
 live grant and approval policy at dispatch. An uncertain outcome is reported as unknown and
 reconciled by the provider path, and is never retried. Mux never infers Sent from a queue
 acknowledgement, nor Delivered or Seen from local state.
@@ -263,8 +265,11 @@ Mux checks the `Host` and `Origin` headers on each request. Browser origins are 
 
 Per client: 30 reads per minute with a burst of 10, 3 actions per minute with at most 2 waiting for approval,
 and 2 concurrent calls. Across all clients: 8 concurrent calls. Requests are limited to 1 MiB,
-results to 256 KiB, and each call to 20 seconds. Unauthenticated connections are bounded and
-failed authentication is rate limited. Provider limits still apply.
+results to 256 KiB, and Mux's own work on each call to 20 seconds. A call waiting for the user's
+approval does not count toward the concurrent calls or the 20 seconds, and the 20 seconds end once
+an action is dispatched, so they never cut one short. A call that runs out of time returns
+`temporarily_unavailable` and does nothing. Unauthenticated connections are bounded and failed authentication is rate limited.
+Provider limits still apply.
 
 ## Availability
 

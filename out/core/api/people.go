@@ -160,6 +160,8 @@ func retryPeopleRebuild(ctx context.Context, dirty chan struct{}, delay time.Dur
 
 func (c *Core) publishPeopleChange(change *people.Change) {
 	c.markDiscoveryDirty()
+	// Before the check: a profile's own suggestions can change while the shared ones stay the same.
+	c.directoryCounts.drop()
 	if change.Empty() {
 		return
 	}
@@ -904,7 +906,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		var persons map[int64]bool
 		var accounts map[string]bool
 		if scoped {
-			_, persons, err = c.Store.ProfileScope(ctx, p.ProfileID)
+			_, persons, err = c.reads.ProfileScope(ctx, p.ProfileID)
 			if err != nil {
 				return nil, ok, err
 			}
@@ -949,7 +951,9 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if !p.ForMerge && !p.NewChat {
 			ctx = people.WithRawContactPhoneSearch(ctx, store.HubFilter{ProfileID: p.ProfileID})
 		}
-		res, err := c.people.SearchFiltered(ctx, p.Query, p.Limit, p.ForMerge, eligible)
+		// The read pool, like hub search (architecture.md "The UI's reads"): the raw phone lookup
+		// reads in a snapshot, which on the shared pool would wait for and hold the write gate.
+		res, err := c.peopleReads.SearchFiltered(ctx, p.Query, p.Limit, p.ForMerge, eligible)
 		if res == nil && err == nil {
 			res = []*people.PersonSummary{}
 		}

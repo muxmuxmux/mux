@@ -163,13 +163,27 @@ func (c *Connector) SendBridgeStatus(ctx context.Context, state *status.BridgeSt
 	return nil
 }
 
+// tracksSend reports whether an event is a chat send or a Blast attempt. A failed one can be sent
+// again, so it reads as failed only when the network is certain it was not delivered. An event
+// that cannot be looked up counts as one, so a busy database never makes an uncertain send
+// retryable.
+func (c *Connector) tracksSend(ctx context.Context, eventID id.EventID) bool {
+	var tracked bool
+	if err := c.Store.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_chat_send cs
+			JOIN most_item it ON it.id = cs.item_id WHERE it.native_id = ?1)
+		OR EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = ?1)`, string(eventID)).Scan(&tracked); err != nil {
+		c.Log.Warn().Err(err).Msg("Failed to look up a sent message")
+		return true
+	}
+	return tracked
+}
+
 // SendMessageStatus records delivery of a message the user sent from most.
 func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageStatus, evt *bridgev2.MessageStatusEventInfo) {
 	if evt == nil || evt.SourceEventID == "" {
 		return
 	}
 	var statusText, errText string
-	chatSend := c.Store.IsChatSend(ctx, string(evt.SourceEventID))
 	switch st.Status {
 	case event.MessageStatusSuccess:
 		statusText = "sent"
@@ -180,7 +194,7 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 		statusText = "pending"
 	case event.MessageStatusRetriable:
 		statusText = "retrying"
-		if chatSend {
+		if c.tracksSend(ctx, evt.SourceEventID) {
 			// Bridge v2 uses this status for completed calls that returned a retryable error.
 			// It describes a retry opportunity, not a retry already scheduled.
 			statusText = "uncertain"
@@ -190,7 +204,7 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 		}
 	default:
 		statusText = "failed"
-		if !st.IsCertain && (c.Store.IsBlastAttempt(ctx, string(evt.SourceEventID)) || chatSend) {
+		if !st.IsCertain && c.tracksSend(ctx, evt.SourceEventID) {
 			statusText = "uncertain"
 		}
 	}

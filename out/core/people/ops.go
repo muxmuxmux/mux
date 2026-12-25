@@ -30,9 +30,24 @@ func (e *Engine) appendOp(ctx context.Context, kind string, args OpArgs) error {
 	return appendOpOn(ctx, e.s.DB, kind, args)
 }
 
-// appendOpID is appendOp returning the new op's ID, for an action that can be undone.
-func (e *Engine) appendOpID(ctx context.Context, kind string, args OpArgs) (string, error) {
-	return appendOpOnID(ctx, e.s.DB, kind, args)
+// appendOps writes several ops of one kind each, all or none, and returns their IDs, for an action
+// that can be undone.
+func (e *Engine) appendOps(ctx context.Context, ops ...Op) ([]string, error) {
+	tx, err := e.s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	ids := make([]string, len(ops))
+	for i, op := range ops {
+		if ids[i], err = appendOpOnID(ctx, tx, op.Kind, op.Args); err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 type groupOpWriter interface {
@@ -181,29 +196,30 @@ func (e *Engine) Merge(ctx context.Context, personIDs, identityIDs []int64) (int
 	return p, change, err
 }
 
-// mergeLocked writes the merge op and returns the merged person and the op's ID.
-func (e *Engine) mergeLocked(ctx context.Context, personIDs, identityIDs []int64) (int64, *Change, string, error) {
+// mergeLocked writes the dismissals and the merge op, all or none, and returns the merged person
+// and the ops' IDs.
+func (e *Engine) mergeLocked(ctx context.Context, personIDs, identityIDs []int64, dismissals ...Op) (int64, *Change, []string, error) {
 	all, err := e.expand(ctx, personIDs, identityIDs)
 	if err != nil {
-		return 0, nil, "", err
+		return 0, nil, nil, err
 	}
 	refs, err := e.refsOfIdentities(ctx, all)
 	if err != nil {
-		return 0, nil, "", err
+		return 0, nil, nil, err
 	}
 	if len(refs) < 2 {
-		return 0, nil, "", errors.New("select at least two contacts to merge")
+		return 0, nil, nil, errors.New("select at least two contacts to merge")
 	}
-	id, err := e.appendOpID(ctx, OpMerge, OpArgs{Identities: refs})
+	ids, err := e.appendOps(ctx, append(dismissals, Op{Kind: OpMerge, Args: OpArgs{Identities: refs}})...)
 	if err != nil {
-		return 0, nil, "", err
+		return 0, nil, nil, err
 	}
 	change, err := e.recomputeLocked(ctx)
 	if err != nil {
-		return 0, nil, id, err
+		return 0, nil, ids, err
 	}
 	p, err := e.personOfIdentity(ctx, all[0])
-	return p, change, id, err
+	return p, change, ids, err
 }
 
 // Split splits the given identities off a person; they stay together as a new person. Hub pins
@@ -361,6 +377,7 @@ func (e *Engine) Dismiss(ctx context.Context, suggestionID string) (*Change, err
 // user removed is not suggested again.
 func (e *Engine) Accept(ctx context.Context, suggestionID string, personIDs, identityIDs []int64) (int64, *Change, error) {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	s := e.findSuggestion(suggestionID)
 	if hasNearbyProfile(ctx) {
 		var excluded map[int64]bool
@@ -369,7 +386,6 @@ func (e *Engine) Accept(ctx context.Context, suggestionID string, personIDs, ide
 		}
 		proposals, err := e.viewSuggestionsLocked(ctx, excluded)
 		if err != nil {
-			e.mu.Unlock()
 			return 0, nil, err
 		}
 		s = nil
@@ -381,26 +397,22 @@ func (e *Engine) Accept(ctx context.Context, suggestionID string, personIDs, ide
 		}
 	}
 	if s == nil {
-		e.mu.Unlock()
 		return 0, nil, errors.New("no such suggestion")
 	}
 	if err := e.CheckNearbyMerge(ctx, s.PersonIDs[:], nil); err != nil {
-		e.mu.Unlock()
 		return 0, nil, err
 	}
 	if err := e.CheckNearbyMerge(ctx, personIDs, identityIDs); err != nil {
-		e.mu.Unlock()
 		return 0, nil, err
 	}
-	edited := len(personIDs) > 0 || len(identityIDs) > 0
-	if !edited {
+	var dismissals []Op
+	if len(personIDs) == 0 && len(identityIDs) == 0 {
 		personIDs = s.PersonIDs[:]
-	} else if err := e.appendOp(ctx, OpDismiss, OpArgs{A: s.refsA, B: s.refsB}); err != nil {
-		e.mu.Unlock()
-		return 0, nil, err
+	} else {
+		dismissals = []Op{{Kind: OpDismiss, Args: OpArgs{A: s.refsA, B: s.refsB}}}
 	}
-	e.mu.Unlock()
-	return e.Merge(ctx, personIDs, identityIDs)
+	p, change, _, err := e.mergeLocked(ctx, personIDs, identityIDs, dismissals...)
+	return p, change, err
 }
 
 // Suggestions returns the open suggestions of the last recomputation.

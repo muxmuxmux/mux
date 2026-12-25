@@ -108,8 +108,12 @@ private class StoryTextureHolder {
         }
     }
 
+    /** Takes over [target], and releases it at once when another player owns playback. */
     fun open(ctx: android.content.Context, path: String, target: Surface) {
-        if (!owned) return
+        if (!owned) {
+            target.release()
+            return
+        }
         release()
         surface = target
         val p = MediaPlayer()

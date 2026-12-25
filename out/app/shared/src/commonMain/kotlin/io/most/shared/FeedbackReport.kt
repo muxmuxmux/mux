@@ -141,6 +141,7 @@ internal fun feedbackZipName(createdAt: String): String {
 /** A human size for the preview list. */
 internal fun feedbackSizeLabel(bytes: Int): String = when {
     bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${(bytes + 512) / 1024} KB"
-    else -> "${((bytes / 1024.0 / 1024.0) * 10).toInt() / 10.0} MB"
+    // A size that would round to 1024 KB is shown as 1.0 MB.
+    bytes < 1024 * 1024 - 512 -> "${(bytes + 512) / 1024} KB"
+    else -> "${((bytes / 1024.0 / 1024.0) * 10).toInt().coerceAtLeast(10) / 10.0} MB"
 }

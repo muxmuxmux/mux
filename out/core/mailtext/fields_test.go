@@ -191,3 +191,23 @@ func TestExtractImageLinkIsNotAWebsite(t *testing.T) {
 	}
 	one(t, fs, FieldWebsite, "example.com")
 }
+
+// TestExtractWebsiteReadsTheWholeSuffix: an address ends where its suffix does, not after the start
+// of a longer one, and an address with a suffix the reader does not know names no website.
+func TestExtractWebsiteReadsTheWholeSuffix(t *testing.T) {
+	for line, want := range map[string]string{
+		"www.example.dev":                "example.dev",
+		"https://bob.example.design":     "bob.example.design",
+		"example.company":                "example.company",
+		"example.consulting/team":        "example.consulting",
+		"www.example.co.uk":              "example.co.uk",
+		"Example Builders | example.com": "example.com",
+	} {
+		one(t, fieldsOf(t, "Ok.\n\n-- \nBob Builder\n"+line+"\n", bob), FieldWebsite, want)
+	}
+	for _, line := range []string{"www.example.community", "www.example.berlin", "www.example.network"} {
+		if got := fieldsOf(t, "Ok.\n\n-- \nBob Builder\n"+line+"\n", bob)[FieldWebsite]; len(got) != 0 {
+			t.Errorf("%s: websites %+v", line, got)
+		}
+	}
+}

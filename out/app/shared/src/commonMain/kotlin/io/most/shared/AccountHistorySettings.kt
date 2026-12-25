@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -44,6 +45,8 @@ internal fun AccountHistoryControls(api: Api, account: Account? = null) {
     val accountId = account?.id
     var state by remember(accountId) { mutableStateOf<AccountHistorySettings?>(null) }
     var error by remember(accountId) { mutableStateOf("") }
+    // Kept apart from a refused change, so the next read that works clears it.
+    var readError by remember(accountId) { mutableStateOf("") }
     var chooseMode by remember(accountId) { mutableStateOf(false) }
     var chooseChat by remember(accountId) { mutableStateOf(false) }
     var busy by remember(accountId) { mutableStateOf(false) }
@@ -53,15 +56,15 @@ internal fun AccountHistoryControls(api: Api, account: Account? = null) {
     suspend fun refresh() {
         try {
             state = api.client.request("account_history.get", params())
+            readError = ""
         } catch (e: Exception) {
             e.rethrowCancellation()
-            error = e.message.orEmpty()
+            readError = e.message.orEmpty()
         }
     }
 
     LaunchedEffect(api, accountId) {
-        refresh()
-        api.client.events.collect { if (it.type() == "account_history.changed") refresh() }
+        api.client.events.onSubscription { refresh() }.collect { if (it.type() == "account_history.changed") refresh() }
     }
     val current = state ?: return
     if (accountId != null && !current.supported) return
@@ -77,7 +80,8 @@ internal fun AccountHistoryControls(api: Api, account: Account? = null) {
         }
         if (current.status.isNotBlank()) Text(current.status, style = MaterialTheme.typography.bodySmall)
     }
-    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+    val shownError = error.ifBlank { readError }
+    if (shownError.isNotBlank()) Text(shownError, color = MaterialTheme.colorScheme.error)
     if (chooseMode) {
         val modes = if (accountId == null) listOf("on_demand", "weekly", "off") else listOf("", "on_demand", "weekly", "off")
         AlertDialog(
@@ -141,6 +145,7 @@ private fun HistoryChatPicker(api: Api, accountId: String, onDismiss: () -> Unit
     var page by remember { mutableStateOf<List<Conversation>?>(null) }
     var error by remember { mutableStateOf("") }
     LaunchedEffect(api, accountId, after) {
+        error = ""
         try {
             page = api.client.request("account_history.chats", buildJsonObject {
                 put("account_id", accountId)

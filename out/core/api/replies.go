@@ -97,11 +97,18 @@ func (c *Core) maybeBackfillReplies() {
 }
 
 func (c *Core) replySettings(ctx context.Context) replySettings {
+	s, _ := c.replySettingsRead(ctx)
+	return s
+}
+
+// replySettingsRead is replySettings with the read's error: on one it answers the defaults, which
+// say nothing about what the user chose.
+func (c *Core) replySettingsRead(ctx context.Context) (replySettings, error) {
 	s := replySettings{System: true, Chats: true, Notifications: true, Candidates: replies.DefaultCandidates,
 		Show: replies.MaxShow, HalfLifeDays: replies.DefaultHalfLifeDays, MinConfidence: replies.DefaultMinConfidence}
 	prefs, err := c.Store.Prefs(ctx, repliesScope)
 	if err != nil {
-		return s
+		return s, err
 	}
 	s.System = prefs["system"] != "0"
 	// On by default, on a new install and wherever the user never turned it off.
@@ -125,7 +132,7 @@ func (c *Core) replySettings(ctx context.Context) replySettings {
 		// Built before the name was kept: the lexical vectors.
 		s.VectorModel = replies.Lexical{}.Name()
 	}
-	return s
+	return s, nil
 }
 
 type replySetParams struct {

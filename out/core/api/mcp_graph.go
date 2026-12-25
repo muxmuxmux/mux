@@ -84,6 +84,12 @@ func (c *Core) mcpQueryGraph(ctx context.Context, call *tb.Call) (*tb.Result, er
 	if convs, err := c.personScope(ctx, s, id, nil); err != nil || len(convs) == 0 {
 		return nil, mcpToolFailure("mux__query_graph", tb.ErrNotFound, "no_such_person", nil)
 	}
+	start := 0
+	if in.Cursor != "" {
+		if err := call.OpenCursor(in.Cursor, &start); err != nil {
+			return nil, err
+		}
+	}
 	cs, err := c.graphProfileConnections(call.Profile, id, -1)
 	if err != nil {
 		return nil, mcpToolFailure("mux__query_graph", tb.ErrTemporarilyUnavailable, "graph_is_unavailable", nil)
@@ -95,13 +101,18 @@ func (c *Core) mcpQueryGraph(ctx context.Context, call *tb.Call) (*tb.Result, er
 	}
 	r := &tb.Result{}
 	out := []link{}
-	for _, cn := range cs {
-		if len(out) == in.Size() {
-			r.Truncated = true
-			break
+	for i, cn := range cs {
+		if i < start {
+			continue
 		}
 		if convs, err := c.personScope(ctx, s, cn.Person.ID, nil); err != nil || len(convs) == 0 {
 			continue
+		}
+		if len(out) == in.Size() {
+			if r.NextCursor, err = call.SealCursor(i); err != nil {
+				return nil, err
+			}
+			break
 		}
 		kinds := make([]string, 0, len(cn.Kinds))
 		for _, k := range cn.Kinds {

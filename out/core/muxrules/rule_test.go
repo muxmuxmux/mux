@@ -26,6 +26,8 @@ func TestDecodeSpecRejectsUnknownFieldsAndScripts(t *testing.T) {
 		"mixed node":       `{"events":["incoming_mail"],"accounts":["a"],"when":{"field":"account","value":"a","all":[{"field":"account","value":"a"}]},"actions":[{"draft_on_match":{"body":"x"}}]}`,
 		"bad tz":           `{"events":["incoming_mail"],"accounts":["a"],"when":{"field":"active_hours","hours":{"time_zone":"Mars/Base","start":"09:00","end":"17:00"}},"actions":[{"draft_on_match":{"body":"x"}}]}`,
 		"one-shot forever": `{"events":["incoming_mail"],"accounts":["a"],"actions":[{"draft_on_match":{"body":"x"}}],"one_shot":true}`,
+		// So many seconds that the duration would wrap around to almost none.
+		"endless cooldown": `{"events":["incoming_mail"],"accounts":["a"],"actions":[{"draft_on_match":{"body":"x"}}],"limits":{"cooldown_seconds":18446744074}}`,
 		"short window":     `{"events":["incoming_mail"],"accounts":["a"],"actions":[{"group_notifications":{"window_seconds":5,"group_by":"account"}}]}`,
 	}
 	for name, in := range cases {

@@ -90,3 +90,27 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// TestVisitorAtTwoEventsShowsOnce: someone at two events here on one day is in town once.
+func TestVisitorAtTwoEventsShowsOnce(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "card", "androidcontacts/device/a", "email/alice@example.com")
+	f.on()
+	f.ingest(ContactCard{NativeID: "device/a", Addresses: []CardAddress{{City: "Toronto", Country: "Canada"}}})
+	if _, err := f.g.SetMyCity(f.ctx, "Bratislava", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.visit("Lunch", "alice@example.com", time.Date(2026, 11, 23, 12, 0, 0, 0, f.loc))
+	f.visit("Dinner", "alice@example.com", time.Date(2026, 11, 23, 19, 0, 0, 0, f.loc))
+	f.visit("Breakfast", "alice@example.com", time.Date(2026, 11, 24, 9, 0, 0, 0, f.loc))
+	res, err := f.g.Nearby(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.InTown) != 2 || res.InTown[0].Detail != "Lunch" || res.InTown[1].Detail != "Breakfast" {
+		t.Fatalf("in town %+v", res.InTown)
+	}
+	if ms, err := f.g.AllMoments(f.ctx); err != nil || len(ms) != 1 {
+		t.Fatalf("moments %+v, %v", ms, err)
+	}
+}

@@ -149,8 +149,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             try { value = api.nearbyDevice(conversationId, localSendProfile)?.personId?.takeIf { it > 0 } }
             catch (e: Exception) { e.rethrowCancellation() }
         }
-        load()
-        api.client.events.collect { event -> if (event.isNearbyProfileEvent() || event.type() == "conversation.changed") load() }
+        api.client.refreshOnEvents({ it.isNearbyProfileEvent() || it.type() == "conversation.changed" }) { load() }
     }
     val profileNow by rememberUpdatedState(profileId)
     val activeNow by rememberUpdatedState(active)
@@ -282,6 +281,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             conv = null
         }
         dirty.receiveAsFlow().collect {
+            // The floating chat can be on screen over another app, so only the full view waits for the app's own window.
+            if (floating == null) {
+                AppForeground.await() // no core reads while the app is in the background; one refresh on return
+                dirty.tryReceive() // this read also covers a change that arrived during the wait
+            }
             loadingLatest = true
             latestLoadError = null
             try {
@@ -323,10 +327,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     opener.onLoaded(listState, counts, { items }, loadAnchors = { api.loadUnreadAnchors(counts) },
                         rowOf = { rowKeys.indexOf("unread") })
                 }
+                // The app may have left the screen during the read; what arrives then stays unread until it is back.
+                if (floating == null) AppForeground.await()
                 if (activeNow && nativeThreadRoot == null && (!markedRead || (conv?.unreadCount ?: 0) > 0)) {
                     markedRead = true
                     // Opening, not the user's Mark as read: the receipt policy decides (Manual leaves it unread).
-                    reading.read(api, conversationId) { activeNow }
+                    reading.read(api, conversationId, overOtherApps = floating != null) { activeNow }
                 }
             } catch (e: Exception) { e.rethrowCancellation();
                 if (muxLink != null) {
@@ -443,6 +449,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             api.group(conversationId, profileId)
         } catch (e: Exception) { e.rethrowCancellation(); null }
     }
+    // The 1:1's person, for the header's Call button and menu and for what the call rows open.
+    val callPersonId = conv?.takeIf { it.kind == "dm" }?.threadPersonId
+    val callPerson by produceState<PersonDetail?>(null, api, callPersonId) {
+        value = callPersonId?.let { id ->
+            try { api.person(id) } catch (e: Exception) { e.rethrowCancellation(); null }
+        }
+    }
     val linkedInArchive = rememberLinkedInChatArchive(api, conversationId.takeIf { conv?.network == "linkedin" })
     var showLinkedInArchive by remember(conversationId) { mutableStateOf(false) }
     if (showLinkedInArchive && linkedInArchive != null) {
@@ -534,16 +547,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             navigationIcon = { if (LocalConversationBackVisible.current) BackIconButton(onBack) },
             actions = {
                 if (channelUnavailable) return@TopAppBar
-                // A 1:1's Call button, next to the "…" menu (views.md "Call").
-                val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
-                val callee by produceState<PersonDetail?>(null, dmPerson) {
-                    value = dmPerson?.let { id -> runCatching { api.person(id) }.getOrNull() }
-                }
                 // Open in <Network>: the chat or email thread in its own app (views.md "Open in app").
                 val openInApp = conv?.let { c ->
                     openInAppEntries(listOf(OpenInAppSource(c.network, c.accountId, c.lastActivityTs, features.openUrl)))
                 }.orEmpty()
-                callee?.let { pd ->
+                callPerson?.let { pd ->
+                    // A 1:1's Call button, next to the "…" menu (views.md "Call").
                     CallButton(pd.displayName, remember(pd.identities, conv?.network, openInApp) {
                         callOptions(pd.identities, conv?.network.orEmpty(), chatLinks = openInApp)
                     })
@@ -573,10 +582,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                                 showLinkedInArchive = true
                             })
                         }
-                        val person = callee
-                        if (dmPerson != null && person != null && !person.isSelf) {
+                        val person = callPerson
+                        if (callPersonId != null && person != null && !person.isSelf) {
                             androidx.compose.material3.HorizontalDivider()
-                            personActions.MenuItems(dmPerson, person.displayName, person.networks, dismiss)
+                            personActions.MenuItems(callPersonId, person.displayName, person.networks, dismiss)
                         }
                     })
                 EmailThreadMenu(api, conv, onBack, onMarkedUnread = opener::apply, extra = { dismiss ->
@@ -682,14 +691,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             }
             // What a call row's tap and menu open (views.md "Bubbles"): the 1:1 person's call options
             // and this chat's Open in app link.
-            val rowPersonId = conv?.takeIf { it.kind == "dm" }?.threadPersonId
-            val rowPerson by produceState<PersonDetail?>(null, rowPersonId) {
-                value = rowPersonId?.let { id -> runCatching { api.person(id) }.getOrNull() }
-            }
-            val callRowContext = remember(rowPerson, conv?.network, conv?.accountId, features.openUrl) {
+            val callRowContext = remember(callPerson, conv?.network, conv?.accountId, features.openUrl) {
                 val links = conv?.let { c -> openInAppEntries(listOf(OpenInAppSource(c.network, c.accountId, c.lastActivityTs, features.openUrl))) }.orEmpty()
-                CallRowContext(rowPerson?.let { callOptions(it.identities, conv?.network.orEmpty(), chatLinks = links) }.orEmpty(), links,
-                    saved = phoneContactKeys(rowPerson?.identities.orEmpty()).isNotEmpty())
+                CallRowContext(callPerson?.let { callOptions(it.identities, conv?.network.orEmpty(), chatLinks = links) }.orEmpty(), links,
+                    saved = phoneContactKeys(callPerson?.identities.orEmpty()).isNotEmpty())
             }
             val aiPage = muxAIChannelPage(conv, features)
             ReportMuxPageSelection(aiPage)

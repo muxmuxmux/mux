@@ -243,18 +243,20 @@ func (c *Core) runScheduled(reason string) int {
 	return sent
 }
 
-// nextScheduledDue is when the core next needs to run: the earliest due time, but not before a
-// pending retry.
+// nextScheduledDue is when the core next needs to run: the earliest due time, where a message
+// waiting to be tried again is not due before the retry time. A message not yet tried keeps its
+// own time, also while another one waits for its retry.
 func (c *Core) nextScheduledDue() int64 {
-	next, err := c.Store.NextScheduledDue(c.ctx)
-	if err != nil || next == 0 {
-		return 0
-	}
 	c.sched.mu.Lock()
 	retryAt := c.sched.retryAt
 	c.sched.mu.Unlock()
-	if r := retryAt.UnixMilli(); !retryAt.IsZero() && next < r {
-		next = r
+	var retryTS int64
+	if !retryAt.IsZero() {
+		retryTS = retryAt.UnixMilli()
+	}
+	next, err := c.Store.NextScheduledDue(c.ctx, retryTS)
+	if err != nil {
+		return 0
 	}
 	return next
 }

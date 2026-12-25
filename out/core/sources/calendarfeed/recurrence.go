@@ -58,11 +58,8 @@ func walkRecurrence(ctx context.Context, raw string, start, before time.Time, bu
 			if !ruleDay(opts, date, day) {
 				return
 			}
-			occurrence := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, second, 0, start.Location())
-			if occurrence.Day() == day.Day() && occurrence.Hour() == hour && occurrence.Minute() == minute {
-				candidates[n] = occurrence
-				n++
-			}
+			candidates[n] = civilAt(time.Date(day.Year(), day.Month(), day.Day(), hour, minute, second, 0, time.UTC), start.Location())
+			n++
 		}
 		switch {
 		case simple && opts.Freq == rrule.YEARLY && len(opts.Bymonth) == 0:

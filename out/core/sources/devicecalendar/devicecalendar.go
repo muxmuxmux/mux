@@ -73,7 +73,7 @@ type Attendee struct {
 type Instance struct {
 	EventType  string `json:"event_type,omitempty"`
 	EventID    string `json:"event_id"`
-	SeriesID   string `json:"series_id,omitempty"` // the recurring event an exception belongs to
+	SeriesID   string `json:"series_id,omitempty"` // the recurring event an exception belongs to; the Mac also sets it on single events
 	CalendarID string `json:"calendar_id"`
 	Begin      int64  `json:"begin"`
 	End        int64  `json:"end"`
@@ -327,10 +327,18 @@ func Sync(ctx context.Context, st *store.Store, req *Request) (*Result, error) {
 	for acc, list := range byAccount {
 		// Later instances last, so a series' title is its latest instance's.
 		sort.Slice(list, func(i, j int) bool { return list[i].Begin < list[j].Begin })
+		series := map[string]*seriesConv{}
+		for i := range list {
+			native := seriesNativeID(acc, &list[i])
+			if series[native] == nil {
+				series[native] = &seriesConv{}
+			}
+			series[native].title = instanceTitle(&list[i])
+		}
 		for i := range list {
 			in := &list[i]
 			cal := cals[in.CalendarID]
-			native, err := writeInstance(ctx, st, req, loc, acc, cal, in, idents, res)
+			native, err := writeInstance(ctx, st, req, loc, acc, cal, in, series[seriesNativeID(acc, in)], idents, res)
 			if err != nil {
 				return res, err
 			}
@@ -430,25 +438,62 @@ func resourceAddresses(attendees []Attendee) map[string]bool {
 	return resources
 }
 
-// writeInstance stores one instance and returns its item native ID.
-func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time.Location, acc string, cal Calendar, in *Instance,
-	idents map[string]int64, res *Result) (string, error) {
+// seriesNativeID is the native ID of the conversation an instance belongs to.
+func seriesNativeID(acc string, in *Instance) string {
 	series := in.SeriesID
 	if series == "" {
 		series = in.EventID
 	}
-	convNative := convNativeID(acc, cal.ID, series)
-	native := convNative + "@" + strconv.FormatInt(in.Begin, 10)
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		title = "(no title)"
+	return convNativeID(acc, in.CalendarID, series)
+}
+
+func instanceTitle(in *Instance) string {
+	if title := strings.TrimSpace(in.Title); title != "" {
+		return title
 	}
+	return "(no title)"
+}
+
+// seriesConv is one series' conversation during a sync: its title is the latest instance's, and id
+// is set once the conversation exists with that title.
+type seriesConv struct {
+	id    int64
+	title string
+}
+
+func (c *seriesConv) ensure(ctx context.Context, st *store.Store, native, acc string) (int64, error) {
+	if c.id != 0 {
+		return c.id, nil
+	}
+	id, created, err := st.EnsureConversation(ctx, native, acc, store.ConversationKindEvent)
+	if err != nil {
+		return 0, err
+	}
+	conv, err := st.GetConversation(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	if created || (conv != nil && conv.Title != c.title) {
+		if err = st.SetConversationTitle(ctx, id, c.title); err != nil {
+			return 0, err
+		}
+	}
+	c.id = id
+	return id, nil
+}
+
+// writeInstance stores one instance and returns its item native ID.
+func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time.Location, acc string, cal Calendar, in *Instance,
+	series *seriesConv, idents map[string]int64, res *Result) (string, error) {
+	convNative := seriesNativeID(acc, in)
+	native := convNative + "@" + strconv.FormatInt(in.Begin, 10)
+	title := instanceTitle(in)
 
 	p := Payload{
 		CalendarID: cal.ID, Calendar: cal.Name, Color: colorHex(cal.Color), EventID: in.EventID, Title: title,
 		Start: in.Begin, End: in.End, AllDay: in.AllDay, TZ: in.TZ, Location: strings.TrimSpace(in.Location),
 		Description: truncate(strings.TrimSpace(in.Description), MaxDescription),
-		SelfStatus:  statusName(in.SelfStatus), Cancelled: in.Status == 2, Recurring: in.Recurring || in.SeriesID != "",
+		SelfStatus:  statusName(in.SelfStatus), Cancelled: in.Status == 2, Recurring: in.Recurring || in.SeriesID != "" && req.Network != NetworkMac,
 		UID: strings.TrimSpace(in.UID), Reminders: req.Reminders[in.EventID], Daily: in.Daily, SurfaceAt: SurfaceAt(in, req.Reminders[in.EventID], loc),
 	}
 	if req.Network == NetworkMac && in.EventType == "birthday" {
@@ -495,16 +540,9 @@ func writeInstance(ctx context.Context, st *store.Store, req *Request, loc *time
 		return "", err
 	}
 
-	convID, created, err := st.EnsureConversation(ctx, convNative, acc, store.ConversationKindEvent)
+	convID, err := series.ensure(ctx, st, convNative, acc)
 	if err != nil {
 		return "", err
-	}
-	if conv, err := st.GetConversation(ctx, convID); err != nil {
-		return "", err
-	} else if created || (conv != nil && conv.Title != title) {
-		if err = st.SetConversationTitle(ctx, convID, title); err != nil {
-			return "", err
-		}
 	}
 
 	summary := "📅 " + title

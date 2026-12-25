@@ -205,7 +205,8 @@ phrase). For an incoming message it finds the most similar answered ones and let
   answered 6 similar messages with this".
 - **Regression:** a softmax regression over the same vectors and features learns online from each
   answered message. On the replay it did not beat the vote, with the lexical vectors or with the
-  language model's, so its weight is 0.
+  language model's, so its weight is 0. A calibration that gives it weight trains it on the answered
+  messages in order; with weight 0 it is not trained.
 - **Live and rebuilt:** each answered message is added when the user's reply is stored, once by
   the reply's native ID; Rebuild and the backfill recompute all of them. Clear all learned data
   deletes them.

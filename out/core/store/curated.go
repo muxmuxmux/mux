@@ -409,6 +409,15 @@ func (s *Store) threadDrafts(ctx context.Context, convs []*Conversation) (map[st
 	}
 	out := map[string]ThreadDraft{}
 	res := s.resolver()
+	var keys []string
+	for _, r := range all {
+		if !strings.HasPrefix(r.key, "conv:") {
+			keys = append(keys, r.key)
+		}
+	}
+	if err = res.prime(ctx, keys); err != nil {
+		return nil, err
+	}
 	for _, r := range all {
 		if nativeID, ok := strings.CutPrefix(r.key, "conv:"); ok {
 			c := channels[nativeID]
@@ -618,6 +627,13 @@ func (s *Store) queryReminders(ctx context.Context, where string, args ...any) (
 		return nil, err
 	}
 	res := s.resolver()
+	keys := make([]string, len(out))
+	for i, r := range out {
+		keys[i] = r.Key
+	}
+	if err = res.prime(ctx, keys); err != nil {
+		return nil, err
+	}
 	for _, r := range out {
 		if r.ThreadID, err = res.resolve(ctx, r.Key); err != nil {
 			return nil, err

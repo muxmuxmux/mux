@@ -368,11 +368,18 @@ func (s *Store) RetryFailed(ctx context.Context, broadcastID int64) (int, error)
 		if r.Reviewed() || !r.Failed() {
 			continue
 		}
-		if _, err = s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'queued', error = '', item_native_id = '', sent_ts = NULL, updated_ts = ? WHERE id = ?`,
-			now(), r.ID); err != nil {
+		// The recipient must still hold the failure read above. One that another retry has queued, or
+		// that was sent since, is left alone so it is never sent twice.
+		res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'queued', error = '', item_native_id = '', sent_ts = NULL, updated_ts = ?
+			WHERE id = ? AND status = ? AND attempts = ?`, now(), r.ID, r.Status, r.Attempts)
+		if err != nil {
 			return n, err
 		}
-		n++
+		requeued, err := res.RowsAffected()
+		if err != nil {
+			return n, err
+		}
+		n += int(requeued)
 	}
 	if n > 0 {
 		_, err = s.DB.ExecContext(ctx, `UPDATE most_blast SET status = 'sending' WHERE id = ?`, broadcastID)

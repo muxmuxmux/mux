@@ -213,11 +213,9 @@ internal class HubRefresher(private val timeoutMs: Long = HubRefreshTimeoutMs, p
             val started = TimeSource.Monotonic.markNow()
             var answer: T? = null
             try {
-                answer = withTimeoutOrNull(timeoutMs) { refresh() }
+                try { answer = withTimeoutOrNull(timeoutMs) { refresh() } } catch (e: Exception) { e.rethrowCancellation() }
                 val left = minimumMs - started.elapsedNow().inWholeMilliseconds
                 if (left > 0) delay(left)
-            } catch (e: Exception) {
-                e.rethrowCancellation()
             } finally {
                 done(answer)
                 refreshing = false

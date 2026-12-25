@@ -40,8 +40,10 @@ type fakeHS struct {
 	sent      []map[string]any          // events clients sent, in order
 	writes    []string                  // the method and path of every authenticated non-GET request
 	readMarks []map[string]any
-	created   []map[string]any // createRoom bodies, in order
-	nextID    int
+	// stateReads counts the reads of a room's full state.
+	stateReads int
+	created    []map[string]any // createRoom bodies, in order
+	nextID     int
 
 	// thirdParty links emails and phone numbers to users (medium|address -> user); noThirdParty
 	// makes the server refuse third-party identifiers, as a server without email login does.
@@ -550,6 +552,7 @@ func (f *fakeHS) room(w http.ResponseWriter, r *http.Request, segs []string, use
 			f.writeJSON(w, 200, map[string]any{"event_id": evt["event_id"]})
 			return
 		}
+		f.stateReads++
 		var out []any
 		for _, evt := range room.state {
 			out = append(out, evt)

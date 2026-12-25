@@ -7,22 +7,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/client"
 	"github.com/rs/zerolog"
 
 	"most/core/sources/gmail/gmailtest"
 	"most/core/store"
 )
 
-// syncPass runs one sync pass of an account's main mailbox over a fresh connection.
-func syncPass(t *testing.T, a *Account) error {
+// selectMain opens a connection with an account's main mailbox selected.
+func selectMain(t *testing.T, ctx context.Context, a *Account) *client.Client {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	c, err := dialAccountIMAP(ctx, a.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Logout()
+	t.Cleanup(func() { _ = c.Logout() })
 	if err = a.opts.Auth.LoginIMAP(c); err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +32,16 @@ func syncPass(t *testing.T, a *Account) error {
 	if _, err = c.Select(boxes.all, false); err != nil {
 		t.Fatal(err)
 	}
+	return c
+}
+
+// syncPass runs one sync pass of an account's main mailbox over a fresh connection.
+func syncPass(t *testing.T, a *Account) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	c := selectMain(t, ctx, a)
+	defer c.Logout()
 	return a.sync(ctx, c, false)
 }
 

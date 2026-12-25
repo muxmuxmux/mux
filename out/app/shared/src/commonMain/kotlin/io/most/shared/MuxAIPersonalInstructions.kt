@@ -118,7 +118,11 @@ internal fun MuxAIPersonalInstructions(
         val requested = ++loadEpoch
         try {
             val latest = api.personalInstructions(profile)
-            if (requested == loadEpoch) rows = latest
+            if (requested == loadEpoch) {
+                // Only a failed load leaves no rows; another action's error stays.
+                if (rows == null) error = null
+                rows = latest
+            }
         } catch (e: Exception) {
             e.rethrowCancellation()
             if (requested == loadEpoch) {

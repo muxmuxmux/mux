@@ -4,6 +4,7 @@ package io.most.shared
 // Dates come from the recorded package version codes at the cited revisions.
 // Archived entries have versioned build notes but no retained delivery evidence used by this catalog.
 internal val muxReleaseHistory = ReleaseHistory(listOf(
+    release("1.0.122", "2026-12-25", "Keep messages unread while Mux is in the background, and mark chats read when they’re open in a floating window.", "Keep new text in the composer while a scheduled or translated message is sent.", "Keep Search open if a chat can’t load, and load a person’s photos when their photo strip comes into view."),
     release("1.0.121", "2026-12-24", "Open Mux AI over the current Android app and return there when dismissed.", "Show dictated text sooner and refine it as you speak."),
     release("1.0.120", "2026-12-24", "Recognize ready Facebook Friends exports and offer their download."),
     release("1.0.119", "2026-12-24", "Load chat, email, and contact lists with fewer repeated reads.", "Keep Gmail draft edits during export and prevent duplicate Talk sends.", "Use the device time zone for night sync and count sleep in background timers."),

@@ -190,7 +190,9 @@ object Arrivals {
         var complete = true
         fun walk(docId: String, depth: Int) {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
-            c.contentResolver.query(children, cols, null, null, null)?.use { cur ->
+            // The core removes the files a complete listing leaves out: no answer is not an empty folder.
+            val cursor = c.contentResolver.query(children, cols, null, null, null) ?: error("The folder returned no cursor")
+            cursor.use { cur ->
                 while (cur.moveToNext()) {
                     val id = cur.getString(0) ?: continue
                     val mime = cur.getString(2).orEmpty()

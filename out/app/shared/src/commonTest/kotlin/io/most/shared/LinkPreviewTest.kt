@@ -5,6 +5,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -49,7 +50,7 @@ class LinkPreviewTest {
 
     @Test
     fun aCachedCardOfAnotherLinkIsNotThisLinksCard() {
-        // Two links whose String hash, and so whose cache key, is the same.
+        // Two links with the same String hash.
         val shown = "https://example.com/Aa"
         val other = "https://example.com/BB"
         assertEquals(shown.hashCode(), other.hashCode())
@@ -57,6 +58,20 @@ class LinkPreviewTest {
         assertEquals("Another page", cachedLinkCard(cached, other)?.title)
         assertNull(cachedLinkCard(cached, shown))
         assertNull(cachedLinkCard("not a card", shown))
+    }
+
+    @Test
+    fun linksWithTheSameStringHashKeepTheirOwnCacheFile() {
+        val alice = "https://example.com/Aa"
+        val bob = "https://example.com/BB"
+        assertEquals(alice.hashCode(), bob.hashCode())
+        assertNotEquals(linkPreviewCacheKey(alice), linkPreviewCacheKey(bob))
+        assertEquals(linkPreviewCacheKey(alice), linkPreviewCacheKey(alice))
+        for (link in listOf("", alice, bob, "https://example.com/caf\u00e9?a=1&b=2")) {
+            assertTrue(linkPreviewCacheFile.matches(linkPreviewCacheKey(link)), linkPreviewCacheKey(link))
+        }
+        // Clear and eviction also cover files under the shorter names.
+        assertTrue(linkPreviewCacheFile.matches("og-7f3a"))
     }
 
     @Test

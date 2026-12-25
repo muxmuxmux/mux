@@ -145,6 +145,7 @@ type Similar struct {
 	Examples []Example
 	seen     map[string]bool
 	reg      *softmax
+	learned  int // how many Examples the regression has learned
 }
 
 // NewSimilar answers an empty model.
@@ -155,7 +156,7 @@ func NewSimilarWith(emb Embedder) *Similar {
 	return &Similar{Embedder: emb, reg: newSoftmax(), seen: map[string]bool{}}
 }
 
-// Add learns one answered message, once per native ID; it answers whether it was new. Add them
+// Add keeps one answered message, once per native ID; it answers whether it was new. Add them
 // oldest first: the regression learns in that order.
 func (s *Similar) Add(e Example) bool {
 	if len(e.Vec) == 0 || (e.NativeID != "" && s.seen[e.NativeID]) {
@@ -165,7 +166,6 @@ func (s *Similar) Add(e Example) bool {
 		s.seen[e.NativeID] = true
 	}
 	s.Examples = append(s.Examples, e)
-	s.reg.learn(e)
 	return true
 }
 
@@ -222,8 +222,13 @@ func (s *Similar) Vote(v Vector, contact string, groups map[string]bool) (map[st
 	return normaliseDist(dist), count
 }
 
-// Regression answers the online regression's distribution over the labels in groups plus "".
+// Regression answers the online regression's distribution over the labels in groups plus "". It
+// first learns the messages added since the last call: each step updates every label's weights,
+// which is too costly to do for a blend that gives the regression no weight.
 func (s *Similar) Regression(v Vector, feats []string, groups map[string]bool) map[string]float64 {
+	for ; s.learned < len(s.Examples); s.learned++ {
+		s.reg.learn(s.Examples[s.learned])
+	}
 	return s.reg.predict(v, feats, groups)
 }
 

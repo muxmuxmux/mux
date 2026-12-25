@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -518,6 +519,21 @@ func shellWords(s string) []string {
 						cur.WriteRune('\n')
 					case 't':
 						cur.WriteRune('\t')
+					case 'r':
+						cur.WriteRune('\r')
+					case 'u', 'x':
+						// A character by its code: Chrome writes "!" as \u0021.
+						most, digits := map[rune]int{'u': 4, 'x': 2}[r[i]], 0
+						for digits < most && i+digits+1 < len(r) && strings.ContainsRune("0123456789abcdefABCDEF", r[i+digits+1]) {
+							digits++
+						}
+						code, err := strconv.ParseUint(string(r[i+1:i+1+digits]), 16, 32)
+						if err != nil {
+							cur.WriteRune(r[i])
+							continue
+						}
+						cur.WriteRune(rune(code))
+						i += digits
 					default:
 						cur.WriteRune(r[i])
 					}

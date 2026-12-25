@@ -16,6 +16,9 @@ import (
 // RelationLive marks the row that holds a live location's newest point.
 const RelationLive = "live"
 
+// liveNativePrefix starts the native ID of every RelationLive row, so the unique index finds them.
+const liveNativePrefix = "most.live:"
+
 // LiveLocation is a live location's state as the app draws it.
 type LiveLocation struct {
 	Lat       float64 `json:"lat"`
@@ -148,7 +151,7 @@ func (s *Store) SetLiveLocation(ctx context.Context, target string, u LiveLocati
 		ON CONFLICT (native_id) DO UPDATE SET ts = excluded.ts,
 			payload = json_patch(CAST(most_item.payload AS TEXT), excluded.payload)
 		WHERE excluded.ts >= most_item.ts`,
-		it.AccountID, it.ConversationID, "most.live:"+target, it.FromMe, u.UpdatedTS, string(payload), target, RelationLive, target, it.ConversationID)
+		it.AccountID, it.ConversationID, liveNativePrefix+target, it.FromMe, u.UpdatedTS, string(payload), target, RelationLive, target, it.ConversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +163,8 @@ func (s *Store) SetLiveLocation(ctx context.Context, target string, u LiveLocati
 func (s *Store) LiveLocationStarts(ctx context.Context, sinceTS int64) ([]*Item, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
 		WHERE it.relation_type = '' AND it.native_id IN (
-			SELECT l.relates_to FROM most_item l WHERE l.relation_type = ? AND l.ts >= ?)
+			SELECT l.relates_to FROM most_item l
+			WHERE l.native_id GLOB '`+liveNativePrefix+`*' AND l.relation_type = ? AND l.ts >= ?)
 		ORDER BY it.ts DESC LIMIT 200`, RelationLive, sinceTS)
 	if err != nil {
 		return nil, err
@@ -184,10 +188,11 @@ func (s *Store) LiveLocationStarts(ctx context.Context, sinceTS int64) ([]*Item,
 }
 
 // LatestLiveStartFrom is the newest live location start one identity sent in an account since
-// sinceTS, or nil.
+// sinceTS, or nil. It reads the recent messages by time, not the sender's or the account's whole
+// history.
 func (s *Store) LatestLiveStartFrom(ctx context.Context, accountID string, identityID, sinceTS int64) (*Item, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.account_id = ? AND it.sender_identity_id = ? AND it.relation_type = '' AND it.ts >= ?
+		WHERE +it.account_id = ? AND +it.sender_identity_id = ? AND it.relation_type = '' AND it.ts >= ?
 			AND CAST(it.payload AS TEXT) LIKE '%m.location%'
 		ORDER BY it.ts DESC LIMIT 20`, accountID, identityID, sinceTS)
 	if err != nil {

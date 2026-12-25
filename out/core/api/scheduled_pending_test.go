@@ -18,7 +18,7 @@ func TestScheduledPerConversation(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))
-	core, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"whatsapp"}})
+	core, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"none"}})
 	if err != nil {
 		t.Fatal(err)
 	}

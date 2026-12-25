@@ -493,8 +493,13 @@ def cleanup_lease(slots):
         return
     with stream:
         token = f"mux release scratch retirement supervisor={os.getpid()}\n"
-        stream.write(token)
-        stream.flush()
+        try:
+            stream.write(token)
+            stream.flush()
+        except BaseException:
+            # A marker without its owner's token, such as on a full disk, would block every later release.
+            marker.unlink()
+            raise
         try:
             yield slot_idle(slots, owned=True)
         finally:

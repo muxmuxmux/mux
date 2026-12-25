@@ -143,3 +143,38 @@ func TestGenericMailSMTPAccountScopeAndRemoval(t *testing.T) {
 		t.Fatal("removing SMTP should preserve incoming credentials")
 	}
 }
+
+// TestGenericMailSignInAgainKeepsTheAccountAcrossLetterCase: a mailbox that is signed in again with
+// its username in another letter case keeps its account; another username, server or protocol is
+// another account.
+func TestGenericMailSignInAgainKeepsTheAccountAcrossLetterCase(t *testing.T) {
+	c, _ := newBareCore(t)
+	const server, addr = "mail.example.com:993", "alice@example.com"
+	first := c.genericMailAccountID(c.ctx, gmail.IMAPNetwork, server, addr, "Alice@Example.com")
+	raw, err := json.Marshal(incomingMailCredential{Server: server, Username: "Alice@Example.com", Password: "incoming-fixture-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.secrets.Put(genericMailSecretKey(first), string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.UpsertAccount(c.ctx, &store.Account{ID: first, Network: gmail.IMAPNetwork, Kind: "email", LoginID: addr,
+		State: sources.StateConnecting}); err != nil {
+		t.Fatal(err)
+	}
+	for _, username := range []string{"Alice@Example.com", "alice@example.com", "ALICE@EXAMPLE.COM"} {
+		if got := c.genericMailAccountID(c.ctx, gmail.IMAPNetwork, server, addr, username); got != first {
+			t.Errorf("signing in again as %q made account %q, want the existing %q", username, got, first)
+		}
+	}
+	for name, got := range map[string]string{
+		"another username": c.genericMailAccountID(c.ctx, gmail.IMAPNetwork, server, addr, "alice"),
+		"another server":   c.genericMailAccountID(c.ctx, gmail.IMAPNetwork, "mail.example.net:993", addr, "alice@example.com"),
+		"another address":  c.genericMailAccountID(c.ctx, gmail.IMAPNetwork, server, "bob@example.com", "alice@example.com"),
+		"another protocol": c.genericMailAccountID(c.ctx, gmail.POP3Network, server, addr, "alice@example.com"),
+	} {
+		if got == first {
+			t.Errorf("%s reused the account", name)
+		}
+	}
+}

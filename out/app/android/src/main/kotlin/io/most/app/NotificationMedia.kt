@@ -26,11 +26,9 @@ object NotificationMedia {
 
     private const val MAX_PX = 1024
     private const val DIR = "notif"
-    private const val KEEP_MS = 2L * 24 * 60 * 60 * 1000
     private const val SYSTEM_UI = "com.android.systemui"
 
-    @Volatile
-    private var pruned = false
+    private val cleanup = NotificationPictureCleanup()
 
     /** The inline picture for an incoming item, or null for text, voice notes and files. */
     fun pictureFor(context: Context, item: Item): Picture? {
@@ -49,7 +47,8 @@ object NotificationMedia {
 
     private fun render(context: Context, mxc: String, video: Boolean, keepAlpha: Boolean): Picture? {
         val dir = File(context.cacheDir, DIR).apply { mkdirs() }
-        prune(dir)
+        val now = System.currentTimeMillis()
+        cleanup.prune(dir, now)
         val ext = if (keepAlpha) "png" else "jpg"
         val out = File(dir, sha(mxc) + "." + ext)
         if (!out.exists()) {
@@ -63,6 +62,9 @@ object NotificationMedia {
                 scaled.compress(if (keepAlpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, it)
             }
             if (!tmp.renameTo(out)) return null
+        } else {
+            // A picture a new notification shows again is kept as long as a new one.
+            out.setLastModified(now)
         }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", out)
         context.grantUriPermission(SYSTEM_UI, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -96,15 +98,20 @@ object NotificationMedia {
         return Bitmap.createScaledBitmap(b, (b.width * f).toInt().coerceAtLeast(1), (b.height * f).toInt().coerceAtLeast(1), true)
     }
 
-    /** Pictures older than two days are deleted, once per process. */
-    private fun prune(dir: File) {
-        if (pruned) return
-        pruned = true
-        val cutoff = System.currentTimeMillis() - KEEP_MS
-        dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
-    }
-
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
 
     private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.content.orEmpty()
+}
+
+/** Deletes the pictures no notification has shown for two days, at most once a day. */
+internal class NotificationPictureCleanup {
+    private var last: Long? = null
+
+    @Synchronized fun prune(dir: File, now: Long) {
+        if (last?.let { now - it in 0 until DAY_MS } == true) return
+        last = now
+        dir.listFiles()?.filter { it.lastModified() < now - 2 * DAY_MS }?.forEach { it.delete() }
+    }
+
+    private companion object { const val DAY_MS = 24L * 60 * 60 * 1000 }
 }

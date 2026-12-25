@@ -109,10 +109,11 @@ fun EmailImagesBanner(api: Api, scope: RemoteImagesScope) {
             scope.applyThreadChoice(null)
         }
     }
+    // Kept while the banner hides itself, so a tap that empties it still finishes its request.
+    val co = rememberCoroutineScope()
     val blocked = scope.blockedItems
     if (blocked.isEmpty() && !scope.alwaysInThread && error == null) return
     val senderId = scope.permanentSenderId
-    val co = rememberCoroutineScope()
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 12.dp, vertical = 2.dp),
     ) {

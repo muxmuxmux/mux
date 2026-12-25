@@ -276,10 +276,17 @@ func (p *Peer) handlePrepareUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if text {
+		stored := true
 		for _, f := range files {
 			if err := p.opt.Events.TextReceived(s.offer, f, *f.Preview); err != nil {
 				p.log.Warn().Err(err).Msg("LocalSend: a text message was not stored")
+				stored = false
 			}
+		}
+		if !stored {
+			p.clearSession(s, "failed")
+			fail(w, http.StatusInternalServerError, "Unknown error by receiver")
+			return
 		}
 		p.clearSession(s, "done")
 		// Only the user's tap reaches here (localsend.md "Acknowledgement").
@@ -381,6 +388,7 @@ func (p *Peer) handleUpload(w http.ResponseWriter, r *http.Request) {
 	s.idle.Reset(p.opt.SessionIdle)
 	p.mu.Unlock()
 
+	ended := endBodyWith(w, s.stop)
 	// A long upload is not idle: arriving bytes keep the session.
 	path, err := p.receive(r.Body, f, s.stop, func() {
 		p.mu.Lock()
@@ -389,6 +397,7 @@ func (p *Peer) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		p.mu.Unlock()
 	})
+	ended()
 	p.mu.Lock()
 	delete(s.uploading, fileID)
 	if p.in == s {
@@ -419,6 +428,25 @@ func (p *Peer) handleUpload(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	if all {
 		p.clearSession(s, "done")
+	}
+}
+
+// endBodyWith makes a read of the request's body fail once stop closes, so that a sender that went
+// silent does not hold the upload and its temporary file after its session ended. The caller calls
+// the returned function when it is done reading.
+func endBodyWith(w http.ResponseWriter, stop <-chan struct{}) (done func()) {
+	read, watched := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(watched)
+		select {
+		case <-stop:
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+		case <-read:
+		}
+	}()
+	return func() {
+		close(read)
+		<-watched
 	}
 }
 

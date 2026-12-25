@@ -76,17 +76,21 @@ internal fun rememberCalendarParticipantContacts(
     val nativeStillAllowed by rememberUpdatedState(allowNative)
     LaunchedEffect(api, eventKey, profile, emails, occurrence, active, allowNative) {
         if (profile == null || emails.isEmpty() || !active) return@LaunchedEffect
-        val refresh = Channel<Boolean>(Channel.CONFLATED)
+        val refresh = Channel<Unit>(Channel.CONFLATED)
+        // Kept until a read takes it, so an ordinary change never replaces a wanted picture refresh.
+        var wantPictures = true
         launch(start = CoroutineStart.UNDISPATCHED) {
             api.client.events.collect { event ->
                 when (event.type()) {
-                    "people.changed", "directory.changed" -> refresh.trySend(true)
-                    "person.avatars_changed", "profiles.changed", "account.changed", "account.removed" -> refresh.trySend(false)
+                    "people.changed", "directory.changed" -> { wantPictures = true; refresh.trySend(Unit) }
+                    "person.avatars_changed", "profiles.changed", "account.changed", "account.removed" -> refresh.trySend(Unit)
                 }
             }
         }
-        refresh.trySend(true)
-        for (prioritize in refresh) {
+        refresh.trySend(Unit)
+        for (ignored in refresh) {
+            val prioritize = wantPictures
+            wantPictures = false
             val resolved = mutableMapOf<String, AvatarMember>()
             val unresolved = mutableListOf<String>()
             for (batch in emails.chunked(100)) {
@@ -96,6 +100,8 @@ internal fun rememberCalendarParticipantContacts(
                     unresolved.addAll(batch.filter { it in savedEmails && it !in contacts })
                 } catch (e: Exception) {
                     e.rethrowCancellation()
+                    // A failed read keeps the people already matched.
+                    resolved.putAll(matches.filterKeys { it in batch })
                 }
             }
             matches = resolved

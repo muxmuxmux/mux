@@ -295,7 +295,7 @@ func readDeviceSyncChange(ctx context.Context, tx *sql.Tx, snapshot *Store, memb
 	var edited string
 	var blob string
 	err = tx.QueryRowContext(ctx, `SELECT e.payload,e.blob_ref FROM most_item e
-		WHERE e.conversation_id=? AND e.relates_to=? AND e.relation_type='edit'
+		WHERE +e.conversation_id=? AND e.relates_to=? AND e.relates_to<>'' AND e.relation_type='edit'
 			AND e.send_status IN ('','sent','delivered','read')
 			AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to=e.native_id AND d.conversation_id=e.conversation_id
 				AND `+confirmedRedaction+`)

@@ -354,6 +354,12 @@ func (p *Peer) checkInterfaces() {
 	p.linkEpoch++
 	p.devices = map[string]*Device{}
 	p.announceSent, p.announceReceived, p.lastConfirmed = time.Time{}, time.Time{}, time.Time{}
+	// A scan under way belongs to the previous network; refresh starts one for this network.
+	if p.scan.cancel != nil {
+		p.scan.cancel()
+	}
+	p.scan.generation++
+	p.scanning = false
 	if p.opt.Multicast == nil && p.mc != nil {
 		_ = p.mc.Close()
 		p.mc = nil

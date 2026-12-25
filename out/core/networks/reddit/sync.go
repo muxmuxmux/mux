@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"most/core/localmx"
@@ -34,7 +35,7 @@ func (c *RedditClient) handleSync(ctx context.Context, resp *mautrix.RespSync, i
 		if room == nil {
 			continue
 		}
-		evts := room.Timeline.Events
+		evts := present(room.Timeline.Events)
 		for _, evt := range evts {
 			prepare(evt, roomID)
 		}
@@ -67,19 +68,25 @@ func (c *RedditClient) handleSync(ctx context.Context, resp *mautrix.RespSync, i
 			}
 			c.handleTimelineEvent(ctx, key, evt)
 		}
-		if stateChanged {
+		// After a gap the resync above already reads the room's state anew.
+		if stateChanged && !room.Timeline.Limited {
 			c.queue(&simplevent.ChatResync{
 				EventMeta:       simplevent.EventMeta{Type: bridgev2.RemoteEventChatResync, PortalKey: key},
 				GetChatInfoFunc: c.GetChatInfo,
 			})
 		}
-		for _, evt := range room.Ephemeral.Events {
+		for _, evt := range present(room.Ephemeral.Events) {
 			evt.Type.Class = event.EphemeralEventType
 			evt.RoomID = roomID
 			parse(evt)
 			c.handleEphemeral(key, evt)
 		}
 	}
+}
+
+// present leaves out the events a server sent as null, which carry nothing.
+func present(evts []*event.Event) []*event.Event {
+	return slices.DeleteFunc(evts, func(evt *event.Event) bool { return evt == nil })
 }
 
 // prepare sets what /sync leaves out of an event (its room and type class) and parses it.
@@ -281,11 +288,9 @@ func (c *RedditClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessag
 			if err != nil {
 				return nil, err
 			}
-			msgs, err := c.client().Messages(ctx, roomID, around.End, "", mautrix.DirectionForward, nil, count)
-			if err != nil {
+			if evts, err = c.eventsAfter(ctx, roomID, around.End, max(count, p.Count)); err != nil {
 				return nil, err
 			}
-			evts = msgs.Chunk
 		}
 	} else {
 		from := string(p.Cursor)
@@ -319,6 +324,29 @@ func (c *RedditClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessag
 	return resp, nil
 }
 
+// eventsAfter reads up to count events that follow a point in the room's timeline, page by page. A
+// page that fails ends the catch-up and keeps the pages before it.
+func (c *RedditClient) eventsAfter(ctx context.Context, roomID id.RoomID, from string, count int) ([]*event.Event, error) {
+	var evts []*event.Event
+	// A page can be short or empty of events the server left out while more follow, so the end token
+	// decides, within a bounded number of requests.
+	for range 2 + 2*count/100 {
+		msgs, err := c.client().Messages(ctx, roomID, from, "", mautrix.DirectionForward, nil, min(count-len(evts), 100))
+		if err != nil && len(evts) == 0 {
+			return nil, err
+		} else if err != nil {
+			c.log.Warn().Err(err).Msg("Catching up stopped before the end")
+			break
+		}
+		evts = append(evts, msgs.Chunk...)
+		if msgs.End == "" || msgs.End == from || len(evts) >= count || !localmx.OlderHistoryAllowed(ctx) {
+			break
+		}
+		from = msgs.End
+	}
+	return evts, nil
+}
+
 func reversed(evts []*event.Event) []*event.Event {
 	out := make([]*event.Event, len(evts))
 	for i, evt := range evts {
@@ -334,6 +362,7 @@ func (c *RedditClient) backfillMessages(ctx context.Context, portal *bridgev2.Po
 	edits := map[id.EventID]*event.MessageEventContent{}
 	var reactions []*event.Event
 	var out []*bridgev2.BackfillMessage
+	evts = present(evts)
 	for _, evt := range evts {
 		prepare(evt, roomID)
 		switch {

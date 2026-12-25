@@ -32,6 +32,14 @@ class LocalSendTest {
     }
 
     @Test
+    fun aStateEventLeavesAnEditedNameAlone() {
+        assertEquals("Alice's phone", deviceNameField("", null, "Alice's phone"), "The first state fills the field")
+        assertEquals("", deviceNameField("", "Alice's phone", "Alice's phone"), "Cleared to type another name")
+        assertEquals("Bob", deviceNameField("Bob", "Alice's phone", "Alice's phone"))
+        assertEquals("Alice's tablet", deviceNameField("Alice's phone", "Alice's phone", "Alice's tablet"), "Renamed elsewhere")
+    }
+
+    @Test
     fun offerPrompt() {
         val o = localsendOfferOf(evt("""{"type":"localsend.offer","offer":{"id":"o1","device":{"fingerprint":"CD","alias":"Bob's laptop","type":"desktop"},
             "verified":true,"size":2500000,"files":[{"name":"beach.jpg","size":2400000,"mime":"image/jpeg"},{"name":"notes.txt","size":100000,"mime":"text/plain"}]}}"""))!!

@@ -63,8 +63,8 @@ internal class AndroidStorage private constructor(context: Context) {
     private var observer: FileObserver? = null
 
     val tiles = CacheBucket(cacheDir.resolve("tiles"), Regex("[0-9]+/[0-9]+/[0-9]+\\.png"))
-    val previews = CacheBucket(cacheDir.resolve("linkpreviews"), Regex("og-[0-9a-f]{1,8}"))
-    val linkImages = CacheBucket(cacheDir.resolve("linkimages"), Regex("[0-9a-f]{1,8}-[0-9]+"))
+    val previews = CacheBucket(cacheDir.resolve("linkpreviews"), linkPreviewCacheFile)
+    val linkImages = CacheBucket(cacheDir.resolve("linkimages"), linkImageFile)
     val emailAttachments = CacheBucket(cacheDir.resolve("email-attachments"), emailAttachmentKey, temporary = false)
     val emailAttachmentExtraction = coreDir.resolve("email-attachment-stage")
     val emailAttachmentShares = AttachmentShareStore(cacheDir.resolve("email-attachment-shares"))

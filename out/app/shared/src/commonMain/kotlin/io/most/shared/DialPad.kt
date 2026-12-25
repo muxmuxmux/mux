@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -248,6 +249,16 @@ fun DialPadPanel(
     showNumber: Boolean = true,
     matches: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    // Keys pressed before the next redraw build on each other, not on the number last drawn.
+    val entry = remember { DialEntry(number) }
+    SideEffect { entry.number = number }
+    fun enter(value: String) {
+        entry.number = value
+        onNumber(value)
+    }
+    fun call(pick: Boolean) {
+        if (entry.number.isNotEmpty()) onCall(entry.number, pick)
+    }
     // The panel is removed when the Hub closes its pad or DialActivity finishes.
     var useKeypad by rememberSaveable { mutableStateOf(false) }
     val visibleStyle = if (useKeypad) DialPadStyle.Keypad else style
@@ -263,15 +274,15 @@ fun DialPadPanel(
 
     @Composable
     fun Keypad() {
-        DialPadKeys(onKey = { onNumber(dialable(number + it)) }, modifier = sides.dialProbe("keypad"),
+        DialPadKeys(onKey = { enter(dialable(entry.number + it)) }, modifier = sides.dialProbe("keypad"),
             circular = true, columnSpacing = columnGap, rowSpacing = if (compact) PhoneDialKeyGap else 8.dp,
             circularKeyDiameter = if (compact) PhoneDialKeyDiameter else DialKeyMinHeight.dp)
     }
 
     @Composable
     fun Phone(modifier: Modifier, controls: (@Composable () -> Unit)? = null) {
-        RotaryPhone(number.isNotEmpty(), onDigit = { onNumber(dialable(number + it)) },
-            onCall = { pick -> onCall(number, pick) }, modifier = modifier.dialProbe("rotary"),
+        RotaryPhone(number.isNotEmpty(), onDigit = { enter(dialable(entry.number + it)) },
+            onCall = { pick -> call(pick) }, modifier = modifier.dialProbe("rotary"),
             controls = controls)
     }
 
@@ -290,7 +301,7 @@ fun DialPadPanel(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(columnGap)) {
             Box(Modifier.size(DialSideButton.dp), contentAlignment = Alignment.Center) {
                 if (number.any(Char::isDigit) && onOpenContact != null) {
-                    IconButton(onClick = { onOpenContact(number) }, modifier = Modifier.size(DialSideButton.dp).dialProbe("contact")) {
+                    IconButton(onClick = { onOpenContact(entry.number) }, modifier = Modifier.size(DialSideButton.dp).dialProbe("contact")) {
                         Icon(
                             if (knownContact) Glyphs.Contact else Glyphs.PersonAdd,
                             contentDescription = if (knownContact) "Open contact profile" else "Add contact",
@@ -301,11 +312,11 @@ fun DialPadPanel(
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 if (showCall) DialCallButton(
-                    enabled = number.isNotEmpty(), onCall = { onCall(number, false) }, onLongCall = { onCall(number, true) },
+                    enabled = number.isNotEmpty(), onCall = { call(false) }, onLongCall = { call(true) },
                     modifier = Modifier.dialProbe("call"), showLabel = compact,
                 ) else if (rotaryFallback) RegularStyle()
             }
-            DialBackspace(onDelete = { onNumber(number.dropLast(1)) }, onClear = { onNumber("") }, enabled = number.isNotEmpty(),
+            DialBackspace(onDelete = { enter(entry.number.dropLast(1)) }, onClear = { enter("") }, enabled = number.isNotEmpty(),
                 modifier = Modifier.dialProbe("backspace"))
         }
     }
@@ -339,7 +350,7 @@ fun DialPadPanel(
                 if (showNumber) NumberText(Modifier.fillMaxWidth())
             }
             Box(Modifier.width(DialSideButton.dp), contentAlignment = Alignment.Center) {
-                if (onMessage != null) TextButton(onClick = { onMessage(number) }, enabled = number.isNotEmpty(),
+                if (onMessage != null) TextButton(onClick = { onMessage(entry.number) }, enabled = number.isNotEmpty(),
                     modifier = Modifier.dialProbe("message")) { Text("Text") }
             }
         }
@@ -353,6 +364,9 @@ fun DialPadPanel(
         }
     }
 }
+
+/** The number on the dial pad, including keys pressed since it was last drawn. */
+private class DialEntry(var number: String)
 
 /** The side buttons' size on the dial pad's bottom row. */
 const val DialSideButton = 56
@@ -370,7 +384,8 @@ fun StandaloneDialPad(
     onOpenContact: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val data = rememberDialSearchData(api, profiles.scopeId, profiles.loaded, callAccess, contactAccess)
+    val data = rememberDialSearchData(api, profiles.scopeId, profiles.loaded, callAccess, contactAccess,
+        pauseInBackground = false)
     DialSearch(query, onQuery, modifier = modifier, onOpenContact = onOpenContact, onCall = onCall,
         knownContact = rememberKnownDialContact(api, dialInput(query), profiles), data = data)
 }

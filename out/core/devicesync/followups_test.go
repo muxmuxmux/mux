@@ -57,7 +57,9 @@ func TestFollowupSyncPreservesHistoryForMessagesOnlyLegacyAndOptOutPeers(t *test
 			}
 			aPeer, err := b.Pair(t.Context(), "Fixture phone", invite.Invite, testAddress)
 			if err != nil {
-				t.Fatal(err)
+				var route peerRouteError
+				errors.As(err, &route)
+				t.Fatalf("pair: %v (%v)", err, route.cause)
 			}
 			bPeer := a.Status().Peers[0]
 			if fixture.purpose == PurposeMessages {

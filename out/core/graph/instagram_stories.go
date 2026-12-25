@@ -51,7 +51,8 @@ func (g *Graph) saveProviderStories(ctx context.Context, source, account string,
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = deleteObservations(ctx, tx, `source = ? AND account_id = ? AND json_extract(raw, '$.expire') <= ?`,
+	// These observations support no claim, so removing them leaves nothing to sweep.
+	if _, err = removeObservations(ctx, tx, `source = ? AND account_id = ? AND json_extract(raw, '$.expire') <= ?`,
 		source, account, g.now().UnixMilli()); err != nil {
 		return err
 	}
@@ -86,7 +87,7 @@ func (g *Graph) saveProviderStories(ctx context.Context, source, account string,
 			story.BlobRef, story.Kind, story.Text, story.Mime, story.Stub =
 				old.BlobRef, old.Kind, old.Text, old.Mime, false
 		}
-		if _, err = deleteObservations(ctx, tx, `source = ? AND account_id = ? AND source_ref = ?`,
+		if _, err = removeObservations(ctx, tx, `source = ? AND account_id = ? AND source_ref = ?`,
 			source, account, story.Key); err != nil {
 			return err
 		}
@@ -109,7 +110,7 @@ func (g *Graph) saveProviderStories(ctx context.Context, source, account string,
 			if old.Reel == "" || keep[key] {
 				continue
 			}
-			if _, err = deleteObservations(ctx, tx, `source = ? AND account_id = ? AND source_ref = ?`,
+			if _, err = removeObservations(ctx, tx, `source = ? AND account_id = ? AND source_ref = ?`,
 				source, account, key); err != nil {
 				return err
 			}

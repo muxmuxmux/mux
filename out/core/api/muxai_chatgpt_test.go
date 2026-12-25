@@ -247,3 +247,41 @@ func TestChatGPTProviderLifecycle(t *testing.T) {
 		t.Fatalf("provider survived remove: %+v", ps)
 	}
 }
+
+// A sign-in the user never finishes must not hold Core open: stopping Core ends the waiting call
+// as cancelled instead of keeping it until the sign-in times out.
+func TestChatGPTSignInWaitEndsWhenCoreStops(t *testing.T) {
+	srv, _ := fakeChatGPTIssuer(t)
+	previous := testChatGPT
+	testChatGPT = &chatgptauth.Config{Issuer: srv.URL, APIBase: srv.URL + "/v1", Ports: []int{0},
+		Timeout: 30 * time.Second, HTTPClient: srv.Client()}
+	t.Cleanup(func() { testChatGPT = previous })
+	c, _ := newBareCore(t)
+	acct := map[string]any{"account_id": "muxai:0123456789abcdef"}
+	call(t, c, "muxai.chatgpt.begin", acct)
+	raw, _ := json.Marshal(map[string]any{"method": "muxai.chatgpt.wait", "params": acct})
+	waited := make(chan []byte, 1)
+	go func() { waited <- c.Call(raw) }()
+	// Let the wait reach the pending sign-in. A call that arrives after the stop is refused.
+	time.Sleep(200 * time.Millisecond)
+	stopped := make(chan struct{})
+	go func() {
+		c.Shutdown()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Core did not stop while a ChatGPT sign-in was waiting")
+	}
+	var resp struct {
+		OK     bool           `json:"ok"`
+		Result chatgptOutcome `json:"result"`
+	}
+	if err := json.Unmarshal(<-waited, &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.OK && resp.Result.Outcome != "cancelled" {
+		t.Fatalf("the waiting sign-in ended as %q", resp.Result.Outcome)
+	}
+}

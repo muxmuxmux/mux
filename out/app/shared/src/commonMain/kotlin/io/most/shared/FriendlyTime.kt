@@ -48,7 +48,8 @@ fun friendlyTime(ts: Long, now: Long = nowMillis()): String {
         return when {
             ago < 60_000 -> "now"
             ago < 3_600_000 -> "${ago / 60_000} min ago"
-            ago < 24 * 3_600_000L && days == 0L -> "${ago / 3_600_000}h ago"
+            // The day the clocks go back is 25 hours long.
+            days == 0L -> "${ago / 3_600_000}h ago"
             days == -1L -> "Yesterday"
             ago < 24 * 3_600_000L -> "${ago / 3_600_000}h ago"
             days > -7 -> "${-days} days ago"

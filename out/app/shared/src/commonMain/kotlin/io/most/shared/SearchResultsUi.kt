@@ -152,7 +152,9 @@ internal fun UnifiedSearchResults(
     val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
     val scope = rememberCoroutineScope()
     val openItem: (Item) -> Unit = { item -> scope.launch {
-        api.conversation(item.conversationId)?.let(onOpenConversation)
+        // A result whose chat can't be read stays in the list and opens nothing.
+        val conversation = try { api.conversation(item.conversationId) } catch (e: Exception) { e.rethrowCancellation(); null }
+        conversation?.let(onOpenConversation)
     } }
     if (res == null && destinations.isEmpty()) {
         Box(modifier.fillMaxSize().dismissSearchOnSwipe(dismissSwipe, onSwipeDismiss).moveWithSearchSwipe(dismissSwipe)) {

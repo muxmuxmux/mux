@@ -102,6 +102,8 @@ private final class Host {
     private var sleepObserver: NSObjectProtocol?
     private var heartbeat: DispatchSourceTimer?
     private var analyzerAwake = true
+    private var idleStop = HostIdleStop()
+    private var deviceWatch: MacDeviceWatch?
     private let workers = DispatchSemaphore(value: 24)
     private lazy var notifications = MacNotificationCenter(permission: notificationPermission)
     private let notificationPermission = HostNotificationPermission { errorClass in
@@ -228,12 +230,16 @@ private final class Host {
             currentHost?.publish(Data(bytes: pointer, count: strlen(pointer)))
         }
         if !synthetic {
+            // The Core's wake policy decides by what the Mac is doing (battery.md "Inputs").
+            deviceWatch = MacDeviceWatch { params in
+                guard let request = try? JSONSerialization.data(withJSONObject: ["method": "device.state", "params": params]) else { return }
+                _ = callABI(request, most_call)
+            }
             wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: nil
             ) { [weak self] _ in
+                self?.deviceWatch?.note("mac_wake", wake: true)
                 DispatchQueue.global(qos: .utility).async {
-                    _ = callABI(Data(#"{"method":"device.state","params":{"wake":true,"screen_on":true,"reason":"mac_wake"}}"#.utf8),
-                                most_call)
                     // MCP Background access resumes on wake while the desktop app is connected.
                     if let self, self.events.sync(execute: { !self.subscribers.isEmpty }) { reportMCPBackground(true) }
                 }
@@ -247,7 +253,7 @@ private final class Host {
                 screenObservers.append(DistributedNotificationCenter.default().addObserver(
                     forName: Notification.Name(name), object: nil, queue: nil
                 ) { [weak self] _ in
-                    if locked { self?.endPhoneTools() }
+                    if locked { self?.endPhoneTools() } else { self?.deviceWatch?.note("unlock") }
                     DispatchQueue.main.async { [weak self] in
                         self?.smsScreenLocked = locked
                         self?.smsClipboardScope &+= 1
@@ -271,6 +277,7 @@ private final class Host {
         timer.setEventHandler { [weak self] in
             self?.broadcast(Data(#"{"type":"desktop.heartbeat"}"#.utf8))
             self?.reportAnalyzerConditions()
+            self?.deviceWatch?.sample()
         }
         timer.resume()
         heartbeat = timer
@@ -287,6 +294,11 @@ private final class Host {
             case "desktop.secrets.start_fresh": return #"{"ok":false,"error":"mux is already running with its saved logins."}"#
             default: return nil
             }
+        }
+        events.async { self.idleStop.recoveryBegan() }
+        defer {
+            let uptime = ProcessInfo.processInfo.systemUptime
+            events.async { self.idleStop.recoveryEnded(at: uptime) }
         }
         let keys = pending.keys
         do {
@@ -372,6 +384,7 @@ private final class Host {
                 if let available = networkPathAvailable, !writeFrame(networkPathEvent(available), to: fd) { return false }
                 let firstSubscriber = subscribers.isEmpty
                 subscribers.insert(fd)
+                idleStop.connected()
                 if isNotificationWindow { notificationWindow = fd }
                 watchSubscriber(fd)
                 if firstSubscriber {
@@ -673,13 +686,25 @@ private final class Host {
 
     /// The host runs without the desktop app only when the user turned on Launch at Login. If the app
     /// disappears without quitting (a crash or force quit), the host stops after a short grace period,
-    /// unless a window reconnects first (apps.md "macOS app"). Called on the event queue.
-    private func stopWithoutApp(after seconds: Int = 15) {
+    /// unless a window reconnects first (apps.md "macOS app"). A window that waits for the user's
+    /// decision about the saved logins counts as connected. Called on the event queue.
+    private func stopWithoutApp(after seconds: Int = HostIdleStop.grace) {
         let status = SMAppService.agent(plistName: launchAgent).status
         lifecycleLog.notice("no desktop app; login item status \(status.rawValue, privacy: .public); checking in \(seconds, privacy: .public) s")
         guard status != .enabled else { return }
+        checkWithoutApp(idleStop.schedule(), after: seconds)
+    }
+
+    private func checkWithoutApp(_ scheduled: Int, after seconds: Int) {
         events.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self] in
             guard let self else { return }
+            switch self.idleStop.check(scheduled, at: ProcessInfo.processInfo.systemUptime) {
+            case .none: return
+            case .again(let seconds):
+                self.checkWithoutApp(scheduled, after: seconds)
+                return
+            case .stop: break
+            }
             let later = SMAppService.agent(plistName: launchAgent).status
             lifecycleLog.notice("self-stop check: subscribers \(self.subscribers.count, privacy: .public), login item status \(later.rawValue, privacy: .public)")
             guard self.subscribers.isEmpty, later != .enabled else { return }
@@ -727,7 +752,9 @@ private final class Host {
         switch MacWindowNotificationRoute.deliver(request, toWindow: window, headless: notificationPermission.deliverWhenAuthorized) {
         case .headless: break
         case .handedOff: notificationPermission.recordWindowHandoff(true)
-        case .handoffFailed: notificationPermission.recordWindowHandoff(false)
+        case .handoffFailed:
+            notificationPermission.recordWindowHandoff(false)
+            MacRequestPictures.discard(request)
         }
     }
 
@@ -826,7 +853,8 @@ private final class Host {
         let expiry = value.expires_at
         recentSMSCode = (digest, expiry)
         let writtenVersion = board.changeCount
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(expiry - now) / 1_000) {
+        // The wall clock keeps counting while the Mac sleeps, so the code is gone right after a wake.
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + Double(expiry - now) / 1_000) {
             if board.changeCount == writtenVersion {
                 board.clearContents()
             }

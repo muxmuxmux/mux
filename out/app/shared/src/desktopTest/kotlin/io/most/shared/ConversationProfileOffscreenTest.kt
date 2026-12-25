@@ -3,17 +3,34 @@ package io.most.shared
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.scene.CanvasLayersComposeScene
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
+import org.jetbrains.skia.Surface
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -65,6 +82,68 @@ class ConversationProfileOffscreenTest {
         assertTrue(labels(null).isEmpty())
         assertTrue(labels(group("messenger", archived = true)).isEmpty())
         assertTrue(labels(group("messenger").copy(conversations = listOf(PersonChannel(7, kind = "dm")))).isEmpty())
+    }
+
+    @OptIn(InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
+    @Test
+    fun aFailedRefreshKeepsTheGroupShownAndTheNextOneClearsItsError() = runTest {
+        val pushed = MutableSharedFlow<JsonObject>(extraBufferCapacity = 4)
+        var failing = false
+        val api = Api(object : CoreClient {
+            override val events = pushed
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "group.get" -> if (failing) error("The core is busy") else MostJson.encodeToJsonElement(group("messenger"))
+                else -> buildJsonObject {}
+            }
+        })
+        val owners = mutableSetOf<SemanticsOwner>()
+        val platform = object : PlatformContext by PlatformContext.Empty {
+            override val semanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
+                override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) { owners.add(semanticsOwner) }
+                override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) { owners.remove(semanticsOwner) }
+                override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {}
+                override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
+            }
+        }
+        val scene = CanvasLayersComposeScene(Density(1f), size = IntSize(360, 640), coroutineContext = coroutineContext,
+            platformContext = platform)
+        try {
+            Surface.makeRasterN32Premul(360, 640).use { surface ->
+                fun settle() = repeat(6) {
+                    scene.render(surface.canvas.asComposeCanvas(), testScheduler.currentTime * 1_000_000)
+                    advanceTimeBy(16)
+                    runCurrent()
+                }
+                fun SemanticsNode.nodes(): Sequence<SemanticsNode> = sequence {
+                    yield(this@nodes)
+                    children.forEach { yieldAll(it.nodes()) }
+                }
+                fun shown(text: String) = owners.any { owner -> owner.rootSemanticsNode.nodes().any { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
+                } }
+                fun groupChanges() {
+                    assertTrue(pushed.tryEmit(buildJsonObject { put("type", "people.changed") }))
+                    settle()
+                }
+                scene.setContent {
+                    MaterialTheme {
+                        GroupProfileScreen(api, conversationId = 7, onBack = {}, onMerge = {}, onOpenConversation = { _, _ -> }, onOpenPerson = {})
+                    }
+                }
+                settle()
+                assertTrue(shown("Example group"))
+                failing = true
+                groupChanges()
+                assertTrue(shown("Example group"), "a failed refresh replaced the group")
+                assertTrue(shown("The core is busy"))
+                failing = false
+                groupChanges()
+                assertTrue(shown("Example group"))
+                assertFalse(shown("The core is busy"))
+            }
+        } finally {
+            scene.close()
+        }
     }
 
     private fun group(network: String, archived: Boolean = false) = GroupDetail(

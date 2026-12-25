@@ -155,7 +155,7 @@ internal class SteamFriendsTransport(
     }
 
     private val callbacks = scope.launch(Dispatchers.IO) {
-        while (isActive && !disconnected.isCompleted) manager.runWaitCallbacks(100)
+        while (isActive && !disconnected.isCompleted) manager.runWaitCallbackAsync()
     }
 
     suspend fun connect() = withContext(Dispatchers.IO) {
@@ -164,7 +164,7 @@ internal class SteamFriendsTransport(
     }
 
     suspend fun approveQr(onChallenge: (String) -> Unit): SteamCredentials {
-        val session = withTimeout(REQUEST_TIMEOUT_MS) {
+        val session = awaitSteamRequest("sign-in", REQUEST_TIMEOUT_MS) {
             client.authentication.beginAuthSessionViaQR(AuthSessionDetails(DEVICE_LABEL)).await()
         }
         session.challengeUrlChanged = `in`.dragonbra.javasteam.steam.authentication.IChallengeUrlChanged { changed ->
@@ -172,7 +172,7 @@ internal class SteamFriendsTransport(
         }
         return try {
             onChallenge(session.challengeUrl)
-            val result = withTimeout(QR_TIMEOUT_MS) { session.pollingWaitForResult().await() }
+            val result = awaitSteamRequest("QR approval", QR_TIMEOUT_MS) { session.pollingWaitForResult().await() }
             SteamCredentials(result.accountName, result.refreshToken)
         } finally {
             session.challengeUrlChanged = null

@@ -71,6 +71,8 @@ internal fun calendarNoticeStatus(recipient: BroadcastRecipient): CalendarNotice
     else -> CalendarNoticeStatus("Sending")
 }
 
+private const val NoticeRefreshFailed = "Could not refresh notice status."
+
 @Composable
 internal fun CalendarAudienceDeliveryPage(
     api: Api, profileId: String?, dispatchId: Long, initial: Broadcast?, proof: CalendarSavedNoticeProof?,
@@ -96,9 +98,10 @@ internal fun CalendarAudienceDeliveryPage(
             for (update in updates) {
                 try {
                     status = api.getCalendarNotice(profileId, dispatchId)
+                    if (error == NoticeRefreshFailed) error = ""
                 } catch (e: Exception) {
                     e.rethrowCancellation()
-                    error = "Could not refresh notice status."
+                    error = NoticeRefreshFailed
                 }
             }
         }

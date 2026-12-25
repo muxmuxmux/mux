@@ -230,24 +230,30 @@ func TestLeftoverLiveSharesStopped(t *testing.T) {
 		}
 	}
 
-	var connected atomic.Bool
+	// No account is connected at the first look; each is from the second on.
+	var looks atomic.Int32
 	c.liveLoc.loginOf = func(string, string) *bridgev2.UserLogin {
-		if !connected.Load() {
+		if looks.Add(1) == 1 {
 			return nil
 		}
 		return &bridgev2.UserLogin{}
 	}
 	fakes["matrix"].failStop = true
 	oldPoll, oldGive := liveLeftoverPoll, liveLeftoverGiveUp
-	liveLeftoverPoll, liveLeftoverGiveUp = 5*time.Millisecond, 60*time.Millisecond
 	defer func() { liveLeftoverPoll, liveLeftoverGiveUp = oldPoll, oldGive }()
 
 	left := c.leftoverLiveShares()
 	if len(left) != 3 {
 		t.Fatalf("three readable leftovers: %d", len(left))
 	}
-	go func() { time.Sleep(15 * time.Millisecond); connected.Store(true) }()
+	// The Telegram share waits for its account, with a give-up far beyond any slow pass; the
+	// Matrix share, whose stop fails each time, gets one pass so the wait ends without the clock.
+	failing := map[string]liveShareRecord{"live-old-2": left["live-old-2"]}
+	delete(left, "live-old-2")
+	liveLeftoverPoll, liveLeftoverGiveUp = time.Millisecond, time.Minute
 	c.stopLeftoverLiveShares(left)
+	liveLeftoverGiveUp = 0
+	c.stopLeftoverLiveShares(failing)
 
 	if fakes["telegram"].stops[0] != "tg-msg" {
 		t.Fatalf("telegram stop sent: %v", fakes["telegram"].stops)

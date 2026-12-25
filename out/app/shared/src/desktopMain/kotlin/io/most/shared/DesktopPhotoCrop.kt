@@ -9,6 +9,7 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import javax.imageio.ImageIO
 import javax.imageio.stream.ImageInputStream
+import javax.imageio.stream.MemoryCacheImageInputStream
 
 internal fun readDesktopPhoto(path: String, maxSize: Int, upright: Boolean = false): BufferedImage? = runCatching {
     ImageIO.createImageInputStream(File(path)).use { input ->
@@ -33,6 +34,12 @@ internal fun readDesktopPhoto(path: String, maxSize: Int, upright: Boolean = fal
         }
     }
 }.getOrNull()
+
+/** A photo file turned upright. A HEIF photo, which only macOS decodes, is at most [heifMaxSize] on its long side. */
+fun readUprightPhoto(file: File, heifMaxSize: Int): BufferedImage? =
+    readDesktopPhoto(file.path, Int.MAX_VALUE, upright = true) ?: runCatching {
+        macHeifPreview(file, heifMaxSize)?.let { ImageIO.read(MemoryCacheImageInputStream(it.inputStream())) }
+    }.getOrNull()
 
 /** Reads only JPEG header segments, before the compressed image data. */
 private fun jpegOrientation(input: ImageInputStream): Int? {

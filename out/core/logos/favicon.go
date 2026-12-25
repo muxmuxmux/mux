@@ -357,9 +357,13 @@ func isICO(d []byte) bool {
 	return len(d) >= 6 && binary.LittleEndian.Uint16(d[0:]) == 0 && binary.LittleEndian.Uint16(d[2:]) == 1
 }
 
+// maxICOEntries bounds the images read from one ICO file, whose directory can list the same large
+// one thousands of times; a real icon has about ten.
+const maxICOEntries = 64
+
 // decodeICO returns the largest PNG or bitmap entry of an ICO file, or nil.
 func decodeICO(d []byte) image.Image {
-	n := int(binary.LittleEndian.Uint16(d[4:]))
+	n := min(int(binary.LittleEndian.Uint16(d[4:])), maxICOEntries)
 	var best image.Image
 	bestSide := 0
 	for i := 0; i < n && 6+16*(i+1) <= len(d); i++ {
@@ -373,7 +377,7 @@ func decodeICO(d []byte) image.Image {
 		var img image.Image
 		if bytes.HasPrefix(body, []byte("\x89PNG")) {
 			// A PNG entry's own header says how large it is, whatever the directory claims.
-			if cfg, err := png.DecodeConfig(bytes.NewReader(body)); err == nil && decodableSize(cfg.Width, cfg.Height) {
+			if cfg, err := png.DecodeConfig(bytes.NewReader(body)); err == nil && decodableSize(cfg.Width, cfg.Height) && cfg.Width > bestSide {
 				img, _ = png.Decode(bytes.NewReader(body))
 			}
 		} else {

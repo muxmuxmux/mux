@@ -249,9 +249,13 @@ func (a *Account) quarantine(ctx context.Context, m *meta, validity uint32, touc
 	}
 	gm := a.opts.Provider.GmailExtensions
 	fromMe := m.sentCopy || hasFlag(m.labels, `\Sent`)
+	size := ""
+	if m.size > 0 {
+		size = " (" + formatSize(int64(m.size)) + ")"
+	}
 	p := &Payload{
 		MessageID: m.messageID, UID: m.uid, UIDValidity: validity,
-		Subject: unreadableTitle, Text: fmt.Sprintf("Unreadable message (%s). mux could not read this email.", formatSize(int64(m.size))),
+		Subject: unreadableTitle, Text: "Unreadable message" + size + ". mux could not read this email.",
 		Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Starred: hasFlag(m.flags, imap.FlaggedFlag), Labels: m.labels,
 		Unreadable: true, RawSize: int64(m.size),
 	}

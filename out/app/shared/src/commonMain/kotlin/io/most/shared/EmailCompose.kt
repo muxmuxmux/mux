@@ -24,7 +24,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -143,31 +148,52 @@ fun EmailComposeDialog(
     // A new email is kept as a draft as it is typed; the core saves it to Gmail after a pause.
     var draftId by remember { mutableStateOf(draft?.id ?: "") }
     var draftAccountId by remember { mutableStateOf(draft?.accountId ?: "") }
-    if (reply == null) {
-        LaunchedEffect(to, cc, subject, body) {
-            if (draftId.isBlank() && body.isBlank() && subject.isBlank()) return@LaunchedEffect
-            delay(800)
+    // Saving, sending and discarding the draft take turns, so a save never races the send or the
+    // discard that removes the draft, and two saves never create two drafts.
+    val draftLock = remember { Mutex() }
+    val savedText = remember { mutableStateOf(if (draft != null) listOf(to, cc, subject, bodyValue.text) else null) }
+    val finished = remember { mutableStateOf(false) }
+    // A save that has started also finishes: abandoning it would lose the ID of the draft it creates.
+    suspend fun saveDraft(): Unit = withContext<Unit>(NonCancellable) {
+        draftLock.withLock<Unit> {
+            val text = listOf(to, cc, subject, bodyValue.text)
+            if (finished.value || text == savedText.value) return@withLock
+            if (draftId.isBlank() && bodyValue.text.isBlank() && subject.isBlank()) return@withLock
             try {
                 val savingAccountId = if (profileId == null) accountId else draftAccountId.ifBlank { accountId }
                 val saved = api.emailDraftSet(
                     EmailDraft(id = draftId, accountId = savingAccountId, to = splitAddresses(to),
-                        cc = splitAddresses(cc), subject = subject, body = body),
+                        cc = splitAddresses(cc), subject = subject, body = bodyValue.text),
                     profileId,
                 )
-                draftId = saved.id
-                draftAccountId = saved.accountId
+                // Saving an empty subject and message deletes the draft, so its ID is no longer valid.
+                val deleted = text[2].isBlank() && text[3].isBlank()
+                draftId = if (deleted) "" else saved.id
+                draftAccountId = if (deleted) "" else saved.accountId
+                savedText.value = text
             } catch (e: Exception) {
                 e.rethrowCancellation()
             }
+        }
+    }
+    if (reply == null) {
+        LaunchedEffect(to, cc, subject, body) {
+            delay(800)
+            saveDraft()
         }
     }
     var accountMenu by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    fun close() {
+        // Text typed within the autosave pause is saved as the dialog goes.
+        if (reply == null) scope.launch(start = CoroutineStart.UNDISPATCHED) { saveDraft() }
+        onDismiss()
+    }
     fun split(s: String) = s.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
     AlertDialog(
-        onDismissRequest = { if (!sending) onDismiss() },
+        onDismissRequest = { if (!sending) close() },
         title = { Text(if (reply == null) "New email" else if (reply.all) "Reply all" else "Reply") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -205,10 +231,18 @@ fun EmailComposeDialog(
                 // The button only turns off on the next frame, so a second tap before it must not send again.
                 if (sending) return@TextButton
                 sending = true
+                // The email as it is at the tap: a draft save in progress can make the send wait while the fields stay editable.
+                val sendAccountId = accountId
+                val sendTo = split(to)
+                val sendCc = split(cc)
+                val sendSubject = subject
                 scope.launch {
                     try {
                         if (reply != null) api.emailReply(reply.itemId, reply.all, body, sendProfileId)
-                        else api.emailCompose(accountId, split(to), split(cc), subject, body, draftId, sendProfileId)
+                        else draftLock.withLock {
+                            api.emailCompose(sendAccountId, sendTo, sendCc, sendSubject, body, draftId, sendProfileId)
+                            finished.value = true
+                        }
                         onDismiss()
                     } catch (e: Exception) {
                         e.rethrowCancellation()
@@ -222,10 +256,16 @@ fun EmailComposeDialog(
             Row {
                 if (reply == null && draftId.isNotBlank()) {
                     TextButton(onClick = {
-                        scope.launch { runCatching { api.emailDraftDelete(draftId) }; onDismiss() }
+                        scope.launch {
+                            draftLock.withLock {
+                                finished.value = true
+                                runCatching { api.emailDraftDelete(draftId) }
+                            }
+                            onDismiss()
+                        }
                     }, enabled = !sending) { Text("Discard") }
                 }
-                TextButton(onClick = onDismiss, enabled = !sending) { Text(if (reply == null) "Close" else "Cancel") }
+                TextButton(onClick = { close() }, enabled = !sending) { Text(if (reply == null) "Close" else "Cancel") }
             }
         },
     )

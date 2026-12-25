@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))
 	gh := githubtest.New(tok)
+	gh.Login = "alice"
 	defer gh.Close()
 	past := time.Now().Add(-2 * time.Hour)
 	issue := gh.Add(&githubtest.Thread{Repo: "initech/api", Number: 12, Type: "Issue", Title: "Login loops", User: "nadja",
@@ -74,7 +77,7 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 		t.Fatal("the GitHub thread did not sync")
 	}
 	var hub []*store.Thread
-	_ = json.Unmarshal(call(t, core, "hub.threads", map[string]any{"repos": []string{"repo:github:matus/initech/*"}}), &hub)
+	_ = json.Unmarshal(call(t, core, "hub.threads", map[string]any{"repos": []string{"repo:github:alice/initech/*"}}), &hub)
 	if len(hub) != 1 || hub[0].Title != "initech/api#12 Login loops" || len(hub[0].GitHubRepos) != 1 {
 		t.Fatalf("hub = %+v", hub)
 	}
@@ -119,7 +122,7 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 	// A profile claims the repository.
 	var prof store.Profile
 	_ = json.Unmarshal(call(t, core, "profiles.create", map[string]any{"name": "Work", "icon": "briefcase", "color": "blue"}), &prof)
-	call(t, core, "profiles.set_repo_member", map[string]any{"profile_id": prof.ID, "account_id": "github:matus", "repo": "initech/*", "member": true})
+	call(t, core, "profiles.set_repo_member", map[string]any{"profile_id": prof.ID, "account_id": "github:alice", "repo": "initech/*", "member": true})
 	for _, profileID := range []string{prof.ID, store.GlobalProfile} {
 		var conversation store.Conversation
 		_ = json.Unmarshal(call(t, core, "conversation.get", map[string]any{
@@ -152,7 +155,7 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 	// Team mentions: the user's teams per organisation, and the organisation's switch.
 	gh.Lock(func() { gh.Teams = []string{"initech/example-team"} })
 	var tm github.TeamMentions
-	_ = json.Unmarshal(call(t, core, "github.set_team_mention", map[string]any{"account_id": "github:matus", "org": "initech", "ignored": true}), &tm)
+	_ = json.Unmarshal(call(t, core, "github.set_team_mention", map[string]any{"account_id": "github:alice", "org": "initech", "ignored": true}), &tm)
 	if len(tm.Orgs) != 1 || tm.Orgs[0].Org != "initech" || !tm.Orgs[0].All || len(tm.Orgs[0].Teams) != 1 || !tm.Orgs[0].Teams[0].Ignored {
 		t.Fatalf("team mentions = %+v", tm)
 	}
@@ -186,7 +189,7 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 	}
 
 	// The same exact thread retains an attempted post while its account is unavailable.
-	core.stopGitHub("github:matus")
+	core.stopGitHub("github:alice")
 	beforePosts := gh.Count("POST /repos/initech/api/issues/12/comments")
 	var offline store.Item
 	if err := json.Unmarshal(call(t, core, "channel.send", map[string]any{
@@ -207,7 +210,7 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 		t.Fatal("an out-of-scope comment was accepted")
 	}
 
-	call(t, core, "account.remove", map[string]string{"account_id": "github:matus"})
+	call(t, core, "account.remove", map[string]string{"account_id": "github:alice"})
 	core.Shutdown()
 	for _, name := range []string{"most.db", "most.db-wal", "settings.json", filepath.Join("logs", "most.log")} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
@@ -281,4 +284,51 @@ func TestGitHubTokenErrorsShowInTheStep(t *testing.T) {
 			t.Fatalf("the log lacks %s", want)
 		}
 	}
+}
+
+// githubStartedGoroutines counts the live goroutines startGitHub launched.
+func githubStartedGoroutines() int {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	return strings.Count(string(buf), "created by most/core/api.(*Core).startGitHub in goroutine")
+}
+
+// TestGitHubConcurrentStartsKeepOneWorker: starts of one account that overlap leave it a single
+// worker, and stopping the account stops everything that was started for it.
+func TestGitHubConcurrentStartsKeepOneWorker(t *testing.T) {
+	const tok = "ghp_fake0000000000000000000000000000000"
+	gh := githubtest.New(tok)
+	gh.Login = "alice"
+	defer gh.Close()
+	testGitHub.api, testGitHub.login = gh.URL, gh.URL
+	t.Cleanup(func() { testGitHub.api, testGitHub.login = "", "" })
+	c, _ := newBareCore(t)
+	const accountID = "github:alice"
+	if err := c.Store.UpsertAccount(c.ctx, &store.Account{ID: accountID, Kind: "code", Network: github.Network, LoginID: "alice", RemoteName: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	before := githubStartedGoroutines()
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.startGitHub(accountID, "alice", tok)
+		}()
+	}
+	wg.Wait()
+	// One worker is two goroutines: the inbox and the people pass.
+	waitUntil(t, func() bool { return githubStartedGoroutines() == before+2 })
+	if n := len(c.githubAccounts()); n != 1 {
+		t.Fatalf("%d GitHub accounts are tracked, want 1", n)
+	}
+	c.stopGitHub(accountID)
+	waitUntil(t, func() bool { return githubStartedGoroutines() == before })
 }

@@ -303,17 +303,36 @@ func (c *Core) receiveMuxChat(ctx context.Context, peer devicesync.Peer, msg dev
 	return err
 }
 
+// errMuxChatAttachmentGone marks a queued attachment whose saved file can no longer be sent.
+var errMuxChatAttachmentGone = errors.New("the queued attachment is unavailable")
+
 func (c *Core) nextMuxChat(ctx context.Context, peer string) (*devicesync.ChatMessage, error) {
-	item, err := c.Store.NextMuxChatSend(ctx, muxChatAccount(peer), muxChatNative(peer))
-	if err != nil || item == nil {
-		return nil, err
+	for {
+		item, err := c.Store.NextMuxChatSend(ctx, muxChatAccount(peer), muxChatNative(peer))
+		if err != nil || item == nil {
+			return nil, err
+		}
+		msg, err := c.muxChatMessage(peer, item)
+		if !errors.Is(err, errMuxChatAttachmentGone) {
+			return msg, err
+		}
+		// The oldest pending item is always read first, so one that can never be sent fails here
+		// and the messages queued after it still go.
+		conv, statusErr := c.Store.SetItemSendStatus(ctx, item.NativeID, "failed", "The saved attachment is unavailable")
+		if statusErr != nil || conv == 0 {
+			return nil, err
+		}
+		(*sink)(c).ItemChanged(ctx, conv, item.NativeID)
 	}
+}
+
+func (c *Core) muxChatMessage(peer string, item *store.Item) (*devicesync.ChatMessage, error) {
 	id, ok := strings.CutPrefix(item.NativeID, muxChatItem(peer, "out", ""))
 	if !ok {
 		return nil, errors.New("the queued Mux chat route changed")
 	}
 	var content event.MessageEventContent
-	if err = json.Unmarshal(item.Payload, &content); err != nil {
+	if err := json.Unmarshal(item.Payload, &content); err != nil {
 		return nil, err
 	}
 	msg := &devicesync.ChatMessage{ID: id, Time: item.TS, Body: content.Body}
@@ -324,11 +343,11 @@ func (c *Core) nextMuxChat(ctx context.Context, peer string) (*devicesync.ChatMe
 			name, msg.Body = msg.Body, ""
 		}
 		if content.URL != uri || !devicesync.ValidChatFilename(name) {
-			return nil, errors.New("the queued attachment is unavailable")
+			return nil, errMuxChatAttachmentGone
 		}
 		path, err := c.blobs.PathFor(uri)
 		if err != nil {
-			return nil, err
+			return nil, errMuxChatAttachmentGone
 		}
 		data, err := readMuxChatFile(path)
 		if err != nil {

@@ -39,9 +39,11 @@ object MongolianLatin {
         "ochij" to "очиж", "irne" to "ирнэ", "irj" to "ирж", "ok" to "ок",
     )
 
+    private val latinWord = Regex("[A-Za-zÖÜöü]+")
+
     /** Transliterates every Latin word of [text]; everything else is kept. */
     fun toCyrillic(text: String): String =
-        Regex("[A-Za-zÖÜöü]+").replace(text) { m -> word(m.value) }
+        latinWord.replace(text) { m -> word(m.value) }
 
     private fun word(w: String): String {
         val lower = w.lowercase()

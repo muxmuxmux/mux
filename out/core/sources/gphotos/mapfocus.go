@@ -64,7 +64,7 @@ func MapFocusPhotos(ctx context.Context, st *store.Store, personID int64, limit 
 	if err != nil {
 		return nil, err
 	}
-	device, err := deviceMapPhotos(ctx, st, personID, 0, limit)
+	device, _, err := deviceMapPhotos(ctx, st, personID, 0, limit)
 	if err != nil {
 		return nil, err
 	}

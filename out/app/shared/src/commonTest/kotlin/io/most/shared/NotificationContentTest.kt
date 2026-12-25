@@ -104,6 +104,17 @@ class NotificationContentTest {
     }
 
     @Test
+    fun emailBodyIsTheSameWhateverFollowsTheCut() {
+        val start = "Hi Bob,\r\n\r\n\r\nsee  you\tat\u00A0noon.\rBring   lunch.\n"
+        assertEquals("Hi Bob,\n\nsee you at noon.\nBring lunch.", emailNotificationBody(start))
+        assertEquals("Hi Bob,\n\nsee you at…", emailNotificationBody(start, max = 22))
+        assertEquals(emailNotificationBody(start, max = 22), emailNotificationBody(start + "Quoted line\n".repeat(5_000), max = 22))
+        // A body that exactly fills the limit is whole only when nothing but blank lines follows it.
+        assertEquals("Lunch at noon", emailNotificationBody("Lunch at noon\n\n  \n", max = 13))
+        assertEquals("Lunch at…", emailNotificationBody("Lunch at noon\n\n  \nAlice", max = 13))
+    }
+
+    @Test
     fun emailBodyIsNotCutInsideAnEmoji() {
         // Text without spaces is cut at the limit, which here falls between the two halves of the emoji.
         val body = emailNotificationBody("字".repeat(49) + "\uD83D\uDE00" + "字".repeat(20), max = 50)

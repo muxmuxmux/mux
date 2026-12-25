@@ -64,6 +64,7 @@ internal fun rememberNearbyEndpoints(api: Api, profileId: String?, visible: Bool
         launch {
             while (true) {
                 delay(15_000)
+                AppForeground.await()
                 if (pollLocal || endpoints.any { it.online }) refresh.trySend(Unit)
             }
         }

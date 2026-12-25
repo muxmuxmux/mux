@@ -87,14 +87,15 @@ func (s *encHistoryState) start(queue []int64) {
 		s.Paused = false
 		return
 	}
-	*s = encHistoryState{Active: true, Queue: queue, Total: len(queue), Messages: s.Messages, Day: s.Day, Pages: s.Pages}
+	*s = encHistoryState{Active: true, Queue: queue, Total: len(queue), Messages: s.Messages, Day: s.Day, Pages: s.Pages, Next: s.Next}
 	s.Status = "Restoring encrypted chat history."
 	s.finishIfEmpty()
 }
 
 func (s *encHistoryState) finishIfEmpty() {
 	if s.Active && len(s.Queue) == 0 {
-		s.Active, s.Paused, s.Reopened, s.Next = false, false, false, 0
+		// Next stays, so a job started right after this one still waits for the gap.
+		s.Active, s.Paused, s.Reopened = false, false, false
 		s.Status = fmt.Sprintf("Restored %d messages from %d chats.", s.Messages, s.Total)
 	}
 }
@@ -206,8 +207,9 @@ func (c *Core) encHistoryStep(pager encHistoryPager) time.Duration {
 	}
 	conv := state.Queue[0]
 	account, err := c.Store.GetAccount(c.ctx, accountID)
-	if err != nil || account == nil {
-		account = nil
+	if err != nil {
+		// A failed read says nothing about the account's chats: they stay queued for the next try.
+		return encHistoryOffline
 	}
 	added, done, skip := 0, false, false
 	if account == nil {
@@ -220,7 +222,11 @@ func (c *Core) encHistoryStep(pager encHistoryPager) time.Duration {
 	c.encHist.mu.Lock()
 	defer c.encHist.mu.Unlock()
 	current, readErr := c.encHistoryState(accountID)
-	if readErr != nil || !current.Active || len(current.Queue) == 0 || current.Queue[0] != conv {
+	if readErr != nil {
+		// The page just sent could not be recorded, so its gap is kept by waiting here.
+		return encHistoryOffline
+	}
+	if !current.Active || len(current.Queue) == 0 || current.Queue[0] != conv {
 		return 0
 	}
 	now = c.now()

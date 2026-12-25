@@ -96,7 +96,10 @@ func (c *Core) selectMuxAIProvider(id, model string) error {
 }
 
 func (c *Core) selectMuxAIProviderLocked(id, model string) error {
-	ps, sel := c.muxAIProvidersLocked()
+	ps, sel, err := c.muxAIProvidersForEditLocked()
+	if err != nil {
+		return err
+	}
 	if id != muxAIGraniteID {
 		i := slices.IndexFunc(ps, func(x muxAIProvider) bool { return x.ID == id && x.Ready })
 		if i < 0 {

@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import java.io.ByteArrayOutputStream
+import kotlin.concurrent.thread
 
 // Shake to send feedback (login-and-health.md "Feedback").
 
@@ -103,11 +104,18 @@ private fun captureScreen(view: View, done: (ByteArray?) -> Unit) {
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val main = Handler(Looper.getMainLooper())
     fun finish(ok: Boolean) {
-        val png = if (ok) runCatching {
-            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        }.getOrNull() else null
-        bitmap.recycle()
-        done(png)
+        if (!ok) {
+            bitmap.recycle()
+            return done(null)
+        }
+        // Compressing a whole screen takes long enough to stall the main thread.
+        thread(name = "feedback-screenshot") {
+            val png = runCatching {
+                ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            }.getOrNull()
+            bitmap.recycle()
+            main.post { done(png) }
+        }
     }
     val window = view.context.findActivity()?.window
     if (window != null) {

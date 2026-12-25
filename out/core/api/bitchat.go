@@ -158,7 +158,13 @@ func (c *Core) bitchatRunLocked() error {
 	b.node = bitchat.NewNode(bitchat.Options{Identity: id, Nickname: b.cfg.Nickname, Events: (*bitchatEvents)(c),
 		Log: c.log.With().Str("network", bitchat.Network).Logger(), Send: c.bitchatSend})
 	b.node.Start()
-	c.bitchatRestoreOutbox(b.inbox, b.node)
+	// The node's goroutine takes b.mu to report a message a full outbox drops, and its work queue
+	// is bounded, so a restore under b.mu could leave the two waiting for each other. b.life,
+	// which the caller holds, keeps the node from being stopped meanwhile.
+	node, inbox := b.node, b.inbox
+	b.mu.Unlock()
+	c.bitchatRestoreOutbox(inbox, node)
+	b.mu.Lock()
 	(*sink)(c).AccountState(c.ctx, accountID, sources.StateConnected, "")
 	c.log.Info().Str("peer", id.PeerID().String()).Msg("Bitchat on")
 	go c.publishBitchatState()
@@ -212,6 +218,9 @@ func (c *Core) bitchatRestoreOutbox(in *bitchat.Inbox, node *bitchat.Node) {
 		if ok && ok2 {
 			node.RestoreOutbox(peer, msgID, text, time.UnixMilli(ts), 1)
 		}
+	}
+	if err = rows.Err(); err != nil {
+		c.log.Warn().Err(err).Msg("Bitchat: the outbox was read only in part")
 	}
 }
 
@@ -521,11 +530,11 @@ func (e *bitchatEvents) PublicMessage(from bitchat.PeerInfo, id, text string, ts
 	}
 }
 
-func (e *bitchatEvents) PrivateMessage(from bitchat.PeerInfo, id, text string, ts time.Time) {
+func (e *bitchatEvents) PrivateMessage(from bitchat.PeerInfo, id, text string, ts time.Time) error {
 	c := e.core()
 	in := e.inbox()
 	if in == nil {
-		return
+		return errors.New("Bitchat is off")
 	}
 	convID, err := in.DMConversation(c.ctx, from)
 	if err == nil {
@@ -535,6 +544,7 @@ func (e *bitchatEvents) PrivateMessage(from bitchat.PeerInfo, id, text string, t
 		c.log.Warn().Err(err).Msg("Bitchat: could not save a private message")
 	}
 	c.markPeopleDirty()
+	return err
 }
 
 func (e *bitchatEvents) MessageStatus(id, status, errMsg string) {

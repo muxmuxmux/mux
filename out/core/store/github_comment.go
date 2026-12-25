@@ -70,7 +70,8 @@ func (s *Store) ConfirmGitHubComment(ctx context.Context, item *Item, nativeID, 
 // RecoverInterruptedGitHubComments keeps unresolved submissions visible after a restart.
 func (s *Store) RecoverInterruptedGitHubComments(ctx context.Context) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE most_item SET send_status = 'uncertain', send_error = ''
-		WHERE kind = 'github' AND from_me = 1 AND send_status = 'pending'
+		WHERE account_id IN (SELECT id FROM most_account WHERE network = '`+GitHubNetwork+`')
+		  AND kind = 'github' AND from_me = 1 AND send_status = 'pending'
 		  AND native_id LIKE '%/' || ? || '%'`, GitHubLocalCommentPrefix)
 	return err
 }

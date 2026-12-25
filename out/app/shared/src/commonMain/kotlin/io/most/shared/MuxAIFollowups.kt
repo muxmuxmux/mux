@@ -93,8 +93,10 @@ internal data class MuxAIWallTime(val year: Int, val month: Int, val day: Int, v
 
 private fun pad2(n: Int) = n.toString().padStart(2, '0')
 
+private val wallTimePattern = Regex("""^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$""")
+
 internal fun parseMuxAIWallTime(s: String): MuxAIWallTime? {
-    val m = Regex("""^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$""").matchEntire(s.trim()) ?: return null
+    val m = wallTimePattern.matchEntire(s.trim()) ?: return null
     val (y, mo, d, h, mi) = m.destructured.toList().map { it.toInt() }
     if (mo !in 1..12 || d !in 1..muxAIDaysInMonth(y, mo) || h !in 0..23 || mi !in 0..59) return null
     return MuxAIWallTime(y, mo, d, h, mi)
@@ -178,9 +180,11 @@ private fun joinWithAnd(xs: List<String>): String = when (xs.size) {
 /** The longest instruction Core keeps (mux-ai.md "Limits and storage"). */
 internal const val MuxAIFollowupMaxInstruction = 1000
 
+private val clockPattern = Regex("""^(\d{1,2}):(\d{2})$""")
+
 /** HH:MM from what the user typed (9:05, 09:05); null when it is not a time. */
 fun normalizeMuxAIClock(s: String): String? {
-    val m = Regex("""^(\d{1,2}):(\d{2})$""").matchEntire(s.trim()) ?: return null
+    val m = clockPattern.matchEntire(s.trim()) ?: return null
     val h = m.groupValues[1].toInt()
     val mi = m.groupValues[2].toInt()
     if (h !in 0..23 || mi !in 0..59) return null
@@ -287,12 +291,9 @@ fun MuxAIScheduledPanel(api: Api, profileId: String?) {
                 TextButton(onClick = {
                     cancelling = null
                     scope.launch {
-                        try {
-                            api.muxAIFollowupCancel(profileId, f.id)
-                        } catch (e: Exception) {
-                            e.rethrowCancellation(); error = e.message
-                        }
+                        val failed = runAction { api.muxAIFollowupCancel(profileId, f.id) }
                         load()
+                        if (failed != null) error = failed
                     }
                 }) { Text("Cancel follow-up") }
             },

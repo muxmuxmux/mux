@@ -463,3 +463,23 @@ func TestFailedJoinWithNothingToJoinArmsNoRetryTimer(t *testing.T) {
 		})
 	}
 }
+
+func TestANetworkChangeDuringAScanStillScansTheNewNetwork(t *testing.T) {
+	bus := NewMemoryBus()
+	bob := startPeer(t, 1, "Bob", NewMemoryBus(), nil)
+	var key atomic.Value
+	key.Store("fixture0/1/192.0.2.10/24")
+	peer := startPeer(t, 0, "Alice", bus, func(o *Options) {
+		o.NetworkKey = func() string { return key.Load().(string) }
+		o.ScanHosts = func() []string { return []string{"127.0.0.1"} }
+		o.ScanPort = bob.Port()
+		o.FallbackDelay = 300 * time.Millisecond
+	})
+	peer.Resume()
+	if !peer.DiscoveryStatus().Scanning {
+		t.Fatal("no scan is waiting")
+	}
+	key.Store("fixture0/1/198.51.100.10/24")
+	peer.NetworkChanged()
+	waitUntil(t, "the scan of the new network", func() bool { return len(peer.Devices()) == 1 })
+}

@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import java.awt.Frame
 import java.awt.Rectangle
 import java.awt.Window
 import javax.swing.RootPaneContainer
@@ -82,6 +83,16 @@ private data class EmailPlacement(val origin: Offset, val size: IntSize, val vis
 
 private fun isEmailLink(address: String) =
     address.substringBefore(':').lowercase() in setOf("http", "https", "mailto", "tel")
+
+/**
+ * The pause before the next look at the native web view: a frame while it is live, so it follows the
+ * window's layout and popups. While the window is closed or minimized nobody sees or taps the email.
+ */
+internal fun emailPollDelayMs(live: Boolean, settled: Boolean, onScreen: Boolean): Long =
+    if (!onScreen) 500 else if (live) 16 else if (settled) 50 else 20
+
+private fun Window?.isOnScreen(): Boolean =
+    this == null || isShowing && (this !is Frame || (extendedState and Frame.ICONIFIED) == 0)
 
 private data class EmailClick(val location: Offset, val longPress: Boolean)
 
@@ -206,7 +217,7 @@ actual fun EmailWebView(
                     captureNativeScroll = captureRequested
                     captureRequested = false
                 }
-                delay(if (live) 16 else if (target == shownAt && waitingForLink == null) 50 else 20)
+                delay(emailPollDelayMs(live, settled = target == shownAt && waitingForLink == null, onScreen = owner.isOnScreen()))
             }
         } finally {
             MacEmailNative.close(handle)

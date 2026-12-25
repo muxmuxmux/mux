@@ -300,13 +300,15 @@ func (ml *matrixLogin) finish(ctx context.Context, hs string, resp *mautrix.Resp
 	}
 	loginID := LoginID(resp.UserID)
 	if old, _ := ml.mc.br.GetExistingUserLoginByID(ctx, loginID); old != nil {
-		if om, ok := old.Metadata.(*UserLoginMetadata); ok && om.DeviceID == resp.DeviceID {
-			// The same device: keep its place in the sync and its verification.
-			meta.NextBatch, meta.Direct = om.NextBatch, om.Direct
-			meta.Verified, meta.BackupVersion, meta.BackupKeys = om.Verified, om.BackupVersion, om.BackupKeys
-		}
 		if old.Client != nil {
 			old.Client.Disconnect()
+		}
+		if om, ok := old.Metadata.(*UserLoginMetadata); ok && om.DeviceID == resp.DeviceID {
+			// The same device: keep its place in the sync, what only earlier syncs told, and its
+			// verification.
+			meta.NextBatch, meta.Direct, meta.Invites = om.NextBatch, om.Direct, om.Invites
+			meta.MarkedUnread, meta.PushMuted, meta.PushRulesSeen = om.MarkedUnread, om.PushMuted, om.PushRulesSeen
+			meta.Verified, meta.BackupVersion, meta.BackupKeys = om.Verified, om.BackupVersion, om.BackupKeys
 		}
 	}
 	ul, err := ml.user.NewLogin(ctx, &database.UserLogin{

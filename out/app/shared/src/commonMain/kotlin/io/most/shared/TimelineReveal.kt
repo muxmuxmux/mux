@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,15 +76,16 @@ internal fun MessageSourceIcon(
 /** A timeline row that moves with a swipe to reveal its timestamp on the right. */
 @Composable
 fun RevealRow(reveal: TimeReveal, ts: Long, content: @Composable () -> Unit) {
-    val shift = reveal.offset.value
+    // The offset is read while placing and drawing, so a drag's frames don't recompose every row.
+    val open by remember(reveal) { derivedStateOf { reveal.offset.value < 0f } }
     Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().offset { IntOffset(shift.roundToInt(), 0) }) { content() }
-        if (shift < 0f) {
+        Box(Modifier.fillMaxWidth().offset { IntOffset(reveal.offset.value.roundToInt(), 0) }) { content() }
+        if (open) {
             val maxPx = with(LocalDensity.current) { TimeRevealWidth.toPx() }
             val zone = remember { localZoneId() }
             val t = revealTime(ts, MinuteClock.now, zone)
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
-            Column(Modifier.align(Alignment.CenterEnd).width(TimeRevealWidth).graphicsLayer { alpha = revealProgress(shift, maxPx) }
+            Column(Modifier.align(Alignment.CenterEnd).width(TimeRevealWidth).graphicsLayer { alpha = revealProgress(reveal.offset.value, maxPx) }
                 .padding(start = 8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
                 t.date?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1) }
                 Text(t.time, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1)

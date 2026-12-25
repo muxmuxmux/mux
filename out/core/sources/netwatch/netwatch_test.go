@@ -1,25 +1,29 @@
 package netwatch
 
 import (
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestDebouncerGathersABurst(t *testing.T) {
-	var calls atomic.Int32
-	d := &debouncer{fn: func() { calls.Add(1) }}
-	for i := 0; i < 5; i++ {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		d := &debouncer{fn: func() { calls++ }}
+		for i := 0; i < 5; i++ {
+			d.signal()
+		}
+		time.Sleep(Settle)
+		synctest.Wait()
+		if calls != 1 {
+			t.Fatalf("%d changes for one burst", calls)
+		}
 		d.signal()
-	}
-	time.Sleep(Settle + 200*time.Millisecond)
-	if calls.Load() != 1 {
-		t.Fatalf("%d changes for one burst", calls.Load())
-	}
-	d.signal()
-	d.stop()
-	time.Sleep(Settle + 100*time.Millisecond)
-	if calls.Load() != 1 {
-		t.Fatal("a stopped watcher reported a change")
-	}
+		d.stop()
+		time.Sleep(Settle)
+		synctest.Wait()
+		if calls != 1 {
+			t.Fatal("a stopped watcher reported a change")
+		}
+	})
 }

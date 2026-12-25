@@ -103,6 +103,13 @@ func Classify(err error) error {
 	return err
 }
 
+// stopsAccount reports whether err is a network's answer that stops the account: a rate limit,
+// challenge or sign-in error. A request abandoned by its caller is none, whatever its text holds.
+func stopsAccount(err error) bool {
+	return err != nil && !strings.Contains(err.Error(), context.Canceled.Error()) &&
+		isAny(Classify(err), ErrRateLimited, ErrChallenge, ErrAuth)
+}
+
 func errorsAs(err error, target any) bool { return errors.As(err, target) }
 
 func isAny(err error, targets ...error) bool {

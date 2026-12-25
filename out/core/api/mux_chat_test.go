@@ -227,3 +227,52 @@ func TestMuxChatReadsOnlyItsPendingOutboxAndAcknowledges(t *testing.T) {
 		t.Fatal("unlinked chat acquired an outbound route")
 	}
 }
+
+// TestMuxChatMissingAttachmentFailsWithoutBlockingLaterMessages pins that a queued attachment
+// whose saved file is gone fails once, and the message queued after it is the next one sent.
+func TestMuxChatMissingAttachmentFailsWithoutBlockingLaterMessages(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := t.Context()
+	peer := devicesync.Peer{ID: strings.Repeat("e", 64), Name: "Fixture phone", Purpose: devicesync.PurposeMessages}
+	conv, _, err := c.openMuxChat(ctx, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("fixture attachment bytes")
+	hash := sha256.Sum256(data)
+	file := devicesync.ChatMessage{ID: strings.Repeat("1", 32), Time: time.Now().UnixMilli(),
+		Attachment: &devicesync.ChatAttachment{Name: "notes.txt", Hash: hex.EncodeToString(hash[:]), Data: data}}
+	text := devicesync.ChatMessage{ID: strings.Repeat("2", 32), Body: "queued after the file", Time: time.Now().UnixMilli()}
+	for _, message := range []devicesync.ChatMessage{file, text} {
+		item, err := c.muxChatItemFor(conv, peer.ID, message, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := c.Store.InsertItem(ctx, item, false); err != nil || !ok {
+			t.Fatalf("queue %s: %v %v", message.ID, ok, err)
+		}
+	}
+	if first, err := c.nextMuxChat(ctx, peer.ID); err != nil || first == nil || first.ID != file.ID ||
+		first.Attachment == nil || !bytes.Equal(first.Attachment.Data, data) {
+		t.Fatalf("the saved attachment was not read first: %+v %v", first, err)
+	}
+	path, err := c.blobs.PathFor(c.blobs.URI(file.Attachment.Hash))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	next, err := c.nextMuxChat(ctx, peer.ID)
+	if err != nil || next == nil || next.ID != text.ID || next.Body != text.Body {
+		t.Fatalf("the message after a missing attachment was not next: %+v %v", next, err)
+	}
+	gone, err := c.Store.ItemByNativeID(ctx, muxChatItem(peer.ID, "out", file.ID))
+	if err != nil || gone == nil || gone.SendStatus != "failed" {
+		t.Fatalf("the missing attachment was not marked failed: %+v %v", gone, err)
+	}
+	later, err := c.Store.ItemByNativeID(ctx, muxChatItem(peer.ID, "out", text.ID))
+	if err != nil || later == nil || later.SendStatus != "pending" {
+		t.Fatalf("the later message changed state before delivery: %+v %v", later, err)
+	}
+}

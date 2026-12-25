@@ -477,6 +477,7 @@ func (c *Core) localsendRemoveAccount() {
 	if peer != nil {
 		peer.Stop()
 	}
+	c.nearbyWatchSync()
 	go c.publishLocalSendState()
 }
 
@@ -781,6 +782,13 @@ func (c *Core) localsendSetState(s *localsendSend, state, errMsg string, wrongPI
 // localsendRun carries one send through the receiver's decision, a PIN when asked, and the uploads.
 func (c *Core) localsendRun(ctx context.Context, peer *localsend.Peer, in *localsend.Inbox, s *localsendSend, previous <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
+	// A send that ended leaves the running ones: only an active send is listed, given a PIN or
+	// cancelled, and its outcome is on its items.
+	defer func() {
+		c.localsend.mu.Lock()
+		delete(c.localsend.sends, s.info.ID)
+		c.localsend.mu.Unlock()
+	}()
 	defer s.cancel()
 	pin := ""
 	sent := map[string]bool{}

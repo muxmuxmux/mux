@@ -175,7 +175,8 @@ fun liveEventMatters(type: String, item: JsonObject?): Boolean = when (type) {
 /**
  * How many people share a live location with the user in the current profile, kept current: read
  * again when a message may have started, updated or stopped a share (at most every two seconds),
- * and when the soonest share ends. Nothing is read while [enabled] is false.
+ * and when the soonest share ends. Nothing is read while [enabled] is false or the app is in the
+ * background; what changed meanwhile is read on return.
  */
 @Composable
 fun rememberLiveSharingCount(api: Api, enabled: Boolean): Int {
@@ -190,6 +191,7 @@ fun rememberLiveSharingCount(api: Api, enabled: Boolean): Int {
         } }
         refresh.trySend(Unit)
         for (u in refresh) {
+            AppForeground.await()
             live = try { api.liveMap(profile) } catch (e: Exception) { e.rethrowCancellation(); live }
             now = nowMillis()
             delay(2000)

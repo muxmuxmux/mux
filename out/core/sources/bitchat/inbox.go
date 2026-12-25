@@ -53,6 +53,11 @@ func (in *Inbox) MessageIDOf(nativeID string) (string, bool) {
 	return strings.CutPrefix(nativeID, in.AccountID+"/")
 }
 
+// renames reports whether a peer's nickname replaces a stored name: a placeholder only fills an empty one.
+func (p PeerInfo) renames(stored string) bool {
+	return p.Nickname != "" && p.Nickname != stored && (!p.Unnamed || stored == "")
+}
+
 // Identity returns the identity of a peer, keyed by its peer ID, with its nickname and fingerprint.
 func (in *Inbox) Identity(ctx context.Context, p PeerInfo) (int64, error) {
 	st := in.Store
@@ -64,7 +69,7 @@ func (in *Inbox) Identity(ctx context.Context, p PeerInfo) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if ident != nil && ident.DisplayName != p.Nickname && p.Nickname != "" {
+	if ident != nil && p.renames(ident.DisplayName) {
 		if err = st.SetIdentityName(ctx, id, p.Nickname); err != nil {
 			return 0, err
 		}
@@ -126,7 +131,7 @@ func (in *Inbox) DMConversation(ctx context.Context, p PeerInfo) (int64, error) 
 	if err = st.SetConversationThreadPerson(ctx, convID, personID); err != nil {
 		return 0, err
 	}
-	if conv, err := st.GetConversation(ctx, convID); err == nil && conv != nil && conv.Title != p.Nickname && p.Nickname != "" {
+	if conv, err := st.GetConversation(ctx, convID); err == nil && conv != nil && p.renames(conv.Title) {
 		_ = st.SetConversationTitle(ctx, convID, p.Nickname)
 	}
 	return convID, nil

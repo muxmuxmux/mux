@@ -1,9 +1,11 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 	_ "time/tzdata" // schedules need zones even where the system has no zoneinfo
@@ -19,9 +21,16 @@ import (
 type profileState struct {
 	mu  sync.Mutex
 	loc *time.Location
+	// zoneRead is set once the zone kept from an earlier run was looked up.
+	zoneRead bool
 }
 
-const quietPref = "notify.quiet"
+const (
+	quietPref = "notify.quiet"
+	// zonePref keeps the last zone the app reported: work that runs before the app reports again
+	// after a start would otherwise read quiet hours and schedules in UTC on Android.
+	zonePref = "device.zone"
+)
 
 func (c *Core) location() *time.Location {
 	c.profiles.mu.Lock()
@@ -32,7 +41,29 @@ func (c *Core) location() *time.Location {
 	if c.cfg.Location != nil {
 		return c.cfg.Location
 	}
+	if !c.profiles.zoneRead && c.reads != nil {
+		if prefs, err := c.reads.Prefs(c.ctx, ""); err == nil {
+			c.profiles.zoneRead = true
+			if zone := prefs[zonePref]; zone != "" {
+				if loc, err := time.LoadLocation(zone); err == nil {
+					c.profiles.loc = loc
+					return loc
+				}
+			}
+		}
+	}
 	return time.Local
+}
+
+// keepZone stores the zone the app reported for the next start.
+func (c *Core) keepZone(ctx context.Context, zone string) {
+	prefs, err := c.Store.Prefs(ctx, "")
+	if err == nil && prefs[zonePref] != zone {
+		err = c.Store.SetPref(ctx, "", zonePref, zone)
+	}
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to keep the device's time zone")
+	}
 }
 
 func (c *Core) quiet(ctx context.Context) (*store.Quiet, error) {
@@ -279,6 +310,7 @@ func (c *Core) handleProfiles(method string, params json.RawMessage) (result any
 		c.profiles.mu.Lock()
 		c.profiles.loc = loc
 		c.profiles.mu.Unlock()
+		c.keepZone(ctx, p.Zone)
 		c.publishNextTimer()
 		return nil, ok, nil
 	}
@@ -392,6 +424,7 @@ type summaryLine struct {
 // schedule window, quiet hours' at their end. Each held period is announced once. When most was
 // off across several periods, one summary covers every held period since the last summary. The
 // mark is written after the announcement, so a stop in between announces it again, never loses it.
+// A summary whose reads fail stays unmarked, and the next pass announces it.
 func (c *Core) fireProfileSummaries() {
 	c.summaryMu.Lock()
 	defer c.summaryMu.Unlock()
@@ -411,7 +444,10 @@ func (c *Core) fireProfileSummaries() {
 		if !in || p.SummaryTS >= cur.Start.UnixMilli() {
 			continue
 		}
-		c.announceHeld(ctx, p, false, profileGaps(ivs, cur, p.SummaryTS))
+		if err = c.announceHeld(ctx, p, false, profileGaps(ivs, cur, p.SummaryTS)); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to announce a profile summary")
+			continue
+		}
 		if err = c.Store.SetProfileSummaryTS(ctx, p.ID, cur.Start.UnixMilli()); err != nil {
 			return
 		}
@@ -424,7 +460,10 @@ func (c *Core) fireProfileSummaries() {
 	if len(periods) == 0 {
 		return
 	}
-	c.announceHeld(ctx, nil, true, periods)
+	if err = c.announceHeld(ctx, nil, true, periods); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to announce the quiet hours summary")
+		return
+	}
 	q.SummaryTS = periods[len(periods)-1].to
 	_ = c.Store.SetPref(ctx, "", quietPref, q.Encode())
 }
@@ -484,28 +523,28 @@ func quietPeriods(ivs []store.Interval, now time.Time, summaryTS int64) []heldPe
 
 // announceSummary publishes profiles.summary for the conversations whose messages in [from, to)
 // were held for this profile (or for quiet hours) and are still unread.
-func (c *Core) announceSummary(ctx context.Context, p *store.Profile, quiet bool, from, to int64) {
-	c.announceHeld(ctx, p, quiet, []heldPeriod{{from, to}})
+func (c *Core) announceSummary(ctx context.Context, p *store.Profile, quiet bool, from, to int64) error {
+	return c.announceHeld(ctx, p, quiet, []heldPeriod{{from, to}})
 }
 
 // announceHeld publishes one profiles.summary for the conversations whose messages in the periods
 // were held for this profile (or for quiet hours) and are still unread.
-func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, periods []heldPeriod) {
+func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, periods []heldPeriod) error {
 	if len(periods) == 0 {
-		return
+		return nil
 	}
 	m, err := c.Store.LoadMembership(ctx)
 	if err != nil {
-		return
+		return err
 	}
 	q, err := c.quiet(ctx)
 	if err != nil {
-		return
+		return err
 	}
 	held := map[int64]int{}
 	categories, err := c.notificationCategories(ctx)
 	if err != nil {
-		return
+		return err
 	}
 	blastHeld := map[int64][]store.HeldBlastCount{}
 	var order []int64
@@ -518,11 +557,11 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 		emailStart := categories.earliest(noticeEmail, per.to)
 		counts, err := c.Store.HeldCounts(ctx, per.from, per.to, chatStart, emailStart)
 		if err != nil {
-			return
+			return err
 		}
 		blasts, err := c.Store.HeldBlastCounts(ctx, per.from, per.to, chatStart, emailStart)
 		if err != nil {
-			return
+			return err
 		}
 		at := time.UnixMilli(per.to - 1)
 		for convID, n := range counts {
@@ -530,11 +569,16 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 			if !ok {
 				conv, err = c.Store.GetConversation(ctx, convID)
 				if err != nil {
-					return
+					return err
 				}
 				convs[convID] = conv
 			}
 			if conv == nil || conv.Muted || conv.UnreadCount == 0 {
+				continue
+			}
+			// A chat whose messages never notify had none held: a pending request, an email thread
+			// out of the Inbox, a muted account (chat-networks.md "Notifications").
+			if conv.Request || conv.Archived && isEmailNetwork(conv.Network) || c.accountMuted(ctx, conv.AccountID) {
 				continue
 			}
 			// Only what was held for this summary: the decision at the end of the held period.
@@ -549,12 +593,17 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 			blastHeld[convID] = append(blastHeld[convID], blasts[convID]...)
 		}
 	}
+	// The latest chats come first: the notification lists only the first few.
+	slices.SortFunc(order, func(a, b int64) int {
+		return cmp.Or(cmp.Compare(convs[b].LastActivityTS, convs[a].LastActivityTS), cmp.Compare(a, b))
+	})
 	var lines []summaryLine
 	type blastSummaryKey struct {
 		id       int64
 		category string
 	}
 	blastLines := map[blastSummaryKey]summaryLine{}
+	var blastOrder []blastSummaryKey
 	total := 0
 	for _, convID := range order {
 		conv := convs[convID]
@@ -565,7 +614,10 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 			remaining = max(0, remaining-b.Total)
 			if n > 0 {
 				key := blastSummaryKey{id: b.GroupID, category: category}
-				line := blastLines[key]
+				line, seen := blastLines[key]
+				if !seen {
+					blastOrder = append(blastOrder, key)
+				}
 				line.BlastID, line.Title, line.Count, line.Category = b.GroupID, b.GroupName, line.Count+n, category
 				blastLines[key] = line
 				total += n
@@ -576,11 +628,11 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 			total += remaining
 		}
 	}
-	for _, line := range blastLines {
-		lines = append(lines, line)
+	for _, key := range blastOrder {
+		lines = append(lines, blastLines[key])
 	}
 	if total == 0 {
-		return
+		return nil
 	}
 	from, to := periods[0].from, periods[len(periods)-1].to
 	evt := map[string]any{"type": "profiles.summary", "quiet": quiet, "from_ts": from, "to_ts": to,
@@ -593,4 +645,5 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 	}
 	c.log.Info().Bool("quiet", quiet).Int("total", total).Int("chats", len(lines)).Msg("Profile summary")
 	c.publish(evt)
+	return nil
 }

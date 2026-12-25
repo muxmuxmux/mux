@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -422,5 +423,56 @@ func TestICOWithPNGEntryIsBounded(t *testing.T) {
 		if decodableSize(c.w, c.h) != c.ok {
 			t.Errorf("decodableSize(%d, %d) != %v", c.w, c.h, c.ok)
 		}
+	}
+}
+
+// TestFaviconLostConnectionIsUnavailable (sender-logos.md "Lookups and caching"): a connection lost
+// while an icon is being read is a temporary failure, which keeps the icon already cached, not an
+// answer that the site has none.
+func TestFaviconLostConnectionIsUnavailable(t *testing.T) {
+	icon := rectPNG(180, 180)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/apple-touch-icon.png" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(icon)))
+		_, _ = w.Write(icon[:len(icon)/2])
+	}))
+	defer srv.Close()
+	f := &Fetcher{HTTP: srv.Client(), SiteURL: func(string) string { return srv.URL + "/" }}
+	if r := f.Favicon(t.Context(), "brand.example"); !r.Unavailable || r.Status == statusNone {
+		t.Fatalf("a lost connection answered %s, unavailable %v: %s", r.Status, r.Unavailable, r.Detail)
+	}
+}
+
+// TestICOReadsEachSizeOnce: a directory that lists one large image thousands of times costs a
+// bounded number of reads, only a larger entry is decoded, and the largest one still wins.
+func TestICOReadsEachSizeOnce(t *testing.T) {
+	ico := func(entries int, images ...[]byte) []byte {
+		out := make([]byte, 6+16*entries)
+		binary.LittleEndian.PutUint16(out[2:], 1)
+		binary.LittleEndian.PutUint16(out[4:], uint16(entries))
+		for i := range entries {
+			data := images[min(i, len(images)-1)]
+			binary.LittleEndian.PutUint32(out[6+16*i+8:], uint32(len(data)))
+			if i < len(images) {
+				binary.LittleEndian.PutUint32(out[6+16*i+12:], uint32(len(out)))
+				out = append(out, data...)
+			} else {
+				copy(out[6+16*i+12:], out[6+16*(len(images)-1)+12:][:4])
+			}
+		}
+		return out
+	}
+	d, err := DecodeAnyIcon(ico(3, rectPNG(16, 16), rectPNG(64, 64), rectPNG(32, 32)))
+	if err != nil || d.Width != 64 {
+		t.Fatalf("largest entry: %d px, %v", d.Width, err)
+	}
+	large := rectPNG(1024, 1024)
+	one := testing.AllocsPerRun(1, func() { decodeICO(ico(1, large)) })
+	many := testing.AllocsPerRun(1, func() { decodeICO(ico(5000, large)) })
+	if many > one*200 {
+		t.Fatalf("one entry takes %v allocations, 5000 of the same image %v", one, many)
 	}
 }

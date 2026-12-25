@@ -94,9 +94,9 @@ func (b *Blobs) PutFile(src string) (string, error) {
 		return "", err
 	}
 	if err = os.Rename(src, p); err != nil {
-		// A replacement file may live on another filesystem. Copy it beside the
-		// destination before publishing it so readers never see a partial blob.
-		tmp, tempErr := os.CreateTemp(filepath.Dir(p), "put-*")
+		// A replacement file may live on another filesystem. Copy it to a scratch file
+		// before publishing it so readers never see a partial blob.
+		tmp, tempErr := b.TempFile()
 		if tempErr != nil {
 			return "", tempErr
 		}

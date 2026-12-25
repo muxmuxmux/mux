@@ -87,9 +87,15 @@ internal suspend fun Api.observeSuggestionReads() {
     client.events.collect { suggestionReads.onEvent(it) }
 }
 
-/** Badge reads supply a scoped snapshot for the page, so opening it can reuse the same cards. */
+/**
+ * Badge reads supply a scoped snapshot for the page, so opening it can reuse the same cards. It fails
+ * when the data kept changing during the reads: that is no count, and never 0.
+ */
 internal suspend fun Api.suggestionCardCount(scope: SuggestionScope): Int = coroutineScope {
     val people = async { suggestionReads.people(this@suggestionCardCount, scope) }
     val groups = async { suggestionReads.groups(this@suggestionCardCount, scope) }
-    people.await().orEmpty().size + groupCards(groups.await().orEmpty()).size
+    val peopleRows = people.await()
+    val groupRows = groups.await()
+    if (peopleRows == null || groupRows == null) throw CoreError("Suggestions changed while they were read")
+    peopleRows.size + groupCards(groupRows).size
 }

@@ -32,6 +32,8 @@ type dirRuntime struct {
 	running        atomic.Bool
 	searchAvatars  map[providerAvatarKey]pendingProviderAvatar
 	linkedInOpens  map[linkedInOpenKey]*linkedInOpenCheck
+	// afterPass is set while a run's work after its pass is in flight (runDirectory).
+	afterPass atomic.Bool
 }
 
 // livePref is the global "Search networks while typing" switch (views.md "Contact settings").
@@ -45,9 +47,10 @@ func (c *Core) live() *directory.Live {
 	defer c.dir.mu.Unlock()
 	if c.dir.live == nil {
 		c.dir.live = &directory.Live{
-			Store:   c.Store,
-			Context: c.ctx,
-			Fold:    people.Fold,
+			Store:    c.Store,
+			Context:  c.ctx,
+			Location: c.location,
+			Fold:     people.Fold,
 			HasLocalAvatar: func(uri string) bool {
 				return c.blobs != nil && c.blobs.HasLocalAvatar(uri)
 			},
@@ -69,10 +72,11 @@ func (c *Core) dirSync() *directory.Sync {
 	defer c.dir.mu.Unlock()
 	if c.dir.sync == nil {
 		c.dir.sync = &directory.Sync{
-			Store:   c.Store,
-			Targets: c.schedulerTargets,
-			Ready:   c.directoryReady,
-			Gate:    c.historyGate,
+			Store:    c.Store,
+			Targets:  c.schedulerTargets,
+			Ready:    c.directoryReady,
+			Location: c.location,
+			Gate:     c.historyGate,
 			// Grouping is recomputed through the store's identity hook, only when a page changed
 			// something, so nothing is marked here.
 		}
@@ -183,18 +187,26 @@ func (c *Core) addLiveIdentity(accountID, userID string) (map[string]int64, erro
 	return map[string]int64{"identity_id": identityID, "person_id": personID}, nil
 }
 
-// runDirectory runs the due directory steps in the background, one run at a time.
+// runDirectory runs the due directory steps in the background, one pass at a time.
 func (c *Core) runDirectory(reason string) {
 	if !c.dir.running.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		defer c.dir.running.Store(false)
-		if n := c.dirSync().RunDue(c.ctx); n > 0 {
+		n := c.dirSync().RunDue(c.ctx)
+		// The pass is over: a step that comes due from here on starts the next run, also while
+		// this one still records correspondents and reads public handles. Held until the run
+		// ended, it would make the timer loop retry a due step it cannot start.
+		c.dir.running.Store(false)
+		if n > 0 {
 			c.log.Info().Int("steps", n).Str("reason", reason).Msg("Ran contact directory steps")
 			c.publish(map[string]any{"type": "directory.changed"})
 			c.publishNextTimer()
 		}
+		if !c.dir.afterPass.CompareAndSwap(false, true) {
+			return // an earlier run is still at it
+		}
+		defer c.dir.afterPass.Store(false)
 		c.collectCorrespondents()
 		c.readBackgroundPublicHandles()
 	}()
@@ -226,7 +238,7 @@ type DirectoryStatus struct {
 }
 
 func (c *Core) directoryStatuses() ([]*DirectoryStatus, error) {
-	now := time.Now()
+	now := time.Now().In(c.location())
 	out := []*DirectoryStatus{}
 	for _, t := range c.directoryTargets() {
 		st, err := directory.LoadState(c.ctx, c.Store, t.AccountID(), t.Network())

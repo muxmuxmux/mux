@@ -33,6 +33,12 @@ func (c *Core) mcpSearchDocs(ctx context.Context, call *tb.Call) (*tb.Result, er
 	if err := call.Decode(&in); err != nil {
 		return nil, err
 	}
+	start := 0
+	if in.Cursor != "" {
+		if err := call.OpenCursor(in.Cursor, &start); err != nil {
+			return nil, err
+		}
+	}
 	q := strings.ToLower(strings.TrimSpace(in.Query))
 	out := []mcpDoc{}
 	for _, d := range mcpDocs {
@@ -40,9 +46,14 @@ func (c *Core) mcpSearchDocs(ctx context.Context, call *tb.Call) (*tb.Result, er
 			out = append(out, d)
 		}
 	}
+	r := &tb.Result{}
+	out = out[min(start, len(out)):]
 	if len(out) > in.Size() {
 		out = out[:in.Size()]
+		var err error
+		if r.NextCursor, err = call.SealCursor(start + len(out)); err != nil {
+			return nil, err
+		}
 	}
-	r := &tb.Result{}
 	return r, mcpToolData(r, "mux__search_docs", "success", map[string]any{"docs": out, "instructions": MCPServerInstructions})
 }

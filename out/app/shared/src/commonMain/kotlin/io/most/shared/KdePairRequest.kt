@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -68,10 +69,11 @@ internal fun KdePairRequestCard(api: Api, item: Item, request: KdePairRequest) {
     val unresolved = request.state == "pending" && answer == null && !expired
     LaunchedEffect(api, request.id, unresolved) {
         if (!unresolved || request.expiresAt <= nowMillis()) return@LaunchedEffect
-        try {
-            live = api.kdeconnectStatus()
-        } catch (exception: Exception) { exception.rethrowCancellation() }
-        api.client.events.collect { kdeconnectStateOf(it)?.let { status -> live = status } }
+        api.client.events.onSubscription {
+            try {
+                live = api.kdeconnectStatus()
+            } catch (exception: Exception) { exception.rethrowCancellation() }
+        }.collect { kdeconnectStateOf(it)?.let { status -> live = status } }
     }
     LaunchedEffect(request.id, unresolved) {
         if (unresolved) {

@@ -246,8 +246,11 @@ func (c *Core) withMCPClientThreads(ctx context.Context, f store.HubFilter, thre
 	return out
 }
 
-// closeMCP stops the listener and closes the server database (Core shutdown).
+// closeMCP stops the listener and closes the server database (Core shutdown). An availability
+// change in flight finishes first, so it cannot set the closed server active again.
 func (c *Core) closeMCP() {
+	c.mcp.availMu.Lock()
+	defer c.mcp.availMu.Unlock()
 	c.mcp.mu.Lock()
 	srv, db := c.mcp.server, c.mcp.db
 	c.mcp.server, c.mcp.db, c.mcp.closed = nil, nil, true

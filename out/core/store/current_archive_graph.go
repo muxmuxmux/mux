@@ -73,15 +73,16 @@ const archiveGraphName = `coalesce(nullif(json_extract(e.data,'$.display_name'),
 
 func (s *Store) CurrentArchiveGraph(ctx context.Context, profileID string, after int64, limit int, query string) (CurrentArchivePage[CurrentArchiveGraphEntity], error) {
 	owner, all, pageSize := currentArchiveScope(profileID, limit)
+	name, match := containsFolded(archiveGraphName, query)
 	return archiveGraphPage(ctx, s.queryer(), `
 		SELECT e.id,`+archiveGraphName+`,coalesce(json_extract(e.data,'$.kind'),''),a.imported_ts
 		FROM most_current_archive_graph e JOIN most_current_archive a ON a.id=e.archive_id
 		WHERE e.record_type='graph_entities' AND (? OR a.profile_id=?) AND e.id>?
-		AND (?='' OR instr(lower(`+archiveGraphName+`),lower(?))>0) ORDER BY e.id LIMIT ?`,
+		AND (?='' OR `+name+`) ORDER BY e.id LIMIT ?`,
 		pageSize, func(rows *sql.Rows, e *CurrentArchiveGraphEntity) (int64, error) {
 			err := rows.Scan(&e.ID, &e.Name, &e.Kind, &e.ImportedAt)
 			return e.ID, err
-		}, all, owner, after, query, query, pageSize+1)
+		}, all, owner, after, query, match, pageSize+1)
 }
 
 func (s *Store) CurrentArchiveGraphFacts(ctx context.Context, profileID string, entity, after int64, limit int) (CurrentArchivePage[CurrentArchiveGraphFact], error) {

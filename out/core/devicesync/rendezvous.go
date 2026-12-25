@@ -373,8 +373,10 @@ func (n *Node[T]) probeRendezvous(ctx context.Context, link rendezvousLink, addr
 	identity := n.identity
 	for _, peer := range n.peers {
 		known, err := netip.ParseAddrPort(peer.Address)
-		if err == nil && known != address && known.Port() == address.Port() &&
-			canRetryPeerRoute(peer.status.Error) {
+		if err == nil && known == address {
+			// The next scheduled check tries the saved address. No probe is needed.
+			peer.retry = peerRetry{}
+		} else if err == nil && known.Port() == address.Port() && canRetryPeerRoute(peer.status.Error) {
 			probes = append(probes, probe{peer, peer.peerRecord})
 		}
 	}

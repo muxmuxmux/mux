@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
@@ -43,13 +44,20 @@ import kotlin.test.fail
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class PersonStandaloneDraftOffscreenTest {
     @Test
-    fun aSendInFlightSavesNoDraftFromTheSubjectStillShown() = runTest {
+    fun aSendInFlightSavesNoDraftFromTheSubjectStillShown() = sendNewEmail(duringSave = false)
+
+    @Test
+    fun aSendTappedDuringASaveTakesTheDraftThatSaveMakes() = sendNewEmail(duringSave = true)
+
+    private fun sendNewEmail(duringSave: Boolean) = runTest {
         val address = EmailAddressOption("alice@example.com", defaultAccountId = "mail",
             accounts = listOf(EmailAccountOption("mail", "me@example.com")))
         val saves = CopyOnWriteArrayList<JsonObject>()
         val deletes = CopyOnWriteArrayList<JsonObject>()
         val sends = CopyOnWriteArrayList<JsonObject>()
         val delivered = CompletableDeferred<Unit>()
+        val saved = CompletableDeferred<Unit>()
+        if (!duringSave) saved.complete(Unit)
         fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.content
         val api = Api(object : CoreClient {
             override val events = MutableSharedFlow<JsonObject>()
@@ -62,6 +70,7 @@ class PersonStandaloneDraftOffscreenTest {
                 }
                 "email.draft.set" -> {
                     saves += params
+                    saved.await()
                     MostJson.encodeToJsonElement(EmailDraft("draft-1", "mail", listOf(address.address),
                         subject = params.text("subject").orEmpty(), body = params.text("body").orEmpty()))
                 }
@@ -125,6 +134,18 @@ class PersonStandaloneDraftOffscreenTest {
                     assertEquals(listOf("Lunch" to "See you at noon"), saves.map { it.text("subject") to it.text("body") })
 
                     assertTrue(assertNotNull(send())())
+                    if (duringSave) {
+                        // The save under way has not said which draft it made yet, so the email waits for it.
+                        render()
+                        assertTrue(sends.isEmpty(), "sent without the draft being saved: $sends")
+                        // Its subject is the one it was sent with, not what the field says by then.
+                        val field = owners.asSequence().flatMap { it.rootSemanticsNode.nodes() }.first { node ->
+                            node.config.getOrNull(SemanticsProperties.EditableText)?.text == "Lunch"
+                        }
+                        assertTrue(assertNotNull(field.config.getOrNull(SemanticsActions.SetText)?.action)(AnnotatedString("Dinner")))
+                        render()
+                        saved.complete(Unit)
+                    }
                     settle("the send") { sends.isNotEmpty() }
                     assertEquals("draft-1", sends.single().text("draft_id"))
                     assertEquals("Lunch", sends.single().text("subject"))

@@ -3,6 +3,7 @@ package logos
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -38,6 +39,90 @@ func TestCheckSVG(t *testing.T) {
 	} {
 		if err := CheckSVG([]byte(svg)); !errors.Is(err, ErrUnsafeSVG) {
 			t.Errorf("%s: %v, want rejected", name, err)
+		}
+	}
+}
+
+// TestSVGUseIsBounded (sender-logos.md "Rendering the SVG"): the drawing library follows <use>
+// recursively, so a document whose references loop, or repeat a definition without end, is refused
+// before it is drawn, and an ordinary logo drawn through <use> still draws.
+func TestSVGUseIsBounded(t *testing.T) {
+	const open = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">`
+	var doubling strings.Builder
+	doubling.WriteString(`<defs><rect id="d0" width="1" height="1"/>`)
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&doubling, `<g id="d%d"><use href="#d%d"/><use href="#d%d"/></g>`, i, i-1, i-1)
+	}
+	doubling.WriteString(`<g id="end"/></defs><use href="#d40"/>`)
+	long := `<defs><path id="p" d="M0 0` + strings.Repeat("L1 1", 5000) + `"/></defs>` + strings.Repeat(`<use href="#p"/>`, 200)
+	for name, body := range map[string]string{
+		"own reference":    `<defs><use id="a" href="#a"/><g id="b"/></defs><use href="#a"/>`,
+		"loop of two":      `<defs><g id="a"><use xlink:href="#b"/></g><g id="b"><use xlink:href="#a"/></g></defs><use xlink:href="#a"/>`,
+		"doubling":         doubling.String(),
+		"long definition":  long,
+		"loop in gradient": `<defs><use id="a" href="#a"/><linearGradient id="g"><use href="#a"/></linearGradient></defs><linearGradient><use href="#a"/></linearGradient>`,
+		"used defs":        `<defs><defs id="a"/></defs><use href="#a"/>`,
+	} {
+		if err := CheckSVG([]byte(open + body + `</svg>`)); !errors.Is(err, ErrUnsafeSVG) || !strings.Contains(err.Error(), "<use>") {
+			t.Errorf("%s: %v, want its <use> refused", name, err)
+		}
+	}
+
+	used, err := RasterizeSVG([]byte(open + `<defs><g id="dot"><circle r="2" fill="#0a4"/></g><g id="pair"><use href="#dot"/><use href="#dot" x="4"/></g></defs>` +
+		`<use href="#pair" x="3" y="5"/></svg>`))
+	if err != nil {
+		t.Fatalf("a logo drawn through <use>: %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(used))
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible := 0
+	for y := range img.Bounds().Dy() {
+		for x := range img.Bounds().Dx() {
+			if _, _, _, a := img.At(x, y).RGBA(); a > 0x8000 {
+				visible++
+			}
+		}
+	}
+	if visible < LogoPixels*LogoPixels/20 {
+		t.Fatalf("only %d pixels drawn through <use>", visible)
+	}
+}
+
+// TestSVGDrawingIsBounded (sender-logos.md "Rendering the SVG"): a small document whose dashes or
+// coordinates would keep the drawing library busy for hours is refused, a dash offset of many
+// repeats draws like its remainder, and an ordinary dashed logo still draws.
+func TestSVGDrawingIsBounded(t *testing.T) {
+	doc := func(body string) []byte {
+		return []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">` + body + `</svg>`)
+	}
+	for name, body := range map[string]string{
+		"tiny dashes":      `<path fill="none" stroke="#000" stroke-dasharray="0.02" d="` + strings.Repeat("M0 0H30000000", 200) + `"/>`,
+		"far coordinates":  `<path d="M0 0` + strings.Repeat("L30000000 200L-30000000 0", 200) + `"/>`,
+		"wrapping columns": `<path d="M4194303 0` + strings.Repeat("L4194305 256L4194303 0", 400) + `"/>`,
+	} {
+		if _, err := RasterizeSVG(doc(body)); !errors.Is(err, ErrUnsafeSVG) {
+			t.Errorf("%s: %v, want refused", name, err)
+		}
+	}
+	dashed := func(offset string) []byte {
+		out, err := RasterizeSVG(doc(`<path fill="none" stroke="#0a4" stroke-width="9" stroke-dasharray="20 7 5" stroke-dashoffset="` + offset + `" d="M20 20H230V230H20Z"/>`))
+		if err != nil {
+			t.Fatalf("dash offset %s: %v", offset, err)
+		}
+		return out
+	}
+	// The odd pattern repeats every 64 units, dashes and gaps included.
+	if !bytes.Equal(dashed("11"), dashed("32000011")) {
+		t.Fatal("a dash offset of many repeats draws differently from its remainder")
+	}
+	if bytes.Equal(dashed("11"), dashed("0")) {
+		t.Fatal("the dash offset is ignored")
+	}
+	for _, c := range []struct{ offset, want float64 }{{0, 0}, {64, 64}, {65, 1}, {128, 64}, {-5, -5}} {
+		if got := shortDashOffset([]float64{20, 7, 5}, c.offset); got != c.want {
+			t.Errorf("shortDashOffset(%v) = %v, want %v", c.offset, got, c.want)
 		}
 	}
 }

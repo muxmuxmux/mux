@@ -154,6 +154,15 @@ type pop3History struct {
 	Done    bool     `json:"done,omitempty"`
 }
 
+// pop3Retry is one message on a POP3 account's retry list (email.md, Messages that fail to store).
+type pop3Retry struct {
+	retryEntry
+	// Initial keeps a message of the initial sync silent when it is stored later.
+	Initial bool `json:"initial,omitempty"`
+	// Served is set once the server handed over another message after this one first failed.
+	Served bool `json:"served,omitempty"`
+}
+
 func (a *Account) pop3Session(ctx context.Context) error {
 	for {
 		a.setBusy(true)
@@ -226,24 +235,87 @@ func (a *Account) pollPOP3(ctx context.Context) (bool, error) {
 	if err = rows.Err(); err != nil {
 		return false, err
 	}
+	const retryKey = "pop3_retry"
+	retry := map[string]*pop3Retry{}
+	if _, err = st.SourceStateJSON(ctx, a.ID(), retryKey, &retry); err != nil {
+		return false, err
+	}
+	listed := make(map[string]bool, len(messages))
+	for _, msg := range messages {
+		listed[msg.key] = true
+	}
+	retryChanged := false
+	for key := range retry {
+		if !listed[key] || known[a.incomingNativeID(&meta{msgid: key}, "", 0)] {
+			delete(retry, key)
+			retryChanged = true
+		}
+	}
 	touched := map[int64]bool{}
+	var failures []storeFailure
+	// finish saves what the poll did so far, however it ends: later polls skip what it stored.
+	finish := func(err error) error {
+		ctx, cancel := lateContext(ctx)
+		defer cancel()
+		a.warnFailures(failures)
+		if retryChanged {
+			err = errors.Join(err, st.SetSourceStateJSON(ctx, a.ID(), retryKey, retry))
+		}
+		return errors.Join(err, a.finishConversations(ctx, touched))
+	}
+	now := time.Now()
+	// fail puts a message on the retry list, or quarantines it on its last attempt.
+	fail := func(m *meta, class string) {
+		e := retry[m.msgid]
+		if e == nil {
+			e = &pop3Retry{Initial: !historical.Done}
+			retry[m.msgid] = e
+		}
+		retryChanged = true
+		if e.Attempts+1 >= maxStoreAttempts && (class != failMissing || e.Served) {
+			if a.quarantine(ctx, m, 0, touched) == nil {
+				delete(retry, m.msgid)
+				return
+			}
+			class = failStore
+		}
+		e.Attempts++
+		e.Class = class
+		e.Next = now.Add(retryDelay(e.Attempts)).UnixMilli()
+		failures = append(failures, storeFailure{class: class})
+	}
 	processed := 0
 	more := false
 	for _, msg := range messages {
 		identity := a.incomingNativeID(&meta{msgid: msg.key}, "", 0)
-		if skipped[msg.key] || known[identity] {
+		waiting := retry[msg.key]
+		if skipped[msg.key] || known[identity] || waiting != nil && waiting.Next > now.UnixMilli() {
 			continue
 		}
 		if processed == initialMessages {
 			more = true
 			break
 		}
+		processed++
+		m := &meta{msgid: msg.key, labels: []string{inboxLabel}}
 		raw, truncated, err := p.retrieve(msg)
-		if err != nil {
-			return false, errors.Join(err, a.finishConversations(ctx, touched))
+		if errors.Is(err, errPOP3Rejected) {
+			// The server refused this message only: the session goes on with the next one.
+			fail(m, failMissing)
+			continue
 		}
-		m := &meta{msgid: msg.key, labels: []string{inboxLabel}, size: uint32(len(raw))}
-		convID, err := a.storeMessage(ctx, m, raw, truncated, !historical.Done, 0)
+		if err != nil {
+			return false, finish(err)
+		}
+		for key, e := range retry {
+			if key != msg.key && !e.Served {
+				e.Served = true
+				retryChanged = true
+			}
+		}
+		m.size = uint32(len(raw))
+		initial := !historical.Done || waiting != nil && waiting.Initial
+		convID, err := a.storeMessage(ctx, m, raw, truncated, initial, 0)
 		var unreadableErr *unreadableError
 		if errors.As(err, &unreadableErr) {
 			// Retrieving it again cannot help: a placeholder lets the poll reach the mail after it.
@@ -251,17 +323,24 @@ func (a *Account) pollPOP3(ctx context.Context) (bool, error) {
 		} else if err == nil {
 			touched[convID] = true
 		}
-		if err != nil {
-			return false, errors.Join(err, a.finishConversations(ctx, touched))
+		if ctx.Err() != nil {
+			return false, finish(ctx.Err())
 		}
-		known[identity] = true
-		processed++
+		if err != nil {
+			fail(m, failStore)
+		} else {
+			known[identity] = true
+			if waiting != nil {
+				delete(retry, msg.key)
+				retryChanged = true
+			}
+		}
 		if truncated {
 			more = true
 			break
 		}
 	}
-	if err = a.finishConversations(ctx, touched); err != nil {
+	if err = finish(nil); err != nil {
 		return false, err
 	}
 	if processed == 0 {

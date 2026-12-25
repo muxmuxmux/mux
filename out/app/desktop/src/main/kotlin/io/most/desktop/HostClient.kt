@@ -16,12 +16,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
-import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.channels.Channels
+import java.nio.channels.ClosedByInterruptException
 import java.nio.channels.SocketChannel
 import java.nio.file.Path
 
@@ -29,6 +30,28 @@ internal fun messengerHistoryTimeoutMillis(method: String): Long? = when (method
     "messenger_history.status" -> 75_000L
     "messenger_history.restore" -> 135_000L
     else -> null
+}
+
+/**
+ * How long the window waits for one host answer; null when nothing here bounds the request. A method
+ * whose Core work has a limit of its own waits past that limit, so the window learns the outcome.
+ */
+internal fun hostDeadlineMillis(method: String): Long? = when (method) {
+    "archive.current.preview", "archive.current.apply", "archive.current.export",
+    "archive.current.verify_export" -> null
+    "login.wait" -> 30 * 60_000L
+    // The browser sign-in stays open for 10 minutes (mux-ai.md "ChatGPT sign-in").
+    "muxai.chatgpt.wait" -> 11 * 60_000L
+    "desktop.archive.preview", "desktop.archive.apply",
+    "directory.import", "directory.import_ready_archive" -> 16 * 60_000L
+    // Core gives a network 90 seconds to open a chat or create a group.
+    "chat.start", "chat.start_address", "chat.direct_open", "chat.create_group", "person.connect" -> 2 * 60_000L
+    // A scanned code may first need a lookup of up to 45 seconds.
+    "connect.message" -> 150_000L
+    "requests.accept", "requests.decline" -> 75_000L
+    // Speech blocks until it ends; the request's own deadline bounds it.
+    "desktop.phone.run" -> 3 * 60_000L
+    else -> 45_000L
 }
 
 /**
@@ -47,6 +70,39 @@ internal class HostDeadlineError : IOException("The Mac sync service did not res
 internal suspend fun <T : Any> withinHostDeadline(timeoutMillis: Long, request: suspend () -> T): T =
     withTimeoutOrNull(timeoutMillis) { request() } ?: throw HostDeadlineError()
 
+/** Reads the host's newline-separated JSON frames. Bytes that follow a frame stay buffered for the next one. */
+internal class HostFrames(private val input: InputStream, private val limit: Int = 8 * 1024 * 1024) {
+    private val buffer = ByteArray(16 * 1024)
+    private var start = 0
+    private var end = 0
+
+    fun next(): JsonObject {
+        val frame = ByteArrayOutputStream()
+        while (true) {
+            if (start == end) {
+                start = 0
+                end = input.read(buffer).coerceAtLeast(0)
+                if (end == 0) throw IOException("The Mac sync service disconnected.")
+            }
+            var newline = start
+            while (newline < end && buffer[newline] != NEWLINE) newline++
+            if (frame.size() + (newline - start) >= limit) {
+                throw IOException("The Mac sync service response exceeded the size limit.")
+            }
+            frame.write(buffer, start, newline - start)
+            if (newline < end) {
+                start = newline + 1
+                return Json.parseToJsonElement(frame.toString(Charsets.UTF_8)).jsonObject
+            }
+            start = end
+        }
+    }
+
+    private companion object {
+        const val NEWLINE = '\n'.code.toByte()
+    }
+}
+
 internal class HostClient(private val path: Path, private val synthetic: Boolean) : CoreClient {
     private val address = UnixDomainSocketAddress.of(path)
     private val coreEvents = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
@@ -56,7 +112,7 @@ internal class HostClient(private val path: Path, private val synthetic: Boolean
 
     override suspend fun call(method: String, params: JsonObject): JsonElement {
         suspend fun request() = runInterruptible(Dispatchers.IO) {
-            connect(method, params) { input -> result(readFrame(input)) }.also {
+            connect(method, params) { frames -> result(frames.next()) }.also {
                 if (synthetic) println("Shared Core call: $method")
             }
         }
@@ -64,17 +120,8 @@ internal class HostClient(private val path: Path, private val synthetic: Boolean
             return withTimeoutOrNull(timeout) { request() }
                 ?: throw IOException("Messenger did not confirm the outcome. Check backup status before trying another PIN.")
         }
-        return when (method) {
-            "archive.current.preview", "archive.current.apply", "archive.current.export",
-            "archive.current.verify_export" -> request()
-            else -> withinHostDeadline(when (method) {
-                "login.wait" -> 30 * 60_000L
-                "desktop.archive.preview", "desktop.archive.apply" -> 16 * 60_000L
-                // Speech blocks until it ends; the request's own deadline bounds it.
-                "desktop.phone.run" -> 3 * 60_000L
-                else -> 45_000L
-            }) { request() }
-        }
+        val deadline = hostDeadlineMillis(method) ?: return request()
+        return withinHostDeadline(deadline) { request() }
     }
 
     suspend fun collectEvents(onConnected: () -> Unit) = coroutineScope {
@@ -86,7 +133,7 @@ internal class HostClient(private val path: Path, private val synthetic: Boolean
                         if (!synthetic && MacNotificationWindow.prepare()) put("window_notifications", true)
                     }
                     runInterruptible { sendRequest(channel, "desktop.subscribe", subscription) }
-                    readHostEvents(Channels.newInputStream(channel).buffered(), eventQueue::send)
+                    readHostEvents(HostFrames(Channels.newInputStream(channel)), eventQueue::send)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -117,11 +164,11 @@ internal class HostClient(private val path: Path, private val synthetic: Boolean
         }
     }
 
-    private suspend fun readHostEvents(input: BufferedInputStream, send: suspend (JsonObject) -> Unit) {
-        result(runInterruptible { readFrame(input) })
+    private suspend fun readHostEvents(frames: HostFrames, send: suspend (JsonObject) -> Unit) {
+        result(runInterruptible { frames.next() })
         send(buildJsonObject { put("type", "desktop.connected") })
         while (true) {
-            val frame = runInterruptible { readFrame(input) }
+            val frame = runInterruptible { frames.next() }
             when (frame["type"]?.jsonPrimitive?.content) {
                 "desktop.heartbeat" -> Unit
                 "desktop.notification.window" -> {
@@ -137,11 +184,18 @@ internal class HostClient(private val path: Path, private val synthetic: Boolean
     /**
      * A failed connection is distinct from a server rejection. Callers must
      * not replay a mutation when the Core result could have been lost.
+     *
+     * An interrupted channel fails with an IOException. It is reported as the interruption it is, so
+     * runInterruptible answers a missed deadline or a cancelled caller with a cancellation.
      */
-    private fun <T> connect(method: String, params: JsonObject, consume: (BufferedInputStream) -> T): T {
-        return SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
-            sendRequest(channel, method, params)
-            consume(Channels.newInputStream(channel).buffered())
+    private fun <T> connect(method: String, params: JsonObject, consume: (HostFrames) -> T): T {
+        try {
+            return SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
+                sendRequest(channel, method, params)
+                consume(HostFrames(Channels.newInputStream(channel)))
+            }
+        } catch (error: ClosedByInterruptException) {
+            throw InterruptedException().apply { initCause(error) }
         }
     }
 
@@ -152,18 +206,6 @@ internal class HostClient(private val path: Path, private val synthetic: Boolean
         }
         channel.connect(address)
         Channels.newOutputStream(channel).write((request.toString() + "\n").encodeToByteArray())
-    }
-
-    private fun readFrame(input: BufferedInputStream): JsonObject {
-        val bytes = ByteArrayOutputStream()
-        repeat(8 * 1024 * 1024) {
-            when (val next = input.read()) {
-                -1 -> throw IOException("The Mac sync service disconnected.")
-                10 -> return Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
-                else -> bytes.write(next)
-            }
-        }
-        throw IOException("The Mac sync service response exceeded the size limit.")
     }
 
     private fun result(frame: JsonObject): JsonElement {

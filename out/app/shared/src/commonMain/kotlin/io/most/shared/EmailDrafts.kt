@@ -65,7 +65,8 @@ suspend fun Api.emailDraftDelete(id: String, profileId: String? = null) {
 @Composable
 fun rememberEmailDrafts(api: Api): State<List<EmailDraft>> = produceState(emptyList(), api) {
     suspend fun load() {
-        value = try { api.emailDrafts() } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        // A read that fails keeps the last list: emptying it would close a draft being written.
+        value = try { api.emailDrafts() } catch (e: Exception) { e.rethrowCancellation(); value }
     }
     load()
     api.client.events.collect { if (it.type() == "email.drafts.changed" || it.type() == "core.ready") load() }

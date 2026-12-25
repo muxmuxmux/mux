@@ -229,3 +229,29 @@ func TestMetaCollectionRecoversExactLegacyReadyRow(t *testing.T) {
 		t.Fatalf("malformed receipt was promoted to complete: %v", err)
 	}
 }
+
+// A setup that was accepted but cannot be read reports the read error: asking the user to accept it
+// again would not help.
+func TestMetaCollectionReportsUnreadableSetup(t *testing.T) {
+	ctx := t.Context()
+	s := openTest(t)
+	owner := "messenger:unreadable-setup-fixture"
+	if err := s.UpsertAccount(ctx, &Account{ID: owner, Network: "messenger", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	const unset = "Accept this export setup first"
+	key, manifest := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	if _, err := s.MetaArchiveCollection(ctx, owner, key, manifest, 2); err == nil || err.Error() != unset {
+		t.Fatalf("without a setup: %v", err)
+	}
+	if _, err := s.AcceptFileExport(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.ExecContext(ctx, "UPDATE most_source_state SET value='{' WHERE account_id=? AND key='file_import'",
+		FileImportAccountID(owner)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MetaArchiveCollection(ctx, owner, key, manifest, 2); err == nil || err.Error() == unset {
+		t.Fatalf("unreadable setup: %v", err)
+	}
+}

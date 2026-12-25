@@ -36,6 +36,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import kotlinx.coroutines.delay
@@ -645,13 +647,18 @@ fun ComposeContextBar(title: String, text: String, onClose: () -> Unit) {
 
 /**
  * Sends "typing" while the user types in the composer, at most every 4 seconds, and "stopped" 5
- * seconds after the last keystroke or when the draft empties (views.md). Nothing goes out when the
- * chat has no typing support or Incognito is on (the core also drops it then).
+ * seconds after the last keystroke, when the draft empties or when the chat is left while typing
+ * (chat-networks.md "Typing indicators"). Nothing goes out when the chat has no typing support or
+ * Incognito is on (the core also drops it then).
  */
 @Composable
 fun TypingSender(api: Api, conversationId: Long, draft: String, enabled: Boolean) {
+    // Kept per chat, so switching to a chat without typing still ends it in the one that was left.
+    var typingAllowed by remember(conversationId) { mutableStateOf(enabled) }
+    typingAllowed = enabled
     // Start from the current draft when typing becomes available again.
     if (!enabled) return
+    val scope = rememberCoroutineScope()
     val lastSent = remember(conversationId) { mutableLongStateOf(0L) }
     var active by remember(conversationId) { mutableStateOf(false) }
     var previousDraft by remember(conversationId) { mutableStateOf(draft) }
@@ -677,6 +684,18 @@ fun TypingSender(api: Api, conversationId: Long, draft: String, enabled: Boolean
         active = false
         lastSent.longValue = 0L
         try { api.typing(conversationId, false) } catch (_: Exception) {}
+    }
+    // Leaving the chat cancels the pause above, and a connector repeats "typing" until it hears
+    // "stopped". The scope ends with the composition, so this runs outside its job.
+    DisposableEffect(conversationId) {
+        onDispose {
+            if (active && typingAllowed) {
+                active = false
+                CoroutineScope(scope.coroutineContext.minusKey(Job)).launch {
+                    try { api.typing(conversationId, false) } catch (_: Exception) {}
+                }
+            }
+        }
     }
 }
 

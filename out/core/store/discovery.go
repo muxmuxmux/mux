@@ -26,7 +26,7 @@ func (s *Store) DiscoveryCandidates(ctx context.Context, now time.Time) (map[int
 			SELECT i.id AS identity_id, i.native_id AS number, pi.person_id, c.id AS call_conv
 			FROM ready a JOIN most_conversation c ON c.account_id = a.id
 			JOIN most_conversation_identity ci ON ci.conversation_id = c.id
-			JOIN most_identity i ON i.id = ci.identity_id AND i.network = ?
+			JOIN most_identity i ON i.id = ci.identity_id AND +i.network = ?
 			JOIN most_person_identity pi ON pi.identity_id = i.id
 			JOIN most_person p ON p.id = pi.person_id AND p.is_self = 0
 		),
@@ -66,8 +66,8 @@ func (s *Store) DiscoveryCandidates(ctx context.Context, now time.Time) (map[int
 		),
 		mail AS MATERIALIZED (
 			SELECT m.person_id, it.account_id, it.from_me, ii.role
-			FROM members m JOIN most_item_identity ii ON ii.identity_id = m.identity_id
-			JOIN most_item it ON it.id = ii.item_id AND it.kind = 'email' AND it.relation_type = ''
+			FROM members m CROSS JOIN most_item_identity ii ON ii.identity_id = m.identity_id
+			CROSS JOIN most_item it ON it.id = ii.item_id AND it.kind = 'email' AND it.relation_type = ''
 		),
 		protected AS MATERIALIZED (
 			SELECT m.person_id FROM members m WHERE m.source = 'manual'
@@ -128,7 +128,7 @@ func (s *Store) DiscoveryCandidates(ctx context.Context, now time.Time) (map[int
 }
 
 const discoveryNumbers = `SELECT i.native_id FROM most_person_identity pi
-	JOIN most_identity i ON i.id = pi.identity_id AND i.network = ? AND i.native_id LIKE '+%'
+	CROSS JOIN most_identity i ON i.id = pi.identity_id AND i.network = ? AND i.native_id LIKE '+%'
 	JOIN most_identity_key k ON k.identity_id = i.id AND k.type = 'phone' AND k.value = i.native_id
 	JOIN most_person p ON p.id = pi.person_id AND p.is_self = 0
 	WHERE pi.person_id = ?`

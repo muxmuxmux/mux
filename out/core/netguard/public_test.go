@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 )
@@ -34,6 +35,30 @@ func TestPublicIPAcceptsOnlyGlobalAddresses(t *testing.T) {
 	} {
 		if PublicIP(netip.MustParseAddr(s)) {
 			t.Errorf("%s passed as a public address", s)
+		}
+	}
+}
+
+// Behind a NAT64 resolver an IPv4-only site resolves to its address and a synthesized copy of it.
+func TestPublicTargetsLeaveOutNAT64Copies(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resolved, want []string
+	}{
+		"both kinds":              {[]string{"2606:4700:4700::1111", "1.1.1.1"}, []string{"2606:4700:4700::1111", "1.1.1.1"}},
+		"NAT64 copy":              {[]string{"64:ff9b::101:101", "1.1.1.1"}, []string{"1.1.1.1"}},
+		"only a NAT64 copy":       {[]string{"64:ff9b::101:101"}, nil},
+		"NAT64 of a private host": {[]string{"1.1.1.1", "64:ff9b::a00:1"}, nil},
+		"one private address":     {[]string{"1.1.1.1", "10.0.0.1"}, nil},
+	} {
+		var resolved, want []netip.Addr
+		for _, s := range tc.resolved {
+			resolved = append(resolved, netip.MustParseAddr(s))
+		}
+		for _, s := range tc.want {
+			want = append(want, netip.MustParseAddr(s))
+		}
+		if got := publicTargets(resolved); !slices.Equal(got, want) {
+			t.Errorf("%s: targets = %v, want %v", name, got, want)
 		}
 	}
 }

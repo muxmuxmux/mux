@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -146,4 +149,61 @@ func TestRepoMembersClaimGitHubThreads(t *testing.T) {
 	if conv.GitHubRepo != "matus/most" {
 		t.Fatalf("github_repo = %q", conv.GitHubRepo)
 	}
+}
+
+// Every start recovers interrupted comments, so it reads the GitHub accounts' items, not the store.
+func TestInterruptedGitHubCommentsAreFoundByAccount(t *testing.T) {
+	ctx := context.Background()
+	rec := &planRecorder{dsn: "file:" + filepath.Join(t.TempDir(), "most.db") + "?_foreign_keys=on&_txlock=immediate&_busy_timeout=5000"}
+	db := sql.OpenDB(rec)
+	t.Cleanup(func() { db.Close() })
+	s := New(db)
+	if err := s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertAccount(ctx, &Account{ID: "github:alice", Kind: "code", Network: GitHubNetwork, LoginID: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	ref := GitHubThreadRef{AccountID: "github:alice", Owner: "initech", Repo: "api", Type: "issue", Number: 1}
+	conv, _, err := s.EnsureConversation(ctx, ref.NativeID(), ref.AccountID, "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := &Item{AccountID: ref.AccountID, ConversationID: conv, Kind: "github", FromMe: true, TS: 1000, SendStatus: "pending",
+		NativeID: ref.NativeID() + "/" + GitHubLocalCommentPrefix + "one"}
+	if _, err := s.InsertItem(ctx, pending, false); err != nil {
+		t.Fatal(err)
+	}
+	rec.take()
+	if err := s.RecoverInterruptedGitHubComments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if it, err := s.GetItem(ctx, pending.ID); err != nil || it.SendStatus != "uncertain" {
+		t.Fatalf("recovered = %+v, %v", it, err)
+	}
+	for _, query := range rec.take() {
+		if !strings.Contains(query, "SET send_status = 'uncertain'") {
+			continue
+		}
+		rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(detail, "SCAN most_item") {
+				t.Errorf("the recovery reads every item: %s", detail)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	t.Fatal("the recovery statement was not recorded")
 }

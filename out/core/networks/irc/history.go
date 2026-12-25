@@ -2,9 +2,11 @@ package irc
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
+	"github.com/ergochat/irc-go/ircmsg"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 )
@@ -28,7 +30,11 @@ func (c *IRCClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessagesP
 		return resp, nil
 	}
 	count := p.Count
-	if count <= 0 || count > 100 {
+	catchUp := p.Forward && p.AnchorMessage != nil
+	switch {
+	case catchUp && count > 100:
+		count = 100 // the size of one page
+	case count <= 0 || count > 100:
 		count = 50
 	}
 	if most, err := strconv.Atoi(conn.ISupport()["CHATHISTORY"]); err == nil && most > 0 && count > most {
@@ -38,9 +44,9 @@ func (c *IRCClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessagesP
 	var params []string
 	var after time.Time
 	switch {
-	case p.Forward && p.AnchorMessage == nil:
+	case p.Forward && !catchUp:
 		params = []string{"LATEST", target, "*", n}
-	case p.Forward:
+	case catchUp:
 		after = p.AnchorMessage.Timestamp
 		params = []string{"AFTER", target, "timestamp=" + serverTime(after), n}
 	default:
@@ -55,24 +61,38 @@ func (c *IRCClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessagesP
 			params = []string{"BEFORE", target, ref, n}
 		}
 	}
-	b, err := l.request(ctx, conn, "h:"+folded, "CHATHISTORY", params...)
-	if err != nil {
-		return nil, err
+	var lines []ircmsg.Message
+	more := false
+	for reached := after; ; {
+		b, err := l.request(ctx, conn, "h:"+folded, "CHATHISTORY", params...)
+		if err != nil && len(lines) == 0 {
+			return nil, err
+		} else if err != nil {
+			l.log.Warn().Err(err).Msg("Catching up stopped before the end")
+			break
+		}
+		page := flatten(b, nil)
+		lines = append(lines, page...)
+		more = len(page) >= count
+		_, newest := timeRange(page)
+		if !catchUp || !more || len(lines) >= p.Count || !newest.After(reached) {
+			break
+		}
+		// The next page starts a millisecond early, as the page may have ended between two messages
+		// of the same millisecond. The message ID leaves out the ones both pages carry.
+		reached = newest
+		params[2] = "timestamp=" + serverTime(newest.Add(-time.Millisecond))
 	}
 	byID := map[networkid.MessageID]*bridgev2.BackfillMessage{}
-	var oldest time.Time
-	lines := 0
-	for _, msg := range flatten(b, nil) {
+	for _, msg := range lines {
 		pm := l.parse(conn, msg)
 		if pm == nil || pm.folded != folded || pm.typing != "" {
 			continue
 		}
-		lines++
-		if oldest.IsZero() || pm.ts.Before(oldest) {
-			oldest = pm.ts
-		}
 		if pm.react != "" && pm.replyTo != "" {
-			if bm := byID[networkid.MessageID(pm.replyTo)]; bm != nil {
+			if bm := byID[networkid.MessageID(pm.replyTo)]; bm != nil && !slices.ContainsFunc(bm.Reactions, func(r *bridgev2.BackfillReaction) bool {
+				return r.EmojiID == networkid.EmojiID(pm.react) && r.Sender == l.sender(conn, pm.nick)
+			}) {
 				bm.Reactions = append(bm.Reactions, &bridgev2.BackfillReaction{
 					Sender: l.sender(conn, pm.nick), Timestamp: pm.ts,
 					EmojiID: networkid.EmojiID(pm.react), Emoji: pm.react,
@@ -88,10 +108,29 @@ func (c *IRCClient) FetchMessages(ctx context.Context, p bridgev2.FetchMessagesP
 		resp.Messages = append(resp.Messages, bm)
 	}
 	if !p.Forward {
-		resp.HasMore = lines >= count && !oldest.IsZero()
+		oldest, _ := timeRange(lines)
+		resp.HasMore = more && !oldest.IsZero()
 		if !oldest.IsZero() {
 			resp.Cursor = networkid.PaginationCursor("timestamp=" + serverTime(oldest))
 		}
 	}
 	return resp, nil
+}
+
+// timeRange is the earliest and latest server time of some history lines, zero when none has one.
+func timeRange(lines []ircmsg.Message) (oldest, newest time.Time) {
+	for _, msg := range lines {
+		_, tag := msg.GetTag("time")
+		ts := parseServerTime(tag)
+		if ts.IsZero() {
+			continue
+		}
+		if oldest.IsZero() || ts.Before(oldest) {
+			oldest = ts
+		}
+		if ts.After(newest) {
+			newest = ts
+		}
+	}
+	return oldest, newest
 }

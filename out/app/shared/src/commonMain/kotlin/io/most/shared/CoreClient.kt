@@ -1,7 +1,11 @@
 package io.most.shared
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -27,6 +31,22 @@ suspend inline fun <reified T> CoreClient.request(method: String, params: JsonOb
 internal suspend inline fun <reified T> CoreClient.requestTimeline(method: String, params: JsonObject): T {
     val result = call(method, params)
     return withContext(Dispatchers.Default) { MostJson.decodeFromJsonElement(result) }
+}
+
+/**
+ * Runs [refresh] now and again after events that are [changed], until cancelled. It listens before
+ * the first run, so a change during a read is not missed, and a burst of changes during one run
+ * causes one more. [refresh] handles its own failures.
+ */
+internal suspend fun CoreClient.refreshOnEvents(changed: (JsonObject) -> Boolean, refresh: suspend () -> Unit): Unit = coroutineScope {
+    val again = Channel<Unit>(Channel.CONFLATED)
+    launch(start = CoroutineStart.UNDISPATCHED) { events.collect { if (changed(it)) again.trySend(Unit) } }
+    refresh()
+    for (ignored in again) {
+        AppForeground.await() // no core reads while the app is in the background; one refresh on return
+        again.tryReceive() // this read also covers a change that arrived during the wait
+        refresh()
+    }
 }
 
 fun JsonObject.type(): String = (this["type"] as? JsonPrimitive)?.content ?: ""
@@ -109,13 +129,19 @@ class Api(val client: CoreClient) {
     suspend fun search(query: String, profileId: String? = null): List<SearchHit> =
         client.request("search", buildJsonObject { put("query", query); put("limit", 50); profileId?.let { put("profile_id", it) } })
 
+    /**
+     * The local file of a media reference, or null when the core can't give it, such as while the
+     * Mac's host doesn't answer. Screens call it straight from their effects, so only a cancellation
+     * is thrown.
+     */
     suspend fun mediaPath(uri: String): String? = if (uri.startsWith(ArrivalUriPrefix)) {
         // A Quick Share arrival is never copied: its blob ref is the file's content URI (nearby-share.md).
         uri.removePrefix("mxc://most.local/")
     } else try {
         val res = client.call("media.path", buildJsonObject { put("uri", uri) }) as? JsonObject
         (res?.get("path") as? JsonPrimitive)?.content
-    } catch (e: CoreError) {
+    } catch (e: Exception) {
+        e.rethrowCancellation()
         null
     }
 }

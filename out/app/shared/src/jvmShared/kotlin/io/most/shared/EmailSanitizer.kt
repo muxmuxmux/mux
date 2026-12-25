@@ -91,15 +91,18 @@ object EmailSanitizer {
 
     private fun tiny(v: String?): Boolean = v != null && pxRe.matchEntire(v)?.groupValues?.get(1)?.toDoubleOrNull()?.let { it <= 1.0 } == true
 
-    private fun styleSize(style: String, prop: String): String? =
-        Regex("""(?:^|;)\s*$prop\s*:\s*([^;]+)""", RegexOption.IGNORE_CASE).find(style)?.groupValues?.get(1)
+    private val styleWidth = Regex("""(?:^|;)\s*width\s*:\s*([^;]+)""", RegexOption.IGNORE_CASE)
+    private val styleHeight = Regex("""(?:^|;)\s*height\s*:\s*([^;]+)""", RegexOption.IGNORE_CASE)
+    private val hiddenStyle = Regex("""(?:^|;)\s*(display\s*:\s*none|visibility\s*:\s*hidden)""", RegexOption.IGNORE_CASE)
+
+    private fun Regex.sizeIn(style: String): String? = find(style)?.groupValues?.get(1)
 
     /** A 1×1 (or smaller) image, an invisible one, or one from a known tracker host. */
     fun isTrackingPixel(src: String, width: String?, height: String?, style: String): Boolean {
-        val w = width ?: styleSize(style, "width")
-        val h = height ?: styleSize(style, "height")
+        val w = width ?: styleWidth.sizeIn(style)
+        val h = height ?: styleHeight.sizeIn(style)
         if (tiny(w) && tiny(h)) return true
-        if (Regex("""(?:^|;)\s*(display\s*:\s*none|visibility\s*:\s*hidden)""", RegexOption.IGNORE_CASE).containsMatchIn(style)) return true
+        if (hiddenStyle.containsMatchIn(style)) return true
         val host = runCatching { URI(src.trim()).host?.lowercase() }.getOrNull() ?: return false
         return trackerHosts.any { host == it || host.endsWith(".$it") }
     }

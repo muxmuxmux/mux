@@ -81,17 +81,24 @@ test vectors are only used as data.
   the direct neighbours. `mux` announces when a link comes up and every 15–30 seconds while it has
   links, and sends a signed leave when Bitchat is turned off. A peer stays in range for 60 seconds
   after its last announcement. An announcement whose sender ID is not derived from its Noise key,
-  or whose signature fails, is ignored; a signing key, once seen for a fingerprint, is pinned.
+  or whose signature fails, is ignored; a signing key, once seen for a fingerprint, is pinned. At
+  most 1000 peers are remembered: past that, the one heard longest ago without a link or waiting
+  messages is forgotten, and is a new peer if it returns.
 - **Private sessions:** `Noise_XX_25519_ChaChaPoly_SHA256` with an empty prologue, started when
   the first private payload needs one. Transport messages carry a 4-byte big-endian nonce before
   the ciphertext, checked against a 1024-message replay window. When both sides start at once, the
   peer with the smaller ID stays the initiator. A session whose remote static key does not match
-  the sender's peer ID is dropped.
+  the sender's peer ID is dropped. Sessions live only in memory, so a peer in range that writes on
+  a session this device no longer has, as after a restart, is answered with a new handshake. A
+  handshake that gets no answer while something still waits for that peer in range is tried again
+  after 15 seconds, then at doubling intervals up to 10 minutes.
 - **Private payloads:** a type byte, then: a private message (TLVs for the message ID and up to
   255 bytes of UTF-8 text), a delivery receipt or a read receipt (the message ID). Longer text is
   sent as several messages.
 - **Outbox:** a private message to a peer without a session waits in the outbox (100 per peer,
   24 hours) and is re-sent when the peer is heard again, until a delivery or read receipt arrives.
+  A message counts as sent, and uses up an attempt, only while the radio has a link. A receiver
+  acknowledges a message only once it has stored it.
   After eight attempts or 24 hours with no receipt, it is marked **Unconfirmed**. The outbox survives
   a restart. A message submitted while this device's Bitchat account is off stays in its chat as a
   definite failure and can be retried on that same account and destination once it is back on.
@@ -116,6 +123,9 @@ on in Always mode and the Bluetooth permissions are granted.
   minute. Retuning an active radio keeps that retry. Turning off Bitchat, Bluetooth, or the
   nearby grace cancels it. Only callbacks from the current scan affect discovery.
 - At most 6 links are kept; a peer's frames are only processed, never logged.
+- The 10-second housekeeping of the mesh runs only while there is a link, a peer in range or an
+  unfinished handshake or fragment. Otherwise a timer exists only while messages wait: it
+  fires every 15 minutes, and when one of them reaches its 24-hour limit.
 - The battery cost of Always mode is measured on the test phone before it is recommended.
 
 ## Privacy

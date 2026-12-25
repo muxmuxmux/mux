@@ -177,6 +177,32 @@ func (e *Engine) fail(ctx context.Context, id string, status int) {
 	_ = st.SetSourceState(ctx, AccountID, "svc/"+id+"/error", msg)
 }
 
+// refusedError is an answer that refuses one tracking number or flight while the service works.
+type refusedError string
+
+func (r refusedError) Error() string { return string(r) }
+
+// How long a refused delivery or flight waits before it is asked about again.
+const (
+	refusedDeliveryWait = 6 * time.Hour
+	refusedFlightWait   = time.Hour
+)
+
+// failPoll records a failed request about one tracking. An answer that refuses only its number is
+// the tracking's own error, and the service's other polls go on; any other failure holds the
+// service (tracking.md "Polling").
+func (e *Engine) failPoll(ctx context.Context, s *Service, id int64, status int) error {
+	switch status {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusGone, http.StatusUnprocessableEntity:
+		refused := refusedError(fmt.Sprintf("%s refused this number (HTTP %d)", s.Name, status))
+		e.ok(ctx, s.ID)
+		_ = e.setPollError(ctx, id, string(refused))
+		return refused
+	}
+	e.fail(ctx, s.ID, status)
+	return errors.New(mustState(ctx, e.st(), "svc/"+s.ID+"/error"))
+}
+
 func (e *Engine) ok(ctx context.Context, id string) {
 	_ = e.st().SetSourceState(ctx, AccountID, "svc/"+id+"/backoff", "")
 	_ = e.st().SetSourceState(ctx, AccountID, "svc/"+id+"/error", "")
@@ -217,10 +243,20 @@ func (e *Engine) nextPoll(ctx context.Context, d *trk.Details, r *row) int64 {
 		// next month (tracking.md "Budgets").
 		next = max(next, endOfMonth(now.In(e.o.Loc())).UnixMilli())
 	}
+	if d.Kind == trk.KindFlight && e.left(ctx, s.ID) <= 0 {
+		// Every flight poll counts: with the budget used up the flight waits for the next month too,
+		// unless it is over by then.
+		month := endOfMonth(now.In(e.o.Loc()))
+		if pollAt(d, month, 1, true) == 0 {
+			return 0
+		}
+		next = max(month.UnixMilli(), d.Depart.TS-int64(24*time.Hour/time.Millisecond))
+	}
 	return next
 }
 
-// flightAllowance is the requests each upcoming flight may use this month.
+// flightAllowance is the requests each upcoming flight may use this month: at least one while any
+// is left, which keeps the polls before departure (tracking.md "Budgets").
 func (e *Engine) flightAllowance(ctx context.Context) int {
 	s := e.serviceFor(ctx, trk.KindFlight)
 	if s == nil {
@@ -230,7 +266,11 @@ func (e *Engine) flightAllowance(ctx context.Context) int {
 	end := endOfMonth(e.o.Now().In(e.o.Loc())).UnixMilli()
 	_ = e.st().DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_tracking WHERE kind = 'flight' AND archived_ts = 0 AND start_ts > ? AND start_ts < ?
 		AND status NOT IN ('cancelled', 'landed')`, e.o.Now().Add(-12*time.Hour).UnixMilli(), end).Scan(&n)
-	return e.left(ctx, s.ID) / max(1, n)
+	left := e.left(ctx, s.ID)
+	if left <= 0 {
+		return 0
+	}
+	return max(1, left/max(1, n))
 }
 
 func endOfMonth(t time.Time) time.Time {
@@ -265,7 +305,7 @@ func pollAt(d *trk.Details, now time.Time, allowance int, registered bool) int64
 			return 0
 		}
 		dep := d.Depart.TS
-		arr := d.Arrive.TS
+		arr := max(d.Arrive.TS, d.Arrive.EstTS)
 		if arr == 0 {
 			arr = dep + int64(6*time.Hour/time.Millisecond)
 		}
@@ -313,13 +353,33 @@ func pollAt(d *trk.Details, now time.Time, allowance int, registered bool) int64
 	return 0
 }
 
-// NextPollDue is the earliest poll due, 0 when none.
+// NextPollDue is the earliest poll due, 0 when none. A poll that is due but has no usable service
+// (its key is missing or cannot be read) does not count: nothing could run it.
 func (e *Engine) NextPollDue(ctx context.Context) int64 {
 	if !e.Settings(ctx).Enabled {
 		return 0
 	}
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT kind, MIN(next_poll_ts) FROM most_tracking WHERE next_poll_ts > 0 AND archived_ts = 0 GROUP BY kind`)
+	if err != nil {
+		return 0
+	}
+	first := map[string]int64{}
+	for rows.Next() {
+		var kind string
+		var ts int64
+		if rows.Scan(&kind, &ts) == nil {
+			first[kind] = ts
+		}
+	}
+	rows.Close()
+	now := e.o.Now().UnixMilli()
 	var next int64
-	_ = e.st().DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(next_poll_ts), 0) FROM most_tracking WHERE next_poll_ts > 0 AND archived_ts = 0`).Scan(&next)
+	for kind, ts := range first {
+		if next != 0 && next <= ts || ts <= now && e.serviceFor(ctx, kind) == nil {
+			continue
+		}
+		next = ts
+	}
 	return next
 }
 
@@ -346,13 +406,23 @@ func (e *Engine) reschedule(ctx context.Context) {
 	}
 }
 
-// PollDue polls every tracking whose poll is due; it reports whether anything changed.
+// PollDue polls every tracking whose poll is due and whose kind has a usable service; it reports
+// whether anything changed.
 func (e *Engine) PollDue(ctx context.Context) bool {
 	if !e.Settings(ctx).Enabled {
 		return false
 	}
-	now := e.o.Now().UnixMilli()
-	rows, err := e.st().DB.QueryContext(ctx, `SELECT id FROM most_tracking WHERE next_poll_ts > 0 AND next_poll_ts <= ? AND archived_ts = 0 ORDER BY next_poll_ts LIMIT 20`, now)
+	args := []any{e.o.Now().UnixMilli()}
+	for _, kind := range []string{trk.KindDelivery, trk.KindFlight} {
+		if e.serviceFor(ctx, kind) != nil {
+			args = append(args, kind)
+		}
+	}
+	if len(args) == 1 {
+		return false
+	}
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT id FROM most_tracking WHERE next_poll_ts > 0 AND next_poll_ts <= ? AND archived_ts = 0
+		AND kind IN (`+placeholders(len(args)-1)+`) ORDER BY next_poll_ts LIMIT 20`, args...)
 	if err != nil {
 		return false
 	}
@@ -385,11 +455,12 @@ func (e *Engine) Poll(ctx context.Context, id int64) (bool, error) {
 		return false, errors.New("no live-update service with a key is set for this")
 	}
 	if e.held(ctx, s.ID) {
-		// A service backing off is tried again in 15 minutes. One whose key was rejected stops
-		// until the key is replaced, which plans the polls again.
-		next := e.o.Now().Add(15 * time.Minute).UnixMilli()
-		if mustState(ctx, e.st(), "svc/"+s.ID+"/hold") == "key" {
-			next = 0
+		// A service backing off is tried again when it is over, at least 15 minutes on. One whose
+		// key was rejected stops until the key is replaced, which plans the polls again.
+		var next int64
+		if hold := mustState(ctx, e.st(), "svc/"+s.ID+"/hold"); hold != "key" {
+			until, _ := strconv.ParseInt(hold, 10, 64)
+			next = max(until, e.o.Now().Add(15*time.Minute).UnixMilli())
 		}
 		_, _ = e.st().DB.ExecContext(ctx, `UPDATE most_tracking SET next_poll_ts = ? WHERE id = ?`, next, id)
 		return false, errors.New(mustState(ctx, e.st(), "svc/"+s.ID+"/error"))
@@ -405,8 +476,17 @@ func (e *Engine) Poll(ctx context.Context, id int64) (bool, error) {
 	if r2, _ := e.loadRow(ctx, id); r2 != nil {
 		next := e.nextPoll(ctx, &r2.card, r2)
 		if err != nil && next > 0 {
-			// A failed poll waits at least 15 minutes, whatever the plan says.
-			next = max(next, e.o.Now().Add(15*time.Minute).UnixMilli())
+			// A failed poll waits at least 15 minutes, whatever the plan says, and a refused number
+			// longer.
+			wait := 15 * time.Minute
+			var refused refusedError
+			if errors.As(err, &refused) {
+				wait = refusedDeliveryWait
+				if r.kind == trk.KindFlight {
+					wait = refusedFlightWait
+				}
+			}
+			next = max(next, e.o.Now().Add(wait).UnixMilli())
 		}
 		_, _ = e.st().DB.ExecContext(ctx, `UPDATE most_tracking SET next_poll_ts = ? WHERE id = ?`, next, id)
 	}
@@ -447,8 +527,7 @@ func (e *Engine) pollDelivery(ctx context.Context, s *Service, r *row) (bool, er
 		var status int
 		ref, status, err = e.register(ctx, s, p)
 		if err != nil {
-			e.fail(ctx, s.ID, status)
-			return false, errors.New(mustState(ctx, e.st(), "svc/"+s.ID+"/error"))
+			return false, e.failPoll(ctx, s, r.id, status)
 		}
 		e.spend(ctx, s.ID)
 		if _, err = e.st().DB.ExecContext(ctx, `UPDATE most_tracking SET service = ?, service_ref = ? WHERE id = ?`, s.ID, ref, r.id); err != nil {
@@ -457,8 +536,7 @@ func (e *Engine) pollDelivery(ctx context.Context, s *Service, r *row) (bool, er
 	}
 	up, status, err := e.fetchParcel(ctx, s, ref, p)
 	if err != nil {
-		e.fail(ctx, s.ID, status)
-		return false, errors.New(mustState(ctx, e.st(), "svc/"+s.ID+"/error"))
+		return false, e.failPoll(ctx, s, r.id, status)
 	}
 	e.ok(ctx, s.ID)
 	_ = e.setPollError(ctx, r.id, "")
@@ -522,7 +600,9 @@ func (e *Engine) addServiceFinding(ctx context.Context, id int64, s *Service, ke
 	if err != nil || r == nil {
 		return false, err
 	}
-	notify := meaningful(before, after, false, e.o.Now())
+	// Only news notifies: a parcel's first answer also brings its journey so far.
+	fresh := ts > e.o.Now().Add(-24*time.Hour).UnixMilli()
+	notify := fresh && meaningful(before, after, false, e.o.Now())
 	summary := strings.Trim(f.Line+" · "+text, " ·")
 	payload, _ := json.Marshal(map[string]any{"source": "service", "network": s.ID, "sender": s.Name, "authenticated": true, "method": "service",
 		"status": f.Status, "status_label": trk.StatusLabel(f.Kind, f.Status), "text": raw, "place": place})
@@ -842,8 +922,7 @@ func (e *Engine) pollFlight(ctx context.Context, s *Service, r *row) (bool, erro
 	}
 	up, status, err := e.fetchFlight(ctx, s, &d)
 	if err != nil {
-		e.fail(ctx, s.ID, status)
-		return false, errors.New(mustState(ctx, e.st(), "svc/"+s.ID+"/error"))
+		return false, e.failPoll(ctx, s, r.id, status)
 	}
 	e.ok(ctx, s.ID)
 	_ = e.setPollError(ctx, r.id, "")
@@ -868,7 +947,36 @@ func (e *Engine) pollFlight(ctx context.Context, s *Service, r *row) (bool, erro
 	if up.From.Gate != "" {
 		text = strings.Trim(text+" · Gate "+up.From.Gate, " ·")
 	}
-	return e.addServiceFinding(ctx, r.id, s, hash(string(state)), e.o.Now().UnixMilli(), f, text, "", "")
+	now := e.o.Now().UnixMilli()
+	key := hash(string(state))
+	latest, seen, err := e.serviceStates(ctx, r.id, fmt.Sprintf("svc/%s/%d/%s", s.ID, r.id, key))
+	if err != nil || latest {
+		return false, err
+	}
+	if seen {
+		// Back to a state it had before (its first gate again): news, not that earlier answer.
+		key += "/" + strconv.FormatInt(now, 10)
+	}
+	return e.addServiceFinding(ctx, r.id, s, key, now, f, text, "", "")
+}
+
+// serviceStates reports whether a tracking's newest service update is the state named native, and
+// whether any of its updates is.
+func (e *Engine) serviceStates(ctx context.Context, id int64, native string) (latest, seen bool, err error) {
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT item_native_id FROM most_tracking_source WHERE tracking_id = ? AND method = 'service' ORDER BY ts, item_native_id`, id)
+	if err != nil {
+		return false, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n string
+		if err = rows.Scan(&n); err != nil {
+			return false, false, err
+		}
+		latest = n == native || strings.HasPrefix(n, native+"/")
+		seen = seen || latest
+	}
+	return latest, seen, rows.Err()
 }
 
 func flightLine(d *trk.Details, up *flightUpdate) string {

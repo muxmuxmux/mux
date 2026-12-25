@@ -98,7 +98,9 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 		}
 	}
 	if len(q.AccountIDs) > 0 {
-		where = append(where, `it.account_id IN (`+placeholders(len(q.AccountIDs))+`)`)
+		// The unary plus keeps the account index out: every scope names its chats or items, a far
+		// smaller read than everything the account holds.
+		where = append(where, `+it.account_id IN (`+placeholders(len(q.AccountIDs))+`)`)
 		for _, a := range q.AccountIDs {
 			args = append(args, a)
 		}

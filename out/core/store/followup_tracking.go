@@ -32,15 +32,17 @@ type FollowupTrackingTarget struct {
 // FollowupTrackingCandidates returns stable synthetic item IDs from authenticated
 // sources. Call FollowupTrackingTarget before displaying a candidate to the user.
 func (s *Store) FollowupTrackingCandidates(ctx context.Context, query string, limit int) ([]int64, error) {
+	title, match := containsFolded("c.title", query)
+	key, _ := containsFolded("k.value", query)
 	rows, err := s.queryer().QueryContext(ctx, `SELECT min(p.id) FROM most_tracking t
 		JOIN most_conversation c ON c.id=t.conversation_id AND c.account_id=?
-		JOIN most_item p ON p.conversation_id=c.id AND p.account_id=c.account_id AND p.kind='tracking' AND p.event_type='most.tracking'
+		JOIN most_item p ON p.conversation_id=c.id AND +p.account_id=c.account_id AND p.kind='tracking' AND p.event_type='most.tracking'
 		JOIN most_tracking_source src ON src.tracking_id=t.id AND src.authenticated=1
 			AND src.item_native_id=CASE WHEN json_valid(p.payload) THEN json_extract(p.payload,'$.source_native_id') END
-		WHERE t.kind IN (?,?) AND (?='' OR instr(lower(c.title),?)>0 OR EXISTS(
-			SELECT 1 FROM most_tracking_key k WHERE k.tracking_id=t.id AND instr(lower(k.value),?)>0))
+		WHERE t.kind IN (?,?) AND (?='' OR `+title+` OR EXISTS(
+			SELECT 1 FROM most_tracking_key k WHERE k.tracking_id=t.id AND `+key+`))
 		GROUP BY t.id ORDER BY t.updated_ts DESC,t.id DESC LIMIT ?`,
-		followupTrackingAccount, trk.KindDelivery, trk.KindFlight, query, query, query, limit)
+		followupTrackingAccount, trk.KindDelivery, trk.KindFlight, query, match, match, limit)
 	if err != nil {
 		return nil, err
 	}

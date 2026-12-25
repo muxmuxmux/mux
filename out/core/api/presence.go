@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"most/core/directory"
 	"most/core/localmx"
@@ -19,6 +21,11 @@ import (
 type contactPresence struct {
 	accounts map[string]map[string]int64
 	network  map[string]string
+	// expiry fires at expiryAt (Unix ms, 0 for none), the earliest expiry among the rows still
+	// counting, so the tier hears of a row that lapses without a newer one.
+	expiry     *time.Timer
+	expiryAt   int64
+	expiryStop bool
 }
 
 func (c *Core) onContactPresence(e networks.ContactPresenceEvent) {
@@ -37,8 +44,9 @@ func (c *Core) onContactPresence(e networks.ContactPresenceEvent) {
 		c.presence.network = make(map[string]string)
 	}
 	c.presence.network[account] = e.Network
+	// The timer is about to move to the next row, so a row that lapsed before it fired is announced here.
+	changed := c.dropLapsedPresenceLocked(nowMS)
 	online := c.presence.accounts[account]
-	changed := false
 	if e.Reset && len(online) > 0 {
 		online, changed = nil, true
 	}
@@ -64,10 +72,85 @@ func (c *Core) onContactPresence(e networks.ContactPresenceEvent) {
 		online[contact.NativeID] = until
 	}
 	c.presence.accounts[account] = online
+	c.armPresenceExpiryLocked(nowMS)
 	c.presenceMu.Unlock()
 	if changed {
 		c.publish(map[string]any{"type": "presence.changed"})
 	}
+}
+
+// armPresenceExpiryLocked sets the one expiry timer for the earliest row still counting at nowMS,
+// or stops it when none is. It is an in-process timer: it runs only while the core is awake and
+// never wakes the phone (chat-networks.md "Contact presence"). The caller holds presenceMu.
+func (c *Core) armPresenceExpiryLocked(nowMS int64) {
+	p := &c.presence
+	var next int64
+	for _, online := range p.accounts {
+		for _, until := range online {
+			if until > nowMS && (next == 0 || until < next) {
+				next = until
+			}
+		}
+	}
+	if next == p.expiryAt {
+		return
+	}
+	if p.expiry != nil {
+		p.expiry.Stop()
+		p.expiry = nil
+	}
+	p.expiryAt = 0
+	if next == 0 || c.ctx.Err() != nil {
+		return
+	}
+	if !p.expiryStop {
+		// A stopped core leaves no timer behind.
+		p.expiryStop = true
+		context.AfterFunc(c.ctx, func() {
+			c.presenceMu.Lock()
+			defer c.presenceMu.Unlock()
+			if p.expiry != nil {
+				p.expiry.Stop()
+				p.expiry = nil
+			}
+			p.expiryAt = 0
+		})
+	}
+	p.expiryAt = next
+	p.expiry = time.AfterFunc(time.Duration(next-nowMS)*time.Millisecond, c.presenceExpired)
+}
+
+// presenceExpired drops the rows whose time ran out, announces the change, and sets the timer for
+// the next expiry. The wall clock decides: a timer that fires before a row's time re-arms for it.
+func (c *Core) presenceExpired() {
+	if c.ctx.Err() != nil {
+		return
+	}
+	nowMS := c.now().UnixMilli()
+	c.presenceMu.Lock()
+	lapsed := c.dropLapsedPresenceLocked(nowMS)
+	// This timer is spent, whatever it was set for.
+	c.presence.expiryAt = 0
+	c.armPresenceExpiryLocked(nowMS)
+	c.presenceMu.Unlock()
+	if lapsed {
+		c.publish(map[string]any{"type": "presence.changed"})
+	}
+}
+
+// dropLapsedPresenceLocked removes the rows whose time ran out by nowMS and reports whether there
+// were any. The caller holds presenceMu.
+func (c *Core) dropLapsedPresenceLocked(nowMS int64) bool {
+	lapsed := false
+	for _, online := range c.presence.accounts {
+		for native, until := range online {
+			if until <= nowMS {
+				delete(online, native)
+				lapsed = true
+			}
+		}
+	}
+	return lapsed
 }
 
 // onlineContact is one person in the online tier.

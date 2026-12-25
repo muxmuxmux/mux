@@ -48,6 +48,10 @@ type Call struct {
 	intentScopes []Scope
 	// gate is why the safety gate sent an allowed action to a card, for the card to show.
 	gate string
+	// waiter receives the user's decision while the call waits for it.
+	waiter chan decision
+	// deadline ends Mux's own work on the call; zero means no limit.
+	deadline time.Time
 }
 
 // Decode unmarshals the arguments into v, rejecting unknown fields.

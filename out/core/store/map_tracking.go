@@ -143,7 +143,7 @@ func (s *Store) mapTrackingEvidence(ctx context.Context, row mapTrackingRow) ([]
 			(SELECT p.payload FROM most_item p WHERE p.conversation_id=?1 AND p.account_id=?2 AND p.kind='tracking'
 				AND p.event_type='most.tracking' AND p.relation_type='' AND p.native_id='trk/'||?3||'/'||f.item_native_id),
 			(SELECT CASE WHEN COUNT(*)=1 THEN MIN(p.payload) END FROM most_item p
-				WHERE p.conversation_id=?1 AND p.account_id=?2 AND p.kind='tracking' AND p.event_type='most.tracking'
+				WHERE p.conversation_id=?1 AND +p.account_id=?2 AND p.kind='tracking' AND p.event_type='most.tracking'
 					AND p.relation_type='' AND CASE WHEN json_valid(p.payload) THEN json_extract(p.payload,'$.source_native_id') END=f.item_native_id)
 		) END FROM most_tracking_source f
 		WHERE f.tracking_id=? AND f.authenticated=1 AND f.method IN ('rules','markup','service','user')

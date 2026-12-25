@@ -137,13 +137,23 @@ private fun tableAlign(delim: String, columns: Int): List<MdAlign> {
     }
 }
 
+/**
+ * The mark that opens a code fence on the trimmed line [t], or null. A backtick fence's first line
+ * has no other backtick: "```code```" is inline code.
+ */
+private fun fenceMark(t: String): String? = when {
+    t.startsWith("~~~") -> "~~~"
+    t.startsWith("```") && '`' !in t.trimStart('`') -> "```"
+    else -> null
+}
+
 /** Whether the text before the last line leaves a code fence open. */
 private fun fenceOpen(lines: List<String>): Boolean {
     var open: String? = null
     for (l in lines) {
         val t = l.trim()
-        if (open == null && (t.startsWith("```") || t.startsWith("~~~"))) open = t.take(3)
-        else if (open != null && t.startsWith(open)) open = null
+        if (open == null) open = fenceMark(t)
+        else if (t.startsWith(open)) open = null
     }
     return open != null
 }
@@ -220,7 +230,63 @@ internal fun closeInline(text: String): String {
 }
 
 /** Splits a markdown body into blocks. */
-fun parseMarkdown(body: String, flavor: MdFlavor = MdFlavor.GitHub): List<MdBlock> {
+fun parseMarkdown(body: String, flavor: MdFlavor = MdFlavor.GitHub): List<MdBlock> =
+    readMarkdownBlocks(body, flavor).also { if (flavor.partial) closeLastBlock(it) }
+
+/** The last block may still be streaming: its open inline Markdown closes at the end. */
+private fun closeLastBlock(out: MutableList<MdBlock>) {
+    when (val b = out.lastOrNull()) {
+        is MdBlock.Paragraph -> out[out.lastIndex] = b.copy(text = closeInline(b.text))
+        is MdBlock.Heading -> out[out.lastIndex] = b.copy(text = closeInline(b.text))
+        is MdBlock.ListItem -> out[out.lastIndex] = b.copy(text = closeInline(b.text))
+        else -> {}
+    }
+}
+
+/**
+ * Parses a body that grows at its end, such as a reply while it streams in, into what
+ * [parseMarkdown] gives for the same text. A blank line outside a block with a line after it ends
+ * everything above it, so those blocks are kept and only the text below is read again. A flavor that
+ * drops HTML comments is always read whole, because a comment can start above such a line and end
+ * below it.
+ */
+internal class GrowingMarkdown(private val flavor: MdFlavor) {
+    private var settledText = ""
+    private var settled: List<MdBlock> = emptyList()
+
+    /** The part of the last body that was read again. */
+    var tail = ""
+        private set
+
+    fun parse(body: String): List<MdBlock> {
+        if (!flavor.htmlAsText) return parseMarkdown(body, flavor)
+        if (!body.startsWith(settledText)) {
+            settledText = ""
+            settled = emptyList()
+        }
+        tail = body.substring(settledText.length)
+        var endedBlocks = 0
+        var endedLines = 0
+        val read = readMarkdownBlocks(tail, flavor) { blocks, lines -> endedBlocks = blocks; endedLines = lines }
+        val all = (settled + read).toMutableList()
+        // The rule for a last line that is still incomplete reads fences line by line, so it must
+        // not see one open here either.
+        if (endedLines > 0 && !fenceOpen(tail.split('\n').take(endedLines))) {
+            var end = 0
+            repeat(endedLines) { end = tail.indexOf('\n', end) + 1 }
+            settledText = body.substring(0, body.length - tail.length + end)
+            settled = settled + read.take(endedBlocks)
+        }
+        if (flavor.partial) closeLastBlock(all)
+        return all
+    }
+}
+
+/**
+ * The blocks of [body], the last one with its inline Markdown as it stands. [ended] is told, at each
+ * blank line outside a block that has a line after it, how many blocks and lines end there.
+ */
+private fun readMarkdownBlocks(body: String, flavor: MdFlavor, ended: (blocks: Int, lines: Int) -> Unit = { _, _ -> }): MutableList<MdBlock> {
     val out = mutableListOf<MdBlock>()
     val normalized = body.replace("\r\n", "\n")
     val lines = (if (flavor.htmlAsText) normalized else normalized.replace(htmlComment, "")).split("\n").toMutableList()
@@ -255,7 +321,7 @@ fun parseMarkdown(body: String, flavor: MdFlavor = MdFlavor.GitHub): List<MdBloc
         val wasItem = inItem
         inItem = false
         when {
-            t.startsWith("```") || t.startsWith("~~~") -> {
+            fenceMark(t) != null -> {
                 flush()
                 val fence = t.take(3)
                 val lang = t.drop(3).trim()
@@ -268,7 +334,10 @@ fun parseMarkdown(body: String, flavor: MdFlavor = MdFlavor.GitHub): List<MdBloc
                 }
                 out += MdBlock.Code(lang, code.toString())
             }
-            t.isEmpty() -> flush()
+            t.isEmpty() -> {
+                flush()
+                if (i < lines.lastIndex) ended(out.size, i + 1)
+            }
             headingRe.matches(t) -> {
                 flush()
                 val m = headingRe.find(t)!!
@@ -334,15 +403,6 @@ fun parseMarkdown(body: String, flavor: MdFlavor = MdFlavor.GitHub): List<MdBloc
         i++
     }
     flush()
-    if (flavor.partial) {
-        // The last block may still be streaming: its open inline Markdown closes at the end.
-        when (val b = out.lastOrNull()) {
-            is MdBlock.Paragraph -> out[out.lastIndex] = b.copy(text = closeInline(b.text))
-            is MdBlock.Heading -> out[out.lastIndex] = b.copy(text = closeInline(b.text))
-            is MdBlock.ListItem -> out[out.lastIndex] = b.copy(text = closeInline(b.text))
-            else -> {}
-        }
-    }
     return out
 }
 
@@ -468,7 +528,9 @@ fun MarkdownView(
     flavor: MdFlavor = MdFlavor.GitHub, textStyle: TextStyle? = null,
     onMuxLocalLink: ((String) -> Unit)? = null,
 ) {
-    val blocks = remember(body, flavor) { parseMarkdown(body, flavor) }
+    // A reply grows with every streamed piece, so only its unfinished end is parsed again.
+    val growing = remember(flavor) { GrowingMarkdown(flavor) }
+    val blocks = remember(body, flavor) { growing.parse(body) }
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val openMuxLink by rememberUpdatedState(onMuxLocalLink)
     val bodyStyle = textStyle ?: MaterialTheme.typography.bodyMedium

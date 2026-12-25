@@ -36,7 +36,7 @@ func (c *Core) reminderAvatarKey(item *store.Item, profileID string) calendarRem
 // both the event scan and returned candidates, independently of the reminder timer or replay.
 func (c *Core) calendarReminderAvatarCandidates() ([]calendarReminderAvatarKey, error) {
 	out := []calendarReminderAvatarKey{}
-	now := time.Now().UnixMilli()
+	now := c.now().UnixMilli()
 	on, prefs, _ := c.calendarRemindersOn()
 	if !on {
 		return out, nil
@@ -117,7 +117,7 @@ func (c *Core) pendingCalendarNotices() ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UnixMilli()
+	now := c.now().UnixMilli()
 	out := []map[string]any{}
 	for key, raw := range pending {
 		var n calendarNotice

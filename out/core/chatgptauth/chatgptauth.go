@@ -42,6 +42,8 @@ const (
 	minBackoff    = 5 * time.Second
 	maxBackoff    = 5 * time.Minute
 	issuerTimeout = 30 * time.Second
+	// refreshGrace is how long a refresh already sent may still finish after its caller stops.
+	refreshGrace = 5 * time.Second
 )
 
 // Errors a caller can branch on with errors.Is.
@@ -254,10 +256,9 @@ func (a *Account) save(r *record) error {
 	return a.store.Put(a.key(), string(data))
 }
 
-// Status reports the saved sign-in without contacting OpenAI.
+// Status reports the saved sign-in without contacting OpenAI. It reads one saved value, so it
+// does not wait for a refresh or sign-out that holds a.mu across the network.
 func (a *Account) Status() (Status, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	r, err := a.load()
 	if err != nil || r == nil {
 		return Status{}, err

@@ -251,7 +251,9 @@ func (c *Core) trustMuxAIEndpointCertificate(id string, cert *muxAIEndpointCerti
 	}
 	c.muxai.providersMu.Lock()
 	defer c.muxai.providersMu.Unlock()
-	providers, _ = c.muxAIProvidersLocked()
+	if providers, _, err = c.muxAIProvidersForEditLocked(); err != nil {
+		return err
+	}
 	i = slices.IndexFunc(providers, func(current muxAIProvider) bool {
 		return current.ID == p.ID && current.Kind == "endpoint" && current.BaseURL == p.BaseURL && current.endpointTrust == nil
 	})

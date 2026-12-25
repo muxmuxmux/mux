@@ -104,9 +104,7 @@ func TestCalendarReminderUsesAccountProfileAndQuietHours(t *testing.T) {
 	call(t, c, "profiles.set_quiet", map[string]any{"mode": "silent",
 		"windows": []map[string]any{{"days": []int{1, 2, 3, 4, 5, 6, 7}, "start": "12:00", "end": "11:59"},
 			{"days": []int{1, 2, 3, 4, 5, 6, 7}, "start": "11:58", "end": "12:01"}}})
-	if err := c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now.Add(-6*time.Minute).UnixMilli())); err != nil {
-		t.Fatal(err)
-	}
+	setReminderMark(t, c, now.Add(-6*time.Minute).UnixMilli())
 	c.fireCalendar()
 	c.fireCalendar()
 	if n := countType(events(), "event.reminder"); n != 1 {

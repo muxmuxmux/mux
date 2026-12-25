@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -59,5 +60,20 @@ func TestInvitationsConditionalAndAnswers(t *testing.T) {
 	}
 	if left, err := f.acc.Invitations(ctx); err != nil || len(left) != 0 {
 		t.Fatalf("after answering = %+v, %v", left, err)
+	}
+}
+
+// A token that may not list organization memberships still shows its repository invitations.
+func TestRepositoryInvitationsWithoutReadOrg(t *testing.T) {
+	sc := newScripted(t)
+	sc.on("GET /user/repository_invitations", jsonAnswer([]any{map[string]any{"id": 41, "repository": map[string]any{"full_name": "example-org/api"}}}))
+	sc.on("GET /user/memberships/orgs", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	invs, err := sc.acc.Invitations(context.Background())
+	if err != nil || len(invs) != 1 || invs[0].Target != "example-org/api" {
+		t.Fatalf("invitations = %+v, %v", invs, err)
+	}
+	sc.on("GET /user/memberships/orgs", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+	if _, err = sc.acc.Invitations(context.Background()); err == nil {
+		t.Fatal("a server error read as no organization invitations")
 	}
 }

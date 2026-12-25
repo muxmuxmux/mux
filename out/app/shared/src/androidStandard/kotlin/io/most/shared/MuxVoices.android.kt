@@ -9,6 +9,7 @@ import android.media.AudioTrack
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
@@ -197,7 +198,13 @@ private class PiperSpeechOutput(private val dir: File, context: Context) : Speec
                 .setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setBufferSizeInBytes(AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT) * 4)
-            .build().also { track?.release(); track = it }
+            .build().also {
+                track?.release()
+                track = it
+                // By default the track starts once its whole buffer has filled, which a one-word reply never
+                // does. Each sentence arrives complete, so starting on a quarter of it is safe.
+                if (Build.VERSION.SDK_INT >= 31) it.setStartThresholdInFrames((it.bufferCapacityInFrames / 4).coerceAtLeast(1))
+            }
         audio.requestAudioFocus(focus)
         t.play()
         val started = System.nanoTime()

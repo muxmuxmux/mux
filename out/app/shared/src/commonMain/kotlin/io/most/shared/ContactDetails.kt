@@ -260,11 +260,10 @@ internal fun ContactDetailsPresentation(
         }
     }
     LaunchedEffect(api, personId, profileId) {
-        refresh()
-        api.client.events.collect { event ->
-            if (event.type() in setOf("people.changed", "directory.changed", "profile.about.changed", "profiles.changed", "account.changed") ||
-                (event.type() == "contact.details_changed" && event.long("person_id") == personId)) refresh()
-        }
+        api.client.refreshOnEvents({ event ->
+            event.type() in setOf("people.changed", "directory.changed", "profile.about.changed", "profiles.changed", "account.changed") ||
+                (event.type() == "contact.details_changed" && event.long("person_id") == personId)
+        }) { refresh() }
     }
     suspend fun openSavedContact(): Boolean {
         val fresh = api.contactFields(personId, profileId)

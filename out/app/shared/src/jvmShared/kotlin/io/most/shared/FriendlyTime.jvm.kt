@@ -1,10 +1,12 @@
 package io.most.shared
 
 import java.util.Calendar
+import java.util.GregorianCalendar
 import java.util.TimeZone
 
 actual fun localParts(ms: Long): LocalParts {
-    val c = Calendar.getInstance()
+    // Some regions' default calendar counts years differently, such as Thailand's.
+    val c = GregorianCalendar()
     c.timeInMillis = ms
     val offset = TimeZone.getDefault().getOffset(ms)
     // Calendar's Sunday is 1; ours is 7.

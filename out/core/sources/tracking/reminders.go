@@ -102,8 +102,8 @@ func (e *Engine) NextReminderDue(ctx context.Context) int64 {
 
 // FireReminders adds and notifies the reminders that are due; it reports how many fired.
 func (e *Engine) FireReminders(ctx context.Context) int {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.remindMu.Lock()
+	defer e.remindMu.Unlock()
 	now := e.o.Now().UnixMilli()
 	n := 0
 	for _, r := range e.reminders(ctx) {

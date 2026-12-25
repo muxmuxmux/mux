@@ -239,15 +239,16 @@ fun rememberThreadActions(api: Api, onChanged: () -> Unit = {}): ThreadActions {
 /** The "…" menu in a screen header: the thread actions for a thread or a conversation's thread. */
 @Composable
 fun ThreadMenuButton(api: Api, threadId: String? = null, conversationId: Long = 0, extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null) {
-    var state by remember { mutableStateOf<ThreadState?>(null) }
+    // Nothing of another thread is shown or acted on while this one's state loads.
+    var state by remember(api, threadId, conversationId) { mutableStateOf<ThreadState?>(null) }
     var open by remember { mutableStateOf(false) }
     val reload = remember { Channel<Unit>(CONFLATED) }
     val actions = rememberThreadActions(api) { reload.trySend(Unit) }
-    LaunchedEffect(threadId, conversationId) {
+    LaunchedEffect(api, threadId, conversationId) {
         launch { api.client.events.collect { if (it.isPeopleEvent()) reload.trySend(Unit) } }
         reload.trySend(Unit)
         reload.receiveAsFlow().collect {
-            state = runCatching { api.threadState(threadId, conversationId) }.getOrNull()
+            state = try { api.threadState(threadId, conversationId) } catch (e: Exception) { e.rethrowCancellation(); null }
             delay(200)
         }
     }

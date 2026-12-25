@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -390,5 +392,82 @@ func TestJarPrefersTheMostSpecificHost(t *testing.T) {
 	other, _ := url.Parse("https://accounts.google.com/")
 	if cs := jar.Cookies(other); len(cs) != 2 || cs[0].Value+cs[1].Value != "parentold" {
 		t.Fatalf("cookies for a sibling host = %v, want the parent domain's", cs)
+	}
+}
+
+// A cookie Google renews for all its hosts is the new one everywhere, though the browser handed the
+// old one over for each address; one it removes is sent no more; and no host sets another's.
+func TestJarFollowsDomainCookies(t *testing.T) {
+	at := func(raw string) *url.URL {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	sent := func(jar *memJar, raw string) string {
+		var out []string
+		for _, c := range jar.Cookies(at(raw)) {
+			out = append(out, c.Name+"="+c.Value)
+		}
+		sort.Strings(out)
+		return strings.Join(out, "; ")
+	}
+	const takeout, accounts = "https://takeout.google.com/download", "https://accounts.google.com/signin"
+	for i := 0; i < 32; i++ {
+		jar := newJar(map[string]string{
+			"https://google.com":                  "SID=old; NID=1",
+			"https://takeout.google.com":          "SID=old; NID=1; OWN=host",
+			"https://takeout.google.com/download": "SID=old; NID=1; OWN=page",
+		})
+		if got := sent(jar, takeout); got != "NID=1; OWN=page; SID=old" {
+			t.Fatalf("cookies of two addresses of one host = %q", got)
+		}
+		jar.SetCookies(at(takeout), []*http.Cookie{
+			{Name: "SID", Value: "new", Domain: ".google.com"},
+			{Name: "NID", Domain: "google.com", MaxAge: -1},
+			{Name: "OWN", Value: "", Expires: time.Unix(0, 0)},
+			{Name: "EVIL", Value: "1", Domain: "accounts.google.com"},
+			{Name: "WIDE", Value: "1", Domain: "com"},
+		})
+		if got := sent(jar, takeout); got != "SID=new" {
+			t.Fatalf("cookies for the sender = %q", got)
+		}
+		if got := sent(jar, accounts); got != "SID=new" {
+			t.Fatalf("cookies for a sibling host = %q", got)
+		}
+	}
+	// A host's own cookie of the same name is not the domain's.
+	jar := newJar(map[string]string{"https://google.com": "SID=domain", "https://takeout.google.com": "SID=host"})
+	jar.SetCookies(at(accounts), []*http.Cookie{{Name: "SID", Value: "new", Domain: "google.com"}})
+	if got := sent(jar, takeout) + ", " + sent(jar, accounts); got != "SID=host, SID=new" {
+		t.Fatalf("cookies = %q", got)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The Manage page may carry the part links in its HTML or in its script data, where the characters
+// of a link are escaped: both give the whole link of each part.
+func TestManagePartsReadsLinksInScriptData(t *testing.T) {
+	const job = "11111111-2222-3333-4444-555555555555"
+	page := `<a href="https://takeout.google.com/takeout/download?j=` + job + `&amp;i=0">Part 1</a>
+		<script>data = ["https:\/\/takeout.google.com\/takeout\/download?j\u003d` + job + `\u0026i\u003d1",
+		"https://takeout.google.com/takeout/download?j\x3d` + job + `\x26i\x3d2"]</script>`
+	client := SessionClient(&Session{}, roundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{"Content-Type": {"text/html; charset=utf-8"}},
+			Body: io.NopCloser(strings.NewReader(page)), Request: r}, nil
+	}))
+	links, err := ManageParts(context.Background(), client, "https://takeout.google.com/manage/archive/"+job, "")
+	if err != nil || len(links) != 3 {
+		t.Fatalf("%d links %v, %v", len(links), links, err)
+	}
+	for i, link := range links {
+		u, err := url.Parse(link)
+		if err != nil || u.Query().Get("j") != job || u.Query().Get("i") != strconv.Itoa(i) || u.Path != "/takeout/download" {
+			t.Errorf("part %d: %q", i, link)
+		}
 	}
 }

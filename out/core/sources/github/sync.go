@@ -1,10 +1,12 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -32,6 +34,11 @@ const (
 	userEvery       = 7 * 24 * time.Hour
 	usersPerPoll    = 10
 	commentPages    = 5
+
+	// How long automatic polls wait after the inbox request failed (github.md "Rate limits"): the
+	// first wait, doubled on each repeat up to the longest.
+	failWaitFirst = time.Minute
+	failWaitMost  = time.Hour
 )
 
 type PollCadence string
@@ -91,6 +98,7 @@ type Account struct {
 	pollRunning bool
 	lastPoll    time.Time
 	pollEvery   time.Duration // X-Poll-Interval
+	failWait    time.Duration // the current wait after failed inbox requests; 0 while the inbox answers
 	lastState   string
 	stopped     bool // the token was rejected
 	reauth      bool // the token lacks read:org or read:user
@@ -100,7 +108,8 @@ type Account struct {
 	unchanged int
 	lowLogged bool
 	backoff   bool
-	fetched   int // threads fetched in the running poll
+	fetched   int  // threads fetched in the running poll
+	held      bool // a changed thread waits for the rate limit's reset in the running poll
 
 	// synced, when set, is called after each poll (tests).
 	synced func(error)
@@ -111,8 +120,11 @@ type Account struct {
 	peopleKick chan struct{}
 	passMu     sync.Mutex
 	stateMu    sync.Mutex
-	pass       *passState
-	sleep      func(context.Context, time.Duration) error
+	// keyMu guards each change of the team rules and of the emails linked to logins: one row each,
+	// read and written back whole, by the poll, the pass and the user's taps.
+	keyMu sync.Mutex
+	pass  *passState
+	sleep func(context.Context, time.Duration) error
 	// logMu guards what the pass's log and the settings read: the wait and the low-limit notes.
 	logMu    sync.Mutex
 	waiting  WaitState
@@ -226,7 +238,7 @@ func (a *Account) nextDueLocked() time.Time {
 	} else if a.foreground {
 		every = ForegroundEvery
 	}
-	return a.pollDueLocked(max(every, a.pollEvery))
+	return a.pollDueLocked(max(every, a.pollEvery, a.failWait))
 }
 
 func (a *Account) pollDueLocked(every time.Duration) time.Time {
@@ -259,6 +271,9 @@ func (a *Account) Run(ctx context.Context) {
 	startup := !a.resume(ctx)
 	if startup && paused {
 		a.okState(ctx, sources.StateConnected)
+	}
+	if err := a.backfillTeamEvidence(ctx); err != nil && ctx.Err() == nil {
+		a.log.Warn().Err(err).Msg("GitHub team evidence not kept; the inbox reads it each time")
 	}
 	for a.waitForPoll(ctx, startup) {
 		startup = false
@@ -424,6 +439,9 @@ type inboxState struct {
 	Initialized  bool   `json:"initialized"`
 	// LastPoll is when the inbox was last read, so the cadence survives a restart.
 	LastPoll int64 `json:"last_poll,omitempty"`
+	// Waiting is set while a listed thread was not fetched because few requests were left; the
+	// inbox is then read in full once the limit resets, though it did not change by itself.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 const inboxKey = "gh/inbox"
@@ -486,13 +504,20 @@ func (a *Account) Poll(ctx context.Context) error {
 	if _, err := st.SourceStateJSON(ctx, a.opts.AccountID, inboxKey, &in); err != nil {
 		return err
 	}
-	full := !in.Initialized || now.Sub(time.UnixMilli(in.LastFull)) >= fullEvery
+	// Threads that waited for the limit may be on any page: the poll after the reset reads them all.
+	resume := in.Waiting && !a.client.Low()
+	full := resume || !in.Initialized || now.Sub(time.UnixMilli(in.LastFull)) >= fullEvery
 
 	q := url.Values{"all": {"true"}, "per_page": {"50"}}
 	if full {
 		q.Set("since", now.Add(-firstWindow).UTC().Format(time.RFC3339))
 	}
-	resp, err := a.client.Do(ctx, Request{Path: "/notifications?" + q.Encode(), IfModifiedSince: in.LastModified})
+	since := in.LastModified
+	if resume {
+		since = ""
+	}
+	resp, err := a.client.Do(ctx, Request{Path: "/notifications?" + q.Encode(), IfModifiedSince: since})
+	a.noteInbox(ctx, err)
 	if err != nil {
 		return err
 	}
@@ -522,7 +547,7 @@ func (a *Account) Poll(ctx context.Context) error {
 		}
 		return st.SetSourceStateJSON(ctx, a.opts.AccountID, inboxKey, &in)
 	}
-	a.fetched = 0
+	a.fetched, a.held = 0, false
 	first := !in.Initialized
 	defer func(start time.Time) {
 		a.log.Info().Bool("first_sync", first).Int("threads_fetched", a.fetched).Int("unchanged_polls", a.unchanged).
@@ -572,6 +597,11 @@ func (a *Account) Poll(ctx context.Context) error {
 		}
 		ref, ok, err := a.refOf(ctx, n)
 		if err != nil {
+			if isStop(err) {
+				return err
+			}
+			// Its thread is unknown, so this listing cannot tell which threads are done.
+			complete = false
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -610,12 +640,41 @@ func (a *Account) Poll(ctx context.Context) error {
 	if full {
 		in.LastFull = now.UnixMilli()
 	}
-	in.Initialized = true
+	in.Initialized, in.Waiting = true, a.held || in.Waiting && !resume
 	if err = st.SetSourceStateJSON(ctx, a.opts.AccountID, inboxKey, &in); err != nil {
 		return err
 	}
 	st.MarkThreadsDirty()
 	return firstErr
+}
+
+// unanswered reports a failure that says nothing about the request: GitHub could not be reached,
+// or answered 5xx. A rate limit has its own time, and a rejected token stops the account.
+func unanswered(ctx context.Context, err error) bool {
+	var rl *RateLimitError
+	var apiErr *APIError
+	switch {
+	case err == nil, ctx.Err() != nil, errors.Is(err, ErrBadCredentials), errors.As(err, &rl):
+		return false
+	case errors.As(err, &apiErr):
+		return apiErr.Status >= 500
+	}
+	return true
+}
+
+// noteInbox keeps the doubling wait of automatic polls while the inbox request itself goes
+// unanswered (github.md "Rate limits"); any answer ends it.
+func (a *Account) noteInbox(ctx context.Context, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !unanswered(ctx, err) {
+		a.failWait = 0
+		return
+	}
+	a.failWait = min(max(2*a.failWait, failWaitFirst), failWaitMost)
 }
 
 func isStop(err error) bool {
@@ -678,6 +737,11 @@ func (a *Account) applyNotification(ctx context.Context, n *ghNotification, ref 
 	if err != nil {
 		return err
 	}
+	stored, err := json.Marshal(ts)
+	if err != nil {
+		return err
+	}
+	wasDone := ts.Done
 	ts.NotificationID, ts.Reason, ts.Unread, ts.UpdatedAt, ts.Done = n.ID, n.Reason, n.Unread, n.UpdatedAt, false
 	ts.DirectInvolvement = ts.DirectInvolvement || directThreadReason(n.Reason)
 	if ts.Title == "" {
@@ -697,7 +761,7 @@ func (a *Account) applyNotification(ctx context.Context, n *ghNotification, ref 
 			err = a.fetchIssue(fetchCtx, convID, ref, ts, notify, users)
 		}
 		var apiErr *APIError
-		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
+		if errors.As(err, &apiErr) && apiErr.unreadable() {
 			// Gone, or not readable with this token (a deleted repository, an organisation behind
 			// single sign-on): not retried until the thread changes again.
 			a.log.Warn().Int("status", apiErr.Status).Str("thread", ref.NativeID()).Msg("GitHub thread not readable; skipped")
@@ -709,6 +773,9 @@ func (a *Account) applyNotification(ctx context.Context, n *ghNotification, ref 
 			a.fetched++
 		}
 		evidenceRead := teamReason(n.Reason) && readTeamEvidence(ctx, st, convID, a.opts.Login, ref.Owner, ts) == nil
+		if cur, err := a.loadThread(ctx, ref); err == nil && cur.Done && !wasDone {
+			ts.Done, ts.Unread = true, false // the user's Done went out between the fetch's requests
+		}
 		saveErr := a.saveThread(ctx, ref, ts)
 		var quiet bool
 		if evidenceRead && saveErr == nil && !ts.DirectInvolvement {
@@ -726,30 +793,57 @@ func (a *Account) applyNotification(ctx context.Context, n *ghNotification, ref 
 		}
 		return a.finishConversation(ctx, convID, ref, ts)
 	}
-	if err = a.saveThread(ctx, ref, ts); err != nil {
+	a.held = a.held || ts.Synced != n.UpdatedAt
+	return a.settleThread(ctx, convID, ref, ts, stored)
+}
+
+// settleThread saves a listed thread that was not fetched and updates its conversation. Every poll
+// of a changed inbox lists every thread: one still as stored writes nothing and announces nothing.
+func (a *Account) settleThread(ctx context.Context, convID int64, ref store.GitHubThreadRef, ts *ThreadState, stored []byte) error {
+	now, err := json.Marshal(ts)
+	if err != nil {
 		return err
+	}
+	if !bytes.Equal(now, stored) {
+		if err = a.saveThread(ctx, ref, ts); err != nil {
+			return err
+		}
+		return a.finishConversation(ctx, convID, ref, ts)
+	}
+	conv, err := a.opts.Store.GetConversation(ctx, convID)
+	if err != nil || conv == nil {
+		return err
+	}
+	if title, unread := conversationState(ref, ts); conv.Title == title && conv.UnreadCount == unread && conv.Archived == ts.Done &&
+		conv.LastActivityTS != 0 {
+		return nil
 	}
 	return a.finishConversation(ctx, convID, ref, ts)
 }
 
-// finishConversation sets a thread conversation's title, unread count and archive flag.
-func (a *Account) finishConversation(ctx context.Context, convID int64, ref store.GitHubThreadRef, ts *ThreadState) error {
-	st := a.opts.Store
-	title := ref.FullName() + "#" + strconv.Itoa(ref.Number)
-	if ts.Title != "" {
-		title += " " + ts.Title
-	}
-	unread := 0
-	if ts.Unread && !ts.Done {
-		unread = 1
-	}
+// conversationState is the title and unread count a thread's state gives its conversation.
+func conversationState(ref store.GitHubThreadRef, ts *ThreadState) (title string, unread int) {
 	if ref.Type == store.GitHubRepoEvents {
 		title = ref.FullName()
 		if strings.EqualFold(ts.Title, title) {
 			title = ts.Title
 		}
-		unread = repoEventsTally(ts)
+		return title, repoEventsTally(ts)
 	}
+	title = ref.FullName() + "#" + strconv.Itoa(ref.Number)
+	if ts.Title != "" {
+		title += " " + ts.Title
+	}
+	if ts.Unread && !ts.Done {
+		unread = 1
+	}
+	return title, unread
+}
+
+// finishConversation sets a thread conversation's title, unread count and archive flag.
+func (a *Account) finishConversation(ctx context.Context, convID int64, ref store.GitHubThreadRef, ts *ThreadState) error {
+	st := a.opts.Store
+	title, unread := conversationState(ref, ts)
 	conv, err := st.GetConversation(ctx, convID)
 	if err != nil || conv == nil {
 		return err
@@ -779,42 +873,74 @@ func (a *Account) finishConversation(ctx context.Context, convID int64, ref stor
 
 // archiveDone archives known threads that GitHub no longer lists: they were marked done elsewhere.
 func (a *Account) archiveDone(ctx context.Context, seen map[string]bool, now time.Time) error {
-	ids, err := a.opts.Store.ConversationsOfAccount(ctx, a.opts.AccountID)
+	// One read for every thread and its state; only those to archive are then read one by one.
+	rows, err := a.opts.Store.DB.QueryContext(ctx, `
+		SELECT c.id, c.native_id, ss.value FROM most_conversation c
+		JOIN most_source_state ss ON ss.account_id = c.account_id
+			AND ss.key = 'gh/thread/' || lower(substr(c.native_id, length(c.account_id) + 2))
+		WHERE c.account_id = ? AND ss.value <> ''`, a.opts.AccountID)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		conv, err := a.opts.Store.ConversationLite(ctx, id)
-		if err != nil || conv == nil {
+	defer rows.Close()
+	type thread struct {
+		id  int64
+		ref store.GitHubThreadRef
+	}
+	var done []thread
+	for rows.Next() {
+		var id int64
+		var nativeID, raw string
+		if err = rows.Scan(&id, &nativeID, &raw); err != nil {
+			return err
+		}
+		ref, ok := store.ParseGitHubNativeID(nativeID)
+		if !ok || seen[nativeID] {
 			continue
 		}
-		ref, ok := store.ParseGitHubNativeID(conv.NativeID)
-		if !ok || seen[conv.NativeID] {
-			continue
+		var ts ThreadState
+		if err = json.Unmarshal([]byte(raw), &ts); err != nil {
+			return err
 		}
-		ts, err := a.loadThread(ctx, ref)
+		if doneElsewhere(ref, &ts, seen, now) {
+			done = append(done, thread{id, ref})
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, th := range done {
+		ts, err := a.loadThread(ctx, th.ref)
 		if err != nil {
 			return err
 		}
-		if ref.Type == store.GitHubRepoEvents {
-			if err = a.archiveRepoEvents(ctx, id, ref, ts, seen, now); err != nil {
-				return err
-			}
+		if !doneElsewhere(th.ref, ts, seen, now) {
 			continue
 		}
-		updated, err := time.Parse(time.RFC3339, ts.UpdatedAt)
-		if ts.Done || ts.NotificationID == "" || err != nil || now.Sub(updated) > firstWindow {
-			continue
+		if th.ref.Type == store.GitHubRepoEvents {
+			repoEventsTally(ts)
+		} else {
+			ts.Done, ts.Unread = true, false
 		}
-		ts.Done, ts.Unread = true, false
-		if err = a.saveThread(ctx, ref, ts); err != nil {
+		if err = a.saveThread(ctx, th.ref, ts); err != nil {
 			return err
 		}
-		if err = a.finishConversation(ctx, id, ref, ts); err != nil {
+		if err = a.finishConversation(ctx, th.id, th.ref, ts); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// doneElsewhere reports whether a thread GitHub does not list changes for it: a thread open here
+// and updated within the first sync window, or a repository's notifications (which it updates).
+func doneElsewhere(ref store.GitHubThreadRef, ts *ThreadState, seen map[string]bool, now time.Time) bool {
+	if ref.Type == store.GitHubRepoEvents {
+		return settleRepoEvents(ts, seen, now)
+	}
+	updated, err := time.Parse(time.RFC3339, ts.UpdatedAt)
+	return !ts.Done && ts.NotificationID != "" && err == nil && now.Sub(updated) <= firstWindow
 }
 
 // ---- issues and pull requests ----
@@ -831,7 +957,6 @@ func (a *Account) fetchIssue(ctx context.Context, convID int64, r store.GitHubTh
 		return err
 	}
 	if !resp.NotModified {
-		ts.ETags["issue"] = resp.ETag
 		ts.Title, ts.URL, ts.NodeID = issue.Title, issue.HTMLURL, issue.NodeID
 		if lower(issue.User.Login) == a.opts.Login || (issue.Assignee != nil && lower(issue.Assignee.Login) == a.opts.Login) {
 			ts.DirectInvolvement = true
@@ -848,8 +973,13 @@ func (a *Account) fetchIssue(ctx context.Context, convID int64, r store.GitHubTh
 		if err = a.storeItem(ctx, convID, r, "opening/"+strconv.Itoa(r.Number), issue.User, issue.CreatedAt, p, notify, users); err != nil {
 			return err
 		}
+		// Only once its item is kept: a 304 to this ETag means there is nothing left to store.
+		ts.ETags["issue"] = resp.ETag
 	}
 	// Issue comments newer than the last one stored.
+	// The cursor moves once every page read is stored: comments come oldest first, and an old one
+	// edited lately carries a later time than the comments still to be read.
+	since, listed := ts.Since, ""
 	next := base + "/issues/" + strconv.Itoa(r.Number) + "/comments?per_page=100"
 	if ts.Since != "" {
 		next += "&since=" + url.QueryEscape(ts.Since)
@@ -866,9 +996,14 @@ func (a *Account) fetchIssue(ctx context.Context, convID int64, r store.GitHubTh
 			if err = a.storeItem(ctx, convID, r, "comment/"+strconv.FormatInt(cm.ID, 10), cm.User, cm.CreatedAt, p, notify, users); err != nil {
 				return err
 			}
-			ts.Since = maxTime(ts.Since, cm.UpdatedAt)
+			since, listed = maxTime(since, cm.UpdatedAt), maxTime(listed, cm.CreatedAt)
 		}
 		next = nextLink(resp.Header)
+	}
+	if next == "" {
+		ts.Since = since
+	} else {
+		ts.Since = maxTime(ts.Since, listed) // more pages than one fetch reads: the next starts after these
 	}
 	if r.Type != "pull" {
 		return nil
@@ -910,13 +1045,18 @@ func (a *Account) fetchPull(ctx context.Context, convID int64, r store.GitHubThr
 			ts.HeadSHA, ts.CIChecked = pr.Head.SHA, 0
 		}
 	}
-	var reviews []ghReview
-	resp, err = a.client.GetJSON(ctx, base+"/reviews?per_page=100", ts.ETags["reviews"], &reviews)
-	if err != nil {
-		return err
-	}
-	if !resp.NotModified {
-		ts.ETags["reviews"] = resp.ETag
+	// Reviews come oldest first, so with more than one page the first one's ETag says nothing about
+	// the newest: every page is then read each time.
+	next := base + "/reviews?per_page=100"
+	etag := ts.ETags["reviews/all"]
+	for page := 0; next != "" && page < commentPages; page++ {
+		var reviews []ghReview
+		if resp, err = a.client.GetJSON(ctx, next, etag, &reviews); err != nil {
+			return err
+		}
+		if resp.NotModified {
+			break
+		}
 		for _, rv := range reviews {
 			if rv.State == "PENDING" || rv.State == "DISMISSED" || rv.State == "COMMENTED" && strings.TrimSpace(rv.Body) == "" {
 				continue
@@ -926,8 +1066,15 @@ func (a *Account) fetchPull(ctx context.Context, convID int64, r store.GitHubThr
 				return err
 			}
 		}
+		next, etag = nextLink(resp.Header), ""
+		if page == 0 && next == "" && len(reviews) < 100 {
+			ts.ETags["reviews/all"] = resp.ETag
+		} else {
+			delete(ts.ETags, "reviews/all")
+		}
 	}
-	next := base + "/comments?per_page=100"
+	since, listed := ts.ReviewSince, ""
+	next = base + "/comments?per_page=100"
 	if ts.ReviewSince != "" {
 		next += "&since=" + url.QueryEscape(ts.ReviewSince)
 	}
@@ -943,9 +1090,14 @@ func (a *Account) fetchPull(ctx context.Context, convID int64, r store.GitHubThr
 			if err = a.storeItem(ctx, convID, r, "review_comment/"+strconv.FormatInt(cm.ID, 10), cm.User, cm.CreatedAt, p, notify, users); err != nil {
 				return err
 			}
-			ts.ReviewSince = maxTime(ts.ReviewSince, cm.UpdatedAt)
+			since, listed = maxTime(since, cm.UpdatedAt), maxTime(listed, cm.CreatedAt)
 		}
 		next = nextLink(resp.Header)
+	}
+	if next == "" {
+		ts.ReviewSince = since
+	} else {
+		ts.ReviewSince = maxTime(ts.ReviewSince, listed)
 	}
 	return a.fetchCI(ctx, r, ts)
 }
@@ -1237,10 +1389,20 @@ func (a *Account) lookupProfilesWhile(ctx context.Context, logins []string, repa
 			continue
 		}
 		n++
+		stamp := func() {
+			timestamp := strconv.FormatInt(now.UnixMilli(), 10)
+			_ = st.SetSourceState(ctx, a.opts.AccountID, key, timestamp)
+			if cooldown != key {
+				_ = st.SetSourceState(ctx, a.opts.AccountID, cooldown, timestamp)
+			}
+		}
 		var u ghUser
 		if _, err := a.client.GetJSON(ctx, "/users/"+url.PathEscape(login), "", &u); err != nil {
 			if isStop(err) {
 				return
+			}
+			if statusOf(err) == http.StatusNotFound {
+				stamp() // deleted or renamed: asking at every poll would use up the polls' profile reads
 			}
 			continue
 		}
@@ -1250,11 +1412,7 @@ func (a *Account) lookupProfilesWhile(ctx context.Context, logins []string, repa
 		if u.Login != "" && !strings.EqualFold(u.Login, login) {
 			continue
 		}
-		timestamp := strconv.FormatInt(now.UnixMilli(), 10)
-		_ = st.SetSourceState(ctx, a.opts.AccountID, key, timestamp)
-		if cooldown != key {
-			_ = st.SetSourceState(ctx, a.opts.AccountID, cooldown, timestamp)
-		}
+		stamp()
 		if u.Login == "" {
 			u.Login = login
 		}

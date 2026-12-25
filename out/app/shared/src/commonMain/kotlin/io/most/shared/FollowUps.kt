@@ -56,6 +56,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
+private const val MatterLoadError = "Couldn't load this Matter."
+
 internal const val FollowUpsChanged = "followups.changed"
 internal val FollowUpAccessEvents = setOf("account.changed", "account.removed", "profiles.changed",
     "item.changed", "settings.changed", "chat.incognito_changed", "tracking.changed", "core.ready", "desktop.connected")
@@ -191,6 +193,22 @@ internal data class FollowUpAvatar(
     val eventKind: CalendarEventAvatarKind? get() = if (link?.kind == "event")
         calendarEventAvatarKind(title, eventType, allDay) else null
     val localPicture: String get() = calendarEventAvatarUris(pictureUri, emptyList()).firstOrNull().orEmpty()
+}
+
+/**
+ * Whether the Matter, with the [older] entries loaded for it, can show something from [conversation].
+ * A source that does not name its conversation counts.
+ */
+internal fun FollowUp.canShowFrom(conversation: Long, older: List<FollowUpThreadEntry> = emptyList()): Boolean {
+    val entries = timeline.orEmpty() + older + listOfNotNull(latestEntry)
+    val sources = links.orEmpty() + entries.flatMap { it.links.orEmpty() } + listOfNotNull(avatar?.link)
+    return evidence.orEmpty().any { it.conversationId == conversation || it.conversationId == 0L } || sources.any {
+        when {
+            it.conversationId != 0L -> it.conversationId == conversation
+            it.kind == "chat" -> it.id == conversation
+            else -> it.kind != "person"
+        }
+    }
 }
 
 internal fun FollowUp.rowPreview(): String {
@@ -364,6 +382,13 @@ internal fun FollowUpPage(
     LaunchedEffect(triggers) {
         if (id == 0L) return@LaunchedEffect
         launch { api.client.events.collect { event ->
+            // A message changing in a chat the Matter does not show reloads it in place: the composer,
+            // the running turn and the loaded messages stay.
+            val changedIn = if (event.type() == "item.changed") event.long("conversation_id") else null
+            if (changedIn != null && row?.canShowFrom(changedIn, olderEntries) == false) {
+                triggers.trySend(Unit)
+                return@collect
+            }
             when (event.type()) {
                 "followups.turn.stage" -> {
                     val update = runCatching { MostJson.decodeFromJsonElement<FollowUpTurnStage>(event) }.getOrNull()
@@ -390,13 +415,15 @@ internal fun FollowUpPage(
         } }
         triggers.trySend(Unit)
         triggers.receiveAsFlow().collectLatest {
+            AppForeground.await()
             try {
                 val fresh = api.client.request<FollowUp>("followups.get", followUpParams(profile) { put("id", id) })
                 if (fresh.revision >= (row?.revision ?: 0)) row = fresh
+                if (error == MatterLoadError) error = null
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 row = null
-                error = "Couldn't load this Matter."
+                error = MatterLoadError
             } finally { loading = false }
         }
     }

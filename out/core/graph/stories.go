@@ -131,7 +131,7 @@ func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, sto
 		anchor := fmt.Sprintf("telegram/%d", s.UserID)
 		ref := fmt.Sprintf("tg:%s:%d:%d", accountID, s.UserID, s.StoryID)
 		if s.Deleted || hidden[anchor] || (s.Expire > 0 && s.Expire <= nowMS) {
-			removed, err := deleteObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceTGStories, ref)
+			removed, err := removeObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceTGStories, ref)
 			if err != nil {
 				return false, err
 			}
@@ -178,7 +178,7 @@ func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, sto
 		if err != nil {
 			return false, err
 		}
-		removed, err := deleteObservations(ctx, tx, `source = ? AND source_ref = ? AND id <> ?`, SourceTGStories, ref, obsID)
+		removed, err := removeObservations(ctx, tx, `source = ? AND source_ref = ? AND id <> ?`, SourceTGStories, ref, obsID)
 		if err != nil {
 			return false, err
 		}
@@ -217,10 +217,15 @@ func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, sto
 		return false, err
 	}
 	for _, ref := range gone {
-		if _, err = deleteObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceTGStories, ref); err != nil {
+		if _, err = removeObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceTGStories, ref); err != nil {
 			return false, err
 		}
 		changed = true
+	}
+	if changed {
+		if err = sweepOrphans(ctx, tx); err != nil {
+			return false, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return false, err
@@ -268,7 +273,7 @@ func (g *Graph) IngestTelegramBirthdays(ctx context.Context, accountID string, b
 			v["year"] = b.Year
 		}
 		obsID, isNew, err := addObservation(ctx, tx, &Observation{Source: SourceTGBirthdays, AccountID: accountID, SourceRef: anchor,
-			ObservedTS: nowMS, Extractor: SourceTGBirthdays, ExtractorVersion: 1, Raw: v})
+			ObservedTS: nowMS, Extractor: SourceTGBirthdays, ExtractorVersion: 1, Raw: v, currentSnapshot: true})
 		if err != nil {
 			return false, err
 		}
@@ -437,19 +442,30 @@ func (g *Graph) StoryPeopleInAccounts(ctx context.Context, accounts map[string]b
 	if err != nil {
 		return nil, err
 	}
-	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram", "slack", "discord", "line", "instagram", "signal", "messenger", "github"})
-	if err != nil {
-		return nil, err
-	}
+	// The strip is read on every hub refresh: only the people with something to show are loaded.
+	var authors []string
+	var authored []Story // the story of the author at the same index
 	if err = g.metaStories(ctx, accounts, func(_, anchor string, story InstagramStory) {
-		if p := ps.byAnchor[anchor]; p != nil {
-			storiesByPerson[p.ID] = append(storiesByPerson[p.ID], story.Story)
-		}
+		authors, authored = append(authors, anchor), append(authored, story.Story)
 	}); err != nil {
 		return nil, err
 	}
 	for _, s := range telegram {
-		if p := ps.byAnchor[storyAnchor(s.Key)]; p != nil {
+		authors, authored = append(authors, storyAnchor(s.Key)), append(authored, s)
+	}
+	ids := append([]int64{}, g.personsOfAnchors(ctx, dedupe(authors))...) // never nil, which would read everyone
+	for id := range storiesByPerson {
+		ids = append(ids, id)
+	}
+	for id := range statuses {
+		ids = append(ids, id)
+	}
+	ps, err := g.loadPeople(ctx, ids, nil)
+	if err != nil {
+		return nil, err
+	}
+	for i, s := range authored {
+		if p := ps.byAnchor[authors[i]]; p != nil {
 			storiesByPerson[p.ID] = append(storiesByPerson[p.ID], s)
 		}
 	}

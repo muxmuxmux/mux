@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -59,12 +60,18 @@ internal suspend fun followGPhotosStatus(api: Api): Nothing = coroutineScope {
             try { GPhotosState.status.value = api.gphotosStatus() } catch (e: Exception) { e.rethrowCancellation() }
         }
     }
-    // New mail can bring an export email; a burst of it reloads at most every 15 seconds.
-    var lastMail = 0L
+    // New mail can bring an export email; a burst of it reloads at once and then at most every 15 seconds.
+    val mail = Channel<Unit>(CONFLATED)
+    launch {
+        for (u in mail) {
+            again.trySend(Unit)
+            delay(15_000)
+        }
+    }
     api.client.events.collect {
         when (it.type()) {
             "gphotos.changed" -> again.trySend(Unit)
-            "item.added" -> if (nowMillis() - lastMail > 15_000) { lastMail = nowMillis(); again.trySend(Unit) }
+            "item.added" -> mail.trySend(Unit)
         }
     }
 }

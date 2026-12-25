@@ -1017,7 +1017,11 @@ fun TripCard(api: Api, card: TrackingCard, onOpenConversation: (Long) -> Unit, o
                     }
                 }
             }
-            TextButton(onClick = { scope.launch { adding = runCatching { api.tripCandidates(card.conversationId) }.getOrElse { emptyList() } } }) {
+            TextButton(onClick = {
+                scope.launch {
+                    try { adding = api.tripCandidates(card.conversationId); onError(null) } catch (e: Exception) { e.rethrowCancellation(); onError(e.message) }
+                }
+            }) {
                 Text("Add an item…")
             }
         }

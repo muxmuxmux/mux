@@ -318,6 +318,59 @@ func TestCallStoppedWhenAnsweredElsewhere(t *testing.T) {
 	}
 }
 
+// A WhatsApp ring whose offer was not seen has no call ID to match. It follows any call of its
+// account, so that call's CallAccept stops its alert, once.
+func TestWhatsAppAcceptStopsARingWhoseOfferWasNotSeen(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	core, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"whatsapp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	var mu sync.Mutex
+	var stopped []map[string]any
+	core.SetEventHandler(func(data []byte) {
+		var m map[string]any
+		if json.Unmarshal(data, &m) == nil && m["type"] == "call.stopped" {
+			mu.Lock()
+			stopped = append(stopped, m)
+			mu.Unlock()
+		}
+	})
+	ctx := core.ctx
+	const account = "whatsapp:4210004"
+	if err = core.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: "whatsapp"}); err != nil {
+		t.Fatal(err)
+	}
+	convID, _, err := core.Store.EnsureConversation(ctx, "!whatsapp.unseen:most.local", account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring := &store.Item{
+		AccountID: account, ConversationID: convID, Kind: "call", NativeID: "$unseen", EventType: "m.room.message",
+		TS: time.Now().UnixMilli(), Summary: "Incoming voice call",
+		Payload: json.RawMessage(`{"msgtype":"m.text","body":"Incoming call. Use the WhatsApp app to answer.","com.beeper.action_message":{"type":"call"}}`),
+	}
+	if _, err = core.Store.InsertItem(ctx, ring, true); err != nil {
+		t.Fatal(err)
+	}
+	(*sink)(core).ItemAdded(ctx, ring, true)
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: networkid.UserLoginID("4210004")}}
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: login, Kind: "accept", CallID: "CU", TS: time.Now()})
+	core.onCallEvent(networks.CallEvent{Network: "whatsapp", Login: login, Kind: "accept", CallID: "CU", TS: time.Now()})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(stopped) != 1 {
+		t.Fatalf("want the answered call to stop ringing once, got %v", stopped)
+	}
+	if int64(stopped[0]["conversation_id"].(float64)) != convID || stopped[0]["account_id"] != account || stopped[0]["state"] != "answered" {
+		t.Errorf("stopped: %v", stopped[0])
+	}
+}
+
 // WhatsApp's terminate reason rejected_elsewhere (declined in the WhatsApp app) records a declined
 // call, not a missed one.
 func TestWhatsAppDeclinedElsewhere(t *testing.T) {

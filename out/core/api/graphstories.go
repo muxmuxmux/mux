@@ -50,6 +50,13 @@ const tgMaxDownloads = 10
 // its spacing since the last attempt, kept across restarts, and past any FLOOD_WAIT; starting the
 // app never causes one by itself.
 func (c *Core) pollGraphTelegram() {
+	c.pollGraphTelegramPass(c.pollsAllowed())
+}
+
+// pollGraphTelegramPass is pollGraphTelegram for a timer pass, which has already decided whether
+// its polls run: asking the policy again after the pass was counted would hold this poll in every
+// throttled pass that runs another one.
+func (c *Core) pollGraphTelegramPass(pollsAllowed bool) {
 	if c.graph == nil || c.graph.State() != graph.StateOn || networks.Graph.TelegramStories == nil {
 		return
 	}
@@ -59,7 +66,7 @@ func (c *Core) pollGraphTelegram() {
 		return
 	}
 	// A poll: only at the passes the wake policy allows (battery.md "Polls").
-	if !c.pollsAllowed() {
+	if !pollsAllowed {
 		return
 	}
 	t := &c.graphTG

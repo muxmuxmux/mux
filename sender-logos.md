@@ -61,7 +61,9 @@ For each authenticated sender's organisational domain:
 2. **DMARC policy.** The domain's `_dmarc.<domain>` TXT record must be at enforcement:
    `p=quarantine` or `p=reject`, with `pct` absent or `100`.
 3. **Fetch.** The SVG (at most 32 KB) and the PEM certificate chain (at most 64 KB) are fetched over
-   HTTPS with a 10 second timeout, following at most three redirects, each to `https`.
+   HTTPS with a 10 second timeout, following at most three redirects, each to `https`. Like the
+   website lookup, each request goes only to a public host on the standard HTTPS port: a record
+   that names this device or an address on the local network is never fetched.
 4. **Certificate.** The chain in the PEM must validate:
    - it chains to a recognised mark-certificate root. `mux` bundles the roots the Mark Verifying
      Authorities publish (DigiCert, Entrust, GlobalSign and SSL.com), as collected by the MVARCS
@@ -92,6 +94,8 @@ animation. The core checks and rasterises them itself, so the app only ever sees
   `script`, `foreignObject`, `image`, animation or interactive element, an event attribute
   (`on…`), or any reference (`href`, `xlink:href`, `url(…)`) that does not point inside the document
   (`#id`).
+- It is also rejected when its `use` references loop, or when drawing it would take far more work
+  than a logo needs (repeated references, near-endless dashes or coordinates).
 - An accepted SVG is rasterised to a 256 × 256 PNG in Go with `github.com/srwiley/oksvg` and
   `github.com/srwiley/rasterx` (BSD-3-Clause), pure Go libraries that never load anything from
   outside the document. Rendering respects the view box origin, keeps transparent artwork

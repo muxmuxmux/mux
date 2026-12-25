@@ -228,16 +228,23 @@ internal fun ProfileScreen(
     LaunchedEffect(personId, profileId) {
         load()
         loadFacts()
-        // Events that arrive during a read share the one read after it, so a burst costs two reads.
+        // Events that arrive during a read share the one read after it, so a burst costs two reads. In the
+        // background no change is read until the app is on screen again.
         launch {
             api.client.events.filter {
                 it.isNearbyProfileEvent() || it.type() == "account.changed" ||
                     it.type() == "steam.presence.changed" || personId in it.changedAvatarPeople()
-            }.conflate().collect { load() }
+            }.conflate().collect {
+                AppForeground.await()
+                load()
+            }
         }
         api.client.events.filter {
             it.type() in setOf("graph.changed", "gphotos.changed", "profiles.changed", "directory.changed", "people.changed")
-        }.conflate().collect { loadFacts() }
+        }.conflate().collect {
+            AppForeground.await()
+            loadFacts()
+        }
     }
     val active = LocalScreenActive.current
     val connections = rememberProfileConnections(api, personId, profileId, person?.avatar.orEmpty(),

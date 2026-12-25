@@ -28,6 +28,19 @@ enum MacNativeSourcesTests {
         let cards = snapshot["contacts"] as! [[String: Any]]
         precondition(cards.count == 2 && cards[1]["photo_omitted"] as? Bool == true && cards[1]["details"] != nil)
 
+        // Contacts is read again after a change, a failed or refused read, and 10 minutes.
+        var freshness = MacContactsFreshness()
+        let mark = MacContactsFreshness.Mark(history: Data([1]), region: "CA")
+        precondition(!freshness.isCurrent(mark, uptime: 100))
+        freshness.note(mark, uptime: 100)
+        precondition(freshness.isCurrent(mark, uptime: 160) && freshness.isCurrent(mark, uptime: 699))
+        precondition(!freshness.isCurrent(mark, uptime: 700))
+        precondition(!freshness.isCurrent(.init(history: Data([2]), region: "CA"), uptime: 160))
+        precondition(!freshness.isCurrent(.init(history: Data([1]), region: "US"), uptime: 160))
+        precondition(!freshness.isCurrent(nil, uptime: 160))
+        freshness.note(nil, uptime: 160)
+        precondition(!freshness.isCurrent(mark, uptime: 161))
+
         func typedFixture(_ value: String) -> [UInt8] {
             func cls(_ name: String, _ version: UInt8) -> [UInt8] {
                 [0x84, 0x84, UInt8(name.utf8.count)] + Array(name.utf8) + [version]

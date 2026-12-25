@@ -51,7 +51,9 @@ when requested. Review the destination profile, supported categories and counts,
 will stay in the file. Everything uses Global as the destination. Choose **Contacts**, **Message
 history**, and **Graph & Map** where present. Account descriptors are always included when present.
 Confirm only after review. Changing the file, selection, or destination requires a fresh verified
-review. Apply verifies the same file and target and commits the selected changes atomically.
+review. A review stays valid for 30 minutes by the clock, counting time the device slept. After
+that, the archive is reviewed again.
+Apply verifies the same file and target and commits the selected changes atomically.
 An unreadable, empty, incomplete, locked, or unsupported file leaves the library untouched.
 
 Imported data appears in ordinary Contacts, Inbox and chat history, Graph, and Map where supported.

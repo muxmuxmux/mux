@@ -126,6 +126,11 @@ func (g *Graph) buildSearchIndex(ctx context.Context) (*SearchIndex, error) {
 	}
 	idx := &SearchIndex{Starred: map[int64]bool{}, Cadence: map[int64]bool{}}
 	terms := map[string]*SearchTerm{}
+	type termPerson struct {
+		term *SearchTerm
+		id   int64
+	}
+	listed := map[termPerson]bool{}
 	var order []string
 	add := func(kind, term string, id int64, reason string) {
 		term = strings.TrimSpace(term)
@@ -139,11 +144,10 @@ func (g *Graph) buildSearchIndex(ctx context.Context) (*SearchIndex, error) {
 			terms[key] = t
 			order = append(order, key)
 		}
-		for _, p := range t.People {
-			if p.ID == id {
-				return
-			}
+		if listed[termPerson{t, id}] {
+			return
 		}
+		listed[termPerson{t, id}] = true
 		t.People = append(t.People, SearchPerson{ID: id, Reason: reason})
 	}
 	var orgs []string

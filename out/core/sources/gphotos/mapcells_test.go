@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -149,5 +151,86 @@ func TestMapCellDeg(t *testing.T) {
 	}
 	if MapCellDeg(19) != 0.01 {
 		t.Errorf("zoom 19 %v", MapCellDeg(19))
+	}
+}
+
+// TestSpreadCellsKeepTheirOwnPhotos: several points with a few photos each, at the spread zoom, list
+// their own photos, newest first and numbered in that order, with the cell's bounds.
+func TestSpreadCellsKeepTheirOwnPhotos(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	for i := 0; i < 5; i++ {
+		for k := 0; k <= i*2; k++ {
+			if _, err := st.DB.Exec(`INSERT INTO most_device_photo (media_id, uri, taken_ts, city, lat2, lon2, scanned_ts) VALUES (?, ?, ?, 'Vienna', ?, ?, 1)`,
+				fmt.Sprintf("d%d-%d", i, k), fmt.Sprintf("content://media/%d/%d", i, k), 1000*k+i, 48.105+float64(i)/10, 16.105); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	cells, err := MapCells(ctx, st, MapQuery{Zoom: 17, South: 48, West: 16, North: 49, East: 17})
+	if err != nil || len(cells) != 1+3+5+7+9 {
+		t.Fatalf("%d photos, %v", len(cells), err)
+	}
+	seen := map[string]bool{}
+	for i, c := range cells {
+		if i > 0 && c.Taken > cells[i-1].Taken {
+			t.Errorf("photo %d is newer than the one before it", i)
+		}
+		point := c.Taken % 1000
+		count, newest := int(2*point+1), 2*point
+		var index int64
+		if count > 1 {
+			key := c.Key[strings.LastIndexByte(c.Key, '/')+1:]
+			index, _ = strconv.ParseInt(key, 10, 64)
+			if strings.Count(c.Key, "/") != 3 {
+				t.Errorf("key %q", c.Key)
+			}
+		}
+		if want := fmt.Sprintf("content://media/%d/%d", point, newest-index); c.URI != want || c.Taken != 1000*(newest-index)+point {
+			t.Errorf("%s is %s, want %s", c.Key, c.URI, want)
+		}
+		if c.Lat < c.Bounds[0] || c.Lat > c.Bounds[2] || c.Lon < c.Bounds[1] || c.Lon > c.Bounds[3] || seen[c.Key] {
+			t.Errorf("photo %+v outside its cell, or listed twice", c)
+		}
+		seen[c.Key] = true
+	}
+}
+
+// TestMapFollowsMatchedPhotos: once a photo is matched with the phone's own file, the Map counts it
+// once and shows it, until the match is gone.
+func TestMapFollowsMatchedPhotos(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	importBytes(t, st, "takeout-ml-001.tgz", tgz(t, []entry{{"Takeout/Google Photos/Photos from 2019/IMG_0001.jpg.json", sidecar("IMG_0001.jpg", t2019, vienna, viennaLon)}}))
+	const uri = "content://media/1"
+	if _, err := DeviceAdd(ctx, st, []DevicePhoto{{ID: "i1", URI: uri, Taken: t2019 * 1000, HasGeo: true, Lat: vienna, Lon: viennaLon}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	world := func() (photos int, uris string) {
+		t.Helper()
+		cells, err := MapCells(ctx, st, MapQuery{Zoom: 2, South: -85, West: -180, North: 85, East: 180})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cells {
+			photos += c.Count
+			uris += c.URI
+		}
+		return photos, uris
+	}
+	if n, _ := world(); n != 2 {
+		t.Fatalf("%d photos before matching", n)
+	}
+	if n, err := MatchLocal(ctx, st, []LocalImage{{ID: "i1", URI: uri, Name: "IMG_0001.jpg", Taken: t2019 * 1000}}); err != nil || n != 1 {
+		t.Fatalf("%d matched, %v", n, err)
+	}
+	if n, uris := world(); n != 1 || uris != uri {
+		t.Fatalf("%d photos (%s) after matching", n, uris)
+	}
+	if _, err := MatchLocal(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := world(); n != 2 {
+		t.Fatalf("%d photos after the match went", n)
 	}
 }

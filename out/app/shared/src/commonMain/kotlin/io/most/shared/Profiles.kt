@@ -187,6 +187,8 @@ class ProfileState(private val api: Api, private val scope: CoroutineScope) {
         private set
     var loaded by mutableStateOf(false)
         private set
+    /** Whether [active] is the user's choice: the saved profile, or one selected since. */
+    private var remembered = false
     /** Opens Edit profiles… (null) or one profile's editor; set by the app's navigation. */
     var onEditProfiles: (profileId: String?) -> Unit = {}
 
@@ -210,15 +212,24 @@ class ProfileState(private val api: Api, private val scope: CoroutineScope) {
         profiles = list.profiles
         everythingUnread = list.everythingUnread
         quiet = list.quiet
-        // The remembered profile is read once; afterwards the switcher owns it.
-        val want = if (loaded) active
-        else (runCatching { api.prefs()[ActiveProfilePref] }.getOrNull() ?: "").ifBlank { GlobalProfileId }
+        // The remembered profile is read once; afterwards the switcher owns it. A read that failed is
+        // tried again on the next load.
+        if (!remembered) {
+            val saved = try { api.prefs()[ActiveProfilePref].orEmpty() } catch (e: Exception) { e.rethrowCancellation(); null }
+            // A profile chosen during the read wins over the saved one.
+            if (saved != null && !remembered) {
+                active = saved.ifBlank { GlobalProfileId }
+                remembered = true
+            }
+        }
+        val want = active
         // A deleted profile falls back to Global (views.md).
         active = if (want == EverythingProfileId || profiles.any { it.id == want }) want else GlobalProfileId
         loaded = true
     }
 
     fun select(id: String) {
+        remembered = true
         if (id == active) return
         active = id
         switches++

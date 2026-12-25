@@ -330,7 +330,7 @@ func sendWhatsAppStatusReceipt(ctx context.Context, client whatsAppStatusReceipt
 	default:
 		return WhatsAppReceiptPrivacyUnknown
 	}
-	if !permit() {
+	if !permit.granted() {
 		return WhatsAppReceiptWithheld
 	}
 	// If a write errors, the caller can't know how much was sent. Never retry it automatically.

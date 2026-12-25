@@ -186,7 +186,7 @@ func keepMessageContent(ctx context.Context, tx *sql.Tx, rel, target *Item, orig
 	case "m.text", "m.emote":
 		content.Body = target.Summary
 		err := tx.QueryRowContext(ctx, `SELECT e.summary FROM most_item e
-			WHERE e.relates_to <> '' AND e.relates_to = ? AND e.conversation_id = ? AND e.relation_type = 'edit'
+			WHERE e.relates_to <> '' AND e.relates_to = ? AND +e.conversation_id = ? AND e.relation_type = 'edit'
 				AND e.send_status IN ('', 'sent', 'delivered', 'read')
 				AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = e.native_id AND `+confirmedRedaction+`)
 			ORDER BY e.ts DESC, e.id DESC LIMIT 1`, rel.RelatesTo, rel.ConversationID).Scan(&content.Body)

@@ -2,8 +2,12 @@ package graph
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -144,7 +148,8 @@ func (g *Graph) HiddenPeople(ctx context.Context) ([]HiddenPerson, error) {
 	}
 	byPerson := map[int64]*HiddenPerson{}
 	var out []*HiddenPerson
-	for a := range hidden {
+	anchors := slices.Sorted(maps.Keys(hidden)) // so the list keeps its order between reads
+	for _, a := range anchors {
 		network, native, _ := strings.Cut(a, "/")
 		var pid int64
 		var name, avatar string
@@ -246,7 +251,7 @@ func (g *Graph) Act(ctx context.Context, key, action string, refTS int64) error 
 		return err
 	}
 	nowMS := g.now().UnixMilli()
-	g.dropMoments()
+	defer g.dropMoments() // after the write: a view read in between caches what it replaces
 	if kind == KindFact && (action == "confirm" || action == "reject") {
 		var id int64
 		if _, err := fmt.Sscan(subject, &id); err != nil {
@@ -290,7 +295,9 @@ func (g *Graph) Seen(ctx context.Context, keys []string) error {
 }
 
 // ForgetIdentities deletes what Graph learned about the given identities ("network/native_id"):
-// every claim about them or naming them, and their entities (people.md "Forget").
+// the observations only they are in, every claim about them or naming them, and their entities
+// (people.md "Forget"). An observation that also supports a fact about someone else, such as a
+// calendar feed's event with several attendees, stays.
 func (g *Graph) ForgetIdentities(ctx context.Context, identities []string) error {
 	if len(identities) == 0 {
 		return nil
@@ -306,9 +313,19 @@ func (g *Graph) ForgetIdentities(ctx context.Context, identities []string) error
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, a := range identities {
-		var id int64
-		if err = tx.QueryRowContext(ctx, `SELECT id FROM g_entity WHERE type = ? AND key = ?`, EntityIdentity, a).Scan(&id); err != nil {
-			continue
+		var id int64 // 0 when no claim names them
+		err = tx.QueryRowContext(ctx, `SELECT id FROM g_entity WHERE type = ? AND key = ?`, EntityIdentity, a).Scan(&id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		// An Instagram or Messenger story supports no claim: its fields name its author.
+		network, native, _ := strings.Cut(a, "/")
+		stories := map[string]string{"instagram": SourceInstagramStories, "messenger": SourceMessengerStories}[network]
+		if _, err = removeObservations(ctx, tx, `source_ref = ? OR (source = ? AND json_extract(raw, '$.Identity') = ?)
+			OR id IN (SELECT e.observation_id FROM g_claim c JOIN g_claim_evidence e ON e.claim_id = c.id
+				WHERE c.subject = ? AND NOT EXISTS (SELECT 1 FROM g_claim_evidence oe JOIN g_claim oc ON oc.id = oe.claim_id
+					WHERE oe.observation_id = e.observation_id AND oc.subject <> ?))`, a, stories, native, id, id); err != nil {
+			return err
 		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM g_claim WHERE subject = ? OR object = ?`, id, id); err != nil {
 			return err
@@ -316,6 +333,9 @@ func (g *Graph) ForgetIdentities(ctx context.Context, identities []string) error
 		if _, err = tx.ExecContext(ctx, `DELETE FROM g_entity WHERE id = ?`, id); err != nil {
 			return err
 		}
+	}
+	if err = sweepOrphans(ctx, tx); err != nil {
+		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return err

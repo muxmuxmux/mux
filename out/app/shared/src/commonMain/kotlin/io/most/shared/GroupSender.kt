@@ -63,6 +63,8 @@ internal fun rememberGroupSenderAvatars(api: Api, items: List<Item>, enabled: Bo
             }
         }
         for (ignored in refresh) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            refresh.tryReceive() // this read also covers a change that arrived during the wait
             try {
                 avatars = api.client.request<List<SenderAvatar>>("person.sender_avatars", buildJsonObject {
                     put("identity_ids", JsonArray(ids.map { JsonPrimitive(it) }))

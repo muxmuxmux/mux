@@ -95,8 +95,9 @@ internal class MacSettingsExchange(
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    if (input != null && output != null && Files.exists(input) && Files.exists(output) &&
-                        Files.isSameFile(input, output)) return@withContext "Choose separate inbox and outbox folders."
+                    // A folder that disappears here is reported by its own direction below.
+                    val same = input != null && output != null && runCatching { Files.isSameFile(input, output) }.getOrDefault(false)
+                    if (same) return@withContext "Choose separate inbox and outbox folders."
                     val read = input?.let { folder ->
                         attempt("Inbox unavailable") { scan(folder) }
                     }

@@ -21,6 +21,20 @@ func TestZeroFontColumnsKeepTheirText(t *testing.T) {
 	}
 }
 
+// Only a size, height or opacity of zero hides text; a fraction such as 0.9em is shown.
+func TestFractionalSizesAreNotHidden(t *testing.T) {
+	for style, shown := range map[string]bool{
+		"font-size:0.9em": true, "font-size: .85rem; color:#333": true, "opacity:0.8": true, "max-height:0.5em;margin:0": true,
+		"font-size:0": false, "font-size:0px;color:#fff": false, "font-size:0.0em": false, "font-size:0.01px": false,
+		"opacity:0": false, "opacity: 0 !important": false, "max-height:0px; overflow:hidden": false, "max-height:0%": false,
+	} {
+		text, _ := Strip("", `<html><body><p style="`+style+`">Gate changed</p><p>Thanks</p></body></html>`)
+		if strings.Contains(text, "Gate changed") != shown || !strings.Contains(text, "Thanks") {
+			t.Errorf("%s: shown is not %v: %q", style, shown, text)
+		}
+	}
+}
+
 func TestStripGmailQuoteHTML(t *testing.T) {
 	html := `<div dir="ltr">Sounds good,<br>see you there.</div><br><div class="gmail_quote"><div class="gmail_attr">On Mon, Nadja wrote:<br></div><blockquote>Coffee at 10?</blockquote></div>`
 	text, quoted := Strip("", html)
@@ -227,5 +241,30 @@ func TestNeutralizeHeights(t *testing.T) {
 	r, err := Render([]byte(raw), false)
 	if err != nil || strings.Contains(r.HTML, "100vh") {
 		t.Fatalf("render keeps view-tall styles: %v %s", err, r.HTML)
+	}
+}
+
+// A part in an unknown charset or transfer encoding is kept as it arrived, and the parts after it are
+// still read.
+func TestUnknownCharsetOrEncodingKeepsTheRestOfTheEmail(t *testing.T) {
+	head := "From: Alice <alice@example.com>\r\nTo: bob@example.com\r\nSubject: Menu\r\nMessage-ID: <m1@example.com>\r\nMIME-Version: 1.0\r\n"
+	rest := "--b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>At ten</p>\r\n" +
+		"--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=menu.pdf\r\n\r\nPDFDATA\r\n--b--\r\n"
+	for name, part := range map[string]string{
+		"charset":  "--b\r\nContent-Type: text/plain; charset=x-unknown\r\n\r\nAt ten\r\n",
+		"encoding": "--b\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8-bit\r\n\r\nAt ten\r\n",
+	} {
+		p, err := Parse([]byte(head + "Content-Type: multipart/mixed; boundary=b\r\n\r\n" + part + rest))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if strings.TrimSpace(p.PlainText) != "At ten" || !strings.Contains(p.HTML, "At ten") ||
+			len(p.Attachments) != 1 || p.Attachments[0].Name != "menu.pdf" || p.Attachments[0].Part != "3" {
+			t.Errorf("%s: text %q, html %q, attachments %+v", name, p.PlainText, p.HTML, p.Attachments)
+		}
+	}
+	p, err := Parse([]byte(head + "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8-bit\r\n\r\nAt ten\r\n"))
+	if err != nil || p.Subject != "Menu" || strings.TrimSpace(p.PlainText) != "At ten" {
+		t.Fatalf("a whole email in an unknown encoding: %+v, %v", p, err)
 	}
 }

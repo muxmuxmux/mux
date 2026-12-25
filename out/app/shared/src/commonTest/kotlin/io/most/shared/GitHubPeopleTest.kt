@@ -34,6 +34,8 @@ class GitHubPeopleTest {
         assertEquals("Waiting: the inbox's GitHub budget is low · reviews 12 of 36 · 0 people",
             githubPeopleStatus(v.copy(wait = "the inbox's GitHub budget is low", waitUntil = 0), now))
         assertEquals(listOf("45s", "7m", "1h 5m"), listOf(waitWords(45_000), waitWords(7 * 60_000), waitWords(65 * 60_000)))
+        // The rounded minutes carry into the hour.
+        assertEquals(listOf("1h 0m", "1h 1m", "2h 0m"), listOf(waitWords(3_590_000), waitWords(3_601_000), waitWords(7_150_000)))
         assertEquals(1, v.current.size)
         assertTrue(v.last.single().startsWith("First pass"))
     }
@@ -49,6 +51,16 @@ class GitHubPeopleTest {
         assertEquals("example-org/api · you 12 commits, Bob 34 commits · 2025–2026", s.together.single().line)
         assertEquals(listOf("Builds caches", "Works at @example-org", "Lives in Lisbon", "X: @bob_example", "https://www.linkedin.com/in/bob-example"),
             githubProfileRows(s.profile))
+    }
+
+    @Test
+    fun onlyXLinksGiveWayToTheXRow() {
+        val links = listOf("https://x.com/bob_example", "https://www.twitter.com/bob_example", "https://fox.com/bob-example",
+            "https://bob.example.com/x.com")
+        val raw = MostJson.parseToJsonElement("""{"login":"bob","twitter":"bob_example",
+            "social":[${links.joinToString(",") { """{"provider":"GENERIC","url":"$it"}""" }}]}""")
+        assertEquals(listOf("X: @bob_example", "https://fox.com/bob-example", "https://bob.example.com/x.com"),
+            githubProfileRows(MostJson.decodeFromJsonElement<GitHubProfile>(raw)))
     }
 
     @Test

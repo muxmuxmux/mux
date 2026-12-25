@@ -93,6 +93,8 @@ func (a *Account) SetTeamMention(ctx context.Context, org, team string, ignored 
 	if org == "" {
 		return errors.New("no organisation")
 	}
+	a.keyMu.Lock()
+	defer a.keyMu.Unlock()
 	rules, err := a.teamRules(ctx)
 	if err != nil {
 		return err
@@ -131,7 +133,8 @@ type apiTeam struct {
 }
 
 // teams lists the user's teams (GET /user/teams), at most once an hour unless refresh. A token
-// that may not list them keeps the error, and the settings fall back to repository owners.
+// that may not list them keeps the error, and the settings fall back to repository owners. While
+// GitHub gives no answer it returns the teams read last.
 func (a *Account) teams(ctx context.Context, refresh bool) (teamsState, error) {
 	st := a.opts.Store
 	var in teamsState
@@ -161,11 +164,15 @@ func (a *Account) teams(ctx context.Context, refresh bool) (teamsState, error) {
 		}
 		next = nextLink(resp.Header)
 	}
+	var rl *RateLimitError
+	if unanswered(ctx, err) || errors.As(err, &rl) {
+		return in, nil // not checked: the list is read again the next time it is wanted
+	}
 	in.Checked = now.UnixMilli()
 	if err != nil {
 		var apiErr *APIError
 		if !errors.As(err, &apiErr) {
-			return in, err // network or rate limit: keep what was read before
+			return in, err
 		}
 		in.Error = "GitHub did not list your teams (" + apiErr.Error() + "). A token with the repo or read:org scope can."
 		a.log.Info().Int("status", apiErr.Status).Msg("GitHub teams not listed; team mentions are per organisation only")
@@ -427,4 +434,59 @@ func TeamMutedConversations(ctx context.Context, st *store.Store, account *store
 		}
 	}
 	return out, nil
+}
+
+// backfillTeamEvidence keeps the evidence of team threads saved without it, so that
+// TeamMutedConversations does not read all their items for every hub list. A thread whose state
+// changes meanwhile is left alone: its own fetch keeps the evidence.
+func (a *Account) backfillTeamEvidence(ctx context.Context) error {
+	st := a.opts.Store
+	rows, err := st.DB.QueryContext(ctx, `
+		SELECT c.id, c.native_id, ss.key, ss.value
+		FROM most_source_state ss
+		JOIN most_conversation c ON c.account_id = ss.account_id
+			AND c.native_id = lower(ss.account_id) || '/' || substr(ss.key, 11)
+		WHERE ss.account_id = ? AND ss.key GLOB 'gh/thread/*'
+			AND CASE WHEN json_valid(ss.value) THEN json_extract(ss.value, '$.reason') IN ('team_mention','review_requested')
+				AND COALESCE(json_extract(ss.value, '$.team_evidence_read'), 0) = 0
+				AND COALESCE(json_extract(ss.value, '$.direct_involvement'), 0) = 0 ELSE 0 END`, a.opts.AccountID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type thread struct {
+		id               int64
+		native, key, raw string
+	}
+	var threads []thread
+	for rows.Next() {
+		var th thread
+		if err = rows.Scan(&th.id, &th.native, &th.key, &th.raw); err != nil {
+			return err
+		}
+		threads = append(threads, th)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, th := range threads {
+		ref, ok := store.ParseGitHubNativeID(th.native)
+		var ts ThreadState
+		if !ok || json.Unmarshal([]byte(th.raw), &ts) != nil {
+			continue
+		}
+		if err = readTeamEvidence(ctx, st, th.id, a.opts.Login, ref.Owner, &ts); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(&ts)
+		if err != nil {
+			return err
+		}
+		if _, err = st.DB.ExecContext(ctx, `UPDATE most_source_state SET value = ? WHERE account_id = ? AND key = ? AND value = ?`,
+			string(raw), a.opts.AccountID, th.key, th.raw); err != nil {
+			return err
+		}
+	}
+	return nil
 }

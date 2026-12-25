@@ -427,11 +427,14 @@ func blockAtom(a atom.Atom) bool {
 var (
 	// attribution lines, localised. Each must end the (joined) line.
 	attributionRes = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)^(on|am|le|el|il|op|em|dne|dňa|v|w|den|på|el día)\b.{4,300}\b(wrote|schrieb|a écrit|escribió|ha scritto|schreef|escreveu|napísal\(a\)|napísal|napísala|napsal\(a\)|napsal|napsala|napisał\(a\)|napisał|napisała|skrev)\s*:$`),
+		regexp.MustCompile(`(?i)^(?:(?:on|am|le|el|il|op|em|dne|dňa|v|w|den|el día)\b|på\s).{4,300}\b(wrote|schrieb|a écrit|escribió|ha scritto|schreef|escreveu|napísal\(a\)|napísal|napísala|napsal\(a\)|napsal|napsala|napisał\(a\)|napisał|napisała|skrev)\s*:$`),
 		// Gmail in Slovak and Czech starts with the date: "ut 12. 3. 2024 o 10:15 Bob <bob@…> napísal(a):".
 		regexp.MustCompile(`(?i)^.{0,120}\d.{0,200}(<[^>]+@[^>]+>|\S+@\S+).{0,40}\b(wrote|schrieb|napísal\(a\)|napísal|napísala|napsal\(a\)|napsal|napsala|a écrit|escribió|ha scritto|schreef|escreveu|napisał\(a\)|napisał|skrev)\s*:$`),
 		// German and Dutch put the name after the verb: "Am 2. März 2026 schrieb Bob <bob@…>:".
 		regexp.MustCompile(`(?i)^(am|op|on|le)\b.{0,200}\d.{0,200}\b(schrieb|schreef|wrote)\b.{1,160}:$`),
+		// So do Swedish, Danish and Norwegian, some without a word before the date: "Den ons 5 nov. 2026
+		// kl 10:15 skrev Bob <bob@…>:", "ons. 5. nov. 2026 kl. 10:15 skrev Bob <bob@…>:".
+		regexp.MustCompile(`(?i)^(?:(?:den|på)\s+)?(?:\p{L}{2,7}\.?,?\s+)?(?:den\s+)?(?:\d.{0,40}\b)?\d{4}\b.{0,40}\b\d{1,2}[:.]\d{2},?\s+skrev\s.{1,160}:$`),
 		// "Bob <bob@example.com> wrote:" and "Bob wrote:" with an address.
 		regexp.MustCompile(`(?i)^.{1,120}(<[^>]+@[^>]+>|\[mailto:[^\]]+\]).{0,20}\b(wrote|schrieb|napísal\(a\)|napísal|napsal\(a\)|napsal|a écrit|escribió)\s*:$`),
 	}

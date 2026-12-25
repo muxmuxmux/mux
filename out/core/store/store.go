@@ -364,7 +364,8 @@ func (s *Store) SetIdentityHandle(ctx context.Context, id int64, handle string) 
 // card's numbers that could not be read as E.164 (contacts.md), shown but never used as keys.
 func (s *Store) IdentityRawPhones(ctx context.Context, id int64) ([]string, error) {
 	var out []string
-	return out, s.identityExtra(ctx, id, "raw_phones", &out)
+	err := s.identityExtra(ctx, id, "raw_phones", &out)
+	return out, err
 }
 
 // SetIdentityRawPhones replaces the numbers kept as written in an identity's extras, removing the
@@ -377,7 +378,8 @@ func (s *Store) SetIdentityRawPhones(ctx context.Context, id int64, phones []str
 // a hinted country (contacts.md): E.164 number → "address" or "identity".
 func (s *Store) IdentityPhoneHints(ctx context.Context, id int64) (map[string]string, error) {
 	var out map[string]string
-	return out, s.identityExtra(ctx, id, "phone_country_hint", &out)
+	err := s.identityExtra(ctx, id, "phone_country_hint", &out)
+	return out, err
 }
 
 // SetIdentityPhoneHints replaces the card's phone country hints, removing the field when empty. It
@@ -411,12 +413,12 @@ func (s *Store) identityExtra(ctx context.Context, id int64, field string, dst a
 	var raw string
 	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(CASE WHEN json_valid(extra) THEN json_extract(extra, '$.' || ?) END, '')
 		FROM most_identity WHERE id = ?`, field, id).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) || raw == "" {
-		return nil
-	} else if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_ = json.Unmarshal([]byte(raw), dst)
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), dst)
+	}
 	return nil
 }
 
@@ -1213,8 +1215,8 @@ func (s *Store) DeleteItemForMe(ctx context.Context, nativeID string) error {
 }
 
 const deleteLocalMessage = `DELETE FROM most_item WHERE native_id = ?1
-	OR relates_to = ?1
-	OR relates_to IN (SELECT native_id FROM most_item WHERE relates_to = ?1)`
+	OR (relates_to <> '' AND relates_to = ?1)
+	OR (relates_to <> '' AND relates_to IN (SELECT native_id FROM most_item WHERE relates_to <> '' AND relates_to = ?1))`
 
 // MarkOwnMessagesRead marks the user's messages up to upToTS as read by the other side. It returns
 // the newest message it changed, or "" when none changed.

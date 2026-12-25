@@ -348,3 +348,46 @@ func TestStartFreshAfterStoreKeptAside(t *testing.T) {
 		t.Fatalf("unexpected files: %v", entries)
 	}
 }
+
+// A directory that cannot be opened for reading still accepts the store file, but its rename cannot
+// be made durable.
+func TestMigrationKeepsPlaintextUntilTheStoreIsDurable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any directory")
+	}
+	dir := t.TempDir()
+	plainPath := filepath.Join(dir, "secrets.json")
+	writeJSON(t, plainPath, map[string]string{"bob@example.com/refresh_token": bobToken})
+	before, err := os.ReadFile(plainPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if _, err = Open(dir, key(11), nil); err == nil {
+		t.Fatal("migration should stop before removing the plaintext file")
+	}
+	if after, err := os.ReadFile(plainPath); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("plaintext file changed before the store was durable: %v", err)
+	}
+	// An ordinary write is already in place, so it still succeeds.
+	enc, err := NewEncryptedFileStore(filepath.Join(dir, "secrets.enc"), key(11))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = enc.Put("tracking/ship24/key", carolKey); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir, key(11), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readAll(t, s, map[string]string{"bob@example.com/refresh_token": bobToken, "tracking/ship24/key": carolKey})
+	noPlaintextLeft(t, dir, bobToken, carolKey)
+}

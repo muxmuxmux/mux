@@ -73,8 +73,9 @@ func (c *Core) handleMacMessages(method string, raw json.RawMessage) (any, error
 		return nil, err
 	}
 	changed := false
+	members := map[macMessageMember]int64{}
 	for _, row := range p.Rows {
-		item, err := c.ingestMacMessage(row, p.Region)
+		item, err := c.ingestMacMessage(row, p.Region, members)
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +168,13 @@ func (c *Core) repairMacMessageCaptions(plan macMessageCaptionPlan, raw json.Raw
 	return plan.After, c.Store.SetSourceStateJSON(c.ctx, macMessagesAccount, macMessageCaptionState, plan)
 }
 
-func (c *Core) ingestMacMessage(row macMessage, region string) (*store.Item, error) {
+// macMessageMember is one address in one chat. A page records each once, with its identity.
+type macMessageMember struct {
+	conv    int64
+	address string
+}
+
+func (c *Core) ingestMacMessage(row macMessage, region string, members map[macMessageMember]int64) (*store.Item, error) {
 	ctx, st := c.ctx, c.Store
 	if row.Chat == "" || row.GUID == "" || row.Time <= 0 || (strings.TrimSpace(row.Body) == "" && len(row.Files) == 0) {
 		return nil, nil
@@ -195,7 +202,18 @@ func (c *Core) ingestMacMessage(row macMessage, region string) (*store.Item, err
 	}
 	var sender *int64
 	for _, address := range append(row.Members, row.Sender) {
+		member := macMessageMember{conv, address}
+		if id, recorded := members[member]; recorded {
+			if !row.FromMe && address == row.Sender {
+				sender = &id
+			}
+			continue
+		}
+		// A number written without its country code is read in the Mac's region.
 		value, key := people.NormalizePhoneValid(address, region), "phone"
+		if people.HasCountryCode(address) {
+			value = people.NormalizePhone(address, region)
+		}
 		if strings.Contains(address, "@") {
 			value, key = people.NormalizeEmail(address), "email"
 		}
@@ -218,6 +236,7 @@ func (c *Core) ingestMacMessage(row macMessage, region string) (*store.Item, err
 		if err = st.AddConversationIdentity(ctx, conv, id); err != nil {
 			return nil, err
 		}
+		members[member] = id
 		if !row.FromMe && address == row.Sender {
 			sender = &id
 		}

@@ -119,6 +119,8 @@ internal fun DialContactSaveForm(api: Api, number: String, onSaved: (Long) -> Un
     OutlinedTextField(name, onValueChange = { name = it }, label = { Text("Name") },
         modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
     Button(enabled = !busy && name.isNotBlank(), onClick = {
+        // The button only turns off on the next frame, so a second tap before it must not save another contact.
+        if (busy) return@Button
         busy = true
         error = null
         val (given, family) = splitDisplayName(name)

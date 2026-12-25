@@ -120,7 +120,7 @@ func (g *Graph) RecordSignaturePlaces(ctx context.Context, places []SignaturePla
 		if _, err = reconcileClaims(ctx, tx, subject, SourceSignatures, ref, obsID, []newClaim{claim}, now); err != nil {
 			return false, err
 		}
-		if _, err = deleteObservations(ctx, tx, `source = ? AND source_ref = ? AND id <> ?`, SourceSignatures, ref, obsID); err != nil {
+		if _, err = removeObservations(ctx, tx, `source = ? AND source_ref = ? AND id <> ?`, SourceSignatures, ref, obsID); err != nil {
 			return false, err
 		}
 		changed = true
@@ -141,11 +141,19 @@ func (g *Graph) RecordSignaturePlaces(ctx context.Context, places []SignaturePla
 		}
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return false, err
+	}
 	for _, ref := range stale {
-		if _, err = deleteObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceSignatures, ref); err != nil {
+		if _, err = removeObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceSignatures, ref); err != nil {
 			return false, err
 		}
 		changed = true
+	}
+	if changed {
+		if err = sweepOrphans(ctx, tx); err != nil {
+			return false, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return false, err

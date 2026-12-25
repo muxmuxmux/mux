@@ -86,6 +86,99 @@ func TestAnOrderChatShowsItsProductPictures(t *testing.T) {
 	}
 }
 
+// An email read while a picture is fetched keeps its own picture, and a fetch that is stopped leaves
+// its picture due.
+func TestAPictureNotedDuringAFetchIsKept(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "auto-confirm@amazon.ca", "Amazon.ca", `Your Amazon.ca order of "Wool Socks"`,
+		"Order # 702-1234567-7654321\nWool Socks\nOrder Total: CA$31.98", "", pass)
+	f.scan()
+	id := f.orders()[0].id
+	note := func(native, u string) {
+		f.e.notePictures(ctx, id, &source{authed: true, native: native, domain: "amazon.ca", pics: []trk.ImageRef{{URL: u}}})
+	}
+	const first, second = "https://m.media-amazon.com/images/I/a.png", "https://m.media-amazon.com/images/I/b.png"
+	note("<m1@example.com>", first)
+	allow := func(string, string) bool { return true }
+	f.e.FetchPictures(ctx, allow, func(context.Context, string) ([]byte, error) {
+		note("<m2@example.com>", second)
+		return pngOf(t, color.RGBA{0, 0, 200, 255}), nil
+	}, 1)
+	p := f.e.picturesOf(ctx, id)
+	if len(p.Pics) != 2 || p.Pics[0].Blob == "" || p.Pics[1].URL != second || f.e.PendingPictures(ctx) != 1 {
+		t.Fatalf("both pictures are kept: %+v", p.Pics)
+	}
+	stopped, stop := context.WithCancel(ctx)
+	f.e.FetchPictures(stopped, allow, func(ctx context.Context, _ string) ([]byte, error) {
+		stop()
+		return nil, ctx.Err()
+	}, 1)
+	if f.e.PendingPictures(ctx) != 1 {
+		t.Fatal("a stopped fetch is no failure")
+	}
+}
+
+// A merge keeps the other chat's pictures and fired reminders, and a chat whose row takes the freed
+// id, once no item carries it any more, starts with nothing of the merged one.
+func TestAMergeMovesTheChatsPicturesAndMarks(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	amazonShipped(f, f.now, pass)
+	f.scan()
+	f.text(f.now, "69877", "", "UPS: Your package 1Z999AA10123456999 is in transit.")
+	f.scan()
+	got := f.all()
+	if len(got) != 2 {
+		t.Fatalf("two parcels: %+v", got)
+	}
+	keep, other := got[0], got[1]
+	mug := pngOf(t, color.RGBA{200, 0, 0, 255})
+	f.e.notePictures(ctx, other.id, &source{authed: true, native: "<m2@example.com>", domain: "ups.com",
+		pics: []trk.ImageRef{{CID: "mug@example.com"}}, inline: map[string][]byte{"mug@example.com": mug}})
+	shown := f.avatar(other.conv)
+	if shown == "" {
+		t.Fatal("the mug's picture")
+	}
+	mark := func(id int64) string { return fmt.Sprintf("reminded/%d/return_window", id) }
+	_ = f.st.SetSourceState(ctx, AccountID, mark(other.id), "1")
+	f.e.autoLink(ctx, 99, other.id)
+	if err := f.e.merge(ctx, keep.id, other.id); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.avatar(keep.conv); a != shown {
+		t.Fatalf("the merged chat's picture %q, want %q", a, shown)
+	}
+	if v, _ := f.st.SourceState(ctx, AccountID, mark(keep.id)); v != "1" {
+		t.Fatal("a reminder that fired stays fired")
+	}
+	if a := f.e.autoLinkOf(ctx, 99); a == nil || a.Order != keep.id {
+		t.Fatalf("the grouping follows the merge: %+v", a)
+	}
+	// An older version left the merged row's state behind.
+	_ = f.st.SetSourceStateJSON(ctx, AccountID, picturesKey(other.id), pictures{Pics: []picture{{Source: "<m2@example.com>", Blob: shown}}})
+	_ = f.st.SetSourceState(ctx, AccountID, mark(other.id), "1")
+	if _, err := f.st.DB.Exec(`DELETE FROM most_item WHERE native_id LIKE ?`, fmt.Sprintf("trk/%d/%%", other.id)); err != nil {
+		t.Fatal(err)
+	}
+	f.text(f.now, "69877", "", "UPS: Your package 1Z999AA10123457005 is in transit.")
+	f.scan()
+	f.e.RefreshAllPictures(ctx)
+	got = f.all()
+	next := got[len(got)-1]
+	if next.id != other.id {
+		t.Fatalf("the freed id is used again: %+v", got)
+	}
+	if a := f.avatar(next.conv); a == shown || len(f.e.blobsOf(ctx, next.id)) != 0 {
+		t.Fatalf("a new chat shows the merged chat's picture: %q", a)
+	}
+	if v, _ := f.st.SourceState(ctx, AccountID, mark(next.id)); v != "" {
+		t.Fatal("a new chat's reminder counts as fired")
+	}
+}
+
 func TestAParcelTakesItsOrdersPictureAndAStoreFallsBackToItsLogo(t *testing.T) {
 	f := newFixture(t)
 	f.live()

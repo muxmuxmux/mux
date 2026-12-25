@@ -17,6 +17,7 @@ import textwrap
 import unittest
 import zipfile
 from unittest.mock import patch
+from urllib.error import URLError
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "release-coordinator.py"
@@ -349,7 +350,10 @@ class PlayTransportTest(unittest.TestCase):
         self.service.track, self.service.token = "internal", "fixture token"
         self.published = False
         self.requests = []
-        transport = patch.dict(self.module["Play"].call.__globals__, {"urlopen": self.urlopen})
+        self.outage = 0
+        self.delays = []
+        transport = patch.dict(self.module["Play"].call.__globals__, {
+            "urlopen": self.urlopen, "time": SimpleNamespace(sleep=self.delays.append)})
         transport.start()
         self.addCleanup(transport.stop)
 
@@ -358,6 +362,9 @@ class PlayTransportTest(unittest.TestCase):
         test = self
         method, path = request.get_method(), request.full_url.split("/applications/app.getmux", 1)[1]
         self.requests.append((method, path))
+        if self.published and self.outage:
+            self.outage -= 1
+            raise URLError("fixture network is unreachable")
         track = {"track": "internal", "releases": [self.wanted] if self.published else []}
         body = {}
         if (method, path) == ("POST", "/edits"):
@@ -393,6 +400,20 @@ class PlayTransportTest(unittest.TestCase):
         self.assertEqual(self.requests.count(("POST", "/edits/fixture/bundles?uploadType=media")), 1)
         self.assertEqual(self.requests.count(("POST", "/edits/fixture:commit")), 1)
         self.assertEqual(self.requests[-1], ("DELETE", "/edits/fixture"))
+
+    def test_outage_after_the_commit_is_reconciled_by_a_later_read(self):
+        self.outage = 2
+        self.module["publish_play"](self.service, 4, self.bundle, self.digest, self.wanted)
+        self.assertEqual(self.delays, [1, 2])
+        self.assertEqual(self.requests.count(("POST", "/edits/fixture/bundles?uploadType=media")), 1)
+        self.assertEqual(self.requests.count(("POST", "/edits/fixture:commit")), 1)
+
+    def test_lasting_outage_reports_the_commit_as_unconfirmed(self):
+        self.outage = 100
+        with self.assertRaisesRegex(ValueError, "Play commit is unconfirmed"):
+            self.module["publish_play"](self.service, 4, self.bundle, self.digest, self.wanted)
+        self.assertEqual(self.requests.count(("POST", "/edits/fixture/bundles?uploadType=media")), 1)
+        self.assertEqual(self.requests.count(("POST", "/edits/fixture:commit")), 1)
 
     def test_broken_reply_is_reported_as_a_play_failure(self):
         with self.assertRaisesRegex(ValueError, "Play API POST"):
@@ -616,7 +637,8 @@ cp "$3" "$2" """,
             }
             signer = SCRIPT.with_name("sign-release-android.sh")
             subprocess.run(["bash", str(signer), str(stage), str(artifacts), str(source),
-                            "b" * 64, "1.0.42", "2026121301", "direct"], env=env, check=True)
+                            "b" * 64, "1.0.42", "2026121301", "direct"],
+                           env=env, stdin=subprocess.DEVNULL, check=True)
             self.assertEqual((artifacts / "mux-android-arm64.apk").read_bytes(), b"fixture")
             self.assertFalse((artifacts / "mux-direct-unsigned.apk").exists())
             self.assertFalse((artifacts / "mux-play.aab").exists())
@@ -754,7 +776,9 @@ class ScheduledWorkflowHandoffTest(unittest.TestCase):
                 "RUNNER_TEMP": temp, "GITHUB_EVENT_NAME": "schedule", "GITHUB_SHA": revision,
                 **{name: raw[key] for name, key in bindings.items()},
             }
-            bound = subprocess.run(["bash", "-c", bind], cwd=root, env=env, capture_output=True, text=True)
+            # Bash reads ~/.bashrc when its input is a socket, which can put another Python first on PATH.
+            bound = subprocess.run(["bash", "-c", bind], cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True)
             self.assertEqual(bound.returncode, 0, f"{bound.stdout}\n{bound.stderr}")
             public = runner / "publish"
             self.assertFalse((public / "mux-play.aab").exists())
@@ -773,7 +797,8 @@ class ScheduledWorkflowHandoffTest(unittest.TestCase):
 
             public.rename(runner / "verified-public")
             (inputs / "mux-source.zip").write_bytes(b"modified source fixture")
-            wrong = subprocess.run(["bash", "-c", bind], cwd=root, env=env, capture_output=True, text=True)
+            wrong = subprocess.run(["bash", "-c", bind], cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True)
             self.assertNotEqual(wrong.returncode, 0)
             self.assertIn("FAILED", wrong.stdout)
             self.assertFalse((public / "release-manifest.json").exists())

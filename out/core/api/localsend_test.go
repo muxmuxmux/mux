@@ -271,14 +271,31 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 		defer phone.mu.Unlock()
 		return string(phone.files["plan.txt"]) == "meet at noon"
 	})
-	until(t, "the send to finish", func() bool {
+	// transferStates is each transfer's newest published state, by transfer ID.
+	transferStates := func() map[string]string {
+		states := map[string]string{}
+		for _, e := range events() {
+			if transfer, ok := e["transfer"].(map[string]any); ok && e["type"] == "localsend.transfer" {
+				id, _ := transfer["id"].(string)
+				states[id], _ = transfer["state"].(string)
+			}
+		}
+		return states
+	}
+	// finishedSendsForgotten: a send that ended is no longer held among the running ones.
+	finishedSendsForgotten := func() bool {
 		c.localsend.mu.Lock()
 		defer c.localsend.mu.Unlock()
-		for _, send := range c.localsend.sends {
-			return len(c.localsend.sends) == 1 && send.info.State == "sent"
+		return len(c.localsend.sends) == 0
+	}
+	until(t, "the send to finish", func() bool {
+		states := transferStates()
+		for _, state := range states {
+			return len(states) == 1 && state == "sent"
 		}
 		return false
 	})
+	until(t, "the finished send to leave the running ones", finishedSendsForgotten)
 	call(t, c, "channel.send", map[string]any{"conversation_id": convID, "text": "On my way"})
 	until(t, "the phone to get the text", func() bool {
 		phone.mu.Lock()
@@ -339,11 +356,7 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 	}
 	waitState := func(id, state string) {
 		t.Helper()
-		until(t, state, func() bool {
-			c.localsend.mu.Lock()
-			defer c.localsend.mu.Unlock()
-			return c.localsend.sends[id].info.State == state
-		})
+		until(t, state, func() bool { return transferStates()[id] == state })
 	}
 	first := sendText("first")
 	waitState(first.ID, "receiver_busy")
@@ -369,6 +382,7 @@ func TestLocalSendThroughTheCore(t *testing.T) {
 	}
 	waitState(first.ID, "sent")
 	waitState(second.ID, "sent")
+	until(t, "the finished and cancelled sends to leave the running ones", finishedSendsForgotten)
 	phone.mu.Lock()
 	gotTexts := append([]string(nil), phone.texts...)
 	phone.hold = nil

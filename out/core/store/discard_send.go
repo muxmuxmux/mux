@@ -34,7 +34,7 @@ func (s *Store) DiscardFailedReviewedRecipient(ctx context.Context, broadcastID,
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT it.native_id, it.conversation_id FROM most_blast_attempt a
 		JOIN most_item it ON it.native_id = a.item_native_id
-		JOIN most_blast_route route ON route.recipient_id = a.recipient_id AND route.account_id = it.account_id
+		JOIN most_blast_route route ON route.recipient_id = a.recipient_id AND route.account_id = +it.account_id
 		WHERE a.recipient_id = ? AND it.from_me = 1 AND it.send_status = 'failed'`, recipientID)
 	if err != nil {
 		return nil, err

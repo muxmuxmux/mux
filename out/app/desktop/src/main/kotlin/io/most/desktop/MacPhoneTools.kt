@@ -7,6 +7,7 @@ import io.most.shared.PhoneOutcome
 import io.most.shared.PhonePlatform
 import io.most.shared.PhoneToolRequest
 import io.most.shared.PhoneUi
+import io.most.shared.readUprightPhoto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -132,11 +133,11 @@ internal class MacPhonePlatform(
 internal class EncodedImage(val bytes: ByteArray, val width: Int, val height: Int)
 
 /**
- * Reads an image, downscales it to at most 1,600 pixels on a side and writes a fresh JPEG, which
+ * Reads an image, turns it upright, downscales it to at most 1,600 pixels on a side and writes a fresh JPEG, which
  * carries none of the original's metadata.
  */
 internal fun encodeForModel(file: java.io.File): EncodedImage? = runCatching {
-    val source = javax.imageio.ImageIO.read(file) ?: return null
+    val source = readUprightPhoto(file, heifMaxSize = 1_600) ?: return null
     val scale = minOf(1.0, 1600.0 / maxOf(source.width, source.height))
     val w = maxOf(1, (source.width * scale).toInt())
     val h = maxOf(1, (source.height * scale).toInt())

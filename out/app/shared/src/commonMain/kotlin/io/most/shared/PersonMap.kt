@@ -48,6 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -128,12 +131,16 @@ internal fun rememberProfileMap(api: Api, personId: Long, enabled: Boolean): Per
     val result by produceState<PersonMapFocus?>(null, api, personId, enabled, profileId) {
         value = null
         if (!enabled) return@produceState
-        suspend fun load() {
-            try { value = api.personMapFocus(personId, profileId) } catch (e: Exception) { e.rethrowCancellation() }
+        val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
+        launch {
+            api.client.events.collect {
+                if (it.type() == "graph.changed" || it.type() == "gphotos.changed" || personId in it.changedAvatarPeople()) again.trySend(Unit)
+            }
         }
-        load()
-        api.client.events.collect {
-            if (it.type() == "graph.changed" || it.type() == "gphotos.changed" || personId in it.changedAvatarPeople()) load()
+        for (change in again) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            again.tryReceive() // this read also covers a change that arrived during the wait
+            try { value = api.personMapFocus(personId, profileId) } catch (e: Exception) { e.rethrowCancellation() }
         }
     }
     return result

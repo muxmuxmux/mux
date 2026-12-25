@@ -203,6 +203,17 @@ func TestCarrierEmailsAndNumbers(t *testing.T) {
 		t.Fatalf("a wrong check digit is no number: %+v", bad)
 	}
 	// A bare 12-digit number without a carrier or a tracking word is nothing.
+	// Another country's number among several carriers' names: the sender's, else the first one known.
+	de := s10Number("RR", "12345678", "DE")
+	for range 20 {
+		text := "Shipped by DHL, handed to Canada Post: tracking number " + de
+		if ps := findParcels(text, "dhl"); len(ps) != 1 || ps[0].Carrier != "dhl" {
+			t.Fatalf("the sender's number: %+v", ps)
+		}
+		if ps := findParcels(text, "amazon"); len(ps) != 1 || ps[0].Carrier != "canadapost" {
+			t.Fatalf("always the same carrier: %+v", ps)
+		}
+	}
 	if ps := findParcels("Invoice 123456789012 for your account", ""); len(ps) != 0 {
 		t.Fatalf("noise: %+v", ps)
 	}

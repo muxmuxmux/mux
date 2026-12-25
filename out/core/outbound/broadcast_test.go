@@ -534,6 +534,10 @@ func (f *laneSender) Ready(_ context.Context, conv *store.Conversation) error {
 	if f.offline[conv.AccountID] {
 		return fmt.Errorf("%s: %w", conv.AccountID, ErrOffline)
 	}
+	if err := f.readyErr[conv.AccountID]; err != nil {
+		f.checks[conv.AccountID]++
+		return err
+	}
 	return nil
 }
 
@@ -635,6 +639,40 @@ func TestLegacyWaitingAccountDoesNotBlockAnotherAccount(t *testing.T) {
 	}
 }
 
+// TestLegacyCheckFailureBacksOffAndStaysQueued: a one-off recipient whose check cannot finish is
+// checked less and less often, is never failed or parked, and is sent once the check passes.
+func TestLegacyCheckFailureBacksOffAndStaysQueued(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	f.accountConv(t, "whatsapp:1", "alice")
+	id := f.broadcast(t, [2]string{"alice", "Hi Alice"})
+	sender.readyErr["whatsapp:1"] = errors.New("database is locked")
+	for i := 1; i <= AttentionChecks+2; i++ {
+		next := f.step(t)
+		if want := f.now.Add(checkBackoff(i)); !next.Equal(want) || sender.checks["whatsapp:1"] != i {
+			t.Fatalf("check %d: next = %v, want %v, checks %d", i, next, want, sender.checks["whatsapp:1"])
+		}
+		f.now = next
+	}
+	if r := f.recipients(t, id); r[0].Status != "queued" || r[0].Error != "" || len(f.sender.sent) != 0 {
+		t.Fatalf("a one-off recipient did not stay queued: %+v, sent %v", r[0], f.sender.sent)
+	}
+	// Going offline ends the backoff: the account's return is noticed at the usual pace.
+	sender.offline["whatsapp:1"] = true
+	if next := f.step(t); !next.Equal(f.now.Add(OfflineRetry)) {
+		t.Fatalf("offline next = %v, want %v", next, f.now.Add(OfflineRetry))
+	}
+	sender.offline["whatsapp:1"] = false
+	delete(sender.readyErr, "whatsapp:1")
+	f.now = f.now.Add(OfflineRetry)
+	f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "sent" || len(f.sender.sent) != 1 {
+		t.Fatalf("not sent once the check passed: %+v, sent %v", r[0], f.sender.sent)
+	}
+	if saved, err := f.st.BlastChecks(context.Background()); err != nil || len(saved) != 0 {
+		t.Fatalf("a sent recipient kept its backoff: %v, %v", saved, err)
+	}
+}
+
 func TestTransientReadinessErrorKeepsLaneQueued(t *testing.T) {
 	f, sender := newLaneFixture(t)
 	alice := f.accountConv(t, "whatsapp:1", "alice")
@@ -674,6 +712,27 @@ func TestRouteValidationErrorFailsLane(t *testing.T) {
 	f.step(t)
 	if r := f.recipients(t, id); r[0].Status != "failed" || r[0].Error != "the reviewed route is no longer available" || sender.attempts != 0 {
 		t.Fatalf("a route-validation error did not fail the lane: %+v, attempts %d", r[0], sender.attempts)
+	}
+}
+
+func TestFailedRouteLetsTheNextRecipientOfTheAccountGo(t *testing.T) {
+	f, sender := newLaneFixture(t)
+	alice := f.accountConv(t, "whatsapp:1", "alice")
+	bob := f.accountConv(t, "whatsapp:1", "bob")
+	sender.readyErr["whatsapp:1"] = RouteUnavailable("the reviewed chat is no longer in this profile")
+	id := f.reviewedDispatch(t, "fixture-route-next", alice, bob)
+	next := f.step(t)
+	if r := f.recipients(t, id); r[0].Status != "failed" || r[1].Status != "queued" {
+		t.Fatalf("setup: %s %s", r[0].Status, r[1].Status)
+	}
+	// Nothing was sent for Alice, so Bob does not wait for her.
+	if !next.Equal(f.now) {
+		t.Fatalf("next = %v, want %v", next, f.now)
+	}
+	delete(sender.readyErr, "whatsapp:1")
+	f.step(t)
+	if r := f.recipients(t, id); r[1].Status != "accepted" || sender.attempts != 1 {
+		t.Fatalf("the next recipient did not go: %s, attempts %d", r[1].Status, sender.attempts)
 	}
 }
 

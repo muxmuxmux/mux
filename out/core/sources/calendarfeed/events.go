@@ -42,8 +42,40 @@ type series struct {
 	overrides map[int64]calendarinvite.FeedEvent
 }
 
+// civilAt reads the wall clock of t in loc. A time a clock change skips uses the offset from before
+// the change, and a time that happens twice is the first one (RFC 5545, section 3.3.5).
 func civilAt(t time.Time, loc *time.Location) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), loc)
+	wall := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+	_, before := wall.Add(-36 * time.Hour).In(loc).Zone()
+	_, after := wall.Add(36 * time.Hour).In(loc).Zone()
+	first := wall.Add(-time.Duration(max(before, after)) * time.Second).In(loc)
+	if sameClock(first, wall) {
+		return first
+	}
+	second := wall.Add(-time.Duration(min(before, after)) * time.Second).In(loc)
+	if sameClock(second, wall) {
+		return second
+	}
+	return wall.Add(-time.Duration(before) * time.Second).In(loc)
+}
+
+func sameClock(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	ah, an, as := a.Clock()
+	bh, bn, bs := b.Clock()
+	return ay == by && am == bm && ad == bd && ah == bh && an == bn && as == bs
+}
+
+// civilDate is the calendar date of t, as UTC midnight.
+func civilDate(t time.Time) time.Time { return civilAt(t, time.UTC).Truncate(24 * time.Hour) }
+
+// addDays moves t by whole calendar days, keeping its wall clock.
+func addDays(t time.Time, days int) time.Time {
+	if days == 0 {
+		return t
+	}
+	return civilAt(civilAt(t, time.UTC).AddDate(0, 0, days), t.Location())
 }
 
 func instant(d calendarinvite.Date, local *time.Location) time.Time {
@@ -251,7 +283,7 @@ func (g *series) appendOccurrences(ctx context.Context, uid string, loc *time.Lo
 				}
 				if parentEnd.After(parentStart) {
 					if e.Start.Kind == "date" {
-						days := int(civilAt(parentEnd, time.UTC).Sub(civilAt(parentStart, time.UTC)) / (24 * time.Hour))
+						days := int(civilDate(parentEnd).Sub(civilDate(parentStart)) / (24 * time.Hour))
 						e.Duration = fmt.Sprintf("P%dD", days)
 					} else {
 						e.Duration = fmt.Sprintf("PT%dS", int64(parentEnd.Sub(parentStart)/time.Second))
@@ -274,8 +306,8 @@ func occurrenceEnd(e calendarinvite.FeedEvent, at time.Time, loc *time.Location)
 			return time.Time{}, errRecurrence
 		}
 		if e.Start.Kind == "date" {
-			days := int(civilAt(end, time.UTC).Sub(civilAt(start, time.UTC)) / (24 * time.Hour))
-			return at.AddDate(0, 0, days), nil
+			days := int(civilDate(end).Sub(civilDate(start)) / (24 * time.Hour))
+			return allDayEnd(at, days), nil
 		}
 		return at.Add(end.Sub(start)), nil
 	}
@@ -284,12 +316,20 @@ func occurrenceEnd(e calendarinvite.FeedEvent, at time.Time, loc *time.Location)
 		if err != nil || e.Start.Kind == "date" && seconds != 0 {
 			return time.Time{}, errRecurrence
 		}
-		return at.AddDate(0, 0, days).Add(time.Duration(seconds) * time.Second), nil
+		if e.Start.Kind == "date" {
+			return allDayEnd(at, days), nil
+		}
+		return addDays(at, days).Add(time.Duration(seconds) * time.Second), nil
 	}
 	if e.Start.Kind == "date" {
-		return at.AddDate(0, 0, 1), nil
+		return allDayEnd(at, 1), nil
 	}
 	return at, nil
+}
+
+// allDayEnd is the start of the day that follows an all-day occurrence of the given length.
+func allDayEnd(at time.Time, days int) time.Time {
+	return civilAt(civilDate(at).AddDate(0, 0, days), at.Location())
 }
 
 func digest(s string) string {

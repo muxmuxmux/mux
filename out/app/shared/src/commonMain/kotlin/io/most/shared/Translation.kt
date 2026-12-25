@@ -187,8 +187,8 @@ fun ItemTextState.refreshTranslationModels() {
 
 fun ItemTextState.deleteTranslationModel(lang: String) {
     launch {
-        try { LanguageTools.translation.delete(lang) } catch (_: Exception) {}
-        translationModels = LanguageTools.translation.installedModels()
+        try { LanguageTools.translation.delete(lang) } catch (e: Exception) { e.rethrowCancellation() }
+        try { translationModels = LanguageTools.translation.installedModels() } catch (e: Exception) { e.rethrowCancellation() }
     }
 }
 
@@ -340,7 +340,7 @@ suspend fun ItemTextState.translatePreview(text: String, target: String, source:
     if (draft.isEmpty()) return TranslatePreview.Failed("Nothing to translate")
     if (!tr.available) return TranslatePreview.Failed("Translation is not available on this device")
     if (target !in tr.languages) return TranslatePreview.Failed("${languageName(target)} can't be translated on this device")
-    val picked = MongolianLatin.normalize(source) ?: tr.identify(draft)?.takeIf { it in tr.languages } ?: translationTarget()
+    val picked = MongolianLatin.normalize(source) ?: detectedLanguage(draft)?.takeIf { it in tr.languages } ?: translationTarget()
     val prepared = prepareSource(draft, picked)
     val from = prepared.lang
     if (from !in tr.languages) return TranslatePreview.Failed("${languageName(picked)} can't be translated on this device", picked)
@@ -360,6 +360,10 @@ suspend fun ItemTextState.translatePreview(text: String, target: String, source:
     if (out.text.isBlank()) return TranslatePreview.Failed("The translation came back empty")
     return TranslatePreview.Ready(out.text.trim(), from, target, out.engine, out.lowQuality || isLowQualityEngine(out.engine), prepared.cyrillic)
 }
+
+/** The language of [text], or null when the detector can't tell or fails. */
+internal suspend fun detectedLanguage(text: String): String? =
+    try { LanguageTools.translation.identify(text) } catch (e: Exception) { e.rethrowCancellation(); null }
 
 /**
  * After a translated send: keeps the user's [original] on the [sent] item, and remembers the
@@ -497,7 +501,7 @@ private suspend fun latestIncomingLanguage(api: Api, conversationId: Long): Stri
     val items = try { api.items(conversationId, limit = 30) } catch (_: Exception) { return null }
     val st = api.itemTextState
     val text = items.asReversed().firstOrNull { !it.fromMe && translatableText(st, it) != null }?.let { translatableText(st, it) } ?: return null
-    return LanguageTools.translation.identify(text)
+    return detectedLanguage(text)
 }
 
 @Composable
@@ -510,9 +514,13 @@ private fun TranslateSendSheet(
     var target by remember { mutableStateOf(start.second) }
     // An explicit source (picked now or last time) is used exactly; only a missing one is detected.
     var from by remember { mutableStateOf(start.first) }
+    // The detected source, shown while none is picked. It is no pick, so it doesn't translate again.
+    var detected by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<TranslatePreview?>(null) }
     var preview by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
+    // Apart from [working], so a translation that ends while a send runs can't offer Send again.
+    var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var always by remember { mutableStateOf(ctl.presetAlways && ctl.conversationId != null) }
     var attempt by remember { mutableStateOf(0) }
@@ -523,37 +531,39 @@ private fun TranslateSendSheet(
         if (target == null) target = ctl.conversationId?.let { latestIncomingLanguage(api, it) } ?: "en"
         ready = true
     }
-    LaunchedEffect(ready, target, from, attempt) {
+    // As composed: the effect above may set [ready] before this one first runs, which would translate twice.
+    val started = ready
+    LaunchedEffect(started, target, from, attempt) {
         val to = target ?: return@LaunchedEffect
-        if (!ready) return@LaunchedEffect
+        if (!started) return@LaunchedEffect
         error = null
         working = true
         val r = st.translatePreview(original, to, from)
         working = false
         result = r
         when (r) {
-            is TranslatePreview.Ready -> { preview = r.text; if (from == null) from = r.from }
-            is TranslatePreview.NeedsModels -> if (from == null) from = r.from
-            is TranslatePreview.Failed -> { preview = ""; if (from == null) from = r.from }
+            is TranslatePreview.Ready -> { preview = r.text; detected = r.from }
+            is TranslatePreview.NeedsModels -> detected = r.from
+            is TranslatePreview.Failed -> { preview = ""; detected = r.from }
         }
     }
 
     val running = st.translationDownload != null
     val r = result
     AlertDialog(
-        onDismissRequest = { if (!working && !running) onClose() },
+        onDismissRequest = { if (!working && !sending && !running) onClose() },
         title = { Text("Translate and send") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("From ", style = MaterialTheme.typography.bodyMedium)
-                    LanguagePicker(from, listOfNotNull(st.translationTarget(), "en", "sk")) { from = it; ctl.picked(it, null) }
+                    LanguagePicker(from ?: detected, listOfNotNull(st.translationTarget(), "en", "sk")) { from = it; ctl.picked(it, null) }
                     Text(" to ", style = MaterialTheme.typography.bodyMedium)
                     LanguagePicker(target, listOfNotNull(ctl.alwaysLang, ctl.lastLang, "sk", "en")) { target = it; ctl.picked(null, it) }
                 }
                 Spacer(Modifier.size(8.dp))
                 when {
-                    working -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    working || sending -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("Translating…")
@@ -591,10 +601,10 @@ private fun TranslateSendSheet(
         },
         confirmButton = {
             // Only a real translation can be sent; the original is never sent in its place.
-            TextButton(enabled = !working && r is TranslatePreview.Ready && preview.isNotBlank(), onClick = {
+            TextButton(enabled = !working && !sending && r is TranslatePreview.Ready && preview.isNotBlank(), onClick = {
                 val ok = r as? TranslatePreview.Ready ?: return@TextButton
                 val text = preview.trim()
-                working = true
+                sending = true
                 scope.launch {
                     try {
                         ctl.confirm(text, original, ok.from, ok.to, always, ok.engine)
@@ -605,12 +615,12 @@ private fun TranslateSendSheet(
                     } catch (e: Exception) {
                         error = e.message ?: "Sending failed"
                     } finally {
-                        working = false
+                        sending = false
                     }
                 }
             }) { Text("Send") }
         },
-        dismissButton = { TextButton(enabled = !working, onClick = onClose) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !working && !sending, onClick = onClose) { Text("Cancel") } },
     )
 }
 

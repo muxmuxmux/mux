@@ -73,6 +73,10 @@ type IMAP struct {
 	expunges []string
 	// stallNew makes new connections hang without a greeting, as an unreachable server.
 	stallNew bool
+	// stallSearch makes a SEARCH get no answer.
+	stallSearch bool
+	// longest is the length of the longest command line received.
+	longest int
 }
 
 // Msg is one message in All Mail.
@@ -426,6 +430,9 @@ func (c *fakeConn) readCommand() (string, error) {
 			return "", err
 		}
 		line = strings.TrimRight(line, "\r\n")
+		c.f.mu.Lock()
+		c.f.longest = max(c.f.longest, len(line))
+		c.f.mu.Unlock()
 		m := literalRe.FindStringSubmatch(line)
 		if m == nil {
 			b.WriteString(line)
@@ -635,6 +642,16 @@ func (c *fakeConn) run() {
 			c.f.mu.Unlock()
 			c.write(fmt.Sprintf("* STATUS %s (MESSAGES %d)\r\n%s OK status\r\n", strconv.Quote(name), n, tag))
 		case "SEARCH":
+			c.f.mu.Lock()
+			stalled := c.f.stallSearch
+			if stalled {
+				c.f.searches = append(c.f.searches, line)
+			}
+			c.f.mu.Unlock()
+			if stalled {
+				_, _ = io.Copy(io.Discard, c.r)
+				return
+			}
 			var since time.Time
 			for k := 0; k+1 < len(args); k++ {
 				if strings.EqualFold(args[k], "SINCE") {
@@ -1198,6 +1215,20 @@ func (f *IMAP) StallNewConnections(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stallNew = on
+}
+
+// StallSearches makes every SEARCH from now on hang without an answer.
+func (f *IMAP) StallSearches(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stallSearch = on
+}
+
+// LongestCommand is the length of the longest command line received.
+func (f *IMAP) LongestCommand() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.longest
 }
 
 // Conns counts open client connections.

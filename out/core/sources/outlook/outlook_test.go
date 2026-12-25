@@ -166,6 +166,20 @@ func TestRedeemRenewAndRotation(t *testing.T) {
 	if _, err = src.Token(true); !errors.Is(err, gmail.ErrAuthUnavailable) || errors.Is(err, gmail.ErrBadCredentials) {
 		t.Fatalf("unavailable: %v", err)
 	}
+	// Only Microsoft's own refusal is one: an answer without an OAuth error, or with a temporary one,
+	// keeps the account signed in.
+	for _, a := range []struct {
+		status int
+		answer map[string]any
+	}{
+		{403, map[string]any{}}, {200, map[string]any{}},
+		{400, map[string]any{"error": "temporarily_unavailable"}}, {400, map[string]any{"error": "server_error"}},
+	} {
+		f.set(a.status, a.answer)
+		if _, err = src.Token(true); !errors.Is(err, gmail.ErrAuthUnavailable) || errors.Is(err, gmail.ErrBadCredentials) {
+			t.Fatalf("answer %d %v: %v", a.status, a.answer, err)
+		}
+	}
 	if _, err = Renew(ctx, "http://127.0.0.1:1", f.clientID, "rt"); !errors.Is(err, gmail.ErrAuthUnavailable) {
 		t.Fatalf("unreachable: %v", err)
 	}

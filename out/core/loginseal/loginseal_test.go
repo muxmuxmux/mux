@@ -45,6 +45,9 @@ func (f *fakeSealer) Seal(loginID string, metadata []byte) ([]byte, error) {
 func (f *fakeSealer) Forget(loginID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failing {
+		return errors.New("secret store unavailable")
+	}
 	f.forgot = append(f.forgot, loginID)
 	delete(f.kept, loginID)
 	return nil
@@ -169,6 +172,14 @@ func TestSealedLoginWrites(t *testing.T) {
 	login.Metadata.(*meta).Secret = "s3cret-4"
 	if err = sealed.UserLogin.Update(ctx, login); err == nil {
 		t.Error("a failed seal still wrote")
+	}
+	// A login whose secrets cannot be dropped keeps its row, so removing it can be tried again and
+	// no secret outlives its login.
+	if err = sealed.UserLogin.Delete(ctx, "1"); err == nil || sealer.kept["1"] == "" {
+		t.Errorf("a failed forget still deleted the login: %v, kept %v", err, sealer.kept)
+	}
+	if m := storedMetadata(t, db, "sealed", "1"); m == "" {
+		t.Error("the login row is gone while its secrets are kept")
 	}
 	sealer.failing = false
 

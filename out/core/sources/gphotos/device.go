@@ -161,32 +161,44 @@ func NeedsLocation(ctx context.Context, st *store.Store, limit int) ([]DevicePho
 }
 
 // deviceMapPhotos are the phone's photos with a place for the Map that are not also Google Photos
-// photos (those show once, with their people): everyone's, or the ones linked to a person.
-func deviceMapPhotos(ctx context.Context, st *store.Store, personID int64, since int64, limit int) ([]PersonPhoto, error) {
+// photos (those show once, with their people): everyone's, or the ones linked to a person. With how
+// many there are in all.
+func deviceMapPhotos(ctx context.Context, st *store.Store, personID int64, since int64, limit int) ([]PersonPhoto, int, error) {
 	return deviceMapPhotosWhere(ctx, st, personID, since, "", nil, limit)
 }
 
 // deviceMapPhotosWhere is deviceMapPhotos narrowed by an extra clause (" AND …") and its arguments.
 func deviceMapPhotosWhere(ctx context.Context, st *store.Store, personID int64, since int64, extra string, extraArgs []any,
-	limit int) ([]PersonPhoto, error) {
+	limit int) ([]PersonPhoto, int, error) {
 	where, args := deviceMapFilter(personID, since)
-	where += extra
-	args = append(args, extraArgs...)
-	rows, err := st.DB.QueryContext(ctx, `SELECT d.uri, d.taken_ts, d.city, d.lat2, d.lon2 FROM most_device_photo d WHERE `+where+
-		` ORDER BY d.taken_ts DESC LIMIT ?`, append(args, limit)...)
+	return devicePhotosWhere(ctx, st, where+extra, append(args, extraArgs...), limit)
+}
+
+// devicePhotosWhere lists phone photos newest first, at most limit, with how many there are in all.
+func devicePhotosWhere(ctx context.Context, st *store.Store, where string, args []any, limit int) ([]PersonPhoto, int, error) {
+	rows, err := st.DB.QueryContext(ctx, `SELECT d.uri, d.taken_ts, d.city, COALESCE(d.lat2, 0), COALESCE(d.lon2, 0) FROM most_device_photo d WHERE `+where+
+		` ORDER BY d.taken_ts DESC LIMIT ?`, append(args[:len(args):len(args)], limit)...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []PersonPhoto
 	for rows.Next() {
 		p := PersonPhoto{Source: devicePhotoSource, People: []PhotoPerson{}}
 		if err = rows.Scan(&p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	rows.Close()
+	total := len(out)
+	if total >= limit {
+		err = st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_device_photo d WHERE `+where, args...).Scan(&total)
+	}
+	return out, total, err
 }
 
 // Suggestion is a phone photo a person may be in, and why.
@@ -199,6 +211,7 @@ type Suggestion struct {
 
 const (
 	nearWindowMs = 3 * 3600 * 1000
+	chatWindowMs = 2 * 3600 * 1000
 	nearKm       = 25.0
 )
 
@@ -219,12 +232,20 @@ func (s sighting) pointed() bool {
 	return s.what == "photos" || s.what == "location" || s.what == "live"
 }
 
-// personSightings are where and when a person is known to have been: their Google Photos photos and
-// the phone calendar events they attend that have a place.
-func personSightings(ctx context.Context, st *store.Store, personID int64) ([]sighting, error) {
+// timeSpan is the time the photos to explain were taken in, in Unix milliseconds: sightings that
+// cannot reach it are not read.
+type timeSpan struct{ from, to int64 }
+
+// allTime leaves room to add the sightings' own margins.
+var allTime = timeSpan{math.MinInt64 / 2, math.MaxInt64 / 2}
+
+// personSightings are where and when a person is known to have been within span: their Google Photos
+// photos and the phone calendar events they attend that have a place.
+func personSightings(ctx context.Context, st *store.Store, personID int64, span timeSpan) ([]sighting, error) {
 	var out []sighting
 	rows, err := st.DB.QueryContext(ctx, `SELECT DISTINCT p.taken_ts, p.lat1, p.lon1, p.city FROM most_gphotos_photo p
-		WHERE p.lat1 IS NOT NULL AND p.id IN (`+personPhotosQuery+`)`, personID)
+		WHERE p.lat1 IS NOT NULL AND p.taken_ts BETWEEN ? AND ? AND p.id IN (`+personPhotosQuery+`)`,
+		span.from-nearWindowMs, span.to+nearWindowMs, personID)
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +258,10 @@ func personSightings(ctx context.Context, st *store.Store, personID int64) ([]si
 		}
 		s.from, s.to, s.what = ts-nearWindowMs, ts+nearWindowMs, "photos"
 		out = append(out, s)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
 	}
 	rows.Close()
 	erows, err := st.DB.QueryContext(ctx, `SELECT DISTINCT it.payload FROM most_item it JOIN most_item_identity ii ON ii.item_id = it.id
@@ -259,21 +284,25 @@ func personSightings(ctx context.Context, st *store.Store, personID int64) ([]si
 		if json.Unmarshal([]byte(payload), &e) != nil || e.Location == "" || e.Start == 0 {
 			continue
 		}
+		s := sighting{from: e.Start - 3600*1000, to: max(e.End, e.Start) + 3600*1000, what: "calendar"}
+		if s.to < span.from || s.from > span.to {
+			continue
+		}
 		place, ok := geo.Locate(e.Location)
 		if !ok {
 			continue
 		}
-		end := max(e.End, e.Start)
-		out = append(out, sighting{from: e.Start - 3600*1000, to: end + 3600*1000, city: place.Name, what: "calendar"})
+		s.city = place.Name
+		out = append(out, s)
 	}
 	if err = erows.Err(); err != nil {
 		return nil, err
 	}
-	locs, err := chatSightings(ctx, st, personID)
+	locs, err := chatSightings(ctx, st, personID, span)
 	if err != nil {
 		return nil, err
 	}
-	trips, err := trackingSightings(ctx, st, personID)
+	trips, err := trackingSightings(ctx, st, personID, span)
 	if err != nil {
 		return nil, err
 	}
@@ -282,13 +311,14 @@ func personSightings(ctx context.Context, st *store.Store, personID int64) ([]si
 
 // chatSightings are the locations a person shared in chats: a static one counts for 2 hours either
 // side of when it was sent; a live one from its start to its last update (location-sharing.md).
-func chatSightings(ctx context.Context, st *store.Store, personID int64) ([]sighting, error) {
+func chatSightings(ctx context.Context, st *store.Store, personID int64, span timeSpan) ([]sighting, error) {
+	// "+" keeps the person's messages, not every message up to then, as what is read.
 	rows, err := st.DB.QueryContext(ctx, `SELECT it.ts, it.payload,
 			COALESCE((SELECT l.ts FROM most_item l WHERE l.relates_to = it.native_id AND l.relation_type = ?), 0),
 			COALESCE((SELECT CAST(l.payload AS TEXT) FROM most_item l WHERE l.relates_to = it.native_id AND l.relation_type = ?), '')
 		FROM most_item it JOIN most_person_identity pi ON pi.identity_id = it.sender_identity_id
-		WHERE pi.person_id = ? AND it.kind = 'message' AND it.relation_type = '' AND it.payload LIKE '%m.location%'`,
-		store.RelationLive, store.RelationLive, personID)
+		WHERE pi.person_id = ? AND +it.ts <= ? AND it.kind = 'message' AND it.relation_type = '' AND it.payload LIKE '%m.location%'`,
+		store.RelationLive, store.RelationLive, personID, span.to+chatWindowMs)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +354,7 @@ func chatSightings(ctx context.Context, st *store.Store, personID int64) ([]sigh
 			}
 			continue
 		}
-		out = append(out, sighting{from: ts - 2*3600*1000, to: ts + 2*3600*1000, lat: lat, lon: lon, what: "location"})
+		out = append(out, sighting{from: ts - chatWindowMs, to: ts + chatWindowMs, lat: lat, lon: lon, what: "location"})
 	}
 	return out, rows.Err()
 }
@@ -332,7 +362,7 @@ func chatSightings(ctx context.Context, st *store.Store, personID int64) ([]sigh
 // trackingSightings are the Tracking chats (flights, trains, hotels, events) the person shares with
 // the user: they are named among its passengers, or one of its emails or messages came from or went
 // to them. Each counts in its place from 3 hours before it starts to 3 hours after it ends.
-func trackingSightings(ctx context.Context, st *store.Store, personID int64) ([]sighting, error) {
+func trackingSightings(ctx context.Context, st *store.Store, personID int64, span timeSpan) ([]sighting, error) {
 	var name string
 	if err := st.DB.QueryRowContext(ctx, `SELECT display_name FROM most_person WHERE id = ?`, personID).Scan(&name); err != nil {
 		return nil, nil
@@ -343,7 +373,8 @@ func trackingSightings(ctx context.Context, st *store.Store, personID int64) ([]
 				WHERE it.native_id = s.item_native_id AND (it.sender_identity_id = pi.identity_id
 				OR EXISTS (SELECT 1 FROM most_item_identity ii WHERE ii.item_id = it.id AND ii.identity_id = pi.identity_id)))
 		FROM most_tracking t JOIN most_tracking_source s ON s.tracking_id = t.id
-		WHERE t.kind <> 'delivery' AND t.start_ts > 0`, personID)
+		WHERE t.kind <> 'delivery' AND t.start_ts > 0 AND t.start_ts <= ? AND MAX(t.end_ts, t.start_ts) >= ?`,
+		personID, span.to+nearWindowMs, span.from-nearWindowMs)
 	if err != nil {
 		return nil, err
 	}
@@ -447,11 +478,11 @@ func trackingPhrase(kind string) string {
 // Suggestions lists phone photos taken where and when a person was, newest first, leaving out the
 // ones already decided for them and the ones that are Google Photos photos of them.
 func Suggestions(ctx context.Context, st *store.Store, personID int64, limit int, loc *time.Location) ([]Suggestion, error) {
-	return suggest(ctx, st, personID, limit, loc, "")
+	return suggest(ctx, st, personID, limit, loc, "", allTime)
 }
 
-// suggest is Suggestions, for every phone photo or only the one at uri.
-func suggest(ctx context.Context, st *store.Store, personID int64, limit int, loc *time.Location, uri string) ([]Suggestion, error) {
+// suggest is Suggestions, for every phone photo or only the one at uri, which was taken within span.
+func suggest(ctx context.Context, st *store.Store, personID int64, limit int, loc *time.Location, uri string, span timeSpan) ([]Suggestion, error) {
 	if limit <= 0 {
 		limit = 30
 	}
@@ -462,7 +493,7 @@ func suggest(ctx context.Context, st *store.Store, personID int64, limit int, lo
 		}
 		return nil, err
 	}
-	sights, err := personSightings(ctx, st, personID)
+	sights, err := personSightings(ctx, st, personID, span)
 	if err != nil || len(sights) == 0 {
 		return []Suggestion{}, err
 	}
@@ -530,6 +561,15 @@ func suggest(ctx context.Context, st *store.Store, personID int64, limit int, lo
 
 // SuggestionsFor lists the people who may be in one phone photo, for the viewer.
 func SuggestionsFor(ctx context.Context, st *store.Store, uri string, loc *time.Location) ([]Suggestion, error) {
+	var known int
+	var span timeSpan
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(taken_ts), 0), COALESCE(MAX(taken_ts), 0) FROM most_device_photo
+		WHERE uri = ? AND lat2 IS NOT NULL`, uri).Scan(&known, &span.from, &span.to); err != nil {
+		return nil, err
+	}
+	if known == 0 {
+		return []Suggestion{}, nil // no such photo, or nobody can be placed near it
+	}
 	// Candidates: people with a Google Photos name or a calendar event; checked one by one.
 	rows, err := st.DB.QueryContext(ctx, `SELECT DISTINCT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
 		WHERE i.network = 'gphotos'
@@ -560,10 +600,14 @@ func SuggestionsFor(ctx context.Context, st *store.Store, uri string, loc *time.
 		}
 		ids = append(ids, id)
 	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
 	rows.Close()
 	out := []Suggestion{}
 	for _, id := range ids {
-		list, err := suggest(ctx, st, id, 1, loc, uri)
+		list, err := suggest(ctx, st, id, 1, loc, uri, span)
 		if err != nil {
 			return nil, err
 		}

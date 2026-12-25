@@ -2,6 +2,7 @@ package io.most.shared
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -168,10 +169,16 @@ class AppUpdateTest {
         var feedError: Exception? = null
         /** While set and open, a download does not finish. */
         var downloadGate: CompletableDeferred<Unit>? = null
+        /** While set and open, handing the file to the installer does not finish. */
+        var installGate: CompletableDeferred<Unit>? = null
+        /** Whether the installer session starts. */
+        var installStarts = true
         override fun installed() = installedApp
         override fun now() = clock
         override suspend fun install(automatic: Boolean): Boolean {
             installs++
+            installGate?.await()
+            if (!installStarts) return false
             sessions += AppUpdatePolicy.installSession(sdkInt, automatic)
             pendingReport = installerReports to automatic
             return true
@@ -423,6 +430,53 @@ class AppUpdateTest {
         g.downloadGate?.complete(Unit)
         download.join()
         assertEquals(AppUpdateState.Status.Ready, v.state.value.status)
+    }
+
+    @Test fun anInstallThatCannotStartLeavesInstallOfferedAfterItsScreenCloses() = runTest {
+        for (automatic in listOf(false, true)) {
+            val f = fakes()
+            val u = updater(f)
+            u.check()
+            f.installGate = CompletableDeferred()
+            f.installStarts = false
+            val caller = launch { if (automatic) u.autoInstall { idle() } else u.install() }
+            // The file is verified on another thread first.
+            u.state.first { it.status == AppUpdateState.Status.Installing }
+            caller.cancel()
+            runCurrent()
+            f.installGate?.complete(Unit)
+            caller.join()
+            assertEquals(1, f.installs)
+            assertEquals(AppUpdateState.Status.Ready, u.state.value.status, "automatic=$automatic")
+            assertNull(f.autoInstalling)
+        }
+    }
+
+    @Test fun tappingInstallTwiceStartsOneInstallerSession() = runTest {
+        val f = fakes()
+        val u = updater(f)
+        u.check()
+        val taps = List(2) { launch { u.install() } }
+        taps.forEach { it.join() }
+        assertEquals(1, f.installs)
+        assertEquals(AppUpdateState.Status.Installing, u.state.value.status)
+    }
+
+    @Test fun aDownloadClearedFromTheCacheIsOfferedForDownloadAgain() = runTest {
+        for (automatic in listOf(false, true)) {
+            val f = fakes()
+            val u = updater(f)
+            u.check()
+            assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+            f.file = null
+            f.metered = true
+            if (automatic) u.autoInstall { idle() } else u.install()
+            assertEquals(AppUpdateState.Status.Available, u.state.value.status, "automatic=$automatic")
+            assertTrue(u.state.value.metered)
+            assertEquals(0, f.installs)
+            u.download()
+            assertEquals(AppUpdateState.Status.Ready, u.state.value.status)
+        }
     }
 
     // Automatic installs (apps.md "Direct Android updates").

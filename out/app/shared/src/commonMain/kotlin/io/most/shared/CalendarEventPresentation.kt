@@ -208,7 +208,7 @@ internal fun CalendarEventDetailContent(api: Api, detail: CalendarEventDetail) {
     val occasion = remember(event.title, event.eventType) {
         if (event.eventType == "birthday") EventOccasion.Birthday else calendarOccasion(event.title)
     }
-    val payload = detail.avatarItem?.eventPayload()
+    val payload = remember(detail.avatarItem) { detail.avatarItem?.eventPayload() }
     val participants = remember(event.organizer, detail.details) { calendarParticipants(event.organizer, detail.details) }
     val contacts = rememberCalendarParticipantContacts(api, event.key, participants, detail.avatarItem)
     val members = remember(participants, contacts) { calendarParticipantFaces(participants, contacts) }

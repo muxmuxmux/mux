@@ -134,3 +134,49 @@ func TestFeedRecurrenceMonthlyAndYearlyRules(t *testing.T) {
 		}
 	}
 }
+
+// An occurrence whose local time a clock change skips takes place at the offset from before the
+// change, and a time that happens twice is the first one (calendar-meetings.md, Calendars by link).
+func TestFeedOccurrencesAcrossClockChanges(t *testing.T) {
+	const layout = "2006-01-02T15:04Z07:00"
+	event := func(lines ...string) []byte {
+		return []byte(strings.Join(append(append([]string{"BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:fixture-clock", "SUMMARY:Backup"}, lines...),
+			"END:VEVENT", "END:VCALENDAR"), "\r\n"))
+	}
+	for name, test := range map[string]struct {
+		zone  string
+		lines []string
+		want  string
+	}{
+		"skipped daily": {"America/New_York", []string{"DTSTART;TZID=America/New_York:20260307T023000", "DURATION:PT1H", "RRULE:FREQ=DAILY;COUNT=3"},
+			"2026-03-07T02:30-05:00/03:30 2026-03-08T03:30-04:00/04:30 2026-03-09T02:30-04:00/03:30"},
+		"skipped weekly": {"America/New_York", []string{"DTSTART;TZID=America/New_York:20260301T023000", "DURATION:PT1H", "RRULE:FREQ=WEEKLY;COUNT=3"},
+			"2026-03-01T02:30-05:00/03:30 2026-03-08T03:30-04:00/04:30 2026-03-15T02:30-04:00/03:30"},
+		"skipped and excluded": {"America/New_York", []string{"DTSTART;TZID=America/New_York:20260307T023000", "DURATION:PT1H", "RRULE:FREQ=DAILY;COUNT=3",
+			"EXDATE;TZID=America/New_York:20260308T023000"},
+			"2026-03-07T02:30-05:00/03:30 2026-03-09T02:30-04:00/03:30"},
+		"repeated": {"Europe/Berlin", []string{"DTSTART;TZID=Europe/Berlin:20261024T023000", "DURATION:PT15M", "RRULE:FREQ=DAILY;COUNT=3"},
+			"2026-10-24T02:30+02:00/02:45 2026-10-25T02:30+02:00/02:45 2026-10-26T02:30+01:00/02:45"},
+		"all day without a midnight": {"Africa/Cairo", []string{"DTSTART;VALUE=DATE:20260423", "RRULE:FREQ=DAILY;COUNT=3"},
+			"2026-04-23T00:00+02:00/01:00 2026-04-24T01:00+03:00/00:00 2026-04-25T00:00+03:00/00:00"},
+		"one all-day date without a midnight": {"Africa/Cairo", []string{"DTSTART;VALUE=DATE:20260424", "DTEND;VALUE=DATE:20260425"},
+			"2026-04-24T01:00+03:00/00:00"},
+	} {
+		loc, err := time.LoadLocation(test.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := Parse(context.Background(), event(test.lines...), time.Date(2026, 6, 1, 0, 0, 0, 0, loc), loc)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var got []string
+		for _, o := range found {
+			got = append(got, time.UnixMilli(o.Start).In(loc).Format(layout)+"/"+time.UnixMilli(o.End).In(loc).Format("15:04"))
+		}
+		if strings.Join(got, " ") != test.want {
+			t.Errorf("%s:\n got %s\nwant %s", name, strings.Join(got, " "), test.want)
+		}
+	}
+}

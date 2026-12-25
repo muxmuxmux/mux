@@ -129,9 +129,8 @@ fun rememberPersonMoments(api: Api, personId: Long): List<GraphMoment> {
     val on = LocalGraph.current?.state == "on"
     LaunchedEffect(personId, on) {
         if (!on) { moments = emptyList(); return@LaunchedEffect }
-        moments = runCatching { api.graphMoments(personId) }.getOrDefault(emptyList())
-        api.client.events.collect {
-            if (it.type() == "graph.changed") moments = runCatching { api.graphMoments(personId) }.getOrDefault(moments)
+        readNowAndOnEvents(api, { it.type() == "graph.changed" }) {
+            try { moments = api.graphMoments(personId) } catch (e: Exception) { e.rethrowCancellation() }
         }
     }
     return moments

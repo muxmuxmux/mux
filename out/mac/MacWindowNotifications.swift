@@ -40,8 +40,9 @@ func muxWindowNotificationsRequest() -> Bool {
 
 @_cdecl("mux_window_notifications_submit")
 func muxWindowNotificationsSubmit(_ encoded: UnsafePointer<CChar>, _ socketPath: UnsafePointer<CChar>) {
-    guard let request = MacWindowNotificationRoute.decode(String(cString: encoded)),
-          muxWindowNotificationsPrepare() else {
+    let decoded = MacWindowNotificationRoute.decode(String(cString: encoded))
+    guard let request = decoded, muxWindowNotificationsPrepare() else {
+        if let decoded { MacRequestPictures.discard(decoded) }
         previewOutcomes.record(false, .handoffInvalid)
         return
     }

@@ -83,7 +83,8 @@ func (c *Core) publicHandleBatch(ctx context.Context, target directory.Target, i
 	if _, err := c.Store.SourceStateJSON(ctx, account, publicHandleBatchKey, &st); err != nil {
 		return 0, err
 	}
-	day := now.Local().Format("2006-01-02")
+	// The device's day: Go's local zone is UTC on Android.
+	day := now.In(c.location()).Format("2006-01-02")
 	if st.Day != day {
 		st = publicHandleBatchState{Day: day, Last: st.Last}
 	}

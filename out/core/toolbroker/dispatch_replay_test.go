@@ -175,3 +175,43 @@ func TestWriteRechecksAuthorizationAfterPrepare(t *testing.T) {
 		})
 	}
 }
+
+// Operations of ended sessions are forgotten, while a live session keeps its own however old, so a
+// repeated request_id can never run twice.
+func TestEndedSessionsLeaveNoOperations(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	writes := 0
+	live := openSyntheticWrite(t, f.b, Policy{GroupSend: DecisionAllow}, nil, func(*Call) (*Result, error) {
+		writes++
+		return &Result{}, nil
+	})
+	open := func(id string) Principal {
+		t.Helper()
+		p, err := f.b.Open(Session{ID: id, Source: SourceMCPClient, Grant: Grant{Profiles: []string{"p1"},
+			Scopes: []Scope{ScopeChatSend}, Policy: Policy{GroupSend: DecisionAllow}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	ended := open("ended")
+	for _, p := range []Principal{live, ended} {
+		if r := f.b.Invoke(ctx, p, syntheticWrite, syntheticArgs, ""); r.Error != nil {
+			t.Fatal(r.Error)
+		}
+	}
+	f.b.Close(ended)
+	open("soon after")
+	if n := len(f.b.Proposals(ended.SessionKey())); n != 1 {
+		t.Fatalf("a session that just ended has %d operations, want 1", n)
+	}
+	f.clk.add(30 * 24 * time.Hour)
+	open("later")
+	if n := len(f.b.Proposals(ended.SessionKey())); n != 0 {
+		t.Fatalf("an ended session still has %d operations", n)
+	}
+	if r := f.b.Invoke(ctx, live, syntheticWrite, syntheticArgs, ""); r.Error != nil || writes != 2 {
+		t.Fatalf("replay in a live session = %+v, writes %d", r.Error, writes)
+	}
+}

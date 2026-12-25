@@ -69,4 +69,14 @@ class AudioPcmWindowTest {
             values.forEach { buffer.putFloat(it) }
             buffer.flip()
         }
+
+    @Test
+    fun onlySpeechShorterThanTheBufferIsFilledWithSilence() {
+        assertEquals(9_000, silentFrames(3_000, 12_000))
+        assertEquals(1, silentFrames(11_999, 12_000))
+        assertEquals(0, silentFrames(12_000, 12_000))
+        assertEquals(0, silentFrames(60_000, 12_000))
+        // Nothing was spoken, so nothing is played.
+        assertEquals(0, silentFrames(0, 12_000))
+    }
 }

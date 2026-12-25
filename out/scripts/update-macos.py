@@ -74,7 +74,8 @@ def git(repo, *args):
 
 
 def signed(revision, repo):
-    status, fingerprint = git(repo, "show", "-s", "--format=%G? %GP", revision).split()
+    # An unsigned commit has no fingerprint field.
+    status, _, fingerprint = git(repo, "show", "-s", "--format=%G? %GP", revision).partition(" ")
     if status != "G" or not re.fullmatch(r"[0-9A-F]{40,64}", fingerprint):
         raise RuntimeError("Release commit must have a trusted Git signature")
     return fingerprint
@@ -225,7 +226,12 @@ def stored_schemas(bundle):
         finally:
             if host.poll() is None:
                 host.terminate()
-                host.wait(timeout=15)
+                try:
+                    host.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    # A leftover mux-host would look like an open app and hold every later update.
+                    host.kill()
+                    host.wait(timeout=15)
     dependencies = []
     for line in core_build_info(bundle).splitlines():
         fields = line.strip().split("\t")
@@ -929,6 +935,10 @@ class Updater:
             return
         try:
             target = self.stage_path(ref)
+            candidate = read_json(self.staged)
+            if candidate and candidate["ref"] == ref and running():
+                # The staged release waits for mux to exit. Everything below runs again before the swap.
+                return
             if signed(ref, repo) != settings["fingerprint"]:
                 raise RuntimeError("The local release ref does not match the approved signer")
             self.require_compatible_source(repo, installed["ref"], ref)
@@ -938,7 +948,6 @@ class Updater:
             require_signing(self.app, signing)
             self.slots.mkdir(mode=0o700, exist_ok=True)
             self.require_private(self.slots)
-            candidate = read_json(self.staged)
             if candidate and candidate["ref"] != ref:
                 self.discard_stage()
                 candidate = None

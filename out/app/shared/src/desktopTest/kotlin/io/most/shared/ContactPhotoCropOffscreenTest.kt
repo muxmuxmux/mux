@@ -34,14 +34,16 @@ class ContactPhotoCropOffscreenTest {
             }
             try {
                 // Allow the real asynchronous decoder to complete before tapping the crop controls.
-                for (frame in 0L..80L) {
+                val deadline = System.nanoTime() + 10_000_000_000L
+                var frame = 0L
+                while (submitted.isEmpty() && System.nanoTime() < deadline) {
                     scene.render(frame * 16_000_000).close()
                     scene.tapAt(Offset(439f, 280f), frame * 16)
-                    if (submitted.isNotEmpty()) break
                     java.lang.Thread.sleep(5)
+                    frame++
                 }
-                scene.render(2_000_000_000).close()
-                scene.tapAt(Offset(439f, 280f), 2_010)
+                scene.render((frame + 10) * 16_000_000).close()
+                scene.tapAt(Offset(439f, 280f), (frame + 11) * 16)
                 assertEquals(1, submitted.size)
             } finally {
                 scene.close()

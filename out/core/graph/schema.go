@@ -108,6 +108,12 @@ CREATE TABLE g_story_viewed (
 	expires_ts INTEGER NOT NULL
 );
 `,
+	// v4: a claim by the entity it names and a link by the claim it points to, which deleting
+	// entities and claims looks up.
+	`
+CREATE INDEX IF NOT EXISTS g_claim_object_idx ON g_claim(object);
+CREATE INDEX IF NOT EXISTS g_claim_link_to_idx ON g_claim_link(to_claim);
+`,
 }
 
 func upgrade(ctx context.Context, db *sql.DB) error {

@@ -285,6 +285,20 @@ class ArchiveScheduleTest {
         assertEquals(start, restarted.state.value.exportSchedule.lastSuccessAt)
     }
 
+    @Test fun anUnreachableFolderIsNoticedBeforeAnArchiveIsPrepared() = scenario { dir, scratch ->
+        val core = Core()
+        val provider = MacArchiveScheduleFolder(dir)
+        val unreachable = object : ArchiveScheduleFolder by provider {
+            override suspend fun entries(): List<ArchiveFolderEntry> = throw java.io.IOException("offline")
+        }
+        val scheduler = Scheduler(core, Store(ArchiveScheduleRecord(folder = dir.toString(),
+            exporting = ArchiveScheduleSlot(due = start))), scratch, unreachable, start)
+        scheduler.tick()
+        assertFalse("archive.current.export" in core.methods)
+        assertTrue("destination selection (io_error)" in scheduler.state.value.exportSchedule.message)
+        assertTrue(checkNotNull(scheduler.registeredWake) > start)
+    }
+
     @Test fun restartAdoptsAnAuthenticatedPublishedExportWithoutWritingAnother() = scenario { dir, scratch ->
         val core = Core()
         val path = dir.resolve("mux-interrupted.mux").toFile().apply { writeText("complete-archive") }

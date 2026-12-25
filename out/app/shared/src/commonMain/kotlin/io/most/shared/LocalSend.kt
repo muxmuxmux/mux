@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -161,6 +162,9 @@ fun localsendVisibility(s: LocalSendStatus): String = when {
     else -> "Not visible to nearby devices"
 }
 
+/** A device name field when the core's name goes from [shown] to [now]: it follows until the user edits it. */
+internal fun deviceNameField(field: String, shown: String?, now: String): String = if (field == shown.orEmpty()) now else field
+
 /** The device fingerprint of a LocalSend thread's native ID ("<account>/dev/<fingerprint>"), or "". */
 fun localsendDeviceOf(nativeId: String): String = nativeId.substringAfter("/dev/", "")
 
@@ -277,12 +281,13 @@ fun LocalSendSettingsSection(api: Api) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(api) {
-        try {
-            st = api.localsendStatus().also { alias = it.alias }
-        } catch (e: Exception) {
-            e.rethrowCancellation(); error = e.message
-        }
-        api.client.events.collect { evt -> localsendStateOf(evt)?.let { st = it; if (alias.isBlank()) alias = it.alias } }
+        api.client.events.onSubscription {
+            try {
+                st = api.localsendStatus().also { alias = it.alias }
+            } catch (e: Exception) {
+                e.rethrowCancellation(); error = e.message
+            }
+        }.collect { evt -> localsendStateOf(evt)?.let { alias = deviceNameField(alias, st?.alias, it.alias); st = it } }
     }
     fun run(block: suspend () -> LocalSendStatus) {
         busy = true
@@ -351,9 +356,10 @@ internal fun LocalSendHeaderChip(
         suspend fun loadNearby() {
             nearby = runCatching { api.localsendDevices() }.getOrDefault(emptyList()).any { it.fingerprint.equals(fingerprint, ignoreCase = true) }
         }
-        st = runCatching { api.localsendStatus() }.getOrNull()
-        loadNearby()
-        api.client.events.collect { evt ->
+        api.client.events.onSubscription {
+            st = runCatching { api.localsendStatus() }.getOrNull()
+            loadNearby()
+        }.collect { evt ->
             localsendStateOf(evt)?.let { st = it; loadNearby() }
             if (evt.type() == "localsend.devices") loadNearby()
         }
@@ -416,9 +422,10 @@ private fun ShareToLocalSendSheet(api: Api, payload: SharedPayload, onDone: () -
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(api) {
-        st = runCatching { api.localsendStatus() }.getOrNull()
-        devices = runCatching { api.localsendDevices() }.getOrDefault(emptyList())
-        api.client.events.collect { evt ->
+        api.client.events.onSubscription {
+            st = runCatching { api.localsendStatus() }.getOrNull()
+            devices = runCatching { api.localsendDevices() }.getOrDefault(emptyList())
+        }.collect { evt ->
             localsendStateOf(evt)?.let { st = it }
             if (evt.type() == "localsend.devices" || evt.type() == "localsend.state") devices = runCatching { api.localsendDevices() }.getOrDefault(devices)
         }

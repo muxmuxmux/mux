@@ -25,6 +25,9 @@ type Options struct {
 	ApprovalTTL time.Duration
 	// ApprovalWait bounds how long Invoke waits for the user's decision (default 5 minutes).
 	ApprovalWait time.Duration
+	// CallLimit bounds Mux's own work on one MCP client call: a read, or preparing an action
+	// (default 20 seconds). It counts neither the wait for the user nor a dispatched action.
+	CallLimit time.Duration
 	// AutoBlock, when set, returns why an action in an allowed group still needs the user's tap
 	// (a network that forbids automation, an Incognito chat), or "" to let it run. The action then
 	// gets a card, or approval_required in a background turn.
@@ -84,6 +87,9 @@ func New(opts Options) *Broker {
 	}
 	if opts.ApprovalWait <= 0 {
 		opts.ApprovalWait = 5 * time.Minute
+	}
+	if opts.CallLimit <= 0 {
+		opts.CallLimit = 20 * time.Second
 	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
@@ -155,6 +161,8 @@ func (b *Broker) Open(s Session) (Principal, error) {
 		running: make(chan struct{}, lim.Concurrent), readOnly: s.ReadOnly, matterThread: s.Source == SourceMuxAI && s.MatterThread, startedAt: b.opts.Now(), requests: map[string]string{}}
 	key := randomID(16)
 	b.mu.Lock()
+	// Every session passes here, so this bounds what ended ones leave behind without a timer.
+	b.forgetClosedLocked(ss.startedAt)
 	b.sessions[key] = ss
 	b.mu.Unlock()
 	b.audit(AuditEntry{Event: AuditOpened, Source: s.Source, SessionID: s.ID, Outcome: "ok"})
@@ -488,7 +496,8 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 	}
 
 	c := &Call{Tool: name, Source: ss.src, SessionID: ss.id, SessionStartedAt: ss.startedAt, Grant: grant, Profile: profile,
-		Args: args, RequestID: hdr.RequestID, b: b, epoch: epoch, key: p.key, now: b.opts.Now()}
+		Args: args, RequestID: hdr.RequestID, b: b, epoch: epoch, key: p.key, now: b.opts.Now(),
+		deadline: b.callDeadline(ss.src)}
 
 	if ref != "" {
 		r, op := b.executeRef(ctx, t, c, ref)
@@ -536,9 +545,11 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 	if !ss.reads.take(c.now) {
 		return fail(Errorf(ErrRateLimited, "read rate limit reached; retry later")), ss, profile, "", nil
 	}
-	r, err := safeRun(ctx, t.Run, c)
+	work, cancel := c.bounded(ctx)
+	defer cancel()
+	r, err := safeRun(work, t.Run, c)
 	if err != nil {
-		return fail(AsError(err)), ss, profile, "", nil
+		return fail(AsError(overtime(ctx, work, err))), ss, profile, "", nil
 	}
 	return r, ss, profile, "", nil
 }
@@ -547,7 +558,7 @@ func (b *Broker) invoke(ctx context.Context, p Principal, name string, args json
 // revalidation checks as an approved proposal.
 func (b *Broker) autoApprove(ctx context.Context, t *Tool, c *Call, ss *session, group Group, policyBlock uint64, explicitMatter, wait bool) (*Result, string) {
 	fail := func(e *Error) (*Result, string) { return &Result{Tool: t.Name, Error: e}, "" }
-	rv, err := safePrepare(ctx, t, c)
+	rv, err := b.prepare(ctx, t, c)
 	if err != nil {
 		return fail(AsError(err))
 	}

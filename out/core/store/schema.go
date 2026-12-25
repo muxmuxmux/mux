@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 76
+const schemaVersion = 78
 
 const providerFactRevisionVersion = 47
 
@@ -1257,6 +1257,18 @@ DROP TRIGGER IF EXISTS most_message_expiry_accept;`,
 		WHERE ` + channelThreadItemSQL + `;`,
 	// v77: add opted-in native Phone SMS to the existing Device Sync history stream.
 	deviceSyncNativeSMSSchema,
+	// v78: indexes for unsettled own messages, own messages without a read mark, photos without a
+	// size and a tracking source's message, whose lookups otherwise read a whole table or chat. The
+	// first repeats 'pending' because SQLite matches a partial index's condition term by term:
+	// the lookups for one status match the second branch, the lookup for both statuses the first.
+	`
+CREATE INDEX IF NOT EXISTS most_item_unsettled_idx ON most_item(account_id, ts)
+	WHERE from_me = 1 AND (send_status IN ('pending', 'retrying') OR send_status = 'pending');
+CREATE INDEX IF NOT EXISTS most_item_own_unread_idx ON most_item(conversation_id, ts)
+	WHERE from_me = 1 AND relation_type = '' AND send_status IN ('', 'sent', 'delivered');
+CREATE INDEX IF NOT EXISTS most_gphotos_photo_unsized_idx ON most_gphotos_photo(media_path) WHERE size = 0;
+CREATE INDEX IF NOT EXISTS most_tracking_source_item_idx ON most_tracking_source(item_native_id);
+`,
 }
 
 // personMarksSchema is the user-curated person marks, forgotten identities and the person action

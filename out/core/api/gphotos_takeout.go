@@ -268,6 +268,7 @@ func (c *Core) gphotosResume() (resumed int) {
 
 // gphotosSweeper sweeps expired hand-overs every hour while the core runs.
 func (c *Core) gphotosSweeper() {
+	defer c.gphotos.sweepWG.Done()
 	t := time.NewTicker(gphotosSweepEvery)
 	defer t.Stop()
 	for {

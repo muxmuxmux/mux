@@ -65,6 +65,9 @@ const (
 // StoryReceiptPermit confirms local policy and reserves the exact attempt immediately before a provider write.
 type StoryReceiptPermit func() bool
 
+// granted asks the permit. A missing permit refuses, so nothing is written without one.
+func (p StoryReceiptPermit) granted() bool { return p != nil && p() }
+
 // GraphHooks are Graph's reads and its one explicit write (Mark seen).
 type GraphHooks struct {
 	// TelegramStories lists the contacts' active stories with stories.getAllStories (a few pages at

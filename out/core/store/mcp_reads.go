@@ -82,8 +82,8 @@ func (s *Store) ItemsKeyset(ctx context.Context, q ItemPage) ([]*Item, error) {
 	where := []string{`it.conversation_id = ?`, `it.relation_type = ''`, EventSurfacedSQL}
 	args := []any{q.ConversationID, now()}
 	if q.BeforeTS != 0 || q.BeforeID != 0 {
-		where = append(where, `(it.ts < ? OR (it.ts = ? AND it.id < ?))`)
-		args = append(args, q.BeforeTS, q.BeforeTS, q.BeforeID)
+		where = append(where, `(it.ts, it.id) < (?, ?)`)
+		args = append(args, q.BeforeTS, q.BeforeID)
 	}
 	if q.SinceTS > 0 {
 		where = append(where, `it.ts >= ?`)

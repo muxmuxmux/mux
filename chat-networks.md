@@ -253,10 +253,11 @@ pending request, and only where the network's `TypingSend` capability is Yes. Ea
 - An indicator lasts the connector's timeout and ends early on a stop event or when the typer's
   message arrives. A network that sends no stop simply lets it expire.
 - The app sends "typing" at most every 4 seconds while the user types in the composer and
-  "stopped" after a 5 second pause or when the draft empties. Only the composer sends typing: no
-  automated, assistant, MCP or background flow does. Connectors whose network needs a repeat
-  repeat it themselves while typing lasts: Slack every 5 seconds, Discord every 10 seconds as its
-  own client does. X gets one notification per typing burst.
+  "stopped" after a 5 second pause, when the draft empties or when the user leaves the chat while
+  typing. Only the composer sends typing: no automated, assistant, MCP or background flow does.
+  Connectors whose network needs a repeat repeat it themselves while typing lasts: Slack every
+  5 seconds, Discord every 10 seconds as its own client does. X gets one notification per typing
+  burst.
 - Slack, Discord and X implement sending typing but leave `TypingNotifications` out of their room
   features. The core treats their chats as typing-capable (`typingWithoutRoomFeature`).
 
@@ -743,6 +744,11 @@ mautrix-meta exposes the rows through a read-only `PresenceObserver` on the conn
 WhatsApp connector sets the user *unavailable* when it connects, so mux sends *available* again
 after a reconnect while the app is in the foreground.
 
+A row kept in memory that reaches its expiry leaves the online tier at that moment. Core sets one
+in-process timer for the earliest expiry and announces the change when it fires. The timer runs only
+while Core is awake and never wakes the phone, so an expiry that passed during sleep is announced
+after the next wake.
+
 ## WhatsApp LIDs
 
 WhatsApp names some users by a LID (`lid-<n>` ghosts) instead of their phone JID, so one WhatsApp
@@ -873,7 +879,8 @@ A message that passes the rules above is then delivered by the profiles its conv
 - **Incoming calls** ignore schedules and quiet hours but follow **Off** and timed mutes: outside a
   schedule a call is delivered silently, so it is seen but not heard.
 - Schedules and quiet hours are wall-clock times in the phone's current time zone, which the app
-  tells the core at start and whenever it changes.
+  tells the core at start and whenever it changes. The core keeps the last zone it was told, and
+  uses it after a restart until the app reports again.
 
 ## Building connectors
 

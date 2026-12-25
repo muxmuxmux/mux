@@ -110,10 +110,27 @@ func (s *Store) ResolvePinKey(ctx context.Context, key string) (string, error) {
 	return "", nil
 }
 
+// pinResolver returns a resolver holding the threads the pinned rows name. A pin on a member of a
+// merged group names the group's thread, as every other row kept by a thread key does.
+func (s *Store) pinResolver(ctx context.Context, pins []*Pin) (*keyResolver, error) {
+	var keys []string
+	for _, p := range pins {
+		if p.Pinned {
+			keys = append(keys, p.Key)
+		}
+	}
+	r := s.resolver()
+	return r, r.prime(ctx, keys)
+}
+
 // PinnedThreads maps each pinned local thread ID to its position. Two pins that now name the same
 // thread (two pinned persons were merged) count once, at the earlier position.
 func (s *Store) PinnedThreads(ctx context.Context) (map[string]int, error) {
 	pins, err := s.ListPins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.pinResolver(ctx, pins)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +139,7 @@ func (s *Store) PinnedThreads(ctx context.Context) (map[string]int, error) {
 		if !p.Pinned {
 			continue
 		}
-		tid, err := s.ResolvePinKey(ctx, p.Key)
+		tid, err := r.resolve(ctx, p.Key)
 		if err != nil {
 			return nil, err
 		}
@@ -191,11 +208,15 @@ func (s *Store) UnpinThread(ctx context.Context, threadID string) error {
 	if err != nil {
 		return err
 	}
+	r, err := s.pinResolver(ctx, pins)
+	if err != nil {
+		return err
+	}
 	for _, p := range pins {
 		if !p.Pinned {
 			continue
 		}
-		tid, err := s.ResolvePinKey(ctx, p.Key)
+		tid, err := r.resolve(ctx, p.Key)
 		if err != nil {
 			return err
 		}
@@ -215,6 +236,10 @@ func (s *Store) ReorderPins(ctx context.Context, threadIDs []string) error {
 	if err != nil {
 		return err
 	}
+	resolver, err := s.pinResolver(ctx, pins)
+	if err != nil {
+		return err
+	}
 	order := map[string]int{}
 	for i, t := range threadIDs {
 		if _, ok := order[t]; !ok {
@@ -231,7 +256,7 @@ func (s *Store) ReorderPins(ctx context.Context, threadIDs []string) error {
 		if !p.Pinned {
 			continue
 		}
-		tid, err := s.ResolvePinKey(ctx, p.Key)
+		tid, err := resolver.resolve(ctx, p.Key)
 		if err != nil {
 			return err
 		}

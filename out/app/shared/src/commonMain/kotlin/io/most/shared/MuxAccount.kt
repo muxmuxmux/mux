@@ -75,6 +75,7 @@ internal fun MuxArchiveScreen(client: CoreClient, onBack: () -> Unit) {
                 onClick = {
                     if (host != null && !choosing) {
                         choosing = true
+                        importStatus = ""
                         scope.launch {
                             try {
                                 importFile = host.chooseImport()

@@ -2,6 +2,7 @@ package graph
 
 import (
 	"testing"
+	"time"
 
 	"most/core/store"
 )
@@ -53,5 +54,55 @@ func TestForgetIdentitiesDeletesClaims(t *testing.T) {
 	}
 	if n := len(f.cards(KindBirthday)); n != 0 {
 		t.Fatal("forgotten identity still has a card")
+	}
+}
+
+// TestForgetIdentitiesDeletesObservations: Forget takes the observations only that person is in,
+// with a claim or without, keeps those that others are in too, and lets the person be learned again.
+func TestForgetIdentitiesDeletesObservations(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "card", "androidcontacts/device/a", "whatsapp/alice", "email/alice@example.com")
+	f.person("Bob", "card", "androidcontacts/device/b", "whatsapp/bob", "email/bob@example.com")
+	day := f.now.Add(-48 * time.Hour)
+	f.msg("dm-alice", []string{"whatsapp/alice"}, "whatsapp/alice", "I just moved to Lisbon", day)
+	f.msg("dm-bob", []string{"whatsapp/bob"}, "whatsapp/bob", "I just moved to Vienna", day)
+	f.on()
+	f.scan()
+	f.ingest(birthdayCard("a", "1988-11-25"), birthdayCard("b", "1988-11-26"))
+	if _, err := f.g.storeFeed(f.ctx, "https://example.com/cal.ics", "example.com", []icsEvent{{UID: "club", Title: "Reading club",
+		Start: f.now.Add(24 * time.Hour).UnixMilli(), Attendees: []string{"alice@example.com", "bob@example.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+	story := func(identity string) InstagramStory {
+		return InstagramStory{Author: identity, Identity: identity, Story: Story{Key: "ig:" + identity, TS: f.now.UnixMilli(),
+			Expire: f.now.Add(time.Hour).UnixMilli(), Text: "Note"}}
+	}
+	if err := f.g.SaveInstagramStories(f.ctx, "instagram:1", []InstagramStory{story("101"), story("102")}, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_observation`); n != 7 {
+		t.Fatalf("%d observations before", n)
+	}
+	if err := f.g.ForgetIdentities(f.ctx, []string{"androidcontacts/device/a", "whatsapp/alice", "email/alice@example.com",
+		"instagram/101"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_observation`); n != 4 {
+		t.Fatalf("%d observations left, want Bob's card, message and story and the shared event", n)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_observation WHERE source_ref = 'androidcontacts/device/a' OR raw LIKE '%Lisbon%' OR source_ref = 'ig:101'`); n != 0 {
+		t.Fatalf("%d of the forgotten person's observations left", n)
+	}
+	cards := f.cards(KindEvent)
+	if len(cards) != 1 || len(cards[0].People) != 1 || cards[0].People[0].Name != "Bob" {
+		t.Fatalf("the shared event %+v", cards)
+	}
+	if n := len(f.cards(KindBirthday)); n != 1 {
+		t.Fatalf("%d birthdays left", n)
+	}
+	// They come back with the same card.
+	f.ingest(birthdayCard("a", "1988-11-25"), birthdayCard("b", "1988-11-26"))
+	if n := len(f.cards(KindBirthday)); n != 2 {
+		t.Fatalf("%d birthdays once they are back", n)
 	}
 }

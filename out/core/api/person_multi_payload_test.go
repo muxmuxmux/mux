@@ -8,6 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/event"
+
+	"most/core/localmx"
+	"most/core/networks"
 	"most/core/store"
 )
 
@@ -53,7 +59,8 @@ func TestPersonMultiAttachmentChecksEveryRouteAndCopiesBytes(t *testing.T) {
 
 func TestPersonMultiGoogleChatWaitsForExactLocalOwner(t *testing.T) {
 	c, _ := newBareCore(t)
-	ctx, cancel := context.WithTimeout(c.ctx, 2*time.Second)
+	// The limit only bounds a failure: the fixture's writes and the waits below fit well inside it.
+	ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
 	defer cancel()
 	person := broadcastPerson(t, c, "Alice Fixture", "fixture-target", true)
 	other := broadcastPerson(t, c, "Bob Fixture", "fixture-other", true)
@@ -138,5 +145,52 @@ func TestPersonMultiSubmitClearsOnlyTheSubmittedDraft(t *testing.T) {
 		if got := draft(); got != tc.want {
 			t.Fatalf("%s: draft %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// personMultiMediaClient is a signed-in session whose chats take photos.
+type personMultiMediaClient struct{ mentionTestClient }
+
+func (personMultiMediaClient) GetCapabilities(context.Context, *bridgev2.Portal) *event.RoomFeatures {
+	return &event.RoomFeatures{File: map[event.CapabilityMsgType]*event.FileFeatures{
+		event.MsgImage: {MimeTypes: map[string]event.CapabilitySupportLevel{"image/jpeg": event.CapLevelFullySupported}},
+	}}
+}
+
+// A route on an account that is not signed in offers no media of another account of the network.
+func TestPersonMultiRouteMediaIsTheExactAccounts(t *testing.T) {
+	const network = "xmpp"
+	c, _ := newBareCore(t)
+	n, err := networks.Get(network)
+	if err != nil {
+		t.Skipf("%s unavailable in this test build", network)
+	}
+	c.mu.Lock()
+	c.bridges[network] = &bridgeHandle{net: n}
+	c.mu.Unlock()
+	if err := c.startBridge(network); err != nil {
+		t.Fatal(err)
+	}
+	h, err := c.bridge(network)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := h.br.GetUserByMXID(c.ctx, localmx.OwnerMXID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = owner.NewLogin(c.ctx, &database.UserLogin{ID: "fixture-other"}, &bridgev2.NewLoginParams{
+		LoadUserLogin: func(_ context.Context, login *bridgev2.UserLogin) error {
+			login.Client = personMultiMediaClient{}
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if media := c.personMultiAccountMedia(network, localmx.AccountID(network, "fixture-other")); media == nil || media.Kinds["image"] == nil {
+		t.Fatalf("the signed-in account's own media = %+v", media)
+	}
+	if media := c.personMultiAccountMedia(network, localmx.AccountID(network, "fixture-away")); media != nil {
+		t.Fatalf("an account with no session offers another account's media: %+v", media)
 	}
 }

@@ -162,7 +162,8 @@ fun rememberUnsubscribe(api: Api, conv: Conversation?): UnsubscribeState? {
     val reloads = remember(conv.id) { mutableStateOf(0) }
     // Read again when the thread's latest email changes, so "still receiving" shows as mail arrives.
     LaunchedEffect(conv.id, conv.lastActivityTs, reloads.value) {
-        info.value = runCatching { api.unsubscribeInfo(conv.id) }.getOrNull()
+        // A failed read keeps what is known, so the menu and the status line stay.
+        try { info.value = api.unsubscribeInfo(conv.id) } catch (e: Exception) { e.rethrowCancellation() }
     }
     return remember(conv.id) { UnsubscribeState(api, conv.id, info, asking, error, reloads) }
 }

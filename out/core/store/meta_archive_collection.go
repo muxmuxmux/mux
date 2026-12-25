@@ -123,7 +123,10 @@ func (s *Store) metaArchiveCollection(ctx context.Context, owner, key, manifest 
 	}
 	id := FileImportAccountID(owner)
 	status, err := loadFileImportStatus(ctx, tx, id)
-	if err != nil || status.ExportState == "" {
+	if err != nil {
+		return FileArchiveHistory{}, err
+	}
+	if status.ExportState == "" {
 		return FileArchiveHistory{}, errors.New("Accept this export setup first")
 	}
 	row, err := archiveHistoryRow(ctx, tx, id, key)

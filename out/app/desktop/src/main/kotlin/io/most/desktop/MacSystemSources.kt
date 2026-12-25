@@ -13,6 +13,7 @@ import io.most.shared.SystemSourcesHook
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,6 +21,9 @@ import kotlinx.serialization.json.*
 import java.util.prefs.Preferences
 
 private val macSources = setOf("maccontacts", "maccalendar", "imessage", "macphotos")
+private val catchingUp = setOf("catching_up", "limited_catching_up", "waiting")
+private const val REFRESH_MS = 60_000L
+private const val CATCH_UP_MS = 2_000L
 
 internal class MacSystemSources(
     private val core: CoreClient, private val preferences: Preferences, private val scope: CoroutineScope,
@@ -174,13 +178,30 @@ internal class MacSystemSources(
         }
     }
 
-    suspend fun refresh() {
-        for (source in enabled.toList()) sync(source, false)
+    /**
+     * Reads every enabled source, then again a minute after that read ended, however long it took. A
+     * source still catching up or waiting for access is read every 2 seconds in between, without
+     * reading the others with it: Contacts and Calendar hand over their whole contents each time.
+     */
+    suspend fun follow() {
+        while (true) {
+            refresh()
+            val next = System.nanoTime() + REFRESH_MS * 1_000_000
+            while (refreshing() && System.nanoTime() < next) {
+                delay(CATCH_UP_MS)
+                refresh(catchingUpOnly = true)
+            }
+            delay(((next - System.nanoTime()) / 1_000_000).coerceAtLeast(0))
+        }
     }
 
-    fun refreshing(): Boolean = SystemSourcesHook.states.value.values.any {
-        it in setOf("catching_up", "limited_catching_up", "waiting")
+    suspend fun refresh(catchingUpOnly: Boolean = false) {
+        for (source in enabled.toList()) {
+            if (!catchingUpOnly || SystemSourcesHook.states.value[source] in catchingUp) sync(source, false)
+        }
     }
+
+    private fun refreshing(): Boolean = SystemSourcesHook.states.value.values.any { it in catchingUp }
 
     private suspend fun sync(source: String, request: Boolean) = locks.getValue(source).withLock {
         if (source !in enabled) return@withLock

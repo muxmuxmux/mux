@@ -339,6 +339,8 @@ func (n *Node[T]) admit(id, purpose string) *peerState {
 		return nil
 	}
 	peer.active.Add(1)
+	// A peer that reaches this device may be reachable again.
+	peer.retry = peerRetry{}
 	// The inviter may have attempted its initial pull before this peer stored
 	// reciprocal trust. Retry once when the peer first proves it is ready.
 	if !peer.acceptedHistory {
@@ -477,6 +479,7 @@ func (n *Node[T]) peerCallFrom(ctx context.Context, identity tls.Certificate, pe
 type peerRouteError struct {
 	status     string
 	dialFailed bool
+	cause      error // the transport's own error, which the message leaves out
 }
 
 func (e peerRouteError) Error() string { return ErrUnavailable.Error() }
@@ -488,6 +491,7 @@ func peerDialError(err error) error {
 	route := peerRouteError{
 		status:     peerDisconnected,
 		dialFailed: errors.As(err, &op) && op.Op == "dial",
+		cause:      err,
 	}
 	switch {
 	case errors.Is(err, ErrUntrusted):
@@ -498,8 +502,6 @@ func peerDialError(err error) error {
 		route.status = "peer_no_route"
 	case errors.As(err, &transport) && transport.Timeout():
 		route.status = "peer_timed_out"
-	case !route.dialFailed:
-		return ErrUnavailable
 	}
 	return route
 }

@@ -89,7 +89,10 @@ internal fun ArchivedChannelContent(api: Api, conversation: Conversation, onBack
                         olderFailed = false
                         scope.launch {
                             try {
-                                val older = api.items(conversation.id, rows.firstOrNull()?.ts ?: 0)
+                                // Imported messages often share a time: the first row's ID keeps the page from skipping any.
+                                val first = rows.firstOrNull()
+                                val older = if (first == null) api.items(conversation.id)
+                                else api.olderChannelItems(conversation.id, first, limit = 50, profileId = null)
                                 rows = (older + rows).distinctBy { it.id }
                                 hasOlder = older.size >= 50
                             } catch (e: Exception) {

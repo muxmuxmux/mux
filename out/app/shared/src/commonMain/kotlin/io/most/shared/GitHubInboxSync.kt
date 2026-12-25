@@ -35,6 +35,7 @@ internal fun GitHubInboxSyncControls(api: Api, accountId: String? = null) {
     var open by remember(accountId) { mutableStateOf(false) }
     var busy by remember(accountId) { mutableStateOf(false) }
     var error by remember(accountId) { mutableStateOf("") }
+    var loadError by remember(accountId) { mutableStateOf("") }
     var requested by remember(accountId) { mutableStateOf(false) }
 
     suspend fun load() {
@@ -42,15 +43,15 @@ internal fun GitHubInboxSyncControls(api: Api, accountId: String? = null) {
             state = api.client.request("github.inbox_sync", buildJsonObject {
                 if (accountId != null) put("account_id", accountId)
             })
+            loadError = ""
         } catch (e: Exception) {
             e.rethrowCancellation()
-            error = e.message.orEmpty()
+            loadError = e.message.orEmpty()
         }
     }
 
     LaunchedEffect(api, accountId) {
-        load()
-        api.client.events.collect { if (it.type() == "github.inbox_sync.changed") load() }
+        readNowAndOnEvents(api, { it.type() == "github.inbox_sync.changed" }) { load() }
     }
 
     fun call(method: String, mode: String? = null) {
@@ -82,7 +83,7 @@ internal fun GitHubInboxSyncControls(api: Api, accountId: String? = null) {
         }
     }
     if (requested) Text("Inbox sync requested.", style = MaterialTheme.typography.bodySmall)
-    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+    error.ifBlank { loadError }.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
     if (open) {
         val modes = listOf("provider_default", "weekly", "on_demand", "off")

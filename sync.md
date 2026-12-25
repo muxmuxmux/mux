@@ -25,6 +25,10 @@ and skips the other datasets on that address. A later scheduled, manual or recov
 resumes from the existing cursors and retries pending messages. Errors from an individual
 dataset on a reachable device leave the other datasets eligible to sync.
 
+Scheduled checks run once a minute. While a peer's TCP connection keeps failing to open, the wait
+doubles after each failure, up to 10 minutes. Opening Mux, a network change on Android, a manual
+sync, sending a direct Mux message, or hearing from that device restores the usual check.
+
 On Android, automatic invitation address selection uses eligible private addresses from the
 system's currently connected local networks. You can also enter a local address manually.
 

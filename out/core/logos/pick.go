@@ -1,8 +1,10 @@
 package logos
 
 import (
+	"reflect"
 	"sort"
 	"strings"
+	"sync"
 
 	"most/core/store"
 )
@@ -22,8 +24,26 @@ type State struct {
 	// DomainPersons counts the distinct persons with an email address on each organisational domain.
 	DomainPersons map[string]int
 	// DomainPersonal counts, per organisational domain, the distinct personal persons (sender-logos.md
-	// "The domain heuristic") with an email address on it.
+	// "The domain heuristic") with an email address on it. A new count is a new map: its skeletons
+	// are kept.
 	DomainPersonal map[string]int
+
+	skeletonsMu sync.Mutex
+	skeletonsOf map[string]int // the DomainPersonal that skeletons was read from
+	skeletons   []knownDomain
+}
+
+// lookalike is Lookalike among the domains of the user's personal persons. It reads those domains
+// once: a rebuild asks this for every person.
+func (s *State) lookalike(domain string) string {
+	return lookalike(domain, s.DomainPersonal, func(known map[string]int) []knownDomain {
+		s.skeletonsMu.Lock()
+		defer s.skeletonsMu.Unlock()
+		if s.skeletonsOf == nil || reflect.ValueOf(s.skeletonsOf).Pointer() != reflect.ValueOf(known).Pointer() {
+			s.skeletons, s.skeletonsOf = knownSkeletons(known), known
+		}
+		return s.skeletons
+	})
 }
 
 // Favicon eligibility reasons.
@@ -70,7 +90,7 @@ func (s *State) unauthenticatedSender(addrs []string, domain string) bool {
 // may show the domain's website icon: the domain itself is authenticated, none of their addresses
 // there sent unauthenticated mail, and it is no lookalike of a domain the user knows.
 func (s *State) RecipientIconAllowed(addrs []string, domain string) bool {
-	return s.domainAuthenticated(domain) && !s.unauthenticatedSender(addrs, domain) && Lookalike(domain, s.DomainPersonal) == ""
+	return s.domainAuthenticated(domain) && !s.unauthenticatedSender(addrs, domain) && s.lookalike(domain) == ""
 }
 
 // PersonLogos is what a person can show as a sender logo.
@@ -172,7 +192,7 @@ func (s *State) RecipientWebsiteDomain(addrs []string, personal bool) string {
 		return ""
 	}
 	if s.senderIconAuthenticated(addrs, domains[0]) {
-		if Lookalike(domains[0], s.DomainPersonal) == "" {
+		if s.lookalike(domains[0]) == "" {
 			return domains[0]
 		}
 		return ""
@@ -292,7 +312,7 @@ func (s *State) ForPerson(addrs []string, personal bool) PersonLogos {
 	case !s.senderIconAuthenticated(addrs, domains[0]) &&
 		!(recipient && s.domainAuthenticated(domains[0]) && !s.unauthenticatedSender(addrs, domains[0])):
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconUnauthenticated
-	case Lookalike(domains[0], s.DomainPersonal) != "":
+	case s.lookalike(domains[0]) != "":
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconLookalike
 	default:
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconEligible

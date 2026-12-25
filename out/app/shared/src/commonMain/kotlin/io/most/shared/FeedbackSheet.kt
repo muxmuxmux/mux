@@ -228,6 +228,8 @@ private fun FeedbackSheet(api: Api, request: FeedbackRequest, diagnostics: (susp
             actions = {
                 TextButton(enabled = inputs != null && !sending, onClick = {
                     val base = inputs ?: return@TextButton
+                    // The button only turns off on the next frame, so a second tap before it must not open a second email.
+                    if (sending) return@TextButton
                     sending = true
                     status = null
                     scope.launch {

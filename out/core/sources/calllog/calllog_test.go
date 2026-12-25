@@ -170,3 +170,26 @@ func TestSyncCallLog(t *testing.T) {
 		t.Errorf("account: %+v", acc)
 	}
 }
+
+// A number whose newest call was deleted on the phone sorts by the newest call it still has.
+func TestDeletedCallMovesActivityBack(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	now := time.UnixMilli(1_800_000_000_000)
+	o := Options{Store: s, Region: "CA", Now: func() time.Time { return now }}
+	older := now.Add(-48 * time.Hour).UnixMilli()
+	calls := []Call{
+		{ID: 1, Number: "613 555 0100", Type: TypeIncoming, Date: older, Duration: 5},
+		{ID: 2, Number: "613 555 0100", Type: TypeOutgoing, Date: now.Add(-time.Hour).UnixMilli(), Duration: 5},
+	}
+	if _, err := Sync(ctx, o, calls, true); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := Sync(ctx, o, calls[:1], true); err != nil || res.Removed != 1 {
+		t.Fatalf("full sync: %+v, %v", res, err)
+	}
+	id, _, _ := s.ConversationIDByNativeID(ctx, "androidcalllog/+16135550100")
+	if c, _ := s.GetConversation(ctx, id); c == nil || c.LastActivityTS != older {
+		t.Errorf("conversation after the deletion: %+v", c)
+	}
+}

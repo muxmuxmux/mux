@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -106,6 +108,19 @@ suspend fun Api.peopleDirectory(
     put("origins", JsonArray(origins.map { JsonPrimitive(it) }))
 })
 
+/** What the directory's shown rows answer; a page of one question never joins the rows of another. */
+private data class DirectoryCriteria(
+    val query: String, val everyone: Boolean, val networks: List<String>, val origins: List<String>, val profileId: String,
+)
+
+private const val DirectoryPage = 100
+
+/** The most rows the core returns at once; it answers a larger limit with its default. */
+private const val DirectoryReloadMax = 500
+
+private suspend fun Api.peopleDirectory(c: DirectoryCriteria, offset: Int, limit: Int): List<PeopleRow> =
+    peopleDirectory(c.query, c.networks, c.origins, c.everyone || c.query.isNotBlank(), offset, limit, c.profileId)
+
 /** The directory's "how they are known" chips (views.md "People directory"). */
 private val originChips = listOf(
     "chat" to "Chats", "card" to "Address book", "connections" to "Friends and connections",
@@ -133,7 +148,8 @@ fun PeopleDirectoryScreen(
     val origins = remember { mutableStateListOf<String>() }
     var rows by remember { mutableStateOf<List<PeopleRow>>(emptyList()) }
     var statuses by remember { mutableStateOf<List<DirectoryStatus>>(emptyList()) }
-    var reloadKey by remember { mutableStateOf(0) }
+    val refresh = remember(api) { Channel<Unit>(CONFLATED) }
+    var loadedFor by remember { mutableStateOf<DirectoryCriteria?>(null) }
     var endReached by remember { mutableStateOf(false) }
     val selected = remember(api) { mutableStateListOf<PeopleRow>() }
     var error by remember { mutableStateOf<String?>(null) }
@@ -142,30 +158,49 @@ fun PeopleDirectoryScreen(
     val (_, live) = rememberPeopleSearch(api, query, "directory", profileId)
 
     LaunchedEffect(Unit) {
+        launch {
+            api.client.events.collect { evt -> if (evt.isPeopleEvent() || evt.type() == "directory.changed") refresh.trySend(Unit) }
+        }
         try { api.triggerDirectory("directory") } catch (e: Exception) { e.rethrowCancellation() }
-        api.client.events.collect { evt -> if (evt.isPeopleEvent() || evt.type() == "directory.changed") reloadKey++ }
     }
-    LaunchedEffect(query, everyone, networks.toList(), origins.toList(), reloadKey, profileId) {
+    val criteria = DirectoryCriteria(query, everyone, networks.toList(), origins.toList(), profileId)
+    LaunchedEffect(criteria) {
+        suspend fun load(limit: Int) {
+            try {
+                val first = api.peopleDirectory(criteria, 0, limit)
+                rows = first
+                endReached = first.size < limit
+                loadedFor = criteria
+                statuses = api.directoryStatus()
+                error = null
+            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+        }
         if (query.isNotBlank()) delay(250)
-        try {
-            rows = api.peopleDirectory(query, networks.toList(), origins.toList(), everyone || query.isNotBlank(), 0, 100, profileId)
-            endReached = rows.size < 100
-            statuses = api.directoryStatus()
-            error = null
-        } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+        load(DirectoryPage)
+        for (change in refresh) {
+            delay(400) // a burst of changes shares one read
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            refresh.tryReceive()
+            // As many rows as are shown, so a scrolled list keeps its place.
+            load(rows.size.coerceIn(DirectoryPage, DirectoryReloadMax))
+        }
     }
     val selectedIds = selected.map(PeopleRow::id)
     val directoryRows = retainedSearchRows(rows, selectedIds, selected, PeopleRow::id)
     val listState = rememberScopedListState(LocalProfiles.current?.switches ?: 0)
-    val nearEnd by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 } }
-    LaunchedEffect(nearEnd) {
-        if (!endReached && rows.isNotEmpty() && nearEnd >= directoryRows.size - 10) {
-            try {
-                val more = api.peopleDirectory(query, networks.toList(), origins.toList(), everyone || query.isNotBlank(), rows.size, 100, profileId)
-                endReached = more.size < 100
-                rows = rows + more.filter { m -> rows.none { it.id == m.id } }
-            } catch (e: Exception) { e.rethrowCancellation() }
-        }
+    val lastShown by remember(listState) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 } }
+    val nearEnd = lastShown >= directoryRows.size - 10
+    LaunchedEffect(nearEnd, rows, criteria) {
+        val shown = rows
+        if (!nearEnd || endReached || shown.isEmpty() || loadedFor != criteria) return@LaunchedEffect
+        try {
+            val more = api.peopleDirectory(criteria, shown.size, DirectoryPage)
+            // Rows reloaded meanwhile have their own next page.
+            if (rows !== shown) return@LaunchedEffect
+            endReached = more.size < DirectoryPage
+            val ids = shown.mapTo(HashSet()) { it.id }
+            rows = shown + more.filter { ids.add(it.id) }
+        } catch (e: Exception) { e.rethrowCancellation() }
     }
 
     Scaffold(topBar = {

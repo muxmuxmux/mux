@@ -21,7 +21,7 @@ protocol MacPhoneDevice {
     func open(_ app: URL) -> Bool
     /// Whether an installed voice exists for the language tag (or the default language).
     func hasLocalVoice(_ locale: String?) -> Bool
-    /// Speaks and blocks until done or stopped; returns "spoken", "stopped" or nil on failure.
+    /// Speaks and blocks until done or stopped; returns "spoken", "stopped" or nil without a voice.
     func speak(_ text: String, locale: String?) -> String?
     func stopSpeaking()
 }
@@ -32,6 +32,14 @@ struct MacNetworkPath {
     var wifi: Bool
     var wired: Bool
     var cellular: Bool
+}
+
+extension MacNetworkPath {
+    init(_ path: NWPath) {
+        self.init(satisfied: path.status == .satisfied, expensive: path.isExpensive,
+                  wifi: path.usesInterfaceType(.wifi), wired: path.usesInterfaceType(.wiredEthernet),
+                  cellular: path.usesInterfaceType(.cellular))
+    }
 }
 
 /// Mac tools served by the Swift host. The desktop app adds paste and photo selection, and asks
@@ -79,7 +87,7 @@ final class MacPhoneTools {
         case "phone.tts.speak":
             guard let text = args["text"] as? String, !text.isEmpty, text.count <= 500 else { return outcome("unavailable") }
             let locale = args["locale"] as? String
-            guard device.hasLocalVoice(locale), let status = device.speak(text, locale: locale) else { return outcome("unavailable") }
+            guard let status = device.speak(text, locale: locale) else { return outcome("unavailable") }
             return ok(["status": status])
         default:
             return outcome("unavailable")
@@ -117,11 +125,7 @@ final class MacPhoneTools {
 
 /// The real Mac device.
 final class SystemMacPhoneDevice: MacPhoneDevice {
-    private let speech = NSLock()
-    private var synthesizer: AVSpeechSynthesizer?
-    private var speechDone: DispatchSemaphore?
-    private var speechStatus = "spoken"
-    private var delegate: SpeechDelegate?
+    private let speech = MacSpeech()
 
     func powerSources() -> [[String: Any]] {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -137,9 +141,7 @@ final class SystemMacPhoneDevice: MacPhoneDevice {
         monitor.pathUpdateHandler = { path in
             lock.lock()
             if result == nil {
-                result = MacNetworkPath(satisfied: path.status == .satisfied, expensive: path.isExpensive,
-                                        wifi: path.usesInterfaceType(.wifi), wired: path.usesInterfaceType(.wiredEthernet),
-                                        cellular: path.usesInterfaceType(.cellular))
+                result = MacNetworkPath(path)
                 done.signal()
             }
             lock.unlock()
@@ -213,40 +215,84 @@ final class SystemMacPhoneDevice: MacPhoneDevice {
     func hasLocalVoice(_ locale: String?) -> Bool { voice(locale) != nil }
 
     func speak(_ text: String, locale: String?) -> String? {
-        guard let voice = voice(locale) else { return nil }
-        speech.lock()
-        let done = DispatchSemaphore(value: 0)
-        let synth = AVSpeechSynthesizer()
-        let delegate = SpeechDelegate { [weak self] stopped in
-            self?.speechStatus = stopped ? "stopped" : "spoken"
-            done.signal()
+        speech.speak { turn in
+            guard let voice = self.voice(locale) else { return nil }
+            let synth = AVSpeechSynthesizer()
+            let delegate = SpeechDelegate { stopped in turn.finish(stopped ? "stopped" : "spoken") }
+            synth.delegate = delegate
+            let utterance = AVSpeechUtterance(string: text)
+            utterance.voice = voice
+            return (begin: { synth.speak(utterance) },
+                    // Held until the turn ends, this also keeps the synthesizer's weak delegate alive.
+                    silence: { withExtendedLifetime(delegate) { _ = synth.stopSpeaking(at: .immediate) } })
         }
-        synth.delegate = delegate
-        self.delegate = delegate
-        synthesizer = synth
-        speechDone = done
-        speechStatus = "spoken"
-        speech.unlock()
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice
-        DispatchQueue.main.async { synth.speak(utterance) }
-        let finished = done.wait(timeout: .now() + 120) == .success
-        speech.lock()
-        defer {
-            synthesizer = nil
-            speechDone = nil
-            self.delegate = nil
-            speech.unlock()
-        }
-        if !finished { DispatchQueue.main.async { synth.stopSpeaking(at: .immediate) } }
-        return finished ? speechStatus : "stopped"
     }
 
-    func stopSpeaking() {
-        speech.lock()
-        let synth = synthesizer
-        speech.unlock()
-        DispatchQueue.main.async { synth?.stopSpeaking(at: .immediate) }
+    func stopSpeaking() { speech.stop() }
+}
+
+/// One spoken text. The first end wins, so a stop counts from the moment the turn exists, also
+/// before its voice starts.
+final class MacSpeechTurn {
+    private let lock = NSLock()
+    private let done = DispatchSemaphore(value: 0)
+    private var status: String?
+    private var silence: (() -> Void)?
+
+    /// Starts the voice unless the turn already ended. Runs on the queue that owns the voice.
+    fileprivate func start(_ begin: () -> Void, silence: @escaping () -> Void) {
+        let ended = lock.withLock { () -> Bool in
+            if status == nil { self.silence = silence }
+            return status != nil
+        }
+        if !ended { begin() }
+    }
+
+    /// Ends the turn once and answers what silences its voice, if that started.
+    @discardableResult
+    func finish(_ status: String) -> (() -> Void)? {
+        lock.withLock {
+            guard self.status == nil else { return nil }
+            self.status = status
+            let silence = self.silence
+            self.silence = nil
+            done.signal()
+            return silence
+        }
+    }
+
+    fileprivate func wait(_ timeout: DispatchTimeInterval) -> String? {
+        done.wait(timeout: .now() + timeout) == .success ? lock.withLock { status } : nil
+    }
+}
+
+/// Every turn that is starting or speaking. A stop ends them all.
+final class MacSpeech {
+    typealias Voice = (begin: () -> Void, silence: () -> Void)
+    private let queue: DispatchQueue
+    private let lock = NSLock()
+    private var turns: [MacSpeechTurn] = []
+
+    init(queue: DispatchQueue = .main) { self.queue = queue }
+
+    /// Blocks until the voice ends, a stop, or the timeout; nil when `voice` has none to offer.
+    func speak(timeout: DispatchTimeInterval = .seconds(120), voice: (MacSpeechTurn) -> Voice?) -> String? {
+        let turn = MacSpeechTurn()
+        lock.withLock { turns.append(turn) }
+        defer { lock.withLock { turns.removeAll { $0 === turn } } }
+        guard let offered = voice(turn) else { return nil }
+        queue.async { turn.start(offered.begin, silence: offered.silence) }
+        if let status = turn.wait(timeout) { return status }
+        end(turn)
+        return "stopped"
+    }
+
+    func stop() {
+        for turn in lock.withLock({ turns }) { end(turn) }
+    }
+
+    private func end(_ turn: MacSpeechTurn) {
+        if let silence = turn.finish("stopped") { queue.async(execute: silence) }
     }
 }
 

@@ -183,6 +183,10 @@ func (a *Account) applyRepoEvent(ctx context.Context, n *ghNotification, kind st
 	if err != nil {
 		return err
 	}
+	stored, err := json.Marshal(ts)
+	if err != nil {
+		return err
+	}
 	if ts.Notifications == nil {
 		ts.Notifications = map[string]*RepoNotification{}
 	}
@@ -228,13 +232,10 @@ func (a *Account) applyRepoEvent(ctx context.Context, n *ghNotification, kind st
 		rec.Synced = n.UpdatedAt
 	}
 	repoEventsTally(ts)
-	if err = a.saveThread(ctx, ref, ts); err != nil {
-		return err
-	}
 	if convID == 0 {
-		return nil
+		return a.saveThread(ctx, ref, ts)
 	}
-	return a.finishConversation(ctx, convID, ref, ts)
+	return a.settleThread(ctx, convID, ref, ts, stored)
 }
 
 // storeRepoItem inserts one repository event item; an item already stored is left as it is.
@@ -281,8 +282,9 @@ func repoEventsTally(ts *ThreadState) int {
 	return unread
 }
 
-// archiveRepoEvents marks done the notifications GitHub no longer lists and forgets old ones.
-func (a *Account) archiveRepoEvents(ctx context.Context, convID int64, ref store.GitHubThreadRef, ts *ThreadState, seen map[string]bool, now time.Time) error {
+// settleRepoEvents marks done the notifications GitHub no longer lists and forgets old ones. It
+// reports whether any changed.
+func settleRepoEvents(ts *ThreadState, seen map[string]bool, now time.Time) bool {
 	changed := false
 	for id, rec := range ts.Notifications {
 		updated, err := time.Parse(time.RFC3339, rec.UpdatedAt)
@@ -298,14 +300,7 @@ func (a *Account) archiveRepoEvents(ctx context.Context, convID int64, ref store
 		rec.Done, rec.Unread = true, false
 		changed = true
 	}
-	if !changed {
-		return nil
-	}
-	repoEventsTally(ts)
-	if err := a.saveThread(ctx, ref, ts); err != nil {
-		return err
-	}
-	return a.finishConversation(ctx, convID, ref, ts)
+	return changed
 }
 
 var errRepoEventsAction = errors.New("this action is not available for a repository's events")
@@ -319,29 +314,38 @@ func (a *Account) markRepoEventsRead(ctx context.Context, ref store.GitHubThread
 		if _, err := a.client.Do(ctx, Request{Method: http.MethodPatch, Path: "/notifications/threads/" + id}); err != nil {
 			return err
 		}
-		rec.Unread = false
-		if err := a.saveThread(ctx, ref, ts); err != nil {
+		if _, err := a.changeThread(ctx, ref, func(cur *ThreadState) {
+			if now := cur.Notifications[id]; now != nil && now.UpdatedAt == rec.UpdatedAt {
+				now.Unread = false
+			}
+			repoEventsTally(cur)
+		}); err != nil {
 			return err
 		}
 	}
-	repoEventsTally(ts)
-	return a.saveThread(ctx, ref, ts)
+	return nil
 }
 
-// doneRepoEvents marks each open notification with an item done on GitHub.
-func (a *Account) doneRepoEvents(ctx context.Context, ref store.GitHubThreadRef, ts *ThreadState) error {
+// doneRepoEvents marks each open notification with an item done on GitHub and returns the state
+// that leaves.
+func (a *Account) doneRepoEvents(ctx context.Context, ref store.GitHubThreadRef, ts *ThreadState) (*ThreadState, error) {
+	left := ts
 	for id, rec := range ts.Notifications {
 		if !rec.Shown || rec.Done {
 			continue
 		}
-		if _, err := a.client.Do(ctx, Request{Method: http.MethodDelete, Path: "/notifications/threads/" + id}); err != nil {
-			return err
+		_, err := a.client.Do(ctx, Request{Method: http.MethodDelete, Path: "/notifications/threads/" + id})
+		if err != nil {
+			return nil, err
 		}
-		rec.Done, rec.Unread = true, false
-		if err := a.saveThread(ctx, ref, ts); err != nil {
-			return err
+		if left, err = a.changeThread(ctx, ref, func(cur *ThreadState) {
+			if now := cur.Notifications[id]; now != nil {
+				now.Done, now.Unread = true, false
+			}
+			repoEventsTally(cur)
+		}); err != nil {
+			return nil, err
 		}
 	}
-	repoEventsTally(ts)
-	return nil
+	return left, nil
 }

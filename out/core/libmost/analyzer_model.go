@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -106,6 +108,30 @@ func installAnalyzerModel(dataDir string, source *os.File, sha string, size int6
 	return receiveAnalyzerModel(context.Background(), dataDir, io.NewSectionReader(source, 0, size+1), sha, size)
 }
 
+// analyzerProvisionPrefix names the temporary file a model is received into.
+const analyzerProvisionPrefix = ".provision-"
+
+// analyzerProvisions holds the names of the temporary files this process is writing.
+var analyzerProvisions sync.Map
+
+// sweepAnalyzerProvisions removes the partial models, over a gigabyte each, that a process stopped
+// during a download or a copy left behind. The caller's Core holds the data directory, so any file
+// this process is not writing has no writer.
+func sweepAnalyzerProvisions(dataDir string) {
+	fd, err := unix.Open(filepath.Join(dataDir, "analyzer"), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return
+	}
+	dir := os.NewFile(uintptr(fd), "analyzer directory")
+	defer dir.Close()
+	names, _ := dir.Readdirnames(-1)
+	for _, name := range names {
+		if _, writing := analyzerProvisions.Load(name); !writing && strings.HasPrefix(name, analyzerProvisionPrefix) {
+			_ = unix.Unlinkat(fd, name, 0)
+		}
+	}
+}
+
 func receiveAnalyzerModel(ctx context.Context, dataDir string, source io.Reader, sha string, size int64) error {
 	expected, err := hex.DecodeString(sha)
 	if err != nil || len(expected) != sha256.Size || !(analyzerModelDescriptor{SHA256: sha, SizeBytes: size}).sizeAllowed(runtime.GOOS) {
@@ -133,7 +159,9 @@ func receiveAnalyzerModel(ctx context.Context, dataDir string, source io.Reader,
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
 	}
-	name := ".provision-" + hex.EncodeToString(nonce[:])
+	name := analyzerProvisionPrefix + hex.EncodeToString(nonce[:])
+	analyzerProvisions.Store(name, true)
+	defer analyzerProvisions.Delete(name)
 	fd, err := unix.Openat(dir, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return err

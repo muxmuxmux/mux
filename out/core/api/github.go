@@ -31,6 +31,8 @@ type githubHandle struct {
 
 // githubRuntime is the core's GitHub state.
 type githubRuntime struct {
+	// startMu makes starting and stopping an account one step, so an account never has two workers.
+	startMu        sync.Mutex
 	pollSettingsMu sync.Mutex
 	mu             sync.Mutex
 	accounts       map[string]*githubHandle
@@ -73,6 +75,8 @@ func (c *Core) startGitHubAccounts() {
 // startGitHub (re)starts one account's polling.
 func (c *Core) startGitHub(accountID, login, token string) {
 	g := &c.github
+	g.startMu.Lock()
+	defer g.startMu.Unlock()
 	g.mu.Lock()
 	if g.accounts == nil {
 		g.accounts = map[string]*githubHandle{}
@@ -128,6 +132,8 @@ func (c *Core) startGitHub(accountID, login, token string) {
 
 func (c *Core) stopGitHub(accountID string) {
 	g := &c.github
+	g.startMu.Lock()
+	defer g.startMu.Unlock()
 	g.mu.Lock()
 	h := g.accounts[accountID]
 	delete(g.accounts, accountID)
@@ -487,6 +493,9 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 		c.mcpSetVisible(p.Visible)
 		c.batteryChanged()
 		if p.Visible {
+			if c.deviceSync != nil {
+				c.deviceSync.RetryUnreachable()
+			}
 			c.requestsOnOpen()
 			c.requestStoryRefresh()
 			c.offerAnalyzerOpportunity()
@@ -679,6 +688,10 @@ func (c *Core) removeGitHubSystemIdentities() {
 		}
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to look for GitHub system identities")
+		return
+	}
 	for _, id := range ids {
 		if err = c.Store.DeleteIdentity(ctx, id); err != nil {
 			c.log.Warn().Err(err).Msg("Failed to remove a GitHub system identity")
@@ -699,6 +712,9 @@ func (c *Core) removeGitHubSystemIdentities() {
 		}
 	}
 	krows.Close()
+	if krows.Err() != nil {
+		return
+	}
 	for _, d := range drop {
 		if err = c.Store.RemoveIdentityKey(ctx, d[0].(int64), "email", d[1].(string)); err == nil {
 			keys++

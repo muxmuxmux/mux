@@ -116,6 +116,8 @@ type mdnsNode struct {
 	peers map[string]*Peer // by lowercased instance name
 	// hosts maps a lowercased host FQDN to its addresses, which may arrive before the SRV record.
 	hosts map[string][]net.IP
+	// hostSeen is when an address of each host last arrived.
+	hostSeen map[string]time.Time
 	// lastAsk is when the node last asked for a peer's missing records; it asks at most once a
 	// second, however many packets arrive.
 	lastAsk time.Time
@@ -125,7 +127,7 @@ func newMDNSNode(conn PacketConn, self Service, log zerolog.Logger, onChange fun
 	return &mdnsNode{
 		conn: conn, self: self, log: log, onChange: onChange,
 		queryEvery: time.Minute, now: time.Now,
-		peers: map[string]*Peer{}, hosts: map[string][]net.IP{},
+		peers: map[string]*Peer{}, hosts: map[string][]net.IP{}, hostSeen: map[string]time.Time{},
 	}
 }
 
@@ -377,8 +379,16 @@ func (n *mdnsNode) learn(msg *dnsmessage.Message) {
 			ip := net.IP(append([]byte(nil), a.A[:]...))
 			if r.Header.TTL == 0 {
 				n.hosts[host] = removeIP(n.hosts[host], ip)
-			} else if !containsIP(n.hosts[host], ip) {
-				n.hosts[host] = append(n.hosts[host], ip)
+			} else {
+				// A unique record replaces the addresses from more than a second ago (RFC 6762
+				// section 10.2), so a host that moved is not dialled where it was.
+				if r.Header.Class&cacheFlush != 0 && now.Sub(n.hostSeen[host]) > time.Second {
+					n.hosts[host] = nil
+				}
+				n.hostSeen[host] = now
+				if !containsIP(n.hosts[host], ip) {
+					n.hosts[host] = append(n.hosts[host], ip)
+				}
 			}
 			for _, p := range n.peers {
 				if strings.ToLower(p.Host) == host {

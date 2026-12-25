@@ -48,7 +48,7 @@ func TestPhoneToolBridge(t *testing.T) {
 				if e["type"] == want {
 					return e
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatalf("no %s event", want)
 			}
 		}

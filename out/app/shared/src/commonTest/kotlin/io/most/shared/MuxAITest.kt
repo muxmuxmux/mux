@@ -217,6 +217,18 @@ class MuxAITest {
     }
 
     @Test
+    fun toolItemsAreFoundByKindAndCall() {
+        val result = card("""{"id":"t2","kind":"tool_result","call_id":"c1","tool":"mux.search_email"}""")
+        assertTrue(result.isMuxAIToolItem("tool_result", "c1"))
+        assertFalse(result.isMuxAIToolItem("tool_call", "c1"))
+        assertFalse(result.isMuxAIToolItem("tool_result", "c2"))
+        // An item without a call id reads as the empty one, as decoding it does.
+        assertTrue(card("""{"id":"t3","kind":"tool_result"}""").isMuxAIToolItem("tool_result", ""))
+        assertTrue(card("""{"id":"t3","kind":"tool_result","call_id":null}""").isMuxAIToolItem("tool_result", ""))
+        assertFalse(Item(2).isMuxAIToolItem("tool_result", "c1"))
+    }
+
+    @Test
     fun toolCards() {
         val call = muxAICardView(card("""{"id":"t1","kind":"tool_call","call_id":"c1","tool":"mux.search_email","args":{"query":"lunch","limit":5}}""").muxAI()!!)
         assertEquals(MuxAICardView.ToolCall("mux.search_email", "c1", listOf("query" to "lunch", "limit" to "5")), call)

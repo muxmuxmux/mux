@@ -317,7 +317,7 @@ func resolve(w When, now time.Time, loc *time.Location) (timing, error) {
 		if m < 1 {
 			return timing{}, invalid("minutes_positive", nil)
 		}
-		if time.Duration(m)*time.Minute > MaxAhead {
+		if m > int(MaxAhead/time.Minute) {
 			return timing{}, invalid("within_year", nil)
 		}
 		t.due = now.Add(time.Duration(m) * time.Minute).Truncate(time.Second)

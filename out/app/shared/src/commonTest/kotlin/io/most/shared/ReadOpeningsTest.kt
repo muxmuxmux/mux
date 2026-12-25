@@ -5,11 +5,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ReadOpeningsTest {
     @Test
@@ -54,6 +60,39 @@ class ReadOpeningsTest {
         reading.markRead(42, clearHold = true) { seen += 42L }
         reading.autoRead(4, 42, { true }) { seen += 42L }
         assertEquals(listOf(43L, 42L, 42L), seen)
+    }
+
+    @Test
+    fun anOpenConversationIsReadOnlyOnceTheAppIsOnScreen() = runTest {
+        val read = mutableListOf<String?>()
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("channel.mark_read", method)
+                read += (params["conversation_id"] as? JsonPrimitive)?.content
+                return JsonNull
+            }
+        })
+        val opening = ReadOpening(ReadOpenings(), 1)
+        var shown = true
+        try {
+            AppForeground.set(false)
+            launch { opening.read(api, 42) { shown } }
+            runCurrent()
+            assertTrue(read.isEmpty(), "read in the background: $read")
+            AppForeground.set(true)
+            runCurrent()
+            assertEquals(listOf<String?>("42"), read)
+
+            // Closed before the app came back: nothing is read.
+            AppForeground.set(false)
+            launch { opening.read(api, 43) { shown } }
+            runCurrent()
+            shown = false
+            AppForeground.set(true)
+            runCurrent()
+            assertEquals(listOf<String?>("42"), read)
+        } finally { AppForeground.set(true) }
     }
 
     @Test

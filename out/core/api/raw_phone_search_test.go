@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"most/core/people"
 	"most/core/sources/devicecontacts"
@@ -90,4 +91,43 @@ func TestRawPhoneSearchRespectsAddressBookScopeAndKeepsAmbiguity(t *testing.T) {
 	must(err)
 	query(work.ID, number, nil)
 	query(store.EverythingProfile, number, nil, "maccontacts")
+}
+
+// People search answers from the read pool: it does not wait for a write in progress.
+func TestPeopleSearchByNumberDoesNotWaitForAWrite(t *testing.T) {
+	c, _ := newBareCore(t)
+	previous := people.DefaultRegion()
+	people.SetDefaultRegion("CA")
+	t.Cleanup(func() { people.SetDefaultRegion(previous) })
+	const number = "(020) 7946-0109"
+	if _, err := devicecontacts.Sync(c.ctx, devicecontacts.Options{Network: "androidcontacts", Store: c.Store}, "CA",
+		[]devicecontacts.Contact{{Key: "fixture", Name: "Alice Fixture", Phones: []string{number}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.people.Recompute(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	write, err := c.Store.DB.BeginTx(c.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = write.Rollback() }()
+	request, err := json.Marshal(map[string]any{"method": "people.search", "params": map[string]any{"query": number}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := make(chan []byte, 1)
+	go func() { answer <- c.Call(request) }()
+	select {
+	case raw := <-answer:
+		var response struct {
+			OK     bool
+			Result []*people.PersonSummary
+		}
+		if err := json.Unmarshal(raw, &response); err != nil || !response.OK || len(response.Result) != 1 {
+			t.Fatalf("answer: %s (%v)", raw, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the search waited for the write")
+	}
 }

@@ -90,19 +90,26 @@ func (s *Store) setPhoto(ctx context.Context, scopes []string, ch *PhotoChoice) 
 	if len(scopes) == 0 {
 		return errors.New("nothing to set a photo on")
 	}
-	for _, sc := range scopes {
-		if err := s.SetPref(ctx, sc, photoKey, ""); err != nil {
-			return err
-		}
-	}
-	if ch.empty() {
-		return nil
-	}
-	raw, err := json.Marshal(ch)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	return s.SetPref(ctx, scopes[0], photoKey, string(raw))
+	defer tx.Rollback()
+	for _, sc := range scopes {
+		if err = setPref(ctx, tx, sc, photoKey, ""); err != nil {
+			return err
+		}
+	}
+	if !ch.empty() {
+		raw, err := json.Marshal(ch)
+		if err != nil {
+			return err
+		}
+		if err = setPref(ctx, tx, scopes[0], photoKey, string(raw)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // PersonPhoto returns a person's chosen photo, or nil for Automatic.

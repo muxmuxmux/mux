@@ -199,10 +199,11 @@ var orderStems = []string{
 	"reservation", "rezervac", "invoice", "faktur", "receipt", "tracking",
 }
 
+var foldedOrderStems = foldAll(orderStems)
+
 func orderWords(fs string) bool {
-	f := []rune(fs)
-	for _, w := range orderStems {
-		if hasWordPrefix(f, fold(w)) {
+	for _, w := range foldedOrderStems {
+		if hasWordPrefix(fs, w) {
 			return true
 		}
 	}

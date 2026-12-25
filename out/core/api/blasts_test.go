@@ -226,3 +226,38 @@ func TestBlastRoutesOneNoticeAndLeavesSourceUnread(t *testing.T) {
 		t.Fatalf("Blast search networks = %v", group.SearchNetworks)
 	}
 }
+
+// TestBlastRepliesFromOneChatEachCarryTheChat: the timeline and search read a chat once per call,
+// and every reply from it still names it.
+func TestBlastRepliesFromOneChatEachCarryTheChat(t *testing.T) {
+	dir := t.TempDir()
+	conv, groupID, clock := seedBlastNoticeSource(t, dir)
+	c, _ := newBareCoreAt(t, dir, nil, nil)
+	for i, nativeID := range []string{"$blast-reply-one", "$blast-reply-two"} {
+		in := &store.Item{AccountID: conv.AccountID, ConversationID: conv.ID, NativeID: nativeID, Kind: "message",
+			TS: clock + 1 + int64(i), Summary: "Thanks", Payload: json.RawMessage(`{"msgtype":"m.image"}`)}
+		if _, err := c.Store.InsertItem(c.ctx, in, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var timeline []blastEntry
+	if err := json.Unmarshal(call(t, c, "blast.timeline", map[string]any{"id": groupID, "limit": 10}), &timeline); err != nil {
+		t.Fatal(err)
+	}
+	if len(timeline) != 3 || timeline[0].Broadcast == nil {
+		t.Fatalf("timeline: %+v", timeline)
+	}
+	var matches []blastEntry
+	search := map[string]any{"id": groupID, "types": []string{"photo"}, "limit": 10}
+	if err := json.Unmarshal(call(t, c, "blast.search", search), &matches); err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 2 {
+		t.Fatalf("matches: %+v", matches)
+	}
+	for _, e := range append(timeline[1:], matches...) {
+		if e.Kind != "incoming" || e.Item == nil || e.Conversation == nil || e.Conversation.ID != conv.ID {
+			t.Fatalf("a reply lost its chat: %+v", e)
+		}
+	}
+}

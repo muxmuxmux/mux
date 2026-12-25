@@ -61,6 +61,28 @@ class DeviceServicesIcsTest {
     }
 
     @Test
+    fun aColonInsideAQuotedParameterIsNotTheStartOfTheValue() {
+        val event = parseIcs(ics(
+            "DTSTART;TZID=\"(UTC-05:00) Eastern Time\":20261224T120000",
+            "DTEND;TZID=\"(UTC-05:00) Eastern Time\":20261224T133000",
+            "SUMMARY;ALTREP=\"https://example.com/lunch\":Lunch: \"the usual\"",
+        ))
+        val day = daysFromCivil(2026, 12, 24) * 86_400_000L
+        assertEquals(CalEvent("Lunch: \"the usual\"", localDateTime(day, 12, 0), localDateTime(day, 13, 30), false), event)
+    }
+
+    @Test
+    fun damagedFilesNeverThrow() {
+        val file = ics("DTSTART;TZID=\"Example: Zone\":20261224T120000", "DTEND;VALUE=DATE:20261225", "SUMMARY:Lunch\\, Alice",
+            "BEGIN:VALARM", "TRIGGER:-PT15M", "END:VALARM")
+        for (i in file.indices) {
+            parseIcs(file.take(i))
+            parseIcs(file.removeRange(i, i + 1))
+            for (c in "9:;\"\\\n ") parseIcs(file.replaceRange(i, i + 1, c.toString()))
+        }
+    }
+
+    @Test
     fun escapedTextSurvivesBuildingAndParsing() {
         val start = 1_797_674_400_000L
         val event = CalEvent("Notes; drafts, v2", start, start + 3_600_000L, false, "C:\\new folder\\Notes",

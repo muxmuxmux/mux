@@ -10,12 +10,14 @@ const GitHubDiscussionRelation = "discussion"
 
 // A real issue or pull request author recorded by the authenticated account's Inbox.
 // Notification metadata, requested reviewers, mentions and unsubmitted reviews are absent here.
+// CROSS JOIN reads each account's conversations and then their items, never every item or every
+// GitHub identity.
 const githubDiscussionEvidence = `WITH authors AS MATERIALIZED (
 	SELECT DISTINCT c.id AS conversation_id,c.native_id AS thread,c.account_id,
 		i.id AS identity_id,i.native_id AS login,a.login_id AS owner,it.from_me
-	FROM most_account a JOIN most_conversation c ON c.account_id=a.id
-	JOIN most_item it ON it.conversation_id=c.id AND it.account_id=c.account_id
-	JOIN most_identity i ON i.id=it.sender_identity_id AND i.network='github'
+	FROM most_account a CROSS JOIN most_conversation c ON c.account_id=a.id
+	CROSS JOIN most_item it ON it.conversation_id=c.id AND +it.account_id=c.account_id
+	JOIN most_identity i ON i.id=it.sender_identity_id AND +i.network='github'
 	WHERE a.network='github' AND a.login_id<>'' AND a.state<>'UNCONFIGURED'
 	AND (?='' OR a.id=?) AND (?=0 OR c.id=?)
 	AND substr(c.native_id,1,length(a.id)+1)=a.id||'/' AND it.kind='github'

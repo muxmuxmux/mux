@@ -5,11 +5,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPairedAddressRecoveryRequiresAuthenticatedObservedAndReturnRoutes(t *testing.T) {
@@ -102,5 +104,87 @@ func TestPairedAddressRecoveryRequiresAuthenticatedObservedAndReturnRoutes(t *te
 	reloaded, _, err := validateSavedState(stored, false, true)
 	if err != nil || len(reloaded.Peers) != 1 || reloaded.Peers[0] != updated {
 		t.Fatalf("recovered route did not survive reload: %+v, %v", reloaded.Peers, err)
+	}
+}
+
+func TestUnreachablePeerChecksBackOffUntilARouteMayBeBack(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := netip.MustParseAddrPort(listener.Addr().String())
+	_ = listener.Close()
+	cert, seed, err := newIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := parseIdentity(cert, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := peerRecord{ID: strings.Repeat("a", 64), Name: "Test Desktop", Address: address.String()}
+	// A quiet node without its poll goroutine keeps every check explicit.
+	node := &Node[string]{
+		ctx: t.Context(), identity: identity, allowLoopback: true, server: &http.Server{},
+		peers: make(map[string]*peerState), queued: make(map[string]bool), wake: make(chan struct{}, 1),
+		opts: Options[string]{LANRendezvous: true, Cursor: func(context.Context, string) (int64, error) { return 0, nil }},
+	}
+	peer := node.newPeer(record)
+	t.Cleanup(peer.cancel)
+	node.peers[record.ID] = peer
+	// Keep this test on the retry schedule and away from multicast discovery.
+	node.rendezvous.cancel = func() {}
+	scheduled := func(after time.Duration) bool {
+		node.queued = make(map[string]bool)
+		node.queueDuePeersLocked(time.Now().Add(after))
+		_, queued := node.queued[record.ID]
+		return queued
+	}
+
+	if !scheduled(0) {
+		t.Fatal("a peer without a failure must be checked on every tick")
+	}
+	for _, minutes := range []time.Duration{1, 2, 4, 8, 10, 10} {
+		node.pull(record.ID, false)
+		if peer.status.Error != "peer_refused" {
+			t.Fatalf("fixture peer status = %q", peer.status.Error)
+		}
+		if !scheduled(minutes*time.Minute) || minutes > 1 && scheduled((minutes-1)*time.Minute) {
+			t.Fatalf("a failing peer should wait %d minutes, retry = %+v", minutes, peer.retry)
+		}
+	}
+	if !scheduled(-time.Hour) {
+		t.Fatal("a clock set back must not hold the next check")
+	}
+
+	peer.acceptedHistory = true
+	for name, contact := range map[string]func(){
+		"authenticated request": func() {
+			if node.admit(record.ID, "") == nil {
+				t.Fatal("paired request was refused")
+			}
+			peer.active.Done()
+		},
+		"announcement from the saved address": func() {
+			budget := rendezvousBudget{used: make(map[rendezvousAttempt]bool)}
+			node.probeRendezvous(t.Context(), rendezvousLink{}, address, &budget)
+		},
+		"host signal": node.RetryUnreachable,
+		"manual sync": func() {
+			if err := node.Sync(record.ID); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		for range 3 {
+			node.pull(record.ID, false)
+		}
+		if scheduled(0) {
+			t.Fatalf("%s: a failing peer was checked without waiting", name)
+		}
+		contact()
+		if !scheduled(0) {
+			t.Fatalf("%s did not restore the usual check", name)
+		}
 	}
 }

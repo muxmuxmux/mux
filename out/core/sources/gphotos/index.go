@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"most/core/graph/geo"
 	"most/core/store"
@@ -63,6 +64,13 @@ type place struct {
 	city, region, country string
 	lat1, lon1            float64
 	ok                    bool
+}
+
+// movedFrom reports whether the place is another one than a stored coarse location. Neighbouring
+// tenths of a degree are the same: which of the two a photo near their edge gets depends on the
+// first photo the placer saw there.
+func (p place) movedFrom(lat1, lon1 float64) bool {
+	return p.ok && (math.Abs(p.lat1-lat1) > 0.15 || math.Abs(p.lon1-lon1) > 0.15)
 }
 
 // placer matches locations to gazetteer cities, caching by a 0.05° cell so a library of photos
@@ -186,10 +194,10 @@ func (w *Writer) Apply(ctx context.Context, sidecars []Sidecar, medias []media) 
 		sort.Strings(tags)
 		var id int64
 		var city, curTags string
-		var lat1 sql.NullFloat64
-		err := tx.QueryRowContext(ctx, `SELECT p.id, p.city, p.lat1, COALESCE((SELECT group_concat(name_key, '|') FROM
+		var lat1, lon1 sql.NullFloat64
+		err := tx.QueryRowContext(ctx, `SELECT p.id, p.city, p.lat1, p.lon1, COALESCE((SELECT group_concat(name_key, '|') FROM
 			(SELECT name_key FROM most_gphotos_tag t WHERE t.photo_id = p.id ORDER BY name_key)), '')
-			FROM most_gphotos_photo p WHERE p.photo_key = ?`, key).Scan(&id, &city, &lat1, &curTags)
+			FROM most_gphotos_photo p WHERE p.photo_key = ?`, key).Scan(&id, &city, &lat1, &lon1, &curTags)
 		var lat, lon any
 		if pl.ok {
 			lat, lon = pl.lat1, pl.lon1
@@ -206,7 +214,7 @@ func (w *Writer) Apply(ctx context.Context, sidecars []Sidecar, medias []media) 
 			c.New++
 		case err != nil:
 			return c, err
-		case city == pl.city && lat1.Valid == pl.ok && curTags == strings.Join(tags, "|"):
+		case city == pl.city && lat1.Valid == pl.ok && !pl.movedFrom(lat1.Float64, lon1.Float64) && curTags == strings.Join(tags, "|"):
 			// The same photo again, in another album folder or a later export.
 			c.Unchanged++
 			continue
@@ -269,22 +277,39 @@ func (w *Writer) PairCut(ctx context.Context) error {
 		}
 		ws = append(ws, x)
 	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
 	rows.Close()
+	type fix struct{ id, size int64 }
+	var fixes []fix
 	for _, x := range ws {
 		var n int
 		var size int64
-		// The prefix range [path, path + U+FFFF): media entries whose path starts with the cut name.
+		// The prefix range: media entries whose path starts with the cut name, whatever comes next.
 		if err = w.st.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(size), 0) FROM most_gphotos_media
-			WHERE path > ? AND path < ? AND path NOT LIKE '%.json'`, x.path, x.path+"￿").Scan(&n, &size); err != nil {
+			WHERE path > ? AND path < ? AND path NOT LIKE '%.json'`, x.path, x.path+string(utf8.MaxRune)).Scan(&n, &size); err != nil {
 			return err
 		}
 		if n == 1 && size > 0 {
-			if _, err = w.st.DB.ExecContext(ctx, `UPDATE most_gphotos_photo SET size = ? WHERE id = ?`, size, x.id); err != nil {
-				return err
-			}
+			fixes = append(fixes, fix{x.id, size})
 		}
 	}
-	return nil
+	if len(fixes) == 0 {
+		return nil
+	}
+	tx, err := w.st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, x := range fixes {
+		if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET size = ? WHERE id = ?`, x.size, x.id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Forget deletes the photo index, the parts' progress and the Google Photos identities'

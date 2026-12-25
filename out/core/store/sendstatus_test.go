@@ -12,8 +12,7 @@ import (
 )
 
 func TestSendStatusRetriesOnlySQLiteWrite(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
+	ctx := context.Background()
 	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on&_busy_timeout=0&_journal_mode=WAL&_txlock=immediate")
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +31,9 @@ func TestSendStatusRetriesOnlySQLiteWrite(t *testing.T) {
 	if _, err = s.InsertItem(ctx, it, false); err != nil {
 		t.Fatal(err)
 	}
+	// The limit covers the wait for the lock, not the schema upgrade above.
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)

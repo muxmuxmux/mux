@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -450,14 +451,28 @@ func (c *Core) finishCompareLinks(ctx context.Context, p comparePeopleParams, sc
 		}
 		return compareID(a.A, b.A)
 	})
+	shared := make([]int64, 0, len(mutuals))
 	for id, links := range mutuals {
-		if len(links) < 2 {
+		if len(links) >= 2 {
+			shared = append(shared, id)
+		}
+	}
+	// One summary read per chunk of mutual people, not one per person.
+	summaries := map[int64]*people.PersonSummary{}
+	for ids := range slices.Chunk(shared, 256) {
+		chunk, err := c.peopleReads.Summaries(ctx, ids)
+		if err != nil {
+			return err
+		}
+		maps.Copy(summaries, chunk)
+	}
+	for _, id := range shared {
+		links := mutuals[id]
+		identities := scope.identities(summaries[id])
+		if len(identities) == 0 {
 			continue
 		}
-		person, err := c.compareContact(ctx, p.ProfileID, scope, id)
-		if errors.Is(err, errComparePerson) {
-			continue
-		}
+		person, err := c.compareContactProjection(ctx, p.ProfileID, scope, summaries[id], identities)
 		if err != nil {
 			return err
 		}

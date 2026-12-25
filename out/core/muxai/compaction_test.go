@@ -232,6 +232,49 @@ func TestHostCardWhileCallsOpenMovesAfterTheirResults(t *testing.T) {
 	}
 }
 
+// A summary that ends among parallel calls would hide one call's result from both the summary and
+// the payload, so the calls and results of one response stay together.
+func TestCompactionKeepsParallelCallsWithTheirResults(t *testing.T) {
+	big := json.RawMessage(`"` + strings.Repeat("x", 1600) + `"`)
+	for _, result := range []string{"small", "large"} {
+		t.Run(result+" results", func(t *testing.T) {
+			first, second := big, big
+			if result == "small" {
+				first = json.RawMessage(`"first"`)
+			}
+			s := &memSession{}
+			s.items = append(s.items,
+				Item{ID: "u", Kind: KindUser, Trust: TrustUserInstruction, Text: "Hello"},
+				Item{ID: "m", Kind: KindAssistant, Trust: TrustModelOutput, Text: "Hi."},
+				Item{ID: "q", Kind: KindUser, Trust: TrustUserInstruction, Text: "Look up both"},
+				Item{ID: "t1", Kind: KindToolCall, CallID: "c1", Tool: "mux.echo", Args: big},
+				Item{ID: "t2", Kind: KindToolCall, CallID: "c2", Tool: "mux.echo", Args: json.RawMessage(`{}`)},
+				Item{ID: "r1", Kind: KindToolResult, CallID: "c1", Tool: "mux.echo", Result: first},
+				Item{ID: "r2", Kind: KindToolResult, CallID: "c2", Tool: "mux.echo", Result: second},
+				Item{ID: "a", Kind: KindAssistant, Trust: TrustModelOutput, Text: "Found both."})
+			s.user("Thanks")
+			m := newMockAPI(t, reply{text: "Summary."})
+			turn := newTurn(adapters(m)["responses"], s, &fakeRegistry{t: t}, "Thanks")
+			turn.Estimator = &Estimator{}
+			// The newest quarter, about 600 tokens, reaches back into the calls.
+			turn.ContextLimit = 2400
+			c, err := turn.compact(context.Background(), &loopState{}, s.items, nil, -1, 0, false)
+			if err != nil || c == nil {
+				t.Fatalf("compaction = %+v, %v", c, err)
+			}
+			covered := map[string]bool{}
+			for _, id := range c.Sources {
+				covered[strings.TrimPrefix(id, "item:")] = true
+			}
+			for _, id := range []string{"t2", "r1", "r2"} {
+				if covered[id] != covered["t1"] {
+					t.Fatalf("the summary splits one response's calls: %v", c.Sources)
+				}
+			}
+		})
+	}
+}
+
 type longPromptProvider struct {
 	t       *testing.T
 	prompt  string

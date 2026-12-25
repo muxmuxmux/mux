@@ -16,6 +16,8 @@ const emailsKey = "gh/people/emails"
 // addEmailKey records that GitHub linked email to login and makes it the identity's key unless
 // another login has it too. It reports whether the email is the identity's key now.
 func (a *Account) addEmailKey(ctx context.Context, id int64, login, email string) (bool, error) {
+	a.keyMu.Lock()
+	defer a.keyMu.Unlock()
 	st := a.opts.Store
 	seen := map[string][]string{}
 	if _, err := st.SourceStateJSON(ctx, a.opts.AccountID, emailsKey, &seen); err != nil {

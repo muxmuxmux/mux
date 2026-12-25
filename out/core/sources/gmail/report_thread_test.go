@@ -239,7 +239,7 @@ func genericIMAP(t *testing.T, msgs ...[]byte) (*Account, *store.Store, *testSin
 		fake.Add(&gmailtest.Msg{Raw: raw})
 	}
 	a := New(opts)
-	c, err := dialGenericIMAP(ctx, opts)
+	c, err := dialAccountIMAP(ctx, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

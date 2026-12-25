@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"most/core/store"
 	trk "most/core/tracking"
 )
 
@@ -82,6 +83,45 @@ func TestShopTextWithOrderLinkJoinsItsParcel(t *testing.T) {
 	}
 	if len(f.orders()) != 1 {
 		t.Fatalf("orders: %+v", f.orders())
+	}
+}
+
+// Syncing trips again rewrites no folded row, so the hub never lists a folded chat in between; a new
+// message that is no source, and the switch, bring the chat back.
+func TestFoldedChatsAreRewrittenOnlyWhenTheyChange(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.text(f.now, "69877", "", "UPS: Your package "+upsNum+" is in transit.")
+	conv := f.lastConv()
+	f.scan()
+	if !f.folded(conv) {
+		t.Fatal("the text chat folds into the delivery")
+	}
+	if _, err := f.st.DB.Exec(`CREATE TABLE unfolded (conversation_id INTEGER);
+		CREATE TRIGGER unfolds AFTER DELETE ON most_tracking_folded BEGIN INSERT INTO unfolded VALUES (old.conversation_id); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SyncTrips(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := f.st.DB.QueryRow(`SELECT COUNT(*) FROM unfolded`).Scan(&n); err != nil || n != 0 || !f.folded(conv) {
+		t.Fatalf("an unchanged sync took %d chats out: %v", n, err)
+	}
+	on, off := true, false
+	if err := f.e.Set(ctx, Change{ShowTrackedSeparately: &on}); err != nil || f.folded(conv) {
+		t.Fatalf("shown separately: %v", err)
+	}
+	if err := f.e.Set(ctx, Change{ShowTrackedSeparately: &off}); err != nil || !f.folded(conv) {
+		t.Fatalf("folded again: %v", err)
+	}
+	if _, err := f.st.InsertItem(ctx, &store.Item{AccountID: "gmessages:1", ConversationID: conv, Kind: "message", NativeID: "$other",
+		TS: f.now.Add(time.Hour).UnixMilli(), Summary: "Reply STOP to opt out"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SyncTrips(ctx); err != nil || f.folded(conv) {
+		t.Fatalf("a chat with another message is listed: %v", err)
 	}
 }
 

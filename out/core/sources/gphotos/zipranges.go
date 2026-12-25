@@ -40,6 +40,8 @@ type rangeClient struct {
 	client *http.Client
 	req    Request
 	net    *NetState
+	// wifiOnly is the Wi-Fi only setting; nil is off.
+	wifiOnly func() bool
 	// mu guards req.URL, which moves to the part's own link once the captured address is refused.
 	mu sync.Mutex
 	// switched is called once that happens, so the caller's request follows.
@@ -58,6 +60,15 @@ func (rc *rangeClient) get(ctx context.Context, off, n int64) ([]byte, int64, er
 		if (errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired)) && rc.useSourceLink() {
 			// The captured address expired (a long part, a restart): the part's own Takeout link,
 			// with the same cookies, redirects to a fresh one.
+			attempt--
+			continue
+		}
+		if errors.Is(err, errNetChanged) && ctx.Err() == nil {
+			// Another network: asked again at once on it, unless downloads wait there (Wi-Fi only,
+			// the battery). The old connection's end is no failure.
+			if err := rc.net.wait(ctx, rc.wifiOnly); err != nil {
+				return nil, 0, err
+			}
 			attempt--
 			continue
 		}

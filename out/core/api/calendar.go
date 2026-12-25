@@ -308,7 +308,7 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 			return settings, true, nil
 		}
 		calendarFireMu.Lock()
-		err = c.Store.EnableCalendarReminders(ctx, devicecalendar.PrefScope, off, strconv.FormatInt(time.Now().UnixMilli(), 10))
+		err = c.Store.EnableCalendarReminders(ctx, devicecalendar.PrefScope, off, strconv.FormatInt(c.now().UnixMilli(), 10))
 		calendarFireMu.Unlock()
 		if err != nil {
 			return nil, true, err
@@ -373,14 +373,19 @@ type CalendarChoice struct {
 }
 
 // setReminderPref changes a reminder setting. Reminders start from now: nothing that came due
-// before is fired.
+// before is fired. It writes under the reminder pass's lock, so a pass that read the earlier mark
+// cannot put it back over this one.
 func (c *Core) setReminderPref(key, value string) error {
+	calendarFireMu.Lock()
+	var err error
 	if value == "on" {
-		if err := c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", strconv.FormatInt(time.Now().UnixMilli(), 10)); err != nil {
-			return err
-		}
+		err = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", strconv.FormatInt(c.now().UnixMilli(), 10))
 	}
-	if err := c.Store.SetPref(c.ctx, devicecalendar.PrefScope, key, value); err != nil {
+	if err == nil {
+		err = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, key, value)
+	}
+	calendarFireMu.Unlock()
+	if err != nil {
 		return err
 	}
 	c.calendarTimerChanged()
@@ -514,7 +519,8 @@ var calendarFireMu sync.Mutex
 
 // fireCalendar surfaces event threads whose surface time has come and fires due event reminders
 // (calendar-meetings.md "Event reminders"). A reminder missed while the phone was off fires once,
-// while its event has not ended.
+// while its event has not ended. A pass that fails part-way keeps the mark, so the next pass tries
+// the remaining reminders again without repeating the ones this run already fired.
 func (c *Core) fireCalendar() {
 	// The timer loop and the platform's alarm may both call this; one at a time fires each once.
 	calendarFireMu.Lock()
@@ -545,6 +551,9 @@ func (c *Core) fireCalendar() {
 		}
 		item := r.entry.Item
 		notice := calendarNotice{item.ID, item.TS, r.minutes}
+		if c.calendarFired[notice.key()] {
+			continue
+		}
 		event, err := c.calendarNoticeEvent(item, &r.payload, notice, now)
 		if err != nil {
 			c.log.Warn().Err(err).Msg("Failed to evaluate event reminder delivery")
@@ -566,8 +575,14 @@ func (c *Core) fireCalendar() {
 		}
 		c.log.Info().Int64("item_id", item.ID).Int("minutes", r.minutes).Msg("Event reminder fired")
 		c.publish(event)
+		if c.calendarFired == nil {
+			c.calendarFired = map[string]bool{}
+		}
+		c.calendarFired[notice.key()] = true
 	}
 	if err = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", strconv.FormatInt(now, 10)); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to keep the event reminder mark")
+		return
 	}
+	clear(c.calendarFired)
 }

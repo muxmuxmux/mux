@@ -139,3 +139,62 @@ func TestInboxConditionUsesTheFirstPage(t *testing.T) {
 		t.Fatalf("If-Modified-Since of the polls = %q, want the first page's Last-Modified %q on the second", conditions, first)
 	}
 }
+
+// github.md "Rate limits": while the inbox request goes unanswered (5xx, or no connection) the
+// automatic polls wait one minute, doubling up to an hour; the app coming on screen still polls at
+// once, and an answer ends the wait.
+func TestUnansweredInboxBacksOff(t *testing.T) {
+	ctx := context.Background()
+	var status atomic.Int32
+	status.Store(http.StatusBadGateway)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer srv.Close()
+	now := time.Now()
+	acc := New(Options{Login: "alice", Token: token, Store: openStore(t), Sink: &testSink{}, Log: zerolog.Nop(), API: srv.URL,
+		Now: func() time.Time { return now }})
+	acc.SetForeground(true)
+	for i, want := range []time.Duration{1, 2, 4, 8, 16, 32, 60, 60} {
+		if err := acc.Poll(ctx); err == nil {
+			t.Fatal("a 502 is no answer")
+		}
+		if d := acc.NextDue().Sub(now); d != want*time.Minute {
+			t.Fatalf("next poll in %v after %d failures, want %v", d, i+1, want*time.Minute)
+		}
+		now = now.Add(want * time.Minute)
+	}
+	// The background interval is never shortened.
+	acc.SetForeground(false)
+	acc.failWait = 2 * time.Minute
+	if d := acc.NextDue().Sub(acc.lastPoll); d != BackgroundEvery {
+		t.Fatalf("background poll in %v after a short wait, want %v", d, BackgroundEvery)
+	}
+	acc.failWait = time.Hour
+	// A wake polls as soon as X-Poll-Interval allows, whatever the wait.
+	now = acc.lastPoll.Add(time.Minute)
+	acc.lastPoll = time.Now().Add(-time.Minute)
+	acc.Kick()
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if !acc.waitForPoll(short, false) {
+		t.Fatal("a wake waited for the backoff")
+	}
+	// An answer ends the wait, and so does a refusal that says something about the request.
+	status.Store(http.StatusOK)
+	if err := acc.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	acc.SetForeground(true)
+	if d := acc.NextDue().Sub(now); d != ForegroundEvery {
+		t.Fatalf("next poll in %v after an answer, want %v", d, ForegroundEvery)
+	}
+	srv.Close()
+	if err := acc.Poll(ctx); err == nil {
+		t.Fatal("polled a closed server")
+	}
+	if acc.failWait != failWaitFirst {
+		t.Fatalf("wait after a network error = %v, want %v", acc.failWait, failWaitFirst)
+	}
+}

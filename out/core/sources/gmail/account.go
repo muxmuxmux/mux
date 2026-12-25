@@ -104,6 +104,8 @@ type Account struct {
 	// only). The Sent mailbox's list is retried on full passes.
 	retryAt time.Time
 
+	drafts draftCache
+
 	// synced, when set, is called after each sync pass (tests).
 	synced func()
 }
@@ -178,15 +180,6 @@ func (a *Account) Kick() {
 	}
 }
 
-func dialIMAP(addr string, plain bool) (*client.Client, error) {
-	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: time.Minute}
-	if plain {
-		return client.DialWithDialer(d, addr)
-	}
-	host, _, _ := net.SplitHostPort(addr)
-	return client.DialWithDialerTLS(d, addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
-}
-
 func mailTLS(addr string, config *tls.Config) *tls.Config {
 	if config != nil {
 		return config.Clone()
@@ -195,11 +188,15 @@ func mailTLS(addr string, config *tls.Config) *tls.Config {
 	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 }
 
-func dialGenericIMAP(ctx context.Context, opts Options) (*client.Client, error) {
+// dialAccountIMAP connects and waits for the server's greeting, no longer than ctx lasts.
+func dialAccountIMAP(ctx context.Context, opts Options) (*client.Client, error) {
 	// Without KeepAlive, Go probes an idle connection every 15 seconds, which keeps the radio up.
-	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 30 * time.Second, KeepAlive: time.Minute},
-		Config: mailTLS(opts.IMAPAddr, opts.TLSConfig)}
-	c, err := dialer.DialContext(ctx, "tcp", opts.IMAPAddr)
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: time.Minute}
+	dial := (&tls.Dialer{NetDialer: dialer, Config: mailTLS(opts.IMAPAddr, opts.TLSConfig)}).DialContext
+	if opts.Plain {
+		dial = dialer.DialContext
+	}
+	c, err := dial(ctx, "tcp", opts.IMAPAddr)
 	if err != nil {
 		return nil, err
 	}
@@ -212,13 +209,6 @@ func dialGenericIMAP(ctx context.Context, opts Options) (*client.Client, error) 
 		return nil, err
 	}
 	return imap, nil
-}
-
-func dialAccountIMAP(ctx context.Context, opts Options) (*client.Client, error) {
-	if opts.Provider.Network == IMAPNetwork {
-		return dialGenericIMAP(ctx, opts)
-	}
-	return dialIMAP(opts.IMAPAddr, opts.Plain)
 }
 
 // Verify checks an address and credential against IMAP without saving anything. A rejected login
@@ -364,19 +354,7 @@ func (a *Account) session(ctx context.Context) error {
 			case <-done:
 				return
 			case u := <-updates:
-				a.mu.Lock()
-				switch u := u.(type) {
-				case *client.MailboxUpdate:
-					a.newMail = true
-				case *client.MessageUpdate:
-					if u.Message != nil && u.Message.SeqNum > 0 {
-						a.flagSeqs = append(a.flagSeqs, u.Message.SeqNum)
-					}
-				case *client.ExpungeUpdate:
-					a.newMail = true
-					a.expunged = true
-				}
-				a.mu.Unlock()
+				a.noteUpdate(u)
 				select {
 				case wake <- struct{}{}:
 				default:
@@ -414,6 +392,7 @@ func (a *Account) session(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	a.mailboxes = boxes
+	a.flagSeqs = nil // sequence numbers of an earlier connection
 	a.mu.Unlock()
 	mailbox := boxes.all
 	if _, err = c.Select(mailbox, false); err != nil {
@@ -448,6 +427,34 @@ func (a *Account) session(ctx context.Context) error {
 		if err = a.idle(ctx, c, wake); err != nil {
 			return err
 		}
+	}
+}
+
+// noteUpdate records what an update from the server asks the next sync pass to do.
+func (a *Account) noteUpdate(u client.Update) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch u := u.(type) {
+	case *client.MailboxUpdate:
+		a.newMail = true
+	case *client.MessageUpdate:
+		if u.Message != nil && u.Message.SeqNum > 0 {
+			a.flagSeqs = append(a.flagSeqs, u.Message.SeqNum)
+		}
+	case *client.ExpungeUpdate:
+		a.newMail = true
+		a.expunged = true
+		// Messages after the removed one move down by one.
+		kept := a.flagSeqs[:0]
+		for _, seq := range a.flagSeqs {
+			switch {
+			case seq > u.SeqNum:
+				kept = append(kept, seq-1)
+			case seq < u.SeqNum:
+				kept = append(kept, seq)
+			}
+		}
+		a.flagSeqs = kept
 	}
 }
 

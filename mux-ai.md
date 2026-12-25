@@ -755,7 +755,8 @@ The mux assistant calls two private in-process registries with the same `List(ct
   turns and only for capabilities available to the authenticated session. The model selects the
   capability for the user's request. **Allow** applies the live policy without a Mux review card.
   Under **Ask** each use is approved on the device's own card, which names the provider and model
-  that will receive the value. The mux assistant posts no second card for it. Sensitive values reach the model for that turn only: history and
+  that will receive the value. The mux assistant posts no second card for it. A decision made
+  while another turn is running resumes its turn when that turn ends. Sensitive values reach the model for that turn only: history and
   compaction keep a content-free receipt. When a turn ends or is cancelled, its pending device
   work stops.
 

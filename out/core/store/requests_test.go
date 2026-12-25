@@ -219,3 +219,36 @@ func TestRequestPictureIsKept(t *testing.T) {
 		t.Fatalf("first sender = %d, %v, want Alice %d", sender, err, alice)
 	}
 }
+
+// A read of the stored requests that stops partway changes nothing: the caller learns the list was
+// not brought up to date, instead of a read that dropped only some of the answered requests.
+func TestReplaceRequestsReportsInterruptedRead(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	_ = s.UpsertAccount(ctx, &Account{ID: "discord:1", Kind: "chat", Network: "discord"})
+	kinds := []string{RequestFriend}
+	if _, _, err := s.ReplaceRequests(ctx, "discord:1", kinds, []*StoredRequest{
+		{Kind: RequestFriend, NativeID: "1001", Name: "Alice"}, {Kind: RequestFriend, NativeID: "1002", Name: "Bob"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	// The second row's read fails as it is stepped, after the first was returned. Deletes still work.
+	for _, q := range []string{
+		`CREATE TABLE request_rows AS SELECT * FROM most_request ORDER BY native_id`,
+		`DROP TABLE most_request`,
+		`CREATE VIEW most_request AS SELECT id, account_id, kind,
+			CASE WHEN native_id = '1002' THEN abs(-9223372036854775807 - 1) ELSE native_id END AS native_id FROM request_rows`,
+		`CREATE TRIGGER request_rows_delete INSTEAD OF DELETE ON most_request BEGIN
+			DELETE FROM request_rows WHERE id = old.id; END`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, _, err := s.ReplaceRequests(ctx, "discord:1", kinds, nil, false); err == nil {
+		t.Error("a read that stopped early reported no error")
+	}
+	var rows int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM request_rows`).Scan(&rows); err != nil || rows != 2 {
+		t.Fatalf("%d requests left, %v; want both", rows, err)
+	}
+}

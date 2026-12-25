@@ -274,10 +274,10 @@ fun callRowTarget(info: CallRowInfo, network: String, ctx: CallRowContext): Call
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun CallRow(item: Item, network: String) {
-    val info = remember(item.id) { callRowInfo(item) }
+    val info = remember(item) { callRowInfo(item) }
     val account = accountLabel(LocalAccounts.current, item.accountId)
     val ctx = LocalCallRowContext.current
-    val target = remember(item.id, ctx) { callRowTarget(info, network, ctx) }
+    val target = remember(info, network, ctx) { callRowTarget(info, network, ctx) }
     val dial = rememberDialer()
     var error by remember { mutableStateOf<String?>(null) }
     val openUrl = rememberUrlOpener { error = it }

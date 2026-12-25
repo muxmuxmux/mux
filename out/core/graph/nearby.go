@@ -79,7 +79,7 @@ func (g *Graph) SetMyCity(ctx context.Context, name string, lat, lon *float64) (
 	if err != nil {
 		return nil, err
 	}
-	g.dropMoments()
+	defer g.dropMoments() // after the write, so nothing read before it stays cached
 	var p geo.Place
 	var ok bool
 	switch {
@@ -263,7 +263,7 @@ func (g *Graph) nearbyCards(ctx context.Context, day0, now time.Time, hidden map
 		homeOf[h.person.ID] = append(homeOf[h.person.ID], h)
 	}
 	loc := now.Location()
-	seenTrip := map[string]bool{}
+	seenTrip, seenVisit := map[string]bool{}, map[string]bool{}
 	for _, e := range evs {
 		if e.p.Location == "" {
 			continue
@@ -300,9 +300,14 @@ func (g *Graph) nearbyCards(ctx context.Context, day0, now time.Time, hidden map
 				if !away {
 					continue
 				}
+				key := fmt.Sprintf("%s:%s:%s", KindInTown, p.anchor(), start.Format(time.DateOnly))
+				if seenVisit[key] {
+					continue // at another event of the day already
+				}
+				seenVisit[key] = true
 				why := []Evidence{evWhy}
 				why = append(why, Evidence{Source: SourceContacts, Label: "Lives in " + hh[0].place.Name, Note: hh[0].address})
-				inTown = append(inTown, Card{Key: fmt.Sprintf("%s:%s:%s", KindInTown, p.anchor(), start.Format(time.DateOnly)),
+				inTown = append(inTown, Card{Key: key,
 					Kind: KindInTown, Day: start.Format(time.DateOnly), TS: e.ts, Person: p, Title: p.Name,
 					Line: fmt.Sprintf("In %s %s", my.Name, when), Detail: titleOf(e), Source: "From your phone calendar",
 					Why: why, Actions: []string{"message", "dismiss", "hide_person"}})

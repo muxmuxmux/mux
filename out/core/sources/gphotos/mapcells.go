@@ -2,11 +2,13 @@ package gphotos
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"most/core/store"
 )
@@ -110,6 +112,10 @@ var (
 	mapCache   = map[mapCacheKey]mapCacheEntry{}
 )
 
+// localLinks counts the changes of the links between the index and the phone's files, which leave no
+// time on their rows.
+var localLinks atomic.Int64
+
 // mapStamp also follows the selected person's identities through merges and splits.
 func mapStamp(ctx context.Context, st *store.Store, personID int64) (string, error) {
 	var s string
@@ -123,8 +129,9 @@ func mapStamp(ctx context.Context, st *store.Store, personID int64) (string, err
 			SELECT identity_id FROM most_person_identity WHERE person_id = ? ORDER BY identity_id))`
 		args = append(args, personID)
 	}
+	links := localLinks.Load()
 	err := st.DB.QueryRowContext(ctx, query, args...).Scan(&s)
-	return s, err
+	return fmt.Sprintf("%s/%d", s, links), err
 }
 
 // worldCells are all of a zoom's cells, from the cache while the index is unchanged.
@@ -241,28 +248,63 @@ func MapCells(ctx context.Context, st *store.Store, q MapQuery) ([]MapCell, erro
 		out = append(out, c)
 	}
 	// A few photos at one point: each its own, for the app to fan out.
-	for _, c := range few {
-		_, cy, cx, _ := ParseCellKey(c.Key)
-		size := MapCellDeg(zoom)
-		points, args := mapPointsQuery(q.PersonID, q.Since)
-		rows, err := st.DB.QueryContext(ctx, `SELECT lat, lon, ts, uri, city FROM (`+points+`)
-			WHERE CAST((lat + 90) / ? AS INTEGER) = ? AND CAST((lon + 180) / ? AS INTEGER) = ? ORDER BY ts DESC LIMIT ?`,
-			append(args, size, cy, size, cx, mapSpreadMax)...)
-		if err != nil {
+	single, err := cellPhotos(ctx, st, q, zoom, few)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, single...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Taken > out[j].Taken })
+	return out, nil
+}
+
+// cellPhotos lists the photos of the given cells one by one, newest first in each, at most nine a
+// cell, in one pass over the index.
+func cellPhotos(ctx context.Context, st *store.Store, q MapQuery, zoom int, cells []MapCell) ([]MapCell, error) {
+	if len(cells) == 0 {
+		return nil, nil
+	}
+	type cell struct{ cy, cx int64 }
+	at := make([]cell, len(cells))
+	wanted := make([]int64, len(cells))
+	for i, c := range cells {
+		_, at[i].cy, at[i].cx, _ = ParseCellKey(c.Key)
+		wanted[i] = at[i].cy*1_000_000 + at[i].cx
+	}
+	list, err := json.Marshal(wanted)
+	if err != nil {
+		return nil, err
+	}
+	size := MapCellDeg(zoom)
+	points, args := mapPointsQuery(q.PersonID, q.Since)
+	args = append([]any{size, size}, args...)
+	rows, err := st.DB.QueryContext(ctx, `SELECT cy, cx, lat, lon, ts, uri, city FROM (
+			SELECT CAST((lat + 90) / ? AS INTEGER) AS cy, CAST((lon + 180) / ? AS INTEGER) AS cx, lat, lon, ts, uri, city FROM (`+points+`)
+		) WHERE cy * 1000000 + cx IN (SELECT value FROM json_each(?)) ORDER BY ts DESC`, append(args, string(list))...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	photos := map[cell][]MapCell{}
+	for rows.Next() {
+		var c cell
+		p := MapCell{Count: 1}
+		if err = rows.Scan(&c.cy, &c.cx, &p.Lat, &p.Lon, &p.Taken, &p.URI, &p.City); err != nil {
 			return nil, err
 		}
-		for k := 0; rows.Next(); k++ {
-			p := MapCell{Count: 1, Bounds: c.Bounds}
-			if err = rows.Scan(&p.Lat, &p.Lon, &p.Taken, &p.URI, &p.City); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			p.Key = fmt.Sprintf("%s/%d", c.Key, k)
+		if len(photos[c]) < mapSpreadMax {
+			photos[c] = append(photos[c], p)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []MapCell
+	for i, c := range cells {
+		for k, p := range photos[at[i]] {
+			p.Key, p.Bounds = fmt.Sprintf("%s/%d", c.Key, k), c.Bounds
 			out = append(out, p)
 		}
-		rows.Close()
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Taken > out[j].Taken })
 	return out, nil
 }
 
@@ -291,7 +333,7 @@ func MapPhotosIn(ctx context.Context, st *store.Store, personID, since int64, ce
 	if err != nil {
 		return nil, 0, err
 	}
-	dev, err := deviceMapPhotosWhere(ctx, st, personID, since, ` AND CAST((d.lat2 + 90) / ? AS INTEGER) = ? AND CAST((d.lon2 + 180) / ? AS INTEGER) = ?`,
+	dev, devTotal, err := deviceMapPhotosWhere(ctx, st, personID, since, ` AND CAST((d.lat2 + 90) / ? AS INTEGER) = ? AND CAST((d.lon2 + 180) / ? AS INTEGER) = ?`,
 		[]any{size, cy, size, cx}, limit)
 	if err != nil {
 		return nil, 0, err
@@ -301,5 +343,5 @@ func MapPhotosIn(ctx context.Context, st *store.Store, personID, since int64, ce
 	if limit > 0 && len(list) > limit {
 		list = list[:limit]
 	}
-	return list, total + len(dev), nil
+	return list, total + devTotal, nil
 }

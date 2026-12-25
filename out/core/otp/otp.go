@@ -6,6 +6,7 @@ package otp
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -130,6 +131,9 @@ var compoundPrefixes = map[string][]string{
 	"kod":  {"sms", "sms-", "pin", "pin-", "overovaci", "bezpecnostny", "autorizacny", "prihlasovaci", "jednorazovy"},
 }
 
+// maxCompoundPrefix is at least as long as any of them, in characters.
+const maxCompoundPrefix = 16
+
 // notCodeWords before a keyword make it some other kind of code ("promo code", "tracking code").
 var notCodeWords = map[string]bool{
 	"promo": true, "discount": true, "coupon": true, "voucher": true, "gift": true, "referral": true,
@@ -171,6 +175,21 @@ var rejectWords = []string{
 	"ending in", "ends in", "ending", "koncia", "konci", "konciac", "končiac", "končí", "endet",
 	"card", "karta", "karty", "karte", "bestellung", "sendung", "pedido", "commande", "zamowien",
 	"room", "flight", "let", "seat", "gate", "postcode", "psc", "zip",
+}
+
+// foldedContextWords, foldedDontShare and foldedRejectWords are those lists as the folded text writes them.
+var (
+	foldedContextWords = foldAll(contextWords)
+	foldedDontShare    = foldAll(dontShare)
+	foldedRejectWords  = foldAll(rejectWords)
+)
+
+func foldAll(words []string) []string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = fold(w)
+	}
+	return out
 }
 
 // currencies right before or after a number mark it as an amount.
@@ -286,16 +305,16 @@ func Score(in Input) *Code {
 		reasons = append(reasons, "an order, delivery or booking message")
 	}
 	ctxBonus := 0
-	for _, w := range contextWords {
-		if hasWordPrefix(folded, fold(w)) {
+	for _, w := range foldedContextWords {
+		if hasWordPrefix(fs, w) {
 			ctxBonus = 1
 			reasons = append(reasons, "speaks of signing in or verifying")
 			break
 		}
 	}
 	shareBonus := 0
-	for _, w := range dontShare {
-		if strings.Contains(fs, fold(w)) {
+	for _, w := range foldedDontShare {
+		if strings.Contains(fs, w) {
 			shareBonus = 1
 			reasons = append(reasons, "says not to share it")
 			break
@@ -318,8 +337,9 @@ func Score(in Input) *Code {
 
 	cands := candidates(text, orig, folded)
 	var kept []*candidate
+	var tok token
 	for _, c := range cands {
-		if rejected(c, orig, folded, keywords) || notCodes[c.value] {
+		if rejected(c, orig, folded, keywords, &tok) || notCodes[c.value] {
 			continue
 		}
 		d, sameLine, kw := nearestKeyword(c.span, keywords, orig)
@@ -451,20 +471,19 @@ func findKeywords(f []rune) []span {
 	var out []span
 	fs := string(f)
 	for _, kw := range strongKeywords {
-		k := []rune(kw)
-		for from := 0; ; {
+		// from is a byte offset and fromRune the same place in f.
+		for from, fromRune := 0, 0; ; {
 			i := strings.Index(fs[from:], kw)
 			if i < 0 {
 				break
 			}
-			byteStart := from + i
-			start := utf8.RuneCountInString(fs[:byteStart])
-			end := start + len(k)
-			from = byteStart + len(kw)
+			start := fromRune + utf8.RuneCountInString(fs[from:from+i])
+			end := start + utf8.RuneCountInString(kw)
+			from, fromRune = from+i+len(kw), end
 			if start > 0 && isWordRune(f[start-1]) || start > 0 && f[start-1] == '-' {
 				// Inside a word: only a known compound counts.
 				ws := start
-				for ws > 0 && (isWordRune(f[ws-1]) || f[ws-1] == '-') {
+				for ws > 0 && start-ws <= maxCompoundPrefix && (isWordRune(f[ws-1]) || f[ws-1] == '-') {
 					ws--
 				}
 				ok := false
@@ -539,16 +558,15 @@ func previousWord(f []rune, i int) string {
 	return string(f[st:e])
 }
 
-// hasWordPrefix reports whether a word in f starts with p.
-func hasWordPrefix(f []rune, p string) bool {
-	fs := string(f)
+// hasWordPrefix reports whether a word in fs starts with p.
+func hasWordPrefix(fs, p string) bool {
 	for from := 0; ; {
 		i := strings.Index(fs[from:], p)
 		if i < 0 {
 			return false
 		}
-		start := utf8.RuneCountInString(fs[:from+i])
-		if start == 0 || !isWordRune(f[start-1]) {
+		before, size := utf8.DecodeLastRuneInString(fs[:from+i])
+		if size == 0 || !isWordRune(before) {
 			return true
 		}
 		from += i + len(p)
@@ -558,9 +576,11 @@ func hasWordPrefix(f []rune, p string) bool {
 // candidates finds code-like tokens with clean edges.
 func candidates(text string, orig, folded []rune) []*candidate {
 	var out []*candidate
+	at, atRune := 0, 0 // a byte offset and the same place in orig
 	for _, m := range candidateRe.FindAllStringIndex(text, -1) {
-		start := utf8.RuneCountInString(text[:m[0]])
+		start := atRune + utf8.RuneCountInString(text[at:m[0]])
 		end := start + utf8.RuneCountInString(text[m[0]:m[1]])
+		at, atRune = m[1], end
 		if start > 0 && isWordRune(orig[start-1]) || end < len(orig) && isWordRune(orig[end]) {
 			continue
 		}
@@ -618,9 +638,37 @@ func display(v string, alnum bool) string {
 	return v
 }
 
+// token is the unspaced text around a candidate, and whether it is a link or an address.
+type token struct {
+	span
+	link bool
+}
+
+// around is the token of the candidate at [s,e): t itself when the candidate lies in it, so a long
+// one is read once and not for every number in it.
+func (t *token) around(s, e int, orig, folded []rune) token {
+	if t.start <= s && e <= t.end && t.end > 0 {
+		return *t
+	}
+	spaced := slices.ContainsFunc(orig[s:e], unicode.IsSpace)
+	ts, te := s, e
+	for ts > 0 && !unicode.IsSpace(orig[ts-1]) {
+		ts--
+	}
+	for te < len(orig) && !unicode.IsSpace(orig[te]) {
+		te++
+	}
+	text := string(folded[ts:te])
+	found := token{span{ts, te}, strings.Contains(text, "://") || strings.Contains(text, "www.") || strings.ContainsAny(text, "@/=_")}
+	if !spaced {
+		*t = found
+	}
+	return found
+}
+
 // rejected reports whether a candidate is an amount, date, phone, order or tracking number, part of
 // a link or address, or a card fragment.
-func rejected(c *candidate, orig, folded []rune, keywords []span) bool {
+func rejected(c *candidate, orig, folded []rune, keywords []span, tok *token) bool {
 	s, e := c.span.start, c.span.end
 	// Part of a longer number: a date (12.11.2026), a decimal (12,50), a phone (+421 905 123 456),
 	// a time or an IBAN.
@@ -639,16 +687,7 @@ func rejected(c *candidate, orig, folded []rune, keywords []span) bool {
 		return true
 	}
 	// Inside a link or an email address, or a hashtag / mention.
-	ts, te := s, e
-	for ts > 0 && !unicode.IsSpace(orig[ts-1]) {
-		ts--
-	}
-	for te < len(orig) && !unicode.IsSpace(orig[te]) {
-		te++
-	}
-	token := string(folded[ts:te])
-	if strings.Contains(token, "://") || strings.Contains(token, "www.") || strings.Contains(token, "@") ||
-		strings.Contains(token, "/") || strings.Contains(token, "=") || strings.Contains(token, "_") {
+	if tok.around(s, e, orig, folded).link {
 		return true
 	}
 	if s > 0 && (orig[s-1] == '#' || orig[s-1] == '+') {
@@ -677,16 +716,14 @@ func rejected(c *candidate, orig, folded []rune, keywords []span) bool {
 		return true
 	}
 	// A reject word nearer than any keyword, on the same line, before the number.
-	lineStart := s
-	for lineStart > 0 && orig[lineStart-1] != '\n' {
-		lineStart--
+	winStart := s
+	for winStart > max(0, s-28) && orig[winStart-1] != '\n' {
+		winStart--
 	}
-	winStart := max(lineStart, s-28)
 	window := folded[winStart:s]
 	nearestReject := -1
 	ws := string(window)
-	for _, w := range rejectWords {
-		fw := fold(w)
+	for _, fw := range foldedRejectWords {
 		for from := 0; ; {
 			i := strings.Index(ws[from:], fw)
 			if i < 0 {
@@ -708,9 +745,10 @@ func rejected(c *candidate, orig, folded []rune, keywords []span) bool {
 		}
 	}
 	if nearestReject >= 0 {
+		// A keyword before the window is further away than the reject word in it.
 		nearestKw := -1
 		for _, k := range keywords {
-			if k.end <= s && k.start >= lineStart && k.start > nearestKw {
+			if k.end <= s && k.start >= winStart && k.start > nearestKw {
 				nearestKw = k.start
 			}
 		}
@@ -757,7 +795,8 @@ func partOfNumber(orig []rune, s, e int) bool {
 }
 
 // nearestKeyword is the distance in characters to the nearest keyword, whether it is on the same
-// line, and the keyword.
+// line, and the keyword; past keywordReach the distance alone counts, and the text up to the keyword
+// is not read.
 func nearestKeyword(c span, keywords []span, orig []rune) (int, bool, span) {
 	// gap is the text between the candidate and a keyword, and its length; ok is false for a
 	// keyword the candidate is inside.
@@ -775,6 +814,9 @@ func nearestKeyword(c span, keywords []span, orig []rune) (int, bool, span) {
 		if d, _, _, ok := gap(k); ok && d < best {
 			best = d
 		}
+	}
+	if best > keywordReach {
+		return best, false, span{}
 	}
 	// Only the nearest keywords have their gap read: the first of them, or the last on the
 	// candidate's line.
@@ -803,15 +845,19 @@ func aloneOrBold(c span, orig []rune) bool {
 	if c.start > 0 && orig[c.start-1] == '*' && c.end < len(orig) && orig[c.end] == '*' {
 		return true
 	}
-	ls, le := c.start, c.end
-	for ls > 0 && orig[ls-1] != '\n' {
-		ls--
+	alone := func(r rune) bool { return r == ' ' || r == '.' || r == '*' || r == ':' }
+	i := c.start - 1
+	for i >= 0 && alone(orig[i]) {
+		i--
 	}
-	for le < len(orig) && orig[le] != '\n' {
-		le++
+	if i >= 0 && orig[i] != '\n' {
+		return false
 	}
-	line := strings.Trim(string(orig[ls:le]), " .*:")
-	return line == string(orig[c.start:c.end])
+	i = c.end
+	for i < len(orig) && alone(orig[i]) {
+		i++
+	}
+	return i == len(orig) || orig[i] == '\n'
 }
 
 // codeSender reports a sender that sends codes: an SMS sender ID or short code, a no-reply or

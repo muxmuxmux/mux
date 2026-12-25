@@ -20,7 +20,7 @@ type draftHoldProxy struct {
 	ln       net.Listener
 	upstream string
 	mu       sync.Mutex
-	armed    bool
+	hold     string // the command the next hold is for; "" for none
 	held     chan struct{}
 	release  chan struct{}
 	conns    []net.Conn
@@ -69,7 +69,7 @@ func (p *draftHoldProxy) serve() {
 			for {
 				n, err := client.Read(buf)
 				if n > 0 {
-					if bytes.Contains(buf[:n], []byte(" APPEND ")) && p.takeHold() {
+					if p.takeHold(buf[:n]) {
 						p.held <- struct{}{}
 						<-p.release
 					}
@@ -85,18 +85,23 @@ func (p *draftHoldProxy) serve() {
 	}
 }
 
-func (p *draftHoldProxy) takeHold() bool {
+func (p *draftHoldProxy) takeHold(sent []byte) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	armed := p.armed
-	p.armed = false
-	return armed
+	if p.hold == "" || !bytes.Contains(sent, []byte(" "+p.hold)) {
+		return false
+	}
+	p.hold = ""
+	return true
 }
 
 // holdNextSave makes the next draft save wait at the server's door until resume.
-func (p *draftHoldProxy) holdNextSave() {
+func (p *draftHoldProxy) holdNextSave() { p.holdNext("APPEND ") }
+
+// holdNext makes the next command of a kind wait at the server's door until resume.
+func (p *draftHoldProxy) holdNext(command string) {
 	p.mu.Lock()
-	p.armed = true
+	p.hold = command
 	p.mu.Unlock()
 }
 
@@ -105,7 +110,7 @@ func (p *draftHoldProxy) waitHeld(t *testing.T) {
 	select {
 	case <-p.held:
 	case <-time.After(10 * time.Second):
-		t.Fatal("timed out: the draft save never started")
+		t.Fatal("timed out: the held command was never sent")
 	}
 }
 

@@ -99,6 +99,8 @@ type PeopleData struct {
 	Gone map[string]bool
 	// ProfilesBroken answers that many profile queries with 502 first.
 	ProfilesBroken int
+	// ProfilesRefused answers that many profile queries with an error and no data first.
+	ProfilesRefused int
 	// Limit is X-RateLimit-Limit (5000 when 0).
 	Limit int
 }
@@ -366,6 +368,11 @@ func (s *Server) servePeopleGraphQL(w http.ResponseWriter, body []byte) {
 		if pd.ProfilesBroken > 0 {
 			pd.ProfilesBroken--
 			writeJSON(w, http.StatusBadGateway, map[string]string{"message": "Server Error"})
+			return
+		}
+		if pd.ProfilesRefused > 0 {
+			pd.ProfilesRefused--
+			writeJSON(w, 200, map[string]any{"data": nil, "errors": []any{map[string]any{"type": "FORBIDDEN", "message": "Resource not accessible"}}})
 			return
 		}
 		out := map[string]any{}

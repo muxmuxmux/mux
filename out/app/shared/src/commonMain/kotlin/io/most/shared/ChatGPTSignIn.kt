@@ -121,12 +121,11 @@ fun ChatGPTSignIn(
         ui = ChatGptUi.Idle(runCatching { api.chatGptStatus(accountId) }.getOrDefault(ChatGptStatus()), note)
     }
     LaunchedEffect(accountId) {
-        reload()
-        api.client.events.collect {
-            if (it.type() == "muxai.chatgpt.changed" && (it["account_id"] as? JsonPrimitive)?.content == accountId &&
-                ui !is ChatGptUi.Waiting && ui !is ChatGptUi.SigningOut
-            ) reload()
-        }
+        fun settled() = ui !is ChatGptUi.Waiting && ui !is ChatGptUi.SigningOut
+        // An attempt or sign-out reads its own result, so changes during one are left to it.
+        api.client.refreshOnEvents({
+            it.type() == "muxai.chatgpt.changed" && (it["account_id"] as? JsonPrimitive)?.content == accountId && settled()
+        }) { if (settled()) reload() }
     }
     // Leaving the screen ends an unfinished attempt, so the listener never outlives the setup.
     DisposableEffect(accountId) {

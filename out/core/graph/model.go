@@ -238,20 +238,32 @@ func reconcileClaims(ctx context.Context, db execer, subject int64, source, sour
 // deleteObservations deletes observations, then every claim left with no supporting observation
 // (graph.md: no orphan knowledge).
 func deleteObservations(ctx context.Context, db execer, where string, args ...any) (int64, error) {
+	n, err := removeObservations(ctx, db, where, args...)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	return n, sweepOrphans(ctx, db)
+}
+
+// removeObservations deletes observations only. A pass that removes several calls sweepOrphans once,
+// after the last and before its transaction commits.
+func removeObservations(ctx context.Context, db execer, where string, args ...any) (int64, error) {
 	res, err := db.ExecContext(ctx, `DELETE FROM g_observation WHERE `+where, args...)
 	if err != nil {
 		return 0, err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return 0, nil
-	}
-	if _, err = db.ExecContext(ctx, `DELETE FROM g_claim WHERE NOT EXISTS (SELECT 1 FROM g_claim_evidence e WHERE e.claim_id = g_claim.id)`); err != nil {
-		return n, err
+	return res.RowsAffected()
+}
+
+// sweepOrphans deletes every claim left with no supporting observation, then the entities no claim
+// names. It reads the whole of both tables.
+func sweepOrphans(ctx context.Context, db execer) error {
+	if _, err := db.ExecContext(ctx, `DELETE FROM g_claim WHERE NOT EXISTS (SELECT 1 FROM g_claim_evidence e WHERE e.claim_id = g_claim.id)`); err != nil {
+		return err
 	}
 	// Entities nothing points to any more (an org no claim names).
-	_, err = db.ExecContext(ctx, `DELETE FROM g_entity WHERE NOT EXISTS (SELECT 1 FROM g_claim c WHERE c.subject = g_entity.id OR c.object = g_entity.id)`)
-	return n, err
+	_, err := db.ExecContext(ctx, `DELETE FROM g_entity WHERE NOT EXISTS (SELECT 1 FROM g_claim c WHERE c.subject = g_entity.id OR c.object = g_entity.id)`)
+	return err
 }
 
 // Forget deletes everything learned from a source (graph.md "Sources"): its observations, the

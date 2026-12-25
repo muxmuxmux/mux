@@ -44,12 +44,11 @@ fun GraphConnectionsSection(api: Api, personId: Long, onOpenProfile: (Long) -> U
             list = emptyList()
             return@LaunchedEffect
         }
-        list = runCatching { api.graphConnections(personId) }.getOrDefault(emptyList())
-        api.client.events.collect { event ->
-            if (event.type() == "discovery.changed") {
-                list = runCatching { api.graphConnections(personId) }.getOrDefault(list)
+        readNowAndOnEvents(api, { it.type() == "discovery.changed" }) {
+            try {
+                list = api.graphConnections(personId)
                 why = list.firstOrNull { it.person.id == why?.person?.id }
-            }
+            } catch (e: Exception) { e.rethrowCancellation() }
         }
     }
     if (list.isEmpty()) return

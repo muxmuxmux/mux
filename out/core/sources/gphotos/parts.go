@@ -320,7 +320,8 @@ func ImportFile(ctx context.Context, st *store.Store, f *os.File, name string, o
 		err = r.w.PairCut(ctx)
 	}
 	finish(p, r.counts, err, now().UnixMilli())
-	_ = setPart(ctx, st.DB, p, now().UnixMilli())
+	// Written even once the import is cancelled, so Stop leaves the part stopped, not being read.
+	_ = setPart(context.WithoutCancel(ctx), st.DB, p, now().UnixMilli())
 	return p, r.counts, err
 }
 

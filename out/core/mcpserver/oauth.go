@@ -332,6 +332,8 @@ func (s *Server) oauthClient(ctx context.Context, appID string, add AddClientReq
 	if err := checkMCPGrant(add.Grant); err != nil {
 		return nil, err
 	}
+	s.clientMu.Lock()
+	defer s.clientMu.Unlock()
 	existing, err := s.db.clients(ctx, `WHERE oauth_app = ? AND revoked = 0`, appID)
 	if err != nil {
 		return nil, err
@@ -342,13 +344,16 @@ func (s *Server) oauthClient(ctx context.Context, appID string, add AddClientReq
 		c = existing[0]
 		c.Name, c.Grant, c.Expires = name, add.Grant, expiry(now, add.ExpiresDays)
 		c.Epoch++
-		s.invalidate(c.ID)
 	} else {
 		c = &Client{ID: randHexID(), Name: name, Kind: "oauth", Grant: add.Grant, Created: now,
 			Expires: expiry(now, add.ExpiresDays), Epoch: 1, OAuthApp: appID}
 	}
 	if err := s.db.putClient(ctx, c); err != nil {
 		return nil, err
+	}
+	if len(existing) > 0 {
+		// After the save, so a request in between cannot reopen a session with the old grant.
+		s.invalidate(c.ID)
 	}
 	s.emitClients()
 	return c, nil

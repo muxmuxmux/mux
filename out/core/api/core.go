@@ -51,6 +51,8 @@ const Version = "0.1.0"
 type Config struct {
 	analyzerEngine     analyzerLocalEngine
 	analyzerConditions func() analyzerHostConditions
+	// calendarFetch stands in for downloading a calendar subscription's feed in tests.
+	calendarFetch calendarFeedFetch
 	// InstagramArchiveCookies resolves the current WebView session for one approved download URL.
 	InstagramArchiveCookies func(location, profile string) (string, bool) `json:"-"`
 	MacHost                 bool                                          `json:"mac_host,omitempty"`
@@ -213,6 +215,8 @@ type Core struct {
 	calls     callTracker
 	sched     scheduler
 	profiles  profileState
+	// directoryCounts keeps suggestion counts across the People directory's pages (peoplesearch.go).
+	directoryCounts directoryCounts
 
 	// diag is the on-device health recorder (diagnostics.md).
 	diag *diagnostics.Recorder
@@ -249,6 +253,7 @@ type Core struct {
 	archiveScratchReady  bool
 	gmail                map[string]*gmailHandle
 	gmailServers         gmailServers
+	emailStarts          sync.Map // accountID → *sync.Mutex (email.go, startEmail)
 	genericMailMu        sync.Mutex
 	sourcesWG            sync.WaitGroup
 	analyzerWorking      atomic.Pointer[analyzerOpportunity]
@@ -338,6 +343,14 @@ type Core struct {
 	calendarAudienceReviews calendarAudienceReviews
 	personMultiSendReviews  personMultiSendReviews
 
+	// calendarSubscriptionHeld is since when (Unix ms) a due subscription refresh waits for the
+	// wake policy, 0 for none; calendarSubscriptionWake runs the subscription loop's pass now.
+	calendarSubscriptionHeld atomic.Int64
+	calendarSubscriptionWake chan struct{}
+	// calendarFired holds the event reminders fired since the reminder mark was last saved, by
+	// notice key, under calendarFireMu: a pass that could not finish does not fire them again.
+	calendarFired map[string]bool
+
 	// chatgpt holds the mux assistant's ChatGPT sign-ins (mux-ai.md "ChatGPT sign-in").
 	chatgpt chatgptRegistry
 }
@@ -380,6 +393,7 @@ func New(cfg Config) (*Core, error) {
 		encHist:         encHistoryRuntime{wake: make(chan struct{}, 1)},
 		broadcastWake:   make(chan struct{}, 1),
 		searchIndexWake: make(chan struct{}, 1)}
+	c.calendarSubscriptionWake = make(chan struct{}, 1)
 	c.keeper = newLoginKeeper(c.restartLogin)
 	// The mux assistant reaches ChatGPT sign-ins through the registry that owns their refresh lock.
 	c.muxai.chatgpt = c.chatgptForInference
@@ -1013,6 +1027,8 @@ func (c *Core) shutdown() {
 		t.Stop()
 	}
 	c.receiptWork.Wait()
+	// First the sweeper: its last look can still start parts, which sourcesWG waits for.
+	c.gphotos.sweepWG.Wait()
 	c.sourcesWG.Wait()
 	c.bitchat.mu.Lock()
 	c.bitchatStopLocked()

@@ -759,6 +759,8 @@ func (e *kdeconnectEvents) File(d kdeconnect.Device, f kdeconnect.IncomingFile, 
 	}
 	hash, err := c.blobs.PutFile(tmp.Name())
 	if err != nil {
+		// The store leaves a file it could not take in the staging folder.
+		os.Remove(tmp.Name())
 		return err
 	}
 	e.store(d, kdeconnect.FileContent(filepath.Base(f.Name), string(c.blobs.URI(hash)), n), hash, true)

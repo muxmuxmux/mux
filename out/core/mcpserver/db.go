@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS mcp_oauth_app (
 );
 `
 
+// schemaIndexes let each append prune without reading every stored row and its entry text.
+var schemaIndexes = []string{
+	`CREATE INDEX IF NOT EXISTS mcp_activity_size ON mcp_activity(client_id, id, ts, bytes)`,
+	`CREATE INDEX IF NOT EXISTS mcp_audit_ts ON mcp_audit(ts)`,
+}
+
 // DB is the server's private database.
 type DB struct {
 	sql *sql.DB
@@ -82,6 +88,10 @@ func (d *DB) upgrade(ctx context.Context) error {
 	}
 	if err := d.ensureDrafts(ctx); err != nil {
 		return fmt.Errorf("mcp drafts schema: %w", err)
+	}
+	for _, q := range schemaIndexes {
+		// They only save work: an existing database on a full disk still opens without them.
+		_, _ = d.sql.ExecContext(ctx, q)
 	}
 	_, err := d.sql.ExecContext(ctx, `INSERT INTO mcp_meta (key, value) VALUES ('schema', ?) ON CONFLICT DO NOTHING`, fmt.Sprint(schemaVersion))
 	return err

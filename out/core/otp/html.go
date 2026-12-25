@@ -29,6 +29,7 @@ func ConfirmEmailAlternative(in Input, readVisible func() string) (string, *Code
 	keywords := findKeywords(folded)
 	notCodes, _ := trackingNumbers(in, normalize(in.Subject)+"\n"+body)
 	digits := map[string]bool{}
+	var tok token
 	for _, m := range matches {
 		end := utf8.RuneCountInString(body[:m[0]])
 		for end > 0 && unicode.IsSpace(folded[end-1]) && folded[end-1] != '\n' {
@@ -41,7 +42,7 @@ func ConfirmEmailAlternative(in Input, readVisible func() string) (string, *Code
 			start := utf8.RuneCountInString(body[:m[2]])
 			value := body[m[2]:m[3]]
 			c := &candidate{value: value, span: span{start, start + len(value)}}
-			if !notCodes[value] && !rejected(c, orig, folded, keywords) {
+			if !notCodes[value] && !rejected(c, orig, folded, keywords, &tok) {
 				digits[value] = true
 			}
 			break

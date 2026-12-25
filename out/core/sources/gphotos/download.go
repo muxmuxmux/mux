@@ -308,7 +308,19 @@ type memJar struct {
 
 func newJar(seed map[string]string) *memJar {
 	j := &memJar{hosts: map[string][]*http.Cookie{}}
-	for where, header := range seed {
+	// Two addresses of one host: the longer one's cookies come first, and so win.
+	addresses := make([]string, 0, len(seed))
+	for where := range seed {
+		addresses = append(addresses, where)
+	}
+	sort.Slice(addresses, func(a, b int) bool {
+		if len(addresses[a]) != len(addresses[b]) {
+			return len(addresses[a]) > len(addresses[b])
+		}
+		return addresses[a] < addresses[b]
+	})
+	for _, where := range addresses {
+		header := seed[where]
 		host := where
 		if u, err := url.Parse(where); err == nil && u.Host != "" {
 			host = u.Hostname()
@@ -320,6 +332,9 @@ func newJar(seed map[string]string) *memJar {
 	return j
 }
 
+// SetCookies keeps an answer's cookies: for the host that sent them, or for a whole domain when
+// the cookie names one. The browser gives a domain's cookie for each address below it, so a new
+// value or a removal reaches those copies too.
 func (j *memJar) SetCookies(u *url.URL, cs []*http.Cookie) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -328,14 +343,39 @@ func (j *memJar) SetCookies(u *url.URL, cs []*http.Cookie) {
 	}
 	h := strings.ToLower(u.Hostname())
 	for _, c := range cs {
-		replaced := false
-		for i, old := range j.hosts[h] {
-			if old.Name == c.Name {
-				j.hosts[h][i], replaced = &http.Cookie{Name: c.Name, Value: c.Value}, true
+		host, domain := h, strings.TrimPrefix(strings.ToLower(c.Domain), ".")
+		if domain != "" && domain != h {
+			if !strings.Contains(domain, ".") || !strings.HasSuffix(h, "."+domain) {
+				continue // not the sender's to set: a browser refuses it
+			}
+			host = domain
+		}
+		gone := c.MaxAge < 0 || c.MaxAge == 0 && !c.Expires.IsZero() && !c.Expires.After(time.Now())
+		var old *http.Cookie
+		for _, have := range j.hosts[host] {
+			if have.Name == c.Name {
+				old = have
+				break
 			}
 		}
-		if !replaced {
-			j.hosts[h] = append(j.hosts[h], &http.Cookie{Name: c.Name, Value: c.Value})
+		for at, list := range j.hosts {
+			if at != host && (domain == "" || !strings.HasSuffix(at, "."+host)) {
+				continue
+			}
+			kept := make([]*http.Cookie, 0, len(list)+1)
+			for _, have := range list {
+				if have.Name == c.Name && (at == host || old == nil || have.Value == old.Value) {
+					if gone {
+						continue
+					}
+					have = &http.Cookie{Name: c.Name, Value: c.Value}
+				}
+				kept = append(kept, have)
+			}
+			j.hosts[at] = kept
+		}
+		if old == nil && !gone {
+			j.hosts[host] = append(j.hosts[host], &http.Cookie{Name: c.Name, Value: c.Value})
 		}
 	}
 }
@@ -441,7 +481,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 	// Precision mode: a .zip part whose server serves ranges is read by fetching only its sidecars
 	// (google-photos.md "Only the sidecars"), from the entry it stopped at; otherwise, or when its
 	// layout is not understood, it is streamed in full from where that stopped.
-	rc := &rangeClient{client: client, req: req, backoff: backoff, net: d.Net}
+	rc := &rangeClient{client: client, req: req, backoff: backoff, net: d.Net, wifiOnly: d.WifiOnly}
 	// When precision mode moves to the part's own link, the stream fallback uses it too.
 	rc.switched = func() {
 		d.note("source_link", p.ID, start, 0)

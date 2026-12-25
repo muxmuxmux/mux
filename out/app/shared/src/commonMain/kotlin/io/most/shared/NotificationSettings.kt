@@ -133,12 +133,12 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
         "Rings full screen when someone calls you on WhatsApp, Telegram, Signal, Discord or Matrix; Answer opens the app",
         callAlerts ?: true, enabled = callAlerts != null) { on ->
         callAlerts = on
-        act { api.setCallAlerts(on) }
+        act { try { api.setCallAlerts(on) } catch (e: Exception) { callAlerts = !on; throw e } }
     }
     SettingsSwitchRow(settingsItem("requests").label, "Message requests, friend requests and invitations",
         requestsNotify ?: true, enabled = requestsNotify != null) { on ->
         requestsNotify = on
-        act { api.setRequestsNotify(on) }
+        act { try { api.setRequestsNotify(on) } catch (e: Exception) { requestsNotify = !on; throw e } }
     }
     SettingsLinkRow("codes", nav, "Their own notification with Copy, and what is never a code")
     val g = graph

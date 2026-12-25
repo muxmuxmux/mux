@@ -97,10 +97,11 @@ func (e *Engine) LiveCandidates(ctx context.Context) ([]trk.LiveEntry, error) {
 	return out, nil
 }
 
-// latestLine is the newest source's one-line change ("Delivery attempt failed"), "" for none.
+// latestLine is the newest authenticated source's one-line change ("Delivery attempt failed"), ""
+// for none.
 func (e *Engine) latestLine(ctx context.Context, id int64) string {
 	var raw string
-	if e.st().DB.QueryRowContext(ctx, `SELECT finding FROM most_tracking_source WHERE tracking_id = ? ORDER BY ts DESC LIMIT 1`, id).
+	if e.st().DB.QueryRowContext(ctx, `SELECT finding FROM most_tracking_source WHERE tracking_id = ? AND authenticated = 1 ORDER BY ts DESC LIMIT 1`, id).
 		Scan(&raw) != nil {
 		return ""
 	}

@@ -75,10 +75,16 @@ func nameWordsAll(name string) []string {
 
 // suggest finds pairs of persons on different networks, with no shared key, whose names are similar:
 // every word of one name appears in the other. Self, split-apart and dismissed pairs are skipped.
-func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool, strict bool) []*Suggestion {
+func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool, strict bool) ([]*Suggestion, error) {
 	// Concealed people and history-only aliases do not take part in suggestions.
-	concealed, _ := e.s.ConcealedPersonIDs(ctx)
-	historyAliases, _ := e.s.MailHistoryAliasPersonIDs(ctx)
+	concealed, err := e.s.ConcealedPersonIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	historyAliases, err := e.s.MailHistoryAliasPersonIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if len(concealed)+len(historyAliases) > 0 {
 		merged := make(map[int64]bool, len(excluded)+len(concealed)+len(historyAliases))
 		for id, hide := range excluded {
@@ -588,7 +594,7 @@ func (e *Engine) suggest(ctx context.Context, snap *snapshot, g *grouping, plans
 		}
 		return out[i].PersonIDs[1] < out[j].PersonIDs[1]
 	})
-	return out
+	return out, nil
 }
 
 const similarPictureReason = "Similar profile pictures"

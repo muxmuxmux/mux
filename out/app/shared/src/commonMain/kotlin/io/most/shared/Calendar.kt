@@ -186,7 +186,7 @@ internal fun rsvpLabel(status: String): String = when (status) {
 
 @Composable
 fun CalendarEventCard(api: Api, item: Item) {
-    val payload = item.eventPayload()
+    val payload = remember(item) { item.eventPayload() }
     if (payload == null) {
         Text(item.summary)
         return
@@ -274,9 +274,9 @@ fun CalendarAccountSection(api: Api, accountId: String) {
         }
     }
     LaunchedEffect(api, accountId) { act { api.calendarSettings() } }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     val s = settings ?: return
     val mine = s.calendars.filter { "androidcalendar:${it.accountType}/${it.accountName}" == accountId || "maccalendar:${it.accountType}/${it.accountName}" == accountId }
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     Text("Calendars", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
     Text("Events from these calendars appear in conversations at each alert and at their start. All-day events appear once at the start of their day.",

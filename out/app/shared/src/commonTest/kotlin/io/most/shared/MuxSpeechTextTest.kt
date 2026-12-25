@@ -31,6 +31,16 @@ class MuxSpeechTextTest {
     }
 
     @Test
+    fun curlyApostrophesInsideWordsReadLikeStraightOnes() {
+        assertEquals("I'm late", spellForLexicon("I’m late"))
+        assertEquals("the ‘meeting’", spellForLexicon("the ‘meeting’"), "quotation marks stay")
+        assertEquals(
+            listOf(MuxSpeechPart("Hi Alice. I'm running late. See you at Bob's meeting.", mux = true)),
+            planMuxSpeech("Hi Alice. I’m running late. See you at Bob’s meeting.", known),
+        )
+    }
+
+    @Test
     fun longDigitStringsAreReadDigitByDigit() {
         assertEquals("one six one three five five five zero one two three four five", spellForLexicon("1613555012345"))
     }

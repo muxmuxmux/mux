@@ -253,15 +253,21 @@ final class HostNotificationPermission {
             counters.enqueuedAdds += 1
             return backend
         }
-        guard let backend else { return }
-        systemQueue.async { self.add(request, using: backend) }
+        guard let backend else {
+            MacRequestPictures.discard(request)
+            return
+        }
+        systemQueue.async { self.add(request, using: backend, fallback: MacRequestPictures.withoutPicture(request)) }
     }
 
     private func add(_ request: UNNotificationRequest, using backend: HostNotificationBackend,
                      picture: MacNotificationPicture? = nil, fallback: UNNotificationRequest? = nil) {
         lock.withLock { counters.invokedAdds += 1 }
+        // Read before the add: an accepted attachment no longer points at the temporary file.
+        let pictures = MacRequestPictures.files(in: request)
         backend.add(request) { error in
             picture?.remove()
+            if error != nil { MacRequestPictures.discard(pictures) }
             let errorClass = error.map(Self.deliveryErrorClass)
             self.lock.withLock {
                 if let errorClass {
@@ -382,6 +388,7 @@ final class HostNotificationPermission {
     func deliverWhenAuthorized(_ request: UNNotificationRequest) {
         guard let backend = lock.withLock({ self.backend }) else {
             lock.withLock { counters.headlessPermissionSkips += 1 }
+            MacRequestPictures.discard(request)
             return
         }
         systemQueue.async {
@@ -391,6 +398,7 @@ final class HostNotificationPermission {
                     self.deliver(MacMessageNotifications.nativeRequest(request))
                 default:
                     self.lock.withLock { self.counters.headlessPermissionSkips += 1 }
+                    MacRequestPictures.discard(request)
                 }
             }
         }
@@ -631,6 +639,32 @@ enum MacMessageNotifications {
     private static func wallTime() -> Int64 {
         Int64(Date().timeIntervalSince1970 * 1000)
     }
+}
+
+/// The temporary picture files that request notifications attach (MacRequestNotifications). The
+/// center moves the file away when it accepts the notification; one it never took is removed here.
+enum MacRequestPictures {
+    static func files(in request: UNNotificationRequest) -> [URL] {
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+        return request.content.attachments.map(\.url).filter {
+            $0.isFileURL && $0.lastPathComponent.hasPrefix("mux-request-") &&
+                $0.deletingLastPathComponent().resolvingSymlinksInPath().path == temporary
+        }
+    }
+
+    /// The same notification without its request picture, nil when it carries none.
+    static func withoutPicture(_ request: UNNotificationRequest) -> UNNotificationRequest? {
+        guard !files(in: request).isEmpty,
+              let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+        content.attachments = []
+        return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
+    }
+
+    static func discard(_ files: [URL]) {
+        for file in files { try? FileManager.default.removeItem(at: file) }
+    }
+
+    static func discard(_ request: UNNotificationRequest) { discard(files(in: request)) }
 }
 
 private struct MacNotificationPicture {

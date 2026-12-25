@@ -1,10 +1,12 @@
 #!/bin/sh
 # Clone the pinned bridge sources into out/third_party for reading only.
 # The build itself uses the Go module proxy (hashes in core/go.sum); these clones are never modified
-# or built from. Usage: fetch-sources.sh [tag]   (default: the release set in deps.lock)
+# or built from. Usage: fetch-sources.sh [tag]
+# Every clone is checked out at its deps.lock commit. A tag selects another release for the
+# connectors that build from upstream.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-TAG=${1:-$(sed -n 's/^# release_set: //p' "$ROOT/deps.lock")}
+TAG=${1:-}
 mkdir -p "$ROOT/third_party"
 meta_fork=https://github.com/muxmuxmux/meta
 meta_commit=$(awk -v url="$meta_fork" '$NF == url { print $(NF-1) }' "$ROOT/deps.lock")
@@ -12,8 +14,14 @@ for r in whatsapp meta gmessages; do
   [ "$r" != meta ] || [ -z "$meta_commit" ] || continue
   dir="$ROOT/third_party/mautrix-$r"
   [ -d "$dir" ] || git clone -q "https://github.com/mautrix/$r" "$dir"
-  git -C "$dir" fetch -q --tags
-  git -C "$dir" -c advice.detachedHead=false checkout -q "$TAG"
+  if [ -n "$TAG" ]; then
+    git -C "$dir" fetch -q --tags
+    git -C "$dir" -c advice.detachedHead=false checkout -q "$TAG"
+  else
+    commit=$(awk -v url="https://github.com/mautrix/$r" '$NF == url { print $(NF-1) }' "$ROOT/deps.lock")
+    git -C "$dir" fetch -q origin "$commit"
+    git -C "$dir" -c advice.detachedHead=false checkout -q "$commit"
+  fi
   echo "mautrix-$r $(git -C "$dir" rev-parse HEAD)"
 done
 if [ -n "$meta_commit" ]; then

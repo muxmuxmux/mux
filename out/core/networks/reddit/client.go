@@ -27,7 +27,7 @@ type RedditClient struct {
 	log   zerolog.Logger
 
 	cli atomic.Pointer[mautrix.Client]
-	// mu guards the login metadata and serialises session renewal.
+	// mu guards the login metadata. Saving the login takes it too, so never save while holding it.
 	mu sync.Mutex
 
 	runMu  sync.Mutex
@@ -50,6 +50,7 @@ var (
 func newClient(rc *RedditConnector, login *bridgev2.UserLogin) *RedditClient {
 	c := &RedditClient{rc: rc, login: login, log: login.Log.With().Str("component", "reddit").Logger(), typing: map[id.RoomID]map[id.UserID]bool{}}
 	meta := c.meta()
+	meta.guard = &c.mu
 	if meta.AccessToken != "" {
 		if cli, err := rc.newMatrixClient(meta.UserID, meta.AccessToken); err == nil {
 			cli.DeviceID = meta.DeviceID
@@ -195,14 +196,17 @@ func (c *RedditClient) run(ctx context.Context, done chan struct{}) {
 }
 
 // ensureSession renews the chat session when its token is about to expire, or when force is set.
+// Only the sync goroutine calls it. Its requests run without the lock, so sends and Requests go on
+// meanwhile.
 func (c *RedditClient) ensureSession(ctx context.Context, force bool) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	meta := c.meta()
-	if !force && time.UnixMilli(meta.TokenExpires).After(time.Now().Add(renewBefore)) {
+	expires, userID, deviceID := meta.TokenExpires, meta.UserID, meta.DeviceID
+	cookies := maps.Clone(meta.Cookies)
+	c.mu.Unlock()
+	if !force && time.UnixMilli(expires).After(time.Now().Add(renewBefore)) {
 		return nil
 	}
-	cookies := maps.Clone(meta.Cookies)
 	if cookies == nil {
 		cookies = map[string]string{}
 	}
@@ -210,11 +214,11 @@ func (c *RedditClient) ensureSession(ctx context.Context, force bool) error {
 	if err != nil {
 		return err
 	}
-	resp, err := c.rc.matrixLogin(ctx, tok, meta.DeviceID)
+	resp, err := c.rc.matrixLogin(ctx, tok, deviceID)
 	if err != nil {
 		return err
 	}
-	if meta.UserID != "" && resp.UserID != meta.UserID {
+	if userID != "" && resp.UserID != userID {
 		return fmt.Errorf("%w (the cookies belong to another account)", ErrSessionRejected)
 	}
 	cli, err := c.rc.newMatrixClient(resp.UserID, resp.AccessToken)
@@ -224,11 +228,14 @@ func (c *RedditClient) ensureSession(ctx context.Context, force bool) error {
 	cli.DeviceID = resp.DeviceID
 	cli.Log = c.log
 	cli.StateStore = nil
+	c.mu.Lock()
+	meta = c.meta()
 	meta.Cookies = cookies
 	meta.AccessToken = resp.AccessToken
 	meta.TokenExpires = tok.Expires.UnixMilli()
 	meta.UserID = resp.UserID
 	meta.DeviceID = resp.DeviceID
+	c.mu.Unlock()
 	c.cli.Store(cli)
 	c.log.Info().Time("expires", tok.Expires).Msg("Renewed the Reddit chat session")
 	return c.login.Save(ctx)

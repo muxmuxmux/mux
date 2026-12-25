@@ -174,7 +174,8 @@ from the LocalSend app.
   "mobile" on Android and "desktop" on macOS, `fingerprint`, `port`, `protocol` "https",
   `download` false, `announce` true). On hearing another device's announcement with `announce`
   true, it answers with `POST /register` to that device and, if that fails, with a multicast reply
-  (`announce` false). Its own announcements, recognised by the fingerprint, are ignored.
+  (`announce` false). Its own announcements, recognised by the fingerprint, are ignored. At most 32
+  answers run at a time, one per device: an announcement heard meanwhile gets no further answer.
 - **Discovery (HTTP fallback):** after joining or returning to Wi-Fi, if no peer is confirmed over HTTP or HTTPS after the
   announcement within three seconds, scan that Wi-Fi IPv4 subnet. **Scan again** on the LocalSend
   account or share sheet also scans even if other devices are already visible. Scan at most the
@@ -206,7 +207,8 @@ from the LocalSend app.
     holds the multicast lock again.
   - Each failure, retry, recovery and network change is logged under the `localsend` network.
     Logs never include addresses, aliases or fingerprints.
-- A device stays nearby for five minutes after it was last heard. Discovery diagnostics expose
+- A device stays nearby for five minutes after it was last heard. At most 500 devices are kept, those
+  heard most recently, and a claimed fingerprint never displaces one proven by its certificate. Discovery diagnostics expose
   only the interface, announcement ages, nearby peer count, and whether a scan is in progress.
 - **Receiving:** `prepare-upload` holds the request open while the prompt waits. Accepting answers
   with a session ID and a token per file; a text-only offer (every file `text/plain` with its text in
@@ -214,7 +216,9 @@ from the LocalSend app.
   **[unverified: that every sender treats 204 as delivered]**. Both answers carry
   `X-Mux-Acknowledged: user`. `upload` checks the session, the
   token and the sender's address, stores the body (at most the declared size) and verifies the
-  SHA-256 when given (422 on a mismatch). `cancel` ends the session.
+  SHA-256 when given (422 on a mismatch). `cancel` ends the session. An upload still running when its
+  session ends is stopped at once and answered with 500. A text that could not be stored is also
+  answered with 500, never as received.
 - **Sending:** `prepare-upload` with `mux`'s own device info and the files' metadata (ID, name,
   size, type, SHA-256), then one `upload` per accepted file, in turn. 401 means a PIN is needed or
   was wrong, 403 declined, 409 busy, 429 too many PIN tries, 204 nothing to upload. Text from

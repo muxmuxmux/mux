@@ -453,7 +453,7 @@ func TestLiveSearchProjectsOnlyExactLocalAvatars(t *testing.T) {
 	}
 	forged := *first.Hits[0]
 	forged.UserID = "different-provider-identity"
-	if projected := l.visibleHits(ctx, ft.account, ft.network, []*Hit{&forged}, nil); projected[0].Avatar != "" {
+	if projected, err := l.visibleHits(ctx, ft.account, ft.network, []*Hit{&forged}, nil); err != nil || projected[0].Avatar != "" {
 		t.Fatal("a stored row ID alone authorized an avatar")
 	}
 	if _, err := st.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin = 'chat'`, ft.account); err != nil {

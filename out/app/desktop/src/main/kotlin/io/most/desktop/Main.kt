@@ -273,10 +273,7 @@ private fun FrameWindowScope.CoreWindow(
     }
 
     LaunchedEffect(systemSources, connected) {
-        if (connected && systemSources != null) while (true) {
-            systemSources.refresh()
-            delay(if (systemSources.refreshing()) 2_000 else 60_000)
-        }
+        if (connected) systemSources?.follow()
     }
 
     fun keyRecovery(method: String, confirmed: Boolean = false) {
@@ -288,6 +285,7 @@ private fun FrameWindowScope.CoreWindow(
                 client.call(method, buildJsonObject { if (confirmed) put("confirmed", true) })
                 keychainMissing = false
                 message = "Connecting to the local Core…"
+                if (!connected) retry++
             } catch (error: KeychainMissingError) {
                 keyRecoveryNotice = "The Keychain item is still missing."
             } catch (error: Exception) {
@@ -315,25 +313,31 @@ private fun FrameWindowScope.CoreWindow(
     LaunchedEffect(retry, paused) {
         if (paused) return@LaunchedEffect
         var lastLaunch = 0L
+        var failures = 0
         while (true) {
             try {
                 client.collectEvents {
+                    failures = 0
                     keychainMissing = false
                     connected = true
                     started = true
                     scope.launch {
-                        background = runCatching { client.call("desktop.background.status").toString() == "true" }
-                            .getOrDefault(false)
-                        MacLifecycle.launchAtLogin = background
+                        // Without an answer the last known state stays: a quit stops a host it takes to be
+                        // without Launch at Login.
+                        runCatching { client.call("desktop.background.status").toString() == "true" }.onSuccess {
+                            background = it
+                            MacLifecycle.launchAtLogin = it
+                        }
                     }
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 connected = false
+                failures++
                 if (error is KeychainMissingError) {
                     keychainMissing = true
                     message = error.message.orEmpty()
-                    delay(1_000)
+                    delay(MacLifecycle.reconnectDelayMs(failures))
                     continue
                 }
                 keychainMissing = false
@@ -344,7 +348,7 @@ private fun FrameWindowScope.CoreWindow(
                     withContext(Dispatchers.IO) { runCatching { ProcessBuilder(executable.toString()).start() } }
                 }
                 message = "Waiting for the local Core. Check Login Items and unlock the login Keychain if needed."
-                delay(1_000)
+                delay(MacLifecycle.reconnectDelayMs(failures))
             }
         }
     }

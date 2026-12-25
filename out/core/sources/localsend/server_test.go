@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 )
@@ -46,10 +47,10 @@ func slowUpload(t *testing.T, a, b *testPeer, chunks int, feed io.Reader) (statu
 func TestUploadLongerThanTheIdleLimitIsReceived(t *testing.T) {
 	bus := NewMemoryBus()
 	a := startPeer(t, 0, "Alice", bus, nil)
-	b := startPeer(t, 1, "Bob", bus, func(o *Options) { o.SessionIdle = 250 * time.Millisecond })
+	b := startPeer(t, 1, "Bob", bus, func(o *Options) { o.SessionIdle = 500 * time.Millisecond })
 	b.rec.decide = accept(true)
-	// One second of steady bytes: four idle periods, with 40 ms between chunks.
-	const chunks = 25
+	// Two seconds of steady bytes: four idle periods, with 40 ms between chunks.
+	const chunks = 50
 	body, feed := io.Pipe()
 	go func() {
 		chunk := bytes.Repeat([]byte{'x'}, uploadChunk)
@@ -74,7 +75,11 @@ func TestUploadLongerThanTheIdleLimitIsReceived(t *testing.T) {
 func TestStalledUploadEndsItsSession(t *testing.T) {
 	bus := NewMemoryBus()
 	a := startPeer(t, 0, "Alice", bus, nil)
-	b := startPeer(t, 1, "Bob", bus, func(o *Options) { o.SessionIdle = 100 * time.Millisecond })
+	dir := t.TempDir()
+	b := startPeer(t, 1, "Bob", bus, func(o *Options) {
+		o.SessionIdle = 100 * time.Millisecond
+		o.TempFile = func() (*os.File, error) { return os.CreateTemp(dir, "up-*") }
+	})
 	b.rec.decide = accept(true)
 	// The sender writes half of the file and then nothing more.
 	body, feed := io.Pipe()
@@ -84,10 +89,17 @@ func TestStalledUploadEndsItsSession(t *testing.T) {
 	if _, waiting := b.Pending(); waiting {
 		t.Fatal("the stalled session still blocks the receiver")
 	}
-	feed.CloseWithError(io.ErrUnexpectedEOF)
-	if got := <-status; got == http.StatusOK || b.rec.has(func() bool { return len(b.rec.files) > 0 }) {
-		t.Fatalf("a stalled upload was taken as received: HTTP %d", got)
+	// The sender still holds its connection open; the receiver ends the upload all the same.
+	defer feed.Close()
+	select {
+	case got := <-status:
+		if got == http.StatusOK || b.rec.has(func() bool { return len(b.rec.files) > 0 }) {
+			t.Fatalf("a stalled upload was taken as received: HTTP %d", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the upload outlived its session")
 	}
+	waitUntil(t, "the temporary file to go", func() bool { left, err := os.ReadDir(dir); return err == nil && len(left) == 0 })
 }
 
 func TestOfferSizesThatOverflowAreRefused(t *testing.T) {

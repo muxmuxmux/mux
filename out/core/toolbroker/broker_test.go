@@ -337,6 +337,75 @@ func TestProposalLimits(t *testing.T) {
 	}
 }
 
+// Calls prepared at the same time cannot together pass the limit on open reviews.
+func TestConcurrentProposalsKeepThePendingLimit(t *testing.T) {
+	f := newFixture(t)
+	const calls = 3
+	var ready sync.WaitGroup
+	ready.Add(calls)
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.slow_send", Group: GroupSend, Scopes: []Scope{ScopeChatSend},
+		Approval: ApprovalAlways,
+		Prepare: func(context.Context, *Call) (*Review, error) {
+			ready.Done()
+			ready.Wait() // every call has passed the first check
+			return &Review{Summary: "Send"}, nil
+		},
+		Execute: func(context.Context, *Call, *Review) (*Result, error) { return &Result{}, nil }})
+	p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant,
+		Limits: Limits{Concurrent: calls, ProposalsPerMinute: 10}})
+	results := make(chan *Result, calls)
+	for range calls {
+		go func() {
+			results <- f.b.Propose(context.Background(), p, "mux.slow_send", json.RawMessage(`{"profile_id":"p1"}`))
+		}()
+	}
+	limited := 0
+	for range calls {
+		if r := <-results; r.Error != nil && r.Error.Class == ErrRateLimited {
+			limited++
+		}
+	}
+	if n := len(f.b.Proposals(p.SessionKey())); n != 2 || limited != 1 {
+		t.Fatalf("%d open reviews and %d refused, want 2 and 1", n, limited)
+	}
+}
+
+// An approval that runs out is recorded and announced once, whoever notices it.
+func TestExpiryIsAuditedOnce(t *testing.T) {
+	for name, notice := range map[string]func(*fixture, Principal, string){
+		"list":    func(f *fixture, p Principal, _ string) { f.b.Proposals(p.SessionKey()) },
+		"lookup":  func(f *fixture, _ Principal, id string) { f.b.Proposal(id) },
+		"status":  func(f *fixture, p Principal, id string) { _, _ = f.b.Operation(p, id) },
+		"approve": func(f *fixture, _ Principal, id string) { _, _ = f.b.Approve(id) },
+		"next request": func(f *fixture, p Principal, _ string) {
+			f.b.Propose(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"y"}`))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "c1", Grant: fullGrant})
+			id := f.b.Propose(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"x"}`)).Proposal.ID
+			f.clk.add(11 * time.Minute)
+			notice(f, p, id)
+			notice(f, p, id)
+			audited, announced := 0, 0
+			for _, e := range f.audit.Entries("c1") {
+				if e.Event == AuditExpired && e.Operation == id {
+					audited++
+				}
+			}
+			for _, a := range f.acts {
+				if a.Phase == PhaseProposal && a.Proposal.ID == id && a.Proposal.State == OpExpired {
+					announced++
+				}
+			}
+			if audited != 1 || announced != 1 {
+				t.Fatalf("expiry audited %d and announced %d times", audited, announced)
+			}
+		})
+	}
+}
+
 func TestReadRateLimit(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -503,5 +572,75 @@ func TestMatterThreadDoesNotCreateAReviewOperation(t *testing.T) {
 	}
 	if len(f.sent) != 0 {
 		t.Fatal("a send ran without approval")
+	}
+}
+
+// Mux's own work on an MCP call is bounded. The user's time to decide and a dispatched action are not.
+func TestMCPCallTimeLimit(t *testing.T) {
+	const limit = 40 * time.Millisecond
+	ctx := context.Background()
+	f := newFixture(t)
+	f.b.opts.CallLimit = limit
+	sent := 0
+	slowPrepare := false
+	stall := func(ctx context.Context) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+			return nil
+		}
+	}
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.slow_read", Profile: ProfileNone, Group: GroupRead,
+		Annotations: Annotations{ReadOnly: true},
+		Run:         func(ctx context.Context, _ *Call) (*Result, error) { return nil, stall(ctx) }})
+	f.b.MustRegister(RegistryMux, Tool{Name: "mux.slow_send", Group: GroupSend, Scopes: []Scope{ScopeChatSend},
+		Approval: ApprovalAlways,
+		Prepare: func(ctx context.Context, _ *Call) (*Review, error) {
+			if slowPrepare {
+				return nil, stall(ctx)
+			}
+			return &Review{Summary: "Send"}, nil
+		},
+		Execute: func(ctx context.Context, _ *Call, _ *Review) (*Result, error) {
+			time.Sleep(2 * limit)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			sent++
+			return &Result{}, nil
+		}})
+	allowed := fullGrant
+	allowed.Policy = Policy{GroupSend: DecisionAllow}
+	auto, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "auto", Grant: allowed})
+	args := json.RawMessage(`{"profile_id":"p1"}`)
+	if r := f.b.Invoke(ctx, auto, "mux.slow_read", nil, ""); r.Error == nil || r.Error.Class != ErrTemporarilyUnavailable {
+		t.Fatalf("slow read = %+v", r.Error)
+	}
+	if r := f.b.Invoke(ctx, auto, "mux.slow_send", args, ""); r.Error != nil || sent != 1 {
+		t.Fatalf("dispatched action = %+v, sent %d", r.Error, sent)
+	}
+	slowPrepare = true
+	if r := f.b.Invoke(ctx, auto, "mux.slow_send", args, ""); r.Error == nil || r.Error.Class != ErrTemporarilyUnavailable || sent != 1 {
+		t.Fatalf("slow preparation = %+v, sent %d", r.Error, sent)
+	}
+	slowPrepare = false
+
+	asks, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "asks", Grant: fullGrant})
+	done := make(chan *Result, 1)
+	go func() { done <- f.b.Invoke(ctx, asks, "mux.slow_send", args, "") }()
+	card := waitCard(t, f.b, asks.SessionKey())
+	time.Sleep(2 * limit)
+	if _, err := f.b.Approve(card.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-done; r.Error != nil || sent != 2 {
+		t.Fatalf("approved after the limit = %+v, sent %d", r.Error, sent)
+	}
+	// A caller that gives up is told so, not that Mux was slow.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if r := f.b.Invoke(gone, auto, "mux.slow_read", nil, ""); r.Error == nil || r.Error.Class == ErrTemporarilyUnavailable {
+		t.Fatalf("cancelled read = %+v", r.Error)
 	}
 }

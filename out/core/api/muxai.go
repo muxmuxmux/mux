@@ -78,6 +78,8 @@ type muxAIPending struct {
 	approval muxai.Approval
 	cardID   string
 	brokerP  toolbroker.Principal
+	// deviceDecision is a Phone tool card's decision that arrived while another turn was running.
+	deviceDecision *phonetools.Decision
 }
 
 type muxAIState struct {
@@ -143,7 +145,10 @@ func (c *Core) muxAIModel(ctx context.Context, prov *muxAIProvider) (string, err
 func (c *Core) setMuxAIProviderModel(id, model string) {
 	c.muxai.providersMu.Lock()
 	defer c.muxai.providersMu.Unlock()
-	ps, _ := c.muxAIProvidersLocked()
+	ps, _, err := c.muxAIProvidersForEditLocked()
+	if err != nil {
+		return
+	}
 	for i := range ps {
 		if ps[i].ID == id && ps[i].Model == "" {
 			ps[i].Model = model
@@ -165,14 +170,18 @@ func (c *Core) setMuxAIModel(id, model string) error {
 		return errors.New("choose a model")
 	}
 	c.muxai.providersMu.Lock()
-	ps, _ := c.muxAIProvidersLocked()
+	ps, _, err := c.muxAIProvidersForEditLocked()
+	if err != nil {
+		c.muxai.providersMu.Unlock()
+		return err
+	}
 	i := slices.IndexFunc(ps, func(x muxAIProvider) bool { return x.ID == id })
 	if i < 0 {
 		c.muxai.providersMu.Unlock()
 		return errors.New("no such mux assistant account")
 	}
 	ps[i].Model = model
-	err := c.saveMuxAIProviders(ps)
+	err = c.saveMuxAIProviders(ps)
 	c.muxai.providersMu.Unlock()
 	if err != nil {
 		return err
@@ -327,13 +336,26 @@ func (c *Core) muxAIProviders() ([]muxAIProvider, muxAISelection) {
 }
 
 func (c *Core) muxAIProvidersLocked() ([]muxAIProvider, muxAISelection) {
-	ps, sel, err := readMuxAIProviderConfig(c.ctx, c.Store)
+	ps, sel, err := c.muxAIProvidersForEditLocked()
 	if err != nil {
 		return nil, muxAISelection{}
 	}
+	return ps, sel
+}
+
+// muxAIProviderConfigRead reads the stored providers and selection. Tests replace it.
+var muxAIProviderConfigRead = readMuxAIProviderConfig
+
+// muxAIProvidersForEditLocked is the read an edit of the provider list starts from. It reports a
+// failed read, so an edit never saves a list that is missing the providers it could not read.
+func (c *Core) muxAIProvidersForEditLocked() ([]muxAIProvider, muxAISelection, error) {
+	ps, sel, err := muxAIProviderConfigRead(c.ctx, c.Store)
+	if err != nil {
+		return nil, muxAISelection{}, err
+	}
 	if sel.ProviderID == muxAIGraniteID {
 		sel.Model = string(AnalyzerModelGranite33)
-		return ps, sel
+		return ps, sel, nil
 	}
 	idx := slices.IndexFunc(ps, func(p muxAIProvider) bool { return p.ID == sel.ProviderID })
 	if idx >= 0 && strings.TrimSpace(sel.Model) != "" && sel.Model != ps[idx].Model {
@@ -344,12 +366,12 @@ func (c *Core) muxAIProvidersLocked() ([]muxAIProvider, muxAISelection) {
 	}
 	if idx >= 0 {
 		sel.Model = ps[idx].Model
-		return ps, sel
+		return ps, sel, nil
 	}
 	if legacy := legacyMuxAIHostedProvider(ps, sel); legacy.ID != "" {
-		return ps, muxAISelection{ProviderID: legacy.ID, Model: legacy.Model}
+		return ps, muxAISelection{ProviderID: legacy.ID, Model: legacy.Model}, nil
 	}
-	return ps, muxAISelection{}
+	return ps, muxAISelection{}, nil
 }
 
 func (c *Core) saveMuxAIProviders(ps []muxAIProvider) error {
@@ -837,6 +859,7 @@ func (c *Core) endMuxAIRun(run *muxAIRun) {
 	if s.running == run {
 		s.running = nil
 	}
+	resume := c.claimMuxAIDeviceDecisionLocked()
 	s.mu.Unlock()
 	run.cancel()
 	select {
@@ -844,6 +867,27 @@ func (c *Core) endMuxAIRun(run *muxAIRun) {
 	default:
 		close(run.done)
 	}
+	if resume != nil {
+		resume()
+	}
+}
+
+// claimMuxAIDeviceDecisionLocked reserves the free running slot for a turn whose Phone tool card
+// was decided while another turn was running, and returns the call that resumes it.
+func (c *Core) claimMuxAIDeviceDecisionLocked() func() {
+	s := &c.muxai
+	if s.running != nil {
+		return nil
+	}
+	for id, p := range s.pending {
+		if p.deviceDecision == nil {
+			continue
+		}
+		dc := *p.deviceDecision
+		run, ctx := c.claimMuxAIApprovalLocked(id, p)
+		return func() { c.resumeMuxAIDevice(ctx, run, p, dc) }
+	}
+	return nil
 }
 
 // finishMuxAITurn records how a run ended: an approval card, a failure card, or nothing more.
@@ -1081,12 +1125,22 @@ func (c *Core) muxAIDeviceDecision(dc phonetools.Decision) {
 			id, p = k, v
 		}
 	}
-	if p == nil || s.running != nil {
+	if p == nil {
+		s.mu.Unlock()
+		return
+	}
+	if s.running != nil {
+		// The native card is gone once decided, so the decision waits for the running turn to end.
+		p.deviceDecision = &dc
 		s.mu.Unlock()
 		return
 	}
 	run, ctx := c.claimMuxAIApprovalLocked(id, p)
 	s.mu.Unlock()
+	c.resumeMuxAIDevice(ctx, run, p, dc)
+}
+
+func (c *Core) resumeMuxAIDevice(ctx context.Context, run *muxAIRun, p *muxAIPending, dc phonetools.Decision) {
 	d := muxai.Decline
 	if dc.Approved && dc.Ref != "" {
 		d = muxai.Approve
@@ -1130,6 +1184,18 @@ func (c *Core) forgetMuxAIChat(convID int64) {
 	for _, pending := range forgotten {
 		c.endMuxAISession(pending.turn.Principal.TurnID, pending.brokerP)
 	}
+}
+
+// deleteMuxAIChat forgets the mux assistant chat and removes it. The removal holds the lock that
+// opening the chat holds, so an open that was in flight cannot cache a handle on the removed chat.
+func (c *Core) deleteMuxAIChat(convID int64) error {
+	// Stopping a running turn can wait, so it happens before the open lock is taken.
+	c.forgetMuxAIChat(convID)
+	s := &c.muxai
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	c.forgetMuxAIChat(convID)
+	return c.Store.DeleteConversation(c.ctx, convID)
 }
 
 // muxAICancel stops the running turn; calls without a result get a synthetic cancelled result.
@@ -1221,8 +1287,10 @@ func (c *Core) handleMuxAI(method string, raw json.RawMessage) (any, error) {
 			}
 		}
 		c.muxai.providersMu.Lock()
-		ps, _ := c.muxAIProvidersLocked()
-		err = c.saveMuxAIProviders(append(ps, prov))
+		ps, _, err := c.muxAIProvidersForEditLocked()
+		if err == nil {
+			err = c.saveMuxAIProviders(append(ps, prov))
+		}
 		c.muxai.providersMu.Unlock()
 		if err != nil {
 			_ = c.secrets.Delete(prov.endpointKey())
@@ -1382,7 +1450,11 @@ func (c *Core) muxAIProviderReadyForGrant(_ context.Context, id, label, grant st
 		return errors.New("invalid mux assistant account")
 	}
 	c.muxai.providersMu.Lock()
-	ps, _ := c.muxAIProvidersLocked()
+	ps, _, err := c.muxAIProvidersForEditLocked()
+	if err != nil {
+		c.muxai.providersMu.Unlock()
+		return err
+	}
 	if i := slices.IndexFunc(ps, func(x muxAIProvider) bool { return x.ID == id }); i >= 0 {
 		if ps[i].Kind != "chatgpt" {
 			c.muxai.providersMu.Unlock()
@@ -1393,7 +1465,7 @@ func (c *Core) muxAIProviderReadyForGrant(_ context.Context, id, label, grant st
 		ps = append(ps, muxAIProvider{ID: id, Kind: "chatgpt", Label: label, Ready: true,
 			Created: time.Now().UnixMilli(), credentialID: grant})
 	}
-	err := c.saveMuxAIProviders(ps)
+	err = c.saveMuxAIProviders(ps)
 	c.muxai.providersMu.Unlock()
 	if err != nil {
 		return err

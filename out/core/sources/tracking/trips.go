@@ -2,8 +2,10 @@ package tracking
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -197,6 +199,8 @@ func together(a, b *tripLeg, day int64) bool {
 // SyncTrips makes the trip chats match the groups: one conversation per trip, its title, activity,
 // unread count and archive (all of its items past), and the item chats it gathers.
 func (e *Engine) SyncTrips(ctx context.Context) error {
+	e.tripMu.Lock()
+	defer e.tripMu.Unlock()
 	st := e.st()
 	want := map[int64]int64{}
 	keep := map[int64]bool{}
@@ -286,20 +290,65 @@ func (e *Engine) SyncTrips(ctx context.Context) error {
 // them separately (tracking.md "Folded in the hub"). They stay in search and in their own threads.
 func (e *Engine) syncFolded(ctx context.Context) error {
 	db := e.st().DB
-	if _, err := db.ExecContext(ctx, `DELETE FROM most_tracking_folded`); err != nil {
-		return err
-	}
-	if s := e.Settings(ctx); !s.Enabled || s.ShowTrackedSeparately {
-		return nil
-	}
-	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO most_tracking_folded (conversation_id)
-		SELECT c.id FROM most_conversation c WHERE c.kind IN ('email_thread', 'dm')
-			AND EXISTS (SELECT 1 FROM most_item it JOIN most_tracking_source s ON s.item_native_id = it.native_id AND s.authenticated = 1
-				WHERE it.conversation_id = c.id)
+	want := map[int64]bool{}
+	if s := e.Settings(ctx); s.Enabled && !s.ShowTrackedSeparately {
+		// Read from the few sources to their items, not from every email thread and text chat.
+		if err := conversationIDs(ctx, db, `SELECT c.id FROM most_conversation c WHERE c.kind IN ('email_thread', 'dm')
+			AND c.id IN (SELECT it.conversation_id FROM most_tracking_source s CROSS JOIN most_item it ON it.native_id = s.item_native_id
+				WHERE s.authenticated = 1)
 			AND NOT EXISTS (SELECT 1 FROM most_item it WHERE it.conversation_id = c.id AND it.relation_type = ''
 				AND it.kind IN ('email', 'message')
-				AND NOT EXISTS (SELECT 1 FROM most_tracking_source s WHERE s.item_native_id = it.native_id AND s.authenticated = 1))`)
-	return err
+				AND it.native_id NOT IN (SELECT item_native_id FROM most_tracking_source WHERE authenticated = 1))`, want); err != nil {
+			return err
+		}
+	}
+	have := map[int64]bool{}
+	if err := conversationIDs(ctx, db, `SELECT conversation_id FROM most_tracking_folded`, have); err != nil {
+		return err
+	}
+	if maps.Equal(want, have) {
+		return nil
+	}
+	// The changes at once, so the hub never lists a folded chat in between.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for id := range have {
+		if !want[id] {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM most_tracking_folded WHERE conversation_id = ?`, id); err != nil {
+				return err
+			}
+		}
+	}
+	for id := range want {
+		if !have[id] {
+			// A chat removed since it was read is not listed.
+			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO most_tracking_folded (conversation_id)
+				SELECT id FROM most_conversation WHERE id = ?`, id); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// conversationIDs adds the conversations a query answers to ids.
+func conversationIDs(ctx context.Context, db *sql.DB, query string, ids map[int64]bool) error {
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return err
+		}
+		ids[id] = true
+	}
+	return rows.Err()
 }
 
 func placeholders(n int) string {

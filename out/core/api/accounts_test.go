@@ -105,6 +105,40 @@ func TestNetworkFlowsRecommendAndSettings(t *testing.T) {
 	}
 }
 
+// TestNetworkSettingsRefusedCallAppliesNothing: a call with one setting out of range changes none
+// of the others it carries, in memory or in settings.json.
+func TestNetworkSettingsRefusedCallAppliesNothing(t *testing.T) {
+	c, _ := newBareCore(t)
+	refused := map[string]any{"slack_unmute_channels": true, "linkedin_sync_conversations": 5000}
+	if got := callErr(c, "network.set_settings", refused); got == "" {
+		t.Fatal("accepted 5000 LinkedIn conversations")
+	}
+	var view struct {
+		Slack    bool `json:"slack_unmute_channels"`
+		LinkedIn int  `json:"linkedin_sync_conversations"`
+	}
+	if err := json.Unmarshal(call(t, c, "network.settings", nil), &view); err != nil || view.Slack || view.LinkedIn != 0 {
+		t.Fatalf("the refused call applied settings: %+v, %v", view, err)
+	}
+	// A later accepted call must not write the refused call's Slack choice either.
+	if err := json.Unmarshal(call(t, c, "network.set_settings", map[string]any{"linkedin_sync_conversations": 40}), &view); err != nil ||
+		view.Slack || view.LinkedIn != 40 {
+		t.Fatalf("after an accepted call: %+v, %v", view, err)
+	}
+	data, err := os.ReadFile(c.settingsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct {
+		Slack struct {
+			UnmuteChannels bool `json:"unmute_channels"`
+		} `json:"slack"`
+	}
+	if err = json.Unmarshal(data, &saved); err != nil || saved.Slack.UnmuteChannels {
+		t.Fatalf("settings.json kept the refused call's Slack choice: %s, %v", data, err)
+	}
+}
+
 // TestGoogleOAuthLeftoversRemoved: what the removed Google sign-in and Google Contacts stored is
 // cleared at startup, locally (contacts.md).
 func TestGoogleOAuthLeftoversRemoved(t *testing.T) {

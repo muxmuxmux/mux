@@ -182,6 +182,9 @@ type Store interface {
 	// SaveRule inserts r when prevRevision is 0, or replaces the row whose revision is
 	// prevRevision. Any other state is ErrConflict.
 	SaveRule(ctx context.Context, r Rule, prevRevision int) error
+	// SaveAutoSend saves only r's spec and approval hash, at r's revision, while the stored approval
+	// is still prevHash. Its state, cooldown and last run stay as they are.
+	SaveAutoSend(ctx context.Context, r Rule, prevHash string) error
 	Rule(ctx context.Context, id string) (Rule, error)
 	Rules(ctx context.Context, profile string) ([]Rule, error)
 	// SetState moves the rule at revision from one of from to to.
@@ -242,6 +245,23 @@ func (s *SQLStore) SaveRule(ctx context.Context, r Rule, prevRevision int) error
 			r.Revision, r.State, string(spec), r.ApprovalHash, r.PolicyVersion, ms(r.UpdatedAt), ms(r.NextEligible),
 			r.ID, r.Profile, prevRevision)
 	}
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (s *SQLStore) SaveAutoSend(ctx context.Context, r Rule, prevHash string) error {
+	spec, err := json.Marshal(r.Spec)
+	if err != nil {
+		return err
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_muxai_rule SET spec = ?, approval_hash = ?, updated_ts = ?
+		WHERE id = ? AND profile = ? AND revision = ? AND approval_hash = ?`,
+		string(spec), r.ApprovalHash, ms(r.UpdatedAt), r.ID, r.Profile, r.Revision, prevHash)
 	if err != nil {
 		return err
 	}

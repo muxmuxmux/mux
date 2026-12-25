@@ -105,3 +105,18 @@ func TestCalendarInviteUnfoldRejoinsSplitCharacter(t *testing.T) {
 		}
 	}
 }
+
+// TestCalendarWithByteOrderMark: a calendar saved with a UTF-8 byte order mark reads like one
+// without it, as an invitation and as a feed; a mark anywhere else is no part of the format.
+func TestCalendarWithByteOrderMark(t *testing.T) {
+	marked := []byte("\ufeff" + single)
+	if events := Parse(marked); len(events) != 1 || events[0].UID != "occurrence@example.com" {
+		t.Fatalf("invitation: %+v", events)
+	}
+	if feed, err := ParseFeed(marked); err != nil || len(feed) != 1 || feed[0].Title != "Studio planning" {
+		t.Fatalf("feed: %+v, %v", feed, err)
+	}
+	if events := Parse([]byte("\ufeff\ufeff" + single)); events != nil {
+		t.Fatalf("two marks: %+v", events)
+	}
+}

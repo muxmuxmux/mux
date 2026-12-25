@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"most/core/people"
 	"most/core/sources/devicecalendar"
 	"most/core/store"
 )
@@ -172,5 +173,89 @@ func TestMacCalendarWorkspaceIsReadOnly(t *testing.T) {
 	err := json.Unmarshal(call(t, c, "calendar.workspace", map[string]any{"profile_id": store.EverythingProfile}), &result)
 	if err != nil || len(result.Calendars) != 1 || result.Calendars[0].Writable || !result.Calendars[0].Shown || result.DefaultID != "" {
 		t.Fatalf("Mac workspace = %+v, %v", result, err)
+	}
+}
+
+// A page records a chat's members once, and every one of its messages still gets its own sender.
+func TestMacMessagesPageKeepsEachSenderAcrossRepeatedMembers(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.cfg.MacHost = true
+	members := []string{"alice@example.com", "bob@example.com"}
+	row := func(n int64, sender string, fromMe bool) macMessage {
+		return macMessage{Row: n, GUID: "item" + itoa64(n), Chat: "group", Group: true, Sender: sender, Members: members,
+			FromMe: fromMe, Body: "Hello " + itoa64(n), Time: 1700000000000 + n}
+	}
+	rows := []macMessage{
+		row(1, "alice@example.com", false), row(2, "bob@example.com", false), row(3, "", true),
+		row(4, "alice@example.com", false), row(5, "bob@example.com", false),
+	}
+	other := row(6, "alice@example.com", false)
+	other.Chat, other.Group, other.Members = "direct", false, members[:1]
+	if out := call(t, c, "imessage.ingest", map[string]any{"rows": append(rows, other), "through": 6, "region": "CA"}); string(out) != "6" {
+		t.Fatalf("cursor: %s", out)
+	}
+	senders := map[string][2]string{
+		"group/item1": {"email", "alice@example.com"}, "group/item2": {"email", "bob@example.com"},
+		"group/item4": {"email", "alice@example.com"}, "group/item5": {"email", "bob@example.com"},
+		"direct/item6": {"email", "alice@example.com"},
+	}
+	convs := map[string]int64{}
+	for native, want := range senders {
+		item, err := c.Store.ItemByNativeID(c.ctx, "imessage/message/"+native)
+		if err != nil || item == nil || item.SenderIdentityID == nil {
+			t.Fatalf("item %s: %+v %v", native, item, err)
+		}
+		keys, err := c.Store.IdentityKeys(c.ctx, *item.SenderIdentityID)
+		if err != nil || len(keys) != 1 || keys[0] != want {
+			t.Fatalf("sender of %s: %+v %v, want %v", native, keys, err, want)
+		}
+		convs[strings.SplitN(native, "/", 2)[0]] = item.ConversationID
+	}
+	mine, err := c.Store.ItemByNativeID(c.ctx, "imessage/message/group/item3")
+	if err != nil || mine == nil || !mine.FromMe || mine.SenderIdentityID != nil {
+		t.Fatalf("own message: %+v %v", mine, err)
+	}
+	for chat, want := range map[string]int{"group": 2, "direct": 1} {
+		ids, err := c.Store.ConversationIdentities(c.ctx, convs[chat])
+		if err != nil || len(ids) != want {
+			t.Fatalf("members of %s: %v %v, want %d", chat, ids, err, want)
+		}
+	}
+}
+
+// Messages writes phone handles in international form. They are the sender and a member of the chat,
+// and join the person who already has the number.
+func TestMacMessagesPhoneHandlesJoinExistingPeople(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.cfg.MacHost = true
+	known, _, err := c.Store.EnsureIdentity(c.ctx, "whatsapp", "16135550101", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.AddIdentityKey(c.ctx, known, "phone", "+16135550101"); err != nil {
+		t.Fatal(err)
+	}
+	person, err := people.Resolve(c.ctx, c.Store, known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := func(n int64, sender string) macMessage {
+		return macMessage{Row: n, GUID: "phone" + itoa64(n), Chat: "phone-chat", Sender: sender, Members: []string{sender},
+			Body: "Hello", Time: 1700000000000 + n}
+	}
+	// The same number with and without its country code, and a short code, which is no one's number.
+	call(t, c, "imessage.ingest", map[string]any{"rows": []macMessage{
+		row(1, "+16135550101"), row(2, "(613) 555-0101"), row(3, "72345")}, "through": 3, "region": "CA"})
+	for n, want := range map[int64]bool{1: true, 2: true, 3: false} {
+		item, err := c.Store.ItemByNativeID(c.ctx, "imessage/message/phone-chat/phone"+itoa64(n))
+		if err != nil || item == nil || (item.SenderIdentityID != nil) != want {
+			t.Fatalf("message %d: %+v %v, want a sender %t", n, item, err, want)
+		}
+		if !want {
+			continue
+		}
+		if got, err := people.Resolve(c.ctx, c.Store, *item.SenderIdentityID); err != nil || got != person {
+			t.Fatalf("message %d is from person %d, want %d: %v", n, got, person, err)
+		}
 	}
 }

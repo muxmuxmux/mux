@@ -24,6 +24,11 @@ func (s *Store) PersonVoiceClips(ctx context.Context, personID int64, own bool, 
 	if limit <= 0 || limit > 500 {
 		limit = 300
 	}
+	sender, args := `it.from_me = 1`, []any{limit}
+	if !own {
+		sender = `it.from_me = 0 AND it.sender_identity_id IN (SELECT identity_id FROM most_person_identity WHERE person_id = ?)`
+		args = []any{personID, limit}
+	}
 	rows, err := s.queryer().QueryContext(ctx, `SELECT `+itemCols+`,
 			CASE WHEN it.kind = 'story' THEN 'story' WHEN json_extract(it.payload, '$.msgtype') = 'm.video' THEN 'video' ELSE 'voice' END,
 			COALESCE(a.network, ''), COALESCE(c.title, ''), COALESCE(c.kind, ''), it.blob_ref <> ''`+itemFrom+`
@@ -33,9 +38,8 @@ func (s *Store) PersonVoiceClips(ctx context.Context, personID int64, own bool, 
 			AND json_valid(it.payload)
 			AND json_extract(it.payload, '$.msgtype') IN ('m.audio', 'm.video')
 			AND COALESCE(json_extract(it.payload, '$.info."fi.mau.gif"'), 0) = 0
-			AND (CASE WHEN ? THEN it.from_me = 1
-				ELSE it.from_me = 0 AND it.sender_identity_id IN (SELECT identity_id FROM most_person_identity WHERE person_id = ?) END)
-		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, own, personID, limit)
+			AND `+sender+`
+		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

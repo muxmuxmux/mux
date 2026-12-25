@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.window.DialogWindow
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import java.awt.Desktop
 import java.awt.FileDialog
@@ -120,7 +121,8 @@ internal fun desktopPickedFile(file: File): PickedFile =
     PickedFile(file.absolutePath, Files.probeContentType(file.toPath()) ?: "application/octet-stream", file.name)
 
 actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
-    runCatching { ImageIO.read(bytes.inputStream())?.toComposeImageBitmap() }.getOrNull()
+    // From memory: ImageIO copies any other stream through a temporary file.
+    runCatching { ImageIO.read(MemoryCacheImageInputStream(bytes.inputStream()))?.toComposeImageBitmap() }.getOrNull()
 
 actual fun loadImageFile(path: String, maxSize: Int): ImageBitmap? {
     val file = File(path)
@@ -142,11 +144,16 @@ private fun readSampledDesktopImage(input: ImageInputStream, maxSize: Int): Imag
     }
 }
 
-private fun loadMacHeifPreview(file: File, maxSize: Int): ImageBitmap? = runCatching {
+/** An upright PNG of a HEIF [file], which ImageIO cannot read; null for any other file. */
+internal fun macHeifPreview(file: File, maxSize: Int): ByteArray? {
     // Stored chat attachments are addressed by hash. Read their header to detect HEIF.
     val format = localMediaFormat("", "", file::inputStream) ?: return null
     if (!isHeifMime(format.mime) || !MacEmailNative.available) return null
-    val preview = MacMediaActions.heifPreview(file.path, maxSize) ?: return null
+    return MacMediaActions.heifPreview(file.path, maxSize)
+}
+
+private fun loadMacHeifPreview(file: File, maxSize: Int): ImageBitmap? = runCatching {
+    val preview = macHeifPreview(file, maxSize) ?: return null
     MemoryCacheImageInputStream(preview.inputStream()).use { readSampledDesktopImage(it, maxSize) }
 }.getOrNull()
 
@@ -171,8 +178,11 @@ actual fun loadPdfFirstPage(path: String, maxSize: Int): ImageBitmap? = null
 @Composable actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
     if (isVideo) VideoPlayer(path, modifier)
     else {
-        val image = remember(path) { loadImageFile(path, 1024) }
-        if (image != null) androidx.compose.foundation.Image(image, contentDescription = null, modifier = modifier)
+        var image by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(path) { image = withContext(Dispatchers.IO) { loadImageFile(path, 1024) } }
+        val loaded = image
+        if (loaded != null) androidx.compose.foundation.Image(loaded, contentDescription = null, modifier = modifier)
+        else androidx.compose.foundation.layout.Box(modifier)
     }
 }
 
@@ -241,16 +251,32 @@ internal object MacMediaActions {
         override suspend fun saveToDownloads(path: String, mime: String, name: String) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val target = File(System.getProperty("user.home"), "Downloads").resolve(File(name).name)
-                    File(path).copyTo(target)
+                    copyWithFreeName(File(path), File(System.getProperty("user.home"), "Downloads"), File(name).name)
                 }
             }.fold({ onDone("Saved to Downloads") }, { onError(it.localizedMessage ?: "Could not save the file.") })
         }
     }
 }
 
+/** Copies [source] into [folder] as [name], or as "name (1)" and so on when that file is already there. */
+internal fun copyWithFreeName(source: File, folder: File, name: String): File {
+    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    for (copy in 0..999) {
+        val target = folder.resolve(if (copy == 0) name else "${name.substring(0, dot)} ($copy)${name.substring(dot)}")
+        if (target.exists()) continue
+        try {
+            return source.copyTo(target)
+        } catch (_: FileAlreadyExistsException) {
+            // Another save took this name first.
+        }
+    }
+    throw FileAlreadyExistsException(folder.resolve(name))
+}
+
 actual fun encodeQr(text: String): QrMatrix? = runCatching {
-    val qr = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 1, 1)
+    // UTF-8 (with its ECI marker) only when the text needs it; plain ASCII stays readable everywhere.
+    val hints = if (text.all { it.code < 128 }) emptyMap<EncodeHintType, String>() else mapOf(EncodeHintType.CHARACTER_SET to "UTF-8")
+    val qr = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 1, 1, hints)
     QrMatrix(qr.width, BooleanArray(qr.width * qr.height) { qr[it % qr.width, it / qr.width] })
 }.getOrNull()
 

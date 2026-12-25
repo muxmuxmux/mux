@@ -50,21 +50,31 @@ func scanScheduled(row interface{ Scan(...any) error }) (*ScheduledSend, error) 
 	return &s, nil
 }
 
-// AddScheduled queues a message for dueTS; original is the draft a translated text came from.
+// AddScheduled queues a message for dueTS; original is the draft a translated text came from. An
+// error queues nothing, so a message reported as not scheduled never goes out.
 func (s *Store) AddScheduled(ctx context.Context, convID int64, text, replyTo, original string, dueTS int64) (*ScheduledSend, error) {
 	ts := now()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO most_scheduled_send (conversation_id, text, reply_to, due_ts, status, created_ts, updated_ts)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `INSERT INTO most_scheduled_send (conversation_id, text, reply_to, due_ts, status, created_ts, updated_ts)
 		VALUES (?, ?, ?, ?, 'pending', ?, ?)`, convID, text, replyTo, dueTS, ts, ts)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
 	if original != "" {
-		if _, err = s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO most_scheduled_original (scheduled_id, original) VALUES (?, ?)`, id, original); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO most_scheduled_original (scheduled_id, original) VALUES (?, ?)`, id, original); err != nil {
 			return nil, err
 		}
 	}
-	return s.GetScheduled(ctx, id)
+	m, err := scanScheduled(tx.QueryRowContext(ctx, `SELECT `+scheduledCols+` FROM most_scheduled_send WHERE id = ?`, id))
+	if err != nil {
+		return nil, err
+	}
+	return m, tx.Commit()
 }
 
 func (s *Store) GetScheduled(ctx context.Context, id int64) (*ScheduledSend, error) {
@@ -194,6 +204,9 @@ func (s *Store) ClaimDueScheduled(ctx context.Context, nowTS int64, retries bool
 		out = append(out, m)
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
 	ts := now()
 	for _, m := range out {
 		if _, err = tx.ExecContext(ctx, `UPDATE most_scheduled_send SET status = 'sending', updated_ts = ? WHERE id = ?`, ts, m.ID); err != nil {
@@ -226,10 +239,13 @@ func (s *Store) FailStuckScheduled(ctx context.Context) error {
 	return err
 }
 
-// NextScheduledDue returns the earliest pending due time, or 0.
-func (s *Store) NextScheduledDue(ctx context.Context) (int64, error) {
+// NextScheduledDue returns the earliest time a pending message needs a run, or 0. A message
+// waiting to be tried again after a failed send (pending with an error) counts no earlier than
+// retryTS; one not yet tried counts at its own time.
+func (s *Store) NextScheduledDue(ctx context.Context, retryTS int64) (int64, error) {
 	var due sql.NullInt64
-	err := s.DB.QueryRowContext(ctx, `SELECT MIN(due_ts) FROM most_scheduled_send WHERE status = 'pending'`).Scan(&due)
+	err := s.DB.QueryRowContext(ctx, `SELECT MIN(CASE WHEN error = '' THEN due_ts ELSE MAX(due_ts, ?) END)
+		FROM most_scheduled_send WHERE status = 'pending'`, retryTS).Scan(&due)
 	return due.Int64, err
 }
 

@@ -158,3 +158,32 @@ func TestLabelLinks(t *testing.T) {
 		t.Fatalf("label links kept after the labels went: %+v", cs)
 	}
 }
+
+// TestListsKeepTheirOrder: what links two people and who is hidden read the same every time.
+func TestListsKeepTheirOrder(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person("Alice", "card", "androidcontacts/device/a")
+	f.person("Bob", "card", "androidcontacts/device/b")
+	f.on()
+	labels := []string{"Team", "Band", "Hiking", "Choir"}
+	f.ingest(ContactCard{NativeID: "device/a", Labels: labels}, ContactCard{NativeID: "device/b", Labels: labels})
+	identities := []string{"whatsapp/3", "whatsapp/1", "whatsapp/4", "whatsapp/2"} // no longer in the main store
+	if err := f.g.appendOp(f.ctx, OpHidePerson, personOpArgs{Identities: identities}); err != nil {
+		t.Fatal(err)
+	}
+	for range 8 {
+		f.g.MainChanged()
+		if c := mustConn(t, f, alice, "Bob"); c.Line != "both labelled Band, Choir, Hiking, Team" {
+			t.Fatalf("link %q", c.Line)
+		}
+		hidden, err := f.g.HiddenPeople(f.ctx)
+		if err != nil || len(hidden) != 4 {
+			t.Fatalf("hidden %+v, %v", hidden, err)
+		}
+		for i, want := range []string{"whatsapp/1", "whatsapp/2", "whatsapp/3", "whatsapp/4"} {
+			if hidden[i].Name != want {
+				t.Fatalf("hidden %+v", hidden)
+			}
+		}
+	}
+}

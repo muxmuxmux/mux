@@ -1,6 +1,7 @@
 package io.most.desktop
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -19,6 +20,16 @@ class MacLifecycleTest {
         assertFalse(MacLifecycle.relaunchDue(lastLaunchMs = 1_000, nowMs = 5_000, paused = false))
         assertTrue(MacLifecycle.relaunchDue(lastLaunchMs = 1_000, nowMs = 1_000 + MacLifecycle.RELAUNCH_INTERVAL_MS, paused = false))
         assertFalse(MacLifecycle.relaunchDue(lastLaunchMs = 0, nowMs = 1_000, paused = true))
+    }
+
+    @Test
+    fun theWindowLooksForTheHostEverySecondForAMinuteAndThenLessOften() {
+        assertEquals(1_000L, MacLifecycle.reconnectDelayMs(1))
+        assertEquals(60_000L, (1..60).sumOf { MacLifecycle.reconnectDelayMs(it) })
+        assertEquals(5_000L, MacLifecycle.reconnectDelayMs(61))
+        assertEquals(5_000L, MacLifecycle.reconnectDelayMs(10_000))
+        // The window may start the host again every 10 seconds; looking for it never holds that up.
+        assertTrue(MacLifecycle.reconnectDelayMs(10_000) < MacLifecycle.RELAUNCH_INTERVAL_MS)
     }
 
     @Test

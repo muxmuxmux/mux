@@ -145,7 +145,8 @@ func fetch(ctx context.Context, c *http.Client, u string, limit int64, truncate 
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, "", nil, err
+		// A connection lost during the body is as temporary as one lost before the answer.
+		return nil, "", nil, &url.Error{Op: "Get", URL: u, Err: err}
 	}
 	if int64(len(b)) > limit {
 		if !truncate {

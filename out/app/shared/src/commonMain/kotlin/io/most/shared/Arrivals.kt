@@ -15,12 +15,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 
 // Quick Share arrivals (nearby-share.md): the platform reads the granted folder and Quick Share's
 // notifications; shared screens offer the opt-in, the account's settings and the arrival actions.
@@ -98,12 +96,14 @@ fun ArrivalsPrompt(modifier: Modifier = Modifier) {
     }
 }
 
-/** The arrivals' own settings on their account's page (nearby-share.md "What the user sees"). */
+/**
+ * The arrivals' own settings on their account's page (nearby-share.md "What the user sees"). [onStop]
+ * removes the account; the page runs it, because this section goes as soon as the account does.
+ */
 @Composable
-fun ArrivalsSettingsSection(api: Api, accountId: String, onRemoved: () -> Unit) {
+fun ArrivalsSettingsSection(onStop: () -> Unit) {
     val folder by ArrivalsHook.folder.collectAsState()
     val names by ArrivalsHook.names.collectAsState()
-    val scope = rememberCoroutineScope()
     var askNames by remember { mutableStateOf(false) }
     var askStop by remember { mutableStateOf(false) }
     Column {
@@ -154,7 +154,7 @@ fun ArrivalsSettingsSection(api: Api, accountId: String, onRemoved: () -> Unit) 
                 TextButton(onClick = {
                     askStop = false
                     ArrivalsHook.stop?.invoke()
-                    scope.launch { runCatching { api.removeAccount(accountId) }; onRemoved() }
+                    onStop()
                 }) { Text("Stop", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { askStop = false }) { Text("Keep") } },

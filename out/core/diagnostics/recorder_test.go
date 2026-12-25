@@ -85,6 +85,44 @@ func TestBatteryDrainWithTheScreenOff(t *testing.T) {
 	}
 }
 
+func TestPluggingInEndsTheDrainStretch(t *testing.T) {
+	c := newClock()
+	r := New("", c.now)
+	r.Battery(80, false, false)
+	c.advance(8 * time.Hour)
+	r.Battery(40, true, false) // plugged in with the screen still off: 40 % over 8 h
+	d := r.Summary().DrainOff
+	if d == nil || d.Used != 40 || d.Minutes != 480 || d.PerHour != 5 {
+		t.Fatalf("drain = %+v", d)
+	}
+	if got := r.Issues(0); len(got) != 1 || got[0].Kind != KindBatteryDrain {
+		t.Fatalf("issues = %+v", got)
+	}
+	// Time on the charger belongs to no stretch.
+	c.advance(time.Hour)
+	r.Battery(90, true, false)
+	c.advance(time.Hour)
+	r.Battery(90, true, true)
+	if again := r.Summary(); *again.DrainOff != *d || again.DrainOn != nil || len(r.Issues(0)) != 1 {
+		t.Fatalf("charging recorded a stretch: %+v", again)
+	}
+}
+
+// Android calls the phone charging only once its level has gone up, some time after it was plugged in.
+func TestALateChargingReportDoesNotShrinkTheDrain(t *testing.T) {
+	c := newClock()
+	r := New("", c.now)
+	r.Battery(80, false, false)
+	c.advance(8 * time.Hour)
+	r.Battery(40, false, false) // plugged in, not charging yet
+	c.advance(time.Hour)
+	r.Battery(55, true, false)
+	d := r.Summary().DrainOff
+	if d == nil || d.Used != 40 || d.Minutes != 480 || d.PerHour != 5 || len(r.Issues(0)) != 1 {
+		t.Fatalf("drain = %+v, issues %+v", d, r.Issues(0))
+	}
+}
+
 func TestPlatformKindsOnlyAndClipping(t *testing.T) {
 	r := New("", nil)
 	if err := r.Record(Issue{Kind: KindSlowCall}); err == nil {

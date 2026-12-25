@@ -430,14 +430,12 @@ func (c *Core) leaveRouteAttention(broadcastID, recipientID int64, recheck bool)
 	var err error
 	if recheck {
 		err = c.Store.RecheckRecipient(c.ctx, broadcastID, recipientID)
+		c.wakeBroadcasts() // the recipient can be queued even when the call reports an error
 	} else {
 		err = c.Store.CancelAttentionRecipient(c.ctx, broadcastID, recipientID)
 	}
 	if err != nil {
 		return err
-	}
-	if recheck {
-		c.wakeBroadcasts()
 	}
 	c.publish(map[string]any{"type": "broadcasts.changed"})
 	return nil
@@ -453,27 +451,86 @@ func (c *Core) broadcastLoop() {
 		c.publish(map[string]any{"type": "broadcasts.changed"})
 		c.blastChanged(0, false)
 	}
+	seen, _ := c.broadcastQueueState()
+	woken := false
 	for {
-		next, err := c.broadcasts.Step(c.ctx)
-		if err != nil && c.ctx.Err() == nil {
-			c.log.Warn().Err(err).Msg("Broadcast step failed")
-		}
-		wait := time.Minute
-		if !next.IsZero() {
+		var changed bool
+		var wait time.Duration
+		seen, changed, wait = c.broadcastQueuePass(seen)
+		// A recipient that joins the queue and leaves it within one pass shows in neither state.
+		// Whatever queues one also wakes the loop, so the pass after a wake is always announced.
+		if changed || woken {
 			c.publish(map[string]any{"type": "broadcasts.changed"})
 			c.blastChanged(0, false)
-			wait = min(wait, max(time.Second, time.Until(next)))
 		}
-		timer := time.NewTimer(wait)
+		// With nothing queued there is no next due time: the loop sleeps until new work wakes it
+		// (architecture.md "Timers and wake-ups").
+		var timer *time.Timer
+		var due <-chan time.Time
+		if wait > 0 {
+			timer = time.NewTimer(wait)
+			due = timer.C
+		}
+		woken = false
 		select {
 		case <-c.ctx.Done():
-			timer.Stop()
-			return
 		case <-c.broadcastWake:
+			woken = true
+		case <-due:
+		}
+		if timer != nil {
 			timer.Stop()
-		case <-timer.C:
+		}
+		if c.ctx.Err() != nil {
+			return
 		}
 	}
+}
+
+// broadcastQueuePass runs one step of the queue. It returns the queue's state after it (see
+// broadcastQueueState), whether that differs from seen, the state after the pass before, and how
+// long to wait for the next pass. A zero wait means the queue is empty, so only a wake starts the
+// next pass.
+func (c *Core) broadcastQueuePass(seen string) (state string, changed bool, wait time.Duration) {
+	next, err := c.broadcasts.Step(c.ctx)
+	if err != nil && c.ctx.Err() == nil {
+		c.log.Warn().Err(err).Msg("Broadcast step failed")
+	}
+	state, readErr := c.broadcastQueueState()
+	if readErr != nil {
+		// Unknown counts as changed and as not empty.
+		state, changed = seen, c.ctx.Err() == nil
+	} else {
+		changed = state != seen
+	}
+	switch {
+	case !next.IsZero():
+		wait = min(time.Minute, max(time.Second, time.Until(next)))
+	case err != nil || readErr != nil || state != "":
+		wait = time.Minute
+	}
+	return state, changed, wait
+}
+
+// broadcastQueueState describes the recipients still queued. It differs after a write to any of
+// them and after one joins or leaves the queue, and it is empty for an empty queue.
+func (c *Core) broadcastQueueState() (string, error) {
+	rows, err := c.Store.DB.QueryContext(c.ctx, `SELECT id, status, error, attempts, updated_ts FROM most_blast_recipient
+		WHERE status IN ('queued', 'waiting') ORDER BY id`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var state strings.Builder
+	for rows.Next() {
+		var recipient, attempts, updated int64
+		var status, sendErr string
+		if err = rows.Scan(&recipient, &status, &sendErr, &attempts, &updated); err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&state, "%d %s %q %d %d\n", recipient, status, sendErr, attempts, updated)
+	}
+	return state.String(), rows.Err()
 }
 
 // handleBroadcasts answers the broadcast methods; ok is false for any other.
@@ -529,6 +586,7 @@ func (c *Core) handleBroadcasts(method string, params json.RawMessage) (result a
 		switch method {
 		case "broadcast.retry":
 			_, err = c.Store.RetryFailed(c.ctx, p.BroadcastID)
+			c.wakeBroadcasts() // some recipients can be queued even when the call reports an error
 		case "broadcast.stop":
 			_, err = c.Store.StopBroadcast(c.ctx, p.BroadcastID)
 		}

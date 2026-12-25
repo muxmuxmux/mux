@@ -27,6 +27,7 @@ import java.io.File
 import java.nio.ByteOrder
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.LockSupport
 
 /**
  * The voice panel's recorder (views.md "Voice"): AudioRecord captures 48 kHz mono PCM once; a
@@ -187,7 +188,8 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
             while (running) {
                 if (paused) {
                     if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
-                    java.lang.Thread.sleep(20)
+                    // Resuming or stopping wakes the thread; a pause can last as long as the user likes.
+                    LockSupport.parkNanos(PAUSED_CHECK_NS)
                     continue
                 }
                 if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) r.startRecording()
@@ -228,6 +230,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
     override fun resume() {
         audio.requestAudioFocus(focus)
         paused = false
+        LockSupport.unpark(worker)
     }
 
     override val elapsedMs: Long get() = captured * 1000 / VoicePcm.CAPTURE_RATE
@@ -245,6 +248,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
         audio.abandonAudioFocusRequest(focus)
         running = false
         val thread = worker ?: return true
+        LockSupport.unpark(thread)
         thread.join(2_000)
         if (thread.isAlive) {
             failure = "The microphone did not stop cleanly"
@@ -306,6 +310,7 @@ internal class AndroidVoiceRecorder(private val context: Context) : VoiceRecorde
         /** 20 ms at 48 kHz. */
         const val FRAME = 960
         const val MAX_WAVEFORM_SLICES = 18_000
+        const val PAUSED_CHECK_NS = 1_000_000_000L
         val activeCaptures = AtomicInteger()
     }
 }

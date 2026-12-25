@@ -80,10 +80,10 @@ fun GroupScreen(
     var entries by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var loadingLatest by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf(true) }
     var latestLoadError by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf<String?>(null) }
-    var hasOlder by remember(conversationId, nets, initialAccountIds) { mutableStateOf(true) }
-    var loadingOlder by remember(conversationId, nets, initialAccountIds) { mutableStateOf(false) }
-    var olderFailed by remember(conversationId, nets, initialAccountIds) { mutableStateOf(false) }
-    var requestedEarlier by remember(conversationId, nets, initialAccountIds) { mutableStateOf(false) }
+    var hasOlder by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf(true) }
+    var loadingOlder by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var olderFailed by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var requestedEarlier by remember(api, conversationId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
     val draftState = rememberDraft(api, threadId = "c:$conversationId")
@@ -128,7 +128,11 @@ fun GroupScreen(
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
             loadAnchors = { api.loadUnreadAnchors(counts) },
             rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
-        if (activeNow) for (c in g.conversations) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
+        for (c in g.conversations) if (c.unreadCount > 0) {
+            // The app may have left the screen during the read; what arrives then stays unread until it is back.
+            AppForeground.await()
+            if (activeNow) reading.read(api, c.id) { activeNow }
+        }
     }
 
     LaunchedEffect(api, conversationId, nets, initialAccountIds, profileId) {
@@ -145,6 +149,8 @@ fun GroupScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            refresh.tryReceive() // this read also covers a change that arrived during the wait
             loadingLatest = true
             latestLoadError = null
             try { reload(); error = null } catch (e: Exception) {
@@ -194,6 +200,10 @@ fun GroupScreen(
         exactGroup = false, networks = nets, accountIds = initialAccountIds,
     )
     val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
+    // Open in <Network>, for the member chats that have a link (views.md "Open in app"). A call row
+    // opens its chat in the network's app with the same links (views.md "Bubbles").
+    val openInApp = rememberOpenInApp(api, g?.conversations.orEmpty())
+    val callRowContext = remember(openInApp) { CallRowContext(openInApp = openInApp) }
     fun badgeChannel(item: Item): PersonChannel? {
         if (sending || pendingSends.editing != null || timeline.editing?.let { it.conversationId != item.conversationId } == true) return null
         return group?.conversations?.singleOrNull { channel ->
@@ -222,8 +232,6 @@ fun GroupScreen(
             },
             navigationIcon = { if (LocalConversationBackVisible.current) IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
-                // Open in <Network>, for the member chats that have a link (views.md "Open in app").
-                val openInApp = rememberOpenInApp(api, g?.conversations.orEmpty())
                 val openUrl = rememberUrlOpener { error = it }
                 ChatSearchButton(chatSearch)
                 ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss ->
@@ -260,9 +268,6 @@ fun GroupScreen(
                     }
                 }) return@ChatThreadBody
             if (active && loadingLatest) ChatHistoryProgress()
-            // A call row in a merged group opens its chat in the network's app (views.md "Bubbles").
-            val rowLinks = rememberOpenInApp(api, g?.conversations.orEmpty())
-            val callRowContext = remember(rowLinks) { CallRowContext(openInApp = rowLinks) }
             val aiPage = muxAIGroupPage(g, MuxAIPage.GroupChat)
             Box(Modifier.weight(1f).fillMaxWidth()) {
             ChatMessageTimeline(
@@ -515,19 +520,23 @@ fun GroupProfileScreen(
     val profileId = LocalProfiles.current?.scopeId
     var group by remember(conversationId, profileId) { mutableStateOf<GroupDetail?>(null) }
     var error by remember(conversationId, profileId) { mutableStateOf<String?>(null) }
+    var loadError by remember(conversationId, profileId) { mutableStateOf<String?>(null) }
     var choosingPhoto by remember(conversationId, profileId) { mutableStateOf(false) }
     var nameDraft by remember(conversationId, profileId) { mutableStateOf<String?>(null) }
     var nameError by remember(conversationId, profileId) { mutableStateOf<String?>(null) }
     var savingName by remember(conversationId, profileId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    suspend fun load() { group = try { api.group(conversationId, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
+    // A failed read keeps the group it already shows, with the reason above it until a read works.
+    suspend fun load() {
+        try { group = api.group(conversationId, profileId); loadError = null }
+        catch (e: Exception) { e.rethrowCancellation(); loadError = e.message }
+    }
     LaunchedEffect(conversationId, profileId) {
-        load()
-        api.client.events.collect { event ->
+        readNowAndOnEvents(api, { event ->
             val changed = (event["conversation"] as? JsonObject)?.long("id")
-            if (event.isPeopleEvent() || event.type() == "conversation.changed" && changed != null &&
-                (changed == conversationId || group?.conversations?.any { it.id == changed } == true)) load()
-        }
+            event.isPeopleEvent() || event.type() == "conversation.changed" && changed != null &&
+                (changed == conversationId || group?.conversations?.any { it.id == changed } == true)
+        }) { load() }
     }
     fun act(block: suspend () -> Unit) {
         scope.launch { try { block(); error = null; load() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
@@ -558,7 +567,7 @@ fun GroupProfileScreen(
     )
     ConversationProfilePage(
         onBack = onBack,
-        status = if (g == null) error ?: "Loading…" else null,
+        status = if (g == null) error ?: loadError ?: "Loading…" else null,
         actions = actions,
         floatingActionButton = { ReportMuxPageSelection(muxAIGroupPage(g, MuxAIPage.GroupProfile)) },
     ) {
@@ -570,7 +579,7 @@ fun GroupProfileScreen(
                     GroupPicture(g.title, g.avatar, avatarMembers, api, size = 84)
                 }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+            (error ?: loadError)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
             if (actions.isNotEmpty()) TranslationSettingsSection(api, g.conversations.map { it.id })
             HorizontalDivider()
             SectionLabel("Conversations")

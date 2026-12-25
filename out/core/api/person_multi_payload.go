@@ -71,6 +71,17 @@ func personMultiRouteMedia(conv *store.Conversation, media *MediaFeatures) *Medi
 	return out
 }
 
+// personMultiAccountMedia is what a new 1:1 on this exact account takes, or nil while the account is
+// not signed in: chatLogin falls back to another account of the network, whose media say nothing
+// about this route.
+func (c *Core) personMultiAccountMedia(network, accountID string) *MediaFeatures {
+	h, login, err := c.chatLogin(network, accountID)
+	if err != nil || localmx.AccountID(network, login.ID) != accountID {
+		return nil
+	}
+	return personMultiChatMedia(c.dmMediaOf(h, login))
+}
+
 func personMultiAddressAllowed(a DirectAddressRoute) bool {
 	return blastAddressAllowed(a) || a.Network == "googlechat" && a.Kind == directEmail &&
 		a.Address != "" && composeAddress(a.Address) == a.Address ||
@@ -160,10 +171,8 @@ func (c *Core) personMultiPayloadRoutes(p personMultiSendParams) (map[string]*st
 				continue
 			}
 			route.Media = personMultiEmailMedia()
-		} else if h, login, err := c.chatLogin(address.Network, account.ID); err == nil {
-			if media := personMultiChatMedia(c.dmMediaOf(h, login)); media != nil {
-				route.Media = media
-			}
+		} else if media := c.personMultiAccountMedia(address.Network, account.ID); media != nil {
+			route.Media = media
 		}
 		lane := &store.BroadcastRecipient{PersonID: &p.PersonID, ProfileID: p.ProfileID, PersonMultiSend: true,
 			Network: route.Network, FrozenAccountID: account.ID, Name: route.Label, ThreadKey: address.Kind, AddressRoute: route.RouteID}
@@ -572,10 +581,8 @@ func (c *Core) personMultiIdentityRoutes(person *people.PersonDetail, p personMu
 		}
 		route := store.PersonMultiSendRoute{RouteID: blastAddressID(address), Network: address.Network, AccountID: acc.ID,
 			Address: address.Address, Label: label, AccountLabel: personMultiSendAccountLabel(acc)}
-		if h, login, err := c.chatLogin(address.Network, acc.ID); err == nil {
-			if media := personMultiChatMedia(c.dmMediaOf(h, login)); media != nil {
-				route.Media = media
-			}
+		if media := c.personMultiAccountMedia(address.Network, acc.ID); media != nil {
+			route.Media = media
 		}
 		lane := &store.BroadcastRecipient{PersonID: &p.PersonID, ProfileID: p.ProfileID, PersonMultiSend: true,
 			Network: address.Network, FrozenAccountID: acc.ID, Name: label, ThreadKey: directIdentity, AddressRoute: route.RouteID}

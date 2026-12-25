@@ -29,8 +29,9 @@ func (s *Store) OldestPersonMailHistory(ctx context.Context, person int64, profi
 	if err != nil {
 		return PersonHistoryBoundary{}, err
 	}
+	// The unary plus keeps the account index out: the person's conversations are the smaller read.
 	return readPersonHistoryBoundary(s.queryer().QueryRowContext(ctx, `SELECT ts,id FROM most_item
-		WHERE account_id=? AND conversation_id IN (SELECT value FROM json_each(?))
+		WHERE +account_id=? AND conversation_id IN (SELECT value FROM json_each(?))
 		AND kind='email' AND relation_type='' ORDER BY ts,id LIMIT 1`, account, string(encoded)))
 }
 

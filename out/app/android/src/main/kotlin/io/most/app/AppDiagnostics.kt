@@ -50,7 +50,8 @@ object AppDiagnostics {
     /** Called first in Application.onCreate: keeps an uncaught exception for the next start. */
     fun install(context: Context) {
         appContext = context.applicationContext
-        crashFile = appContext.filesDir.resolve("most/logs/pending-crash.json")
+        // Outside the core's folder: a crash before setup must not look like a store (AndroidCore.hasStore).
+        crashFile = appContext.noBackupFilesDir.resolve("pending-crash.json")
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {

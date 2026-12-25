@@ -19,8 +19,8 @@ The core's schedules fall into three kinds (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)). The policy sets its interval, between
   60 s and the cap.
 - **Polls** (GitHub's inbox, message requests, the contact directory's steps, Graph's Telegram
-  stories and birthdays, sender-logo lookups, Tracking's lookback, live updates and Android Live
-  Update ticks) never wake the phone
+  stories and birthdays and its calendar feeds, sender-logo lookups, Tracking's lookback, live
+  updates and Android Live Update ticks) never wake the phone
   themselves. The policy decides whether they run at
   the passes the phone makes anyway, at most every 30 minutes, or only when the phone wakes for the
   user.
@@ -54,6 +54,10 @@ adds what it knows itself.
 The core records when the screen went off and the last unlock itself, from the reports' changes and
 reasons. After a core start, the screen-off time counts from the start and the last unlock is
 unknown until the next one.
+
+On macOS the screen counts as on while any display is awake, and charging means running on AC
+power. The helper reports after a display, unlock, wake or network change, and notices battery,
+power source and Low Power Mode changes on its 20-second heartbeat.
 
 Each Android device report reads the package's notification channels once and
 uses that snapshot for both Do Not Disturb bypass and muted channel IDs. If
@@ -202,7 +206,8 @@ the core:
 
 - The app becoming visible (`app.visible` true, with the screen on) turns it on at once.
 - The app leaving the screen, or the screen turning off, starts the grace period. Coming back
-  within it cancels the stop; when it ends, the signal turns off and the features stop.
+  within it cancels the stop; when it ends, the signal turns off and the features stop. On macOS a
+  sleeping display does not start it while `mux` is open.
 - The grace is the setting **Keep nearby features on after leaving the app**: Off, 1, 3, 5 or 10
   minutes, default 3 (preference key `nearby_minutes` in the `battery` scope). Off stops them at
   once.

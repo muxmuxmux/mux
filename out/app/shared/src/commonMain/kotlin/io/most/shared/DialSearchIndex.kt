@@ -169,6 +169,8 @@ internal fun rememberDialSearchData(
     enabled: Boolean,
     callAccess: Boolean = CallHistoryHook.access.collectAsState().value == CallHistoryAccess.On,
     contactAccess: Boolean = PhoneContactsHook.access.collectAsState().value == ContactsAccess.On,
+    /** False for a screen that [AppForeground] does not describe. */
+    pauseInBackground: Boolean = true,
 ): DialSearchData {
     var recents by remember(api, profileId, enabled, callAccess) { mutableStateOf(emptyList<DialNumber>()) }
     var contacts by remember(api, profileId, enabled, contactAccess) { mutableStateOf<DialSearchIndex?>(null) }
@@ -177,6 +179,7 @@ internal fun rememberDialSearchData(
         api.client.events.filter { it.dialAccountChanged(CallHistoryAccount) || it.type() == "profiles.changed" }
             .onStart { emit(JsonObject(emptyMap())) }.collectLatest { event ->
                 if (event.type() == "profiles.changed") recents = emptyList()
+                if (pauseInBackground) AppForeground.await() // no core reads while the app is in the background; one refresh on return
                 try {
                     recents = withContext(Dispatchers.Default) {
                         api.client.request<List<DialNumber>>("calllog.recent_dial_numbers", buildJsonObject {
@@ -195,6 +198,7 @@ internal fun rememberDialSearchData(
             it.type() in setOf("directory.changed", "people.changed", "profiles.changed")
         }.onStart { emit(JsonObject(emptyMap())) }.collectLatest { event ->
             if (event.type() == "profiles.changed") contacts = null
+            if (pauseInBackground) AppForeground.await()
             try {
                 contacts = withContext(Dispatchers.Default) {
                     val rows = api.client.request<List<DialNumber>>("contacts.dial_numbers", buildJsonObject {

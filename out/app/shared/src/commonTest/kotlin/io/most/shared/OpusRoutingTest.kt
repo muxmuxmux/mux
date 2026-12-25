@@ -120,6 +120,16 @@ class OpusRoutingTest {
         assertEquals(listOf("A b.", "C?", "D"), MarianTranslator.splitSentences("A b. C?\nD"))
     }
 
+    @Test
+    fun sentencePieceSegmentsByScoreAndMergesUnknownRuns() {
+        val spm = SentencePiece.load(spmModel(listOf("▁" to -3f, "▁he" to -2f, "llo" to -2f, "▁hello" to -3.5f, "😀" to -1f, "l" to -4f, "o" to -4f)))
+        assertEquals(listOf("▁hello"), spm.encode("hello"), "one good piece beats two")
+        assertEquals(listOf("▁he", "l", "▁hello"), spm.encode("  hel\n hello "), "whitespace runs become one word start")
+        assertEquals(listOf("▁", "😀", "o"), spm.encode("😀o"), "a character outside the BMP is one piece")
+        assertEquals(listOf("▁", "<unk>", "l"), spm.encode("🎈🎈l"), "a run of unknown characters is one unknown piece")
+        assertEquals(emptyList(), spm.encode(" \n "))
+    }
+
     /** A minimal SentencePiece ModelProto with these pieces (type NORMAL) and <unk>. */
     private fun spmModel(pieces: List<Pair<String, Float>>): ByteArray {
         val out = ArrayList<Byte>()

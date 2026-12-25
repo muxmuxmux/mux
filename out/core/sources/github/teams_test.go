@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -313,4 +314,102 @@ func TestTeamOnlyPullRequestsStayVisibleAndPersonalInvolvementSticks(t *testing.
 	if err != nil || len(rows) != 1 || rows[0].ConversationID != quietID {
 		t.Fatalf("manual mute did not apply independently: %+v, %v", rows, err)
 	}
+}
+
+// The team settings open while GitHub gives no answer: with the teams read last, their rules, and
+// no word that GitHub refused the list. The next request reads the list again.
+func TestTeamMentionsWhileGitHubDoesNotAnswer(t *testing.T) {
+	ctx := context.Background()
+	sc := newScripted(t)
+	teams := func(slugs ...string) http.HandlerFunc {
+		list := []any{}
+		for _, slug := range slugs {
+			list = append(list, map[string]any{"slug": slug, "name": slug, "organization": map[string]any{"login": "example-org"}})
+		}
+		return jsonAnswer(list)
+	}
+	sc.on("GET /user/teams", teams("example-team"))
+	if _, err := sc.acc.TeamMentions(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := sc.acc.SetTeamMention(ctx, "example-org", "example-team", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name   string
+		answer http.HandlerFunc
+	}{
+		{"502", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }},
+		{"no answer", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }},
+		{"rate limit", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}},
+	} {
+		sc.now = sc.now.Add(2 * time.Hour)
+		sc.on("GET /user/teams", c.answer)
+		tm, err := sc.acc.TeamMentions(ctx, false)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if len(tm.Orgs) != 1 || len(tm.Orgs[0].Teams) != 1 || !tm.Orgs[0].Teams[0].Ignored || tm.TeamsError != "" {
+			t.Fatalf("%s: %+v", c.name, tm)
+		}
+	}
+	// Without an hour's wait: the failed attempts did not count as reading the list.
+	sc.now = sc.now.Add(2 * time.Minute)
+	sc.on("GET /user/teams", teams("example-team", "platform"))
+	if tm, err := sc.acc.TeamMentions(ctx, false); err != nil || len(tm.Orgs[0].Teams) != 2 {
+		t.Fatalf("after GitHub answered again: %+v, %v", tm, err)
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := sc.acc.TeamMentions(stopped, true); err == nil {
+		t.Fatal("a cancelled request answered")
+	}
+}
+
+// A team thread saved without its evidence gets it once, when the account starts: the same mutes,
+// without the hub reading its items each time.
+func TestTeamEvidenceIsKeptForThreadsSavedWithoutIt(t *testing.T) {
+	ctx := context.Background()
+	f := teamFixture(t)
+	quiet := f.thread("example-org/api", 1, "team_mention", "bob")
+	mine := f.thread("example-org/api", 2, "team_mention", "bob")
+	f.gh.AddComment(quiet, "bob", "@example-org/example-team please", f.now.Add(-time.Hour))
+	f.gh.AddComment(mine, "bob", "@alice please", f.now.Add(-time.Hour))
+	if _, err := f.acc.TeamMentions(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.acc.SetTeamMention(ctx, "example-org", "example-team", true); err != nil {
+		t.Fatal(err)
+	}
+	f.poll(t)
+	checkMutes := func() {
+		t.Helper()
+		account, err := f.s.GetAccount(ctx, f.acc.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := TeamMutedConversations(ctx, f.s, account)
+		if err != nil || len(m) != 1 || !m[f.issueConv(t, quiet).ID] {
+			t.Fatalf("mutes = %v, %v", m, err)
+		}
+	}
+	if _, err := f.s.DB.Exec(`UPDATE most_source_state
+		SET value = json_remove(value, '$.team_evidence_read', '$.mentioned_teams', '$.direct_involvement') WHERE key GLOB 'gh/thread/*'`); err != nil {
+		t.Fatal(err)
+	}
+	checkMutes()
+	if err := f.acc.backfillTeamEvidence(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ts, _, err := f.acc.Thread(ctx, f.issueConv(t, quiet))
+	if err != nil || !ts.TeamEvidenceRead || len(ts.MentionedTeams) != 1 || ts.DirectInvolvement || ts.UpdatedAt == "" {
+		t.Fatalf("team thread = %+v, %v", ts, err)
+	}
+	if ts, _, err = f.acc.Thread(ctx, f.issueConv(t, mine)); err != nil || !ts.TeamEvidenceRead || !ts.DirectInvolvement {
+		t.Fatalf("thread with a direct mention = %+v, %v", ts, err)
+	}
+	checkMutes()
 }

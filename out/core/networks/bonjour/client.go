@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,9 @@ import (
 // ErrNotNearby is returned when the peer is not on the local network now.
 var ErrNotNearby = errors.New("not nearby: this person's Bonjour client isn't on this Wi-Fi now")
 
+// errPaused is returned while the account does not have the Wi-Fi link.
+var errPaused = errors.New("Bonjour is paused; open mux on Wi-Fi")
+
 // BonjourClient is the local account: it advertises this device and holds the streams to peers.
 type BonjourClient struct {
 	bc    *BonjourConnector
@@ -35,8 +39,10 @@ type BonjourClient struct {
 	connected atomic.Bool
 	removed   atomic.Bool
 
-	runMu sync.Mutex
-	run   *runtime
+	// linkMu lets one change of the link or the connection finish before the next.
+	linkMu sync.Mutex
+	runMu  sync.Mutex
+	run    *runtime
 }
 
 // runtime is what runs while the account has the link: mDNS, the listener and the streams.
@@ -47,6 +53,7 @@ type runtime struct {
 	self    string
 	mu      sync.Mutex
 	streams map[string]*stream // by lowercased peer instance
+	older   []*stream          // streams their peer replaced with another and has not closed
 	stopped bool               // under mu: stop took the streams; later ones are closed
 	done    chan struct{}
 }
@@ -89,11 +96,13 @@ func (c *BonjourClient) Instance() string {
 
 func (c *BonjourClient) Connect(ctx context.Context) {
 	c.connected.Store(true)
-	c.linkChanged(c.bc.currentLink())
+	c.linkChanged()
 }
 
 func (c *BonjourClient) Disconnect() {
 	c.connected.Store(false)
+	c.linkMu.Lock()
+	defer c.linkMu.Unlock()
 	c.stop()
 }
 
@@ -114,9 +123,13 @@ func (c *BonjourClient) IsThisUser(ctx context.Context, userID networkid.UserID)
 	return strings.EqualFold(string(userID), c.Instance())
 }
 
-// linkChanged starts or stops the runtime for a new link.
-func (c *BonjourClient) linkChanged(link *Link) {
+// linkChanged starts or stops the runtime for the link the connector has now. Changes run one at a
+// time, so the last one leaves Bonjour as the link stands, whatever order they arrive in.
+func (c *BonjourClient) linkChanged() {
+	c.linkMu.Lock()
+	defer c.linkMu.Unlock()
 	c.stop()
+	link := c.bc.currentLink()
 	if link == nil || !c.connected.Load() || c.removed.Load() {
 		c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected, Message: "Paused until mux is open on Wi-Fi",
 			Info: map[string]any{"active": false}})
@@ -191,10 +204,14 @@ func (c *BonjourClient) stop() {
 	_ = r.ln.Close()
 	r.mu.Lock()
 	streams := r.streams
-	r.streams = map[string]*stream{}
+	older := r.older
+	r.streams, r.older = map[string]*stream{}, nil
 	r.stopped = true
 	r.mu.Unlock()
 	for _, s := range streams {
+		s.close()
+	}
+	for _, s := range older {
 		s.close()
 	}
 	select {
@@ -252,7 +269,11 @@ func (r *runtime) adopt(s *stream) bool {
 		s.close()
 		return false
 	}
-	r.streams[strings.ToLower(s.peer)] = s
+	key := strings.ToLower(s.peer)
+	if old := r.streams[key]; old != nil && !old.closed.Load() {
+		r.older = append(r.older, old)
+	}
+	r.streams[key] = s
 	r.mu.Unlock()
 	return true
 }
@@ -261,7 +282,7 @@ func (r *runtime) adopt(s *stream) bool {
 func (c *BonjourClient) streamTo(ctx context.Context, peer string) (*runtime, *stream, error) {
 	r := c.runtime()
 	if r == nil {
-		return nil, nil, errors.New("Bonjour is paused; open mux on Wi-Fi")
+		return nil, nil, errPaused
 	}
 	key := strings.ToLower(peer)
 	r.mu.Lock()
@@ -279,6 +300,11 @@ func (c *BonjourClient) streamTo(ctx context.Context, peer string) (*runtime, *s
 		return r, nil, fmt.Errorf("couldn't reach %s: %w", p.Name(), err)
 	}
 	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		s.close()
+		return nil, nil, errPaused
+	}
 	if old := r.streams[key]; old != nil && !old.closed.Load() {
 		r.mu.Unlock()
 		s.close()
@@ -302,6 +328,7 @@ func (h *streamEvents) streamClosed(s *stream) {
 	if h.r.streams[strings.ToLower(s.peer)] == s {
 		delete(h.r.streams, strings.ToLower(s.peer))
 	}
+	h.r.older = slices.DeleteFunc(h.r.older, func(old *stream) bool { return old == s })
 	h.r.mu.Unlock()
 }
 

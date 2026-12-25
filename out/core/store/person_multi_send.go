@@ -306,7 +306,11 @@ func (s *Store) getPersonMultiSend(ctx context.Context, owner PersonMultiSendOwn
 	if err != nil || b == nil {
 		return nil, err
 	}
-	return s.projectPersonMultiSend(ctx, b, owner.ProfileID, scope, q)
+	accounts, err := s.personMultiAccounts(ctx, owner.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectPersonMultiSend(ctx, b, accounts, scope, q)
 }
 
 type PersonMultiSendLocation struct {
@@ -394,37 +398,40 @@ const personMultiPendingAddressVisible = `(
 	))
 )`
 
-func personMultiAccountJSON(allowed map[string]bool) (string, error) {
+// personMultiAccounts is ProfileAccounts with the allowed IDs also encoded for a query. Resolving
+// it loads the whole profile membership, so a timeline page reads it once for all of its sends.
+type personMultiAccounts struct {
+	allowed map[string]bool
+	all     bool
+	json    string
+}
+
+func (s *Store) personMultiAccounts(ctx context.Context, profileID string) (personMultiAccounts, error) {
+	allowed, all, err := s.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return personMultiAccounts{}, err
+	}
 	ids := make([]string, 0, len(allowed))
 	for id := range allowed {
 		ids = append(ids, id)
 	}
 	encoded, err := json.Marshal(ids)
-	return string(encoded), err
+	return personMultiAccounts{allowed: allowed, all: all, json: string(encoded)}, err
 }
 
-func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, profileID string, scope map[int64]bool, q TimelineQuery) (*PersonMultiSend, error) {
+func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, accounts personMultiAccounts, scope map[int64]bool, q TimelineQuery) (*PersonMultiSend, error) {
 	out := &PersonMultiSend{ID: b.ID, TS: b.CreatedTS, Routes: []PersonMultiSendRoute{}}
-	allowed, all, err := s.ProfileAccounts(ctx, profileID)
-	if err != nil {
-		return nil, err
-	}
-
-	accountJSON, err := personMultiAccountJSON(allowed)
-	if err != nil {
-		return nil, err
-	}
 	for _, lane := range b.Recipients {
 		if (len(q.Networks) > 0 && !slices.Contains(q.Networks, lane.Network)) ||
 			(len(q.AccountIDs) > 0 && !slices.Contains(q.AccountIDs, lane.FrozenAccountID)) {
 			continue
 		}
 		visible := scope[lane.ConversationID]
-		if lane.ConversationID == 0 && lane.AddressRoute != "" && (all || allowed[lane.FrozenAccountID]) {
+		if lane.ConversationID == 0 && lane.AddressRoute != "" && (accounts.all || accounts.allowed[lane.FrozenAccountID]) {
 			if err := s.queryer().QueryRowContext(ctx, `SELECT `+personMultiPendingAddressVisible+`
 				FROM most_blast_recipient r JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id
 				JOIN most_blast_route route ON route.recipient_id = r.id WHERE r.id = ?`,
-				accountJSON, lane.ID).Scan(&visible); err != nil {
+				accounts.json, lane.ID).Scan(&visible); err != nil {
 				return nil, err
 			}
 		}
@@ -573,7 +580,11 @@ func (s *Store) scopedPersonTimeline(ctx context.Context, personID int64, profil
 	if q.Limit <= 0 {
 		q.Limit = 50
 	}
-	ids, err := s.personMultiSendPage(ctx, personID, profileID, string(raw), q)
+	accounts, err := s.personMultiAccounts(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := s.personMultiSendPage(ctx, personID, profileID, string(raw), accounts, q)
 	if err != nil {
 		return nil, err
 	}
@@ -585,7 +596,7 @@ func (s *Store) scopedPersonTimeline(ctx context.Context, personID int64, profil
 		if b == nil {
 			continue
 		}
-		parent, err := s.projectPersonMultiSend(ctx, b, profileID, scope, q)
+		parent, err := s.projectPersonMultiSend(ctx, b, accounts, scope, q)
 		if err != nil {
 			return nil, err
 		}
@@ -609,7 +620,7 @@ func (s *Store) scopedPersonTimeline(ctx context.Context, personID int64, profil
 	return out, nil
 }
 
-func (s *Store) personMultiSendPage(ctx context.Context, personID int64, profileID, chatIDs string, q TimelineQuery) ([]int64, error) {
+func (s *Store) personMultiSendPage(ctx context.Context, personID int64, profileID, chatIDs string, accounts personMultiAccounts, q TimelineQuery) ([]int64, error) {
 	query := `SELECT pm.blast_id FROM most_person_multi_send pm JOIN most_blast b ON b.id = pm.blast_id
 		WHERE pm.person_id = ? AND pm.profile_id = ? AND ` + personMultiSendIntact + `
 		AND EXISTS (SELECT 1 FROM most_blast_recipient r JOIN most_blast_route route ON route.recipient_id = r.id
@@ -620,15 +631,7 @@ func (s *Store) personMultiSendPage(ctx context.Context, personID int64, profile
 					(? OR route.account_id IN (SELECT value FROM json_each(?))) AND ` + personMultiPendingAddressVisible + `)
 			)
 			AND ` + personMultiSendDisplayableLane
-	allowed, all, err := s.ProfileAccounts(ctx, profileID)
-	if err != nil {
-		return nil, err
-	}
-	accounts, err := personMultiAccountJSON(allowed)
-	if err != nil {
-		return nil, err
-	}
-	args := []any{personID, profileID, chatIDs, all, accounts, accounts}
+	args := []any{personID, profileID, chatIDs, accounts.all, accounts.json, accounts.json}
 	for _, filter := range []struct {
 		column string
 		values []string

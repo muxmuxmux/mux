@@ -51,7 +51,6 @@ type restartPair struct {
 	idB            *Identity
 	toAlice, toBob *wire
 	bobCrashed     *atomic.Bool
-	linkedAt       time.Time
 }
 
 func (p *restartPair) start(id *Identity, nick string, rec *recorder, send func([]byte)) *Node {
@@ -72,12 +71,9 @@ func (p *restartPair) startBob() {
 		}
 	})
 	p.toBob.set(p.b)
-	// Both ends see the link come up. Alice announces within half a second of that, and not again
-	// within her announcement spacing, so a restart waits that out.
-	time.Sleep(time.Until(p.linkedAt.Add(minAnnounceSpacing + 500*time.Millisecond)))
+	// Both ends see the link come up, and each announces itself on it.
 	p.b.LinkUp("alice", 512)
 	p.a.LinkUp("bob", 512)
-	p.linkedAt = time.Now()
 	recA, recB, a, b := p.recA, p.recB, p.a.ID(), p.b.ID()
 	waitFor(p.t, "alice to hear bob", func() bool { return recA.snapshot(func(r *recorder) bool { _, ok := r.peers[b]; return ok }) })
 	waitFor(p.t, "bob to hear alice", func() bool { return recB.snapshot(func(r *recorder) bool { _, ok := r.peers[a]; return ok }) })

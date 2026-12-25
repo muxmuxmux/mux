@@ -24,7 +24,9 @@ func TestTelegramHashMovesToSecrets(t *testing.T) {
 	}
 	key := make([]byte, 32)
 	key[0] = 7
-	cfg := Config{DataDir: dir, LogLevel: "warn", Networks: []string{"whatsapp"}, SecretsKey: base64.StdEncoding.EncodeToString(key)}
+	// No bridge runs: the hash moves while the settings load, and a bridge's own background work
+	// could still write into the data folder while the test removes it.
+	cfg := Config{DataDir: dir, LogLevel: "warn", Networks: []string{"none"}, SecretsKey: base64.StdEncoding.EncodeToString(key)}
 	core, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +34,7 @@ func TestTelegramHashMovesToSecrets(t *testing.T) {
 	if core.settings.Telegram.APIHash != hash || core.settings.Telegram.APIID != 12345 {
 		t.Fatalf("in memory: %+v", core.settings.Telegram)
 	}
+	core.startWG.Wait()
 	core.Shutdown()
 
 	data, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
@@ -56,6 +59,7 @@ func TestTelegramHashMovesToSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Shutdown()
+	defer core.startWG.Wait()
 	if core.settings.Telegram.APIHash != hash {
 		t.Fatalf("after restart: %+v", core.settings.Telegram)
 	}

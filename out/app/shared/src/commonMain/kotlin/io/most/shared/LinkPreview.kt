@@ -114,6 +114,16 @@ private fun encodeCard(c: LinkCard) = listOf(c.url, c.title, c.description, c.si
 private fun decodeCard(s: String): LinkCard? = s.split("\u0001").takeIf { it.size == 5 }
     ?.let { LinkCard(it[0], it[1], it[2], it[3], imageUrl = it[4], youtubeId = youtubeId(it[0])) }
 
+/** The cache file of [link]'s card, named by the 64-bit FNV-1a hash of the link. */
+internal fun linkPreviewCacheKey(link: String): String {
+    var hash = 0xcbf29ce484222325uL
+    for (byte in link.encodeToByteArray()) hash = (hash xor byte.toUByte().toULong()) * 0x100000001b3uL
+    return "og-" + hash.toString(16)
+}
+
+/** Files [linkPreviewCacheKey] names, and the shorter names that are only evicted or cleared. */
+internal val linkPreviewCacheFile = Regex("og-[0-9a-f]{1,16}")
+
 /** The card cached for [link]: null for text that is no card, or the card of another link whose cache key is the same. */
 internal fun cachedLinkCard(text: String, link: String): LinkCard? = decodeCard(text)?.takeIf { it.url == link }
 
@@ -137,14 +147,14 @@ fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
             value = yt?.let { LinkCard(link, "YouTube video", site = "YouTube", youtubeId = it) }
             return@produceState
         }
-        val key = "og-" + link.hashCode().toUInt().toString(16)
+        val key = linkPreviewCacheKey(link)
         value = services.cachedPreviewText(key, Week, valid = { cachedLinkCard(it, link) != null }) {
             services.fetchPage(link)?.let { parseOpenGraph(it, link) }?.let(::encodeCard)
         }?.let { cachedLinkCard(it, link) }
             ?: yt?.let { LinkCard(link, "YouTube video", site = "YouTube", youtubeId = it) }
     }
     val c = card ?: return
-    val picture by produceState<ImageBitmap?>(null, c.url, fetch) {
+    val picture by produceState<ImageBitmap?>(null, c.url, c.imageMxc, c.imageUrl, fetch) {
         value = when {
             c.imageMxc.isNotBlank() -> api.mediaPath(c.imageMxc)?.let { decodeImageFile(it, 720) }
             !fetch -> null

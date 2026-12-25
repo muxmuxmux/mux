@@ -102,6 +102,9 @@ data class McpStatus(
     val storageError: String = "",
 ) {
     val config get() = McpConfig(enabled, lan, `interface`, lanAddress, availability, port, scheme)
+
+    /** The address a new client's configuration uses: the LAN one when there is one. */
+    val clientUrl: String get() = lanUrl.ifEmpty { url.ifEmpty { "$scheme://127.0.0.1:${port.takeIf { it > 0 } ?: 47630}/mcp" } }
 }
 
 @Serializable
@@ -459,11 +462,18 @@ val mcpExpiryChoices = listOf(7 to "7 days", 30 to "30 days", 90 to "90 days", -
 /** Whether a proposal still awaits the user. */
 fun McpProposal.open(): Boolean = state == "pending"
 
+/** One of Core's times in the device's time zone, "2026-12-01 11:00:00"; Core's own zone may be UTC. */
+internal fun mcpLocalTime(time: String): String {
+    val p = goTimeMillis(time)?.let(::localParts) ?: return time.take(19).replace('T', ' ')
+    fun two(n: Int) = n.toString().padStart(2, '0')
+    return "${p.year}-${two(p.month)}-${two(p.day)} ${two(p.hour)}:${two(p.minute)}:${two(p.second)}"
+}
+
 /** The client row's second line. */
 fun mcpClientSubtitle(c: McpClient): String = when {
     c.revoked -> "Revoked"
     c.connected -> "Connected"
-    c.lastUsed.isNotEmpty() -> "Last used ${c.lastUsed.take(10)}"
+    c.lastUsed.isNotEmpty() -> "Last used ${mcpLocalTime(c.lastUsed).take(10)}"
     else -> "Not connected yet"
 }
 
@@ -658,7 +668,7 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
     if (adding) McpGrantDialog(api, title = "Add client", initialName = "", initial = McpGrant(), showExpiry = true,
         confirm = "Add", onDismiss = { adding = false }) { name, days, grant ->
         scope.launch {
-            runCatching { api.mcpAddClient(name, days, grant) }
+            runCatching { api.mcpAddClient(name, days ?: 30, grant) }
                 .onSuccess { adding = false; credential = it.client.name to it.credential; reload++ }
                 .onFailure { error = it.message }
         }
@@ -668,13 +678,13 @@ fun McpServerScreen(api: Api, onBack: () -> Unit, onOpenClient: (McpClient) -> U
             confirm = "Allow", dismissLabel = "Decline",
             onDismiss = { scope.launch { runCatching { api.mcpOAuthDecide(req.id, false, "", 0, McpGrant()) }; deciding = null; reload++ } }) { name, days, grant ->
             scope.launch {
-                runCatching { api.mcpOAuthDecide(req.id, true, name, days, grant) }.onFailure { error = it.message }
+                runCatching { api.mcpOAuthDecide(req.id, true, name, days ?: 30, grant) }.onFailure { error = it.message }
                 deciding = null; reload++
             }
         }
     }
     credential?.let { (name, cred) ->
-        McpCredentialDialog(name, cred, status.lanUrl.ifEmpty { status.url.ifEmpty { "${status.scheme}://127.0.0.1:${status.port.takeIf { it > 0 } ?: 47630}/mcp" } }) { credential = null }
+        McpCredentialDialog(name, cred, status.clientUrl) { credential = null }
     }
 }
 
@@ -820,7 +830,10 @@ private fun McpCredentialDialog(name: String, credential: String, url: String, o
     }, dismissButton = { TextButton(onClick = onDone) { Text("Done") } })
 }
 
-/** Name, expiry, profiles, accounts, read domains and actions. Read-only starts with no data. */
+/**
+ * Name, expiry, profiles, accounts, read domains and actions. Read-only starts with no data. An
+ * [initialDays] of null selects no expiry and hands null to [onConfirm] until the user picks one.
+ */
 @Composable
 fun McpGrantDialog(
     api: Api,
@@ -830,11 +843,12 @@ fun McpGrantDialog(
     showExpiry: Boolean,
     confirm: String,
     dismissLabel: String = "Cancel",
+    initialDays: Int? = 30,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, expiresDays: Int, grant: McpGrant) -> Unit,
+    onConfirm: (name: String, expiresDays: Int?, grant: McpGrant) -> Unit,
 ) {
     var name by remember { mutableStateOf(initialName) }
-    var days by remember { mutableIntStateOf(30) }
+    var days by remember { mutableStateOf(initialDays) }
     var grant by remember { mutableStateOf(initial) }
     var profiles by remember { mutableStateOf<List<Profile>>(emptyList()) }
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
@@ -888,7 +902,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
     var expanded by remember { mutableStateOf(setOf<Long>()) }
     var menu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
-    var rotated by remember { mutableStateOf<String?>(null) }
+    var rotated by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmRevoke by remember { mutableStateOf(false) }
     var approvals by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -930,7 +944,11 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
                             MenuItem("Tool permissions", MenuGlyphs.Settings, onClick = { menu = false; approvals = true })
                             MenuItem("Rotate credential", MenuGlyphs.Settings, onClick = {
                                 menu = false
-                                scope.launch { runCatching { api.mcpRotate(clientId) }.onSuccess { rotated = it.credential; reload++ }.onFailure { error = it.message } }
+                                scope.launch {
+                                    // Read first: once rotated, nothing delays the one display of the credential.
+                                    val url = runCatching { api.mcpStatus() }.getOrDefault(McpStatus()).clientUrl
+                                    runCatching { api.mcpRotate(clientId) }.onSuccess { rotated = it.credential to url; reload++ }.onFailure { error = it.message }
+                                }
                             })
                             MenuItem("Revoke", MenuGlyphs.Delete, destructive = true, onClick = { menu = false; confirmRevoke = true })
                         }
@@ -960,7 +978,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
             }
         }
     }
-    if (editing && c != null) McpGrantDialog(api, "Edit access", c.name, c.grant, showExpiry = true, confirm = "Save",
+    if (editing && c != null) McpGrantDialog(api, "Edit access", c.name, c.grant, showExpiry = true, confirm = "Save", initialDays = null,
         onDismiss = { editing = false }) { name, days, grant ->
         scope.launch {
             runCatching { api.mcpUpdateClient(clientId, name, days, grant) }.onFailure { error = it.message }
@@ -1013,7 +1031,7 @@ fun McpClientScreen(api: Api, clientId: String, onBack: () -> Unit) {
         text = { Text("The client is disconnected and its open proposals are cancelled. Its history stays until you delete it.") },
         confirmButton = { TextButton(onClick = { confirmRevoke = false; scope.launch { runCatching { api.mcpRevoke(clientId) }; reload++ } }) { Text("Revoke") } },
         dismissButton = { TextButton(onClick = { confirmRevoke = false }) { Text("Cancel") } })
-    rotated?.let { cred -> McpCredentialDialog(c?.name.orEmpty(), cred, "") { rotated = null } }
+    rotated?.let { (cred, url) -> McpCredentialDialog(c?.name.orEmpty(), cred, url) { rotated = null } }
 }
 
 /** The exact action a client proposed, with Send and Decline (mcp-server.md "Reviewed writes"). */
@@ -1028,7 +1046,7 @@ fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit
                 SelectionContainer { Text(MostJsonPretty.encodeToString(JsonElement.serializer(), d), fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall) }
             }
-            Text("Expires ${p.expires.take(19).replace('T', ' ')}", style = MaterialTheme.typography.bodySmall)
+            Text("Expires ${mcpLocalTime(p.expires)}", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onApprove) { Text("Allow once") }
                 OutlinedButton(onClick = onDecline) { Text("Decline") }
@@ -1041,7 +1059,7 @@ fun McpApprovalCard(p: McpProposal, onApprove: () -> Unit, onDecline: () -> Unit
 private fun McpEntryRow(e: McpEntry, open: Boolean, onToggle: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row {
-            Text(e.time.take(19).substringAfter('T'), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            Text(mcpLocalTime(e.time).substringAfter(' '), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             Spacer(Modifier.width(8.dp))
             Text(mcpEntryLine(e), style = MaterialTheme.typography.bodyMedium,
                 color = if (e.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,

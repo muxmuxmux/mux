@@ -114,6 +114,27 @@ func (g *Graph) activeClaims(ctx context.Context, predicates []string, anchors [
 	return out, rows.Err()
 }
 
+// ofSourcesOn keeps the claims that a switched-on source supports: the cards of a switched-off one do
+// not show (graph.md "Sources").
+func (g *Graph) ofSourcesOn(ctx context.Context, claims []*claim) []*claim {
+	on := map[string]bool{}
+	var out []*claim
+	for _, c := range claims {
+		for _, src := range c.sources {
+			v, known := on[src]
+			if !known {
+				v = g.SourceOn(ctx, src)
+				on[src] = v
+			}
+			if v {
+				out = append(out, c)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // describeEvidence fills each claim's evidence rows in plain words.
 func describeEvidence(claims []*claim, ps *people) {
 	for _, c := range claims {

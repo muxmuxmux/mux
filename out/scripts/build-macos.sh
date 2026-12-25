@@ -26,6 +26,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 \
     "$root/mac/MacContactsSource.swift" "$root/mac/MacContactsWrites.swift" "$root/mac/MacCalendarSource.swift" \
     "$root/mac/MacMessagesSource.swift" "$root/mac/MacSystemSources.swift" \
     "$root/mac/MacPhotosSource.swift" "$root/mac/MacPhoneTools.swift" "$root/mac/MacRequestNotifications.swift" \
+    "$root/mac/MacHostState.swift" \
     "$root/mac/HostNotificationPermission.swift" "$root/mac/MacNotificationCenter.swift" "$root/mac/SecretStoreKey.swift"
 
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -D MUX_AUTH_SELF_TEST \

@@ -92,6 +92,44 @@ class DialContactSaveOffscreenTest {
     }
 
     @Test
+    fun twoTapsOnSaveBeforeARedrawCreateOneContact() = runTest {
+        val account = PhoneContactAccount(null, null, "On this phone")
+        val created = mutableListOf<PhoneContactDraft>()
+        val saved = mutableListOf<Long>()
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonObject =
+                JsonObject(mapOf("person_id" to JsonPrimitive(42)))
+        })
+        val oldRequest = PhoneContactsHook.requestSaveAccess
+        val oldAccounts = PhoneContactsHook.writableAccounts
+        val oldCreate = PhoneContactsHook.createContact
+        val oldLast = PhoneContactsHook.lastAccount
+        val oldRemember = PhoneContactsHook.rememberAccount
+        PhoneContactsHook.requestSaveAccess = { true }
+        PhoneContactsHook.writableAccounts = { listOf(account) to account.key }
+        PhoneContactsHook.lastAccount = null
+        PhoneContactsHook.rememberAccount = null
+        PhoneContactsHook.createContact = { _, draft -> created += draft; "fixture-card" }
+        try {
+            frameScene(content = { Column { DialContactSaveForm(api, "+16135550103", onSaved = { saved += it }) } }) {
+                type("Alice Fixture")
+                frame()
+                click("Save to Contacts", times = 2)
+                frame()
+                assertEquals(listOf(PhoneContactDraft("Alice", "Fixture", phones = listOf("+16135550103"))), created)
+                assertEquals(listOf(42L), saved)
+            }
+        } finally {
+            PhoneContactsHook.requestSaveAccess = oldRequest
+            PhoneContactsHook.writableAccounts = oldAccounts
+            PhoneContactsHook.createContact = oldCreate
+            PhoneContactsHook.lastAccount = oldLast
+            PhoneContactsHook.rememberAccount = oldRemember
+        }
+    }
+
+    @Test
     fun newDigitsImmediatelyUseProvisionalUnknownAndIgnoreTheOldLookup() = runTest {
         val number = mutableStateOf("6135550101")
         val known = mutableListOf<Boolean>()

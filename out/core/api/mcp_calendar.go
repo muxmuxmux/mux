@@ -67,14 +67,14 @@ func eventPayload(it *store.Item) (devicecalendar.Payload, bool) {
 	return p, true
 }
 
-// scopedEvents lists event occurrences in [from, to) inside the grant.
-func (c *Core) scopedEvents(ctx context.Context, s *mcpScope, from, to int64) ([]*store.EventEntry, map[int64]*store.Conversation, error) {
+// scopedEvents lists event occurrences in [from, to) inside the grant. cut reports that the scan
+// stopped at its bound, so later occurrences may be missing.
+func (c *Core) scopedEvents(ctx context.Context, s *mcpScope, from, to int64) (out []*store.EventEntry, convs map[int64]*store.Conversation, cut bool, err error) {
 	entries, err := c.reads.EventsBetween(ctx, from, to, mcpCalendarScan)
 	if err != nil {
-		return nil, nil, mcpToolFailure("shared/calendar", tb.ErrTemporarilyUnavailable, "calendars_are_unavailable", nil)
+		return nil, nil, false, mcpToolFailure("shared/calendar", tb.ErrTemporarilyUnavailable, "calendars_are_unavailable", nil)
 	}
-	convs := map[int64]*store.Conversation{}
-	var out []*store.EventEntry
+	convs = map[int64]*store.Conversation{}
 	for _, e := range entries {
 		cv, seen := convs[e.Item.ConversationID]
 		if !seen {
@@ -88,7 +88,7 @@ func (c *Core) scopedEvents(ctx context.Context, s *mcpScope, from, to int64) ([
 			out = append(out, e)
 		}
 	}
-	return out, convs, nil
+	return out, convs, len(entries) >= mcpCalendarScan, nil
 }
 
 func (c *Core) mcpListCalendars(ctx context.Context, call *tb.Call) (*tb.Result, error) {
@@ -105,7 +105,7 @@ func (c *Core) mcpListCalendars(ctx context.Context, call *tb.Call) (*tb.Result,
 		return nil, err
 	}
 	now := c.now()
-	entries, convs, err := c.scopedEvents(ctx, s, now.Add(-30*24*time.Hour).UnixMilli(), now.Add(365*24*time.Hour).UnixMilli())
+	entries, convs, cut, err := c.scopedEvents(ctx, s, now.Add(-30*24*time.Hour).UnixMilli(), now.Add(365*24*time.Hour).UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (c *Core) mcpListCalendars(ctx context.Context, call *tb.Call) (*tb.Result,
 		}
 	}
 	cals = cals[min(skip, len(cals)):]
-	r := &tb.Result{}
+	r := &tb.Result{Truncated: cut}
 	if len(cals) > in.Size() {
 		cals = cals[:in.Size()]
 		if r.NextCursor, err = call.SealCursor(skip + len(cals)); err != nil {
@@ -336,7 +336,7 @@ func (c *Core) mcpListCalendarEvents(ctx context.Context, call *tb.Call) (*tb.Re
 			return nil, err
 		}
 	}
-	entries, convs, err := c.scopedEvents(ctx, s, start.Add(-calendarSlack).UnixMilli(), end.Add(calendarSlack).UnixMilli())
+	entries, convs, cut, err := c.scopedEvents(ctx, s, start.Add(-calendarSlack).UnixMilli(), end.Add(calendarSlack).UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -382,7 +382,7 @@ func (c *Core) mcpListCalendarEvents(ctx context.Context, call *tb.Call) (*tb.Re
 		r.Records = append(r.Records, c.muxAIItemLink(ctx, call,
 			c.eventRecord(h.e.Item, h.cv, h.p, call.Profile, accts.name(h.cv, h.p.CalendarID), false), h.cv, h.e.Item))
 	}
-	r.Truncated = len(entries) >= mcpCalendarScan
+	r.Truncated = cut
 	return r, mcpToolData(r, "mux__list_calendar_events", "success", map[string]any{"count": len(r.Records), "range_end": end.In(loc).Format(time.RFC3339), "range_start": start.In(loc).Format(time.RFC3339), "time_zone": zoneName(loc)})
 }
 
@@ -408,7 +408,7 @@ func (c *Core) knownCalendar(ctx context.Context, s *mcpScope, entries []*store.
 		}
 	}
 	now := c.now()
-	all, allConvs, err := c.scopedEvents(ctx, s, now.Add(-30*24*time.Hour).UnixMilli(), now.Add(365*24*time.Hour).UnixMilli())
+	all, allConvs, _, err := c.scopedEvents(ctx, s, now.Add(-30*24*time.Hour).UnixMilli(), now.Add(365*24*time.Hour).UnixMilli())
 	return err == nil && has(all, allConvs)
 }
 
@@ -533,9 +533,15 @@ func (c *Core) mcpCalendarWrite(ctx context.Context, source tb.Source, w calenda
 	}
 }
 
+// stoppedCalendarWrite ends a wait that timed out or was cancelled. An answer the host already
+// delivered is the result, and no later one is accepted.
 func (c *Core) stoppedCalendarWrite(w *calendarWriteWaiter, state string, err error) (calendarWriteDone, error) {
 	c.mcp.mu.Lock()
 	defer c.mcp.mu.Unlock()
+	if w.completed {
+		return <-w.done, nil
+	}
+	w.completed = true
 	if w.internal && !w.claimed {
 		return calendarWriteDone{Error: state}, nil
 	}

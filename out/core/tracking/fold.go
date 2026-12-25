@@ -403,7 +403,7 @@ func Settle(d *Details, now time.Time) {
 	case KindFlight, KindTrain, KindBus:
 		switch {
 		case d.Status == FlightLanded:
-		case d.Arrive.TS > 0 && d.Arrive.TS < n:
+		case d.Arrive.TS > 0 && max(d.Arrive.TS, d.Arrive.EstTS) < n: // a late one is still on its way
 			d.Status = FlightLanded
 		case d.Arrive.TS == 0 && start > 0 && end < n:
 			d.Status = FlightDeparted

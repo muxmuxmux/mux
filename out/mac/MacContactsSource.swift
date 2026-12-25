@@ -35,6 +35,14 @@ final class MacContactsSource {
         }
     }
 
+    /// The state of Contacts now, from a new store because an older one may not have heard of a
+    /// change yet; nil when Contacts offers no history.
+    func mark() -> MacContactsFreshness.Mark? {
+        CNContactStore().currentHistoryToken.map {
+            MacContactsFreshness.Mark(history: $0, region: Locale.current.region?.identifier ?? "")
+        }
+    }
+
     func snapshot(isCancelled: () -> Bool = { false }) throws -> [String: Any] {
         guard access() == "ready" else { throw MacSourceError.denied }
         var keys: [CNKeyDescriptor] = [
@@ -124,6 +132,29 @@ final class MacContactsSource {
             "details": fields, "addresses": addresses, "company": contact.organizationName,
             "title": contact.jobTitle, "events": events,
         ]
+    }
+}
+
+/// Whether the contacts mux last read are still current, so an unchanged address book is not read
+/// and applied on every timer pass (contacts.md "Device contacts on macOS").
+struct MacContactsFreshness {
+    /// What a read reflects. Taken before the read, so a change during it counts as a change after it.
+    struct Mark: Equatable {
+        let history: Data
+        let region: String
+    }
+
+    static let limit: TimeInterval = 600
+    private var read: (mark: Mark, uptime: TimeInterval)?
+
+    func isCurrent(_ mark: Mark?, uptime: TimeInterval) -> Bool {
+        guard let mark, let read else { return false }
+        return read.mark == mark && uptime - read.uptime < Self.limit
+    }
+
+    /// Records a read that mux applied; nil when it did not, or when Contacts gave no mark.
+    mutating func note(_ mark: Mark?, uptime: TimeInterval) {
+        read = mark.map { (mark: $0, uptime: uptime) }
     }
 }
 

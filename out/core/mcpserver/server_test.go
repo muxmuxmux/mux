@@ -377,6 +377,63 @@ func TestClientShowsConnectedOnlyWhileItKeepsCalling(t *testing.T) {
 	}
 }
 
+// The client list refreshes once when a client goes quiet, with one timer that ends with the last
+// connected client.
+func TestLapsedClientRefreshesTheClientList(t *testing.T) {
+	e := newEnv(t)
+	base := time.Now().Truncate(time.Millisecond)
+	var ahead atomic.Int64
+	e.s.now = func() time.Time { return base.Add(time.Duration(ahead.Load())) }
+	_, first := e.addClient(readGrant)
+	_, second := e.addClient(readGrant)
+	refreshes, connected := 0, 0
+	e.s.opts.Emit = func(kind string, payload any) {
+		if kind != ClientConnectionEvent {
+			return
+		}
+		refreshes++
+		connected = 0
+		for _, c := range payload.([]*Client) {
+			if c.Connected {
+				connected++
+			}
+		}
+	}
+	armed := func() bool {
+		e.s.mu.Lock()
+		defer e.s.mu.Unlock()
+		return e.s.lapse != nil
+	}
+	// fire stands in for the armed timer.
+	fire := func() {
+		e.s.mu.Lock()
+		e.s.lapse.Stop()
+		e.s.mu.Unlock()
+		e.s.lapseClients()
+	}
+	if armed() {
+		t.Fatal("a timer runs with no client connected")
+	}
+	e.rpcOK(first, "", "ping", nil)
+	ahead.Add(int64(connectedFor / 2))
+	e.rpcOK(second, "", "ping", nil)
+	ahead.Add(int64(connectedFor / 2))
+	fire()
+	if refreshes != 1 || connected != 1 || !armed() {
+		t.Fatalf("after the first went quiet: %d refreshes, %d connected, armed %v", refreshes, connected, armed())
+	}
+	ahead.Add(int64(connectedFor / 2))
+	fire()
+	if refreshes != 2 || connected != 0 || armed() {
+		t.Fatalf("after both went quiet: %d refreshes, %d connected, armed %v", refreshes, connected, armed())
+	}
+	e.rpcOK(first, "", "ping", nil)
+	e.s.disconnectAll()
+	if armed() {
+		t.Fatal("the timer outlived the disconnected clients")
+	}
+}
+
 func TestGrantEditTakesEffectImmediately(t *testing.T) {
 	e := newEnv(t)
 	c, cred := e.addClient(readGrant)
@@ -498,6 +555,40 @@ func TestOAuthAuthorizationCodeWithPKCE(t *testing.T) {
 	}
 	if w := e.do("POST", "/mcp", tok2["access_token"].(string), rpc(1, "ping", nil)); w.Code != 401 {
 		t.Fatalf("revoked OAuth token = %d", w.Code)
+	}
+}
+
+// Approving an application again replaces its grant. A request already past authentication cannot
+// open a session with the old grant while that happens.
+func TestOAuthApprovalReplacesTheOldGrant(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	old, err := e.s.oauthClient(ctx, "app-1", AddClientRequest{Name: "Desk client", Grant: readGrant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.principal(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	late := make(chan error, 1)
+	record := e.s.auditR.OnAppend
+	e.s.auditR.OnAppend = func(a tb.AuditEntry) {
+		record(a)
+		if a.Event != tb.AuditRevoked {
+			return
+		}
+		// The old session just closed.
+		go func() {
+			_, err := e.s.principal(ctx, old)
+			late <- err
+		}()
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := e.s.oauthClient(ctx, "app-1", AddClientRequest{Name: "Desk client", Grant: tb.Grant{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-late; err == nil {
+		t.Fatal("a request opened a session with the replaced grant")
 	}
 }
 
@@ -728,6 +819,48 @@ func TestSafetyReviewWaitsForTheCardThenReturnsTheOutcome(t *testing.T) {
 	}
 	if _, err := e.s.ApproveProposal(context.Background(), card.ID); err == nil || len(e.sent) != 1 {
 		t.Fatal("approved twice")
+	}
+}
+
+// Calls waiting for the user's decision leave the server free for every other client.
+func TestCallsWaitingForApprovalDoNotFillTheServer(t *testing.T) {
+	e := newEnv(t)
+	grant := readGrant
+	grant.Policy = tb.Policy{tb.GroupSend: tb.DecisionAllow}
+	var waiting []<-chan map[string]any
+	var cards []string
+	for len(waiting) < tb.GlobalMCPConcurrency {
+		c, cred := e.addClient(grant)
+		for i := range 2 {
+			waiting = append(waiting, e.callAsync(cred, "", "mux_send_message",
+				map[string]any{"profile_id": "global", "body": "restricted", "request_id": strconv.Itoa(i)}))
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for len(e.s.Proposals(c.ID)) < 2 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		for _, p := range e.s.Proposals(c.ID) {
+			cards = append(cards, p.ID)
+		}
+	}
+	if len(cards) != tb.GlobalMCPConcurrency {
+		t.Fatalf("%d calls wait for approval, want %d", len(cards), tb.GlobalMCPConcurrency)
+	}
+	_, cred := e.addClient(readGrant)
+	r, _ := e.rpcOK(cred, "", "tools/call", map[string]any{"name": "mux_search_chats", "arguments": map[string]any{"profile_id": "global"}})
+	if r["isError"] != false {
+		t.Fatalf("another client's read = %v", r)
+	}
+	for _, id := range cards {
+		if err := e.s.DeclineProposal(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ch := range waiting {
+		result(e, ch)
+	}
+	if len(e.sent) != 0 {
+		t.Fatal("a declined action was sent")
 	}
 }
 

@@ -325,3 +325,82 @@ func TestEncHistoryProgressForOfflineMacAccount(t *testing.T) {
 		t.Fatalf("offline status had unexpected error class: %v", err)
 	}
 }
+
+// A failed read of the job's account says nothing about its chats: they stay queued and the job
+// waits, instead of every chat being skipped at once.
+func TestEncHistoryKeepsChatsQueuedWhenTheAccountCannotBeRead(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	c := newEncHistoryCore(t, &now)
+	var s encHistoryState
+	s.start([]int64{7, 8})
+	if err := c.saveEncHistory("messenger:me", s); err != nil {
+		t.Fatal(err)
+	}
+	// A value the account row cannot be read with stands in for a failing Store read.
+	setCreated := func(value any) {
+		t.Helper()
+		if _, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_account SET created_ts = ? WHERE id = 'messenger:me'`, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setCreated("unreadable")
+	if _, err := c.Store.GetAccount(c.ctx, "messenger:me"); err == nil {
+		t.Fatal("the fixture account is still readable")
+	}
+	pager := &fakeEncPager{}
+	if wait := c.encHistoryStep(pager); wait != encHistoryOffline || len(pager.calls) != 0 {
+		t.Fatalf("step with an unreadable account: wait %v, pager calls %v", wait, pager.calls)
+	}
+	got, err := c.encHistoryState("messenger:me")
+	if err != nil || !got.Active || len(got.Queue) != 2 || got.Done != 0 {
+		t.Fatalf("the unreadable account lost queued chats: %+v %v", got, err)
+	}
+	setCreated(1)
+	pager.results = []fakeEncPage{{added: 1, done: true}}
+	if wait := c.encHistoryStep(pager); wait != 0 || len(pager.calls) != 1 || pager.calls[0] != 7 {
+		t.Fatalf("step after the account became readable: wait %v, pager calls %v", wait, pager.calls)
+	}
+}
+
+// encHistoryLosesPrefs makes the job's state unreadable while its page is with Messenger.
+type encHistoryLosesPrefs struct {
+	c     *Core
+	pages int
+}
+
+func (p *encHistoryLosesPrefs) page(context.Context, *store.Account, int64, bool) (int, bool, bool, error) {
+	p.pages++
+	_, err := p.c.Store.DB.ExecContext(p.c.ctx, `ALTER TABLE most_pref RENAME TO most_pref_away`)
+	return 1, false, false, err
+}
+
+// A page whose result cannot be recorded still keeps the gap to the next one (safety.md
+// "Messenger encrypted history").
+func TestEncHistoryWaitsWhenAPageCannotBeRecorded(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	c := newEncHistoryCore(t, &now)
+	var s encHistoryState
+	s.start([]int64{7})
+	if err := c.saveEncHistory("messenger:me", s); err != nil {
+		t.Fatal(err)
+	}
+	pager := &encHistoryLosesPrefs{c: c}
+	if wait := c.encHistoryStep(pager); pager.pages != 1 || wait < encHistoryGap {
+		t.Fatalf("next page after %v, %d pages sent, want at least %v", wait, pager.pages, encHistoryGap)
+	}
+}
+
+// A job started right after another ended waits for the gap after the last page.
+func TestEncHistoryKeepsTheGapAcrossJobs(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	var s encHistoryState
+	s.start([]int64{7})
+	s.afterPage(now, 5, true, nil)
+	if s.Active || s.due(now) != 0 {
+		t.Fatalf("the finished job is still due: %+v", s)
+	}
+	s.start([]int64{8})
+	if got := time.UnixMilli(s.due(now)).Sub(now); got != encHistoryGap {
+		t.Fatalf("the next job's first page is due after %v, want %v", got, encHistoryGap)
+	}
+}
