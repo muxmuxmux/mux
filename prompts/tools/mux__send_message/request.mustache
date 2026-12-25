@@ -1,0 +1,39 @@
+{
+  "description": "Sends one message. An external MCP client can use person_id to resolve their saved default chat. When the user requests a different account add account_id, or pass an exact route_ref alone for a particular chat. An unavailable or ambiguous route stops the send. Returns the status, message ID, network and account. If approval is required the call waits for the decision. Pass a stable request_id and never resend after an unknown outcome.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "route_ref": {
+        "type": "string",
+        "description": "Exact route from a chat or list_routes. Use without person_id or account_id."
+      },
+      "person_id": {
+        "type": "string",
+        "description": "Contact ID for external MCP clients with the People grant. Uses the saved default chat unless account_id is supplied."
+      },
+      "account_id": {
+        "type": "string",
+        "description": "Override the default with this account's one eligible direct chat for person_id."
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "reply_to_id": {
+        "type": "string",
+        "description": "Message ID in the same chat to reply to."
+      },
+      "request_id": {
+        "type": "string",
+        "description": "Stable ID; repeating the same request returns the same operation."
+      }
+    },
+    "required": [
+      "profile_id",
+      "body"
+    ]
+  }
+}

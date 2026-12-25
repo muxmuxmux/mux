@@ -1,0 +1,19 @@
+{
+  "description": "Returns one message and its permitted metadata.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      {{>includes/tool-parameters/chat.mustache}},
+      "message_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "profile_id",
+      "chat_id",
+      "message_id"
+    ]
+  }
+}
