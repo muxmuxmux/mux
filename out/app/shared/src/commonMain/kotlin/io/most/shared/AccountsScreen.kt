@@ -82,7 +82,7 @@ fun AccountsScreen(
     var importAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
-    // Accounts a sign-in file listed for linking or signing in again (data-exports.md).
+    // Accounts still to link or sign in to on this device (core-api.md `logins.checklist`).
     var loginChecklist by remember { mutableStateOf<List<LoginItem>>(emptyList()) }
     val scope = rememberCoroutineScope()
 

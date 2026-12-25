@@ -35,6 +35,14 @@ class MacLifecycleTest {
     }
 
     @Test
+    fun muxIsOnScreenOnlyWhileItsWindowCanBeSeen() {
+        assertTrue(MacLifecycle.onScreen(shown = true, minimized = false, appHidden = false))
+        assertFalse(MacLifecycle.onScreen(shown = false, minimized = false, appHidden = false))
+        assertFalse(MacLifecycle.onScreen(shown = true, minimized = true, appHidden = false))
+        assertFalse(MacLifecycle.onScreen(shown = true, minimized = false, appHidden = true))
+    }
+
+    @Test
     fun aQuittingWindowNeverStartsAnotherHost() {
         // The quit stops the host, which drops the window's connection: that must not respawn it.
         assertFalse(MacLifecycle.relaunchDue(lastLaunchMs = 0, nowMs = 60_000, paused = false, quitting = true))

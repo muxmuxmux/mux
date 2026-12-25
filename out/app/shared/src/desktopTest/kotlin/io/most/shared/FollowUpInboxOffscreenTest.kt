@@ -1,6 +1,11 @@
 package io.most.shared
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -537,6 +542,97 @@ class FollowUpInboxOffscreenTest {
             listOf(Thread("new", lastActivityTs = 25), Thread("old", lastActivityTs = 15)), results + results,
         )
         assertEquals(listOf("new", "7", "old"), feed.map { it.thread?.id ?: it.followUp?.id.toString() })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun conversationMatterOpensExactChatAndCanUndoTheLastCardDismissal() = runTest {
+        val opened = mutableListOf<Long>()
+        val revisions = mutableListOf<Long>()
+        val eventStream = MutableSharedFlow<JsonObject>(extraBufferCapacity = 1)
+        var dismissed = false
+        var revision = 2L
+        val api = Api(object : CoreClient {
+            override val events = eventStream
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("fixture-profile", params["profile_id"]?.jsonPrimitive?.content)
+                fun changed() {
+                    revision++
+                    eventStream.tryEmit(buildJsonObject {
+                        put("type", FollowUpsChanged)
+                        put("profile_id", "fixture-profile")
+                    })
+                }
+                return Json.parseToJsonElement(when (method) {
+                    "followups.linked" -> if (dismissed) "[]" else
+                        """[{"id":17,"revision":$revision,"title":"Fixture","conversation_ids":[31]}]"""
+                    "followups.dismiss", "followups.command" -> {
+                        assertEquals(17L, params.long("id"))
+                        revisions.add(assertNotNull(params.long("revision")))
+                        dismissed = method == "followups.dismiss"
+                        if (!dismissed) assertEquals("undo", params["text"]?.jsonPrimitive?.content)
+                        changed()
+                        if (dismissed) """{"id":17,"revision":$revision,"title":"Fixture","status":"dismissed"}""" else "{}"
+                    }
+                    else -> error(method)
+                })
+            }
+        })
+        val owners = mutableSetOf<SemanticsOwner>()
+        val platform = object : PlatformContext by PlatformContext.Empty {
+            override val semanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
+                override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) { owners.add(semanticsOwner) }
+                override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) { owners.remove(semanticsOwner) }
+                override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {}
+                override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
+            }
+        }
+        val scene = CanvasLayersComposeScene(Density(1f), size = IntSize(350, 470),
+            coroutineContext = coroutineContext, platformContext = platform)
+        Surface.makeRasterN32Premul(350, 470).use { surface ->
+            var nanos = 0L
+            fun click(matches: (SemanticsNode) -> Boolean) {
+                fun SemanticsNode.descendants(): Sequence<SemanticsNode> = sequence {
+                    yield(this@descendants)
+                    children.forEach { yieldAll(it.descendants()) }
+                }
+                repeat(40) {
+                    scene.render(surface.canvas.asComposeCanvas(), nanos)
+                    nanos += 16_000_000
+                    runCurrent()
+                    val action = owners.asSequence().flatMap { it.rootSemanticsNode.descendants() }
+                        .firstNotNullOfOrNull { it.config.getOrNull(SemanticsActions.OnClick)?.action?.takeIf { _ -> matches(it) } }
+                    if (action != null) {
+                        assertTrue(action())
+                        runCurrent()
+                        return
+                    }
+                }
+                error("Matter action was not available")
+            }
+            try {
+                scene.setContent {
+                    val matters = rememberConversationMatters(api, "fixture-profile", ready = true)
+                    val snackbar = remember { SnackbarHostState() }
+                    MaterialTheme {
+                        CompositionLocalProvider(LocalConversationMatters provides matters,
+                            LocalOpenConversationMatter provides { opened.add(it); Unit }) {
+                            Scaffold(topBar = { ConversationMatterBar(listOf(31), snackbar) },
+                                snackbarHost = { SnackbarHost(snackbar) }) {}
+                        }
+                    }
+                }
+                click { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open Matter with Mux AI" }
+                assertEquals(listOf(17L), opened)
+                click { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { label ->
+                    label == "Dismiss Matter \"Fixture\""
+                } }
+                assertTrue(dismissed)
+                click { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { label -> label.text == "Undo" } }
+                assertEquals(false, dismissed)
+                assertEquals(listOf(2L, 3L), revisions)
+            } finally { scene.close() }
+        }
     }
 
     @Test

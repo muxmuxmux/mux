@@ -132,6 +132,19 @@ fun main(args: Array<String>) {
             }
         }
         MacPageActivity(windowOwner, shown, muxForeground)
+        var appHidden by remember { mutableStateOf(false) }
+        DisposableEffect(Unit) {
+            val listener = object : java.awt.desktop.AppHiddenListener {
+                override fun appHidden(e: java.awt.desktop.AppHiddenEvent) { appHidden = true }
+                override fun appUnhidden(e: java.awt.desktop.AppHiddenEvent) { appHidden = false }
+            }
+            if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().addAppEventListener(listener)
+            onDispose { if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().removeAppEventListener(listener) }
+        }
+        // Open screens stop reading, and arriving messages stay unread, while nobody can see them.
+        LaunchedEffect(state) {
+            snapshotFlow { MacLifecycle.onScreen(shown, state.isMinimized, appHidden) }.collect(io.most.shared.AppForeground::set)
+        }
         Window(
             onCloseRequest = { if (synthetic == null) shown = false else MacLifecycle.quit(client, true, ::exitApplication) },
             visible = shown, title = "mux", state = state,

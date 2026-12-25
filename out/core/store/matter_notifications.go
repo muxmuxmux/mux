@@ -7,16 +7,23 @@ import (
 	"time"
 )
 
+type MatterNotificationOrigin struct {
+	RunID         int64
+	SourceVersion string
+}
+
 type matterNotificationReceipt struct {
-	ID       int64 `json:"id"`
-	Revision int64 `json:"revision"`
-	RunID    int64 `json:"run_id"`
-	At       int64 `json:"at"`
+	ID            int64  `json:"id"`
+	Revision      int64  `json:"revision"`
+	RunID         int64  `json:"run_id"`
+	At            int64  `json:"at"`
+	SourceVersion string `json:"source_version,omitempty"`
 }
 
 // ClaimMatterNotification records the local attempt before handing it to the OS.
-// Content, provider references and authority credentials never enter the receipt.
-func (s *Store) ClaimMatterNotification(ctx context.Context, profile string, id, revision, incomingRunID int64, now time.Time,
+// The source version is an opaque fingerprint. The receipt retains no content,
+// provider references or authority credentials.
+func (s *Store) ClaimMatterNotification(ctx context.Context, profile string, id, revision int64, origin MatterNotificationOrigin, now time.Time,
 	validate func(*Store, InboxFollowup) error) (bool, error) {
 	const scope, key = "muxai.local", "matter_notification_receipts"
 	var claimed bool
@@ -31,7 +38,7 @@ func (s *Store) ClaimMatterNotification(ctx context.Context, profile string, id,
 		if err := validate(reader, matter); err != nil {
 			return err
 		}
-		if incomingRunID == 0 {
+		if origin.RunID == 0 {
 			// The interactive broker consumes each exact approval once.
 			claimed = true
 			return nil
@@ -51,12 +58,15 @@ func (s *Store) ClaimMatterNotification(ctx context.Context, profile string, id,
 			if entry.At <= now.Add(-24*time.Hour).UnixMilli() {
 				continue
 			}
-			if entry.RunID == incomingRunID || entry.ID == id && entry.Revision == revision {
+			sameSource := origin.SourceVersion != "" && entry.SourceVersion == origin.SourceVersion
+			if entry.RunID == origin.RunID || entry.ID == id && (entry.Revision == revision || sameSource) {
 				return nil
 			}
 			recent = append(recent, entry)
 		}
-		receipt, err := json.Marshal(append(recent, matterNotificationReceipt{id, revision, incomingRunID, now.UnixMilli()}))
+		receipt, err := json.Marshal(append(recent, matterNotificationReceipt{
+			ID: id, Revision: revision, RunID: origin.RunID, At: now.UnixMilli(), SourceVersion: origin.SourceVersion,
+		}))
 		if err != nil {
 			return err
 		}

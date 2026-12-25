@@ -653,6 +653,10 @@ fun PersonScreen(
             val emailImages = rememberRemoteImages(if (typed) "email:$typedEmail" else "person:$personId")
             val moments = if (typed) emptyList() else rememberPersonMoments(api, personId)
             EmailImagesBanner(api, emailImages)
+            if (!typed) ConversationMatterBar(
+                shownChannels.filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }.map { it.id },
+                pendingSends.snackbar,
+            )
             if (active && openingHistory) ChatHistoryProgress()
             // What a call row's tap and menu open (views.md "Bubbles"): the person's call options and
             // chats' Open in app links; Message points the composer at the call's chat.

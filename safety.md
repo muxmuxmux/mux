@@ -635,7 +635,7 @@ Beeper keeps running in parallel until the user decides to switch.
 Chats, mail and codes stay off a shared, recorded or cast screen by default.
 **Settings → Privacy & security → Hide mux from screen sharing** is on by default (see
 [views.md](views.md#sections)). It is a setting of this device. It is stored locally and is not
-in backups, sign-in files or the settings exchange. Changing it takes effect at once, in every open
+in backups or the settings exchange. Changing it takes effect at once, in every open
 mux window, without a restart.
 
 - **Android 15 and later.** While the setting is on, mux marks the root view of every window it
@@ -701,7 +701,7 @@ is a protected right. [Friends' voices](talk-mode.md#friends-voices) therefore f
   with the voice. The model's own terms forbid cloning without explicit and lawful consent.
 - **On the device only.** Voices, recorded samples and processed audio live in mux's private
   app storage. They are never uploaded, synced or shared. They are not part of portable backups,
-  the sign-in file, the settings exchange, diagnostics, Android backup or any export. The MCP
+  the settings exchange, diagnostics, Android backup or any export. The MCP
   server, phone tools and the mux assistant cannot list, play or use them.
 - **Only for listening.** A friend's cloned voice only reads messages that friend sent, to the user,
   in Talk mode or when the user chooses **Speak aloud** on that message. No cloned voice is ever used for anything sent: voice notes, calls, Blasts or

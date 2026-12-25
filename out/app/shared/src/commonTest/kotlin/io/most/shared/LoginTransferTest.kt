@@ -70,19 +70,4 @@ class LoginTransferTest {
         }
         assertTrue("QR code" in loginChecklistSummary(item("signal", LoginTreatment.Link)))
     }
-
-    @Test
-    fun restoreSummaryUsesTheServersReason() {
-        assertEquals("Connected", loginRestoreSummary(item("gmail", LoginTreatment.Copy, status = "connected")))
-        assertEquals("The server rejected this username or password.",
-            loginRestoreSummary(item("imap", LoginTreatment.Copy, status = "failed").copy(reason = "The server rejected this username or password.")))
-    }
-
-    @Test
-    fun previewDecodesWithoutSecrets() {
-        val preview = MostJson.decodeFromString(LoginsPreview.serializer(),
-            """{"export_id":"00","expires_ms":5,"items":[{"network":"gmail","kind":"gmail_app_password","treatment":"copy","status":"new"}]}""")
-        assertEquals(1, preview.items.size)
-        assertEquals("copy", preview.items[0].treatment)
-    }
 }

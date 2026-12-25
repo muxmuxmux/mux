@@ -272,7 +272,7 @@ func (c *Core) runIncomingMuxAITurn(ctx context.Context, profile string, engine 
 		instructionInputs = append(instructionInputs, instructionInput{source: source, text: input.Excerpt})
 	}
 	c.bindPersonalInstructions(turn, instructionInputs)
-	turnCtx = context.WithValue(turnCtx, matterNoticeAuthorityKey{}, matterNoticeAuthority{runID: batch.ID, validate: func(ctx context.Context, reader *store.Store) error {
+	turnCtx = context.WithValue(turnCtx, matterNoticeAuthorityKey{}, matterNoticeAuthority{runID: batch.ID, writes: make(map[int64]matterNoticeWrite), validate: func(ctx context.Context, reader *store.Store) error {
 		if err := reader.CheckIncomingBatch(ctx, batch, c.now().UnixMilli(), refs); err != nil {
 			return err
 		}

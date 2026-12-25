@@ -643,6 +643,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             val emailParticipants = rememberEmailThreadParticipants(api, conv?.takeIf { it.kind == "email_thread" }?.id)
             EmailImagesBanner(api, emailImages)
             UnsubscribeBar(unsubscribe, onLeave = onBack)
+            if (floating == null && conv?.id == conversationId) {
+                ConversationMatterBar(listOf(conversationId), pendingSends.snackbar)
+            }
             // A tracking chat's card floats over the timeline, collapsed to one line (tracking.md "Collapsed and expanded").
             val pinned = trackingCard.card?.takeIf { conv?.network == TrackingNetwork }
             // A Google Photos export email's import bar (google-photos.md "In the email's conversation").

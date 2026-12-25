@@ -175,6 +175,7 @@ within the selected grants. Mux AI has independent approval settings.
 Allowed actions return their outcome, such as the sent message's ID and network. When an
 allowed call still requires a safety review, its card offers **Allow once** and **Decline**.
 The request waits up to five minutes. A declined, timed-out or cancelled request does not act.
+Once an allowed action has started, it finishes even if the client disconnects or cancels the call.
 
 Remote claims, tool hints and model output cannot create an approval. A client has at most 2
 actions waiting for approval. The card appears in the client's chat, with no unsolicited dialog and

@@ -139,6 +139,7 @@ fun PinStrip(
     onOpenPerson: (Long) -> Unit = onOpenSteamContact,
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
     scrollRevision: Int = 0,
+    matterCount: (Thread) -> Int = { 0 },
 ) {
     val state = rememberScopedListState(scrollRevision)
     val more by remember { derivedStateOf { state.canScrollForward } }
@@ -170,7 +171,7 @@ fun PinStrip(
             items(pins, key = { it.id }) { t ->
                 val story = storyByScope[t.personId ?: -t.conversationId]
                 PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, story, showStoryLine,
-                    { badgeWidths[t.id] = it }, menu)
+                    { badgeWidths[t.id] = it }, matterCount(t), menu)
             }
             items(tiles, key = { it.key }) { tile ->
                 when (tile) {
@@ -314,6 +315,7 @@ private fun PinItem(
     story: GraphStoryPerson?,
     showStoryLine: Boolean,
     onBadgeWidth: (Int) -> Unit,
+    matterCount: Int,
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -335,6 +337,7 @@ private fun PinItem(
                     ThreadPicture(t, t.title.ifBlank { pinName(t) }, api, size = PinAvatar - if (story == null) 0 else 6,
                         networks = networks)
                 }
+                LinkedMatterMark(matterCount, Modifier.align(Alignment.TopStart))
                 if (t.unreadCount > 0) {
                     Box(Modifier.align(Alignment.TopEnd).offset(x = PinUnreadOffset, y = (-2).dp)
                         .onSizeChanged { onBadgeWidth(it.width) }.clip(CircleShape)

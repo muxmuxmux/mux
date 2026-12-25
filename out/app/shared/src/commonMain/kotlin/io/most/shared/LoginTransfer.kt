@@ -5,47 +5,22 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * One account from a sign-in file (data-exports.md "Sign-ins between devices"): a preview row, a
- * restore result or a checklist row. It never carries a secret value.
+ * One row of the sign-in checklist: an account this device still needs to link or sign in to
+ * (core-api.md `logins.checklist`). It never carries a secret value.
  */
 @Serializable
 data class LoginItem(
     val network: String,
     val account: String = "",
     val label: String = "",
-    val kind: String = "",
     val treatment: String,
     val status: String,
-    val reason: String = "",
-)
-
-@Serializable
-data class LoginsPreview(
-    @kotlinx.serialization.SerialName("export_id") val exportId: String,
-    @kotlinx.serialization.SerialName("expires_ms") val expiresMs: Long,
-    val items: List<LoginItem> = emptyList(),
-)
-
-@Serializable
-data class LoginsRestore(
-    val results: List<LoginItem> = emptyList(),
-    val checklist: List<LoginItem> = emptyList(),
-    val consumed: Boolean = false,
 )
 
 object LoginTreatment {
-    const val Copy = "copy"
     const val Link = "link"
     const val Reauth = "reauth"
     const val PhoneOnly = "phone_only"
-
-    /** The preview's group headings, in display order. */
-    val groups = listOf(
-        Copy to "Copy to this Mac",
-        Link to "Link this Mac",
-        Reauth to "Sign in again",
-        PhoneOnly to "Stays on your phone",
-    )
 }
 
 /** Meta sessions are added one at a time, days apart (safety.md "Rules"). */
@@ -130,14 +105,6 @@ fun loginChecklistFlow(network: NetworkInfo?): LoginFlow? =
 /** Whether a row offers a sign-in action; accounts that stay on the phone only offer dismissal. */
 fun loginChecklistCanSignIn(item: LoginItem): Boolean =
     item.treatment == LoginTreatment.Link || item.treatment == LoginTreatment.Reauth
-
-/** The status line for one restored sign-in. */
-fun loginRestoreSummary(item: LoginItem): String = when (item.status) {
-    "connected" -> "Connected"
-    "exists" -> "Already on this Mac"
-    "failed" -> item.reason.ifBlank { "Not accepted" }
-    else -> item.status
-}
 
 suspend fun Api.loginsChecklist(): List<LoginItem> = client.request("logins.checklist")
 

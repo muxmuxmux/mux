@@ -388,7 +388,8 @@ func (c *Core) runMatterEdit(ctx context.Context, call *toolbroker.Call, reviewe
 		if err := c.checkMatterAccess(ctx, call); err != nil {
 			return nil, err
 		}
-		saved, err = c.Store.SaveMuxAIMatter(ctx, call.Profile, plan.after, c.now().UnixMilli(), label, plan.refs,
+		var wrote bool
+		saved, wrote, err = c.Store.SaveMuxAIMatter(ctx, call.Profile, plan.after, c.now().UnixMilli(), label, plan.refs,
 			func(reader *store.Store) error {
 				if len(plan.refs) == 0 {
 					return nil
@@ -411,7 +412,10 @@ func (c *Core) runMatterEdit(ctx context.Context, call *toolbroker.Call, reviewe
 		if err != nil {
 			return nil, err
 		}
-		c.publishFollowupChanged(call.Profile, saved.ID, saved.Revision)
+		if wrote {
+			rememberMatterNoticeWrite(ctx, call, plan.before, saved, plan.refs)
+			c.publishFollowupChanged(call.Profile, saved.ID, saved.Revision)
+		}
 	}
 	res, err := matterResult(map[string]any{"id": saved.ID, "revision": saved.Revision})
 	if err == nil {

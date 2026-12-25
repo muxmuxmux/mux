@@ -179,6 +179,42 @@ internal class MacArchiveScheduleFolder(private val root: Path) : ArchiveSchedul
         }
     }
 
+    /** Identifies the regular file at [name] now, or null when there is none to replace. */
+    fun existing(name: String): Any? = runCatching { attrs(root.resolve(name)).takeIf { it.isRegularFile }?.fileKey() }.getOrNull()
+
+    /**
+     * Replaces the file at [name] with [draft] in one step, once the new copy is written and
+     * verified beside it. [previous] is what [existing] returned when the user agreed to replace it;
+     * any other file there is left alone. A failure before the swap keeps the old file.
+     */
+    suspend fun replace(
+        name: String, draft: File, fingerprint: ArchiveFingerprint, previous: Any,
+        verify: suspend (ArchiveFolderEntry) -> Unit,
+    ): ArchiveFolderEntry {
+        verifyRoot()
+        val target = root.resolve(name)
+        fun requirePrevious() {
+            if (existing(name) != previous) throw java.nio.file.FileAlreadyExistsException(target.toString())
+        }
+        requirePrevious()
+        requireDestinationSpace(fingerprint.bytes)
+        val pending = Files.createTempFile(root, "pending-", "-$name.part")
+        val pendingKey = attrs(pending).fileKey()
+        try {
+            draft.inputStream().use { input ->
+                Files.newOutputStream(pending, WRITE, NOFOLLOW_LINKS).use { check(input.copyArchiveTo(it) == fingerprint) }
+            }
+            // On disk before the swap, so a power loss cannot leave neither file whole.
+            java.nio.channels.FileChannel.open(pending, WRITE).use { it.force(true) }
+            verify(entry(pending))
+            requirePrevious()
+            Files.move(pending, target, ATOMIC_MOVE)
+            return entry(target)
+        } finally {
+            deleteCreated(pending, pendingKey)
+        }
+    }
+
     private fun requireDestinationSpace(bytes: Long) {
         val available = try {
             Files.getFileStore(root).usableSpace

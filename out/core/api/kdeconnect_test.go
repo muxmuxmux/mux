@@ -338,7 +338,9 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 		t.Fatalf("offline send is not recoverable: %+v", offline)
 	}
 
-	// Always mode runs off screen; the laptop reconnects with the pinned certificate.
+	// Always mode runs off screen; the laptop reconnects with the pinned certificate. The laptop
+	// ignores an announcement from a device it still counts as connected, so it sees the stop first.
+	waitUntil(t, func() bool { d, _ := lap.Device(st.DeviceID); return !d.Reachable })
 	call(t, c, "kdeconnect.configure", map[string]any{"mode": "always"})
 	node, _ = c.kdeconnectNode()
 	if node == nil {

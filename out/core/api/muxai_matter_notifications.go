@@ -22,6 +22,24 @@ type matterNoticeAuthorityKey struct{}
 type matterNoticeAuthority struct {
 	runID    int64
 	validate func(context.Context, *store.Store) error
+	writes   map[int64]matterNoticeWrite
+}
+
+type matterNoticeWrite struct {
+	revision int64
+	refs     []store.AnalyzerRef
+}
+
+// Incoming tool writes run serially. Only a committed change to the Matter's
+// details binds that revision and its exact source versions for this turn.
+func rememberMatterNoticeWrite(ctx context.Context, call *toolbroker.Call, before, saved store.InboxFollowup, refs []store.AnalyzerRef) {
+	if call.Source != toolbroker.SourceMuxAIBackground || len(refs) == 0 ||
+		before.Content == saved.Content && before.Summary == saved.Summary && before.NextAction == saved.NextAction {
+		return
+	}
+	if authority, _ := ctx.Value(matterNoticeAuthorityKey{}).(matterNoticeAuthority); authority.writes != nil {
+		authority.writes[saved.ID] = matterNoticeWrite{saved.Revision, refs}
+	}
 }
 
 type matterNoticeArgs struct {
@@ -88,7 +106,8 @@ func (c *Core) planMatterNotice(ctx context.Context, call *toolbroker.Call) (mat
 	if err := call.Decode(&p); err != nil {
 		return p, row, err
 	}
-	if p.ID <= 0 || p.Revision <= 0 || !slices.Contains([]string{"time_sensitive", "action_needed"}, p.Reason) ||
+	if p.ID <= 0 || p.Revision <= 0 || !slices.Contains([]string{"time_sensitive", "action_needed", "material_update"}, p.Reason) ||
+		p.Reason == "material_update" && call.Source != toolbroker.SourceMuxAIBackground ||
 		utf8.RuneCountInString(p.Content) > 180 {
 		return p, row, toolbroker.Errorf(toolbroker.ErrInvalidArgument, "provide a short notice and the exact open Matter revision")
 	}
@@ -117,7 +136,7 @@ func (c *Core) checkMatterNoticeEvidence(ctx context.Context, reader *store.Stor
 	if call.Source != toolbroker.SourceMuxAIBackground {
 		return nil
 	}
-	deny := toolbroker.Errorf(toolbroker.ErrDenied, "the alert requires fresh linked evidence and an action or upcoming deadline")
+	deny := toolbroker.Errorf(toolbroker.ErrDenied, "the alert requires fresh linked evidence and a saved action, upcoming deadline, or material update")
 	authority, _ := ctx.Value(matterNoticeAuthorityKey{}).(matterNoticeAuthority)
 	ref, exact := matterIncomingRef(ctx, p.ItemID, p.ConversationID)
 	if authority.runID <= 0 || authority.validate == nil || !exact || authority.validate(ctx, reader) != nil {
@@ -145,6 +164,11 @@ func (c *Core) checkMatterNoticeEvidence(ctx context.Context, reader *store.Stor
 	if p.Reason == "action_needed" && strings.TrimSpace(matter.NextAction) != "" {
 		return nil
 	}
+	if p.Reason == "material_update" {
+		if write, ok := authority.writes[matter.ID]; ok && write.revision == matter.Revision && slices.Contains(write.refs, ref) {
+			return nil
+		}
+	}
 	return deny
 }
 
@@ -161,7 +185,11 @@ func (c *Core) prepareMatterNotice(ctx context.Context, call *toolbroker.Call) (
 	if title := matterNoticeLine(row.Title, 100); title != "" {
 		summary += " for " + title
 	}
-	return &toolbroker.Review{Summary: summary, Detail: detail, TTL: time.Minute}, nil
+	review := &toolbroker.Review{Summary: summary, Detail: detail, TTL: time.Minute}
+	if call.Source == toolbroker.SourceMuxAIBackground {
+		review.Conversations = []string{idStr(p.ConversationID)}
+	}
+	return review, nil
 }
 
 func (c *Core) matterNoticeLevel(ctx context.Context, reader *store.Store, profile string) store.Level {
@@ -217,12 +245,13 @@ func (c *Core) applyMatterNotice(ctx context.Context, call *toolbroker.Call, _ *
 		return nil, err
 	}
 	now := c.now()
-	var runID int64
+	var origin store.MatterNotificationOrigin
 	if call.Source == toolbroker.SourceMuxAIBackground {
 		authority, _ := ctx.Value(matterNoticeAuthorityKey{}).(matterNoticeAuthority)
-		runID = authority.runID
+		ref, _ := matterIncomingRef(ctx, p.ItemID, p.ConversationID)
+		origin = store.MatterNotificationOrigin{RunID: authority.runID, SourceVersion: ref.Fingerprint}
 	}
-	claimed, err := c.Store.ClaimMatterNotification(ctx, call.Profile, p.ID, p.Revision, runID, now,
+	claimed, err := c.Store.ClaimMatterNotification(ctx, call.Profile, p.ID, p.Revision, origin, now,
 		func(reader *store.Store, latest store.InboxFollowup) error {
 			if c.matterNoticeLevel(ctx, reader, call.Profile) < store.LevelSilent {
 				return toolbroker.Errorf(toolbroker.ErrDenied, "notifications are off in the current profile")

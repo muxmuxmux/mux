@@ -178,7 +178,11 @@ carry `archive_read_only` in their normal reads. Imported account placeholders c
 key and returns byte count and SHA-256. The host publishes the file and reopens it.
 `archive.current.verify_export` checks a staged read-back by path against that exact receipt.
 `archive.key.status`, `archive.key.reveal` and `archive.key.rotate` manage the export key.
-Only explicit reveal returns the key. Legacy sign-in file APIs are outside the Mux archive flow.
+Only explicit reveal returns the key.
+
+`logins.checklist` lists the accounts this device was told it still needs to link or sign in to, each
+`pending` or `done`. `logins.checklist_dismiss` removes one row. No method exports or imports
+sign-ins.
 
 ### mux assistant ChatGPT sign-in
 
@@ -1337,6 +1341,12 @@ It accepts `query`, `account_id`, `network`, `unread_only`, `limit`, and the pai
 `closed_ts`, both descending with descending ID as tiebreaker. Search covers the
 manual title and progress. Account and network filters match the same authorized
 source. Manual rows have `unread: false`.
+
+`followups.linked` returns the active Matters with at least one currently eligible chat or
+email attachment. Each row includes `id`, `revision`, `title`, `next_action`,
+`activity_ts`, and distinct `conversation_ids`. The IDs come from exact, currently authorized
+sources or saved chat, message or email links. Person, calendar and tracking links do not place
+a Matter in a chat. The result omits Matter history, source contents and unavailable links.
 
 `followups.get {id}` returns detail. `followups.create {title, conversation_id?, item_id?}`
 creates a row and can attach one exact live chat or message. `followups.command

@@ -341,6 +341,8 @@ func (c *Core) handleInboxFollowups(ctx context.Context, method string, raw json
 	switch method {
 	case "followups.list":
 		result, err = c.listInboxFollowups(ctx, members, profile, p)
+	case "followups.linked":
+		result, err = c.linkedInboxFollowups(ctx, members, profile)
 	case "followups.get_many":
 		result, err = c.nativeFollowupMany(ctx, members, profile, p.IDs)
 	case "followups.tracking_candidates":

@@ -40,7 +40,9 @@ account opens its existing import page. The email's links remain in the original
 **Import** opens a file picker and a single review flow. **Export** asks for the destination
 before preparing the archive. On Android, choose a folder for a newly named archive. On Mac,
 choose a file name and folder. Mux verifies the private draft before creating the output, then
-reopens and verifies the saved file. Cancelling the picker creates no archive.
+reopens and verifies the saved file. When you choose an existing file on Mac and confirm the
+replacement, Mux writes and verifies the new archive beside it before replacing it, so a failed
+export leaves the old file as it was. Cancelling the picker creates no archive.
 **Scheduled import** and **Scheduled export** configure their jobs. Their settings use one shared
 archive folder on that device. Choose or change that folder from schedule settings.
 

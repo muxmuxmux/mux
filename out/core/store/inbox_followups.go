@@ -130,6 +130,31 @@ func (s *Store) SearchInboxFollowups(ctx context.Context, profile string, past, 
 	return results, rows.Err()
 }
 
+// ActiveInboxFollowupsWithChatConnections returns candidates whose saved
+// sources or links can place them in a chat. Core checks current access and identity.
+func (s *Store) ActiveInboxFollowupsWithChatConnections(ctx context.Context, profile string) ([]InboxFollowup, error) {
+	rows, err := s.queryer().QueryContext(ctx, `SELECT id, revision, activity_ts, snapshot
+		FROM most_inbox_followup WHERE profile_id = ? AND closed_ts = 0 AND (
+			json_array_length(snapshot, '$.sources') > 0 OR EXISTS (
+				SELECT 1 FROM json_each(snapshot, '$.links') AS link
+				WHERE link.value ->> '$.kind' IN ('chat', 'message', 'email')
+			)
+		) ORDER BY activity_ts DESC, id DESC`, profile)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var results []InboxFollowup
+	for rows.Next() {
+		f, err := scanInboxFollowup(rows)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, f)
+	}
+	return results, rows.Err()
+}
+
 func inboxFollowupQueryNeedsFold(query string) bool {
 	for i := range len(query) {
 		if query[i] >= utf8.RuneSelf {
