@@ -8,6 +8,7 @@ import { runInNewContext } from 'node:vm';
 const kotlin = readFileSync(new URL('../../main/kotlin/io/most/app/ExportBrowser.kt', import.meta.url), 'utf8');
 const linkedInKotlin = readFileSync(new URL('../../main/kotlin/io/most/app/LinkedInExportOptions.kt', import.meta.url), 'utf8');
 const partsKotlin = readFileSync(new URL('../../main/kotlin/io/most/app/MetaArchiveParts.kt', import.meta.url), 'utf8');
+const exportListKotlin = readFileSync(new URL('../../main/kotlin/io/most/app/ProviderExportList.kt', import.meta.url), 'utf8');
 function rawString(marker, source = kotlin) {
     const offset = source.indexOf(marker);
     assert.ok(offset >= 0, `missing Kotlin template: ${marker}`);
@@ -18,6 +19,9 @@ const partsScan = rawString('private val observe = """', partsKotlin);
 const security = rawString('val securityPromptScript = """');
 const controls = rawString('val controls = """').replace('$securityPromptScript', () => security);
 const chooser = rawString('val facebookProfileChooserScript = """');
+const exportList = rawString('private val observe = """', exportListKotlin)
+    .replace('${ExportBrowser.facebookProfileChooserScript}', () => chooser)
+    .replace('${ExportBrowser.securityPromptScript}', () => security);
 const snapshot = rawString('fun snapshotScript(policy: ExportBrowserPolicy): String = """');
 const activation = rawString('return """(function(){try{$controls\n${if (policy.inspectFacebookProfileChooser)');
 const click = '(function(){try{$controls\n${if (policy.inspectFacebookProfileChooser)' + activation;
@@ -66,6 +70,7 @@ class FixtureElement {
     contains(other) { return this === other || this.children.some(child => child.contains(other)); }
     matches(selector) {
         return selector.split(',').some(term => {
+            if (term === '*') return true;
             const match = /^([a-z][a-z0-9]*)?(?:\[([\w-]+)(?:=([\w-]+))?\]|:not\(\[([\w-]+)\]\))?$/.exec(term);
             assert.ok(match, `unrecognized fixture selector: ${term}`);
             const [, tag, attribute, value, excluded] = match;
@@ -98,12 +103,17 @@ function fixture(provider) {
     const location = { href };
     const context = {
         location,
-        document: { body, querySelectorAll: selector => body.querySelectorAll(selector), getElementById: () => null },
+        document: { body, querySelectorAll: selector => body.querySelectorAll(selector === 'body *' ? '*' : selector), getElementById: () => null },
         getComputedStyle: element => ({ visibility: element.hidden ? 'hidden' : 'visible', opacity: '1' }),
     };
     return { body, location, account, context, prefix, meta };
 }
 const read = state => JSON.parse(render(snapshot, state));
+function readExportList(state, provider) {
+    const expected = [provider === 'Facebook' ? 'messenger' : provider.toLowerCase(), provider, 'Alice Fixture', state.prefix];
+    const script = `(function(){${exportList} return JSON.stringify(capture(${expected.map(value => JSON.stringify(value)).join(',')}));})()`;
+    return JSON.parse(runInNewContext(script, state.context, { timeout: 1000 }));
+}
 function action(state, page, control, evidence = {}) {
     return render(click, state, {
         url: page.url, account: page.account, prefix: state.prefix, ...control,
@@ -159,6 +169,49 @@ test('Facebook scopes late Create export to the active activity dialog', () => {
     assert.equal(action(state, read(state), observed.controls[0]), true);
     assert.equal(actual.clicks, 1);
     assert.equal(background.clicks, 0);
+});
+
+function readyMetaCard(state, provider, category, name = 'Alice Fixture') {
+    const panel = provider === 'Facebook' ? state.body.append(activity()) : state.body;
+    if (provider !== 'Facebook') panel.append(new FixtureElement('h1', 'Export your information'));
+    panel.append(button('Create export'));
+    const listing = panel.append(new FixtureElement('section'));
+    listing.append(new FixtureElement('h2', 'Available downloads'));
+    const card = listing.append(new FixtureElement('article'));
+    card.append(new FixtureElement('span', `${name} (${provider})`));
+    card.append(new FixtureElement('p', category));
+    card.append(new FixtureElement('p', 'Export to Device · Once · JSON'));
+    card.append(new FixtureElement('p', 'Expires 12/30/26 · Less than 1 MB'));
+    card.append(button('Download'));
+    card.append(button('Cancel'));
+}
+
+test('Facebook captures the displayed Friends archive and its exact Download control', () => {
+    const state = fixture('Facebook');
+    state.body.append(button('Download'));
+    readyMetaCard(state, 'Facebook', 'Friends');
+    const observed = readExportList(state, 'Facebook');
+    assert.equal(observed.issue, '');
+    assert.equal(observed.page.facebook_export_activity, true);
+    assert.equal(observed.cards.length, 1);
+    assert.equal(observed.cards[0].section, 'Available downloads');
+    const controls = observed.page.controls.filter(control => observed.cards[0].control_indices.includes(control.i));
+    assert.deepEqual(controls.map(control => control.label), ['Download', 'Cancel']);
+    assert.deepEqual(observed.page.controls.filter(control => control.label === 'Download'), [controls[0]]);
+});
+
+test('Meta does not classify a wrong account, unsupported category, or Instagram Friends as ready', () => {
+    for (const [provider, category, name, issue] of [
+        ['Facebook', 'Friends', 'Bob Fixture', 'changed_account'],
+        ['Facebook', 'Messages', 'Alice Fixture', 'unrecognized_export'],
+        ['Instagram', 'Friends', 'Alice Fixture', 'unrecognized_export'],
+    ]) {
+        const state = fixture(provider);
+        readyMetaCard(state, provider, category, name);
+        const observed = readExportList(state, provider);
+        assert.equal(observed.issue, issue);
+        assert.equal(observed.cards.length, 0);
+    }
 });
 
 test('Facebook detects the new chooser and limits activation to one linked Facebook row', () => {
