@@ -50,6 +50,7 @@ NETWORKS = {
     "phone": "phone",
     "quickshare": "quickshare",
     "androidsms": "chat",
+    "imessage": "apple-messages",
     "marketplace": "tag",
     "muxai": "muxai",
     "gphotos": "googlephotos",
@@ -87,7 +88,7 @@ def blocks(body):
 
 def path_data(text):
     out = []
-    for cmd, args in re.findall(r"\b(moveTo|lineTo|curveTo|arcTo|close)\(([^)]*)\)", text):
+    for cmd, args in re.findall(r"\b(moveTo|lineTo|curveTo|quadTo|arcTo|close)\(([^)]*)\)", text):
         nums = re.findall(NUM, re.sub(r"is\w+\s*=\s*\w+", "", args))
         if cmd == "moveTo":
             out.append("M%s,%s" % tuple(nums))
@@ -95,6 +96,8 @@ def path_data(text):
             out.append("L%s,%s" % tuple(nums))
         elif cmd == "curveTo":
             out.append("C%s,%s %s,%s %s,%s" % tuple(nums))
+        elif cmd == "quadTo":
+            out.append("Q%s,%s %s,%s" % tuple(nums))
         elif cmd == "arcTo":
             large = "1" if re.search(r"isMoreThanHalf\s*=\s*true", args) else "0"
             sweep = "1" if re.search(r"isPositiveArc\s*=\s*true", args) else "0"

@@ -127,8 +127,9 @@ object ImportNotification {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val open = PendingIntent.getActivity(c, ID, tap, flags)
+        val icon = NotificationIcons.noticeSmallIcon("gphotos")
         val b = NotificationCompat.Builder(c, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(icon)
             .setContentTitle(n.title)
             .setContentText(n.text)
             .setContentIntent(open)
@@ -140,7 +141,7 @@ object ImportNotification {
             .setColor(mostColorScheme(false).primary.toArgb())
             .setCategory(if (n.ongoing) NotificationCompat.CATEGORY_PROGRESS else NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification)
+            .setPublicVersion(NotificationCompat.Builder(c, CHANNEL).setSmallIcon(icon)
                 .setContentTitle(n.title).build())
         if (n.showProgress) {
             val f = n.fraction

@@ -97,6 +97,7 @@ object Notifications {
     private const val EXTRA_STACK_PROFILE_LABEL = "io.most.app.STACK_PROFILE_LABEL"
     private const val EXTRA_STACK_POST = "io.most.app.STACK_POST"
     private const val EXTRA_STACK_COLLAGE = "io.most.app.STACK_COLLAGE"
+    private const val EXTRA_STACK_NETWORK = "io.most.app.STACK_NETWORK"
     private const val EXTRA_HELD_SUMMARY = "io.most.app.HELD_SUMMARY"
     private const val AVATAR_PX = 128
     /** Every network's channel exists from the start, so its notification settings open before its first message. */
@@ -436,7 +437,9 @@ object Notifications {
             hubIntent(context, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
         }
         val n = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(NotificationIcons.noticeSmallIcon(sharedNotificationSource(chats.map {
+                (it["network"] as? JsonPrimitive)?.content.orEmpty()
+            })))
             .setContentTitle(title)
             .setContentText(if (quiet) "While quiet hours were on" else "While you were away")
             .setStyle(inbox.setSummaryText(if (quiet) "Quiet hours" else owner.label.ifBlank { null }))
@@ -627,8 +630,9 @@ object Notifications {
         for ((_, l) in g.lines) style.addLine(listOfNotNull(l.sender, l.email?.subject ?: l.text).joinToString(": "))
         val group = RULE_GROUP_KEY + key
         // A secure lock screen that hides sensitive content shows only the count.
+        val icon = NotificationIcons.noticeSmallIcon(conv.network)
         val public = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(NotificationIcons.smallIcon(conv.network))
+            .setSmallIcon(icon)
             .setContentTitle(networkLabel(conv.network))
             .setContentText(countText)
             .setGroup(group)
@@ -639,7 +643,7 @@ object Notifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, channel)
             .noticeCategory(g.category)
-            .setSmallIcon(NotificationIcons.smallIcon(conv.network))
+            .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(countText)
             .setStyle(style)
@@ -695,7 +699,7 @@ object Notifications {
         val id = 500_000 + (threadId.hashCode() and 0xffff)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .noticeCategory(category)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(NotificationIcons.noticeSmallIcon((evt["icon_network"] as? JsonPrimitive)?.content.orEmpty()))
             .setContentTitle("Snoozed: $title")
             .setContentText("You snoozed this chat until now")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -727,7 +731,7 @@ object Notifications {
         val open = conversationIntent(context, conversationId, title).setIdentifier(tag)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .noticeCategory(NoticeCategory.Calendar)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(NotificationIcons.calendarSmallIcon(str("network")))
             .setContentTitle(title)
             .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
@@ -830,7 +834,7 @@ object Notifications {
         val spec = io.most.shared.requestNotificationSpec(req)
         val n = NotificationCompat.Builder(context, CHANNEL_REQUESTS)
             .noticeCategory(category)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(NotificationIcons.noticeSmallIcon(spec.badgeNetwork))
             .setContentTitle(spec.title)
             .setContentText(spec.text)
             .apply { requestAvatarIcon(context, spec)?.let { setLargeIcon(it.toIcon(context)) } }
@@ -1056,8 +1060,9 @@ object Notifications {
             .filter { it.isNotBlank() }.joinToString(" · ")
         // A secure lock screen that hides sensitive content shows only this: no sender, text or picture.
         val newCount = lines.count { it.sender != null }
+        val icon = NotificationIcons.noticeSmallIcon(conv.network)
         val public = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(NotificationIcons.smallIcon(conv.network))
+            .setSmallIcon(icon)
             .setContentTitle(networkLabel(conv.network))
             .setContentText(if (newCount == 1) "1 new message" else "$newCount new messages")
             .setSubText(profile.headerBadge.ifBlank { null })
@@ -1070,9 +1075,10 @@ object Notifications {
                 putString(EXTRA_STACK_TITLE, blast?.name ?: emailText?.title ?: conv.title)
                 putString(EXTRA_STACK_PROFILE_LABEL, profile.headerBadge)
                 putString(EXTRA_STACK_POST, stackPost)
+                putString(EXTRA_STACK_NETWORK, conv.network)
                 if (collage != null) putBoolean(EXTRA_STACK_COLLAGE, true)
             })
-            .setSmallIcon(NotificationIcons.smallIcon(conv.network))
+            .setSmallIcon(icon)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setStyle(style)
@@ -1231,17 +1237,21 @@ object Notifications {
                         ?: extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
                 } else null
                 StackConversation(title, preview, n.channelId, n.contentIntent.takeIf { canMirror },
-                    hasPrivateCollage = canMirror && extras?.getBoolean(EXTRA_STACK_COLLAGE) == true)
+                    hasPrivateCollage = canMirror && extras?.getBoolean(EXTRA_STACK_COLLAGE) == true,
+                    network = extras?.getString(EXTRA_STACK_NETWORK).orEmpty())
             })
             val open = content.destination ?: PendingIntent.getActivity(context, SUMMARY_ID + 3,
                 hubIntent(context, profileId.ifEmpty { io.most.shared.GlobalProfileId }),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val fullyObserved = groupedChildren.size == allowed.size &&
+                pendingStackPosts.values.none { it.group == groupKey }
+            val icon = NotificationIcons.noticeSmallIcon(content.network.takeIf { fullyObserved }.orEmpty())
             val public = NotificationCompat.Builder(context, channel)
-                .setSmallIcon(R.drawable.ic_notification)
+                .setSmallIcon(icon)
                 .setContentTitle(content.publicTitle)
                 .build()
             val summary = NotificationCompat.Builder(context, channel)
-                .setSmallIcon(R.drawable.ic_notification)
+                .setSmallIcon(icon)
                 .setContentTitle(content.title)
                 .setContentText(content.preview)
                 .setSubText(profileLabel?.takeIf { it.isNotBlank() })

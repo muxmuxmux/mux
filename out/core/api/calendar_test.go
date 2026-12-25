@@ -93,7 +93,7 @@ func TestCalendarAPI(t *testing.T) {
 			fired = append(fired, e)
 		}
 	}
-	if len(fired) != 1 || fired[0]["title"] != "Standup" {
+	if len(fired) != 1 || fired[0]["title"] != "Standup" || fired[0]["network"] != "androidcalendar" {
 		t.Fatalf("only the work calendar reminds: %+v", fired)
 	}
 
