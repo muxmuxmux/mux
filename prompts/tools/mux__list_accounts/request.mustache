@@ -1,0 +1,17 @@
+{
+  "description": "Lists the granted messaging and email accounts with their network, label and readiness.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      {{>includes/tool-parameters/profile.mustache}},
+      "network": {
+        "type": "string"
+      },
+      {{>includes/tool-parameters/pagination.mustache}}
+    },
+    "required": [
+      "profile_id"
+    ]
+  }
+}

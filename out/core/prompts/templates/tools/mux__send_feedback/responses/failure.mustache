@@ -1,0 +1,30 @@
+{{#approval_required}}
+{{>includes/replies/approval-required.mustache}}
+{{/approval_required}}
+{{#choose_sender}}
+{{#account_supplied}}that account cannot send email in this profile{{/account_supplied}}{{^account_supplied}}from_account is required{{/account_supplied}}; ask the user which account to send from: {{{accounts}}}
+{{/choose_sender}}
+{{#email_accounts_are_unavailable}}
+email accounts are unavailable
+{{/email_accounts_are_unavailable}}
+{{#feedback_was_not_sent}}
+the feedback was not sent
+{{/feedback_was_not_sent}}
+{{#invalid_subject}}
+invalid subject
+{{/invalid_subject}}
+{{#message_length}}
+message must be 1 to {{{limit}}} characters
+{{/message_length}}
+{{#no_email_account_can_send}}
+no email account can send in this profile, so feedback cannot be sent from mux
+{{/no_email_account_can_send}}
+{{#report_changed_ask_again}}
+the report changed; ask again
+{{/report_changed_ask_again}}
+{{#report_could_not_be_built}}
+the report could not be built
+{{/report_could_not_be_built}}
+{{#set_send_messages_and_replies}}
+set Send messages and replies to Ask to review a feedback report that includes personal data
+{{/set_send_messages_and_replies}}

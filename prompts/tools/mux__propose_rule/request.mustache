@@ -1,0 +1,187 @@
+{
+  "description": "Propose a rule the user asked for in this chat: on new incoming mail or messages in exact accounts, matching exact senders, conversations or active hours, group notifications, leave a draft or run a background turn. The user reviews and approves it. When the user's message asks mux to reply or send, the rule's background turn may reply in the matched chat by itself; mux decides that from the user's words, not from this proposal.",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "profile_id",
+      "events",
+      "accounts",
+      "actions"
+    ],
+    "properties": {
+      "profile_id": {
+        "type": "string"
+      },
+      "request_id": {
+        "type": "string"
+      },
+      "rule_id": {
+        "type": "string",
+        "description": "Set only to propose a new revision of an existing rule."
+      },
+      "events": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "incoming_mail",
+            "incoming_message"
+          ]
+        }
+      },
+      "accounts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Exact account IDs."
+      },
+      "when": {
+        "$ref": "#/$defs/condition"
+      },
+      "actions": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "group_notifications": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "window_seconds",
+                "group_by"
+              ],
+              "properties": {
+                "window_seconds": {
+                  "type": "integer"
+                },
+                "group_by": {
+                  "enum": [
+                    "account",
+                    "conversation"
+                  ]
+                }
+              }
+            },
+            "draft_on_match": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "body"
+              ],
+              "properties": {
+                "body": {
+                  "type": "string"
+                }
+              }
+            },
+            "background_turn": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "account_id",
+                "prompt"
+              ],
+              "properties": {
+                "account_id": {
+                  "type": "string"
+                },
+                "prompt": {
+                  "type": "string"
+                },
+                "max_calls": {
+                  "type": "integer",
+                  "maximum": 3
+                },
+                "max_tokens": {
+                  "type": "integer",
+                  "maximum": 20000
+                }
+              }
+            }
+          }
+        }
+      },
+      "limits": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "daily_runs": {
+            "type": "integer",
+            "maximum": 20
+          },
+          "cooldown_seconds": {
+            "type": "integer"
+          }
+        }
+      },
+      "one_shot": {
+        "type": "boolean"
+      },
+      "expires_at": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "$defs": {
+      "condition": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "any": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "field": {
+            "enum": [
+              "account",
+              "sender_address",
+              "sender_provider_id",
+              "conversation",
+              "active_hours"
+            ]
+          },
+          "value": {
+            "type": "string"
+          },
+          "hours": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "time_zone",
+              "start",
+              "end"
+            ],
+            "properties": {
+              "time_zone": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "end": {
+                "type": "string"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
