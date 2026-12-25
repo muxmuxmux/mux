@@ -37,10 +37,30 @@ func validLabel(name, color string) (string, error) {
 	return "", errors.New("unknown label colour")
 }
 
+// labelNameTaken reports whether a label other than except has name in any capitalisation. The
+// names are compared here: SQLite's lower() folds ASCII letters only.
 func (s *Store) labelNameTaken(ctx context.Context, name string, except int64) (bool, error) {
-	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_label WHERE lower(name) = lower(?) AND id <> ?`, name, except).Scan(&n)
-	return n > 0, err
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name FROM most_label`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	taken := false
+	for rows.Next() {
+		var id int64
+		var other string
+		if err = rows.Scan(&id, &other); err != nil {
+			return false, err
+		}
+		if id == except && other == name {
+			// Keeping its own name is never a clash, so a label can always be recoloured.
+			return false, nil
+		}
+		if id != except && strings.EqualFold(other, name) {
+			taken = true
+		}
+	}
+	return taken, rows.Err()
 }
 
 // CreateLabel adds a label. Names are unique, ignoring case.

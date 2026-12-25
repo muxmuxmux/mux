@@ -144,12 +144,13 @@ func (bl *browserLogin) SubmitCookies(ctx context.Context, cookies map[string]st
 	meta.Username = usernameOf(ctx, cli, resp.UserID)
 	loginID := networkid.UserLoginID(GhostID(resp.UserID))
 	if old, _ := bl.rc.br.GetExistingUserLoginByID(ctx, loginID); old != nil {
-		// Logging in to the same account again keeps its place in the sync.
-		if om, ok := old.Metadata.(*UserLoginMetadata); ok {
-			meta.NextBatch = om.NextBatch
-		}
 		if old.Client != nil {
 			old.Client.Disconnect()
+		}
+		// Logging in to the same account again keeps its place in the sync, and the chat requests
+		// that only earlier syncs told.
+		if om, ok := old.Metadata.(*UserLoginMetadata); ok {
+			meta.NextBatch, meta.Invites = om.NextBatch, om.Invites
 		}
 	}
 	ul, err := bl.user.NewLogin(ctx, &database.UserLogin{

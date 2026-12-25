@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -86,7 +87,27 @@ func (f *EncryptedFileStore) save(m map[string]string) error {
 	if err = writeSynced(tmp, out); err != nil {
 		return err
 	}
-	return os.Rename(tmp, f.path)
+	if err = os.Rename(tmp, f.path); err != nil {
+		return err
+	}
+	// The new file is in place and readable. A failed directory sync only means that a power loss
+	// could bring the previous file back, so it does not report the write as failed.
+	_ = syncDir(filepath.Dir(f.path))
+	return nil
+}
+
+// syncDir makes a completed rename in dir durable. A file system without directory syncs has
+// nothing to wait for.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if err = d.Sync(); errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.EINVAL) {
+		return nil
+	}
+	return err
 }
 
 func writeSynced(path string, data []byte) error {
@@ -221,6 +242,10 @@ func migratePlain(plainPath string, enc *EncryptedFileStore) error {
 	}
 	if err = verifyOnDisk(enc, values); err != nil {
 		return err
+	}
+	// The plaintext may be the only durable copy until the renamed store survives a power loss.
+	if err = syncDir(filepath.Dir(enc.path)); err != nil {
+		return fmt.Errorf("sync the store's directory: %w", err)
 	}
 	// The leftover goes first: if deleting it fails, the committed file still decides the next
 	// attempt.

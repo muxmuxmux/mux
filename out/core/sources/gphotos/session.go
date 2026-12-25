@@ -60,6 +60,9 @@ func SessionClient(s *Session, transport http.RoundTripper) *http.Client {
 // partLinkRe finds part download links in a Manage page's HTML.
 var partLinkRe = regexp.MustCompile(`https://takeout\.google\.com/[^\s"'<>\\]*download[^\s"'<>\\]*`)
 
+// scriptEscapes are how a link's characters may be written in the page's script data.
+var scriptEscapes = strings.NewReplacer(`\u0026`, "&", `\x26`, "&", `\u003d`, "=", `\u003D`, "=", `\x3d`, "=", `\x3D`, "=", `\u002f`, "/", `\u002F`, "/", `\/`, "/")
+
 // ErrNoPartLinks is a Manage page that lists no part links in its HTML: the parts are opened in
 // the Takeout browser instead.
 var ErrNoPartLinks = errors.New("The export's page lists no part links")
@@ -105,9 +108,8 @@ func ManageParts(ctx context.Context, client *http.Client, manage, userAgent str
 		return nil, err
 	}
 	out := map[int]string{}
-	for _, raw := range partLinkRe.FindAllString(string(body), -1) {
-		raw = strings.ReplaceAll(html.UnescapeString(raw), `&`, "&")
-		link, kind, _, index, ok := TakeoutLink(raw)
+	for _, raw := range partLinkRe.FindAllString(scriptEscapes.Replace(string(body)), -1) {
+		link, kind, _, index, ok := TakeoutLink(html.UnescapeString(raw))
 		if !ok || kind != "download" {
 			continue
 		}

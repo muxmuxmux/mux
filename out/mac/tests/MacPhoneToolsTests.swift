@@ -58,6 +58,8 @@ enum MacPhoneToolsTests {
         tools.stop()
         precondition(device.stops == 1)
 
+        speechStops()
+
         // Unsupported on the Mac.
         for t in ["phone.flashlight.set", "phone.sensors.sample", "phone.location.current", "phone.camera.capture_photo", "phone.contacts.pick"] {
             precondition(!tools.tools.contains(t) && tools.run(t, args: [:])["outcome"] as? String == "unavailable")
@@ -67,5 +69,51 @@ enum MacPhoneToolsTests {
         precondition(!tools.tools.contains("phone.alarm.open_clock") && !tools.tools.contains("phone.tts.speak"))
         precondition(tools.run("phone.alarm.open_clock", args: [:])["outcome"] as? String == "unavailable")
         print("MacPhoneToolsTests passed")
+    }
+
+    static func speechStops() {
+        let voices = DispatchQueue(label: "mux.speech-fixture")
+        let speech = MacSpeech(queue: voices)
+        // Every turn has a short limit, so a lost stop fails here instead of hanging.
+        func speak(_ voice: @escaping (MacSpeechTurn) -> MacSpeech.Voice?) -> String? {
+            speech.speak(timeout: .seconds(5), voice: voice)
+        }
+        precondition(speak { turn in (begin: { turn.finish("spoken") }, silence: {}) } == "spoken")
+        precondition(speak { _ in nil } == nil)
+
+        // A stop while the voice is still being prepared: it never starts.
+        var began = false
+        precondition(speak { _ in
+            speech.stop()
+            return (begin: { began = true }, silence: {})
+        } == "stopped")
+        voices.sync { precondition(!began) }
+
+        // A stop as the voice starts silences it, and a later end does not change the outcome.
+        var silenced = 0
+        precondition(speak { turn in
+            (begin: { speech.stop(); turn.finish("spoken") }, silence: { silenced += 1 })
+        } == "stopped")
+        voices.sync { precondition(silenced == 1) }
+
+        // One stop ends overlapping turns, and leaves a later one alone.
+        let speaking = DispatchSemaphore(value: 0)
+        let ended = DispatchSemaphore(value: 0)
+        var first: String?
+        DispatchQueue.global().async {
+            first = speak { _ in (begin: { speaking.signal() }, silence: { silenced += 1 }) }
+            ended.signal()
+        }
+        precondition(speaking.wait(timeout: .now() + 5) == .success)
+        precondition(speak { _ in (begin: { speech.stop() }, silence: { silenced += 1 }) } == "stopped")
+        precondition(ended.wait(timeout: .now() + 5) == .success && first == "stopped")
+        voices.sync { precondition(silenced == 3) }
+        precondition(speak { turn in (begin: { turn.finish("spoken") }, silence: {}) } == "spoken")
+        // A voice that never reports its end is silenced at the limit, if it started by then.
+        var started = 0
+        precondition(speech.speak(timeout: .milliseconds(20)) { _ in
+            (begin: { started = 1 }, silence: { silenced += 1 })
+        } == "stopped")
+        voices.sync { precondition(silenced == 3 + started) }
     }
 }

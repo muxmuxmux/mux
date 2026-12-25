@@ -182,9 +182,10 @@ internal fun blastRouteLabel(c: BroadcastChannel?, network: String): String {
     }
 }
 
-private fun recipientStatus(r: BroadcastRecipient): Pair<String, Boolean> = when {
+internal fun recipientStatus(r: BroadcastRecipient): Pair<String, Boolean> = when {
     r.status == "sent" && r.itemStatus == "failed" -> "Failed: ${r.itemError.ifBlank { "the network refused it" }}" to true
     r.status == "sent" && (r.itemStatus == "pending" || r.itemStatus == "retrying") -> "Sending" to false
+    r.status == "sent" && r.itemStatus == "uncertain" -> DeliveryLabel.Unconfirmed.text to false
     r.status == "sent" -> "Sent ${friendlyTime(r.sentTs, MinuteClock.now)}" to false
     r.status == "failed" -> "Failed: ${r.error}" to true
     r.status == "sending" -> "Sending" to false

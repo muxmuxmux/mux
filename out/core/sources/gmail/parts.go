@@ -29,6 +29,12 @@ func walkParts(raw []byte, fn func(part string, e *message.Entity) error) error 
 	if top == nil {
 		return err
 	}
+	return walkEntity(top, fn)
+}
+
+// walkEntity is walkParts for a message already read. A part in an unknown charset or transfer
+// encoding is passed on as it arrived, and the parts after it still follow.
+func walkEntity(top *message.Entity, fn func(part string, e *message.Entity) error) error {
 	var walk func(e *message.Entity, path []int) error
 	walk = func(e *message.Entity, path []int) error {
 		if mr := e.MultipartReader(); mr != nil {
@@ -36,7 +42,7 @@ func walkParts(raw []byte, fn func(part string, e *message.Entity) error) error 
 				p, err := mr.NextPart()
 				if errors.Is(err, io.EOF) {
 					return nil
-				} else if err != nil {
+				} else if p == nil {
 					return nil // a truncated or malformed tail: keep what was read
 				}
 				if err = walk(p, append(append([]int(nil), path...), i)); err != nil {

@@ -63,6 +63,14 @@ class BlastUiTest {
     }
 
     @Test
+    fun aBroadcastSendWhoseDeliveryIsUnclearIsNotCalledSent() {
+        val unclear = BroadcastRecipient(id = 1, status = "sent", itemStatus = "uncertain", sentTs = 1_000)
+        assertEquals("Unconfirmed" to false, recipientStatus(unclear))
+        assertTrue(recipientStatus(unclear.copy(itemStatus = "delivered")).first.startsWith("Sent "))
+        assertEquals("Failed: refused" to true, recipientStatus(unclear.copy(itemStatus = "failed", itemError = "refused")))
+    }
+
+    @Test
     fun stalledRouteChecksShowTheirReason() {
         val waiting = BroadcastRecipient(id = 1, status = "waiting", error = "checking the route")
         val offline = BroadcastRecipient(id = 2, status = "waiting")

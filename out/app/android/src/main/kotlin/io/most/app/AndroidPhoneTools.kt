@@ -628,6 +628,17 @@ internal fun shownLocation(lat: Double, lon: Double, accuracyM: Double, precise:
 /** A JPEG re-encode for the model. */
 internal class EncodedImage(val bytes: ByteArray, val width: Int, val height: Int)
 
+/** The clockwise turn that shows a photo upright, from its Exif orientation. */
+internal fun uprightRotation(photo: java.io.InputStream): Float = runCatching {
+    when (photo.use { android.media.ExifInterface(it) }.getAttributeInt(
+        android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+}.getOrDefault(0f)
+
 private const val MODEL_IMAGE_SIDE = 1600
 private const val MODEL_IMAGE_BYTES = 1_500_000
 
@@ -643,15 +654,7 @@ internal fun encodeForModel(original: ByteArray): EncodedImage? = runCatching {
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MODEL_IMAGE_SIDE) sample *= 2
     val decoded = android.graphics.BitmapFactory.decodeByteArray(original, 0, original.size,
         android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-    val rotation = runCatching {
-        when (android.media.ExifInterface(original.inputStream()).getAttributeInt(
-            android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
-            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-    }.getOrDefault(0f)
+    val rotation = uprightRotation(original.inputStream())
     val scale = minOf(1f, MODEL_IMAGE_SIDE.toFloat() / maxOf(decoded.width, decoded.height))
     val matrix = android.graphics.Matrix().apply { postScale(scale, scale); postRotate(rotation) }
     val bitmap = android.graphics.Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)

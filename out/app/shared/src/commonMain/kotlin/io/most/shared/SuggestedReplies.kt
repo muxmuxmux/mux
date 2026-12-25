@@ -795,6 +795,8 @@ fun SuggestedRepliesPage(api: Api) {
     var current by remember { mutableStateOf<List<ReplyGroup>>(emptyList()) }
     var all by remember { mutableStateOf<List<ReplyGroup>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Why the last action failed. A reload answers for its own reads only, so it leaves this.
+    var actionError by remember { mutableStateOf<String?>(null) }
     var showAll by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ReplyGroup?>(null) }
@@ -820,7 +822,7 @@ fun SuggestedRepliesPage(api: Api) {
     }
     fun act(block: suspend () -> Unit) {
         scope.launch {
-            try { block(); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+            actionError = try { block(); null } catch (e: Exception) { e.rethrowCancellation(); e.message }
             reload()
         }
     }
@@ -834,7 +836,7 @@ fun SuggestedRepliesPage(api: Api) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Learned replies stay on this device. Mux AI suggestions use your approved incoming provider.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        (actionError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (s.learned && st != null) replyDiagnosticLines(st).forEach { Small(it) }
         SwitchRow("System suggestions in notifications",
             "Your phone's own smart replies and actions on message notifications, where the phone offers them", s.system) { set(system = it) }

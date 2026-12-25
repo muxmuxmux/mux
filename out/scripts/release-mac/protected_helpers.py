@@ -6,6 +6,7 @@ repository checkout, so a reboot that clears temporary folders cannot break a re
 """
 
 import collections
+import contextlib
 import fcntl
 import hashlib
 import importlib.util
@@ -79,7 +80,7 @@ def ro(database):
 
 
 def quiet():
-    with ro(DATA/'most.db') as db:
+    with contextlib.closing(ro(DATA/'most.db')) as db:
         pending = db.execute("SELECT count(*) FROM most_item WHERE send_status IN ('queued','pending','sending','retrying')").fetchone()[0]
         scheduled = db.execute("SELECT count(*) FROM most_scheduled_send WHERE status='sending' OR (status='pending' AND due_ts<=?)",
                                (int(time.time()*1000)+300000,)).fetchone()[0]
@@ -121,7 +122,7 @@ def dump_rows(connection, query):
 
 
 def snapshot_db(path, version_query, skip_tables):
-    with ro(path) as db:
+    with contextlib.closing(ro(path)) as db:
         assert db.execute('PRAGMA integrity_check').fetchall()==[('ok',)], 'SQLite integrity check failed'
         schema=tuple(row for row in db.execute('SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name')
                      if not row[2].startswith('most_current_archive'))

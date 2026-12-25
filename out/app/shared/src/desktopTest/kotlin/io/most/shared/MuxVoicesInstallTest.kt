@@ -101,6 +101,17 @@ class MuxVoicesInstallTest {
     private val lexicon = "alice || ˈ æ l ɪ s\nhello || h ə lˈ o ʊ\n".toByteArray()
     private val voice = resource("sample.tar.bz2")
 
+    @Test
+    fun aMalformedEntrySizeIsAReadFailure() {
+        for (size in listOf("notoctal", "99", "-1")) {
+            val header = ByteArray(512)
+            "alice.txt".encodeToByteArray().copyInto(header)
+            size.encodeToByteArray().copyInto(header, 124)
+            header[156] = '0'.code.toByte()
+            assertFailsWith<IOException>(size) { readTar(ByteArrayInputStream(header)) { _, _, data -> data.readBytes() } }
+        }
+    }
+
     private fun assets(voiceSha: String = sha(voice)) = listOf(
         VoiceAsset.Archive("kristin", "https://example.com/kristin.tar.bz2", voiceSha, voice.size.toLong(), VoiceAsset.Format.TarBz2) { entry ->
             when (entry) {

@@ -247,6 +247,13 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 		failures[0].Network != "telegram" || failures[0].Attempt <= 0 {
 		t.Fatalf("exact retryable failure is missing: %v", failures)
 	}
+	// The notification's failure list is answered while a writer holds the store.
+	release := peopleReadsHoldWriter(t, c)
+	behindWriter, err := c.personMultiSendFailures()
+	release()
+	if err != nil || len(behindWriter) != 1 || behindWriter[0].RecipientID != p.RecipientID {
+		t.Fatalf("failures behind a writer: %v, %v", behindWriter, err)
+	}
 	p.Attempt = failures[0].Attempt
 	if _, err := c.Store.SetItemSendStatus(ctx, "$multi-telegram", "failed", "Repeated connector callback"); err != nil {
 		t.Fatal(err)

@@ -24,8 +24,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -87,11 +91,14 @@ internal fun rememberEmailThreadParticipants(api: Api, conversationId: Long?): E
                     null
                 }
             }
-            load()
-            api.client.events.collect { event ->
+            // Each read covers the whole thread, so changes that arrive during one share the next.
+            api.client.events.filter { event ->
                 val type = event.type()
-                if (type in setOf("profiles.changed", "graph.changed", "people.changed") ||
-                    (type in setOf("item.added", "item.changed", "item.removed") && event.long("conversation_id") == conversationId)) load()
+                type in setOf("profiles.changed", "graph.changed", "people.changed") ||
+                    (type in setOf("item.added", "item.changed", "item.removed") && event.long("conversation_id") == conversationId)
+            }.onStart { emit(JsonObject(emptyMap())) }.conflate().collect {
+                AppForeground.await() // no core reads while the app is in the background
+                load()
             }
         }
     }

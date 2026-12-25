@@ -44,8 +44,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -319,12 +321,22 @@ fun LocationPreview(item: Item) {
 /** Whether a message is a calendar event file stored here. */
 fun Item.isEventFile(): Boolean = !redacted && blobRef.isNotBlank() && (mime().startsWith("text/calendar") || fileName().endsWith(".ics", ignoreCase = true))
 
+/** The event in the calendar file [path] finds, or null when the file has none or cannot be read. */
+internal suspend fun calendarFileEvent(
+    path: suspend () -> String?, read: (String) -> String?, parse: (String) -> CalEvent? = ::parseIcs,
+): CalEvent? = try {
+    path()?.let { file -> withContext(Dispatchers.Default) { read(file)?.let(parse) } }
+} catch (e: Exception) {
+    e.rethrowCancellation()
+    null
+}
+
 /** An event file as an event card with Add to calendar. */
 @Composable
 fun EventFileCard(api: Api, item: Item) {
     val services = rememberDeviceServices()
     val event by produceState<CalEvent?>(null, item.blobRef) {
-        value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { services.readText(it) }?.let { parseIcs(it) }
+        value = calendarFileEvent({ api.mediaPath("mxc://most.local/${item.blobRef}") }, { services.readText(it) })
     }
     val e = event ?: return
     Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))

@@ -167,21 +167,22 @@ const val LabelsHint = "Long-press a chat → Labels… to add one, or tap New l
 
 /**
  * Labels… for a thread: every label with a check box, and New label…. Saving makes the checked
- * labels exactly the thread's labels.
+ * labels exactly the thread's labels, so it is offered only once the thread's own labels are read.
  */
 @Composable
 fun LabelPickerDialog(api: Api, threadId: String?, conversationId: Long, onDone: () -> Unit) {
-    var all by remember { mutableStateOf<List<Label>?>(null) }
+    var all by remember { mutableStateOf<List<Label>?>(null) } // null until the thread's labels are known too
     var checked by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(threadId, conversationId) {
         try {
-            all = api.labels()
+            val labels = api.labels()
             checked = api.threadState(threadId, conversationId).labels.toSet()
+            all = labels
         } catch (e: Exception) {
-            e.rethrowCancellation(); error = e.message; all = emptyList()
+            e.rethrowCancellation(); error = e.message ?: "That did not work"
         }
     }
     if (creating) {
@@ -203,7 +204,7 @@ fun LabelPickerDialog(api: Api, threadId: String?, conversationId: Long, onDone:
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 val list = all
-                if (list == null) Text("Loading…")
+                if (list == null) { if (error == null) Text("Loading…") }
                 else if (list.isEmpty()) Text("No labels yet. $LabelsExplainer", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 for (l in list.orEmpty()) {
@@ -214,11 +215,11 @@ fun LabelPickerDialog(api: Api, threadId: String?, conversationId: Long, onDone:
                         Text("  " + l.name)
                     }
                 }
-                TextButton(onClick = { creating = true }) { Text("New label…") }
+                TextButton(enabled = list != null, onClick = { creating = true }) { Text("New label…") }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = all != null, onClick = {
                 scope.launch {
                     try { api.setThreadLabels(threadId, conversationId, checked.toList()); onDone() }
                     catch (e: Exception) { e.rethrowCancellation(); error = e.message }

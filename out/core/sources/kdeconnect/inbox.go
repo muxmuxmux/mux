@@ -104,35 +104,41 @@ func (in *Inbox) pinnedIdentity(ctx context.Context, d Device) (int64, error) {
 
 // Conversation returns a device's DM, linked to its person and titled with its name.
 func (in *Inbox) Conversation(ctx context.Context, d Device) (int64, error) {
+	convID, _, err := in.conversation(ctx, d)
+	return convID, err
+}
+
+// conversation is Conversation that also returns the device's identity.
+func (in *Inbox) conversation(ctx context.Context, d Device) (convID, identID int64, err error) {
 	st := in.Store
-	convID, _, err := st.EnsureConversation(ctx, in.ConversationID(d.ID), in.AccountID, "dm")
+	convID, _, err = st.EnsureConversation(ctx, in.ConversationID(d.ID), in.AccountID, "dm")
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	identID, err := in.Identity(ctx, d)
+	identID, err = in.Identity(ctx, d)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err = st.AddConversationIdentity(ctx, convID, identID); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	participants, err := st.ConversationIdentities(ctx, convID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for _, previous := range participants {
 		if previous != identID {
 			if err := st.RemoveConversationIdentity(ctx, convID, previous); err != nil {
-				return 0, err
+				return 0, 0, err
 			}
 		}
 	}
 	personID, _, _, err := st.PersonOfIdentity(ctx, identID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err = st.SetConversationThreadPerson(ctx, convID, personID); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if conv, err := st.GetConversation(ctx, convID); err == nil && conv != nil && conv.Title != d.Name && d.Name != "" {
 		_ = st.SetConversationTitle(ctx, convID, d.Name)
@@ -140,7 +146,7 @@ func (in *Inbox) Conversation(ctx context.Context, d Device) (int64, error) {
 			in.Sink.ConversationChanged(ctx, convID)
 		}
 	}
-	return convID, nil
+	return convID, identID, nil
 }
 
 // Content is the Matrix-shaped content of an item.
@@ -199,11 +205,7 @@ func (in *Inbox) item(convID int64, c Content, blobHash string, ts time.Time) *s
 
 // Incoming stores what a device sent; notify is false for silent notifications.
 func (in *Inbox) Incoming(ctx context.Context, d Device, c Content, blobHash string, notify bool) (*store.Item, error) {
-	convID, err := in.Conversation(ctx, d)
-	if err != nil {
-		return nil, err
-	}
-	sender, err := in.Identity(ctx, d)
+	convID, sender, err := in.conversation(ctx, d)
 	if err != nil {
 		return nil, err
 	}

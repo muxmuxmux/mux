@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -128,8 +129,9 @@ internal fun incognitoChatAction(show: Boolean): String = if (show) "Always use 
 @Composable
 fun IncognitoSync(api: Api) {
     LaunchedEffect(api) {
-        try { IncognitoState.privacy = api.privacy() } catch (e: Exception) { e.rethrowCancellation() }
-        api.client.events.collect { evt ->
+        api.client.events.onSubscription {
+            try { IncognitoState.privacy = api.privacy() } catch (e: Exception) { e.rethrowCancellation() }
+        }.collect { evt ->
             when (evt.type()) {
                 "settings.changed" -> {
                     IncognitoState.privacy = privacyOf(evt["settings"] as? JsonObject)

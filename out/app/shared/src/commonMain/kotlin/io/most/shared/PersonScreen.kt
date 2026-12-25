@@ -153,6 +153,8 @@ fun PersonScreen(
     val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null && !multiMode }
     var standaloneId by remember { mutableStateOf("") }
     var standaloneReady by remember { mutableStateOf(false) }
+    // One lookup, save or send of the standalone draft at a time, so each sees the ID the last one left.
+    val standaloneWrite = remember { Mutex() }
     var typedDraftOwner by remember { mutableStateOf("") }
     var typedDraftLoaded by remember { mutableStateOf(false) }
     val typedDraftWrite = remember { Mutex() }
@@ -177,39 +179,47 @@ fun PersonScreen(
     LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId) {
         if (typed) return@LaunchedEffect
         standaloneReady = false
-        standaloneId = ""
-        val addr = newEmailTo?.address ?: return@LaunchedEffect
-        val existing = try { api.emailDrafts() } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-            .filter { it.accountId == newEmailTo.defaultAccountId && it.to.size == 1 && it.to[0].equals(addr, ignoreCase = true) && it.cc.isEmpty() }
-            .maxByOrNull { it.updatedTs }
-        if (existing != null) {
-            standaloneId = existing.id
-            if (draftParts.body.isBlank() && draftParts.subject.isBlank()) {
-                draftParts.subject = existing.subject
-                draftParts.body = existing.body
+        standaloneWrite.withLock {
+            standaloneId = ""
+            val addr = newEmailTo?.address ?: return@LaunchedEffect
+            val existing = try { api.emailDrafts() } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+                .filter { it.accountId == newEmailTo.defaultAccountId && it.to.size == 1 && it.to[0].equals(addr, ignoreCase = true) && it.cc.isEmpty() }
+                .maxByOrNull { it.updatedTs }
+            if (existing != null) {
+                standaloneId = existing.id
+                // A send waiting for this lookup has emptied the composer; its draft goes with it.
+                if (!sending && draftParts.body.isBlank() && draftParts.subject.isBlank()) {
+                    draftParts.subject = existing.subject
+                    draftParts.body = existing.body
+                }
             }
+            standaloneReady = true
         }
-        standaloneReady = true
     }
     LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId, standaloneReady, sending, draftParts.subject, draftParts.body) {
         val to = newEmailTo ?: return@LaunchedEffect
         // A send in flight has taken the draft with it; the subject it still shows is not a new draft.
         if (typed || !standaloneReady || sending) return@LaunchedEffect
         delay(800)
-        val subj = draftParts.subject
-        val body = draftParts.body
-        if (subj.isBlank() && body.isBlank()) {
-            val id = standaloneId
-            if (id.isNotBlank()) {
-                standaloneId = ""
-                try { api.emailDraftDelete(id) } catch (e: Exception) { e.rethrowCancellation() }
-            }
-            return@LaunchedEffect
+        standaloneWrite.withLock {
+            if (sending || !standaloneReady) return@withLock
+            val subj = draftParts.subject
+            val body = draftParts.body
+            try {
+                // Once a save starts, keep its returned ID available to a concurrent Send.
+                withContext(NonCancellable) {
+                    if (subj.isBlank() && body.isBlank()) {
+                        if (standaloneId.isNotBlank()) api.emailDraftDelete(standaloneId)
+                        standaloneId = ""
+                    } else {
+                        val saved = api.emailDraftSet(EmailDraft(id = standaloneId, accountId = to.defaultAccountId,
+                            to = listOf(to.address), subject = subj, body = body), profileId)
+                        // Not ready again: another address was picked meanwhile, and this is not its draft.
+                        standaloneId = if (standaloneReady) saved.id else ""
+                    }
+                }
+            } catch (e: Exception) { e.rethrowCancellation() }
         }
-        try {
-            standaloneId = api.emailDraftSet(EmailDraft(id = standaloneId, accountId = to.defaultAccountId,
-                to = listOf(to.address), subject = subj, body = body), profileId).id
-        } catch (e: Exception) { e.rethrowCancellation() }
     }
     LaunchedEffect(typedDraftLoaded, newEmailTo, sending, draftParts.subject, draftParts.body) {
         val to = newEmailTo ?: return@LaunchedEffect
@@ -476,6 +486,8 @@ fun PersonScreen(
         }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            refresh.tryReceive() // this read also covers a change that arrived during the wait
             val completingInitialHistory = awaitingInitialHistoryPage
             loadingLatest = true
             error = null
@@ -520,6 +532,9 @@ fun PersonScreen(
     }
 
     val p = person
+    // Open in <Network>, one per network the person is on (views.md "Open in app"), for the header and
+    // the call rows; the Discord and X ones also open the chat to call from.
+    val openInApp = rememberOpenInApp(api, p?.channels.orEmpty())
     // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
     val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
     val seenPositions = rememberChatReadPositions(api, directSources = shownChannels.asSequence()
@@ -585,9 +600,6 @@ fun PersonScreen(
             actions = {
                 if (typed && p != null) ChatSearchButton(chatSearch)
                 if (!typed && p != null) {
-                    // Open in <Network>, one per network the person is on (views.md "Open in app"); the
-                    // Discord and X ones also open the chat to call from.
-                    val openInApp = rememberOpenInApp(api, p.channels)
                     CallButton(p.displayName, remember(p.identities, openInApp) { callOptions(p.identities, chatLinks = openInApp) })
                     val openUrl = rememberUrlOpener { error = it }
                     ChatSearchButton(chatSearch)
@@ -645,9 +657,8 @@ fun PersonScreen(
             if (active && openingHistory) ChatHistoryProgress()
             // What a call row's tap and menu open (views.md "Bubbles"): the person's call options and
             // chats' Open in app links; Message points the composer at the call's chat.
-            val rowLinks = rememberOpenInApp(api, p?.channels.orEmpty())
-            val callRowContext = remember(p?.identities, rowLinks, shownChannels) {
-                CallRowContext(callOptions(p?.identities.orEmpty(), chatLinks = rowLinks), rowLinks,
+            val callRowContext = remember(p?.identities, openInApp, shownChannels) {
+                CallRowContext(callOptions(p?.identities.orEmpty(), chatLinks = openInApp), openInApp,
                     onMessage = { call ->
                         shownChannels.firstOrNull { it.id == call.conversationId }?.let { pickReply(ReplyTarget.Existing(it)) }
                     },
@@ -848,11 +859,12 @@ fun PersonScreen(
                         toNewest()
                         return sent
                     }
-                    val draftId = standaloneId
-                    standaloneId = ""
-                    val sent = try {
-                        api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text, draftId, profileId)
-                    } catch (e: Exception) { standaloneId = draftId; throw e }
+                    // The subject as it was at the tap: its field stays editable while a save finishes first.
+                    val sentSubject = subject
+                    val sent = standaloneWrite.withLock {
+                        api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), sentSubject, text,
+                            standaloneId, profileId).also { standaloneId = "" }
+                    }
                     subject = ""
                     error = null
                     refresh.trySend(Unit)

@@ -76,10 +76,14 @@ internal class ReadOpenings(initial: Map<Long, Long> = emptyMap()) {
 }
 
 internal data class ReadOpening(val state: ReadOpenings, val id: Long, val profile: String = GlobalProfileId) {
-    suspend fun read(api: Api, conversation: Long, active: () -> Boolean) =
+    suspend fun read(api: Api, conversation: Long, overOtherApps: Boolean = false, active: () -> Boolean) {
+        // What arrives in an open conversation stays unread until the app is on screen again. The
+        // floating chat is on screen over another app.
+        if (!overOtherApps) AppForeground.await()
         state.autoRead(id, conversation, active) {
             api.hubUnreadChanges.read(profile, conversation) { api.markReadOnOpen(conversation) }
         }
+    }
 
     fun markUnread(
         api: Api, conversation: Long, scope: CoroutineScope, onError: (String?) -> Unit,

@@ -1294,7 +1294,8 @@ network, and never overrides a choice the user made in `mux`.
 
 The user sorts chats and people with their own labels, such as "Family" or "Climbing".
 
-- A label has a name and a colour from a fixed palette of eight.
+- A label has a name and a colour from a fixed palette of eight. Two labels cannot share a name,
+  whatever the capitalisation.
 - The **Labels** screen, in Settings → Messaging → **Labels**, lists the labels with how many threads
   each has. It creates a label, and renames, recolours or deletes one. Deleting a label removes it
   from every thread; it never deletes a chat.
@@ -1902,9 +1903,9 @@ The same composer serves the channel view, the person view and the merged group 
   ("9:00 ▾"), and the relative hint ("in 18 h"). Tapping the date chip opens only the date picker;
   tapping the time chip opens only the time picker. Preset chips, resolved in local time like the
   Snooze sheet's, set both at once: **In 1 hour**, **This evening** (18:00, before 17:00 only),
-  **Tomorrow 9:00**, **Monday 9:00** (the next Monday) and **Custom…** (a date, then a time). A
-  time in the past, from a chip or Custom…, is refused with "Pick a time in the future." and the
-  previous time stays. **Randomize up to 5 minutes after this time** is off for every new
+  **Tomorrow 9:00**, **Monday 9:00** (the next Monday) and **Custom…** (a date, then a time,
+  starting from the selected time). A time in the past, from a chip or Custom…, is refused with
+  "Pick a time in the future." and the previous time stays. **Randomize up to 5 minutes after this time** is off for every new
   schedule. When checked, pressing Send chooses one time in that window and saves it. Editing an
   already scheduled message uses its exact time unless the user changes it. Its × leaves the mode.
   While it is on, pressing Send schedules the message.
@@ -2482,7 +2483,8 @@ chat until it goes out, so the user can see that it worked.
     conversation; Send then saves the change in place of the scheduled message, and closing the
     send-later bar abandons the edit;
   - **Change time** opens the composer's presets (In 1 hour, This evening, Tomorrow 9:00, Monday
-    9:00, Custom…); a time in the past is refused;
+    9:00, and Custom…, which starts from the message's current time); a time in the past is
+    refused;
   - **Cancel** asks "Cancel this scheduled message?" first, and never sends it.
 
 ### Attachments and emoji
@@ -2783,10 +2785,11 @@ accounts. See [Message encryption](chat-networks.md#message-encryption).
 
 ### Typing and read receipts
 
-- Opening a conversation marks it read on this device. While Incognito is active, the three
-  [Incognito settings](#incognito) apply. In a merged view, each conversation's own selection
-  determines its behavior. Once an outgoing message has been posted, supported earlier receipts
-  go out on that conversation.
+- Opening a conversation marks it read on this device. A message that arrives in an open
+  conversation while mux is in the background stays unread until mux is on screen again. While
+  Incognito is active, the three [Incognito settings](#incognito) apply. In a merged view, each
+  conversation's own selection determines its behavior. Once an outgoing message has been posted,
+  supported earlier receipts go out on that conversation.
 - Small reader avatars sit at the bottom right below the messages they read, including incoming
   messages with exact receipt targets. Each message is already read by its author, so the author's
   own avatar is omitted from its reader list and count. The remaining avatars stay at their
@@ -3847,6 +3850,8 @@ type). Sharing never sends anything. It fills a composer, and the user reviews a
     and the list of shared files. **Send** sends a separate copy to each route: the text, then
     each file the route can take. Each row then shows **Sent** or **Failed** with the reason. A
     failed or uncertain row is never retried by itself; the row offers **Open chat**.
+  - A newer share opens its own chooser with nothing carried over. While a review is sending, it
+    cannot be closed, and a newer share waits until that review is closed.
   - When LocalSend is on, a **Send with LocalSend** row opens LocalSend's device picker
     ([localsend.md](localsend.md#sending)) for the same content.
 - Shared files are copied into the app's cache as soon as the share arrives, because the sending

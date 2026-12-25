@@ -218,3 +218,55 @@ func TestSyncWithoutNames(t *testing.T) {
 		t.Fatalf("ts %d", sink.items[0].TS)
 	}
 }
+
+// A device whose newest file was deleted sorts by the newest file it still has.
+func TestDeletedFileMovesActivityBack(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	sink := &recSink{}
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	o := Options{Store: st, Sink: sink, Now: func() time.Time { return now }}
+	folder := &fakeFolder{}
+	older := now.Add(-48 * time.Hour)
+	folder.add("old.pdf", "application/pdf", older)
+	folder.add("new.pdf", "application/pdf", now.Add(-time.Hour))
+	if _, err := Sync(ctx, o, folder.files, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	folder.remove("new.pdf")
+	if res, err := Sync(ctx, o, folder.files, nil, true); err != nil || res.Removed != 1 {
+		t.Fatalf("removed: %+v %v", res, err)
+	}
+	if c, _ := st.GetConversation(ctx, sink.items[0].ConversationID); c == nil || c.LastActivityTS != older.UnixMilli() {
+		t.Errorf("conversation after the deletion: %+v", c)
+	}
+}
+
+// A notification passed with a scan that failed still names the file at the next scan.
+func TestFailedSyncKeepsNotification(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	sink := &recSink{}
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	o := Options{Store: st, Sink: sink, Names: true, Now: func() time.Time { return now }}
+	if _, err := Sync(ctx, o, nil, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	folder := &fakeFolder{}
+	folder.add("notes.txt", "text/plain", now.Add(-10*time.Second))
+	if _, err := st.DB.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON most_item BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sync(ctx, o, folder.files, []Hint{received(now, "Received 1 file from Test Tablet")}, true); err == nil {
+		t.Fatal("the scan did not fail")
+	}
+	if _, err := st.DB.Exec(`DROP TRIGGER refuse`); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := Sync(ctx, o, folder.files, nil, true); err != nil || res.Added != 1 {
+		t.Fatalf("next scan: %+v %v", res, err)
+	}
+	if got := convTitle(t, st, sink.items[0].ConversationID); got != "Quick Share · Test Tablet" {
+		t.Errorf("device title %q", got)
+	}
+}

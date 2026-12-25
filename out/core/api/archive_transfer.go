@@ -54,6 +54,8 @@ type archiveTransferReview struct {
 	parent  string
 	active  string
 	receipt portablebackup.UnifiedInputReceipt
+	// expires is a wall-clock time with no monotonic reading, so the 30 minutes count time the
+	// device slept (data-exports.md "Import").
 	expires time.Time
 }
 
@@ -308,7 +310,7 @@ func (c *Core) previewArchiveTransfer(ctx context.Context, p archiveTransferPara
 		return nil, err
 	}
 	review := archiveTransferReview{
-		parent: parent, active: active, expires: time.Now().Add(30 * time.Minute),
+		parent: parent, active: active, expires: time.Now().Round(0).Add(30 * time.Minute),
 		receipt: portablebackup.UnifiedInputReceipt{Digest: staged.Digest, Bytes: staged.Bytes, Encrypted: staged.Manifest.Encrypted},
 		preview: archiveTransferPreview{
 			Token: staged.StageToken, SHA256: staged.Digest, SourceID: staged.SourceID,

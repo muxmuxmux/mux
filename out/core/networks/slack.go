@@ -358,10 +358,13 @@ func publishSlackStatus(publish func(ProfileAboutEvent), client *slack.SlackClie
 	updated := now
 	if eventTS != "" {
 		seconds, err := strconv.ParseFloat(eventTS, 64)
-		if err != nil || !(seconds > 0 && seconds <= float64(now.UnixMilli())/1000) {
+		if err != nil || !(seconds > 0) {
 			return
 		}
-		updated = time.UnixMilli(int64(seconds * 1000))
+		// A phone clock that runs behind Slack's puts a live change in the future; it is as of now.
+		if seconds < float64(now.UnixMilli())/1000 {
+			updated = time.UnixMilli(int64(seconds * 1000))
+		}
 	}
 	snapshot := slackStatusSnapshot(client.TeamID, user.ID, &user.Profile)
 	publish(ProfileAboutEvent{Network: "slack", Login: client.UserLogin, NativeIDs: []string{snapshot.NativeID},

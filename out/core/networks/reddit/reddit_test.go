@@ -106,6 +106,7 @@ type fakeReddit struct {
 	pending    []map[string]any // joined rooms of the next incremental syncs
 	sent       []map[string]any
 	readMarks  []map[string]any
+	stateReads int  // reads of a room's full state
 	rejectNext bool // the next authenticated request gets M_UNKNOWN_TOKEN
 	rejectSync bool // every /sync gets M_UNKNOWN_TOKEN, whatever its token
 }
@@ -235,6 +236,7 @@ func (f *fakeReddit) serve(w http.ResponseWriter, r *http.Request) {
 		f.writeJSON(w, 200, map[string]any{"next_batch": r.URL.Query().Get("since")})
 	case strings.HasSuffix(p, "/state") && strings.HasPrefix(p, "/_matrix/client/v3/rooms/"):
 		room := strings.TrimSuffix(strings.TrimPrefix(p, "/_matrix/client/v3/rooms/"), "/state")
+		f.stateReads++
 		f.writeJSON(w, 200, f.state(room))
 	case strings.Contains(p, "/send/m.room.message/"):
 		var body map[string]any

@@ -5,6 +5,8 @@ import (
 	"sort"
 	"testing"
 
+	"golang.org/x/net/idna"
+
 	"most/core/store"
 )
 
@@ -35,6 +37,32 @@ func TestLookalike(t *testing.T) {
 	}
 	if got := Lookalike("examp1e.com", map[string]int{"example.com": 0}); got != "" {
 		t.Errorf("a domain no personal person uses is not a reference: %q", got)
+	}
+}
+
+// TestLookalikeDropsAccents (sender-logos.md "Lookalike domains"): every accented Latin letter reads
+// as its plain letter, so an imitation cannot hide behind the ones a user rarely sees.
+func TestLookalikeDropsAccents(t *testing.T) {
+	const accented = "àáâãäåāăąạảçćĉċčďèéêëēĕėęěẹếĝğġģĥìíîïĩīĭįịĵķĺļľñńņňòóôõöōŏőọốŕŗřśŝşšșţťțùúûüũūŭůűųụứŵýÿŷỳźżž"
+	const plain = "aaaaaaaaaaacccccdeeeeeeeeeeegggghiiiiiiiiijklllnnnnoooooooooorrrssssstttuuuuuuuuuuuuwyyyyzzz"
+	want := []rune(plain)
+	for i, r := range []rune(accented) {
+		if got := skeleton(string(r)); got != string(want[i]) {
+			t.Errorf("skeleton(%c) = %q, want %c", r, got, want[i])
+		}
+	}
+	if got := skeleton("ex\u0323ample.com"); got != "example.com" {
+		t.Errorf("a separate accent mark is kept: %q", got)
+	}
+	known := map[string]int{"contoso.example": 1, "sunny.example": 1}
+	for domain, want := range map[string]string{"còntòsò.example": "contoso.example", "ŝúñńŷ.example": "sunny.example"} {
+		ascii, err := idna.ToASCII(domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Lookalike(ascii, known); got != want {
+			t.Errorf("Lookalike(%s) = %q, want %q", domain, got, want)
+		}
 	}
 }
 
@@ -130,7 +158,8 @@ func plainLookalike(domain string, known map[string]int) string {
 }
 
 // TestLookalikeMatchesPlainComparison: skipping known domains of a very different length never
-// changes the answer.
+// changes the answer, and neither does a State that keeps the known domains' skeletons between
+// questions, also after it is given another set of them.
 func TestLookalikeMatchesPlainComparison(t *testing.T) {
 	labels := []string{"example", "examp1e", "exarnple", "exmaple", "examples", "exampl", "xn--exmple-4nf", "northwind",
 		"north-wind", "northwlnd", "contosobank-group", "contosobankgroup", "contosobankgrp", "contosobank-groups",
@@ -142,16 +171,36 @@ func TestLookalikeMatchesPlainComparison(t *testing.T) {
 			domains = append(domains, l+"."+s)
 		}
 	}
+	st := &State{}
 	for step := 1; step <= 7; step++ {
 		known := map[string]int{}
 		for i := 0; i < len(domains); i += step {
 			known[domains[i]] = i % 3 // some are known to no personal person
 		}
+		st.DomainPersonal = known
 		for _, d := range domains {
-			if got, want := Lookalike(d, known), plainLookalike(d, known); got != want {
+			want := plainLookalike(d, known)
+			if got := Lookalike(d, known); got != want {
 				t.Fatalf("Lookalike(%q) with every %d. domain known = %q, want %q", d, step, got, want)
 			}
+			if got := st.lookalike(d); got != want {
+				t.Fatalf("State.lookalike(%q) with every %d. domain known = %q, want %q", d, step, got, want)
+			}
 		}
+	}
+}
+
+// TestStateReadsKnownDomainsOnce: asking a State about one more domain does not read every known
+// domain again.
+func TestStateReadsKnownDomainsOnce(t *testing.T) {
+	known := map[string]int{}
+	for i := range 300 {
+		known[fmt.Sprintf("company%d-example%d.com", i, i%17)] = 1
+	}
+	st := &State{DomainPersonal: known}
+	st.lookalike("unrelated.net")
+	if n := testing.AllocsPerRun(10, func() { st.lookalike("unrelated.net") }); n > 100 {
+		t.Fatalf("%v allocations for one domain among %d known ones", n, len(known))
 	}
 }
 

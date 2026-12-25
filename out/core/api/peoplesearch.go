@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"most/core/people"
 	"most/core/store"
@@ -607,43 +610,60 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 	ordered := make([]*people.PersonSummary, 0, q.Limit)
 	skip := max(q.Offset, 0)
 	batch := max(128, q.Limit)
-	for cursor := 0; len(ordered) < q.Limit; cursor += batch {
-		ids, err := c.contactPageIDs(query, args, cursor, batch)
+	for cursor := 0; len(ordered) < q.Limit; {
+		// Each read sorts every matching person, so one read covers the rows still to skip.
+		fetch := batch + skip
+		page, err := c.contactPageIDs(query, args, cursor, fetch)
 		if err != nil {
 			return nil, err
 		}
-		if len(ids) == 0 {
-			break
-		}
-		sums, err := c.peopleReads.Summaries(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range ids {
-			if historyAliases[id] {
-				continue
+		cursor += fetch
+		for ids := range slices.Chunk(page, batch) {
+			// A chunk that is skipped whole needs summaries only for the people whose row the
+			// nearby projection or a matched card can drop; everyone else counts as one row.
+			load, skipped := ids, skip >= len(ids)
+			if skipped {
+				if load, err = c.directorySkipNeedsSummary(ctx, ids, rawCards); err != nil {
+					return nil, err
+				}
 			}
-			person := sums[id]
-			if raw := rawCards[id]; raw != nil {
-				person = raw
-			}
-			projected, err := c.peopleReads.NearbyContact(ctx, person)
+			sums, err := c.peopleReads.Summaries(ctx, load)
 			if err != nil {
 				return nil, err
 			}
-			if projected == nil || (projected != sums[id] && !contactInDirectory(projected, q)) {
-				continue
+			for _, id := range ids {
+				if historyAliases[id] {
+					continue
+				}
+				if skipped && !slices.Contains(load, id) {
+					skip--
+					continue
+				}
+				person := sums[id]
+				if raw := rawCards[id]; raw != nil {
+					person = raw
+				}
+				projected, err := c.peopleReads.NearbyContact(ctx, person)
+				if err != nil {
+					return nil, err
+				}
+				if projected == nil || (projected != sums[id] && !contactInDirectory(projected, q)) {
+					continue
+				}
+				if skip > 0 {
+					skip--
+					continue
+				}
+				ordered = append(ordered, projected)
+				if len(ordered) == q.Limit {
+					break
+				}
 			}
-			if skip > 0 {
-				skip--
-				continue
-			}
-			ordered = append(ordered, projected)
 			if len(ordered) == q.Limit {
 				break
 			}
 		}
-		if len(ids) < batch {
+		if len(page) < fetch {
 			break
 		}
 	}
@@ -654,18 +674,101 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	open := map[int64]int{}
-	suggestions, err := c.people.SuggestionViews(ctx, c.discoveryHidden(ctx))
+	open, err := c.directoryOpenSuggestions(ctx, q.ProfileID, q.Offset > 0)
 	if err != nil {
 		return nil, err
-	}
-	for _, s := range suggestions {
-		open[s.Persons[0].ID]++
-		open[s.Persons[1].ID]++
 	}
 	out := make([]*DirectoryRow, len(prs))
 	for i, r := range prs {
 		out[i] = &DirectoryRow{PeopleRow: r, Suggestions: open[r.ID]}
+	}
+	return out, nil
+}
+
+// directoryCountsLifetime bounds how long later directory pages reuse the first page's counts.
+const directoryCountsLifetime = time.Minute
+
+// directoryCounts holds the open suggestion count of each person for the pages of one directory
+// list. The map is never changed once kept.
+type directoryCounts struct {
+	mu      sync.Mutex
+	drops   int
+	profile string
+	at      time.Time
+	open    map[int64]int
+}
+
+// drop forgets the counts after people or their suggestions changed.
+func (d *directoryCounts) drop() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.drops++
+	d.open = nil
+}
+
+// directoryOpenSuggestions counts each person's open suggestions in the profile. Counting works out
+// every suggestion again from all people, so a list counts for its first page and its later pages
+// reuse that until people change.
+func (c *Core) directoryOpenSuggestions(ctx context.Context, profile string, later bool) (map[int64]int, error) {
+	kept := &c.directoryCounts
+	kept.mu.Lock()
+	open, drops := kept.open, kept.drops
+	usable := later && open != nil && kept.profile == profile && c.now().Sub(kept.at) < directoryCountsLifetime
+	kept.mu.Unlock()
+	if usable {
+		return open, nil
+	}
+	at := c.now()
+	suggestions, err := c.people.SuggestionViews(ctx, c.discoveryHidden(ctx))
+	if err != nil {
+		return nil, err
+	}
+	open = map[int64]int{}
+	for _, s := range suggestions {
+		open[s.Persons[0].ID]++
+		open[s.Persons[1].ID]++
+	}
+	kept.mu.Lock()
+	if kept.drops == drops {
+		kept.profile, kept.at, kept.open = profile, at, open
+	}
+	kept.mu.Unlock()
+	return open, nil
+}
+
+// directorySkipNeedsSummary returns, in order, the people of a skipped directory chunk whose row
+// the nearby projection or a matched card may drop or change: those with an identity on a nearby
+// network, and the raw phone matches. Everyone else is listed as stored and counts as one row.
+func (c *Core) directorySkipNeedsSummary(ctx context.Context, ids []int64, rawCards map[int64]*people.PersonSummary) ([]int64, error) {
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := c.reads.DB.QueryContext(ctx, `SELECT DISTINCT pi.person_id, i.network FROM most_person_identity pi
+		JOIN most_identity i ON i.id = pi.identity_id WHERE pi.person_id IN (`+placeholders(len(ids))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	nearby := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		var network string
+		if err := rows.Scan(&id, &network); err != nil {
+			return nil, err
+		}
+		if people.IsNearbyNetwork(network) {
+			nearby[id] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []int64
+	for _, id := range ids {
+		if nearby[id] || rawCards[id] != nil {
+			out = append(out, id)
+		}
 	}
 	return out, nil
 }

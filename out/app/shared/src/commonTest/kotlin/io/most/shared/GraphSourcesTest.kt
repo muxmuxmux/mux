@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -126,6 +127,37 @@ class GraphSourcesTest {
             assertEquals(listOf("whatsapp:2"), accounts.map { it.id })
         } finally {
             AppForeground.set(true)
+            following.cancel()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anAccountChangeDuringTheFirstReadIsReadToo() = runTest {
+        val pushed = MutableSharedFlow<JsonObject>()
+        val firstAnswer = CompletableDeferred<Unit>()
+        var reads = 0
+        val api = Api(object : CoreClient {
+            override val events = pushed
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                val read = ++reads
+                if (read == 1) firstAnswer.await()
+                return MostJson.encodeToJsonElement(ListSerializer(Account.serializer()), listOf(Account("whatsapp:$read")))
+            }
+        })
+        var accounts = emptyList<Account>()
+        val following = launch { followAccountsList(api) { accounts = it } }
+        try {
+            runCurrent()
+            assertEquals(1, reads)
+            pushed.emit(buildJsonObject { put("type", "account.changed") })
+            runCurrent()
+            assertEquals(1, reads)
+            firstAnswer.complete(Unit)
+            runCurrent()
+            assertEquals(listOf("whatsapp:2"), accounts.map { it.id })
+            assertEquals(2, reads)
+        } finally {
             following.cancel()
         }
     }

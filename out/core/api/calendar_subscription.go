@@ -83,6 +83,14 @@ func (m *calendarSubscription) apply(input calendarSubscriptionInput) error {
 
 type calendarFeedFetch func(context.Context, *url.URL) ([]byte, error)
 
+// calendarFeedFetcher downloads a subscription's feed (Config.calendarFetch in tests).
+func (c *Core) calendarFeedFetcher() calendarFeedFetch {
+	if c.cfg.calendarFetch != nil {
+		return c.cfg.calendarFetch
+	}
+	return calendarfeed.Fetch
+}
+
 func (c *Core) handleCalendarSubscription(method string, params json.RawMessage) (any, error) {
 	if method == "calendar.subscription_occurrences" {
 		p, err := parse[calendarSubscriptionRange](params)
@@ -102,9 +110,9 @@ func (c *Core) handleCalendarSubscription(method string, params json.RawMessage)
 	c.calendarSubscriptionMu.Lock()
 	switch method {
 	case "calendar.subscription_add":
-		err = c.addCalendarSubscription(p, calendarfeed.Fetch)
+		err = c.addCalendarSubscription(p, c.calendarFeedFetcher())
 	default:
-		err = c.changeCalendarSubscription(method, p, calendarfeed.Fetch)
+		err = c.changeCalendarSubscription(method, p, c.calendarFeedFetcher())
 	}
 	c.calendarSubscriptionMu.Unlock()
 	if err != nil {
@@ -408,29 +416,69 @@ func (c *Core) calendarSubscriptionLoop() {
 	ticker := time.NewTicker(15 * time.Minute)
 	defer ticker.Stop()
 	for {
-		c.refreshDueCalendarSubscriptions()
+		c.calendarSubscriptionPass()
 		select {
 		case <-c.ctx.Done():
 			return
 		case <-ticker.C:
+		case <-c.calendarSubscriptionWake:
 		}
 	}
 }
 
-func (c *Core) refreshDueCalendarSubscriptions() {
-	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, store.CalendarFeedNetwork)
-	if err != nil {
+// calendarSubscriptionPass refreshes the subscriptions whose hour is up. While the wake policy
+// holds polls for the phone's next wake for the user (battery.md "Polls"), a due refresh waits as
+// a held poll instead: the timer loop's next allowed poll pass releases it.
+func (c *Core) calendarSubscriptionPass() {
+	if c.pollsHeldUntil() >= 0 {
+		c.refreshDueCalendarSubscriptions()
 		return
 	}
+	if c.calendarSubscriptionHeld.Load() == 0 && c.calendarSubscriptionsDue(false) {
+		c.calendarSubscriptionHeld.Store(c.now().UnixMilli())
+	}
+}
+
+// releaseCalendarSubscriptions runs a held subscription refresh, on an allowed poll pass.
+func (c *Core) releaseCalendarSubscriptions() {
+	if c.calendarSubscriptionHeld.Swap(0) == 0 {
+		return
+	}
+	select {
+	case c.calendarSubscriptionWake <- struct{}{}:
+	default:
+	}
+}
+
+// refreshDueCalendarSubscriptions refreshes every subscription last attempted an hour or more ago,
+// held or not: the subscription loop calls it when polls may run, and the user's own refresh of
+// the hub calls it at any time.
+func (c *Core) refreshDueCalendarSubscriptions() {
+	c.calendarSubscriptionHeld.Store(0)
+	c.calendarSubscriptionsDue(true)
+}
+
+// calendarSubscriptionsDue reports whether a subscription was last attempted an hour or more ago,
+// and with refresh on refreshes every such subscription.
+func (c *Core) calendarSubscriptionsDue(refresh bool) bool {
+	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, store.CalendarFeedNetwork)
+	if err != nil {
+		return false
+	}
+	due := false
 	for _, acc := range accounts {
-		if c.ctx.Err() != nil {
-			return
+		if c.ctx.Err() != nil || due && !refresh {
+			break
 		}
 		c.calendarSubscriptionMu.Lock()
 		sub, ok, err := c.calendarSubscriptionState(acc.ID)
 		if err == nil && ok && c.now().Sub(time.UnixMilli(sub.AttemptedAt)) >= time.Hour {
-			_ = c.refreshCalendarSubscription(acc.ID, sub, calendarfeed.Fetch)
+			due = true
+			if refresh {
+				_ = c.refreshCalendarSubscription(acc.ID, sub, c.calendarFeedFetcher())
+			}
 		}
 		c.calendarSubscriptionMu.Unlock()
 	}
+	return due
 }

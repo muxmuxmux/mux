@@ -157,14 +157,34 @@ class ProfileActions(private val api: Api, private val state: ProfileState?, pri
     var current by mutableStateOf<ThreadProfiles?>(null)
     var error by mutableStateOf<String?>(null)
 
+    /** Opens the dialog for [threadId] and reads the profiles it is in. */
+    internal fun pick(threadId: String) {
+        current = null
+        error = null
+        picking = threadId
+        launch {
+            val read = api.profilesOfThread(threadId)
+            // The dialog may show another chat by now.
+            if (picking == threadId) current = read
+        }
+    }
+
+    /** Assigns [threadId] to [profileId], or to none when blank; the dialog stays open with the error when it fails. */
+    internal fun choose(threadId: String, profileId: String) {
+        error = null
+        launch {
+            api.assignThread(threadId, profileId)
+            if (picking == threadId) picking = null
+            state?.refresh()
+        }
+    }
+
     @Composable
     fun MenuItem(threadId: String, dismiss: () -> Unit) {
         if (state == null || state.custom.isEmpty()) return
         DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Layers), text = { Text("Profile…") }, onClick = {
             dismiss()
-            current = null
-            picking = threadId
-            launch { current = api.profilesOfThread(threadId) }
+            pick(threadId)
         })
     }
 
@@ -173,10 +193,6 @@ class ProfileActions(private val api: Api, private val state: ProfileState?, pri
         val tid = picking ?: return
         val s = state ?: return
         val cur = current
-        fun choose(profileId: String) {
-            picking = null
-            launch { api.assignThread(tid, profileId); s.refresh() }
-        }
         AlertDialog(
             onDismissRequest = { picking = null },
             title = { Text("Profile") },
@@ -184,7 +200,7 @@ class ProfileActions(private val api: Api, private val state: ProfileState?, pri
                 Column {
                     if (cur == null) Text("Loading…") else {
                         ProfileChoice("Automatic", ProfileIcons.Everything, null, cur.assigned.isEmpty(),
-                            "Members decide: " + cur.profiles.joinToString { id -> s.profile(id)?.name ?: id }) { choose("") }
+                            "Members decide: " + cur.profiles.joinToString { id -> s.profile(id)?.name ?: id }) { choose(tid, "") }
                         for (p in s.profiles) {
                             val claim = cur.claims.firstOrNull { it.profileId == p.id }
                             val why = when {
@@ -194,7 +210,7 @@ class ProfileActions(private val api: Api, private val state: ProfileState?, pri
                                 p.id in cur.excluded -> "excluded"
                                 else -> null
                             }
-                            ProfileChoice(p.name, ProfileIcons.of(p.icon.ifBlank { p.id }), profileColor(p), cur.assigned == p.id, why) { choose(p.id) }
+                            ProfileChoice(p.name, ProfileIcons.of(p.icon.ifBlank { p.id }), profileColor(p), cur.assigned == p.id, why) { choose(tid, p.id) }
                         }
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

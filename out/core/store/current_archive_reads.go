@@ -57,9 +57,20 @@ func currentArchiveScope(profileID string, limit int) (owner string, all bool, p
 	return profileID, profileID == EverythingProfile, min(limit, 200)
 }
 
+// containsFolded returns the condition that text holds query in any letter case, and the value
+// its placeholder takes. SQLite's lower() folds ASCII letters only.
+func containsFolded(text, query string) (string, string) {
+	if glob, ok := emailFoldGlob(query); ok {
+		return `lower(` + text + `) GLOB ?`, glob
+	}
+	return `instr(lower(` + text + `),lower(?))>0`, query
+}
+
 func (s *Store) CurrentArchiveContacts(ctx context.Context, profileID string, after int64, limit int, query string, contactID int64) (CurrentArchivePage[CurrentArchiveContactView], error) {
 	owner, all, pageSize := currentArchiveScope(profileID, limit)
 	out := CurrentArchivePage[CurrentArchiveContactView]{Rows: []CurrentArchiveContactView{}}
+	contactName, match := containsFolded("c.name", query)
+	identityName, _ := containsFolded("i.name", query)
 	rows, err := s.queryer().QueryContext(ctx, `
 		SELECT c.id,c.name,a.imported_ts,COALESCE((
 			SELECT json_group_array(json_object('network',network,'name',name,'fields',json(fields)) ORDER BY source_id)
@@ -67,9 +78,9 @@ func (s *Store) CurrentArchiveContacts(ctx context.Context, profileID string, af
 		),'[]')
 		FROM most_current_archive_contact c JOIN most_current_archive a ON a.id=c.archive_id
 		WHERE (? OR a.profile_id=?) AND c.id>? AND (?=0 OR c.id=?)
-			AND (?='' OR instr(lower(c.name),lower(?))>0 OR EXISTS(
-				SELECT 1 FROM most_current_archive_identity i WHERE i.contact_id=c.id AND instr(lower(i.name),lower(?))>0))
-		ORDER BY c.id LIMIT ?`, all, owner, after, contactID, contactID, query, query, query, pageSize+1)
+			AND (?='' OR `+contactName+` OR EXISTS(
+				SELECT 1 FROM most_current_archive_identity i WHERE i.contact_id=c.id AND `+identityName+`))
+		ORDER BY c.id LIMIT ?`, all, owner, after, contactID, contactID, query, match, match, pageSize+1)
 	if err != nil {
 		return out, err
 	}
@@ -102,14 +113,15 @@ const currentArchiveLiveMatch = `SELECT 1 FROM most_conversation live
 func (s *Store) CurrentArchiveConversations(ctx context.Context, profileID string, liveConversationID, after int64, limit int, query string) (CurrentArchivePage[CurrentArchiveConversationView], error) {
 	owner, all, pageSize := currentArchiveScope(profileID, limit)
 	out := CurrentArchivePage[CurrentArchiveConversationView]{Rows: []CurrentArchiveConversationView{}}
+	title, match := containsFolded("c.title", query)
 	rows, err := s.queryer().QueryContext(ctx, `
 		SELECT c.id,c.network,c.kind,c.title,a.imported_ts,
 			COALESCE((SELECT MAX(i.timestamp) FROM most_current_archive_item i WHERE i.conversation_id=c.id),0),
 			(SELECT COUNT(*) FROM most_current_archive_item i WHERE i.conversation_id=c.id)
 		FROM most_current_archive_conversation c JOIN most_current_archive a ON a.id=c.archive_id
-		WHERE (? OR a.profile_id=?) AND c.id>? AND (?='' OR instr(lower(c.title),lower(?))>0)
+		WHERE (? OR a.profile_id=?) AND c.id>? AND (?='' OR `+title+`)
 			AND (?=0 OR EXISTS(`+currentArchiveLiveMatch+`))
-		ORDER BY c.id LIMIT ?`, all, owner, after, query, query, liveConversationID, liveConversationID, pageSize+1)
+		ORDER BY c.id LIMIT ?`, all, owner, after, query, match, liveConversationID, liveConversationID, pageSize+1)
 	if err != nil {
 		return out, err
 	}

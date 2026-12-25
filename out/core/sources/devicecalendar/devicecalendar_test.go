@@ -382,3 +382,80 @@ func TestOrganizerChangeUpdatesTheStoredSender(t *testing.T) {
 		t.Fatalf("after Alice took the event back: sender %q, from me %v", sender.String, fromMe)
 	}
 }
+
+// A series whose instances have different titles keeps its latest instance's title: a sync that
+// finds nothing new writes none.
+func TestUnchangedSyncLeavesSeriesTitlesAlone(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	now := time.Now().UnixMilli()
+	if _, err := Sync(ctx, s, request(now)); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, `SELECT COUNT(*) FROM most_conversation WHERE title = 'Standup (moved)'`); n != 1 {
+		t.Fatalf("%d conversations carry the latest instance's title", n)
+	}
+	for _, q := range []string{
+		`CREATE TABLE title_write (title TEXT)`,
+		`CREATE TRIGGER title_write_log AFTER UPDATE OF title ON most_conversation BEGIN INSERT INTO title_write VALUES (NEW.title); END`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := Sync(ctx, s, request(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Added != 0 || res.Changed != 0 {
+		t.Fatalf("second sync: %+v", res)
+	}
+	if n := count(t, s, `SELECT COUNT(*) FROM title_write`); n != 0 {
+		t.Fatalf("an unchanged sync wrote %d titles", n)
+	}
+}
+
+// The Mac groups every event under a series ID, so its recurring flag alone says whether one repeats:
+// a single event shares its Meet code with the invitation email, and correcting the flag keeps the
+// stored item.
+func TestMacSeriesAloneDoesNotRepeat(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	st := openStore(t)
+	sync := func(recurring bool) *Result {
+		t.Helper()
+		res, err := Sync(ctx, st, &Request{Network: NetworkMac, WindowStart: now - 30*day, WindowEnd: now + 90*day,
+			Calendars: []Calendar{{ID: "mac-1", AccountName: "source-1", AccountType: "eventkit", Name: "Work", Access: 700, Visible: true}},
+			Instances: []Instance{{EventID: "mac-1.series-1.5", SeriesID: "series-1", CalendarID: "mac-1", Begin: now + day,
+				End: now + day + hour, Title: "Review", Location: "https://meet.google.com/abc-defg-hij", Recurring: recurring}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	stored := func() (id int64, p Payload) {
+		t.Helper()
+		var raw []byte
+		if err := st.DB.QueryRow(`SELECT id, payload FROM most_item WHERE kind = 'event'`).Scan(&id, &raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		return id, p
+	}
+	const meetKeys = `SELECT COUNT(*) FROM most_activity_key WHERE value = 'abc-defg-hij'`
+
+	sync(true)
+	before, p := stored()
+	if !p.Recurring || count(t, st, meetKeys) != 0 {
+		t.Fatalf("a repeating event: recurring %v", p.Recurring)
+	}
+	if res := sync(false); res.Added != 0 || res.Removed != 0 || res.Changed != 1 {
+		t.Fatalf("correcting the flag: %+v", res)
+	}
+	after, p := stored()
+	if p.Recurring || before != after || count(t, st, meetKeys) != 1 {
+		t.Fatalf("a single event: recurring %v, item %d then %d", p.Recurring, before, after)
+	}
+}

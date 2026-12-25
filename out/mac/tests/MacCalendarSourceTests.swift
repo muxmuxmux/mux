@@ -9,10 +9,11 @@ struct MacCalendarSourceTests {
         try permissionStates()
         try snapshotWindowAndCalendars()
         try occurrenceIdentityAndPayload()
+        try occurrenceDateAloneDoesNotRepeat()
         try historyPayload()
         try allDayAndDST()
         try cancellationAndMalformedReads()
-        print("Mac Calendar synthetic checks passed (6 cases)")
+        print("Mac Calendar synthetic checks passed (7 cases)")
     }
 
     static let zone = TimeZone(identifier: "America/Toronto")!
@@ -151,6 +152,38 @@ struct MacCalendarSourceTests {
         try anotherSync.add(rescheduled)
         let renewed = try anotherSync.finish(checkpoint: {})
         try check((renewed["instances"] as! [[String: Any]])[0]["event_id"] as? String == exceptionID, "reschedule preserves occurrence ID")
+    }
+
+    static func occurrenceDateAloneDoesNotRepeat() throws {
+        // EventKit sets an occurrence date on an event with no recurrence rule.
+        let window = try MacCalendarSnapshot.window(around: now)
+        func row(recurring: Bool) throws -> [String: Any] {
+            var event = MacCalendarOccurrence(calendarIdentifier: work.identifier, itemIdentifier: "item",
+                                              start: now, end: now.addingTimeInterval(3_600))
+            event.externalIdentifier = "external"
+            event.occurrenceDate = now
+            event.recurring = recurring
+            var snapshot = try MacCalendarSnapshot(window: window, zone: zone, calendars: [work])
+            try snapshot.add(event)
+            return (try snapshot.finish(checkpoint: {})["instances"] as! [[String: Any]])[0]
+        }
+        let single = try row(recurring: false)
+        let repeating = try row(recurring: true)
+        try check(single["recurring"] as? Bool == false && repeating["recurring"] as? Bool == true,
+            "an occurrence date does not make an event repeat")
+        try check(single["series_id"] as? String == repeating["series_id"] as? String && single["series_id"] != nil
+            && single["event_id"] as? String == repeating["event_id"] as? String, "stored identity is unchanged")
+
+        let store = EKEventStore()
+        let native = EKEvent(eventStore: store)
+        native.calendar = EKCalendar(for: .event, eventStore: store)
+        native.startDate = now
+        native.endDate = now.addingTimeInterval(3_600)
+        let nativeSingle = try MacCalendarOccurrence(native, historyOnly: false)
+        try check(!nativeSingle.recurring, "a native event without a rule")
+        native.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil))
+        let nativeRepeating = try MacCalendarOccurrence(native, historyOnly: false)
+        try check(nativeRepeating.recurring, "a native event with a rule")
     }
 
     static func historyPayload() throws {

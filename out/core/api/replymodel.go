@@ -101,7 +101,13 @@ func (c *Core) syncLanguageModel() {
 	c.lm.mu.Lock()
 	// Read the preference in the same critical section as its effects. A startup sync can
 	// otherwise apply an older off setting after a concurrent enable starts the download.
-	s := c.replySettings(c.ctx)
+	s, err := c.replySettingsRead(c.ctx)
+	if err != nil {
+		// Settings that cannot be read, as while the core stops, do not say the model is off:
+		// the model and its downloaded files stay as they are.
+		c.lm.mu.Unlock()
+		return
+	}
 	want := s.Learned && s.LanguageModel
 	path := filepath.Join(c.lmDir(), replyLM.file)
 	if !want {

@@ -136,11 +136,19 @@ func (g *Graph) IngestCards(ctx context.Context, network, accountID string, card
 		}
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return res, err
+	}
 	for _, ref := range gone {
-		if _, err = deleteObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceContacts, ref); err != nil {
+		if _, err = removeObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceContacts, ref); err != nil {
 			return res, err
 		}
 		res.Removed++
+	}
+	if res.Removed > 0 {
+		if err = sweepOrphans(ctx, tx); err != nil {
+			return res, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return res, err

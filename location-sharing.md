@@ -94,7 +94,8 @@ unstable ones Element sends.
   messages; `beacon_info` is room state and stays in the clear, as in Element.
 - Sending: Share sends `org.matrix.msc3672.beacon_info` with the user as state key, `live` true,
   the timeout and the start, then a beacon; each update is a beacon (encrypted where the room is);
-  Stop sends the `beacon_info` again with `live` false. The connector also sends plain
+  Stop sends the `beacon_info` again with `live` false, unless a later share of the user's in the
+  room has replaced it, which that stop would end instead. The connector also sends plain
   `m.location` messages, which it did not before.
 
 ### WhatsApp
@@ -158,11 +159,14 @@ a risk to the account ([safety.md](safety.md)).
   below, at most once every 2 minutes and only after 100 m, at low power.
 - It stops, sending the network's stop, at the end time, on **Stop** in the notification, the chat
   or Sharing live location, when the user signs out of the account, and when the user deletes the
-  chat. Telegram also ends a timed share at the period it was started with.
+  chat. Telegram also ends a timed share at the period it was started with. A stop the network
+  does not take, as while the phone is offline, is sent again once the account is connected, for up
+  to ten minutes, and after that at mux's next start; the share takes no more positions meanwhile.
 - A share never outlives the app's process: the core records each running share, and at its next
   start sends the stop for any share still recorded (after a crash, a reboot, an app update or a
   force stop) as soon as that account is connected, and never resumes one. A share Until I stop
-  therefore ends when the phone dies, at the latest when mux next starts.
+  therefore ends when the phone dies, at the latest when mux next starts. A timed share whose end
+  has already passed needs no stop, the network having ended it at its period: mux only forgets it.
 
 ### Android permissions
 

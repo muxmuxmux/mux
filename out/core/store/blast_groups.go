@@ -352,8 +352,12 @@ func (s *Store) leaveAttention(ctx context.Context, broadcastID, recipientID int
 	return s.ClearBlastCheck(ctx, recipientID)
 }
 
+// IsBlastAttempt reports whether nativeID is a Blast delivery attempt. A lookup that fails
+// answers true, so the caller keeps an unconfirmed result uncertain rather than plainly failed.
 func (s *Store) IsBlastAttempt(ctx context.Context, nativeID string) bool {
 	var matches bool
-	_ = s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = ?)`, nativeID).Scan(&matches)
+	if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = ?)`, nativeID).Scan(&matches); err != nil {
+		return true
+	}
 	return matches
 }

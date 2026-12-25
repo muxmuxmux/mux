@@ -86,7 +86,12 @@ object MuxVoices {
         if (job?.isActive == true) return
         // A wait for Wi-Fi lasts until Wi-Fi is back or the user ends it.
         if (state == MuxVoicesState.WaitingForWifi) return
-        state = if (p.isInstalled()) MuxVoicesState.Installed(p.installedBytes()) else MuxVoicesState.NotInstalled(p.downloadedBytes())
+        state = when {
+            p.isInstalled() -> MuxVoicesState.Installed(p.installedBytes())
+            // A failure keeps its reason and Retry until the user retries or deletes.
+            state is MuxVoicesState.Failed -> return
+            else -> MuxVoicesState.NotInstalled(p.downloadedBytes())
+        }
     }
 
     /** The user's tap on Download: on mobile data, asks first (talk-mode.md "Network"). */

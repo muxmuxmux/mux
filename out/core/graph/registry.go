@@ -208,7 +208,7 @@ func (g *Graph) SetSourceOn(ctx context.Context, id string, on bool) error {
 	if on {
 		v = "on"
 	}
-	g.dropRhythm()
+	defer g.dropRhythm() // after the write, so nothing read before it stays cached
 	if id == SourceGeocode {
 		// Turning exact addresses off deletes every point found (graph.md "Exact addresses").
 		if !on {
@@ -216,9 +216,6 @@ func (g *Graph) SetSourceOn(ctx context.Context, id string, on bool) error {
 				return err
 			}
 		}
-	}
-	if id == SourceGeocode || id == SourceContacts || id == SourceCalendar {
-		defer g.gen.Add(1) // invalidate cached map points and graph links for these sources
 	}
 	return metaSet(ctx, db, "source/"+id, v)
 }

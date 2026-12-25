@@ -340,8 +340,10 @@ func (c *Core) loginWait(loginID, stepID string) (*LoginStepResponse, error) {
 	s.waitCancel = nil
 	s.waitMu.Unlock()
 	wcancel(nil)
-	if errors.Is(context.Cause(wctx), bridgev2.ErrLoginStepCancelled) && s.ctx.Err() == nil {
-		// The user went back (loginCancelStep); the login goes on with the step it returns.
+	if (next == nil || err != nil) && errors.Is(context.Cause(wctx), bridgev2.ErrLoginStepCancelled) && s.ctx.Err() == nil {
+		// The user went back (loginCancelStep); the login goes on with the step it returns. A wait
+		// that still came back with its next step, as when the approval landed with the Back tap,
+		// is not dropped: the login moved on, and Back is answered from where it now stands.
 		return nil, errLoginStepBack
 	}
 	return c.afterStep(s, next, err)

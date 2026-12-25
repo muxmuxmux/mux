@@ -198,7 +198,7 @@ internal class PhoneContactWrites(private val context: Context, private val regi
     }
 
     /**
-     * A picked photo as a JPEG of at most 720 px on its long side, small enough for one Android
+     * A picked photo as an upright JPEG of at most 720 px on its long side, small enough for one Android
      * contacts write; null for none or an unreadable file.
      */
     private fun contactPhoto(path: String): ByteArray? {
@@ -215,8 +215,12 @@ internal class PhoneContactWrites(private val context: Context, private val regi
         val scale = 720f / maxOf(bitmap.width, bitmap.height)
         val sized = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
             (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
+        // The new JPEG carries no Exif, so the turn is baked into the pixels.
+        val rotation = uprightRotation(file.inputStream())
+        val upright = if (rotation == 0f) sized else android.graphics.Bitmap.createBitmap(sized, 0, 0, sized.width, sized.height,
+            android.graphics.Matrix().apply { postRotate(rotation) }, true)
         return java.io.ByteArrayOutputStream().use { out ->
-            sized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+            upright.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
             out.toByteArray()
         }
     }

@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sync"
 	"time"
 
 	"go.mau.fi/util/configupgrade"
@@ -142,6 +143,20 @@ type UserLoginMetadata struct {
 	MarkedUnread  map[id.RoomID]bool `json:"marked_unread,omitempty"`
 	PushMuted     map[id.RoomID]bool `json:"push_muted,omitempty"`
 	PushRulesSeen bool               `json:"push_rules_seen,omitempty"`
+
+	// guard is the lock of the client that uses this metadata, set before anything shares it.
+	guard *sync.Mutex
+}
+
+// MarshalJSON holds the client's lock, so a save made while the client changes the login never
+// reads a map being written.
+func (m *UserLoginMetadata) MarshalJSON() ([]byte, error) {
+	if m.guard != nil {
+		m.guard.Lock()
+		defer m.guard.Unlock()
+	}
+	type plain UserLoginMetadata
+	return json.Marshal((*plain)(m))
 }
 
 // MessageMetadata marks a message stored as a placeholder because its room key had not arrived:

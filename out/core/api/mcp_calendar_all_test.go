@@ -278,3 +278,33 @@ func TestMuxAIPromptAndZoneForCalendarQuestions(t *testing.T) {
 		t.Fatalf("zone %s", got)
 	}
 }
+
+// A scan that stops at its bound is reported even when most of what it read is outside the grant.
+func TestMCPCalendarListsReportAScanThatStoppedAtItsBound(t *testing.T) {
+	now, loc, ins := torontoDay(t)
+	f := calendarFixture(t, now, loc, ins...)
+	p := f.open(t, tb.Grant{Profiles: []string{store.GlobalProfile}, Accounts: []string{acctOf(calWork)}, Scopes: []tb.Scope{tb.ScopeCalendar}})
+	truncated := func(want bool) {
+		t.Helper()
+		if _, r := listEvents(t, f, p, map[string]any{"when": "today"}); r.Error != nil || r.Truncated != want {
+			t.Fatalf("events truncated = %t, want %t: %v", r.Truncated, want, r.Error)
+		}
+		if r := f.call(t, p, "mux.list_calendars", map[string]any{"profile_id": store.GlobalProfile}); r.Error != nil || r.Truncated != want {
+			t.Fatalf("calendars truncated = %t, want %t: %v", r.Truncated, want, r.Error)
+		}
+	}
+	truncated(false)
+	// Copies of an event of the calendar outside the grant, early on the same day, fill the scan.
+	res, err := f.s.DB.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO most_item (account_id, conversation_id, kind, native_id, ts, summary, payload)
+		SELECT account_id, conversation_id, kind, 'scan-bound/' || i, ?, summary, payload FROM n
+		JOIN (SELECT * FROM most_item WHERE account_id = ? AND kind = 'event' LIMIT 1)`,
+		mcpCalendarScan, time.Date(2026, 12, 3, 6, 0, 0, 0, loc).UnixMilli(), acctOf(calFamily))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := res.RowsAffected(); rows != mcpCalendarScan {
+		t.Fatalf("copied %d events", rows)
+	}
+	truncated(true)
+}

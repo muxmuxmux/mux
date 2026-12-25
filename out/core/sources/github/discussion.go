@@ -31,7 +31,8 @@ type gqlComment struct {
 	} `json:"replies,omitempty"`
 }
 
-const gqlFields = `id databaseId url body createdAt updatedAt author { login } reactionGroups { content reactors { totalCount } viewerHasReacted }`
+// An app's login carries no "[bot]" here, unlike in REST: the author's type tells it.
+const gqlFields = `id databaseId url body createdAt updatedAt author { login type: __typename } reactionGroups { content reactors { totalCount } viewerHasReacted }`
 
 const discussionQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {

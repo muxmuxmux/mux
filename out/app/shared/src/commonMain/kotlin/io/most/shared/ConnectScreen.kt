@@ -241,7 +241,9 @@ fun ConnectScreen(
 
     // The camera keeps scanning under an open sheet: another code replaces it, the same one is ignored.
     fun accept(raw: String) {
-        if (raw != scan?.raw && raw != dismissed) scan = parseScan(raw)
+        if (raw == scan?.raw || raw == dismissed) return
+        notice = null // a failed tap on the last code is not this one's
+        scan = parseScan(raw)
     }
     // Tap to share offers the shown code over NFC; a tag read while the camera scans opens the same sheet.
     val shownContent = codes?.let { list -> (list.firstOrNull { it.key == picked } ?: list.firstOrNull())?.content }?.ifEmpty { null }

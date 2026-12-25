@@ -140,3 +140,90 @@ func TestEmailWords(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// A later page of a search that matched every word stops when those matches run out. It does not
+// continue with email that matches only some of the words.
+func TestSearchEmailKeepsEveryWordOnLaterPages(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ids := seedMail(t, s, []fakeMail{
+		{"p1", "gmail:me@example.com", "Bob Example", "bob@example.com", "Lunch menu", "See attached.", []string{"me@example.com"}, 1000},
+		{"p2", "gmail:me@example.com", "Alice Example", "alice@example.com", "Quarterly report", "Numbers inside.", []string{"me@example.com"}, 2000},
+		{"p3", "gmail:me@example.com", "Alice Example", "alice@example.com", "Lunch on Friday", "Shall we meet at noon?", []string{"me@example.com"}, 3000},
+		{"p4", "gmail:me@example.com", "Alice Example", "alice@example.com", "Lunch moved", "Now at one.", []string{"me@example.com"}, 4000},
+	})
+	page := func(words string, before *Item) EmailHits {
+		t.Helper()
+		q := EmailQuery{Words: words, Limit: 2}
+		if before != nil {
+			q.BeforeTS, q.BeforeID = before.TS, before.ID
+		}
+		h, err := s.SearchEmail(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	first := page("alice lunch", nil)
+	if got := strings.Join(hitNatives(ids, first), ","); got != "p4,p3" || first.AnyWord {
+		t.Fatalf("page 1 %q, any word %v", got, first.AnyWord)
+	}
+	last, err := s.GetItem(ctx, first.IDs[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next := page("alice lunch", last); len(next.IDs) != 0 || next.AnyWord {
+		t.Fatalf("page 2 %v, any word %v: want the end of the every-word matches", hitNatives(ids, next), next.AnyWord)
+	}
+
+	// A search that relaxed on its first page keeps relaxing.
+	first = page("lunch zed", nil)
+	if got := strings.Join(hitNatives(ids, first), ","); got != "p4,p3" || !first.AnyWord {
+		t.Fatalf("relaxed page 1 %q, any word %v", got, first.AnyWord)
+	}
+	if next := page("lunch zed", last); strings.Join(hitNatives(ids, next), ",") != "p1" || !next.AnyWord {
+		t.Fatalf("relaxed page 2 %v, any word %v", hitNatives(ids, next), next.AnyWord)
+	}
+}
+
+// Letter case is ignored for letters outside ASCII too, in words and in each field.
+func TestSearchEmailFoldsCaseOutsideASCII(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ids := seedMail(t, s, []fakeMail{
+		{"u1", "gmail:me@example.com", "Šimon Example", "simon@example.com", "Žiadosť o dovolenku", "Ďakujem za odpoveď.", []string{"me@example.com"}, 1000},
+		{"u2", "gmail:me@example.com", "Bob Example", "bob@example.com", "ΑΓΟΡΑ tickets", "100% [draft]*", []string{"me@example.com"}, 2000},
+		{"u3", "gmail:me@example.com", "Bob Example", "bob@example.com", "Ziadost", "Plain letters.", []string{"me@example.com"}, 3000},
+	})
+	cases := []struct {
+		name string
+		q    EmailQuery
+		want string
+	}{
+		{"lowercase word, capitalised subject", EmailQuery{Words: "žiadosť"}, "u1"},
+		{"uppercase word", EmailQuery{Words: "ŽIADOSŤ"}, "u1"},
+		{"word in the body", EmailQuery{Words: "ďakujem ODPOVEĎ"}, "u1"},
+		{"sender name", EmailQuery{From: "šimon"}, "u1"},
+		{"sender name as a word", EmailQuery{Words: "ŠIMON"}, "u1"},
+		{"subject field", EmailQuery{Subject: "dovolenku žiadosť"}, ""},
+		{"subject field in another case", EmailQuery{Subject: "ŽIADOSŤ O"}, "u1"},
+		{"another script", EmailQuery{Subject: "αγορα"}, "u2"},
+		{"pattern characters stay literal", EmailQuery{Subject: "αγορα*"}, ""},
+		{"plain letters are unchanged", EmailQuery{Subject: "ZIADOST"}, "u3"},
+	}
+	for _, c := range cases {
+		h, err := s.SearchEmail(ctx, c.q)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := strings.Join(hitNatives(ids, h), ","); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+	if glob, ok := emailFoldGlob(" Š*[a?] "); !ok || glob != "*[šŠ][*][[]a[?]]*" {
+		t.Errorf("glob %q %v", glob, ok)
+	}
+	if _, ok := emailFoldGlob("Alice 100%"); ok {
+		t.Error("a pattern of ASCII letters keeps LIKE")
+	}
+}

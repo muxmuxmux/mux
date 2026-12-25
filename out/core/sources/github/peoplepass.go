@@ -498,6 +498,10 @@ func (a *Account) profilesDue(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	read, err := a.opts.Store.SourceStatesWithPrefix(ctx, a.opts.AccountID, "gh/user/")
+	if err != nil {
+		return nil, err
+	}
 	now := a.opts.Now()
 	var out []string
 	seen := map[string]bool{}
@@ -510,8 +514,7 @@ func (a *Account) profilesDue(ctx context.Context) ([]string, error) {
 		if !loginRe.MatchString(login) {
 			continue
 		}
-		v, _ := a.opts.Store.SourceState(ctx, a.opts.AccountID, "gh/user/"+login)
-		if last, _ := strconv.ParseInt(v, 10, 64); last > 0 && now.Sub(time.UnixMilli(last)) < userEvery {
+		if last, _ := strconv.ParseInt(read["gh/user/"+login], 10, 64); last > 0 && now.Sub(time.UnixMilli(last)) < userEvery {
 			continue
 		}
 		out = append(out, login)
@@ -545,11 +548,14 @@ func (a *Account) stepProfiles(ctx context.Context, p *passState, save func() er
 				// Nothing was answered: the batch is read again when the pass continues.
 				return err
 			}
-			// A login that no longer exists fails its alias; the rest still answered.
+			// A login that no longer exists answers null beside an error; the rest still answered.
 		}
 		now := strconv.FormatInt(a.opts.Now().UnixMilli(), 10)
 		for i, l := range batch {
-			u := out["u"+strconv.Itoa(i)]
+			u, answered := out["u"+strconv.Itoa(i)]
+			if !answered {
+				continue // GitHub refused the query, not this login: read again next pass
+			}
 			_ = a.opts.Store.SetSourceState(ctx, a.opts.AccountID, "gh/user/"+l, now)
 			if u == nil || lower(u.Login) != l {
 				a.skipped(ctx, SkipNoProfile, 1)

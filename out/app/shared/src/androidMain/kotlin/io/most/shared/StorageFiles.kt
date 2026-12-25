@@ -7,6 +7,8 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.FileTime
+import java.security.MessageDigest
+import java.util.PriorityQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val MiB = 1024L * 1024
@@ -25,6 +27,13 @@ internal fun initialCacheLimit(saved: Int, legacy: List<Int>): Int {
     val rounded = (legacy.sum() + CacheStepMiB - 1) / CacheStepMiB * CacheStepMiB
     return rounded.coerceIn(MinCacheMiB, 2048)
 }
+
+/** The cached picture of [url]. Two addresses never share a file. */
+internal fun linkImageKey(url: String): String =
+    MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+
+/** Files [linkImageKey] names, and the shorter hash-and-length names that are only evicted or cleared. */
+internal val linkImageFile = Regex("[0-9a-f]{64}|[0-9a-f]{1,8}-[0-9]+")
 
 internal class CacheBucket(val root: Path, private val owns: Regex, private val temporary: Boolean = true) {
     fun isOwned(file: Path): Boolean {
@@ -211,7 +220,12 @@ internal class CacheBudget(
         val files = index ?: if (scan()) checkNotNull(index) else return false
         val replaced = files[replacing]?.file?.size ?: 0
         if (!clear && bytes - replaced <= target) return true
-        for ((file, entry) in files.entries.sortedWith(compareBy({ it.value.used }, { it.key.toString() }))) {
+        // A write at the limit evicts a few of many files, so the least recently used come off a heap.
+        val oldest = PriorityQueue(files.size + 1, compareBy<Entry>({ it.used }, { it.file.path.toString() }))
+        oldest.addAll(files.values)
+        while (true) {
+            val entry = oldest.poll() ?: break
+            val file = entry.file.path
             if (!clear && bytes - replaced <= target) break
             if (file == replacing) continue
             if (file in borrowed) {

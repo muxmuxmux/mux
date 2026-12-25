@@ -1,6 +1,17 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -31,6 +42,76 @@ class ProfilesTest {
         assertEquals(1, state.switches)
         state.select(GlobalProfileId)
         assertEquals(2, state.switches)
+    }
+
+    @Test
+    fun theRememberedProfileIsReadAgainAfterAFailureUntilOneIsChosen() = runTest {
+        var readable = false
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+                "profiles.list" -> MostJson.encodeToJsonElement(ProfileList(listOf(
+                    Profile(GlobalProfileId, "Global"), Profile("p1", "Work"), Profile("p2", "Home"))))
+                "prefs.get" -> if (readable) buildJsonObject { put(ActiveProfilePref, "p1") } else throw CoreError("Core is closed")
+                else -> JsonNull
+            }
+        })
+        val restored = ProfileState(api, this)
+        val chosen = ProfileState(api, this)
+        restored.load()
+        chosen.load()
+        assertEquals(GlobalProfileId, restored.active)
+        chosen.select("p2")
+        readable = true
+        restored.load()
+        chosen.load()
+        assertEquals("p1", restored.active)
+        assertEquals("p2", chosen.active)
+        restored.select(GlobalProfileId)
+        restored.load()
+        assertEquals(GlobalProfileId, restored.active)
+    }
+
+    @Test
+    fun aRowsProfileDialogShowsOnlyItsOwnChat() = runTest {
+        val slow = CompletableDeferred<Unit>()
+        var refuse = true
+        val api = Api(object : CoreClient {
+            override val events = MutableSharedFlow<JsonObject>()
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                val thread = (params["thread_id"] as? JsonPrimitive)?.content.orEmpty()
+                return when (method) {
+                    "profiles.of_thread" -> {
+                        if (thread == "p:1") slow.await()
+                        MostJson.encodeToJsonElement(ThreadProfiles(profiles = listOf("of $thread")))
+                    }
+                    "profiles.assign" -> if (refuse) throw CoreError("Core is closed") else JsonNull
+                    else -> buildJsonObject {}
+                }
+            }
+        })
+        lateinit var actions: ProfileActions
+        actions = ProfileActions(api, ProfileState(api, this)) { block ->
+            launch { try { block() } catch (e: CoreError) { actions.error = e.message } }
+        }
+        actions.pick("p:1")
+        runCurrent()
+        actions.pick("p:2")
+        runCurrent()
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("of p:2"), actions.current?.profiles)
+
+        // A failed choice keeps the dialog open with its reason; the next one starts clean.
+        actions.choose("p:2", "p1")
+        runCurrent()
+        assertEquals("p:2", actions.picking)
+        assertEquals("Core is closed", actions.error)
+        refuse = false
+        actions.choose("p:2", "p1")
+        runCurrent()
+        assertNull(actions.picking)
+        assertNull(actions.error)
     }
 
     @Test

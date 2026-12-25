@@ -210,9 +210,20 @@ func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
 	c.startEmail(c.gmailOptions(accountID, address, auth))
 }
 
+// emailStartLock returns the lock that serializes the (re)starts of one native email account.
+func (c *Core) emailStartLock(accountID string) *sync.Mutex {
+	lock, _ := c.emailStarts.LoadOrStore(accountID, &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+
 // startEmail (re)starts one native email account.
 func (c *Core) startEmail(opts gmail.Options) {
 	accountID := opts.AccountID
+	// One (re)start of an account at a time: two at once would both find no connection to stop,
+	// and the one stored last would leave the other's running.
+	lock := c.emailStartLock(accountID)
+	lock.Lock()
+	defer lock.Unlock()
 	c.mu.Lock()
 	old := c.gmail[accountID]
 	delete(c.gmail, accountID)
@@ -475,16 +486,25 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if cur, ok := payload.ViewHeights[p.Key]; ok && cur.Width == p.Width && cur.Height == p.Height && cur.Zoom == p.Zoom {
 			return nil, true, nil
 		}
-		if payload.ViewHeights == nil {
-			payload.ViewHeights = map[string]gmail.ViewHeight{}
+		// gmail.ViewHeight as a patch: its zoom is always named, so that null removes an earlier one.
+		height := struct {
+			Width  int  `json:"w"`
+			Height int  `json:"h"`
+			Zoom   *int `json:"z"`
+		}{Width: p.Width, Height: p.Height}
+		if p.Zoom != 0 {
+			height.Zoom = &p.Zoom
 		}
-		payload.ViewHeights[p.Key] = gmail.ViewHeight{Width: p.Width, Height: p.Height, Zoom: p.Zoom}
-		raw, err := json.Marshal(payload)
+		patch, err := json.Marshal(map[string]any{"view_heights": map[string]any{p.Key: height}})
 		if err != nil {
 			return nil, true, err
 		}
+		// Merged into the payload as it is now: a sync may have changed its flags or labels, or
+		// another part's height may have been stored, since it was read above.
 		// No change event: the height only matters the next time the thread opens.
-		return nil, true, c.Store.SetItemPayload(c.ctx, it.ID, raw)
+		_, err = c.Store.DB.ExecContext(c.ctx, `UPDATE most_item
+			SET payload = json_patch(COALESCE(NULLIF(CAST(payload AS TEXT), ''), '{}'), ?) WHERE id = ?`, string(patch), it.ID)
+		return nil, true, err
 
 	case "email.drafts":
 		p, err := parse[struct {

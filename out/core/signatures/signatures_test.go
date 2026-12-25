@@ -345,3 +345,26 @@ func TestInterruptedPassCountsEachEmailOnce(t *testing.T) {
 		t.Errorf("phone evidence %+v, want 6 emails", s)
 	}
 }
+
+// TestNewerReaderReportsDroppedIdentities: reading everything again deletes the identities made
+// from the earlier reading, and the pass says so, or the people grouped by them would stay so.
+func TestNewerReaderReportsDroppedIdentities(t *testing.T) {
+	f := newFixture(t)
+	e := &Engine{St: f.st}
+	f.email(alice, "bob@example.com", true, "Hi")
+	for i := range 3 {
+		f.email(bob, "", false, fmt.Sprintf("Note %d about the site.", i)+bobSig)
+	}
+	if res := f.pass(e); !res.Identities {
+		t.Fatalf("no identity from three signatures: %+v", res)
+	}
+	if err := f.st.SetMeta(f.ctx, metaVersion, "0"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := e.Pass(f.ctx, false, 10); err != nil || !res.Identities {
+		t.Fatalf("a newer reader's first pass: %+v, %v", res, err)
+	}
+	if res := f.pass(e); !res.Identities {
+		t.Fatalf("the identity did not come back: %+v", res)
+	}
+}

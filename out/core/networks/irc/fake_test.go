@@ -40,7 +40,9 @@ type fakeServer struct {
 	history   map[string][]fakeLine // by folded target
 	seq       int
 	dropPings bool
-	conns     int
+	// dropPingsOf leaves the PINGs of one soju network unanswered.
+	dropPingsOf string
+	conns       int
 	// ignoreQuit leaves a connection open after QUIT, as a dead network path does.
 	ignoreQuit bool
 }
@@ -377,7 +379,7 @@ func (c *fakeClient) handle(msg ircmsg.Message) bool {
 		}
 	case "PING":
 		s.mu.Lock()
-		drop := s.dropPings
+		drop := s.dropPings || s.dropPingsOf != "" && s.dropPingsOf == c.network
 		s.mu.Unlock()
 		if !drop {
 			c.reply("PONG", "irc.example.net", p[0])

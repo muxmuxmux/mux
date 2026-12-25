@@ -166,7 +166,8 @@ func (c *Core) connectOptions(personID int64, profileID string) ([]*ConnectOptio
 				}
 				opt.Kind = ConnectStartChat
 			} else {
-				_, login, err := c.chatLogin(ii.Network, accountID)
+				// Only this account's own session: the add never goes out through another account.
+				login, err := c.selectedChatLogin(ii.Network, accountID)
 				if err != nil || !networks.CanAddConnection(ii.Network, login) {
 					continue
 				}
@@ -318,6 +319,11 @@ func profileLink(ii *people.IdentityInfo) string {
 
 // connectPerson runs one Connect action (people.md "Connect and add"): paced, logged, never retried.
 func (c *Core) connectPerson(personID int64, profileID, network, accountID string, identityID int64) (any, error) {
+	// Taken before the options are read, so an add that just finished shows as sent.
+	if !c.chatBlockingMu.TryLock() {
+		return nil, errors.New("another action on a person is in progress")
+	}
+	defer c.chatBlockingMu.Unlock()
 	opts, err := c.connectOptions(personID, profileID)
 	if err != nil {
 		return nil, err
@@ -334,10 +340,6 @@ func (c *Core) connectPerson(personID int64, profileID, network, accountID strin
 	if opt.State != "" {
 		return nil, errors.New("already " + strings.ToLower(opt.State))
 	}
-	if !c.chatBlockingMu.TryLock() {
-		return nil, errors.New("another action on a person is in progress")
-	}
-	defer c.chatBlockingMu.Unlock()
 	if err = c.personActionPace(network, accountID); err != nil {
 		return nil, err
 	}
@@ -369,7 +371,7 @@ func (c *Core) connectPerson(personID int64, profileID, network, accountID strin
 		}
 		return map[string]any{"conversation_id": conv.ID}, nil
 	}
-	_, login, err := c.chatLogin(network, accountID)
+	login, err := c.selectedChatLogin(network, accountID)
 	if err != nil {
 		return nil, err
 	}

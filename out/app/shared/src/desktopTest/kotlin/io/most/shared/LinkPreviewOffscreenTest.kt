@@ -16,6 +16,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -28,8 +30,8 @@ class LinkPreviewOffscreenTest {
     private val video = Item(id = 7, summary = "Watch https://youtu.be/dQw4w9WgXcQ")
 
     /** Composes the card under a message that [change] then replaces; gives the card's height before and after. */
-    private fun TestScope.cardHeights(change: (Item) -> Item): Pair<Int, Int> {
-        val api = Api(FakeCore())
+    private fun TestScope.cardHeights(core: CoreClient = FakeCore(), change: (Item) -> Item): Pair<Int, Int> {
+        val api = Api(core)
         var item by mutableStateOf(video)
         var height = -1
         val scene = ImageComposeScene(320, 320, Density(1f), coroutineContext = coroutineContext) {
@@ -80,5 +82,28 @@ class LinkPreviewOffscreenTest {
         assertTrue(before > 0, "The video link has a card")
         // The network's card has a description line the plain video card lacks.
         assertTrue(after > before, "The card grew from $before to $after")
+    }
+
+    @Test
+    fun aPreviewWithAPictureLoadsItUnderACardOfTheSameLink() = runTest {
+        val pictures = mutableListOf<String>()
+        val fake = FakeCore()
+        val core = object : CoreClient by fake {
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                if (method == "media.path") pictures += params["uri"].toString()
+                return fake.call(method, params)
+            }
+        }
+        cardHeights(core) {
+            assertEquals(emptyList(), pictures)
+            it.copy(payload = buildJsonObject {
+                put("com.beeper.linkpreviews", JsonArray(listOf(buildJsonObject {
+                    put("matched_url", "https://youtu.be/dQw4w9WgXcQ")
+                    put("og:title", "A walk in the park")
+                    put("og:image", "mxc://most.local/ducks")
+                })))
+            })
+        }
+        assertEquals(listOf("\"mxc://most.local/ducks\""), pictures)
     }
 }

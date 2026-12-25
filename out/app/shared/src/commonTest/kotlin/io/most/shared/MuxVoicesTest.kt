@@ -175,6 +175,21 @@ class MuxVoicesTest {
     }
 
     @Test
+    fun aFailureKeepsItsReasonThroughReopeningTalk() = runTest {
+        val p = setup()
+        p.failWith = "kristin failed its integrity check"
+        MuxVoices.requestDownload()
+        advanceUntilIdle()
+        MuxVoices.refresh()
+        assertEquals(MuxVoicesState.Failed("kristin failed its integrity check", 20_000_000), MuxVoices.state)
+        p.failWith = null
+        MuxVoices.requestDownload()
+        advanceUntilIdle()
+        MuxVoices.refresh()
+        assertIs<MuxVoicesState.Installed>(MuxVoices.state)
+    }
+
+    @Test
     fun cancelKeepsTheSavedPart() = runTest {
         val p = setup()
         MuxVoices.requestDownload()

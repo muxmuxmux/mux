@@ -1,6 +1,8 @@
 package io.most.shared
 
 import androidx.compose.runtime.Composable
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 // Open in maps and Directions (graph.md "Directions"): a place handed to the device's maps app as an
 // intent and nothing else. No request is made and nothing is sent anywhere by most itself.
@@ -14,9 +16,23 @@ data class MapsTarget(val lat: Double? = null, val lng: Double? = null, val addr
     val approximate: Boolean = false) {
     /** What a maps app searches for or navigates to: the address, else the point. */
     val destination: String
-        get() = address.trim().ifBlank { if (lat != null && lng != null) "$lat,$lng" else label.trim() }
+        get() = address.trim().ifBlank { if (lat != null && lng != null) mapsPoint(lat, lng) else label.trim() }
 
     val usable: Boolean get() = destination.isNotBlank()
+}
+
+/**
+ * A point as maps links write it, "48.21,16.37". Close to the equator or the prime meridian
+ * Double.toString switches to an exponent ("5.0E-4"), which maps apps don't read.
+ */
+internal fun mapsPoint(lat: Double, lng: Double): String = mapsCoordinate(lat) + "," + mapsCoordinate(lng)
+
+private fun mapsCoordinate(v: Double): String {
+    val plain = v.toString()
+    if ('E' !in plain || abs(v) >= 1) return plain
+    val digits = (abs(v) * 10_000_000).roundToLong()
+    if (digits == 0L) return "0.0"
+    return (if (v < 0) "-" else "") + "0." + digits.toString().padStart(7, '0').trimEnd('0')
 }
 
 /** One way to open the maps app: a URI, and the app it must go to (null: let the user choose). */
@@ -35,6 +51,9 @@ fun mapsEncode(s: String): String = buildString {
     }
 }
 
+/** Parentheses in a pin's label, which would end the label in a `geo:` query. */
+internal val MapLabelParens = Regex("[()]")
+
 /**
  * Show a place: `geo:0,0?q=<address>` when there is an address, else `geo:0,0?q=<lat>,<lng>(<label>)`,
  * which any maps app on the phone can open (the user picks one).
@@ -42,8 +61,8 @@ fun mapsEncode(s: String): String = buildString {
 fun placeUri(t: MapsTarget): String {
     val address = t.address.trim()
     if (address.isNotEmpty() || t.lat == null || t.lng == null) return "geo:0,0?q=" + mapsEncode(t.destination)
-    val label = t.label.replace(Regex("[()]"), " ").trim()
-    return "geo:0,0?q=${t.lat},${t.lng}" + if (label.isNotEmpty()) "(" + mapsEncode(label) + ")" else ""
+    val label = t.label.replace(MapLabelParens, " ").trim()
+    return "geo:0,0?q=${mapsPoint(t.lat, t.lng)}" + if (label.isNotEmpty()) "(" + mapsEncode(label) + ")" else ""
 }
 
 /**

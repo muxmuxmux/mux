@@ -59,7 +59,11 @@ internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long
                     if (it.type() in setOf("profile.about.changed", "profiles.changed")) refreshes.trySend(Unit)
                 }
             }
-            for (signal in refreshes) refresh()
+            for (signal in refreshes) {
+                AppForeground.await() // no core reads while the app is in the background; one refresh on return
+                refreshes.tryReceive() // this read also covers a change that arrived during the wait
+                refresh()
+            }
         }
         if (about.isNotBlank()) Text(about,
             style = if (centered) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,

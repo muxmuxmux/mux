@@ -34,6 +34,16 @@ class FeedbackReportTest {
     private fun files(choices: FeedbackChoices = FeedbackChoices()) = feedbackFiles(inputs, choices).associateBy { it.name }
 
     @Test
+    fun aPreviewSizeMovesToTheNextUnitWhenItRoundsUpToIt() {
+        assertEquals("1023 B", feedbackSizeLabel(1023))
+        assertEquals("1 KB", feedbackSizeLabel(1024))
+        assertEquals("1023 KB", feedbackSizeLabel(1024 * 1024 - 513))
+        assertEquals("1.0 MB", feedbackSizeLabel(1024 * 1024 - 512))
+        assertEquals("1.0 MB", feedbackSizeLabel(1024 * 1024))
+        assertEquals("2.5 MB", feedbackSizeLabel(5 * 1024 * 1024 / 2))
+    }
+
+    @Test
     fun buildIdentityComesFromTheInstalledPackageWithoutRequiringTheChecklist() {
         val build = AppBuildInfo("1.0.97", 2026121802, "802c6d9")
         val identity = feedbackBuildIdentity("android", build)

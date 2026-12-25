@@ -150,7 +150,10 @@ func (e *Engine) ReviewClusterMerge(ctx context.Context, chosen, rest []int64, e
 		return result, nil, err
 	}
 	snap.uncappedPairs = true
-	uncapped := e.suggest(ctx, snap, g, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	uncapped, err := e.suggest(ctx, snap, g, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	if err != nil {
+		return result, nil, err
+	}
 	uncapped, err = e.filterContactSuggestions(ctx, profile, uncapped)
 	if err != nil {
 		return result, nil, err
@@ -183,11 +186,11 @@ func (e *Engine) ReviewClusterMerge(ctx context.Context, chosen, rest []int64, e
 			return result, nil, err
 		}
 	}
-	person, change, op, err := e.mergeLocked(ctx, chosen, nil)
+	person, change, ops, err := e.mergeLocked(ctx, chosen, nil)
 	if err != nil {
 		return result, nil, err
 	}
-	result.PersonID, result.Undo = person, []string{op}
+	result.PersonID, result.Undo = person, ops
 	return result, change, nil
 }
 

@@ -132,7 +132,8 @@ func (c *Core) mcpListStories(ctx context.Context, call *tb.Call) (*tb.Result, e
 			break
 		}
 	}
-	if cur != (keysetCursor{}) && len(r.Records) == size {
+	// A full page, and a scan that stopped at its bound with stories left, continue from cur.
+	if cur != (keysetCursor{}) {
 		if r.NextCursor, err = call.SealCursor(cur); err != nil {
 			return nil, err
 		}

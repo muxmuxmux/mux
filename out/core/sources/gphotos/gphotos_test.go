@@ -423,6 +423,43 @@ func TestMultiPart(t *testing.T) {
 	}
 }
 
+// TestCutNameBeforeAnEmoji: the media entry may go on with any character where the sidecar's name
+// was cut.
+func TestCutNameBeforeAnEmoji(t *testing.T) {
+	st := newStore(t)
+	dir := "Takeout/Google Photos/Photos from 2026/"
+	long := "Sunset_at_the_beach_with_everyone_from_the_\U0001F305_party.jpg"
+	importBytes(t, st, "takeout-e-001.tgz", tgz(t, []entry{
+		{dir + "Sunset_at_the_beach_with_everyone_from_the_.json", sidecar(long, t2026, vienna, viennaLon, "Alice Ford")},
+		{dir + long, blob(888)},
+		{dir + "Sunset.jpg", blob(5)},
+	}))
+	if n := count(t, st, `SELECT COUNT(*) FROM most_gphotos_photo WHERE size = 888`); n != 1 {
+		t.Errorf("%d photos with their size", n)
+	}
+}
+
+// TestMovedPhotoIsUpdated: a later export with a corrected location moves the photo though no city
+// is near either, and the same location again changes nothing.
+func TestMovedPhotoIsUpdated(t *testing.T) {
+	st := newStore(t)
+	read := func(lat, lon float64) Counts {
+		t.Helper()
+		_, c := importBytes(t, st, "takeout-m-001.tgz", tgz(t, []entry{{"Takeout/Google Photos/Photos from 2026/IMG_0200.jpg.json", sidecar("IMG_0200.jpg", t2026, lat, lon)}}))
+		return c
+	}
+	read(5, -30)
+	if c := read(5, -30); c.Unchanged != 1 {
+		t.Fatalf("the same location: %+v", c)
+	}
+	if c := read(12, -30); c.Updated != 1 {
+		t.Fatalf("another location: %+v", c)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM most_gphotos_photo WHERE lat1 = 12 AND lon1 = -30 AND city = ''`); n != 1 {
+		t.Error("the photo is not at its new location")
+	}
+}
+
 // TestTruncatedPart: a part cut short keeps what was read and fails.
 func TestTruncatedPart(t *testing.T) {
 	st := newStore(t)
@@ -433,6 +470,28 @@ func TestTruncatedPart(t *testing.T) {
 	p, _, err := ImportFile(context.Background(), st, f, "takeout-cut-001.tgz", OriginFolder, nil, nil)
 	if err == nil || p.State != StateFailed {
 		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+// TestStoppedImport: an import that is cancelled leaves its part stopped in the index, not reading.
+func TestStoppedImport(t *testing.T) {
+	st := newStore(t)
+	path := filepath.Join(t.TempDir(), "takeout-st-001.zip")
+	if err := os.WriteFile(path, photoZip(t, batchSize+50, 16, 0), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p, _, err := ImportFile(ctx, st, f, "takeout-st-001.zip", OriginFile, nil, func(*Part) { cancel() })
+	if !errors.Is(err, context.Canceled) || p.State != StateQueued {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM most_gphotos_part WHERE state = ? AND error = 'Stopped'`, StateQueued); n != 1 {
+		t.Error("the stored part does not say it was stopped")
 	}
 }
 

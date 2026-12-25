@@ -99,6 +99,14 @@ class SendLaterTimeTest {
     }
 
     @Test
+    fun theTimePickerStartsAtTheTimeBeingChanged() {
+        assertEquals(15 to 40, sendPickerClock(at(2026, 11, 24, 15, 40), berlin))
+        // The same moment in another zone shows that zone's clock.
+        assertEquals(9 to 40, sendPickerClock(at(2026, 11, 24, 15, 40), "America/Toronto"))
+        assertEquals(9 to 0, sendPickerClock(null, berlin), "a new time starts at 9:00")
+    }
+
+    @Test
     fun exactSchedulingIsTheDefaultAndCanBeRestored() {
         val chosen = at(2026, 11, 24, 10, 0)
         val exact = SendLaterTiming(chosen)

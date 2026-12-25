@@ -3,24 +3,31 @@ import Foundation
 
 final class MacSystemSources {
     private lazy var contacts = MacContactsSource()
+    private var contactsFreshness = MacContactsFreshness()
     private lazy var calendar = MacCalendarSource()
     private lazy var photos = MacPhotosSource()
     private var photoCursor: String?
     private var photoScanID: UUID?
     private var photoOffset = 0
     private var lastPhotoScan: Date?
-    private var photoBrowsing = false
     private let messages = MacMessagesSource(database: FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Messages/chat.db"))
     private let queue = DispatchQueue(label: "io.most.desktop.system-sources", qos: .utility)
     private let core: (String, [String: Any]) throws -> Any
     private var pendingPermission: [String: UUID] = [:]
     private var permissionErrors: Set<String> = []
+    // What the app may read while the queue is busy with a source, guarded by the lock.
+    private let published = NSLock()
     private var cachedCalendar: [String: Any]?
+    private var photoBrowsing = false
+    private var photoStops = 0
+    private let calendarAccess: () -> String
     private var nextCalendarHistoryAttempt: TimeInterval = 0
     private lazy var historyDevice = SystemMacPhoneDevice()
 
-    init(core: @escaping (String, [String: Any]) throws -> Any) {
+    init(calendarAccess: @escaping () -> String = MacCalendarSource.currentAccess,
+         core: @escaping (String, [String: Any]) throws -> Any) {
+        self.calendarAccess = calendarAccess
         self.core = core
     }
 
@@ -28,6 +35,9 @@ final class MacSystemSources {
     func contactsWrite(_ method: String, _ params: [String: Any]) throws -> Any {
         try queue.sync {
             func text(_ key: String) -> String { params[key] as? String ?? "" }
+            if !["desktop.contacts.capabilities", "desktop.contacts.containers", "desktop.contacts.name"].contains(method) {
+                contactsFreshness.note(nil, uptime: 0)
+            }
             switch method {
             case "desktop.contacts.capabilities":
                 return ["notes": contacts.notesAllowed]
@@ -116,14 +126,14 @@ final class MacSystemSources {
                     permissionErrors.remove(source)
                     return syncPhotos(access: access, refresh: request)
                 }
-                photoBrowsing = false
+                published.withLock { photoBrowsing = false }
                 resetPhotoScan()
                 lastPhotoScan = nil
                 if pendingPermission[source] != nil { return "waiting" }
                 return permissionErrors.contains(source) && access == "needs_access" ? "permission_error" : access
             }
             if access != "ready" {
-                if !isContacts { cachedCalendar = nil }
+                if isContacts { contactsFreshness.note(nil, uptime: 0) } else { publishCalendar(nil) }
                 if access == "denied" {
                     _ = try? core(method + ".device_state", ["network": source, "state": "off"])
                 }
@@ -132,15 +142,22 @@ final class MacSystemSources {
                 return access
             }
             permissionErrors.remove(source)
+            let uptime = ProcessInfo.processInfo.systemUptime
+            let mark = isContacts ? contacts.mark() : nil
+            // A read the user asked for always runs.
+            if isContacts, !request, contactsFreshness.isCurrent(mark, uptime: uptime) { return "ready" }
             do {
                 let snapshot = try isContacts ? contacts.snapshot() : calendar.snapshot(now: Date())
                 _ = try core(method + ".device_sync", snapshot)
-                if !isContacts {
-                    cachedCalendar = snapshot
+                if isContacts {
+                    contactsFreshness.note(mark, uptime: uptime)
+                } else {
+                    publishCalendar(snapshot)
                     syncCalendarHistory()
                 }
                 return "ready"
             } catch {
+                if isContacts { contactsFreshness.note(nil, uptime: 0) }
                 _ = try? core(method + ".device_state", [
                     "network": source, "state": "error", "message": "Could not complete the Mac source read",
                 ])
@@ -174,6 +191,7 @@ final class MacSystemSources {
         if photoCursor == nil, let lastPhotoScan, Date().timeIntervalSince(lastPhotoScan) < 300 {
             return access
         }
+        let stops = published.withLock { photoStops }
         do {
             if photoScanID == nil { photoScanID = UUID() }
             let page = try photos.page(after: photoCursor, limit: 500)
@@ -185,7 +203,8 @@ final class MacSystemSources {
                 "assets": assets, "scan_id": scan.uuidString.lowercased(),
                 "offset": photoOffset, "coverage": coverage,
             ])
-            photoBrowsing = access == "ready"
+            // A stop during this page keeps browsing off.
+            published.withLock { photoBrowsing = access == "ready" && photoStops == stops }
             photoCursor = page["next_cursor"] as? String
             photoOffset += assets.count
             if photoCursor != nil { return access == "limited" ? "limited_catching_up" : "catching_up" }
@@ -205,15 +224,24 @@ final class MacSystemSources {
     }
 
     func stopPhotoBrowsing() {
-        queue.sync {
+        published.withLock {
             photoBrowsing = false
+            photoStops += 1
+        }
+        queue.sync {
+            // A scan that was already waiting for the queue started after the stop above.
+            published.withLock { photoBrowsing = false }
             resetPhotoScan()
             lastPhotoScan = nil
         }
     }
 
     func canBrowsePhotos() -> Bool {
-        queue.sync { photoBrowsing && photos.access() == "ready" }
+        guard MacPhotosSource.currentAccess() == "ready" else { return false }
+        if published.withLock({ photoBrowsing }) { return true }
+        // The first page may be on its way.
+        queue.sync {}
+        return published.withLock { photoBrowsing } && MacPhotosSource.currentAccess() == "ready"
     }
 
     func photoThumbnail(id: String, size: Int) -> String? {
@@ -228,33 +256,45 @@ final class MacSystemSources {
         return result.base64()
     }
 
+    /// Replaces the calendar the app reads; nil without access.
+    func publishCalendar(_ snapshot: [String: Any]?) {
+        published.withLock { cachedCalendar = snapshot }
+    }
+
+    /// The last complete calendar read. Only the first one is waited for: the queue may be busy with
+    /// another source for a long time.
+    private func currentCalendar() throws -> [String: Any] {
+        guard calendarAccess() == "ready" else { throw MacSourceError.denied }
+        if let snapshot = published.withLock({ cachedCalendar }) { return snapshot }
+        queue.sync {}
+        guard calendarAccess() == "ready", let snapshot = published.withLock({ cachedCalendar }) else {
+            throw MacSourceError.denied
+        }
+        return snapshot
+    }
+
     func calendarOccurrences(ids: Set<String>, start: Int64, end: Int64) throws -> [[String: Any]] {
-        try queue.sync {
-            guard calendar.access() == "ready", let cachedCalendar,
-                  let instances = cachedCalendar["instances"] as? [[String: Any]] else { throw MacSourceError.denied }
-            return instances.filter { row in
-                guard let id = row["calendar_id"] as? String, ids.contains(id),
-                      let begin = row["begin"] as? NSNumber, let finish = row["end"] as? NSNumber else { return false }
-                return begin.int64Value < end && max(begin.int64Value + 1, finish.int64Value) > start
-            }
+        guard let instances = try currentCalendar()["instances"] as? [[String: Any]] else { throw MacSourceError.denied }
+        return instances.filter { row in
+            guard let id = row["calendar_id"] as? String, ids.contains(id),
+                  let begin = row["begin"] as? NSNumber, let finish = row["end"] as? NSNumber else { return false }
+            return begin.int64Value < end && max(begin.int64Value + 1, finish.int64Value) > start
         }
     }
 
     func calendarDetails(id: String) throws -> [String: Any] {
-        try queue.sync {
-            guard calendar.access() == "ready", let cachedCalendar,
-                  let instances = cachedCalendar["instances"] as? [[String: Any]],
-                  let instance = instances.first(where: { $0["event_id"] as? String == id }) else {
-                throw MacSourceError.denied
-            }
-            let attendees = cachedCalendar["attendees"] as? [String: [[String: Any]]] ?? [:]
-            let reminders = cachedCalendar["reminders"] as? [String: [Int]] ?? [:]
-            return [
-                "attendees": attendees[id] ?? [],
-                "reminders": reminders[id] ?? [],
-                "self_status": instance["self_status"] as? Int ?? 0,
-            ]
+        let snapshot = try currentCalendar()
+        guard let instances = snapshot["instances"] as? [[String: Any]],
+              let instance = instances.first(where: { $0["event_id"] as? String == id }) else {
+            throw MacSourceError.denied
         }
+        let attendees = snapshot["attendees"] as? [String: [[String: Any]]] ?? [:]
+        let reminders = snapshot["reminders"] as? [String: [Int]] ?? [:]
+        return [
+            "attendees": attendees[id] ?? [],
+            "reminders": reminders[id] ?? [],
+            "self_status": instance["self_status"] as? Int ?? 0,
+        ]
     }
 
     private func number(_ result: Any) throws -> Int64 {

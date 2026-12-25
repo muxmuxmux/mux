@@ -92,3 +92,15 @@ internal suspend fun stagePickedArchive(file: File, open: () -> InputStream): Ar
         if (!complete) file.delete()
     }
 }
+
+/**
+ * Removes the archive drafts of a process Android killed during a transfer, a scheduled run or a
+ * LinkedIn download. A draft is as large as its archive. Those of this process, changed since [processStart], stay.
+ */
+internal fun removeStaleArchiveDrafts(cache: File, processStart: Long) {
+    cache.listFiles().orEmpty().filter {
+        it.lastModified() < processStart && (it.name.startsWith("archive-schedule-") || it.name.startsWith("mux-export-") ||
+            it.name.startsWith("archive-") && it.name.endsWith(".tmp") ||
+            it.name.startsWith("linkedin-archive-") && it.name.endsWith(".zip"))
+    }.forEach { it.deleteRecursively() }
+}

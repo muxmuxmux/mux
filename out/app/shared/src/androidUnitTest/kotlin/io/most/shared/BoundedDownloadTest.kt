@@ -38,6 +38,13 @@ class BoundedDownloadTest {
     }
 
     @Test
+    fun anAddressThatCannotBeFetchedIsNoBody() {
+        for (url in listOf("", "not a url", "nosuchscheme://example.com/a.gif", "mailto:alice@example.com")) {
+            assertNull(httpGet(url), url)
+        }
+    }
+
+    @Test
     fun oversizedBodyIsAbandonedNearTheLimit() {
         val limit = 5 * MiB
         val endless = Endless()

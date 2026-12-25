@@ -575,6 +575,9 @@ func (s *Server) serveRepo(w http.ResponseWriter, r *http.Request, repo, rest st
 			_ = json.Unmarshal(body, &in)
 			s.nextID++
 			c := &Comment{ID: s.nextID, NodeID: fmt.Sprintf("C_%d", s.nextID), User: "Matus", Body: in.Body, CreatedAt: time.Now()}
+			if s.Login != "" {
+				c.User = s.Login
+			}
 			t.Comments = append(t.Comments, c)
 			writeJSON(w, 201, commentJSON(c))
 			return
@@ -653,6 +656,9 @@ func (s *Server) serveGraphQL(w http.ResponseWriter, body []byte) {
 			if fmt.Sprintf("D_%d", t.Number) == in.Variables["id"] {
 				s.nextID++
 				c := &Comment{ID: s.nextID, NodeID: fmt.Sprintf("DC_%d", s.nextID), User: "Matus", Body: fmt.Sprint(in.Variables["body"]), CreatedAt: time.Now()}
+				if s.Login != "" {
+					c.User = s.Login
+				}
 				t.Comments = append(t.Comments, c)
 				writeJSON(w, 200, map[string]any{"data": map[string]any{"addDiscussionComment": map[string]any{"comment": gqlComment(c)}}})
 				return

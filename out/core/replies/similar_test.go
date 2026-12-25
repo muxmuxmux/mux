@@ -100,6 +100,39 @@ func TestSimilarRegressionLearnsLabels(t *testing.T) {
 	}
 }
 
+// Adding answered messages trains nothing until the regression is asked, and it then answers as if
+// it had learned each one as it came.
+func TestRegressionLearnsOnlyWhenUsed(t *testing.T) {
+	s, online := NewSimilar(), newSoftmax()
+	e := Lexical{}
+	groups := map[string]bool{"welcome": true, "omw": true}
+	v := e.Embed("thanks so much")
+	add := func(id, text, label string) {
+		ex := Example{NativeID: id, Vec: e.Embed(text), Label: label, Features: []string{FNoQ}}
+		s.Add(ex)
+		online.learn(ex)
+	}
+	check := func() {
+		t.Helper()
+		got, want := s.Regression(v, []string{FNoQ}, groups), online.predict(v, []string{FNoQ}, groups)
+		for label, p := range want {
+			if got[label] != p {
+				t.Fatalf("regression = %v, want %v", got, want)
+			}
+		}
+	}
+	add("$1", "thank you so much", "welcome")
+	add("$2", "where are you now", "omw")
+	s.Vote(v, "", groups)
+	if len(s.reg.w) != 0 {
+		t.Fatal("the unused regression was trained")
+	}
+	check()
+	add("$3", "thank you", "welcome")
+	check()
+	check()
+}
+
 func TestReplayWithSimilarMessages(t *testing.T) {
 	sents := similarHistory()
 	plain := Calibrate(sents, 60*24*time.Hour, 20, 5, []float64{0.3}, []float64{0}, 5)

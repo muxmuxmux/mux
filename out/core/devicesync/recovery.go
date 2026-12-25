@@ -7,7 +7,48 @@ import (
 	"time"
 )
 
-const peerAddressLifetime = 3 * pollInterval
+const (
+	peerAddressLifetime = 3 * pollInterval
+	maxRetryDelay       = 10 * time.Minute
+)
+
+// peerRetry spaces the scheduled checks of a peer whose TCP connection keeps failing to open. It
+// holds wall-clock times, because the monotonic clock stops while the device sleeps.
+type peerRetry struct {
+	delay time.Duration
+	at    time.Time
+}
+
+func (r *peerRetry) failed(now time.Time) {
+	r.delay = min(max(2*r.delay, pollInterval), maxRetryDelay)
+	// A failed check ends after the tick that started it. Half an interval of slack keeps the
+	// next one on its own tick.
+	r.at = now.Round(0).Add(r.delay - pollInterval/2)
+}
+
+func (r peerRetry) due(now time.Time) bool {
+	wait := r.at.Sub(now.Round(0))
+	// A longer wait than any delay means the clock was set back.
+	return wait <= 0 || wait > maxRetryDelay
+}
+
+func (n *Node[T]) queueDuePeersLocked(now time.Time) {
+	for id, peer := range n.peers {
+		if peer.retry.due(now) {
+			n.queueLocked(id, false)
+		}
+	}
+}
+
+// RetryUnreachable returns every peer to the usual schedule. The host calls it when a route may
+// have come back: the user opened the app or the network changed.
+func (n *Node[T]) RetryUnreachable() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, peer := range n.peers {
+		peer.retry = peerRetry{}
+	}
+}
 
 type observedPeerAddress struct {
 	address string

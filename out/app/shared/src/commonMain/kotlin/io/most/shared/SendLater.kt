@@ -163,8 +163,12 @@ suspend fun Api.scheduleSendNow(id: Long): ScheduledSend =
 internal fun sendPickerDateMillis(startMillis: Long, zone: String): Long =
     zoneParts(startMillis, zone).epochDay * 86_400_000L
 
+/** The hour and minute the time picker starts on: those of the time being changed, or 9:00 for a new one. */
+internal fun sendPickerClock(initialMillis: Long?, zone: String): Pair<Int, Int> =
+    initialMillis?.let { zoneParts(it, zone) }?.let { it.hour to it.minute } ?: (9 to 0)
+
 /**
- * Picks a date and then a time. [onPicked] gets the local time in milliseconds; a time in the past
+ * Picks a date and then a time, starting from [initialMillis]. [onPicked] gets the local time in milliseconds; a time in the past
  * is refused.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -188,7 +192,8 @@ fun SendTimePicker(
             dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         ) { DatePicker(dateState) }
     } else {
-        val timeState = rememberTimePickerState(initialHour = 9, initialMinute = 0)
+        val clock = remember { sendPickerClock(initialMillis, localZoneId()) }
+        val timeState = rememberTimePickerState(initialHour = clock.first, initialMinute = clock.second)
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Send at") },

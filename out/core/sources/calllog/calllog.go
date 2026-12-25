@@ -393,20 +393,22 @@ func duration(sec int) string {
 }
 
 func removeMissing(ctx context.Context, st *store.Store, keep map[string]bool) (int, error) {
-	rows, err := st.DB.QueryContext(ctx, `SELECT id, native_id FROM most_item WHERE account_id = ? AND native_id LIKE ?`, AccountID, nativePrefix+"%")
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, native_id FROM most_item WHERE account_id = ? AND native_id LIKE ?`, AccountID, nativePrefix+"%")
 	if err != nil {
 		return 0, err
 	}
 	var gone []int64
+	convs := map[int64]bool{}
 	for rows.Next() {
-		var id int64
+		var id, conv int64
 		var native string
-		if err = rows.Scan(&id, &native); err != nil {
+		if err = rows.Scan(&id, &conv, &native); err != nil {
 			rows.Close()
 			return 0, err
 		}
 		if !keep[native] {
 			gone = append(gone, id)
+			convs[conv] = true
 		}
 	}
 	rows.Close()
@@ -417,6 +419,11 @@ func removeMissing(ctx context.Context, st *store.Store, keep map[string]bool) (
 	}
 	if len(gone) > 0 {
 		if _, err = st.DeleteEmptyConversations(ctx, AccountID); err != nil {
+			return len(gone), err
+		}
+	}
+	for conv := range convs {
+		if err = st.RefreshConversationActivity(ctx, conv); err != nil {
 			return len(gone), err
 		}
 	}

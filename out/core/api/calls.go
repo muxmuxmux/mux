@@ -298,8 +298,14 @@ func (c *Core) onCallEvent(e networks.CallEvent) {
 	switch e.Kind {
 	case "accept":
 		// Answered, on the phone or another device: the call goes on there, so stop ringing.
+		unmatched := key == ringKey(accountID, "") && !ring.accepted
 		ring.accepted = true
 		c.calls.mu.Unlock()
+		if unmatched {
+			// No call ID leads to a ring whose offer was not seen: stop it by its conversation.
+			c.publish(map[string]any{"type": "call.stopped", "conversation_id": ring.convID, "account_id": accountID, "state": "answered"})
+			return
+		}
 		c.stopRinging(accountID, e.CallID, "answered")
 		return
 	case "reject":

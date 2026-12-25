@@ -56,7 +56,11 @@ func (e *Engine) RefreshSuggestions(ctx context.Context) error {
 		excluded = e.DiscoveryExcluded(ctx)
 	}
 	decisions := group(snap.members, snap.ops)
-	e.suggestions = e.suggest(ctx, snap, decisions, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	suggestions, err := e.suggest(ctx, snap, decisions, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	if err != nil {
+		return err
+	}
+	e.suggestions = suggestions
 	e.groupSuggestions = possibleGroupSuggestions(all, eligible, membership, personOf, selfPeople, anchors, apart, dismissed)
 	return nil
 }
@@ -129,7 +133,10 @@ func (e *Engine) viewSuggestionsLocked(ctx context.Context, excluded ...map[int6
 	}
 	profile, _ := ctx.Value(nearbyProfileKey{}).(string)
 	snap.uncappedPairs = e.scopesContactSuggestions(profile)
-	suggestions := e.suggest(ctx, snap, group(snap.members, snap.ops), plans, hidden, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	suggestions, err := e.suggest(ctx, snap, group(snap.members, snap.ops), plans, hidden, settings.PeopleMode == store.PeopleSuggestionsStrict)
+	if err != nil {
+		return nil, err
+	}
 	if snap.uncappedPairs {
 		suggestions, err = e.filterContactSuggestions(ctx, profile, suggestions)
 		if err != nil {

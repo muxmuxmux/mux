@@ -34,8 +34,9 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
     private val power = context.getSystemService(PowerManager::class.java)
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
-    private val reports = Channel<Pair<String, Boolean>>(Channel.CONFLATED)
-    private val networks = DefaultNetworkChanges<Network>()
+    private val reports = Channel<Unit>(Channel.CONFLATED)
+    private val pending = PendingDeviceReport()
+    private val networks = DefaultNetworkChanges<Network>(connectivity.activeNetwork)
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -95,7 +96,8 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
         runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
             .onFailure { Log.w(TAG, "No network callback", it) }
         scope.launch {
-            for ((reason, wake) in reports) {
+            for (signal in reports) {
+                val (reason, wake) = pending.take() ?: continue
                 send(reason, wake)
                 // Bursts (a network handover fires several callbacks) collapse into one report.
                 delay(1500)
@@ -132,19 +134,11 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
     }
 
     private fun report(reason: String, wake: Boolean) {
-        // A conflated channel keeps only the newest report; a pending wake request is not lost to a
-        // later report that does not wake.
-        val pendingWake = pending?.second == true
-        val next = reason to (wake || pendingWake)
-        pending = next
-        reports.trySend(next)
+        pending.put(reason, wake)
+        reports.trySend(Unit)
     }
 
-    @Volatile
-    private var pending: Pair<String, Boolean>? = null
-
     private fun send(reason: String, wake: Boolean) {
-        pending = null
         val lock = if (wake) power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "most:wake-check").apply {
             setReferenceCounted(false)
             acquire(WAKE_LOCK_MS)
@@ -213,17 +207,34 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
 }
 
 /**
- * Which default-network callbacks are a change of network, for the wake check. The first callback
- * only reports the network the service started on. Every later one that names another network than
- * the current one is a change, and so is the network that comes back after the phone had none.
+ * The report waiting to be sent: the newest reason, waking when any report since the last [take]
+ * asked to wake. Reports come from the main thread and the network callback's thread.
  */
-internal class DefaultNetworkChanges<N : Any> {
-    private var reported = false
-    private var current: N? = null
+internal class PendingDeviceReport {
+    private var pending: Pair<String, Boolean>? = null
+
+    @Synchronized fun put(reason: String, wake: Boolean) {
+        pending = reason to (wake || pending?.second == true)
+    }
+
+    @Synchronized fun take(): Pair<String, Boolean>? {
+        val next = pending
+        pending = null
+        return next
+    }
+}
+
+/**
+ * Which default-network callbacks are a change of network, for the wake check. The first callback
+ * names the network the service started on, [started], and is no change. Every callback that names
+ * another network than the current one is a change, and so is the first network after the phone had
+ * none, also when it had none at the start.
+ */
+internal class DefaultNetworkChanges<N : Any>(started: N?) {
+    private var current: N? = started
 
     fun available(network: N): Boolean {
-        val changed = reported && current != network
-        reported = true
+        val changed = current != network
         current = network
         return changed
     }

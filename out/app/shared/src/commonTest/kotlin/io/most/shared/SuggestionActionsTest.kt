@@ -13,6 +13,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -58,6 +59,23 @@ class SuggestionActionsTest {
         val revoked = SuggestionsState(this, badgeScope.profileId, badgeScope.activeProfileId)
         revoked.seed(api)
         assertEquals(0, revoked.count)
+    }
+
+    @Test
+    fun aCountWhoseDataKeepsChangingFailsInsteadOfReadingZero() = runTest {
+        lateinit var api: Api
+        val core = TestCore { method ->
+            when (method) {
+                "people.clusters" -> {
+                    api.suggestionReads.invalidate()
+                    """[{"id":"people","persons":[{"id":1},{"id":2}]}]"""
+                }
+                "groups.suggestions" -> "[]"
+                else -> error(method)
+            }
+        }
+        api = Api(core)
+        assertFailsWith<CoreError> { api.suggestionCardCount(SuggestionScope(EverythingProfileId, GlobalProfileId)) }
     }
 
     @Test

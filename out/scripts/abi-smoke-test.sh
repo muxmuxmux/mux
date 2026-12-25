@@ -3,7 +3,11 @@
 # and drives them from a JVM. No network logins happen (no accounts exist in the temp data dir).
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK=${1:-$(mktemp -d)}
+WORK=${1:-}
+if [ -z "$WORK" ]; then
+  WORK=$(mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT
+fi
 mkdir -p "$WORK/lib" "$WORK/classes" "$WORK/data"
 JAVA_HOME=${JAVA_HOME:-$(/usr/libexec/java_home)}
 

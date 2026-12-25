@@ -113,3 +113,84 @@ func TestColocationSources(t *testing.T) {
 		}
 	}
 }
+
+// TestSuggestionsForAgreesWithEachPersonsList: the viewer's people for a photo are those whose own
+// lists hold it, at the edges of the sightings' times too.
+func TestSuggestionsForAgreesWithEachPersonsList(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	importBytes(t, st, "takeout-ag-001.tgz", tgz(t, library()))
+	_ = st.UpsertAccount(ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"})
+	eve, _, err := st.EnsureIdentity(ctx, "whatsapp", "eve", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid, _, _ := st.EnsureConversation(ctx, "dm1", "whatsapp:1", "dm")
+	at := t2019 * 1000
+	for i, it := range []*store.Item{
+		{Kind: "event", TS: at, Payload: []byte(fmt.Sprintf(`{"start":%d,"end":%d,"location":"Vienna"}`, at, at+3600_000))},
+		{Kind: "message", TS: at, Payload: []byte(`{"msgtype":"m.location","body":"Location","geo_uri":"geo:48.2085,16.3721"}`)},
+	} {
+		it.AccountID, it.ConversationID, it.NativeID, it.SenderIdentityID = "whatsapp:1", cid, fmt.Sprintf("it%d", i), &eve
+		if _, err = st.InsertItem(ctx, it, false); err != nil {
+			t.Fatal(err)
+		}
+		if err = st.AddItemIdentity(ctx, it.ID, eve, "attendee"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = people.NewEngine(st).Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var photos []DevicePhoto
+	const hour = 3600_000
+	for i, d := range []int64{-3*hour - 1, -3 * hour, -2*hour - 1, -2 * hour, -hour - 1, -hour, 0, 2 * hour, 2*hour + 1, 3 * hour, 4 * hour, 4*hour + 1, 30 * hour} {
+		photos = append(photos, DevicePhoto{ID: fmt.Sprintf("i%d", i), URI: fmt.Sprintf("content://media/%d", i), Taken: at + d, HasGeo: true, Lat: vienna, Lon: viennaLon})
+	}
+	photos = append(photos, DevicePhoto{ID: "i99", URI: "content://media/99", Taken: at})
+	if _, err = DeviceAdd(ctx, st, photos, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[int64]string{}
+	rows, err := st.DB.Query(`SELECT id FROM most_person`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		list, err := Suggestions(ctx, st, id, 100, time.UTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range list {
+			if want[s.Photo.URI] == nil {
+				want[s.Photo.URI] = map[int64]string{}
+			}
+			want[s.Photo.URI][id] = s.Reason
+		}
+	}
+	if len(want) < 9 {
+		t.Fatalf("suggestions for %d photos only", len(want))
+	}
+	for _, p := range photos {
+		list, err := SuggestionsFor(ctx, st, p.URI, time.UTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[int64]string{}
+		for _, s := range list {
+			got[s.PersonID] = s.Reason
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want[p.URI]) {
+			t.Errorf("%s: %v, want %v", p.URI, got, want[p.URI])
+		}
+	}
+}

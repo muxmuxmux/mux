@@ -1,7 +1,11 @@
 package graph
 
 import (
+	"context"
 	"fmt"
+	"maps"
+	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -363,5 +367,86 @@ func TestBulkMailDoesNotCreateGraphRelationships(t *testing.T) {
 	f.g.MainChanged()
 	if c := mustConn(t, f, alice, "Bob"); c.Line != "1 email together" {
 		t.Fatalf("regular mail no longer establishes an edge: %+v", c)
+	}
+}
+
+// pairwiseCommunities is the merging communities describes, written plainly: every pair of linked
+// communities is compared before each merge.
+func pairwiseCommunities(nodes []int64, edges map[pair]*edge, resolution float64) map[int64]int64 {
+	total := 0.0
+	for _, e := range orderedEdges(edges) {
+		total += e.weight
+	}
+	share, a, members := map[pair]float64{}, map[int64]float64{}, map[int64][]int64{}
+	for _, id := range nodes {
+		members[id] = []int64{id}
+	}
+	for _, e := range orderedEdges(edges) {
+		w := e.weight / (2 * total)
+		share[pairOf(e.a, e.b)] += w
+		a[e.a] += w
+		a[e.b] += w
+	}
+	for {
+		var merge pair
+		best := 0.0
+		for k, w := range share {
+			dq := 2 * (w - resolution*a[k.a]*a[k.b])
+			if dq > best || (dq == best && (k.a < merge.a || (k.a == merge.a && k.b < merge.b))) {
+				merge, best = k, dq
+			}
+		}
+		if best <= 1e-12 {
+			break
+		}
+		delete(share, merge)
+		for _, other := range nodes {
+			k := pairOf(merge.b, other)
+			if w, ok := share[k]; ok {
+				delete(share, k)
+				share[pairOf(merge.a, other)] += w
+			}
+		}
+		a[merge.a] += a[merge.b]
+		members[merge.a] = append(members[merge.a], members[merge.b]...)
+		delete(members, merge.b)
+	}
+	label := map[int64]int64{}
+	for _, ms := range members {
+		for _, m := range ms {
+			label[m] = slices.Min(ms)
+		}
+	}
+	return label
+}
+
+// TestCommunitiesMergeTheBestPairEachTime: keeping each community's best partner gives the circles
+// that comparing every pair before each merge gives, ties included.
+func TestCommunitiesMergeTheBestPairEachTime(t *testing.T) {
+	for seed := int64(1); seed <= 60; seed++ {
+		rng := rand.New(rand.NewSource(seed))
+		nodes := make([]int64, 5+rng.Intn(40))
+		for i := range nodes {
+			nodes[i] = int64(i + 1)
+		}
+		edges := map[pair]*edge{}
+		for range len(nodes) * (1 + rng.Intn(4)) {
+			k := pairOf(nodes[rng.Intn(len(nodes))], nodes[rng.Intn(len(nodes))])
+			if k.a != k.b {
+				edges[k] = &edge{a: k.a, b: k.b, weight: float64(1+rng.Intn(3)) / 2} // few weights, so many ties
+			}
+		}
+		if len(edges) == 0 {
+			continue
+		}
+		for _, resolution := range []float64{0.5, 1, 2} {
+			got, err := communities(context.Background(), nodes, edges, resolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := pairwiseCommunities(nodes, edges, resolution); !maps.Equal(got, want) {
+				t.Fatalf("seed %d, resolution %v: %v, want %v", seed, resolution, got, want)
+			}
+		}
 	}
 }

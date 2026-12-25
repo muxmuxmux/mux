@@ -160,8 +160,9 @@ const (
 func readZipStream(br *bufio.Reader, v Visitor, pos func() int64) error {
 	var hdr [26]byte
 	for {
-		if v.Boundary != nil && pos != nil {
-			v.Boundary(pos())
+		var at int64
+		if pos != nil {
+			at = pos()
 		}
 		var sig uint32
 		if err := binary.Read(br, binary.LittleEndian, &sig); err != nil {
@@ -175,6 +176,10 @@ func readZipStream(br *bufio.Reader, v Visitor, pos func() int64) error {
 			// The central directory follows the last entry; everything after it is skipped.
 			return nil
 		case sigLocal:
+			// Never where the directory starts: a request resumed there gets no entry to read.
+			if v.Boundary != nil && pos != nil {
+				v.Boundary(at)
+			}
 		default:
 			return fmt.Errorf("zip: unexpected record %08x", sig)
 		}
@@ -240,7 +245,7 @@ func readZipStream(br *bufio.Reader, v Visitor, pos func() int64) error {
 				return err
 			}
 			size, data = n, cw.buf
-			if err = skipDescriptor(br, zip64); err != nil {
+			if err = skipDescriptor(br, n, zip64); err != nil {
 				return err
 			}
 		} else {
@@ -286,8 +291,11 @@ func zip64Sizes(extra []byte, needU, needC bool) (usize, csize uint64, ok bool) 
 	return 0, 0, false
 }
 
-// skipDescriptor reads a data descriptor: an optional signature, the CRC and the two sizes.
-func skipDescriptor(br *bufio.Reader, zip64 bool) error {
+// skipDescriptor reads the data descriptor of an entry that inflated to n bytes: an optional
+// signature, the CRC and the two sizes, of 4 bytes each, or 8 (zip64). A writer that learned only
+// at the end that an entry is large did not announce zip64 in its header: 8-byte sizes then show by
+// n standing where they put it, which in the short form is the next record's signature.
+func skipDescriptor(br *bufio.Reader, n int64, zip64 bool) error {
 	head, err := br.Peek(4)
 	if err != nil {
 		return err
@@ -295,12 +303,29 @@ func skipDescriptor(br *bufio.Reader, zip64 bool) error {
 	if binary.LittleEndian.Uint32(head) == sigDescriptor {
 		_, _ = br.Discard(4)
 	}
-	n := 12
-	if zip64 {
-		n = 20
+	size := 12
+	if long, _ := br.Peek(20); zip64 || len(long) == 20 && binary.LittleEndian.Uint64(long[12:]) == uint64(n) {
+		size = 20
 	}
-	_, err = br.Discard(n)
+	_, err = br.Discard(size)
 	return err
+}
+
+var descriptorSig = []byte("PK\x07\x08")
+
+// storedDescriptor is the length of the data descriptor that head starts with when it closes a
+// stored entry of n bytes with that CRC (its sizes 8 bytes each, or 4), or 0.
+func storedDescriptor(head []byte, crc uint32, n int64) int {
+	if !bytes.HasPrefix(head, descriptorSig) || binary.LittleEndian.Uint32(head[4:]) != crc {
+		return 0
+	}
+	if len(head) >= 24 && binary.LittleEndian.Uint64(head[8:]) == uint64(n) && binary.LittleEndian.Uint64(head[16:]) == uint64(n) {
+		return 24
+	}
+	if binary.LittleEndian.Uint32(head[8:]) == uint32(n) && binary.LittleEndian.Uint32(head[12:]) == uint32(n) {
+		return 16
+	}
+	return 0
 }
 
 // scanStored reads a stored entry of unknown length up to its data descriptor: a descriptor
@@ -309,25 +334,28 @@ func scanStored(br *bufio.Reader, keep bool) (int64, []byte, error) {
 	h := crc32.NewIEEE()
 	var n int64
 	var kept []byte
-	var one [1]byte
 	for {
-		head, err := br.Peek(16)
+		head, err := br.Peek(24)
 		if err != nil && len(head) < 16 {
 			return 0, nil, ErrNotStreamable
 		}
-		if binary.LittleEndian.Uint32(head) == sigDescriptor &&
-			binary.LittleEndian.Uint32(head[4:]) == h.Sum32() &&
-			int64(binary.LittleEndian.Uint32(head[8:])) == n&0xffffffff {
-			_, _ = br.Discard(16)
+		if size := storedDescriptor(head, h.Sum32(), n); size > 0 {
+			_, _ = br.Discard(size)
 			return n, kept, nil
 		}
-		b, _ := br.ReadByte()
-		one[0] = b
-		h.Write(one[:])
-		n++
-		if keep && n <= maxSidecar {
-			kept = append(kept, b)
+		// Everything buffered up to the next signature is data; without one, all but the last 3
+		// bytes, which may be the start of one.
+		buf, _ := br.Peek(br.Buffered())
+		end := len(buf) - 3
+		if i := bytes.Index(buf[1:], descriptorSig); i >= 0 {
+			end = i + 1
 		}
+		h.Write(buf[:end])
+		if keep && n < maxSidecar {
+			kept = append(kept, buf[:min(int64(end), maxSidecar-n)]...)
+		}
+		n += int64(end)
+		_, _ = br.Discard(end)
 	}
 }
 

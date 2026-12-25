@@ -84,22 +84,20 @@ func (g *Graph) AllMoments(ctx context.Context) ([]Moment, error) {
 		return nil, err
 	}
 	out := []Moment{}
-	if g.SourceOn(ctx, SourceContacts) {
-		cards, err := g.dateCards(ctx, day0, hidden)
-		if err != nil {
-			return nil, err
+	cards, err := g.dateCards(ctx, day0, hidden)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cards {
+		if c.Day != day0.Format(time.DateOnly) || c.Person == nil {
+			continue
 		}
-		for _, c := range cards {
-			if c.Day != day0.Format(time.DateOnly) || c.Person == nil {
-				continue
-			}
-			line := strings.Replace(c.Line, "Birthday", "Birthday today", 1)
-			if c.Kind != KindBirthday {
-				line += " today"
-			}
-			out = append(out, Moment{PersonID: c.Person.ID, Key: c.Key, Kind: c.Kind, TS: c.TS, Line: line, Source: c.Source,
-				Why: c.Why, Lift: c.Kind == KindBirthday, Actions: []string{"dismiss"}})
+		line := strings.Replace(c.Line, "Birthday", "Birthday today", 1)
+		if c.Kind != KindBirthday {
+			line += " today"
 		}
+		out = append(out, Moment{PersonID: c.Person.ID, Key: c.Key, Kind: c.Kind, TS: c.TS, Line: line, Source: c.Source,
+			Why: c.Why, Lift: c.Kind == KindBirthday, Actions: []string{"dismiss"}})
 	}
 	momentSourcesMu.Lock()
 	srcs := append([]MomentSource(nil), momentSources...)
@@ -382,57 +380,82 @@ func (g *Graph) NextNotifyDue(ctx context.Context) int64 {
 	return at.UnixMilli()
 }
 
+// noticeTTL is how long an answer about a day is kept while Graph's own data stays the same: the
+// phone calendar, which says who visits, changes without it.
+const noticeTTL = time.Hour
+
 type noticeCache struct {
-	gen  int64
-	days map[string]bool
+	gen               int64
+	at                time.Time
+	birthdays, inTown bool // the switches the answers are for
+	days              map[string]bool
 }
 
-// hasNoticeOn reports whether a day has a birthday (or, today, a visitor) to announce, cached
-// until Graph's data changes.
+// hasNoticeOn reports whether a day has a birthday or a visitor to announce at its time, cached
+// until Graph's data or the switches change, and for an hour at most.
 func (g *Graph) hasNoticeOn(ctx context.Context, day time.Time) bool {
 	key := day.Format(time.DateOnly)
 	gen := g.gen.Load()
+	now := g.now().In(g.loc())
+	birthdays, inTown := g.NotifyBirthdays(ctx), g.NotifyInTown(ctx)
 	g.noticeMu.Lock()
-	if c := g.notices; c != nil && c.gen == gen {
-		if v, ok := c.days[key]; ok {
-			g.noticeMu.Unlock()
-			return v
-		}
+	c := g.notices
+	if c == nil || c.gen != gen || c.birthdays != birthdays || c.inTown != inTown || now.Sub(c.at) >= noticeTTL || now.Before(c.at) {
+		c = &noticeCache{gen: gen, at: now, birthdays: birthdays, inTown: inTown, days: map[string]bool{}}
+		g.notices = c
 	}
+	found, ok := c.days[key]
 	g.noticeMu.Unlock()
-	loc := g.loc()
-	now := g.now().In(loc)
-	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	found := false
-	if g.NotifyBirthdays(ctx) {
-		if hidden, err := g.hiddenAnchors(ctx); err == nil {
-			if cards, err := g.dateCards(ctx, day0, hidden); err == nil {
-				for _, c := range cards {
-					if c.Kind == KindBirthday && c.Day == key {
-						found = true
-						break
-					}
-				}
-			}
-		}
+	if ok {
+		return found
 	}
-	if !found && g.NotifyInTown(ctx) && key == day0.Format(time.DateOnly) {
-		if ms, err := g.AllMoments(ctx); err == nil {
-			for _, m := range ms {
-				if m.Kind == KindInTown {
-					found = true
-					break
-				}
-			}
-		}
+	found, err := g.noticeOn(ctx, now, day, birthdays, inTown)
+	if err != nil {
+		return false // not known: asked again next time
 	}
 	g.noticeMu.Lock()
-	if g.notices == nil || g.notices.gen != gen {
-		g.notices = &noticeCache{gen: gen, days: map[string]bool{}}
-	}
-	g.notices.days[key] = found
+	c.days[key] = found
 	g.noticeMu.Unlock()
 	return found
+}
+
+// noticeOn looks for a birthday or a visitor on a day, leaving out the ones the user dismissed.
+func (g *Graph) noticeOn(ctx context.Context, now, day time.Time, birthdays, inTown bool) (bool, error) {
+	hidden, err := g.hiddenAnchors(ctx)
+	if err != nil {
+		return false, err
+	}
+	states, err := g.signalStates(ctx)
+	if err != nil {
+		return false, err
+	}
+	key := day.Format(time.DateOnly)
+	announced := func(cards []Card, kind string) bool {
+		for _, c := range cards {
+			if c.Kind == kind && c.Day == key && !states[c.Key].hides(day.UnixMilli(), 0) {
+				return true
+			}
+		}
+		return false
+	}
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if birthdays {
+		cards, err := g.dateCards(ctx, day0, hidden)
+		if err != nil {
+			return false, err
+		}
+		if announced(cards, KindBirthday) {
+			return true, nil
+		}
+	}
+	if inTown {
+		visitors, _, err := g.nearbyCards(ctx, day0, now, hidden)
+		if err != nil {
+			return false, err
+		}
+		return announced(visitors, KindInTown), nil
+	}
+	return false, nil
 }
 
 // BirthdayNotice is one birthday to announce.
@@ -474,8 +497,9 @@ func (g *Graph) PendingBirthdays(ctx context.Context) ([]BirthdayNotice, string,
 	if now.Hour() < notifyHour || now.Hour() >= notifyLast {
 		return nil, "", nil
 	}
-	if done, _ := metaGet(ctx, db, "notify/day"); done == today {
-		return nil, "", nil
+	// A mark that cannot be read is not a day without one, which would announce it twice.
+	if done, err := metaGet(ctx, db, "notify/day"); err != nil || done == today {
+		return nil, "", err
 	}
 	moments, err := g.AllMoments(ctx)
 	if err != nil {

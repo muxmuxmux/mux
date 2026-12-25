@@ -28,18 +28,21 @@ internal actual suspend fun <T> withPreparedAttachment(
 ): T {
     var scratch: File? = null
     try {
-        val prepared = withTimeoutOrNull(180_000) {
-            outboundMediaWorker.withLock {
-                withContext(Dispatchers.IO) {
-                    prepareAttachment(file, kind, limits, videoThumbnail) {
-                        scratch ?: outboundMediaScratch().also { scratch = it }
+        val prepared = try {
+            withTimeoutOrNull(180_000) {
+                outboundMediaWorker.withLock {
+                    withContext(Dispatchers.IO) {
+                        prepareAttachment(file, kind, limits, videoThumbnail) {
+                            scratch ?: outboundMediaScratch().also { scratch = it }
+                        }
                     }
                 }
-            }
-        } ?: throw CoreError("Preparing this attachment took too long. Choose a smaller file.")
+            } ?: throw CoreError("Preparing this attachment took too long. Choose a smaller file.")
+        } catch (_: IOException) {
+            throw CoreError("Mux couldn’t read or prepare the attachment. Choose an accessible file and try again.")
+        }
+        // A failure from here on is the send's own: its outcome may be unknown, so it keeps its error.
         return submit(prepared)
-    } catch (_: IOException) {
-        throw CoreError("Mux couldn’t read or prepare the attachment. Choose an accessible file and try again.")
     } finally {
         scratch?.let { directory ->
             withContext(NonCancellable + Dispatchers.IO) { removeMediaScratch(directory.toPath()) }

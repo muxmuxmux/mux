@@ -87,8 +87,8 @@ func (l *Live) withAvatarPreviews(ctx context.Context, res Result, slots chan st
 }
 
 func (l *Live) claimSearchAvatar(ctx context.Context, account, network string) bool {
-	l.state.Lock()
-	defer l.state.Unlock()
+	stateMu.Lock()
+	defer stateMu.Unlock()
 	now := l.now()
 	st, err := LoadState(ctx, l.Store, account, network)
 	if err != nil || st.BackingOff(now) || st.UsedToday(now, searchAvatarUsage) >= searchAvatarPerDay {
@@ -99,6 +99,10 @@ func (l *Live) claimSearchAvatar(ctx context.Context, account, network string) b
 }
 
 func (l *Live) searchAvatarBackoff(ctx context.Context, account, network string, err error) bool {
+	if ctx.Err() != nil && !stopsAccount(err) {
+		return false
+	}
+	ctx = context.WithoutCancel(ctx)
 	var delay *RateLimitError
 	err = Classify(err)
 	// Store only the error class and wait. A connector error may contain a signed image URL.
@@ -114,8 +118,8 @@ func (l *Live) searchAvatarBackoff(ctx context.Context, account, network string,
 	default:
 		return false
 	}
-	l.state.Lock()
-	defer l.state.Unlock()
+	stateMu.Lock()
+	defer stateMu.Unlock()
 	if st, loadErr := LoadState(ctx, l.Store, account, network); loadErr == nil && st.Fail(l.now(), err) {
 		_ = st.Save(ctx, l.Store, account)
 	}

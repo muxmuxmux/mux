@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -260,5 +262,60 @@ func TestDeferredPersonMultiSendUsesOneSnapshotAcrossBinding(t *testing.T) {
 	retry.ID, retry.ConversationID, retry.NativeID = 0, alternate, "alternate-attempt"
 	if _, err := s.InsertItem(WithBlastRecipient(ctx, lane.ID), &retry, false); err == nil {
 		t.Fatal("the already bound chat was silently replaced with another same-account chat")
+	}
+}
+
+// A page with many sends reads the profile's accounts once, not once per send: each read loads the
+// whole profile membership.
+func TestPersonTimelineReadsProfileAccountsOnce(t *testing.T) {
+	ctx := context.Background()
+	rec := &planRecorder{dsn: "file:" + filepath.Join(t.TempDir(), "most.db") + "?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000"}
+	db := sql.OpenDB(rec)
+	defer db.Close()
+	s := New(db)
+	if err := s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertAccount(ctx, &Account{ID: "gmessages:fixture", Kind: "chat", Network: "gmessages"}); err != nil {
+		t.Fatal(err)
+	}
+	person := int64(7)
+	if _, err := db.ExecContext(ctx, `INSERT INTO most_person (id, display_name) VALUES (?, 'Alice')`, person); err != nil {
+		t.Fatal(err)
+	}
+	identity, _, err := s.EnsureIdentity(ctx, "androidcontacts", "device/fixture", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, person, identity); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AddIdentityKey(ctx, identity, "phone", "+16135550101"); err != nil {
+		t.Fatal(err)
+	}
+	membershipReads := func(sends int) int {
+		t.Helper()
+		if _, err := s.CreatePersonMultiSend(ctx, PersonMultiSendOwner{PersonID: person, ProfileID: GlobalProfile}, fmt.Sprintf("send:%d", sends), "Shared text",
+			[]*BroadcastRecipient{{AddressRoute: "phone:fixture", Network: "gmessages", FrozenAccountID: "gmessages:fixture",
+				Name: "+16135550101", ProfileID: GlobalProfile, PersonID: &person}}); err != nil {
+			t.Fatal(err)
+		}
+		rec.take()
+		page, err := s.ScopedPersonTimeline(ctx, person, GlobalProfile, TimelineQuery{})
+		if err != nil || len(page) != sends {
+			t.Fatalf("%d entries, %v; want %d sends", len(page), err, sends)
+		}
+		reads := 0
+		for _, query := range rec.take() {
+			if strings.Contains(query, "FROM most_profile_member") {
+				reads++
+			}
+		}
+		return reads
+	}
+	one := membershipReads(1)
+	membershipReads(2)
+	if three := membershipReads(3); one == 0 || three != one {
+		t.Fatalf("%d membership reads for 3 sends, %d for 1", three, one)
 	}
 }

@@ -65,6 +65,13 @@ func (e *Engine) notePictures(ctx context.Context, id int64, s *source) {
 	if !s.authed || s.domain == "" && len(s.pics) == 0 {
 		return
 	}
+	e.keepPictures(ctx, id, s)
+	e.refreshPictures(ctx, id)
+}
+
+func (e *Engine) keepPictures(ctx context.Context, id int64, s *source) {
+	e.picMu.Lock()
+	defer e.picMu.Unlock()
 	p := e.picturesOf(ctx, id)
 	if p.Domain == "" {
 		p.Domain = s.domain
@@ -100,7 +107,36 @@ func (e *Engine) notePictures(ctx context.Context, id int64, s *source) {
 		p.Pics = append(p.Pics, x)
 	}
 	_ = e.st().SetSourceStateJSON(ctx, AccountID, picturesKey(id), p)
-	e.refreshPictures(ctx, id)
+}
+
+// mergePictures adds another row's pictures to keep's, for a merge.
+func (e *Engine) mergePictures(ctx context.Context, keep, other int64) {
+	e.picMu.Lock()
+	defer e.picMu.Unlock()
+	o := e.picturesOf(ctx, other)
+	if len(o.Pics) == 0 && o.Domain == "" {
+		return
+	}
+	p := e.picturesOf(ctx, keep)
+	if p.Domain == "" {
+		p.Domain = o.Domain
+	}
+	have := map[string]bool{}
+	key := func(x picture) string {
+		if x.URL != "" {
+			return x.URL
+		}
+		return x.CID + "|" + x.Source
+	}
+	for _, x := range p.Pics {
+		have[key(x)] = true
+	}
+	for _, x := range o.Pics {
+		if len(p.Pics) < 2*trk.MaxPictures && !have[key(x)] {
+			p.Pics = append(p.Pics, x)
+		}
+	}
+	_ = e.st().SetSourceStateJSON(ctx, AccountID, picturesKey(keep), p)
 }
 
 // samePicture is the index of a kept picture at the same address but for its query, -1 for none.
@@ -131,38 +167,62 @@ func (e *Engine) FetchPictures(ctx context.Context, allow func(native, sender st
 		if _, err := fmt.Sscan(strings.TrimPrefix(k, "pics/"), &id); err != nil {
 			continue
 		}
-		p := e.picturesOf(ctx, id)
-		dirty := false
-		for i := range p.Pics {
-			x := &p.Pics[i]
+		// Each address read, with its stored picture; "" is a failure.
+		read := map[string]string{}
+		for _, x := range e.picturesOf(ctx, id).Pics {
 			if !x.due() || budget <= 0 || !allow(x.Source, x.Sender) {
 				continue
 			}
 			budget--
-			dirty = true
 			data, err := get(ctx, x.URL)
+			if ctx.Err() != nil {
+				break // stopped, not failed: the picture stays due
+			}
+			blob := ""
 			if err == nil {
 				// Kept only once it reads as a picture, here or (AVIF, HEIC) on the phone.
 				if _, perr := trk.Picture([][]byte{data}); perr == nil || trk.PlatformOnly(data) {
-					x.Blob, err = e.o.PutBlob(data)
-				} else {
-					err = perr
+					if blob, err = e.o.PutBlob(data); err != nil {
+						blob = ""
+					}
 				}
 			}
-			if err != nil {
-				x.Failed, x.FailedAt = true, fetchVersion
-			} else {
-				x.Failed, x.FailedAt = false, 0
-			}
+			read[x.URL] = blob
 		}
-		if dirty {
-			_ = e.st().SetSourceStateJSON(ctx, AccountID, picturesKey(id), p)
-			if e.refreshPictures(ctx, id) {
-				changed++
-			}
+		if e.keepRead(ctx, id, read) && e.refreshPictures(ctx, id) {
+			changed++
 		}
 	}
 	return changed
+}
+
+// keepRead records the fetched pictures in a row's pictures as they are now, which an email read
+// during the fetch may have added to. It reports whether any was recorded.
+func (e *Engine) keepRead(ctx context.Context, id int64, read map[string]string) bool {
+	if len(read) == 0 {
+		return false
+	}
+	e.picMu.Lock()
+	defer e.picMu.Unlock()
+	p := e.picturesOf(ctx, id)
+	dirty := false
+	for i := range p.Pics {
+		x := &p.Pics[i]
+		blob, ok := read[x.URL]
+		if !ok || !x.due() {
+			continue
+		}
+		dirty = true
+		if x.Blob = blob; blob == "" {
+			x.Failed, x.FailedAt = true, fetchVersion
+		} else {
+			x.Failed, x.FailedAt = false, 0
+		}
+	}
+	if dirty {
+		_ = e.st().SetSourceStateJSON(ctx, AccountID, picturesKey(id), p)
+	}
+	return dirty
 }
 
 // PendingPictures counts the remote pictures not yet read, for the poll.
@@ -269,6 +329,8 @@ func (e *Engine) setPicture(ctx context.Context, id int64) bool {
 	if err != nil || r == nil || !pictureKind(r.kind) {
 		return false
 	}
+	e.picMu.Lock()
+	defer e.picMu.Unlock()
 	p := e.picturesOf(ctx, id)
 	blobs := e.blobsOf(ctx, id)
 	domain := p.Domain

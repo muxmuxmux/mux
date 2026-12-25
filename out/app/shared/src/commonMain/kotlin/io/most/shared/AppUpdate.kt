@@ -382,14 +382,32 @@ class AppUpdater(
     suspend fun install() {
         if (!enabled) return
         mutex.withLock {
+            // The button stays up while the file is verified: a second tap must not start a second session.
+            if (_state.value.status != AppUpdateState.Status.Ready) return
             val m = manifest ?: return
             val offer = (AppUpdatePolicy.evaluate(m, host.installed()) as? FeedVerdict.Available)?.offer ?: return
-            if (!files.exists() || !verify(m, offer)) return
+            if (!files.exists()) { offerDownloadAgain(); return }
+            if (!verify(m, offer)) return
             _state.update { it.copy(status = AppUpdateState.Status.Installing, error = null) }
-            val started = try { host.install(automatic = false) } catch (e: Exception) { e.rethrowCancellation(); false }
-            if (!started) {
-                _state.update { it.copy(status = AppUpdateState.Status.Ready) }
-            }
+            handToInstaller(automatic = false)
+        }
+    }
+
+    /** Android may clear the app's cache, and the downloaded file with it: the card offers Download again. */
+    private fun offerDownloadAgain() {
+        val metered = network.metered()
+        _state.update { it.copy(status = AppUpdateState.Status.Available, metered = metered, waiting = null, error = null) }
+    }
+
+    /**
+     * Gives the verified file to Android's installer. The hand-over finishes even when the screen or
+     * service that asked for it closes, so a session that could not start always puts the card back.
+     */
+    private suspend fun handToInstaller(automatic: Boolean) = withContext(NonCancellable) {
+        val started = try { host.install(automatic) } catch (e: Exception) { e.rethrowCancellation(); false }
+        if (!started) {
+            if (automatic) prefs.autoInstalling = null
+            _state.update { it.copy(status = AppUpdateState.Status.Ready) }
         }
     }
 
@@ -415,14 +433,11 @@ class AppUpdater(
                 "The phone's state could not be read"
             }
             if (reason != null) { _state.update { it.copy(waiting = reason) }; return }
-            if (!files.exists() || !verify(m, offer)) return
+            if (!files.exists()) { offerDownloadAgain(); return }
+            if (!verify(m, offer)) return
             prefs.autoInstalling = "${offer.versionCode}|${offer.version}|${host.now()}"
             _state.update { it.copy(status = AppUpdateState.Status.Installing, waiting = null, error = null) }
-            val started = try { host.install(automatic = true) } catch (e: Exception) { e.rethrowCancellation(); false }
-            if (!started) {
-                prefs.autoInstalling = null
-                _state.update { it.copy(status = AppUpdateState.Status.Ready) }
-            }
+            handToInstaller(automatic = true)
         }
     }
 

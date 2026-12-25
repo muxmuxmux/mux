@@ -213,3 +213,39 @@ func TestLiveResultsRanked(t *testing.T) {
 		}
 	}
 }
+
+// TestNetPersonFixtureSurvivesRegroup: the people pass leaves a netPerson fixture as it was built,
+// so a test on it reads the same thread and person whether or not the background regroup has run.
+func TestNetPersonFixtureSurvivesRegroup(t *testing.T) {
+	c, _ := newBareCore(t)
+	type fixture struct{ person, conv int64 }
+	var built []fixture
+	for _, f := range [][3]string{{"telegram", "Alice Tele", "at"}, {"whatsapp", "Alice Whats", "aw"}, {"signal", "Bob Signal", "bs"}} {
+		person, conv := netPerson(t, c, f[0], f[1], f[2], "lunch plans")
+		built = append(built, fixture{person, conv})
+	}
+	for range 2 {
+		if _, err := c.people.Recompute(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range built {
+			var kind string
+			var person, linked int64
+			if err := c.Store.DB.QueryRow(`SELECT thread_kind, COALESCE(thread_person_id, 0) FROM most_conversation WHERE id = ?`,
+				f.conv).Scan(&kind, &person); err != nil {
+				t.Fatal(err)
+			}
+			if kind != "person" || person != f.person {
+				t.Fatalf("conversation %d became %s of person %d, want person %d", f.conv, kind, person, f.person)
+			}
+			if err := c.Store.DB.QueryRow(`SELECT COUNT(*) FROM most_person_identity pi
+				JOIN most_conversation_identity ci ON ci.identity_id = pi.identity_id
+				WHERE ci.conversation_id = ? AND pi.person_id = ?`, f.conv, f.person).Scan(&linked); err != nil {
+				t.Fatal(err)
+			}
+			if linked != 1 {
+				t.Fatalf("person %d lost the identity of conversation %d", f.person, f.conv)
+			}
+		}
+	}
+}

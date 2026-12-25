@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -137,5 +138,81 @@ func TestCalendarSubscriptionSnapshotAndProfiles(t *testing.T) {
 	call(t, c, "calendar.subscription_remove", calendarSubscriptionInput{ProfileID: profile.ID, ID: cal.ID})
 	if _, err = c.secrets.Get(key); !errors.Is(err, secrets.ErrNotFound) || len(ws(profile.ID).Calendars) != 0 {
 		t.Fatal("subscription survived removal", err)
+	}
+}
+
+// A subscription's hourly refresh follows the wake policy's polls (calendar-meetings.md "Calendars
+// by link", battery.md "Polls"): it runs when due while polls may run, waits while they are held
+// for a wake for the user without driving the timer loop, and runs once they may run again.
+func TestCalendarSubscriptionRefreshWaitsWhilePollsAreHeld(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	var clock atomic.Int64
+	clock.Store(time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC).UnixMilli())
+	var fetched atomic.Int32
+	feed := []byte("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:fixture\r\nDTSTART:20260311T130000Z\r\nSUMMARY:Fixture event\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+	ready := make(chan struct{}, 1)
+	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"},
+		SecretsKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), Location: time.UTC,
+		Now: func() time.Time { return time.UnixMilli(clock.Load()) },
+		calendarFetch: func(context.Context, *url.URL) ([]byte, error) {
+			fetched.Add(1)
+			return feed, nil
+		},
+		OnEvent: func(raw []byte) {
+			if bytes.Contains(raw, []byte(`"core.ready"`)) {
+				ready <- struct{}{}
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Shutdown()
+	select {
+	case <-ready:
+	case <-time.After(30 * time.Second):
+		t.Fatal("core never became ready")
+	}
+	call(t, c, "calendar.subscription_add", calendarSubscriptionInput{URL: "https://calendar.example.com/fixture.ics"})
+	if n := fetched.Load(); n != 1 {
+		t.Fatalf("adding the subscription fetched %d times", n)
+	}
+	c.calendarSubscriptionPass()
+	if n := fetched.Load(); n != 1 {
+		t.Fatalf("a subscription refreshed within its hour: %d fetches", n)
+	}
+	clock.Add((2 * time.Hour).Milliseconds())
+	c.calendarSubscriptionPass()
+	if n := fetched.Load(); n != 2 {
+		t.Fatalf("a due subscription with polls allowed: %d fetches, want 2", n)
+	}
+
+	call(t, c, "app.visible", map[string]bool{"visible": false})
+	call(t, c, "device.state", map[string]any{"screen_on": false, "power_save": true, "network": "wifi", "reason": "screen_off"})
+	if c.pollsHeldUntil() >= 0 {
+		t.Fatal("Battery Saver with the screen off did not hold polls for a wake")
+	}
+	clock.Add((2 * time.Hour).Milliseconds())
+	c.calendarSubscriptionPass()
+	if n := fetched.Load(); n != 2 {
+		t.Fatalf("a subscription refreshed while polls wait for a wake: %d fetches", n)
+	}
+	held := c.calendarSubscriptionHeld.Load()
+	if held == 0 {
+		t.Fatal("the due refresh was not kept as a held poll")
+	}
+	if next, _ := c.nextLoopDue(); next == held {
+		t.Fatal("a held refresh drives the timer loop")
+	}
+
+	call(t, c, "device.state", map[string]any{"screen_on": true, "power_save": true, "network": "wifi", "reason": "screen_on"})
+	for deadline := time.Now().Add(30 * time.Second); fetched.Load() < 3; {
+		if time.Now().After(deadline) {
+			t.Fatal("the held refresh did not run once polls were allowed again")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if c.calendarSubscriptionHeld.Load() != 0 {
+		t.Fatal("the refresh stayed held after it ran")
 	}
 }

@@ -217,6 +217,21 @@ func TestAutoSendLimitsFailClosedOnStoreErrors(t *testing.T) {
 	}
 }
 
+// A stored JSON null holds no send times: the limiter starts empty and still records the send.
+func TestAutoSendLimiterReadsAStoredNull(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	saved := "null"
+	load := func() (string, error) { return saved, nil }
+	save := func(raw string) error { saved = raw; return nil }
+	var l autoSendLimiter
+	if why := l.take(now, []string{"a"}, []string{"signal"}, load, save); why != "" {
+		t.Fatalf("first send: %s", why)
+	}
+	if why := l.take(now.Add(time.Minute), []string{"a"}, []string{"signal"}, load, save); !strings.Contains(why, "last 10 minutes") {
+		t.Fatalf("the send was not recorded: %q", why)
+	}
+}
+
 // The limits survive a Core restart: a new Core on the same Store still refuses the second send.
 func TestBackgroundSendLimitsSurviveARestart(t *testing.T) {
 	f := newMCPFixture(t)

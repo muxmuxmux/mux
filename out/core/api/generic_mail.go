@@ -160,6 +160,34 @@ func mailServerAddress(rawHost, rawPort string) (string, error) {
 	return net.JoinHostPort(host, strconv.FormatUint(port, 10)), nil
 }
 
+// genericMailAccountID is the account a sign-in belongs to: the one derived from the server, the
+// address and the username as entered. A mailbox that is already signed in with a username that
+// differs only in letter case keeps its account, so signing in again never adds a second one.
+func (c *Core) genericMailAccountID(ctx context.Context, network, server, addr, username string) string {
+	key := sha256.Sum256([]byte(server + "\x00" + addr + "\x00" + username))
+	id := network + ":" + hex.EncodeToString(key[:16])
+	accounts, err := c.Store.ListAccountsByNetwork(ctx, network)
+	if err != nil {
+		return id
+	}
+	same := ""
+	for _, acc := range accounts {
+		if acc.ID == id {
+			return id
+		}
+		if same != "" || acc.LoginID != addr {
+			continue
+		}
+		if saved, err := c.readIncomingMailCredential(acc.ID); err == nil && saved.Server == server && strings.EqualFold(saved.Username, username) {
+			same = acc.ID
+		}
+	}
+	if same != "" {
+		return same
+	}
+	return id
+}
+
 func (l *genericMailLogin) SubmitUserInput(ctx context.Context, values map[string]string) (*bridgev2.LoginStep, error) {
 	addr := people.NormalizeEmail(values["email"])
 	if addr == "" {
@@ -194,9 +222,8 @@ func (l *genericMailLogin) SubmitUserInput(ctx context.Context, values map[strin
 			return l.step(err.Error()), nil
 		}
 	}
-	key := sha256.Sum256([]byte(server + "\x00" + addr + "\x00" + username))
-	id := l.network + ":" + hex.EncodeToString(key[:16])
 	c := l.c
+	id := c.genericMailAccountID(ctx, l.network, server, addr, username)
 	opts := c.genericMailOptions(id, addr, l.network, cred)
 	if err = gmail.VerifyContext(ctx, opts); err != nil {
 		if ctx.Err() != nil {

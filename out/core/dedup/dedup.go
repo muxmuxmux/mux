@@ -115,17 +115,16 @@ func ParseICS(data []byte) []ICSEvent {
 		}
 		lines = append(lines, line)
 	}
+	zones := icsZones(lines)
 	var out []ICSEvent
 	var cur *ICSEvent
 	method := ""
 	nested := 0 // components open inside the current event, such as a reminder alarm
 	for _, line := range lines {
-		name, value, ok := strings.Cut(line, ":")
+		prop, params, value, ok := cutProperty(line)
 		if !ok {
 			continue
 		}
-		prop, params, _ := strings.Cut(name, ";")
-		prop = strings.ToUpper(prop)
 		switch {
 		case prop == "METHOD" && cur == nil:
 			method = strings.ToUpper(strings.TrimSpace(value))
@@ -154,9 +153,9 @@ func ParseICS(data []byte) []ICSEvent {
 		case prop == "STATUS":
 			cur.Cancelled = strings.EqualFold(strings.TrimSpace(value), "CANCELLED")
 		case prop == "DTSTART":
-			cur.Start = parseICSTime(value, params)
+			cur.Start = parseICSTime(value, params, zones)
 		case prop == "RECURRENCE-ID":
-			cur.RecurrenceID = parseICSTime(value, params)
+			cur.RecurrenceID = parseICSTime(value, params, zones)
 		case prop == "URL" || strings.HasPrefix(prop, "X-GOOGLE-CONFERENCE") || prop == "CONFERENCE":
 			cur.ConferenceURLs = append(cur.ConferenceURLs, strings.TrimSpace(value))
 		}
@@ -169,13 +168,48 @@ func unescapeICS(s string) string {
 	return r.Replace(s)
 }
 
-func parseICSTime(value, params string) time.Time {
+// cutProperty splits a content line into its upper-case name, parameters and value. A quoted
+// parameter value can hold the separators (RFC 5545 3.2).
+func cutProperty(line string) (prop, params, value string, ok bool) {
+	name, value, ok := cutUnquoted(line, ':')
+	if !ok {
+		if name, value, ok = strings.Cut(line, ":"); !ok {
+			return "", "", "", false
+		}
+	}
+	prop, params, _ = cutUnquoted(name, ';')
+	return strings.ToUpper(prop), params, value, true
+}
+
+// cutUnquoted cuts s around the first sep outside double quotes.
+func cutUnquoted(s string, sep byte) (before, after string, found bool) {
+	quoted := false
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '"':
+			quoted = !quoted
+		case s[i] == sep && !quoted:
+			return s[:i], s[i+1:], true
+		}
+	}
+	return s, "", false
+}
+
+// parseICSTime reads a date or time in the zone its TZID names: a system zone, or else one the
+// object defines itself.
+func parseICSTime(value, params string, zones map[string]icsZone) time.Time {
 	value = strings.TrimSpace(value)
 	loc := time.UTC
-	for _, p := range strings.Split(params, ";") {
+	var zone icsZone
+	for params != "" {
+		var p string
+		p, params, _ = cutUnquoted(params, ';')
 		if k, v, ok := strings.Cut(p, "="); ok && strings.EqualFold(k, "TZID") {
-			if l, err := time.LoadLocation(strings.Trim(v, `"`)); err == nil {
+			id := strings.Trim(v, `"`)
+			if l, err := time.LoadLocation(id); err == nil {
 				loc = l
+			} else {
+				zone = zones[id]
 			}
 		}
 	}
@@ -186,6 +220,9 @@ func parseICSTime(value, params string) time.Time {
 			t, err = time.Parse(layout, value)
 		} else {
 			t, err = time.ParseInLocation(layout, value, loc)
+			if err == nil && zone != nil {
+				t, err = time.ParseInLocation(layout, value, zone.at(t))
+			}
 		}
 		if err == nil {
 			return t

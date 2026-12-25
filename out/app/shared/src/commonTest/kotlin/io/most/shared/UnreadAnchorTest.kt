@@ -1,5 +1,11 @@
 package io.most.shared
 
+import androidx.compose.foundation.lazy.LazyListState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -8,6 +14,7 @@ import kotlin.test.assertNull
  * The unread divider's position (views.md "Message bubbles"): its top at the top of a reverse-layout
  * viewport, newer rows below, re-planned as rows take their real heights.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class UnreadAnchorTest {
     /** Where row [row]'s top edge lands, measured from the viewport's top, for a list resting at [a]. */
     private fun topOf(row: Int, a: ListAnchor, viewport: Int, heights: List<Int>): Int {
@@ -46,6 +53,22 @@ class UnreadAnchorTest {
         assertEquals(0, topOf(4, settled, viewport, real))
         // Without planning again, the first plan leaves the divider pushed off the top.
         kotlin.test.assertTrue(topOf(4, first, viewport, real) < 0)
+    }
+
+    /** A changed network filter replaces the load while it still reads the anchors. */
+    @Test
+    fun aReplacedLoadLeavesTheDividerToTheNextOne() = runTest {
+        val opener = UnreadOpener(backgroundScope)
+        val list = LazyListState()
+        val items = listOf(Item(id = 1, conversationId = 7, ts = 100))
+        val replaced = launch {
+            opener.onLoaded(list, mapOf(7L to 1), { items }, rowOf = { -1 }, loadAnchors = { awaitCancellation() })
+        }
+        testScheduler.runCurrent()
+        replaced.cancelAndJoin()
+        assertNull(opener.mark)
+        opener.onLoaded(list, mapOf(7L to 1), { items }, rowOf = { -1 })
+        assertEquals(UnreadMark(1, 1), opener.mark)
     }
 
     @Test

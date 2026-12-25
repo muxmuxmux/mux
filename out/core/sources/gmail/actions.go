@@ -9,6 +9,7 @@ import (
 
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
+	"github.com/emersion/go-imap/utf7"
 
 	"most/core/store"
 )
@@ -40,25 +41,30 @@ type op struct {
 	// A STORE (item and values), or a MOVE to the trash or junk mailbox.
 	item   imap.StoreItem
 	values []interface{}
-	moveTo string // "trash" or "junk"
+	moveTo string // "trash", "junk" or "archive"
 	what   string // for the log
+	// The flag, or the label when label is set, a STORE adds or removes.
+	value string
+	label bool
+	add   bool
 }
 
-func storeOp(what string, add bool, field string, values ...interface{}) op {
+func storeOp(what string, add bool, field, value string) op {
 	sign := "+"
 	if !add {
 		sign = "-"
 	}
-	if field == "X-GM-LABELS" {
+	o := op{what: what, item: imap.StoreItem(sign + field), values: []interface{}{value}, value: value, label: field == "X-GM-LABELS", add: add}
+	if o.label {
 		// go-imap writes plain strings as atoms, which breaks labels with spaces and system labels:
-		// quote them here.
-		for i, v := range values {
-			if s, ok := v.(string); ok {
-				values[i] = imap.RawString(quoteIMAP(s))
-			}
+		// quote them here, in the modified UTF-7 of mailbox names.
+		name, err := utf7.Encoding.NewEncoder().String(value)
+		if err != nil {
+			name = value
 		}
+		o.values[0] = imap.RawString(quoteIMAP(name))
 	}
-	return op{what: what, item: imap.StoreItem(sign + field), values: values}
+	return o
 }
 
 func quoteIMAP(s string) string {
@@ -329,7 +335,7 @@ func (a *Account) removeExpunged(ctx context.Context, c *client.Client, validity
 	}
 	type local struct{ id, conv int64 }
 	byUID := map[uint32]local{}
-	set := new(imap.SeqSet)
+	var uids []uint32
 	for rows.Next() {
 		var l local
 		var uid uint32
@@ -338,20 +344,23 @@ func (a *Account) removeExpunged(ctx context.Context, c *client.Client, validity
 			return err
 		}
 		byUID[uid] = l
-		set.AddNum(uid)
+		uids = append(uids, uid)
 	}
 	rows.Close()
-	if len(byUID) == 0 {
-		return nil
+	if err = rows.Err(); err != nil {
+		return err
 	}
-	crit := imap.NewSearchCriteria()
-	crit.Uid = set
-	present, err := c.UidSearch(crit)
-	if err != nil {
-		return fmt.Errorf("search: %w", err)
-	}
-	for _, uid := range present {
-		delete(byUID, uid)
+	// Every part of the answer arrives before anything is removed.
+	for _, set := range seqSets(uids) {
+		crit := imap.NewSearchCriteria()
+		crit.Uid = set
+		present, err := c.UidSearch(crit)
+		if err != nil {
+			return fmt.Errorf("search: %w", err)
+		}
+		for _, uid := range present {
+			delete(byUID, uid)
+		}
 	}
 	if !a.opts.Provider.GmailExtensions {
 		ids := make([]int64, 0, len(byUID))

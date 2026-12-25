@@ -8,7 +8,9 @@ package reddit
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"sync"
 	"time"
 
 	"go.mau.fi/util/configupgrade"
@@ -109,6 +111,20 @@ type UserLoginMetadata struct {
 	// Invites are the pending chat requests (requests.md), by room: they arrive once in the chat
 	// sync, so they are kept here until the room is joined or left (on Reddit).
 	Invites map[id.RoomID]*ChatRequest `json:"invites,omitempty"`
+
+	// guard is the lock of the client that uses this metadata, set before anything shares it.
+	guard *sync.Mutex
+}
+
+// MarshalJSON holds the client's lock, so a save made while the client changes the login never
+// reads a map being written.
+func (m *UserLoginMetadata) MarshalJSON() ([]byte, error) {
+	if m.guard != nil {
+		m.guard.Lock()
+		defer m.guard.Unlock()
+	}
+	type plain UserLoginMetadata
+	return json.Marshal((*plain)(m))
 }
 
 // ChatRequest is one pending Reddit chat request, from its invite's stripped state.

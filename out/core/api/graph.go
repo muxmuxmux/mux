@@ -1046,8 +1046,11 @@ func (c *Core) fireGraph(pollsAllowed bool) {
 		return
 	}
 	c.announceBirthdays()
-	c.fetchGraphFeeds()
-	c.pollGraphTelegram()
+	// The hourly feed fetch is a poll: only at the passes the wake policy allows (battery.md "Polls").
+	if pollsAllowed {
+		c.fetchGraphFeeds()
+	}
+	c.pollGraphTelegramPass(pollsAllowed)
 	c.pollGraphInstagram(pollsAllowed)
 	c.pollGraphMessenger(pollsAllowed)
 	// The scanning sources read the next batch of stored items (graph.md "Facts from text"); one
@@ -1108,6 +1111,20 @@ func (c *Core) nextGraphDue() int64 {
 	return c.graph.NextNotifyDue(c.ctx)
 }
 
+// graphFeedClient is the HTTP client calendar feeds are fetched with. It follows a redirect only
+// within the feed's own host, so a feed never makes the core contact another one.
+func graphFeedClient() *http.Client {
+	return &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if !strings.EqualFold(req.URL.Hostname(), via[0].URL.Hostname()) {
+			return errors.New("the feed redirects to another host")
+		}
+		return nil
+	}}
+}
+
 // fetchGraphFeeds fetches the calendar feeds that are due, off the caller's goroutine, one run at a
 // time. Each feed contacts only its own host (graph.md "Events from email and calendar feeds").
 func (c *Core) fetchGraphFeeds() {
@@ -1118,7 +1135,7 @@ func (c *Core) fetchGraphFeeds() {
 	go func() {
 		defer c.sourcesWG.Done()
 		defer c.graphFetching.Store(false)
-		changed, err := c.graph.FetchFeeds(c.ctx, &http.Client{Timeout: 30 * time.Second})
+		changed, err := c.graph.FetchFeeds(c.ctx, graphFeedClient())
 		if err != nil {
 			c.log.Err(err).Msg("Graph failed to store a calendar feed")
 		} else if changed {

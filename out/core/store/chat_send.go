@@ -44,10 +44,15 @@ func (s *Store) ChatSendRoute(ctx context.Context, itemID int64) (*ChatSendRoute
 	return &r, err
 }
 
+// IsChatSend reports whether nativeID is a chat send. A lookup that fails answers true: the
+// caller then keeps an unconfirmed result uncertain, which is never retried, instead of recording
+// a plain failure that offers a retry.
 func (s *Store) IsChatSend(ctx context.Context, nativeID string) bool {
 	var exists bool
-	_ = s.queryer().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_chat_send cs
-		JOIN most_item it ON it.id = cs.item_id WHERE it.native_id = ?)`, nativeID).Scan(&exists)
+	if err := s.queryer().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_chat_send cs
+		JOIN most_item it ON it.id = cs.item_id WHERE it.native_id = ?)`, nativeID).Scan(&exists); err != nil {
+		return true
+	}
 	return exists
 }
 
@@ -96,7 +101,8 @@ type InterruptedChatSend struct {
 // RecoverInterruptedChatSends marks only prior-process local attempts whose outcome was lost.
 func (s *Store) RecoverInterruptedChatSends(ctx context.Context, startedAt time.Time) ([]InterruptedChatSend, error) {
 	rows, err := s.DB.QueryContext(ctx, `UPDATE most_item SET send_status = 'uncertain', send_error = ''
-		WHERE EXISTS (SELECT 1 FROM most_chat_send cs WHERE cs.item_id = most_item.id AND cs.attempt_ts < ?1
+		WHERE id IN (SELECT item_id FROM most_chat_send WHERE attempt_ts < ?1)
+			AND EXISTS (SELECT 1 FROM most_chat_send cs WHERE cs.item_id = most_item.id AND cs.attempt_ts < ?1
 			AND CASE WHEN cs.network = 'bitchat' AND cs.route_native NOT LIKE '%/mesh'
 				THEN cs.attempt_ts <= ?2 AND most_item.send_status IN ('pending', 'retrying', 'sent')
 				ELSE most_item.send_status IN ('pending', 'retrying') END)

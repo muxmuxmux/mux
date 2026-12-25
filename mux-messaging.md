@@ -10,7 +10,8 @@ revokes its pairing grants.
 Open **Message** next to a paired device that grants direct messages to start its chat. Text, photos, and files use
 the ordinary chat composer. Each attachment can be up to 8 MiB. A sent item remains pending
 while the peer is unreachable. Mux retries to the same paired recipient using the same message
-ID. A message counts as delivered when the receiving device commits it and acknowledges that
+ID. A queued attachment whose saved file is no longer on this device is marked as failed and is
+not retried, and the messages queued after it still send. A message counts as delivered when the receiving device commits it and acknowledges that
 ID. This does not indicate that anyone read it. Incognito pauses sending and receiving.
 
 Both devices authenticate each other by their pinned certificates before exchanging any

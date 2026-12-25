@@ -128,7 +128,9 @@ fun RequestsList(api: Api, onOpenConversation: (Long, String) -> Unit, modifier:
         launch { api.client.events.collect { if (it.type() in RequestEvents) refresh.trySend(Unit) } }
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
-            list = runCatching { api.requests(profileId) }.getOrElse { list ?: RequestList() }
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            refresh.tryReceive() // this read also covers a change that arrived during the wait
+            list = try { api.requests(profileId) } catch (e: Exception) { e.rethrowCancellation(); list ?: RequestList() }
             delay(400)
         }
     }
@@ -140,6 +142,7 @@ fun RequestsList(api: Api, onOpenConversation: (Long, String) -> Unit, modifier:
             try {
                 block()
             } catch (e: Exception) {
+                e.rethrowCancellation()
                 errors[row.id] = e.message ?: "That did not work"
             }
             busy.remove(row.id)

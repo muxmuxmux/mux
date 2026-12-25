@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -388,12 +389,13 @@ func textFindings(it *scanItem, wishes map[string][]int64, loc *time.Location) [
 
 func convKey(it *scanItem) string { return fmt.Sprint(it.convID) }
 
+// rePlaceEnd is a word that ends a place's name and begins the rest of the sentence.
+var rePlaceEnd = regexp.MustCompile(`(?i) (?:and|for|last|this|next|in|a|with|since) `)
+
 func trimPlace(s string) string {
 	s = strings.TrimSpace(s)
-	for _, stop := range []string{" and ", " for ", " last ", " this ", " next ", " in ", " a ", " with ", " since ", " a "} {
-		if i := strings.Index(strings.ToLower(s), stop); i > 0 {
-			s = s[:i]
-		}
+	if at := rePlaceEnd.FindStringIndex(s); at != nil && at[0] > 0 {
+		s = s[:at[0]]
 	}
 	return strings.TrimRight(s, " .,!?")
 }
@@ -406,7 +408,11 @@ func (g *Graph) wishBirthdays(ctx context.Context, tx execer, src string, wishes
 		// Add earlier wishes already recorded for this conversation.
 		key := "wish/" + src + "/" + conv
 		var prev []int64
-		if raw, _ := metaGetTx(ctx, tx, key); raw != "" {
+		raw, err := metaGetTx(ctx, tx, key)
+		if err != nil {
+			return n, err // the wishes already kept would be replaced by this batch's alone
+		}
+		if raw != "" {
 			_ = json.Unmarshal([]byte(raw), &prev)
 		}
 		all := append(prev, tss...)
@@ -427,10 +433,16 @@ func (g *Graph) wishBirthdays(ctx context.Context, tx execer, src string, wishes
 			if len(ys) < 2 {
 				continue
 			}
+			// The one member who is not the user: a conversation may also list the user's own ghost.
 			var other string
-			if err := g.main.QueryRowContext(ctx, `SELECT i.network || '/' || i.native_id FROM most_conversation_identity ci
-				JOIN most_identity i ON i.id = ci.identity_id WHERE ci.conversation_id = ? LIMIT 1`, conv).Scan(&other); err != nil {
+			if err := g.main.QueryRowContext(ctx, `SELECT MIN(i.network || '/' || i.native_id) FROM most_conversation_identity ci
+				JOIN most_identity i ON i.id = ci.identity_id
+				LEFT JOIN most_person_identity pi ON pi.identity_id = i.id LEFT JOIN most_person p ON p.id = pi.person_id
+				WHERE ci.conversation_id = ? AND COALESCE(p.is_self, 0) = 0
+				HAVING COUNT(DISTINCT COALESCE('p' || pi.person_id, 'i' || i.id)) = 1`, conv).Scan(&other); errors.Is(err, sql.ErrNoRows) {
 				continue
+			} else if err != nil {
+				return n, err
 			}
 			var m, d int
 			_, _ = fmt.Sscanf(md, "%d-%d", &m, &d)
@@ -462,10 +474,10 @@ func (g *Graph) wishBirthdays(ctx context.Context, tx execer, src string, wishes
 func metaGetTx(ctx context.Context, db execer, key string) (string, error) {
 	var v string
 	err := db.QueryRowContext(ctx, `SELECT value FROM g_meta WHERE key = ?`, key).Scan(&v)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
-	return v, nil
+	return v, err
 }
 
 // ---- network emails ----
@@ -718,13 +730,21 @@ func (g *Graph) actOnFact(ctx context.Context, claimID int64, action string) err
 // ---- moments and Recently ----
 
 // factMoments are moments for claims from text, network emails, statuses and event emails, newer
-// than since, optionally only for some subjects.
+// than since, optionally only for some subjects. A switched-off source's do not show.
 func (g *Graph) factMoments(ctx context.Context, since int64, anchors []string, hidden map[string]bool) ([]Moment, error) {
 	db, err := g.conn(true)
 	if err != nil {
 		return nil, nil
 	}
-	srcs := []string{SourceTextMessages, SourceTextEmail, SourceNetworkMail, SourceStatus, SourceEventMail}
+	var srcs []string
+	for _, src := range []string{SourceTextMessages, SourceTextEmail, SourceNetworkMail, SourceStatus, SourceEventMail} {
+		if g.SourceOn(ctx, src) {
+			srcs = append(srcs, src)
+		}
+	}
+	if len(srcs) == 0 {
+		return nil, nil
+	}
 	q := `SELECT c.id, e.key, c.predicate, c.value, c.qualifiers, c.method, c.confidence, o.source, o.observed_ts, o.pointer_url, o.raw
 		FROM g_claim c JOIN g_entity e ON e.id = c.subject JOIN g_claim_evidence ev ON ev.claim_id = c.id
 		JOIN g_observation o ON o.id = ev.observation_id
@@ -769,6 +789,9 @@ func (g *Graph) factMoments(ctx context.Context, since int64, anchors []string, 
 		}
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
 	var subjects []string
 	for _, r := range rs {
 		subjects = append(subjects, r.subject)

@@ -2,6 +2,7 @@ package people
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"sort"
@@ -518,29 +519,13 @@ func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery f
 	}
 	if lower := strings.ToLower(query); len([]rune(lower)) >= 3 {
 		// Handles and native IDs: usernames, numbers, email addresses.
-		rows, err := db.QueryContext(ctx, `SELECT id FROM most_identity WHERE native_id LIKE ? LIMIT ?`, "%"+lower+"%", cap)
-		if err != nil {
+		if identIDs, err = appendIDs(ctx, db, identIDs, `SELECT id FROM most_identity WHERE native_id LIKE ? LIMIT ?`, "%"+lower+"%", cap); err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var id int64
-			if err = rows.Scan(&id); err == nil {
-				identIDs = append(identIDs, id)
-			}
-		}
-		rows.Close()
 		if strings.ContainsAny(lower, "@.") {
-			rows, err = db.QueryContext(ctx, `SELECT identity_id FROM most_identity_key WHERE type = 'email' AND value LIKE ? LIMIT ?`, "%"+lower+"%", cap)
-			if err != nil {
+			if identIDs, err = appendIDs(ctx, db, identIDs, `SELECT identity_id FROM most_identity_key WHERE type = 'email' AND value LIKE ? LIMIT ?`, "%"+lower+"%", cap); err != nil {
 				return nil, err
 			}
-			for rows.Next() {
-				var id int64
-				if err = rows.Scan(&id); err == nil {
-					identIDs = append(identIDs, id)
-				}
-			}
-			rows.Close()
 		}
 	}
 	for start := 0; start < len(identIDs); start += 500 {
@@ -587,6 +572,23 @@ func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery f
 		}
 	}
 	return nonEmpty(ids), nil
+}
+
+// appendIDs appends the IDs a query returns to ids.
+func appendIDs(ctx context.Context, db *sql.DB, ids []int64, query string, args ...any) ([]int64, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // nonEmpty keeps loadSummaries from reading every person when nothing matched.
@@ -650,13 +652,22 @@ func wordPrefix(p *PersonSummary, q string) bool {
 // SortPeople orders search results: by tier, then a match at the start of a word, then recent
 // activity, then name.
 func SortPeople(out []*PersonSummary, foldedQuery string) {
+	type key struct {
+		tier   int
+		prefix bool
+	}
+	keys := make(map[*PersonSummary]key, len(out))
+	for _, p := range out {
+		keys[p] = key{tierRank(p), wordPrefix(p, foldedQuery)}
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
-		if ra, rb := tierRank(a), tierRank(b); ra != rb {
-			return ra < rb
+		ka, kb := keys[a], keys[b]
+		if ka.tier != kb.tier {
+			return ka.tier < kb.tier
 		}
-		if pa, pb := wordPrefix(a, foldedQuery), wordPrefix(b, foldedQuery); pa != pb {
-			return pa
+		if ka.prefix != kb.prefix {
+			return ka.prefix
 		}
 		if a.LastActivityTS != b.LastActivityTS {
 			return a.LastActivityTS > b.LastActivityTS

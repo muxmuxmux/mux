@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"most/core/sources/gmail"
@@ -70,10 +71,19 @@ type Options struct {
 
 // Engine is the Tracking source.
 type Engine struct {
-	o  Options
+	o Options
+	// mu keeps one scan, poll or archive pass at a time. A poll holds it over its service's
+	// requests, so nothing the timer or the UI waits on may wait for it.
 	mu sync.Mutex
+	// tripMu keeps one trip sync at a time: a second one, with groups read before a trip was made,
+	// would delete the new trip.
+	tripMu sync.Mutex
+	// remindMu keeps one reminder pass at a time.
+	remindMu sync.Mutex
+	// picMu guards each read-and-write of a row's pictures; it is never held over the network.
+	picMu sync.Mutex
 	// backfilling is set while the backfill runs.
-	backfilling bool
+	backfilling atomic.Bool
 }
 
 // New makes the engine.
@@ -240,7 +250,9 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 	}
 	if c.ShowTrackedSeparately != nil {
 		_ = st.SetPref(ctx, prefScope, "show_tracked_separately", b(*c.ShowTrackedSeparately))
+		e.tripMu.Lock()
 		_ = e.syncFolded(ctx)
+		e.tripMu.Unlock()
 	}
 	if c.PickupReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "pickup_reminder", b(*c.PickupReminder))
@@ -419,7 +431,7 @@ func (e *Engine) read(s *source) Read {
 		s.authed = trk.SMSSenderTrusted(s.sender, s.phone)
 		s.subject = firstLine(body)
 		s.fromName = s.sender
-		fs := trk.Detect(trk.Input{Network: "gmessages", TS: time.UnixMilli(s.ts), From: s.sender, FromName: s.sender, Text: body, Zone: loc})
+		fs := trk.Detect(trk.Input{Network: "gmessages", TS: time.UnixMilli(s.ts).In(loc), From: s.sender, FromName: s.sender, Text: body, Zone: loc})
 		return Read{Findings: fs, Authed: s.authed, Parsed: true}
 	}
 	p, err := gmail.DecodePayload(json.RawMessage(s.payload))
@@ -430,7 +442,7 @@ func (e *Engine) read(s *source) Read {
 	if !trk.Candidate(p.Subject, p.Text, p.From.Addr) {
 		return Read{Email: true}
 	}
-	in := trk.Input{Network: s.network, TS: time.UnixMilli(s.ts), From: p.From.Addr, FromName: p.From.Name, Subject: p.Subject, Text: p.Text, Zone: loc}
+	in := trk.Input{Network: s.network, TS: time.UnixMilli(s.ts).In(loc), From: p.From.Addr, FromName: p.From.Name, Subject: p.Subject, Text: p.Text, Zone: loc}
 	var auth gmail.AuthResult
 	if p.Auth != nil {
 		auth = *p.Auth
@@ -647,11 +659,7 @@ func (e *Engine) RescanStored(ctx context.Context) error {
 }
 
 // Backfilling reports whether the backfill runs now.
-func (e *Engine) Backfilling() bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.backfilling
-}
+func (e *Engine) Backfilling() bool { return e.backfilling.Load() }
 
 // LastBackfill is the last backfill's result.
 func (e *Engine) LastBackfill(ctx context.Context) BackfillResult {
@@ -685,14 +693,10 @@ type pending struct {
 // that are already over, and applies the rest in time order, silently (tracking.md "Backfill"). It
 // is idempotent: each source is linked once, and chats are found again by their keys.
 func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
-	e.mu.Lock()
-	if e.backfilling {
-		e.mu.Unlock()
+	if !e.backfilling.CompareAndSwap(false, true) {
 		return nil, errors.New("backfill already running")
 	}
-	e.backfilling = true
-	e.mu.Unlock()
-	defer func() { e.mu.Lock(); e.backfilling = false; e.mu.Unlock() }()
+	defer e.backfilling.Store(false)
 	if err := EnsureAccount(ctx, e.st()); err != nil {
 		return nil, err
 	}
@@ -723,8 +727,15 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 			if r.Parsed {
 				res.Parsed++
 			}
+			if len(r.Findings) == 0 {
+				continue
+			}
+			// Kept until the end without its text: a pointer into the batch would hold every message
+			// of the window in memory.
+			kept := *s
+			kept.payload, kept.summary = "", ""
 			for _, f := range r.Findings {
-				all = append(all, pending{src: s, f: f, authed: r.Authed})
+				all = append(all, pending{src: &kept, f: f, authed: r.Authed})
 			}
 		}
 		if last == cursor || len(batch) < scanBatch {
@@ -1454,19 +1465,52 @@ func (e *Engine) create(ctx context.Context, f trk.Finding, keys []trk.Key, ts i
 	trk.Settle(&d, e.o.Now())
 	start, end := trk.Window(&d)
 	cj, _ := json.Marshal(d)
-	res, err := st.DB.ExecContext(ctx, `INSERT INTO most_tracking (conversation_id, kind, status, start_ts, end_ts, card, created_ts, updated_ts)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (conversation_id) DO NOTHING`, convID, f.Kind, d.Status, start, end, string(cj), now, now)
+	newID, err := e.newRowID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	res, err := st.DB.ExecContext(ctx, `INSERT INTO most_tracking (id, conversation_id, kind, status, start_ts, end_ts, card, created_ts, updated_ts)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (conversation_id) DO NOTHING`, newID, convID, f.Kind, d.Status, start, end, string(cj), now, now)
 	if err != nil {
 		return 0, err
 	}
 	var id int64
 	if n, _ := res.RowsAffected(); n > 0 {
 		id, _ = res.LastInsertId()
+		// The id of a deleted last row is given out again: what was kept under it is not this row's.
+		e.dropRowState(ctx, id)
 	} else if err = st.DB.QueryRowContext(ctx, `SELECT id FROM most_tracking WHERE conversation_id = ?`, convID).Scan(&id); err != nil {
 		return 0, err
 	}
 	_ = st.SetConversationTitle(ctx, convID, trk.Title(&f.Details))
 	return id, e.addKeys(ctx, id, keys)
+}
+
+// newRowID is the id after the last row's, past every id that a merged row's items still carry in
+// their native ids: a new row under such an id could not store its own reminder or source items.
+func (e *Engine) newRowID(ctx context.Context) (int64, error) {
+	db := e.st().DB
+	var id int64
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) + 1 FROM most_tracking`).Scan(&id); err != nil {
+		return 0, err
+	}
+	prefixes := []string{"trk/"}
+	for _, s := range Services {
+		prefixes = append(prefixes, "trk/svc/"+s.ID+"/")
+	}
+	for ; ; id++ {
+		used := false
+		for _, p := range prefixes {
+			// '0' follows '/', so this is the range of the native ids that start with p, the id and '/'.
+			if err := db.QueryRowContext(ctx, `SELECT ? OR EXISTS (SELECT 1 FROM most_item WHERE native_id > ? AND native_id < ?)`,
+				used, fmt.Sprintf("%s%d/", p, id), fmt.Sprintf("%s%d0", p, id)).Scan(&used); err != nil {
+				return 0, err
+			}
+		}
+		if !used {
+			return id, nil
+		}
+	}
 }
 
 func (e *Engine) addKeys(ctx context.Context, id int64, keys []trk.Key) error {
@@ -1478,7 +1522,47 @@ func (e *Engine) addKeys(ctx context.Context, id int64, keys []trk.Key) error {
 	return nil
 }
 
-// merge moves another tracking into keep: keys, sources and items; the other chat is removed.
+// dropRowState removes what the source state keeps under a row's id: its pictures, last poll, fired
+// reminders and automatic groupings.
+func (e *Engine) dropRowState(ctx context.Context, id int64) {
+	st := e.st()
+	_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_source_state WHERE account_id = ? AND (key IN (?, ?, ?) OR key LIKE ?)`, AccountID,
+		picturesKey(id), fmt.Sprintf("polled/%d", id), fmt.Sprintf("autolink/%d", id), fmt.Sprintf("reminded/%d/%%", id))
+	links, _ := st.SourceStatesWithPrefix(ctx, AccountID, "autolink/")
+	for k, v := range links {
+		var a autoLinkState
+		if json.Unmarshal([]byte(v), &a) == nil && a.Order == id {
+			_ = st.SetSourceState(ctx, AccountID, k, "")
+		}
+	}
+}
+
+// moveRowState gives keep what the source state holds under other's id, before other goes: the
+// pictures keep does not have, the reminders already fired, so none fires twice, and the automatic
+// groupings.
+func (e *Engine) moveRowState(ctx context.Context, keep, other int64) {
+	st := e.st()
+	e.mergePictures(ctx, keep, other)
+	fired, _ := st.SourceStatesWithPrefix(ctx, AccountID, fmt.Sprintf("reminded/%d/", other))
+	for k, v := range fired {
+		_ = st.SetSourceState(ctx, AccountID, fmt.Sprintf("reminded/%d/%s", keep, k[strings.LastIndex(k, "/")+1:]), v)
+	}
+	if a := e.autoLinkOf(ctx, other); a != nil && e.autoLinkOf(ctx, keep) == nil {
+		_ = st.SetSourceStateJSON(ctx, AccountID, fmt.Sprintf("autolink/%d", keep), a)
+	}
+	links, _ := st.SourceStatesWithPrefix(ctx, AccountID, "autolink/")
+	for k, v := range links {
+		var a autoLinkState
+		if json.Unmarshal([]byte(v), &a) == nil && a.Order == other {
+			a.Order = keep
+			_ = st.SetSourceStateJSON(ctx, AccountID, k, a)
+		}
+	}
+	e.dropRowState(ctx, other)
+}
+
+// merge moves another tracking into keep: keys, sources, items and pictures; the other chat is
+// removed.
 func (e *Engine) merge(ctx context.Context, keep, other int64) error {
 	k, err := e.loadRow(ctx, keep)
 	if err != nil || k == nil {
@@ -1505,13 +1589,35 @@ func (e *Engine) merge(ctx context.Context, keep, other int64) error {
 		unread_count = unread_count + (SELECT unread_count FROM most_conversation WHERE id = ?) WHERE id = ?`, o.convID, o.convID, k.convID); err != nil {
 		return err
 	}
+	e.moveRowState(ctx, keep, other)
 	if _, err = db.ExecContext(ctx, `DELETE FROM most_conversation WHERE id = ?`, o.convID); err != nil {
 		return err
 	}
-	if o.ref != "" {
-		e.unregister(ctx, o.svc, o.ref)
+	e.refreshPictures(ctx, keep)
+	if o.ref == "" {
+		return nil
 	}
+	if n := lastNumber(&k.card); k.ref == "" && (n == "" || n == lastNumber(&o.card)) {
+		// The parcel stays registered with its service: registering it again would use the budget twice.
+		// An archived chat is not polled any more, so its parcel is unregistered below.
+		res, err := db.ExecContext(ctx, `UPDATE most_tracking SET service = ?, service_ref = ? WHERE id = ? AND archived_ts = 0`, o.svc, o.ref, keep)
+		if err != nil {
+			return err
+		}
+		if kept, _ := res.RowsAffected(); kept > 0 {
+			return nil
+		}
+	}
+	e.unregister(ctx, o.svc, o.ref)
 	return nil
+}
+
+// lastNumber is the tracking number a delivery is polled by, "" for none.
+func lastNumber(d *trk.Details) string {
+	if len(d.Parcels) == 0 {
+		return ""
+	}
+	return d.Parcels[len(d.Parcels)-1].Number
 }
 
 // link records one source on a tracking, adds its item, and folds the card again.
@@ -1691,9 +1797,12 @@ func meaningful(before, after trk.Details, created bool, now time.Time) bool {
 	return false
 }
 
-// ArchivePass archives what is over (tracking.md "Archiving"); it reports how many.
+// ArchivePass archives what is over (tracking.md "Archiving"); it reports how many. While a scan or
+// a poll runs it does nothing: it runs at every timer pass, so the next one archives.
 func (e *Engine) ArchivePass(ctx context.Context) int {
-	e.mu.Lock()
+	if !e.mu.TryLock() {
+		return 0
+	}
 	defer e.mu.Unlock()
 	return e.archivePass(ctx)
 }
@@ -1768,6 +1877,7 @@ func (e *Engine) archivePass(ctx context.Context) int {
 			continue
 		}
 		_, _ = st.DB.ExecContext(ctx, `UPDATE most_tracking SET archived_ts = ?, next_poll_ts = 0 WHERE id = ?`, now, c.id)
+		e.settle(ctx, c.id)
 		if c.ref != "" {
 			e.unregister(ctx, c.svc, c.ref)
 		}
@@ -1781,6 +1891,22 @@ func (e *Engine) archivePass(ctx context.Context) int {
 		_ = e.SyncTrips(ctx)
 	}
 	return n
+}
+
+// settle stores the final status of a trip item that ended with no later message to fold it.
+func (e *Engine) settle(ctx context.Context, id int64) {
+	r, err := e.loadRow(ctx, id)
+	if err != nil || r == nil {
+		return
+	}
+	was := r.card.Status
+	trk.Settle(&r.card, e.o.Now())
+	if r.card.Status == was {
+		return
+	}
+	cj, _ := json.Marshal(r.card)
+	// A card changed since it was read is left: whoever changed it settled it.
+	_, _ = e.st().DB.ExecContext(ctx, `UPDATE most_tracking SET card = ?, status = ? WHERE id = ? AND card = ?`, string(cj), r.card.Status, id, r.cardJSON)
 }
 
 func (e *Engine) updateAccountMessage(ctx context.Context) {
@@ -1812,7 +1938,11 @@ func (e *Engine) Card(ctx context.Context, convID int64) (*trk.Card, error) {
 		r.card.Kind = r.kind
 	}
 	c := trk.BuildCard(convID, &r.card, e.o.Loc())
-	c.TripTitle, c.TripConversationID, c.Trip = e.trip(ctx, id)
+	c.Trip = []trk.TripLink{}
+	switch r.kind {
+	case trk.KindFlight, trk.KindLodging, trk.KindCar, trk.KindTrain, trk.KindBus, trk.KindRide: // the kinds of tripLegs
+		c.TripTitle, c.TripConversationID, c.Trip = e.trip(ctx, id)
+	}
 	c.GroupedAutomatically = len(e.autoSources(ctx, id)) > 0
 	c.CanMarkDelivered = e.canMarkDelivered(ctx, r)
 	e.decorateOrder(ctx, id, r, c)

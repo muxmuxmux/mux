@@ -202,8 +202,13 @@ fun MuxAIBackgroundPanel(api: Api) {
     var edits by remember { mutableStateOf<Map<MuxAIBackgroundLimit, String>>(emptyMap()) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(api) {
+        var loadFailed = false
         suspend fun load() {
-            try { bg = api.muxAIBackground() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+            try {
+                bg = api.muxAIBackground()
+                if (loadFailed) error = null
+                loadFailed = false
+            } catch (e: Exception) { e.rethrowCancellation(); error = e.message; loadFailed = true }
         }
         load()
         api.client.events.collect { evt ->

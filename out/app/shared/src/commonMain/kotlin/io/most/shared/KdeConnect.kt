@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -233,12 +234,13 @@ fun KdeConnectSettingsSection(api: Api) {
     var confirmUnpair by remember { mutableStateOf<KdeDevice?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(api) {
-        try {
-            st = api.kdeconnectStatus().also { name = it.name }
-        } catch (e: Exception) {
-            e.rethrowCancellation(); error = e.message
-        }
-        api.client.events.collect { evt -> kdeconnectStateOf(evt)?.let { st = it; if (name.isBlank()) name = it.name } }
+        api.client.events.onSubscription {
+            try {
+                st = api.kdeconnectStatus().also { name = it.name }
+            } catch (e: Exception) {
+                e.rethrowCancellation(); error = e.message
+            }
+        }.collect { evt -> kdeconnectStateOf(evt)?.let { name = deviceNameField(name, st?.name, it.name); st = it } }
     }
     fun run(block: suspend () -> KdeConnectStatus) {
         busy = true

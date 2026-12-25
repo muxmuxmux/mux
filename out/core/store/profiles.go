@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -125,7 +126,10 @@ func (s *Store) ListProfiles(ctx context.Context) ([]*Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := s.resolver()
+	r, err := s.memberResolver(ctx, members)
+	if err != nil {
+		return nil, err
+	}
 	for _, m := range members {
 		p := byID[m.profileID]
 		if p == nil {
@@ -391,7 +395,7 @@ func (s *Store) SetPersonMember(ctx context.Context, profileID string, personID 
 		return err
 	}
 	if !member {
-		return s.deleteProfileKeys(ctx, profileID, MemberInclude, keys)
+		return deleteProfileKeys(ctx, s.DB, profileID, MemberInclude, keys)
 	}
 	if len(keys) > 0 {
 		return nil
@@ -408,6 +412,17 @@ func (s *Store) SetPersonMember(ctx context.Context, profileID string, personID 
 	return err
 }
 
+// memberResolver returns a resolver holding the threads the member rows name. Account and
+// repository members name no thread.
+func (s *Store) memberResolver(ctx context.Context, members []memberRow) (*keyResolver, error) {
+	keys := make([]string, 0, len(members))
+	for _, m := range members {
+		keys = append(keys, m.key)
+	}
+	r := s.resolver()
+	return r, r.prime(ctx, keys)
+}
+
 // profileKeysOf returns the keys of a profile's rows of one mode that name the thread now. An empty
 // profileID matches every profile.
 func (s *Store) profileKeysOf(ctx context.Context, profileID, mode, threadID string) ([]memberRow, error) {
@@ -415,12 +430,15 @@ func (s *Store) profileKeysOf(ctx context.Context, profileID, mode, threadID str
 	if err != nil {
 		return nil, err
 	}
-	r := s.resolver()
+	all = slices.DeleteFunc(all, func(m memberRow) bool {
+		return m.mode != mode || (profileID != "" && m.profileID != profileID) || strings.HasPrefix(m.key, "acct:") || strings.HasPrefix(m.key, "repo:")
+	})
+	r, err := s.memberResolver(ctx, all)
+	if err != nil {
+		return nil, err
+	}
 	var out []memberRow
 	for _, m := range all {
-		if m.mode != mode || (profileID != "" && m.profileID != profileID) || strings.HasPrefix(m.key, "acct:") || strings.HasPrefix(m.key, "repo:") {
-			continue
-		}
 		tid, err := r.resolve(ctx, m.key)
 		if err != nil {
 			return nil, err
@@ -432,13 +450,13 @@ func (s *Store) profileKeysOf(ctx context.Context, profileID, mode, threadID str
 	return out, nil
 }
 
-func (s *Store) deleteProfileKeys(ctx context.Context, profileID, mode string, rows []memberRow) error {
+func deleteProfileKeys(ctx context.Context, db writeExecutor, profileID, mode string, rows []memberRow) error {
 	for _, m := range rows {
 		pid := profileID
 		if pid == "" {
 			pid = m.profileID
 		}
-		if _, err := s.DB.ExecContext(ctx, `DELETE FROM most_profile_member WHERE profile_id = ? AND member_key = ? AND mode = ?`,
+		if _, err := db.ExecContext(ctx, `DELETE FROM most_profile_member WHERE profile_id = ? AND member_key = ? AND mode = ?`,
 			pid, m.key, mode); err != nil {
 			return err
 		}
@@ -461,26 +479,33 @@ func (s *Store) AssignThread(ctx context.Context, threadID, profileID string) er
 	if err != nil {
 		return err
 	}
-	if err = s.deleteProfileKeys(ctx, "", MemberAssign, assigned); err != nil {
-		return err
-	}
 	if profileID == "" {
-		return nil
+		return deleteProfileKeys(ctx, s.DB, "", MemberAssign, assigned)
 	}
 	excluded, err := s.profileKeysOf(ctx, "", MemberExclude, threadID)
 	if err != nil {
-		return err
-	}
-	if err = s.deleteProfileKeys(ctx, "", MemberExclude, excluded); err != nil {
 		return err
 	}
 	key, err := s.ThreadKeyFor(ctx, threadID)
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO most_profile_member (profile_id, member_key, mode, added_ts) VALUES (?, ?, ?, ?)`,
-		profileID, key, MemberAssign, now())
-	return err
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = deleteProfileKeys(ctx, tx, "", MemberAssign, assigned); err != nil {
+		return err
+	}
+	if err = deleteProfileKeys(ctx, tx, "", MemberExclude, excluded); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO most_profile_member (profile_id, member_key, mode, added_ts) VALUES (?, ?, ?, ?)`,
+		profileID, key, MemberAssign, now()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ExcludeThread excludes a thread from a custom profile, or undoes it. Excluding a thread from the
@@ -500,25 +525,32 @@ func (s *Store) ExcludeThread(ctx context.Context, threadID, profileID string, e
 		return err
 	}
 	if !excluded {
-		return s.deleteProfileKeys(ctx, profileID, MemberExclude, rows)
+		return deleteProfileKeys(ctx, s.DB, profileID, MemberExclude, rows)
 	}
 	assigned, err := s.profileKeysOf(ctx, profileID, MemberAssign, threadID)
 	if err != nil {
 		return err
 	}
-	if err = s.deleteProfileKeys(ctx, profileID, MemberAssign, assigned); err != nil {
-		return err
-	}
 	if len(rows) > 0 {
-		return nil
+		return deleteProfileKeys(ctx, s.DB, profileID, MemberAssign, assigned)
 	}
 	key, err := s.ThreadKeyFor(ctx, threadID)
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO most_profile_member (profile_id, member_key, mode, added_ts) VALUES (?, ?, ?, ?)`,
-		profileID, key, MemberExclude, now())
-	return err
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = deleteProfileKeys(ctx, tx, profileID, MemberAssign, assigned); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO most_profile_member (profile_id, member_key, mode, added_ts) VALUES (?, ?, ?, ?)`,
+		profileID, key, MemberExclude, now()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ReanchorProfileKeys moves person keys whose anchor identity was split off a person to the key that
@@ -528,19 +560,24 @@ func (s *Store) ReanchorProfileKeys(ctx context.Context, offKeys map[string]bool
 	if err != nil {
 		return err
 	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	for _, m := range all {
 		if !offKeys[m.key] {
 			continue
 		}
-		if _, err = s.DB.ExecContext(ctx, `DELETE FROM most_profile_member WHERE profile_id = ? AND member_key = ? AND mode = ?`, m.profileID, m.key, m.mode); err != nil {
+		if err = deleteProfileKeys(ctx, tx, m.profileID, m.mode, []memberRow{m}); err != nil {
 			return err
 		}
-		if _, err = s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO most_profile_member (profile_id, member_key, mode, added_ts) VALUES (?, ?, ?, ?)`,
+		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO most_profile_member (profile_id, member_key, mode, added_ts) VALUES (?, ?, ?, ?)`,
 			m.profileID, stayKey, m.mode, m.added); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // ---- membership ----

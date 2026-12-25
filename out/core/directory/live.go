@@ -24,6 +24,8 @@ type Live struct {
 	PersonOf func(ctx context.Context, identityID int64) int64
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Location is the device's time zone, for the daily budgets; nil means time.Local.
+	Location func() *time.Location
 	// Fold compares names case- and accent-insensitively; nil means strings.ToLower.
 	Fold func(string) string
 	// HasLocalAvatar checks the private blob store without requesting media.
@@ -32,7 +34,6 @@ type Live struct {
 	mu           sync.Mutex
 	runs         map[string]context.CancelFunc
 	cache        map[string][]cached // account → recent searches
-	state        sync.Mutex          // serializes state load, change and save
 	previewSlots chan struct{}       // bounds connector photo callbacks across queries and accounts
 }
 
@@ -81,9 +82,9 @@ const cacheFor = 5 * time.Minute
 
 func (l *Live) now() time.Time {
 	if l.Now != nil {
-		return l.Now()
+		return inZone(l.Now(), l.Location)
 	}
-	return time.Now()
+	return inZone(time.Now(), l.Location)
 }
 
 func (l *Live) fold(s string) string {
@@ -184,7 +185,7 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 
 	if !lookup {
 		if hits, ok := l.fromCache(res.AccountID, res.Network, query, now); ok {
-			res.Hits = l.visibleHits(ctx, res.AccountID, res.Network, hits, exclude)
+			l.show(ctx, &res, hits, exclude)
 			return res
 		}
 	}
@@ -208,25 +209,15 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 	} else {
 		entries, err = t.Search(callCtx, query)
 	}
+	stopped := l.recordOutcome(ctx, t, err)
 	if ctx.Err() != nil {
 		res.State = "cancelled"
 		return res
 	}
-	l.state.Lock()
-	if st, lerr := LoadState(context.Background(), l.Store, t.AccountID(), t.Network()); lerr == nil {
-		if err != nil {
-			if st.Fail(l.now(), err) {
-				res.State = "backoff"
-			}
-		} else {
-			st.Succeed()
-		}
-		_ = st.Save(context.Background(), l.Store, t.AccountID())
-	}
-	l.state.Unlock()
 	if err != nil {
-		if res.State != "backoff" {
-			res.State = "error"
+		res.State = "error"
+		if stopped {
+			res.State = "backoff"
 		}
 		res.Error = err.Error()
 		return res
@@ -243,7 +234,7 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 	if !lookup {
 		l.remember(t.AccountID(), query, hits, now)
 	}
-	res.Hits = l.visibleHits(ctx, res.AccountID, res.Network, hits, exclude)
+	l.show(ctx, &res, hits, exclude)
 	return res
 }
 
@@ -257,8 +248,8 @@ func (l *Live) RunCandidateSearch(ctx context.Context, t Target, call func(conte
 
 func (l *Live) claimRequest(ctx context.Context, t Target, now time.Time, lookup, forced bool) (string, error) {
 	p := PolicyOf(t.Network())
-	l.state.Lock()
-	defer l.state.Unlock()
+	stateMu.Lock()
+	defer stateMu.Unlock()
 	st, err := LoadState(ctx, l.Store, t.AccountID(), t.Network())
 	if err != nil {
 		return "error", err
@@ -306,17 +297,31 @@ func (l *Live) runClaimedLookup(ctx context.Context, t Target, call func(context
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	callErr := call(callCtx)
-	l.state.Lock()
-	if st, lerr := LoadState(context.Background(), l.Store, t.AccountID(), t.Network()); lerr == nil {
-		if callErr != nil {
-			st.Fail(l.now(), callErr)
-		} else {
-			st.Succeed()
-		}
-		_ = st.Save(context.Background(), l.Store, t.AccountID())
-	}
-	l.state.Unlock()
+	l.recordOutcome(ctx, t, callErr)
 	return callErr
+}
+
+// recordOutcome saves what a request says about the account and reports whether the account must
+// now wait. A request its caller abandoned (ctx is done) says nothing, unless the network answered
+// it by stopping the account.
+func (l *Live) recordOutcome(ctx context.Context, t Target, callErr error) (stopped bool) {
+	if ctx.Err() != nil && !stopsAccount(callErr) {
+		return false
+	}
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	ctx = context.WithoutCancel(ctx)
+	st, err := LoadState(ctx, l.Store, t.AccountID(), t.Network())
+	if err != nil {
+		return false
+	}
+	if callErr != nil {
+		stopped = st.Fail(l.now(), callErr)
+	} else {
+		st.Succeed(l.now())
+	}
+	_ = st.Save(ctx, l.Store, t.AccountID())
+	return stopped
 }
 
 // overBudget says why a request may not run now, or "".
@@ -459,11 +464,24 @@ func (l *Live) remember(accountID, query string, hits []*Hit, now time.Time) {
 	l.cache[accountID] = keep
 }
 
-func (l *Live) visibleHits(ctx context.Context, account, network string, hits []*Hit, exclude map[int64]bool) []*Hit {
+// show puts the visible hits into res, or an error when it is unknown who is hidden.
+func (l *Live) show(ctx context.Context, res *Result, hits []*Hit, exclude map[int64]bool) {
+	visible, err := l.visibleHits(ctx, res.AccountID, res.Network, hits, exclude)
+	if err != nil {
+		res.State, res.Error = "error", err.Error()
+		return
+	}
+	res.Hits = visible
+}
+
+func (l *Live) visibleHits(ctx context.Context, account, network string, hits []*Hit, exclude map[int64]bool) ([]*Hit, error) {
 	out := []*Hit{}
 	var avatarIDs []int64
 	// Hidden and blocked people never appear in search (people.md "Hide").
-	concealed, _ := l.Store.ConcealedIdentityIDs(ctx)
+	concealed, err := l.Store.ConcealedIdentityIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, h := range hits {
 		if exclude[h.IdentityID] || concealed[h.IdentityID] {
 			continue
@@ -478,7 +496,7 @@ func (l *Live) visibleHits(ctx context.Context, account, network string, hits []
 	}
 	avatars, err := l.Store.SearchAvatars(ctx, account, network, avatarIDs)
 	if err != nil || len(avatars) == 0 {
-		return out
+		return out, nil
 	}
 	for _, hit := range out {
 		if avatar, ok := avatars[hit.IdentityID]; ok && hit.AccountID == account && hit.Network == network &&
@@ -486,5 +504,5 @@ func (l *Live) visibleHits(ctx context.Context, account, network string, hits []
 			hit.Avatar = avatar.URI
 		}
 	}
-	return out
+	return out, nil
 }

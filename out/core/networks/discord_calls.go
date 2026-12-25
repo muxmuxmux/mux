@@ -37,7 +37,7 @@ type discordCallFeed struct {
 	split bool
 
 	mu      sync.Mutex
-	ringing map[string]bool // channel IDs ringing the user now
+	ringing map[string]string // the channels ringing the user now, each with its call's message ID
 }
 
 func discordCallID(channelID string) string { return "dc:" + channelID }
@@ -82,7 +82,8 @@ func (f *discordCallFeed) handle(_ *discordgo.Session, e *discordgo.Event) {
 }
 
 // observe starts ringing when the call rings the user, and stops when it no longer does:
-// "answered" once the user is in the call, else "ended".
+// "answered" once the user is in the call, else "ended". Another call in a channel that still rings
+// ends the ring before it, whose end a break in the connection hid, and rings anew.
 func (f *discordCallFeed) observe(call discordCall, now time.Time) {
 	self := f.self()
 	if self == "" {
@@ -91,14 +92,18 @@ func (f *discordCallFeed) observe(call discordCall, now time.Time) {
 	rings := slices.Contains(call.Ringing, self)
 	f.mu.Lock()
 	if f.ringing == nil {
-		f.ringing = map[string]bool{}
+		f.ringing = map[string]string{}
 	}
-	was := f.ringing[call.ChannelID]
-	if rings {
-		f.ringing[call.ChannelID] = true
+	id, was := f.ringing[call.ChannelID]
+	another := rings && was && id != "" && call.MessageID != "" && id != call.MessageID
+	if rings && (id == "" || another) {
+		f.ringing[call.ChannelID] = call.MessageID
 	}
 	f.mu.Unlock()
 	switch {
+	case another:
+		f.emitStop(call.ChannelID, "ended")
+		f.queueRing(call, self, now)
 	case rings && !was:
 		f.queueRing(call, self, now)
 	case !rings && was:
@@ -117,12 +122,16 @@ func (f *discordCallFeed) observe(call discordCall, now time.Time) {
 
 func (f *discordCallFeed) stop(channelID, state string) {
 	f.mu.Lock()
-	was := f.ringing[channelID]
+	_, was := f.ringing[channelID]
 	delete(f.ringing, channelID)
 	f.mu.Unlock()
 	if was {
-		emitCall(CallEvent{Network: "discord", Login: f.login, Kind: state, CallID: discordCallID(channelID), TS: time.Now()})
+		f.emitStop(channelID, state)
 	}
+}
+
+func (f *discordCallFeed) emitStop(channelID, state string) {
+	emitCall(CallEvent{Network: "discord", Login: f.login, Kind: state, CallID: discordCallID(channelID), TS: time.Now()})
 }
 
 // portalKey is the call's chat: a DM always has a receiver; a group DM has one only with split

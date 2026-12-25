@@ -407,6 +407,15 @@ func register(n *Network) {
 	if n.NeedsConfig == nil {
 		n.NeedsConfig = func(*Settings) string { return "" }
 	}
+	// Every constructor reads its settings, so missing ones are the defaults.
+	if build := n.New; build != nil {
+		n.New = func(s *Settings) (bridgev2.NetworkConnector, error) {
+			if s == nil {
+				s = &Settings{}
+			}
+			return build(s)
+		}
+	}
 	n.Caps = declared[n.ID] // TestEveryNetworkDeclaresEveryCapability checks every network has a row
 	registry[n.ID] = n
 }

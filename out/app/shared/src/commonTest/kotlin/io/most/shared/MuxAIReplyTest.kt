@@ -303,4 +303,30 @@ class MuxAIReplyTest {
         assertNull(muxAIReplyLayout(MuxAIReplyView("msg_2", "Sure \uD83D\uDE42"), stored = true).jumbo)
         assertNull(muxAIReplyLayout(MuxAIReplyView("msg_3", "**bold**"), stored = true).jumbo)
     }
+
+    @Test
+    fun aGrowingReplyReadsLikeTheWholeTextAtEveryStep() {
+        val reply = "# Plan\n\nHere is **the plan** with [a link](https://example.com/a) and `code`:\n\n" +
+            "- one\n  goes on\n- [x] two\n\n  indented after a blank line\n\n| a | b |\n\n| Name | Count |\n|:--|--:|\n| Alice | 1 |\n| Bob | 2 |\n\n" +
+            "```kotlin\nval a = 1\n\n\nval b = 2\n```\n\n~~~\n```\n\n~~~\n\n```ls -la```\n\n> quoted\n>\n> ```\n> more\n\n" +
+            "| x | y |\n|--|--|\n| ``` | z |\n\nafter a table with a fence mark\n\n1. first\n2. second\n\n---\n\n" +
+            "Windows line\r\n\r\nends\r\n \t\n<!-- kept\n\nas text -->\n\n\n**bold _and ~~more\n\n```sh\nnever closed\n\nstill code"
+        val growing = GrowingMarkdown(MdFlavor.Assistant)
+        for (end in 0..reply.length) {
+            val body = reply.substring(0, end)
+            assertEquals(md(body), growing.parse(body), "after $end characters")
+        }
+        // Another text, as when a reply is replaced, starts over.
+        assertEquals(md("Something **else**"), growing.parse("Something **else**"))
+        assertEquals(md(reply), growing.parse(reply))
+    }
+
+    @Test
+    fun aGrowingReplyReadsOnlyItsUnfinishedEndAgain() {
+        val growing = GrowingMarkdown(MdFlavor.Assistant)
+        val paragraphs = (1..200).joinToString("\n\n") { "Paragraph $it with **bold** text." }
+        growing.parse(paragraphs)
+        assertEquals(md("$paragraphs And more"), growing.parse("$paragraphs And more"))
+        assertEquals("Paragraph 200 with **bold** text. And more", growing.tail)
+    }
 }

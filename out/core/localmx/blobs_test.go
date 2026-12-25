@@ -3,11 +3,13 @@ package localmx
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"golang.org/x/sys/unix"
 	"maunium.net/go/mautrix/bridgev2"
 )
 
@@ -60,6 +62,70 @@ func TestStreamUploadLeavesNoScratchFileWhenStoringFails(t *testing.T) {
 	}
 	if _, err := os.Stat(replacement); !os.IsNotExist(err) {
 		t.Fatalf("the replacement file was left behind: %v", err)
+	}
+}
+
+// A file that cannot be renamed into the store is copied through the scratch directory, which a
+// restart sweeps, so a process stopped during the copy leaves nothing beside the stored blobs.
+func TestPutFileCopiesThroughTheScratchDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("directory permissions do not stop root from renaming")
+	}
+	blobs, err := NewBlobs(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("synthetic converted video bytes")
+	bucket := filepath.Dir(blobs.path(BlobContentHash(data)))
+	// A pipe in a read-only directory: the rename fails, and the copy waits for its writer.
+	dir := t.TempDir()
+	src := filepath.Join(dir, "converted")
+	if err = unix.Mkfifo(src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	done := make(chan error, 1)
+	go func() {
+		hash, err := blobs.PutFile(src)
+		if err == nil && hash != BlobContentHash(data) {
+			err = errors.New("stored under " + hash)
+		}
+		done <- err
+	}()
+	write := func(check func()) {
+		w, err := os.OpenFile(src, os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer w.Close()
+		check()
+		if _, err = w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(func() {})
+	// The bucket appears once the first read, for the hash, is over.
+	waitFor(t, "the hash", func() bool { _, err := os.Stat(bucket); return err == nil })
+	write(func() {
+		if beside, err := os.ReadDir(bucket); err != nil || len(beside) != 0 {
+			t.Errorf("a partial copy sits beside the stored blobs: %v, %v", beside, err)
+		}
+		if scratch, err := os.ReadDir(filepath.Join(blobs.Dir, "tmp")); err != nil || len(scratch) != 1 {
+			t.Errorf("scratch files = %v, %v", scratch, err)
+		}
+	})
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	stored, err := os.ReadFile(blobs.path(BlobContentHash(data)))
+	if err != nil || !bytes.Equal(stored, data) {
+		t.Fatalf("stored = %q, %v", stored, err)
+	}
+	if left, err := os.ReadDir(filepath.Join(blobs.Dir, "tmp")); err != nil || len(left) != 0 {
+		t.Fatalf("scratch files left behind: %v, %v", left, err)
 	}
 }
 

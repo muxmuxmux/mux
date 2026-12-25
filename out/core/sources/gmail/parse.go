@@ -2,7 +2,6 @@ package gmail
 
 import (
 	"bytes"
-	"errors"
 	"io"
 	"regexp"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Teamwork/mailstrip"
+	"github.com/emersion/go-message"
 	_ "github.com/emersion/go-message/charset" // decodes non-UTF-8 charsets
 	"github.com/emersion/go-message/mail"
 	"golang.org/x/net/html"
@@ -100,12 +100,11 @@ func StoredBCC(raw io.Reader) []Address {
 }
 
 func parseMIME(raw []byte) (*Parsed, error) {
-	mr, err := mail.CreateReader(bytes.NewReader(raw))
-	if mr == nil {
+	top, err := message.Read(bytes.NewReader(raw))
+	if top == nil {
 		return nil, err
 	}
-	defer mr.Close()
-	h := mr.Header
+	h := mail.Header{Header: top.Header}
 	p := &Parsed{Inline: map[string]InlinePart{}}
 	inlineBytes := 0
 	keepInline := func(h interface{ Get(string) string }, ct string, body []byte) bool {
@@ -133,18 +132,13 @@ func parseMIME(raw []byte) (*Parsed, error) {
 	p.AutoReply = autoreply.IsAutoReply(&h, p.Subject, p.InReplyTo != "" || len(p.References) > 0)
 	p.Bulk = IsBulkHeader(h)
 
-	for {
-		part, perr := mr.NextPart()
-		if errors.Is(perr, io.EOF) {
-			break
-		} else if perr != nil {
-			break // a truncated or malformed tail; keep what was read
-		}
-		switch ph := part.Header.(type) {
-		case *mail.InlineHeader:
-			ct, _, _ := ph.ContentType()
-			body, _ := io.ReadAll(io.LimitReader(part.Body, maxPartBytes))
-			switch strings.ToLower(ct) {
+	_ = walkEntity(top, func(_ string, e *message.Entity) error {
+		ct, _, _ := e.Header.ContentType()
+		ct = strings.ToLower(ct)
+		disp, _, _ := e.Header.ContentDisposition()
+		if disp == "inline" || disp != "attachment" && strings.HasPrefix(ct, "text/") {
+			body, _ := io.ReadAll(io.LimitReader(e.Body, maxPartBytes))
+			switch ct {
 			case "text/plain", "":
 				if p.PlainText == "" {
 					p.PlainText = string(body)
@@ -156,25 +150,21 @@ func parseMIME(raw []byte) (*Parsed, error) {
 			case "text/calendar", "application/ics":
 				p.Calendars = append(p.Calendars, body)
 			default:
-				keepInline(ph, strings.ToLower(ct), body)
+				keepInline(&e.Header, ct, body)
 			}
-		case *mail.AttachmentHeader:
-			ct, _, _ := ph.ContentType()
-			name, _ := ph.Filename()
-			ct = strings.ToLower(ct)
-			if ct == "text/calendar" || ct == "application/ics" || strings.HasSuffix(strings.ToLower(name), ".ics") {
-				body, _ := io.ReadAll(io.LimitReader(part.Body, maxPartBytes))
-				p.Calendars = append(p.Calendars, body)
-				continue
-			}
-			if strings.HasPrefix(ct, "image/") && ph.Get("Content-Id") != "" {
-				body, _ := io.ReadAll(io.LimitReader(part.Body, maxPartBytes))
-				keepInline(ph, ct, body)
-				continue
-			}
-			_, _ = io.Copy(io.Discard, part.Body)
+			return nil
 		}
-	}
+		name, _ := (&mail.AttachmentHeader{Header: e.Header}).Filename()
+		switch {
+		case ct == "text/calendar" || ct == "application/ics" || strings.HasSuffix(strings.ToLower(name), ".ics"):
+			body, _ := io.ReadAll(io.LimitReader(e.Body, maxPartBytes))
+			p.Calendars = append(p.Calendars, body)
+		case strings.HasPrefix(ct, "image/") && e.Header.Get("Content-Id") != "":
+			body, _ := io.ReadAll(io.LimitReader(e.Body, maxPartBytes))
+			keepInline(&e.Header, ct, body)
+		}
+		return nil
+	})
 	if p.HTML != "" {
 		p.RemoteImages = remoteImageRe.MatchString(p.HTML)
 	}
@@ -387,11 +377,15 @@ var (
 	// off by truncation has no closing bracket.
 	bracketedRe = regexp.MustCompile(`<+((?:https?://|mailto:)[^\s<>]*|[^\s<>@]+@[^\s<>]+)>*`)
 	htmlLikeRe  = regexp.MustCompile(`(?i)<(html|body|div|table|p|br|span|td|a)\b[^>]*>`)
-	hiddenStyle = regexp.MustCompile(`(?i)(display\s*:\s*none|visibility\s*:\s*hidden|max-height\s*:\s*0|font-size\s*:\s*0|opacity\s*:\s*0|mso-hide\s*:\s*all)`)
+	hiddenStyle = regexp.MustCompile(`(?i)(display\s*:\s*none|visibility\s*:\s*hidden|(max-height|font-size|opacity)\s*:\s*` + zeroValue + `|mso-hide\s*:\s*all)`)
 	// zeroFontStyle is font-size:0, which hides text only where nothing inside sets a size again.
-	zeroFontStyle = regexp.MustCompile(`(?i)font-size\s*:\s*0`)
+	zeroFontStyle = regexp.MustCompile(`(?i)font-size\s*:\s*` + zeroValue)
 	sizedStyle    = regexp.MustCompile(`(?i)font-size\s*:\s*0*\.?0*[1-9]`)
 )
+
+// zeroValue is a CSS value of nothing, or too little to see (0, 0px, 0.01em), up to its end. A value
+// such as 0.9em is visible.
+const zeroValue = `(0+(\.(0\d*)?)?|\.0\d*)(\s*([a-z]+|%))?\s*([;!]|$)`
 
 // looksLikeHTML reports text that is really HTML markup.
 func looksLikeHTML(s string) bool {

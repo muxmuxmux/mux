@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
@@ -39,7 +40,7 @@ object ImportNotification {
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val lock = Any()
     private var scheduled = false
-    private var lastRun = 0L
+    private var lastRun = -MIN_INTERVAL_MS
     /** The export whose running notification is up ("" for folder parts), null when none is. */
     private var lastExport: String? = null
     private var posted: ImportNoticeKind? = null
@@ -64,13 +65,13 @@ object ImportNotification {
         synchronized(lock) {
             if (scheduled) return
             scheduled = true
-            val wait = (lastRun + MIN_INTERVAL_MS - System.currentTimeMillis()).coerceAtLeast(0)
+            val wait = (lastRun + MIN_INTERVAL_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0)
             worker.schedule({ refresh(c) }, wait, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
     }
 
     private fun refresh(c: Context) {
-        synchronized(lock) { scheduled = false; lastRun = System.currentTimeMillis() }
+        synchronized(lock) { scheduled = false; lastRun = SystemClock.elapsedRealtime() }
         val status = runCatching {
             MostJson.decodeFromJsonElement(GPhotosStatus.serializer(), AndroidCore.callBlocking("gphotos.status", JsonObject(emptyMap())))
         }.getOrElse {

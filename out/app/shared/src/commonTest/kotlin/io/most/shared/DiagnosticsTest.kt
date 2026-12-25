@@ -36,6 +36,12 @@ class DiagnosticsTest {
         assertTrue("Downloads: Google Photos 1.2 GB" in lines, lines.toString())
         assertEquals("999 B", formatBytes(999))
         assertEquals("3.4 MB", formatBytes(3_400_000))
+        assertEquals("1.0 kB", formatBytes(1_000))
+        assertEquals("999.9 kB", formatBytes(999_940))
+        assertEquals("1.0 MB", formatBytes(999_960))
+        assertEquals("1.0 GB", formatBytes(999_960_000))
+        assertEquals("1.0 TB", formatBytes(1_000_000_000_000))
+        assertEquals("5000.0 TB", formatBytes(5_000_000_000_000_000))
     }
 
     @Test

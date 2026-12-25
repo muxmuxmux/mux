@@ -32,8 +32,24 @@ func (a *Account) MarkRead(ctx context.Context, conv *store.Conversation) error 
 	if _, err = a.client.Do(ctx, Request{Method: http.MethodPatch, Path: "/notifications/threads/" + ts.NotificationID}); err != nil {
 		return err
 	}
-	ts.Unread = false
-	return a.saveThread(ctx, r, ts)
+	_, err = a.changeThread(ctx, r, func(cur *ThreadState) {
+		// Activity a poll found meanwhile stays unread until GitHub says otherwise.
+		if cur.UpdatedAt == ts.UpdatedAt {
+			cur.Unread = false
+		}
+	})
+	return err
+}
+
+// changeThread changes a thread's state as stored now. An action's request can wait behind a
+// running poll, whose update an earlier copy of the state would undo.
+func (a *Account) changeThread(ctx context.Context, r store.GitHubThreadRef, change func(*ThreadState)) (*ThreadState, error) {
+	ts, err := a.loadThread(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	change(ts)
+	return ts, a.saveThread(ctx, r, ts)
 }
 
 // ThreadAction runs done, unsubscribe or refresh on a thread.
@@ -47,17 +63,14 @@ func (a *Account) ThreadAction(ctx context.Context, conv *store.Conversation, ac
 		if action != "done" {
 			return errRepoEventsAction
 		}
-		if err = a.doneRepoEvents(ctx, r, ts); err != nil {
-			return err
-		}
-		if err = a.saveThread(ctx, r, ts); err != nil {
+		if ts, err = a.doneRepoEvents(ctx, r, ts); err != nil {
 			return err
 		}
 		return a.finishConversation(ctx, conv.ID, r, ts)
 	}
 	switch action {
 	case "refresh":
-		ts.Synced = ""
+		listed := ts.UpdatedAt
 		users := map[string]bool{}
 		if r.Type == "discussion" {
 			err = a.fetchDiscussion(ctx, conv.ID, r, ts, false, users)
@@ -71,7 +84,18 @@ func (a *Account) ThreadAction(ctx context.Context, conv *store.Conversation, ac
 			return err
 		}
 		a.refreshContributorProfiles(ctx, conv.ID)
-		ts.Synced = ts.UpdatedAt
+		cur, err := a.loadThread(ctx, r)
+		if err != nil {
+			return err
+		}
+		// The inbox's part belongs to the polls: one may have run during the reads above.
+		ts.NotificationID, ts.Reason, ts.Unread, ts.UpdatedAt, ts.Done = cur.NotificationID, cur.Reason, cur.Unread, cur.UpdatedAt, cur.Done
+		if ts.Synced = cur.Synced; cur.UpdatedAt == listed {
+			ts.Synced = listed
+		}
+		if err = a.saveThread(ctx, r, ts); err != nil {
+			return err
+		}
 	case "unsubscribe":
 		if ts.NotificationID == "" {
 			return errors.New("this thread has no GitHub notification to unsubscribe from")
@@ -87,12 +111,11 @@ func (a *Account) ThreadAction(ctx context.Context, conv *store.Conversation, ac
 				return err
 			}
 		}
-		ts.Done, ts.Unread = true, false
+		if ts, err = a.changeThread(ctx, r, func(cur *ThreadState) { cur.Done, cur.Unread = true, false }); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("unknown GitHub action %q", action)
-	}
-	if err = a.saveThread(ctx, r, ts); err != nil {
-		return err
 	}
 	return a.finishConversation(ctx, conv.ID, r, ts)
 }
@@ -155,16 +178,11 @@ func (a *Account) React(ctx context.Context, it *store.Item, content string, on 
 	if m == nil || m[1] == "review" {
 		return errors.New("reviews cannot take reactions")
 	}
-	if p.MyReactions == nil {
-		p.MyReactions = map[string]string{}
-	}
-	if p.Reactions == nil {
-		p.Reactions = map[string]int{}
-	}
 	_, had := p.MyReactions[content]
 	if had == on {
 		return nil
 	}
+	reactionID := ""
 	if r.Type == "discussion" || p.ID == 0 && p.NodeID != "" {
 		op := "addReaction"
 		if !on {
@@ -173,9 +191,6 @@ func (a *Account) React(ctx context.Context, it *store.Item, content string, on 
 		if err = a.client.GraphQL(ctx, `mutation($id: ID!, $c: ReactionContent!) { `+op+`(input: {subjectId: $id, content: $c}) { clientMutationId } }`,
 			map[string]any{"id": p.NodeID, "c": graphQLReaction[content]}, nil); err != nil {
 			return err
-		}
-		if on {
-			p.MyReactions[content] = ""
 		}
 	} else {
 		var path string
@@ -196,7 +211,7 @@ func (a *Account) React(ctx context.Context, it *store.Item, content string, on 
 				ID int64 `json:"id"`
 			}
 			_ = json.Unmarshal(resp.Body, &re)
-			p.MyReactions[content] = itoa(re.ID)
+			reactionID = itoa(re.ID)
 		} else {
 			id := p.MyReactions[content]
 			if id == "" {
@@ -207,7 +222,22 @@ func (a *Account) React(ctx context.Context, it *store.Item, content string, on 
 			}
 		}
 	}
+	// The item as stored now: a poll may have updated it while the request ran.
+	cur, err := a.opts.Store.ItemByNativeID(ctx, it.NativeID)
+	if err != nil || cur == nil {
+		return err
+	}
+	if p, err = DecodePayload(cur.Payload); err != nil {
+		return err
+	}
+	if p.MyReactions == nil {
+		p.MyReactions = map[string]string{}
+	}
+	if p.Reactions == nil {
+		p.Reactions = map[string]int{}
+	}
 	if on {
+		p.MyReactions[content] = reactionID
 		p.Reactions[content]++
 	} else {
 		delete(p.MyReactions, content)

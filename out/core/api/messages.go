@@ -136,6 +136,24 @@ func (c *Core) chatRoomFor(conv *store.Conversation) (*chatRoom, error) {
 	return r, nil
 }
 
+// connected reports whether the room's portal exists and its login is logged in.
+func (r *chatRoom) connected() bool {
+	return r.portal != nil && r.login != nil && r.login.Client != nil && r.login.Client.IsLoggedIn()
+}
+
+// takesTyping reports whether the room's connector takes the user's typing.
+func (r *chatRoom) takesTyping(caps *event.RoomFeatures) bool {
+	_, canType := r.login.Client.(bridgev2.TypingHandlingNetworkAPI)
+	// Slack, Discord and X send typing but omit the room feature (chat-networks.md "Typing indicators").
+	return canType && (caps.TypingNotifications || networks.SendsTypingWithoutRoomFeature(r.h.net.ID))
+}
+
+// mayBroadcastTyping reports whether the user's typing may leave the device in conv under policy:
+// never for a pending request, in Incognito or with typing indicators off.
+func mayBroadcastTyping(conv *store.Conversation, policy ReceiptPolicy) bool {
+	return !conv.Request && presence.MayBroadcast(presence.Typing, policy.state(false))
+}
+
 func (c *Core) features(convID int64) (*Features, error) {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil {
@@ -213,7 +231,7 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	f.ShowInIncognito = saved
 	f.ReceiptMode = string(policy.mode(conv))
 	f.Incognito = policy.Incognito || conv.Request
-	f.SendTyping = !conv.Request && presence.MayBroadcast(presence.Typing, policy.state(false))
+	f.SendTyping = mayBroadcastTyping(conv, policy)
 	f.ReceiptBanner = policy.Incognito && policy.SuppressRead && policy.ShowBanner && !c.receiptsDisabled()
 	f.FetchLinkPreviews = policy.LinkPreviews && !f.Incognito && !bitchatConversation(conv)
 	if store.IncognitoEligible(conv) {
@@ -229,12 +247,22 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	// The chat in the network's own app, for Open in app and for cards whose buttons only work
 	// there (views.md "Open in app").
 	f.OpenURL = c.chatLink(conv)
+	if own, err := c.nonBridgeFeatures(conv, f); own || err != nil {
+		return f, err
+	}
+	c.bridgeFeatures(conv, f)
+	return f, nil
+}
+
+// nonBridgeFeatures fills f for a conversation that no bridge connector serves, and reports
+// whether conv is one.
+func (c *Core) nonBridgeFeatures(conv *store.Conversation, f *Features) (bool, error) {
 	if conv.Network == steamNetwork {
 		f.NetworkName = "Steam"
 		f.SendTyping, f.ReceiptBanner, f.FetchLinkPreviews = false, false, false
 		account, err := c.Store.GetAccount(c.ctx, conv.AccountID)
 		if err != nil {
-			return f, err
+			return true, err
 		}
 		f.Chat = account != nil && account.State == "CONNECTED"
 		if !f.Chat {
@@ -248,17 +276,17 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 				f.NetworkRemoveConnection = removeConnectionLabel(steamNetwork)
 			}
 		}
-		return f, nil
+		return true, nil
 	}
 	if conv.Network == androidsms.Network {
 		f.NetworkName = "Phone SMS"
 		f.UnavailableReason = "Open the SMS app to send a text"
 		f.SendTyping, f.ReceiptBanner, f.FetchLinkPreviews = false, false, false
-		return f, nil
+		return true, nil
 	}
 	if c.gmailAccount(conv) != nil {
 		f.Reply = false
-		return f, nil
+		return true, nil
 	}
 	if conv.Network == store.GitHubNetwork {
 		// GitHub threads: reply quotes a comment; reactions go through github.react (github.md).
@@ -268,23 +296,23 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 		if !f.Reply {
 			f.UnavailableReason = "Not connected to GitHub"
 		}
-		return f, nil
+		return true, nil
 	}
 	if muxChatConversation(conv) {
 		c.muxChatFeatures(conv, f)
-		return f, nil
+		return true, nil
 	}
 	if bitchatConversation(conv) {
 		c.bitchatFeatures(conv, f)
-		return f, nil
+		return true, nil
 	}
 	if localsendConversation(conv) {
 		c.localsendFeatures(conv, f)
-		return f, nil
+		return true, nil
 	}
 	if kdeconnectConversation(conv) {
 		c.kdeconnectFeatures(conv, f)
-		return f, nil
+		return true, nil
 	}
 	if muxAIConversation(conv) {
 		providers, selection := c.muxAIProviders()
@@ -292,14 +320,19 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 			if !c.muxAIGraniteInstalled() {
 				f.UnavailableReason = errMuxAIGraniteDownloadRequired.Error()
 			}
-			return f, nil
+			return true, nil
 		}
 		if !slices.ContainsFunc(providers, func(p muxAIProvider) bool { return p.ID == selection.ProviderID && p.Ready }) {
 			f.UnavailableReason = "Choose a Mux AI provider to chat"
 		}
 		f.Media = muxAIMedia()
-		return f, nil
+		return true, nil
 	}
+	return false, nil
+}
+
+// bridgeFeatures fills f from the bridge room of conv and its connector's room features.
+func (c *Core) bridgeFeatures(conv *store.Conversation, f *Features) {
 	r, err := c.chatRoomFor(conv)
 	if err != nil {
 		// The reason is for the user: a chat with no bridge room was imported read-only; any
@@ -309,17 +342,18 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 		} else {
 			f.UnavailableReason = "Not connected to " + networkDisplayName(conv.Network)
 		}
-		return f, nil
+		return
 	}
 	f.Chat = true
 	f.NetworkName = r.h.net.DisplayName
-	if r.portal == nil || r.login == nil || r.login.Client == nil || !r.login.Client.IsLoggedIn() {
+	if !r.connected() {
 		f.UnavailableReason = "Not connected to " + r.h.net.DisplayName
-		// The network's 1:1 media still show, so the composer is not left with emoji alone.
-		if h, login, err := c.chatLogin(r.h.net.ID, conv.AccountID); err == nil {
+		// The network's 1:1 media still show, so the composer is not left with emoji alone. They
+		// are the chat's own account's: chatLogin falls back to another account of the network.
+		if h, login, err := c.chatLogin(r.h.net.ID, conv.AccountID); err == nil && localmx.AccountID(r.h.net.ID, login.ID) == conv.AccountID {
 			f.Media = c.dmMediaOf(h, login)
 		}
-		return f, nil
+		return
 	}
 	caps := r.login.Client.GetCapabilities(c.ctx, r.portal)
 	if caps == nil {
@@ -329,7 +363,6 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	_, canEdit := r.login.Client.(bridgev2.EditHandlingNetworkAPI)
 	_, canDelete := r.login.Client.(bridgev2.RedactionHandlingNetworkAPI)
 	_, canRead := r.login.Client.(bridgev2.ReadReceiptHandlingNetworkAPI)
-	_, canType := r.login.Client.(bridgev2.TypingHandlingNetworkAPI)
 	f.MaxTextLength = caps.MaxTextLength
 	f.Reply = caps.Reply.Partial()
 	f.ChannelThreads = f.ChannelThreads && caps.Thread.Partial()
@@ -341,8 +374,7 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 	f.Delete = canDelete && caps.Delete.Partial()
 	f.DeleteMaxAgeMS = caps.DeleteMaxAge.Get().Milliseconds()
 	f.ReadReceipts = canRead && caps.ReadReceipts
-	// Slack, Discord and X send typing but omit the room feature (chat-networks.md "Typing indicators").
-	f.Typing = canType && (caps.TypingNotifications || networks.SendsTypingWithoutRoomFeature(r.h.net.ID))
+	f.Typing = r.takesTyping(caps)
 	_, canMute := r.login.Client.(bridgev2.MuteHandlingNetworkAPI)
 	_, canUnread := r.login.Client.(bridgev2.MarkedUnreadHandlingNetworkAPI)
 	_, canDeleteChat := r.login.Client.(bridgev2.DeleteChatHandlingNetworkAPI)
@@ -374,7 +406,6 @@ func (c *Core) chatFeatures(conv *store.Conversation) (*Features, error) {
 		live.LiveLocationUntilStopped = r.h.net.LiveLocation.UntilStopped
 		f.Media = &live
 	}
-	return f, nil
 }
 
 // queueRelation stores the user's reaction, edit or delete as a related item, then hands its event
@@ -527,16 +558,40 @@ func (c *Core) deleteMessage(convID int64, target string) error {
 // typing tells the network the user started or stopped typing, when the typing switch is on and the
 // chat's mode is not Incognito.
 func (c *Core) typing(convID int64, typing bool) error {
-	f, err := c.features(convID)
-	if err != nil || !f.Typing || !f.SendTyping {
+	conv, err := c.Store.GetConversation(c.ctx, convID)
+	if err != nil || conv == nil {
 		return err
 	}
-	r, err := c.chatRoom(convID)
-	if err != nil {
+	r, err := c.typingRoom(conv)
+	if err != nil || r == nil {
 		return err
 	}
 	r.h.br.QueueMatrixEvent(c.ctx, localmx.TypingEvent(r.roomID, typing))
 	return nil
+}
+
+// typingRoom is the bridge room to tell about the user's typing, or nil when the chat's features
+// say Typing or SendTyping is off. The composer asks every few seconds while the user types, so
+// this reads only what those two answers need, not the whole feature set.
+func (c *Core) typingRoom(conv *store.Conversation) (*chatRoom, error) {
+	if own, err := c.nonBridgeFeatures(conv, &Features{}); own || err != nil {
+		return nil, err
+	}
+	if policy, _ := c.chatPrivacy(conv); !mayBroadcastTyping(conv, policy) {
+		return nil, nil
+	}
+	r, err := c.chatRoomFor(conv)
+	if err != nil || !r.connected() {
+		return nil, nil
+	}
+	caps := r.login.Client.GetCapabilities(c.ctx, r.portal)
+	if caps == nil {
+		caps = &event.RoomFeatures{}
+	}
+	if !r.takesTyping(caps) {
+		return nil, nil
+	}
+	return r, nil
 }
 
 func (c *Core) setIncognito(on bool) error {

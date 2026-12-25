@@ -166,6 +166,13 @@ func TestSegmentLocalisedAttribution(t *testing.T) {
 		"Dne 2. 3. 2026 v 9:00 Bob napsal(a):",
 		"Le lun. 2 mars 2026 à 09:00, Bob <bob@example.com> a écrit :",
 		"El lun, 2 mar 2026 a las 9:00, Bob (<bob@example.com>) escribió:",
+		"På 2. mars 2026 09:00, Bob Builder skrev:",
+		"Den mån 2 mars 2026 kl 09:00 skrev Bob <bob@example.com>:",
+		"Den man. 2. mar. 2026 kl. 09.00 skrev Bob Builder <bob@example.com>:",
+		"man. 2. mars 2026 kl. 09:00 skrev Bob <bob@example.com>:",
+		"2 mars 2026 kl. 09:00 skrev Bob <bob@example.com>:",
+		"Den 2026-03-02 kl. 09:00, skrev Bob Builder:",
+		"Den 02-03-2026 kl. 09:00 skrev Bob Builder:",
 	} {
 		s := Segment(Message{Plain: "Thanks!\n\n" + attr + "\nOriginal text here.\n"})
 		if s.NewText() != "Thanks!" || !s.Reply {
@@ -185,6 +192,11 @@ func TestSegmentFirstEmail(t *testing.T) {
 		t.Errorf("kind %q blocks %d", s.Kind(), len(s.Blocks))
 	}
 	// A sentence that merely ends in a colon is not an attribution.
+	for _, line := range []string{"Den 2 mars 2026 skrev jag till er om detta:", "Bob skrev följande till oss 2026:", "Prag 2026:"} {
+		if s := Segment(Message{Subject: "Hello", Plain: line + "\nline one\n"}); s.NewText() != line+"\nline one" {
+			t.Errorf("%q: new %q", line, s.NewText())
+		}
+	}
 	s = Segment(Message{Subject: "Hello", Plain: "Here is what I wrote:\nline one\n"})
 	if s.NewText() != "Here is what I wrote:\nline one" {
 		t.Errorf("new %q", s.NewText())

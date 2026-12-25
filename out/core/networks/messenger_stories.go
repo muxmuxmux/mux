@@ -205,7 +205,7 @@ func MessengerMarkStorySeen(ctx context.Context, login *bridgev2.UserLogin, buck
 		},
 		"scale": 2,
 	}
-	if !permit() {
+	if !permit.granted() {
 		return WhatsAppReceiptWithheld, 0, nil
 	}
 	var data messengerStorySeenData

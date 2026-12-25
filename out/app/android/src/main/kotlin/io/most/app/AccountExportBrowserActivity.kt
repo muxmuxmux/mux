@@ -69,6 +69,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withStarted
 import io.most.shared.AccountExportGuide
 import io.most.shared.AccountExportMode
 import io.most.shared.MostTheme
@@ -729,6 +730,8 @@ class AccountExportBrowserActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (isActive) {
                 try {
+                    // Nothing is watched while the browser is off screen.
+                    lifecycle.withStarted {}
                     if (android.os.SystemClock.elapsedRealtime() - lastHistoryRead > 4_000L) readHistory()
                     if (canReadProviderPage()) {
                         val fingerprint = providerBrowserSessionFingerprint(guide)
@@ -1081,6 +1084,12 @@ class AccountExportBrowserActivity : ComponentActivity() {
                 main.postDelayed(checkPage, PROBE_INTERVAL_MS)
             }
         }
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        // Archives keep importing off screen. The rows wait for the history that names them.
+        refreshHistory()
     }
 
     override fun onResume() {

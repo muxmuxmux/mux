@@ -6,6 +6,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "release-mac" / "protected_helpers.py"
 umask = os.umask(0o022)
@@ -67,6 +68,60 @@ class StoreReadTest(unittest.TestCase):
             db.execute("UPDATE t SET b='changed' WHERE a=2")
         with helpers.ro(self.db) as db:
             self.assertNotEqual(first, helpers.dump_rows(db, "SELECT * FROM t ORDER BY 1"))
+
+
+class StoreHandleTest(unittest.TestCase):
+    """An open handle keeps the Store and its sidecars in use for the steps that follow a read."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        db = sqlite3.connect(self.root / "most.db")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE most_version (version INTEGER);
+            INSERT INTO most_version VALUES (7);
+            CREATE TABLE most_item (send_status TEXT);
+            CREATE TABLE most_scheduled_send (status TEXT, due_ts INTEGER);
+            CREATE TABLE most_gphotos_part (state TEXT);
+            CREATE TABLE most_account (state TEXT);
+            INSERT INTO most_account VALUES ('connected');
+        """)
+        self.writer = db
+        self.opened = []
+        for name, value in {"DATA": self.root, "ro": self.record(helpers.ro)}.items():
+            patch = mock.patch.object(helpers, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def record(self, connect):
+        def opened(path):
+            self.opened.append(connect(path))
+            self.addCleanup(self.opened[-1].close)
+            return self.opened[-1]
+        return opened
+
+    def assert_closed(self, count):
+        self.assertEqual(len(self.opened), count)
+        for db in self.opened:
+            with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed"):
+                db.execute("SELECT 1")
+
+    def test_fingerprint_closes_the_store_also_when_it_fails(self):
+        version, _, tables, _ = helpers.snapshot_db(self.root / "most.db", "SELECT version FROM most_version", ())
+        self.assertEqual((version, tables["most_account"][0]), (7, 1))
+        with self.assertRaises(sqlite3.OperationalError):
+            helpers.snapshot_db(self.root / "most.db", "SELECT version FROM missing", ())
+        self.assert_closed(2)
+
+    def test_idle_check_closes_the_store_also_when_work_is_pending(self):
+        self.assertEqual(helpers.quiet(), [("connected",)])
+        with self.writer:
+            self.writer.execute("INSERT INTO most_item VALUES ('queued')")
+        with self.assertRaisesRegex(AssertionError, "became active"):
+            helpers.quiet()
+        self.assert_closed(2)
 
 
 class WaitOutTest(unittest.TestCase):

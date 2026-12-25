@@ -210,3 +210,28 @@ func TestInboxFollowupTimelineProjectsOnlySavedResolutionTransitions(t *testing.
 		t.Fatalf("initially completed import invented a transition: count=%d, %v", len(entries), err)
 	}
 }
+
+// An alarm set outside its own window never fires, so it does not take the place of one that does.
+func TestDueFollowupTriggersLeaveOutAlarmsOutsideTheirWindow(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	f, err := s.SaveInboxFollowup(ctx, GlobalProfile, InboxFollowup{InboxFollowupState: InboxFollowupState{Title: "Fixture", Status: "open"}}, 10, "Created")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var valid int64
+	for i, trigger := range []InboxFollowupTrigger{
+		{Kind: "alarm", Enabled: true, AlarmAt: 20, StartsAt: 25},
+		{Kind: "alarm", Enabled: true, AlarmAt: 30, StartsAt: 30, ExpiresAt: 90},
+	} {
+		saved, err := s.SaveInboxFollowupTrigger(ctx, GlobalProfile, f.ID, f.Revision+int64(i), 11, trigger, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		valid = saved.ID
+	}
+	due, err := s.InboxFollowupDueTriggers(ctx, GlobalProfile, 40, 1)
+	if err != nil || len(due) != 1 || due[0].ID != valid {
+		t.Fatalf("due triggers = %+v, %v; want %d", due, err, valid)
+	}
+}

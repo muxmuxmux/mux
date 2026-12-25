@@ -291,8 +291,10 @@ fun Item.isCard(): Boolean {
         .any { (p[it] as? JsonPrimitive)?.content?.isNotBlank() == true }
 }
 
+private val OfferWord = Regex("\\boffer(ed|s)?\\b", RegexOption.IGNORE_CASE)
+
 /** Whether the card is a Marketplace offer, which is accepted or declined in Messenger. */
-fun Item.isOffer(): Boolean = isCard() && Regex("\\boffer(ed|s)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(summary)
+fun Item.isOffer(): Boolean = isCard() && OfferWord.containsMatchIn(summary)
 
 /** The picture's width over height from the event's info, or null when it does not say. */
 fun Item.aspectRatio(): Float? {

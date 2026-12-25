@@ -321,18 +321,10 @@ func (e *Engine) MergeClusterOps(ctx context.Context, chosen, rest []int64) (int
 	if err == nil {
 		restRefs, err = e.personRefs(ctx, rest)
 	}
-	var ids []string
-	if err == nil {
-		ids, err = e.dismissPairsIDs(ctx, chosenRefs, restRefs)
-	}
 	if err != nil {
-		return 0, nil, ids, err
+		return 0, nil, nil, err
 	}
-	p, change, id, err := e.mergeLocked(ctx, chosen, nil)
-	if id != "" {
-		ids = append(ids, id)
-	}
-	return p, change, ids, err
+	return e.mergeLocked(ctx, chosen, nil, dismissPairs(chosenRefs, restRefs)...)
 }
 
 // DismissCluster dismisses every given person against every other, so none of them is suggested
@@ -353,34 +345,25 @@ func (e *Engine) DismissClusterOps(ctx context.Context, personIDs []int64) (*Cha
 	if len(refs) < 2 {
 		return nil, nil, errors.New("nothing to dismiss")
 	}
-	var ids []string
+	var ops []Op
 	for i := range refs {
-		more, err := e.dismissPairsIDs(ctx, refs[i:i+1], refs[i+1:])
-		ids = append(ids, more...)
-		if err != nil {
-			return nil, ids, err
-		}
+		ops = append(ops, dismissPairs(refs[i:i+1], refs[i+1:])...)
+	}
+	ids, err := e.appendOps(ctx, ops...)
+	if err != nil {
+		return nil, nil, err
 	}
 	change, err := e.recomputeLocked(ctx)
 	return change, ids, err
 }
 
-// dismissPairs writes one dismiss op for every pair of a person in as and a person in bs.
-func (e *Engine) dismissPairs(ctx context.Context, as, bs [][]Ref) error {
-	_, err := e.dismissPairsIDs(ctx, as, bs)
-	return err
-}
-
-func (e *Engine) dismissPairsIDs(ctx context.Context, as, bs [][]Ref) ([]string, error) {
-	var ids []string
+// dismissPairs is one dismiss op for every pair of a person in as and a person in bs.
+func dismissPairs(as, bs [][]Ref) []Op {
+	var ops []Op
 	for _, a := range as {
 		for _, b := range bs {
-			id, err := e.appendOpID(ctx, OpDismiss, OpArgs{A: a, B: b})
-			if err != nil {
-				return ids, err
-			}
-			ids = append(ids, id)
+			ops = append(ops, Op{Kind: OpDismiss, Args: OpArgs{A: a, B: b}})
 		}
 	}
-	return ids, nil
+	return ops
 }

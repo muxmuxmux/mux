@@ -131,17 +131,19 @@ fun DiscordServersSection(api: Api, accountId: String) {
                 })
             }
         }
-        if (changed) {
+        if (changed || reconnecting) {
             Text("Changes apply when Discord next connects.", style = MaterialTheme.typography.bodySmall)
             OutlinedButton(enabled = !reconnecting, onClick = {
                 reconnecting = true
+                // Servers switched from here on are not covered by this reconnect.
+                changed = false
                 scope.launch {
                     try {
                         api.reconnectAccount(accountId)
-                        changed = false
                         error = null
                     } catch (e: Exception) {
                         e.rethrowCancellation(); error = e.message
+                        changed = true
                     } finally {
                         reconnecting = false
                     }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val Access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
@@ -72,6 +73,7 @@ internal class AndroidArchiveScheduler private constructor(private val context: 
     private val jobs get() = context.getSystemService(JobScheduler::class.java)
     private var desiredWake: Long? = null
     private var running = false
+    private val draftsChecked = AtomicBoolean(false)
 
     override fun load(): ArchiveScheduleRecord {
         settings.getString("record", null)?.let { return MostJson.decodeFromString<ArchiveScheduleRecord>(it) }
@@ -124,6 +126,9 @@ internal class AndroidArchiveScheduler private constructor(private val context: 
     fun folderPickerFailed() = folderSelectionFailed("Choose a folder that grants persistent read and write access.")
 
     suspend fun refreshOnStartup() {
+        if (draftsChecked.compareAndSet(false, true)) withContext(kotlinx.coroutines.Dispatchers.IO) {
+            removeStaleArchiveDrafts(context.cacheDir, System.currentTimeMillis() - AppDiagnostics.sinceProcessStart())
+        }
         try {
             rearm()
             refresh()

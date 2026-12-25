@@ -1,6 +1,8 @@
 package api
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"errors"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"most/core/sources/gphotos"
 )
@@ -113,4 +116,81 @@ func TestPartsAtOnceLoweredWhileRunning(t *testing.T) {
 	if most.Load() != 1 {
 		t.Errorf("%d parts ran side by side with Parts at once set to 1", most.Load())
 	}
+}
+
+// Shutdown returns only once a part that was being read has stopped, so the part never writes
+// after the store closes.
+func TestGPhotosShutdownWaitsForTheRunningPart(t *testing.T) {
+	c, _ := newBareCore(t)
+	started := make(chan struct{}, 1)
+	returned := make(chan struct{})
+	ended := make(chan struct{})
+	var early atomic.Bool
+	queued := c.gphotosEnqueue(gphotosJob{name: "takeout-20261124T000000Z-001.zip",
+		run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
+			defer close(ended)
+			started <- struct{}{}
+			<-ctx.Done()
+			// What the part still does after it was stopped: Shutdown must not return meanwhile.
+			select {
+			case <-returned:
+				early.Store(true)
+			case <-time.After(500 * time.Millisecond):
+			}
+			return nil, gphotos.Counts{}, ctx.Err()
+		}})
+	if !queued {
+		t.Fatal("the part was not queued")
+	}
+	<-started
+	c.Shutdown()
+	close(returned)
+	<-ended
+	if early.Load() {
+		t.Fatal("Shutdown returned while a part was still being read")
+	}
+}
+
+// Shutdown ends an import that is still being streamed, instead of waiting for the end of the
+// archive: here one that never ends and holds no sidecar.
+func TestGPhotosShutdownEndsAStreamedImport(t *testing.T) {
+	c, _ := newBareCore(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fed := make(chan struct{})
+	go func() {
+		defer close(fed)
+		tw := tar.NewWriter(gzip.NewWriter(w))
+		if err := tw.WriteHeader(&tar.Header{Name: "Takeout/Google Photos/Trip/long.mp4", Typeflag: tar.TypeReg, Mode: 0o600, Size: 1 << 40}); err != nil {
+			return
+		}
+		chunk := make([]byte, 1<<20)
+		for {
+			if _, err := tw.Write(chunk); err != nil {
+				return
+			}
+		}
+	}()
+	call(t, c, "gphotos.import", map[string]any{"fd": int(r.Fd()), "name": "takeout-20261124T000000Z-001.tgz"})
+	r.Close()
+	waitUntil(t, func() bool {
+		c.gphotos.mu.Lock()
+		defer c.gphotos.mu.Unlock()
+		return len(c.gphotos.running) == 1
+	})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		c.Shutdown()
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(20 * time.Second):
+		w.Close() // ends the archive, so the core can stop
+		t.Fatal("Shutdown waited for a streamed import")
+	}
+	<-fed
+	w.Close()
 }

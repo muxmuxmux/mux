@@ -3,9 +3,12 @@ package api
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"most/core/store"
 	"most/core/wakepolicy"
 )
 
@@ -84,6 +87,48 @@ func TestBatterySettingsAndStatus(t *testing.T) {
 	c.battery.settings = nil // read back from the store
 	if s := c.batterySettings(); s.MaxMinutes != 10 || s.Level != "saver" {
 		t.Fatalf("stored = %+v", s)
+	}
+}
+
+// TestAllChatsMuted: an account counts as muted through its chats only when it has chats and none
+// of them is unmuted; another account's chats do not count.
+func TestAllChatsMuted(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	for _, id := range []string{"whatsapp:1", "signal:1"} {
+		network, _, _ := strings.Cut(id, ":")
+		if err := c.Store.UpsertAccount(ctx, &store.Account{ID: id, Kind: "chat", Network: network}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.allChatsMuted(ctx, "whatsapp:1") {
+		t.Fatal("an account with no chats counts as all muted")
+	}
+	var last int64
+	for _, room := range []string{"!alice:most.local", "!bob:most.local"} {
+		id, _, err := c.Store.EnsureConversation(ctx, room, "whatsapp:1", "dm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = id
+	}
+	if _, _, err := c.Store.EnsureConversation(ctx, "!carol:most.local", "signal:1", "dm"); err != nil {
+		t.Fatal(err)
+	}
+	if c.allChatsMuted(ctx, "whatsapp:1") {
+		t.Fatal("unmuted chats count as all muted")
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, `UPDATE most_conversation SET muted = 1 WHERE account_id = 'whatsapp:1'`); err != nil {
+		t.Fatal(err)
+	}
+	if !c.allChatsMuted(ctx, "whatsapp:1") || c.allChatsMuted(ctx, "signal:1") {
+		t.Fatal("only the account whose every chat is muted counts")
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, `UPDATE most_conversation SET muted = 0 WHERE id = ?`, last); err != nil {
+		t.Fatal(err)
+	}
+	if c.allChatsMuted(ctx, "whatsapp:1") {
+		t.Fatal("one unmuted chat still counts as all muted")
 	}
 }
 
@@ -362,5 +407,29 @@ func TestWakePolicyTimesAheadOfTheClock(t *testing.T) {
 	b.mu.Unlock()
 	if d := c.wakeDecision(); d.PollMode != wakepolicy.PollOnWake {
 		t.Fatalf("a decision cached ahead of the clock was served: %s", d.PollMode)
+	}
+}
+
+// TestMacReportsNoBatteryDrain: a phone's fast drain with the screen off is an issue; on a Mac the
+// display is off during the user's own work, so the same reports feed only the wake policy.
+func TestMacReportsNoBatteryDrain(t *testing.T) {
+	for _, mac := range []bool{false, true} {
+		var ms atomic.Int64
+		ms.Store(time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC).UnixMilli())
+		c, _ := newBareCoreWith(t, func() time.Time { return time.UnixMilli(ms.Load()) }, time.UTC)
+		c.cfg.MacHost = mac
+		report := func(pct int, screenOn bool) {
+			c.deviceState(deviceParams{DeviceState: DeviceState{ScreenOn: screenOn, Network: "wifi"},
+				policySignals: policySignals{BatteryPct: &pct}, Reason: "power"})
+		}
+		report(80, false)
+		ms.Add((2 * time.Hour).Milliseconds())
+		report(60, true)
+		if drain := c.diag.Summary().DrainOff; (drain == nil) != mac {
+			t.Fatalf("mac=%v: drain with the screen off = %+v", mac, drain)
+		}
+		if got := c.lastDeviceState(); got == nil || !got.ScreenOn {
+			t.Fatalf("mac=%v: state = %+v", mac, got)
+		}
 	}
 }

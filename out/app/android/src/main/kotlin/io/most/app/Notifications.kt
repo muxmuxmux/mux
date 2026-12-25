@@ -262,7 +262,7 @@ object Notifications {
 
     private fun accounts(): List<Account> = accountsCache ?: runCatching {
         MostJson.decodeFromJsonElement(kotlinx.serialization.serializer<List<Account>>(), AndroidCore.callBlocking("accounts.list", JsonObject(emptyMap())))
-    }.getOrDefault(emptyList()).also { accountsCache = it }
+    }.onSuccess { accountsCache = it }.getOrDefault(emptyList())
 
     /** The conversation's account when its network has more than one, else null. */
     private fun accountOf(conv: Conversation): Account? {

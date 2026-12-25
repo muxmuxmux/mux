@@ -38,6 +38,28 @@ func PublicIP(ip netip.Addr) bool {
 	return true
 }
 
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
+
+// publicTargets returns the addresses of a host to dial, or none when any of them is not public. A
+// mobile network's resolver adds a NAT64 address (RFC 6147) beside the IPv4 address it stands for.
+// It is left out, never dialed, when that IPv4 address is public.
+func publicTargets(ips []netip.Addr) []netip.Addr {
+	var out []netip.Addr
+	for _, ip := range ips {
+		if nat64.Contains(ip) {
+			raw := ip.As16()
+			if PublicIP(netip.AddrFrom4([4]byte(raw[12:]))) {
+				continue
+			}
+		}
+		if !PublicIP(ip) {
+			return nil
+		}
+		out = append(out, ip)
+	}
+	return out
+}
+
 // Resolve and validate at dial time, then dial the validated address directly. TLS still
 // authenticates the URL hostname. The transport has no proxy, cookies or ambient credentials.
 func DialPublic(ctx context.Context, network, address string) (net.Conn, error) {
@@ -49,10 +71,8 @@ func DialPublic(ctx context.Context, network, address string) (net.Conn, error) 
 	if err != nil || len(ips) == 0 {
 		return nil, errPublicHost
 	}
-	for _, ip := range ips {
-		if !PublicIP(ip) {
-			return nil, errPublicHost
-		}
+	if ips = publicTargets(ips); len(ips) == 0 {
+		return nil, errPublicHost
 	}
 	dialer := net.Dialer{Timeout: 5 * time.Second}
 	for _, ip := range ips {

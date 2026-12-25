@@ -8,6 +8,7 @@ lifts the suspension, also when the snapshot fails or the script is interrupted.
 
 import contextlib
 import re
+import subprocess
 
 
 class HoldError(RuntimeError):
@@ -24,9 +25,18 @@ def suspended(adb, pkg):
 
 def release(adb, pkg):
     """Lift the suspension and verify it is gone. Safe to call when nothing is held."""
-    adb("shell", "pm", "unsuspend", "--user", "0", pkg, timeout=30, check=False)
-    if suspended(adb, pkg):
-        raise HoldError(f"{pkg} is still suspended; run: adb shell pm unsuspend --user 0 {pkg}")
+    recovery = f"run: adb shell pm unsuspend --user 0 {pkg}"
+    for attempt in (1, 2):
+        try:
+            adb("shell", "pm", "unsuspend", "--user", "0", pkg, timeout=30, check=False)
+            held = suspended(adb, pkg)
+            break
+        except (OSError, subprocess.SubprocessError) as error:
+            # A slow or dropped connection leaves the phone's state unknown. Repeating this is harmless.
+            if attempt == 2:
+                raise HoldError(f"could not confirm that {pkg} is unsuspended; {recovery}") from error
+    if held:
+        raise HoldError(f"{pkg} is still suspended; {recovery}")
 
 
 @contextlib.contextmanager

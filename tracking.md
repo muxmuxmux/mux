@@ -575,6 +575,8 @@ log.
 - Flight polls are spread so the month's remaining budget lasts: when the planned polls of the
   month's flights would exceed it, each flight's polls are spaced further apart, keeping at least
   one poll at 24 hours, 3 hours and 30 minutes before departure.
+- A flight that has not landed when the budget runs out is polled again from the start of the next
+  month, never earlier than 24 hours before its departure.
 - Settings show each service's requests used this month, the budget and what is left, and the last
   error ("AfterShip rejected the key", "Budget used up until 1 Jan").
 
@@ -585,6 +587,10 @@ Polls go through the wake policy as **polls**, never an exact alarm (see
 minutes while the screen is off on Balanced, so a 15-minute cadence applies while the phone is in
 use. A service that answers `401` or `403` stops until the key is replaced; `429` and `5xx` back
 off, doubling from 5 minutes to 2 hours.
+
+An answer that refuses one tracking number or flight (`400`, `404`, `409`, `410` or `422`) concerns
+only that one: its card says so, a delivery is asked about again after 6 hours and a flight after an
+hour, and the service's other polls go on.
 
 ## Reminders and notifications
 
@@ -813,7 +819,7 @@ It is on by default, because it is only local parsing.
   messages (see [email.md](email.md#gmail-p1)), often a few weeks, so the [Lookback](#lookback)
   first fetches the older bookings and orders from the server.
 - Mail that arrives late (the lookback's, or a slow sync's) is read like new mail, but only news
-  notifies: an item about a message more than a day old is added silently.
+  notifies: an item about a message or a service's update more than a day old is added silently.
 - Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in
   Settings → Tracking while and after it runs.
 

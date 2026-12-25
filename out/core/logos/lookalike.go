@@ -3,10 +3,12 @@ package logos
 import (
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Lookalike domains (sender-logos.md "Lookalike domains"): a website icon is never shown for a
@@ -42,6 +44,9 @@ func skeleton(domain string) string {
 			b.WriteRune(r)
 			continue
 		}
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
 		if base, ok := latinBase(r); ok {
 			b.WriteRune(base)
 			continue
@@ -54,17 +59,10 @@ func skeleton(domain string) string {
 // digraphs are the letter pairs that read as one letter.
 var digraphs = strings.NewReplacer("rn", "m", "vv", "w", "cl", "d")
 
-// latinBase strips the accent of a Latin letter (é → e).
+// latinBase strips the accents of a Latin letter (é → e).
 func latinBase(r rune) (rune, bool) {
-	const accented = "àáâãäåāăąçćĉċčďèéêëēĕėęěĝğġģĥìíîïĩīĭįĵķĺļľñńņňòóôõöōŏőŕŗřśŝşšţťùúûüũūŭůűųŵýÿŷźżž"
-	const plain = "aaaaaaaaacccccdeeeeeeeeeggggghiiiiiiiijklllnnnnoooooooorrrsssssttuuuuuuuuuuwyyyzzz"
-	ar, pr := []rune(accented), []rune(plain)
-	for i, a := range ar {
-		if a == r {
-			return pr[i], true
-		}
-	}
-	return 0, false
+	base, _ := utf8.DecodeRuneInString(norm.NFD.String(string(r)))
+	return base, base >= 'a' && base <= 'z'
 }
 
 // label is the part of an organisational domain before its public suffix.
@@ -105,32 +103,47 @@ func editDistance(a, b string) int {
 // homograph, look-alike digits, "rn" for "m") or close: at most one edit for labels of 4 to 11
 // characters and two for longer ones. Labels shorter than 4 characters are never compared.
 func Lookalike(domain string, known map[string]int) string {
+	return lookalike(domain, known, knownSkeletons)
+}
+
+// knownDomain is a domain a lookalike could imitate, with what comparing it needs.
+type knownDomain struct {
+	name, skeleton string
+	// The lengths, in characters, of the skeletons of the domain and of its label.
+	skeletonLength, labelLength int
+}
+
+// knownSkeletons reads the known domains with a personal person, in name order.
+func knownSkeletons(known map[string]int) []knownDomain {
+	out := make([]knownDomain, 0, len(known))
+	for k, n := range known {
+		if n > 0 {
+			sk := skeleton(k)
+			out = append(out, knownDomain{k, sk, utf8.RuneCountInString(sk), utf8.RuneCountInString(skeleton(label(k)))})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
+	return out
+}
+
+func lookalike(domain string, known map[string]int, skeletons func(map[string]int) []knownDomain) string {
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
 	if domain == "" || known[domain] > 0 {
 		return ""
 	}
 	sk := skeleton(domain)
 	lab := skeleton(label(domain))
-	names := make([]string, 0, len(known))
-	for k, n := range known {
-		if n > 0 && k != domain {
-			names = append(names, k)
-		}
-	}
-	sort.Strings(names)
 	skLen, labLen := utf8.RuneCountInString(sk), utf8.RuneCountInString(lab)
-	for _, k := range names {
-		ksk := skeleton(k)
-		if ksk == sk {
-			return k
+	for _, k := range skeletons(known) {
+		if k.skeleton == sk {
+			return k.name
 		}
 		// No limit allows more than two edits, and skeletons whose lengths differ by more are
 		// further apart than that.
-		if d := skLen - utf8.RuneCountInString(ksk); d > 2 || d < -2 {
+		if d := skLen - k.skeletonLength; d > 2 || d < -2 {
 			continue
 		}
-		kl := skeleton(label(k))
-		short := min(labLen, utf8.RuneCountInString(kl))
+		short := min(labLen, k.labelLength)
 		if short < 4 {
 			continue
 		}
@@ -139,8 +152,8 @@ func Lookalike(domain string, known map[string]int) string {
 			limit = 2
 		}
 		// Compare whole domains, so a swapped suffix (example.co for example.com) counts too.
-		if editDistance(sk, ksk) <= limit {
-			return k
+		if editDistance(sk, k.skeleton) <= limit {
+			return k.name
 		}
 	}
 	return ""

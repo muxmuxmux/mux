@@ -97,19 +97,23 @@ def prepare(args):
     if output("git", "ls-tree", "--name-only", args.revision, "--", "prompts") == "prompts":
         paths = (*paths, "prompts")
     command = ["git", "archive", "--format=tar", args.revision + "^{tree}", "--", *paths]
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as git, \
-            tarfile.open(fileobj=git.stdout, mode="r|") as tracked, \
-            zipfile.ZipFile(source, "x") as archive:
-        for member in tracked:
-            if member.isdir():
-                continue
-            require(member.isfile(), "source contains a special filesystem entry")
-            entry = zipfile.ZipInfo(member.name)
-            entry.create_system = 3
-            entry.external_attr = (stat.S_IFREG | (member.mode & 0o777)) << 16
-            entry.file_size = member.size
-            with tracked.extractfile(member) as origin, archive.open(entry, "w") as destination:
-                shutil.copyfileobj(origin, destination)
+    try:
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as git, \
+                tarfile.open(fileobj=git.stdout, mode="r|") as tracked, \
+                zipfile.ZipFile(source, "x") as archive:
+            for member in tracked:
+                if member.isdir():
+                    continue
+                require(member.isfile(), "source contains a special filesystem entry")
+                entry = zipfile.ZipInfo(member.name)
+                entry.create_system = 3
+                entry.external_attr = (stat.S_IFREG | (member.mode & 0o777)) << 16
+                entry.file_size = member.size
+                with tracked.extractfile(member) as origin, archive.open(entry, "w") as destination:
+                    shutil.copyfileobj(origin, destination)
+    except tarfile.TarError:
+        # A Git failure ends the stream early, so the reader notices it before the exit status.
+        raise ValueError("could not archive the selected source tree") from None
     require(git.returncode == 0, "could not archive the selected source tree")
     with zipfile.ZipFile(source) as archive:
         check_prompts = runpy.run_path(str(Path(__file__).with_name("sync-prompts.py")))["check_archive"]
@@ -427,8 +431,12 @@ def publish_play(service, code, bundle, digest, wanted):
     for delay in (0, 1, 2):
         if delay:
             time.sleep(delay)
-        if read_play(service, code, digest, wanted):
-            return
+        try:
+            if read_play(service, code, digest, wanted):
+                return
+        except OSError:
+            # The outage that lost the commit response can also hide the track from this read.
+            continue
     if commit_failed:
         raise ValueError("Play commit is unconfirmed; retry the same publish job after checking the track")
     raise ValueError("Play did not read back the deployed bundle")

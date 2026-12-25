@@ -1,9 +1,12 @@
 package graph
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"most/core/store"
 )
 
 // TestMomentsAndLift: today's birthday is a lifting moment; an anniversary today is a moment that
@@ -196,5 +199,127 @@ func TestBirthdayNotify(t *testing.T) {
 	f.ingest(birthdayCard("a", "1988-11-23"), birthdayCard("b", "1990-11-24"))
 	if due := f.g.NextNotifyDue(f.ctx); due != time.Date(2026, 11, 24, 9, 0, 0, 0, f.loc).UnixMilli() {
 		t.Fatalf("next due %v", time.UnixMilli(due))
+	}
+}
+
+// TestCachesDropAfterTheWrite: what a view reads while a change waits to be written is not kept
+// as the state after it.
+func TestCachesDropAfterTheWrite(t *testing.T) {
+	for name, change := range map[string]func(*fixture) error{
+		"dismiss": func(f *fixture) error {
+			return f.g.Act(f.ctx, "birthday:androidcontacts/device/a:2026", ActDismiss, 0)
+		},
+		"city":   func(f *fixture) error { _, err := f.g.SetMyCity(f.ctx, "Bratislava", nil, nil); return err },
+		"source": func(f *fixture) error { return f.g.SetSourceOn(f.ctx, SourceNetworkMail, false) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.on()
+			db, err := f.g.conn(true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx, err := db.Begin() // holds graph.db's one connection, so the change's write waits
+			if err != nil {
+				t.Fatal(err)
+			}
+			waits := db.Stats().WaitCount
+			done := make(chan error, 1)
+			go func() { done <- change(f) }()
+			for deadline := time.Now().Add(10 * time.Second); db.Stats().WaitCount == waits; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the change did not wait for the connection")
+				}
+			}
+			gen := f.g.gen.Load()
+			if err = tx.Rollback(); err != nil {
+				t.Fatal(err)
+			}
+			if err = <-done; err != nil {
+				t.Fatal(err)
+			}
+			if f.g.gen.Load() == gen {
+				t.Fatal("what was read before the write is still current after it")
+			}
+		})
+	}
+}
+
+// visit adds a phone calendar event in Bratislava that the person with the email address attends.
+func (f *fixture) visit(native, email string, start time.Time) {
+	f.t.Helper()
+	if err := f.st.UpsertAccount(f.ctx, &store.Account{ID: "androidcalendar:x", Kind: "calendar", Network: "androidcalendar"}); err != nil {
+		f.t.Fatal(err)
+	}
+	cid, _, err := f.st.EnsureConversation(f.ctx, "conv/"+native, "androidcalendar:x", "event")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	it := &store.Item{AccountID: "androidcalendar:x", ConversationID: cid, Kind: "event", NativeID: native, TS: start.UnixMilli(),
+		Payload: []byte(fmt.Sprintf(`{"title":%q,"location":"Main Square 1, Bratislava","start":%d,"end":%d}`, native, start.UnixMilli(),
+			start.Add(time.Hour).UnixMilli()))}
+	if _, err = f.st.InsertItem(f.ctx, it, false); err != nil {
+		f.t.Fatal(err)
+	}
+	id, _, err := f.st.EnsureIdentity(f.ctx, "email", email, "")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err = f.st.AddItemIdentity(f.ctx, it.ID, id, "attendee"); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// TestNotifyDueForAVisitor: the phone is asked to wake on the coming day with a visitor, also one
+// the calendar gained since the last answer, and not once the switch is off.
+func TestNotifyDueForAVisitor(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "card", "androidcontacts/device/a", "email/alice@example.com")
+	f.on()
+	f.ingest(ContactCard{NativeID: "device/a", Addresses: []CardAddress{{City: "Toronto", Country: "Canada"}}})
+	if _, err := f.g.SetMyCity(f.ctx, "Bratislava", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.g.MarkBirthdaysDone(f.ctx, "2026-11-23"); err != nil {
+		t.Fatal(err)
+	}
+	due := func(want int64) {
+		t.Helper()
+		if got := f.g.NextNotifyDue(f.ctx); got != want {
+			t.Fatalf("at %s: due %v, want %v", f.now, time.UnixMilli(got).In(f.loc), time.UnixMilli(want).In(f.loc))
+		}
+	}
+	tomorrow := time.Date(2026, 11, 24, 9, 0, 0, 0, f.loc).UnixMilli()
+	due(0)
+	f.visit("Dinner", "alice@example.com", time.Date(2026, 11, 24, 19, 0, 0, 0, f.loc))
+	f.now = f.now.Add(time.Hour)
+	due(tomorrow)
+	if err := f.g.SetNotifyInTown(f.ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	due(0)
+	if err := f.g.SetNotifyInTown(f.ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	due(tomorrow)
+}
+
+// TestNotifyNotDueForADismissedBirthday: a birthday the user dismissed does not wake the phone.
+func TestNotifyNotDueForADismissedBirthday(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "card", "androidcontacts/device/a")
+	f.on()
+	f.ingest(birthdayCard("a", "1990-11-24"))
+	if err := f.g.MarkBirthdaysDone(f.ctx, "2026-11-23"); err != nil {
+		t.Fatal(err)
+	}
+	if due := f.g.NextNotifyDue(f.ctx); due != time.Date(2026, 11, 24, 9, 0, 0, 0, f.loc).UnixMilli() {
+		t.Fatalf("due %v", time.UnixMilli(due))
+	}
+	if err := f.g.Act(f.ctx, "birthday:androidcontacts/device/a:2026", ActDismiss, 0); err != nil {
+		t.Fatal(err)
+	}
+	if due := f.g.NextNotifyDue(f.ctx); due != 0 {
+		t.Fatalf("due %v for a dismissed birthday", time.UnixMilli(due))
 	}
 }

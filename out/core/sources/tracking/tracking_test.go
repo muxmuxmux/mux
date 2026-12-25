@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -591,6 +592,26 @@ func TestAnAirportRideJoinsTheTrip(t *testing.T) {
 	}
 }
 
+// An order's date is the evening it was placed in the user's zone, also where the process runs in
+// UTC, as Go does on Android.
+func TestAnOrdersDateIsInTheUsersZone(t *testing.T) {
+	local := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = local })
+	f := newFixture(t)
+	f.live()
+	f.now = time.Date(2026, 12, 1, 21, 30, 0, 0, toronto)
+	f.email(f.now, "auto-confirm@amazon.ca", "Amazon.ca", `Ordered: "Wool Socks"`, "Thanks for your order\nOrder # 702-1234567-7654321", "", pass)
+	f.scan()
+	r, err := f.e.loadRow(context.Background(), f.orders()[0].id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.card.Start.Local != "2026-12-01T21:30" || r.card.Start.TS != f.now.UnixMilli() {
+		t.Fatalf("ordered %q at %d, want the evening of 1 December at %d", r.card.Start.Local, r.card.Start.TS, f.now.UnixMilli())
+	}
+}
+
 func TestTwoChatsMergeWhenAnEmailLinksThem(t *testing.T) {
 	f := newFixture(t)
 	f.live()
@@ -930,11 +951,50 @@ func TestRemindersAndArchiving(t *testing.T) {
 	if n := f.e.ArchivePass(ctx); n != 1 {
 		t.Fatalf("archived %d", n)
 	}
-	if got := f.all(); !got[0].archived {
-		t.Fatal("not archived")
+	if got := f.all(); !got[0].archived || got[0].status != trk.FlightLanded {
+		t.Fatalf("not archived as landed: %+v", got[0])
+	}
+	if r, err := f.e.loadRow(ctx, f.all()[0].id); err != nil || r.card.Status != trk.FlightLanded {
+		t.Fatalf("the card keeps its old status: %+v, %v", r, err)
 	}
 	if a, _ := f.e.CountActive(ctx); a.Total != 0 {
 		t.Fatalf("active: %+v", a)
+	}
+}
+
+// A flight found after another one was merged away gets its own check-in reminder, in its own chat,
+// though the merged flight's reminder had fired already.
+func TestAFlightAfterAMergeGetsItsOwnReminder(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	book := func(ref, flight string) {
+		f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+			"Booking reference: "+ref+"\n"+flight+"\nToronto (YYZ) 18:30 - London Heathrow (LHR) 06:40\n", "",
+			"mx.google.com; dmarc=pass header.from=aircanada.ca")
+		f.scan()
+	}
+	book("QX7K2B", "AC 856 Sat 12 Dec 2026")
+	book("RT5M8C", "AC 858 Sat 12 Dec 2026")
+	f.now = time.Date(2026, 12, 11, 19, 30, 0, 0, toronto)
+	if n := f.e.FireReminders(ctx); n != 2 {
+		t.Fatalf("fired %d for two flights", n)
+	}
+	got := f.all()
+	if err := f.e.merge(ctx, got[0].id, got[1].id); err != nil {
+		t.Fatal(err)
+	}
+	book("ZP4N9D", "AC 860 Sun 20 Dec 2026")
+	got = f.all()
+	if len(got) != 2 {
+		t.Fatalf("a second flight: %+v", got)
+	}
+	f.now = time.Date(2026, 12, 19, 19, 30, 0, 0, toronto)
+	if n := f.e.FireReminders(ctx); n != 1 {
+		t.Fatalf("fired %d for the new flight", n)
+	}
+	if it := f.sink.items[len(f.sink.items)-1]; it.ConversationID != got[1].conv || it.TS != f.now.UnixMilli() {
+		t.Fatalf("the reminder that fired is not the new flight's: %+v", it)
 	}
 }
 
@@ -1273,6 +1333,257 @@ func TestRejectedKeyStopsPollsUntilReplaced(t *testing.T) {
 	if due := f.e.NextPollDue(ctx); due != f.now.Add(15*time.Minute).UnixMilli() {
 		t.Fatalf("while backing off: %v", time.UnixMilli(due))
 	}
+	// During a longer backoff nothing is due before it is over.
+	until := f.now.Add(2 * time.Hour)
+	_ = f.st.SetSourceState(ctx, AccountID, "svc/aftership/hold", strconv.FormatInt(until.UnixMilli(), 10))
+	if _, err := f.e.Poll(ctx, f.all()[0].id); err == nil {
+		t.Fatal("a poll while backing off reports the service's error")
+	}
+	if due := f.e.NextPollDue(ctx); due != until.UnixMilli() {
+		t.Fatalf("during a two-hour backoff: %v", time.UnixMilli(due))
+	}
+}
+
+// A planned poll whose service's key cannot be read is not due, so the timer never spins on it; the
+// plan stays and the poll runs once the key is back.
+func TestAPollWithoutAReadableKeyIsNotDue(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(503)
+	}))
+	defer srv.Close()
+	f.e.o.Bases = map[string]string{"aftership": srv.URL}
+	f.live()
+	amazonShipped(f, f.now, pass)
+	f.scan()
+	svc := "aftership"
+	if err := f.e.Set(ctx, Change{DeliveryService: &svc}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SetKey(ctx, "aftership", "k"); err != nil {
+		t.Fatal(err)
+	}
+	planned := f.e.NextPollDue(ctx)
+	if planned == 0 || planned > f.now.UnixMilli() {
+		t.Fatalf("a new parcel is due: %d", planned)
+	}
+	delete(f.secrets, secretKey("aftership")) // lost by the secret store, not removed by the user
+	if due := f.e.NextPollDue(ctx); due != 0 {
+		t.Fatalf("due without a service: %d", due)
+	}
+	if f.e.PollDue(ctx) || requests.Load() != 0 {
+		t.Fatal("polled without a key")
+	}
+	f.secrets[secretKey("aftership")] = "k"
+	if due := f.e.NextPollDue(ctx); due != planned {
+		t.Fatalf("the plan is kept: %d, want %d", due, planned)
+	}
+	if f.e.PollDue(ctx); requests.Load() != 1 {
+		t.Fatalf("polled once the key is back: %d", requests.Load())
+	}
+}
+
+// A number the service refuses is that parcel's own error: the service's other parcels are polled,
+// and it is asked about again hours later.
+func TestARefusedNumberDoesNotHoldTheService(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var refused, good atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		switch {
+		case r.Method == "POST" && strings.Contains(string(b), upsNum):
+			refused.Add(1)
+			w.WriteHeader(422)
+		case r.Method == "POST":
+			good.Add(1)
+			w.WriteHeader(201)
+			fmt.Fprint(w, `{"data":{"id":"trk-2"}}`)
+		default:
+			fmt.Fprint(w, `{"data":{"id":"trk-2","tag":"InTransit","checkpoints":[]}}`)
+		}
+	}))
+	defer srv.Close()
+	f.e.o.Bases = map[string]string{"aftership": srv.URL}
+	f.live()
+	amazonShipped(f, f.now, pass)
+	amazonShippedOther(f)
+	f.scan()
+	svc := "aftership"
+	if err := f.e.Set(ctx, Change{DeliveryService: &svc}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SetKey(ctx, "aftership", "k"); err != nil {
+		t.Fatal(err)
+	}
+	f.e.PollDue(ctx)
+	if refused.Load() != 1 || good.Load() != 1 {
+		t.Fatalf("both parcels are asked about: %d refused, %d registered", refused.Load(), good.Load())
+	}
+	if f.e.held(ctx, "aftership") || f.e.ServiceStatuses(ctx)[0].Error != "" {
+		t.Fatalf("one refused number holds the service: %+v", f.e.ServiceStatuses(ctx)[0])
+	}
+	var perr string
+	var next int64
+	id := f.all()[0].id
+	if err := f.st.DB.QueryRow(`SELECT poll_error, next_poll_ts FROM most_tracking WHERE id = ?`, id).Scan(&perr, &next); err != nil {
+		t.Fatal(err)
+	}
+	if perr == "" || next != f.now.Add(6*time.Hour).UnixMilli() {
+		t.Fatalf("the refused parcel: error %q, next poll %v", perr, time.UnixMilli(next))
+	}
+	f.now = f.now.Add(3 * time.Hour)
+	f.e.PollDue(ctx)
+	if refused.Load() != 1 {
+		t.Fatal("a refused number is not asked about again within six hours")
+	}
+}
+
+// A registered parcel whose chat merges into another keeps its registration: it is neither deleted
+// from the service nor registered, and paid for, again.
+func TestAMergeKeepsTheParcelsRegistration(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1) }))
+	defer srv.Close()
+	f.e.o.Bases = map[string]string{"aftership": srv.URL}
+	f.live()
+	svc := "aftership"
+	if err := f.e.Set(ctx, Change{DeliveryService: &svc}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SetKey(ctx, svc, "k"); err != nil {
+		t.Fatal(err)
+	}
+	amazonShipped(f, f.now, pass)
+	f.text(f.now, "69877", "", "UPS: Your package 1Z999AA10123456999 is in transit.")
+	f.scan()
+	got := f.all()
+	if len(got) != 2 {
+		t.Fatalf("two parcels: %+v", got)
+	}
+	keep, other := got[0], got[1]
+	// The first chat knows its number only from the second.
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking SET card = json_remove(card, '$.parcels') WHERE id = ?`, keep.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking SET service = ?, service_ref = 'trk-9' WHERE id = ?`, svc, other.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.merge(ctx, keep.id, other.id); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.e.loadRow(ctx, keep.id)
+	if err != nil || r == nil || r.svc != svc || r.ref != "trk-9" || requests.Load() != 0 {
+		t.Fatalf("registration %+v after the merge, %d requests: %v", r, requests.Load(), err)
+	}
+	// An archived chat is polled no more, so it takes no registration: the parcel is unregistered.
+	f.text(f.now, "69877", "", "UPS: Your package 1Z999AA10123457005 is in transit.")
+	f.scan()
+	got = f.all()
+	other = got[len(got)-1]
+	if other.id == keep.id {
+		t.Fatalf("another parcel: %+v", got)
+	}
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking SET service_ref = '', archived_ts = 1 WHERE id = ?`, keep.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB.Exec(`UPDATE most_tracking SET service = ?, service_ref = 'trk-10' WHERE id = ?`, svc, other.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.merge(ctx, keep.id, other.id); err != nil {
+		t.Fatal(err)
+	}
+	if r, err = f.e.loadRow(ctx, keep.id); err != nil || r == nil || r.ref != "" || requests.Load() != 1 {
+		t.Fatalf("registration %+v of an archived chat, %d requests: %v", r, requests.Load(), err)
+	}
+}
+
+// A poll waiting for its service holds up neither the timer's passes (due reminders, the archive) nor
+// the settings page's status.
+func TestAWaitingPollHoldsNothingUp(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	asked, answer := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(asked)
+		<-answer
+		w.WriteHeader(503)
+	}))
+	defer srv.Close()
+	f.e.o.Bases = map[string]string{"aftership": srv.URL}
+	amazonShipped(f, f.now, pass)
+	f.scan()
+	svc := "aftership"
+	if err := f.e.Set(ctx, Change{DeliveryService: &svc}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SetKey(ctx, svc, "k"); err != nil {
+		t.Fatal(err)
+	}
+	polled, passed := make(chan struct{}), make(chan struct{})
+	go func() { defer close(polled); f.e.PollDue(ctx) }()
+	<-asked
+	go func() {
+		defer close(passed)
+		f.e.FireReminders(ctx)
+		f.e.ArchivePass(ctx)
+		f.e.LastBackfill(ctx)
+	}()
+	waited := false
+	select {
+	case <-passed:
+	case <-time.After(10 * time.Second):
+		waited = true
+	}
+	close(answer)
+	<-polled
+	<-passed
+	if waited {
+		t.Fatal("waited for a poll's service")
+	}
+}
+
+// The first answer about a parcel brings its journey so far: steps more than a day old are added
+// silently, and only the news notifies.
+func TestAParcelsPastStepsDoNotNotify(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			w.WriteHeader(201)
+			fmt.Fprint(w, `{"data":{"id":"trk-1"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":{"id":"trk-1","tag":"OutForDelivery","checkpoints":[
+			{"checkpoint_time":"2026-11-28T09:00:00-05:00","message":"Out for delivery","tag":"OutForDelivery","hash":"h1"},
+			{"checkpoint_time":"2026-11-28T17:00:00-05:00","message":"No access","tag":"AttemptFail","hash":"h2"},
+			{"checkpoint_time":"2026-12-01T08:00:00-05:00","message":"Out for delivery","tag":"OutForDelivery","hash":"h3"}]}}`)
+	}))
+	defer srv.Close()
+	f.e.o.Bases = map[string]string{"aftership": srv.URL}
+	f.live()
+	amazonShipped(f, f.now.Add(-120*time.Hour), pass)
+	f.scan()
+	svc := "aftership"
+	if err := f.e.Set(ctx, Change{DeliveryService: &svc}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SetKey(ctx, svc, "k"); err != nil {
+		t.Fatal(err)
+	}
+	f.e.PollDue(ctx)
+	if n := len(f.items(f.all()[0].conv)); n != 4 {
+		t.Fatalf("the email and three steps: %d items", n)
+	}
+	if n := f.sink.notified(); n != 1 {
+		t.Fatalf("only today's step notifies: %d", n)
+	}
 }
 
 func amazonShippedOther(f *fixture) {
@@ -1340,6 +1651,118 @@ func TestFlightPollingWithinBudget(t *testing.T) {
 	}
 }
 
+// A flight's service answer that returns to an earlier state (its first gate again) is an update.
+func TestAFlightGoesBackToItsFirstGate(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	gate := "C32"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"flights":[{"ident_iata":"AC856","status":"Scheduled","gate_origin":%q,"scheduled_out":"2026-12-12T23:30:00Z",
+			"origin":{"code_iata":"YYZ"},"destination":{"code_iata":"LHR"}}]}`, gate)
+	}))
+	defer srv.Close()
+	f.e.o.Bases = map[string]string{"aeroapi": srv.URL}
+	f.live()
+	f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nAC 856 Sat 12 Dec 2026\nToronto (YYZ) 18:30 - London Heathrow (LHR) 06:40\n", "",
+		"mx.google.com; dmarc=pass header.from=aircanada.ca")
+	f.scan()
+	svc := "aeroapi"
+	if err := f.e.Set(ctx, Change{FlightService: &svc}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SetKey(ctx, svc, "k"); err != nil {
+		t.Fatal(err)
+	}
+	flight := f.all()[0]
+	f.now = time.Date(2026, 12, 12, 12, 0, 0, 0, toronto)
+	for i, step := range []struct {
+		gate    string
+		changed bool
+	}{{"C32", true}, {"C32", false}, {"D41", true}, {"C32", true}, {"C32", false}, {"D41", true}} {
+		gate = step.gate
+		f.now = f.now.Add(10 * time.Minute)
+		changed, err := f.e.Poll(ctx, flight.id)
+		if err != nil || changed != step.changed {
+			t.Fatalf("poll %d: changed %v, want %v (%v)", i, changed, step.changed, err)
+		}
+		r, err := f.e.loadRow(ctx, flight.id)
+		if err != nil || r.card.From.Gate != step.gate {
+			t.Fatalf("poll %d: gate %q, want %q (%v)", i, r.card.From.Gate, step.gate, err)
+		}
+	}
+}
+
+// A flight still ahead when the month's flight budget runs out is polled again in the next month,
+// never earlier than a day before it departs; one that is over by then is not.
+func TestFlightBudgetUsedUpWaitsForNextMonth(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	svc := "aeroapi"
+	if err := f.e.Set(ctx, Change{FlightService: &svc, Budgets: map[string]int{svc: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SetKey(ctx, svc, "k"); err != nil {
+		t.Fatal(err)
+	}
+	f.e.spend(ctx, svc)
+	january := time.Date(2027, 1, 1, 0, 0, 0, 0, toronto)
+	flight := func(dep time.Time) *trk.Details {
+		return &trk.Details{Kind: trk.KindFlight, Airline: "AC", Number: "856", Status: trk.FlightOnTime,
+			Depart: trk.Times{TS: dep.UnixMilli()}, Arrive: trk.Times{TS: dep.Add(7 * time.Hour).UnixMilli()}}
+	}
+	for _, c := range []struct {
+		name string
+		dep  time.Time
+		want int64
+	}{
+		{"in the air at the turn of the month", january.Add(-2 * time.Hour), january.UnixMilli()},
+		{"departing on the first day", january.Add(18 * time.Hour), january.UnixMilli()},
+		{"departing later in the month", january.Add(240 * time.Hour), january.Add(216 * time.Hour).UnixMilli()},
+		{"over before the month turns", january.Add(-48 * time.Hour), 0},
+	} {
+		f.now = c.dep.Add(-4 * time.Hour)
+		if !f.now.Before(january) {
+			f.now = january.Add(-time.Hour)
+		}
+		if got := f.e.nextPoll(ctx, flight(c.dep), nil); got != c.want {
+			t.Errorf("%s: next poll %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// With fewer requests left than flights ahead, each flight keeps its polls before departure.
+func TestFewRequestsLeftKeepTheDeparturePolls(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	auth := "mx.google.com; dmarc=pass header.from=aircanada.ca"
+	f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nAC 856 Sat 12 Dec 2026\nToronto (YYZ) 18:30 - London Heathrow (LHR) 06:40\n", "", auth)
+	f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2C\nAC 430 Mon 14 Dec 2026\nToronto (YYZ) 18:30 - Montreal (YUL) 19:45\n", "", auth)
+	f.scan()
+	if n := len(f.all()); n != 2 {
+		t.Fatalf("flights: %d", n)
+	}
+	svc := "aeroapi"
+	if err := f.e.Set(ctx, Change{FlightService: &svc, Budgets: map[string]int{svc: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.SetKey(ctx, svc, "k"); err != nil {
+		t.Fatal(err)
+	}
+	dep := time.Date(2026, 12, 12, 18, 30, 0, 0, toronto)
+	if due := f.e.NextPollDue(ctx); due != dep.Add(-24*time.Hour).UnixMilli() {
+		t.Fatalf("first poll a day before departure: %d", due)
+	}
+	f.now = dep.Add(-10 * time.Hour)
+	f.e.reschedule(ctx)
+	if due := f.e.NextPollDue(ctx); due != dep.Add(-3*time.Hour).UnixMilli() {
+		t.Fatalf("then three hours before: %v", time.UnixMilli(due))
+	}
+}
+
 func TestPollPlan(t *testing.T) {
 	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 	d := &trk.Details{Kind: trk.KindDelivery, Status: trk.StageOutForDelivery, Parcels: []trk.Parcel{{Carrier: "ups", Number: upsNum}}}
@@ -1353,5 +1776,20 @@ func TestPollPlan(t *testing.T) {
 	fl := &trk.Details{Kind: trk.KindFlight, Airline: "AC", Number: "856", Status: trk.FlightLanded, Depart: trk.Times{TS: now.UnixMilli()}}
 	if pollAt(fl, now, 50, false) != 0 {
 		t.Fatal("landed stops")
+	}
+	// An hour past its scheduled arrival, a flight estimated two hours late is still in the air.
+	h := time.Hour
+	late := &trk.Details{Kind: trk.KindFlight, Airline: "AC", Number: "856", Status: trk.FlightDeparted,
+		Depart: trk.Times{TS: now.Add(-8 * h).UnixMilli()}, Arrive: trk.Times{TS: now.Add(-h).UnixMilli(), EstTS: now.Add(h).UnixMilli()}}
+	trk.Settle(late, now)
+	if late.Status != trk.FlightDeparted {
+		t.Fatalf("a late flight lands on its schedule: %s", late.Status)
+	}
+	if got := pollAt(late, now, 50, true); got != now.Add(h).UnixMilli() {
+		t.Fatal("a late flight is polled hourly until it lands")
+	}
+	trk.Settle(late, now.Add(2*h))
+	if late.Status != trk.FlightLanded {
+		t.Fatalf("past its estimated arrival: %s", late.Status)
 	}
 }

@@ -135,6 +135,8 @@ data class PreparedEmail(val body: String, val quoted: String?, val response: Em
  */
 object EmailRenderCache {
     private const val MAX = 64
+    /** Pictures inside an email are part of its document, so a few emails can weigh tens of megabytes. */
+    internal const val MAX_CHARS = 16_000_000L
     private val prepared = LinkedHashMap<String, PreparedEmail>(16, 0.75f, true)
     private val heights = HashMap<String, Pair<Int, Int>>()
     private val zooms = HashMap<String, Pair<Int, Float>>()
@@ -153,8 +155,13 @@ object EmailRenderCache {
 
     fun put(key: String, value: PreparedEmail) {
         prepared[key] = value
-        while (prepared.size > MAX) prepared.remove(prepared.keys.first())
+        var chars = prepared.values.sumOf { it.chars() }
+        while (prepared.size > MAX || chars > MAX_CHARS && prepared.size > 1) {
+            chars -= prepared.remove(prepared.keys.first())?.chars() ?: 0L
+        }
     }
+
+    private fun PreparedEmail.chars(): Long = body.length.toLong() + (quoted?.length ?: 0)
 
     /** The settled height in dp of an email view at about this width, if one was measured this session. */
     fun height(key: String, widthDp: Int): Int? =
@@ -183,7 +190,8 @@ suspend fun prepareEmail(api: Api, itemId: Long, allowRemote: Boolean): Prepared
             PreparedEmail(
                 buildEmailDocument(sanitizeEmailHtml(r.html), r.csp),
                 r.quoted.takeIf { it.isNotBlank() }?.let { buildEmailDocument(sanitizeEmailHtml(it), r.csp) },
-                resp,
+                // The documents above replace the source HTML, which would double what the cache holds.
+                resp.copy(rendered = r.copy(html = "", quoted = "")),
             )
         }
     }

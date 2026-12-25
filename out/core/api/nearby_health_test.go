@@ -82,6 +82,21 @@ func TestNearbyNetworkEventReachesLocalSend(t *testing.T) {
 	waitNearby(t, "the watcher to close while off", func() bool { open, closed := w.counts(); return open == closed })
 }
 
+// Removing the LocalSend account stops its peer, and the watcher closes with it.
+func TestNearbyWatcherClosesWithTheRemovedLocalSendAccount(t *testing.T) {
+	var probes, keys atomic.Int32
+	c, w := alwaysLocalSend(t, &probes, &keys)
+	call(t, c, "localsend.configure", map[string]any{"enabled": true, "mode": "always"})
+	if open, closed := w.counts(); open != 1 || closed != 0 {
+		t.Fatalf("watcher while LocalSend runs: %d opened, %d closed", open, closed)
+	}
+	c.localsendRemoveAccount()
+	waitNearby(t, "the watcher to close with the removed account", func() bool {
+		open, closed := w.counts()
+		return open == 1 && closed == 1
+	})
+}
+
 // Background wake-ups run the checks at most every 15 minutes, and not while on screen.
 func TestNearbyMaintainIsThrottledAndBackgroundOnly(t *testing.T) {
 	var probes, keys atomic.Int32

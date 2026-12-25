@@ -50,6 +50,9 @@ func (l *autoSendLimiter) take(now time.Time, chats, nets []string, load func() 
 		if raw != "" {
 			_ = json.Unmarshal([]byte(raw), &l.times)
 		}
+		if l.times == nil { // a stored JSON null
+			l.times = map[string][]int64{}
+		}
 		l.loaded = true
 	}
 	nowMS := now.UnixMilli()

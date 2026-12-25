@@ -111,7 +111,8 @@ class PrepareSourceTest(unittest.TestCase):
         (self.repo / "out/NOTICE").unlink()
         result, _ = self.prepare(self.commit())
         self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertTrue(result.stderr.endswith("Release stopped: ReadError\n"), result.stderr)
+        self.assertTrue(result.stderr.endswith("Release stopped: could not archive the selected source tree\n"),
+                        result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_checkout_must_be_the_selected_revision(self):

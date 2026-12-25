@@ -1,6 +1,7 @@
 package muxai
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -197,7 +198,7 @@ func (e Endpoint) post(ctx context.Context, path string, body any) (*http.Respon
 		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		strings.TrimRight(e.BaseURL, "/")+path, strings.NewReader(string(data)))
+		strings.TrimRight(e.BaseURL, "/")+path, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}

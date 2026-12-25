@@ -14,11 +14,13 @@ PKG = "io.example.app"
 
 
 class FakeAdb:
-    def __init__(self, suspended=False, refuse_suspend=False, refuse_unsuspend=False, suspend_reply_lost=None):
+    def __init__(self, suspended=False, refuse_suspend=False, refuse_unsuspend=False, suspend_reply_lost=None,
+                 lost_releases=0):
         self.suspended = suspended
         self.refuse_suspend = refuse_suspend
         self.refuse_unsuspend = refuse_unsuspend
         self.suspend_reply_lost = suspend_reply_lost
+        self.lost_releases = lost_releases
         self.calls = []
 
     def __call__(self, *args, timeout=None, check=True):
@@ -33,6 +35,9 @@ class FakeAdb:
                 raise self.suspend_reply_lost
             return SimpleNamespace(returncode=0, stdout=b"")
         if args[:3] == ("shell", "pm", "unsuspend"):
+            if self.lost_releases:
+                self.lost_releases -= 1
+                raise subprocess.TimeoutExpired("adb", timeout)
             if not self.refuse_unsuspend:
                 self.suspended = False
             return SimpleNamespace(returncode=0, stdout=b"")
@@ -93,6 +98,19 @@ class SnapshotHoldTest(unittest.TestCase):
         with self.assertRaisesRegex(hold.HoldError, "pm unsuspend --user 0 io.example.app"):
             with hold.hold(adb, PKG):
                 pass
+
+    def test_a_release_lost_to_a_slow_connection_is_repeated(self):
+        adb = FakeAdb(lost_releases=1)
+        with hold.hold(adb, PKG):
+            pass
+        self.assertFalse(adb.suspended)
+
+    def test_an_unreachable_phone_is_reported_with_the_recovery_command(self):
+        adb = FakeAdb(lost_releases=100)
+        with self.assertRaisesRegex(hold.HoldError, "could not confirm .* pm unsuspend --user 0 io.example.app"):
+            with hold.hold(adb, PKG):
+                pass
+        self.assertEqual(adb.lost_releases, 98)
 
     def test_release_is_safe_when_nothing_is_held(self):
         adb = FakeAdb()

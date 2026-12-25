@@ -184,6 +184,36 @@ func TestCancelMidStreamAndMidTool(t *testing.T) {
 	})
 }
 
+// A resumed turn that reaches its time limit leaves no call open, or the next turn would run it.
+func TestResumedTurnOutOfTimeLeavesNoOpenCall(t *testing.T) {
+	m := newMockAPI(t, reply{calls: []scriptedCall{
+		{"c1", "mux__send_email", `{"to":"alice@example.com"}`},
+		{"c2", "mux__echo", `{"text":"a"}`},
+		{"c3", "mux__send_message", `{"text":"Running late"}`}}})
+	s := &memSession{}
+	prompt := "Reply to Alice that I'm running late"
+	s.user(prompt)
+	const limit = 50 * time.Millisecond
+	reg := &fakeRegistry{t: t, read: func(args json.RawMessage) ToolResult {
+		time.Sleep(2 * limit)
+		return ToolResult{Data: args}
+	}}
+	turn := newTurn(adapters(m)["responses"], s, reg, prompt)
+	res := turn.Run(context.Background())
+	if res.Status != StatusAwaiting || res.Pending == nil {
+		t.Fatalf("status %s %v", res.Status, res.Err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	if res = turn.Resume(ctx, *res.Pending, Approve); res.Status != StatusCancelled {
+		t.Fatalf("status %s %v", res.Status, res.Err)
+	}
+	items, _ := s.Items(context.Background())
+	if open := openCalls(items); len(open) != 0 {
+		t.Fatalf("calls left open: %+v", open)
+	}
+}
+
 func TestCallCapAndEmptyReply(t *testing.T) {
 	m := newMockAPI(t)
 	for i := 0; i < 5; i++ {
@@ -202,6 +232,44 @@ func TestCallCapAndEmptyReply(t *testing.T) {
 	s2.user("hi")
 	if res := newTurn(adapters(m2)["responses"], s2, &fakeRegistry{t: t}, "hi").Run(context.Background()); res.Status != StatusFailed || res.Calls != 2 {
 		t.Fatalf("empty reply: %s calls %d", res.Status, res.Calls)
+	}
+}
+
+// A server that reuses its call IDs, across responses or in one, still gets every call run once
+// and every call and result under an ID of its own.
+func TestReusedCallIDsRunEveryCall(t *testing.T) {
+	for name := range adapters(newMockAPI(t)) {
+		t.Run(name, func(t *testing.T) {
+			m := newMockAPI(t,
+				reply{calls: []scriptedCall{{"call_0", "mux__echo", `{"text":"one"}`}}},
+				reply{calls: []scriptedCall{{"call_0", "mux__echo", `{"text":"two"}`}, {"call_0", "mux__echo", `{"text":"three"}`}}},
+				reply{text: "Done."})
+			s := &memSession{}
+			s.user("Echo three times")
+			reg := &fakeRegistry{t: t}
+			res := newTurn(adapters(m)[name], s, reg, "Echo three times").Run(context.Background())
+			if res.Status != StatusCompleted || res.Calls != 3 || len(reg.invoked) != 3 {
+				t.Fatalf("status %s, %d model calls, ran %v", res.Status, res.Calls, reg.invoked)
+			}
+			items, _ := s.Items(context.Background())
+			args, results := map[string]string{}, map[string]string{}
+			for _, it := range items {
+				switch it.Kind {
+				case KindToolCall:
+					args[it.CallID] = string(it.Args)
+				case KindToolResult:
+					results[it.CallID] = string(it.Result)
+				}
+			}
+			if len(args) != 3 || len(results) != 3 {
+				t.Fatalf("calls %v, results %v", args, results)
+			}
+			for id, want := range args {
+				if results[id] != want {
+					t.Fatalf("call %s with %s got %s", id, want, results[id])
+				}
+			}
+		})
 	}
 }
 

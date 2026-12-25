@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -144,7 +145,9 @@ internal suspend fun Api.openShared(content: SharedContent, destination: ShareDe
 @Composable
 fun ShareHost(api: Api) {
     val incoming by ShareHook.incoming.collectAsState()
-    val content = incoming ?: return
+    // A share being sent keeps the screen until the user closes its outcome; a newer one waits.
+    var sent by remember { mutableStateOf<SharedContent?>(null) }
+    val content = sent ?: incoming ?: return
     val profiles = LocalProfiles.current
     if (profiles?.loaded == false) return
     val draftProfile = profiles?.active ?: GlobalProfileId
@@ -160,11 +163,14 @@ fun ShareHost(api: Api) {
         }
         return
     }
-    ShareChooser(api, content, onDone = { ShareHook.incoming.compareAndSet(content, null) })
+    // Each share gets its own chooser, so a newer one never joins an older one's text and chats.
+    key(content) {
+        ShareChooser(api, content, onSend = { sent = content }, onDone = { sent = null; ShareHook.incoming.compareAndSet(content, null) })
+    }
 }
 
 @Composable
-private fun ShareChooser(api: Api, content: SharedContent, onDone: () -> Unit) {
+private fun ShareChooser(api: Api, content: SharedContent, onSend: () -> Unit, onDone: () -> Unit) {
     val profileId = LocalProfiles.current?.scopeId
     val draftProfile = LocalProfiles.current?.active ?: GlobalProfileId
     val accounts = LocalAccounts.current
@@ -175,6 +181,7 @@ private fun ShareChooser(api: Api, content: SharedContent, onDone: () -> Unit) {
     val routes = remember(profileId) { mutableStateMapOf<String, ShareRoute>() }
     val selected = remember(profileId) { mutableStateListOf<ShareRow>() }
     var reviewing by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(profileId) {
@@ -191,11 +198,13 @@ private fun ShareChooser(api: Api, content: SharedContent, onDone: () -> Unit) {
     }
     val rows = remember(threads, people, query, profileId) { shareRows(threads.orEmpty(), people, query, profileId) }
 
-    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Closing mid-send would silently leave out the chats not reached yet, so it waits, like Back.
+    Dialog(onDismissRequest = { if (!sending) onDone() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             if (reviewing) {
                 ShareReview(api, content, selected.toList(), routes, profileId, draftProfile,
-                    onBack = { reviewing = false }, onDone = onDone)
+                    onBack = { reviewing = false }, sending = sending,
+                    onSending = { sending = it; if (it) onSend() }, onDone = onDone)
                 return@Surface
             }
             Column(Modifier.fillMaxSize().imePadding()) {
@@ -313,13 +322,12 @@ private suspend fun Api.sendSharedCopy(row: ShareRow, route: ShareRoute, text: S
 private fun ShareReview(
     api: Api, content: SharedContent, rows: List<ShareRow>, routes: Map<String, ShareRoute>, profileId: String?,
     draftProfile: String,
-    onBack: () -> Unit, onDone: () -> Unit,
+    onBack: () -> Unit, sending: Boolean, onSending: (Boolean) -> Unit, onDone: () -> Unit,
 ) {
     val accounts = LocalAccounts.current
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(content.text) }
     val states = remember { mutableStateMapOf<String, ShareSendState>() }
-    var sending by remember { mutableStateOf(false) }
     var openError by remember { mutableStateOf<String?>(null) }
     val finished = states.isNotEmpty() && states.values.none { it == ShareSendState.Sending || it == ShareSendState.Ready }
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -328,7 +336,7 @@ private fun ShareReview(
             Text("Share to ${rows.size} chats", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
             if (!finished) Button(enabled = !sending && (text.isNotBlank() || content.files.isNotEmpty()) && rows.any { routes[it.key]?.let { r -> r.reviewBlock == null && r.sendBlock == null } == true },
                 onClick = {
-                    sending = true
+                    onSending(true)
                     rows.forEach { states[it.key] = ShareSendState.Ready }
                     scope.launch {
                         for (row in rows) {
@@ -340,7 +348,7 @@ private fun ShareReview(
                             states[row.key] = result
                             if (result == ShareSendState.Sent) ShareHook.used(row.destination)
                         }
-                        sending = false
+                        onSending(false)
                     }
                 }) { Text("Send") }
         }

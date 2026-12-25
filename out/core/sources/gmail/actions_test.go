@@ -90,6 +90,25 @@ func TestEmailActions(t *testing.T) {
 	}
 }
 
+// Gmail gives label names in modified UTF-7: they are stored readable and sent back as Gmail names them.
+func TestLabelsBeyondASCIIAreReadAndSentInTheServersEncoding(t *testing.T) {
+	h := newHarness(t, "")
+	uid := h.f.Add(&gmailtest.Msg{ThrID: 1, Labels: []string{`\Inbox`, "R&-D", "Caf&AOk-"}, Raw: mkMail("alice@example.com", me, "", "Plans", "l1@example.com", "", "Hi")})
+	h.run()
+	h.waitSync()
+	conv := h.conv(1).ID
+	p, err := DecodePayload(h.items(conv)[0].Payload)
+	if err != nil || !slices.Equal(p.Labels, []string{`\Inbox`, "R&D", "Café"}) {
+		t.Fatalf("labels %q, %v", p.Labels, err)
+	}
+	for _, label := range []string{"R&D", "Café"} {
+		if err = h.acc.Action(context.Background(), conv, 0, ActionUnlabel, label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "both labels to go", func() bool { return slices.Equal(h.f.LabelsOf(uid), []string{`\Inbox`}) })
+}
+
 func TestDeletionsOnTheServer(t *testing.T) {
 	h := newHarness(t, "")
 	f := h.f

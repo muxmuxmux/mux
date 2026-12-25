@@ -164,6 +164,84 @@ func TestLongRepetitiveMessageIsScoredQuickly(t *testing.T) {
 	}
 }
 
+// TestLongLineIsScoredQuickly: a message of tens of thousands of numbers on one line is scored in
+// time that grows with its length: no number has the text before it, or its whole line, read again.
+func TestLongLineIsScoredQuickly(t *testing.T) {
+	text := "váš kód 482913 " + strings.Repeat("žltá 731904 ", 50000)
+	start := time.Now()
+	got := Score(Input{Network: "whatsapp", Sender: "16135550101", Text: text})
+	if took := time.Since(start); took > 8*time.Second {
+		t.Errorf("scoring %d characters took %v", len(text), took)
+	}
+	if got == nil || got.Value != "482913" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// TestSpansInAccentedText: keywords and candidates after multi-byte letters, and repeated ones, are
+// placed where the message has them.
+func TestSpansInAccentedText(t *testing.T) {
+	orig := []rune(normalize("Žiadosť: váš kód je 482913, náš kód 7731 – „kódom“ 48-29. Bestätigungscode 551204, überKód 9 ÄKT44"))
+	folded := foldRunes(orig)
+	var got []string
+	for _, k := range findKeywords(folded) {
+		got = append(got, string(folded[k.start:k.end]))
+	}
+	if want := []string{"code", "kod", "kod", "kodom"}; !slices.Equal(got, want) {
+		t.Errorf("keywords = %q, want %q", got, want)
+	}
+	got = nil
+	for _, c := range candidates(string(orig), orig, folded) {
+		if text := string(orig[c.span.start:c.span.end]); text != c.value {
+			t.Errorf("span of %q holds %q", c.value, text)
+		}
+		got = append(got, c.value)
+	}
+	if want := []string{"482913", "7731", "551204"}; !slices.Equal(got, want) {
+		t.Errorf("candidates = %q, want %q", got, want)
+	}
+}
+
+// TestAloneOrBold: a code counts as alone when its line holds nothing else but spaces, dots,
+// colons and asterisks.
+func TestAloneOrBold(t *testing.T) {
+	for text, want := range map[string]bool{
+		"482913":                     true,
+		"Your code:\n 482913. \nBob": true,
+		"Your code *482913* is":      true,
+		" .:* 482913 *:. ":           true,
+		"code 482913":                false,
+		"482913 is it":               false,
+		"a : 482913":                 false,
+		"482913 . b\n":               false,
+		"-482913":                    false,
+	} {
+		orig := []rune(text)
+		cs := candidates(text, orig, foldRunes(orig))
+		if len(cs) != 1 {
+			t.Fatalf("%q: %d candidates", text, len(cs))
+		}
+		if got := aloneOrBold(cs[0].span, orig); got != want {
+			t.Errorf("aloneOrBold in %q = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// TestNumbersInOneTokenShareItsVerdict: every number of a link is part of the link, and a number
+// after it is not.
+func TestNumbersInOneTokenShareItsVerdict(t *testing.T) {
+	orig := []rune("code https://example.com/4829;7731;5512 code 4829;7731 code 551 204")
+	folded := foldRunes(orig)
+	var tok token
+	var got []bool
+	for _, c := range candidates(string(orig), orig, folded) {
+		got = append(got, tok.around(c.span.start, c.span.end, orig, folded).link)
+	}
+	if want := []bool{true, true, true, false, false, false}; !slices.Equal(got, want) {
+		t.Fatalf("links = %v, want %v", got, want)
+	}
+}
+
 // TestIssuerFromInternationalDomain: a sender domain that starts with a non-ASCII letter names the
 // issuer with that letter capitalised, not with half of it.
 func TestIssuerFromInternationalDomain(t *testing.T) {

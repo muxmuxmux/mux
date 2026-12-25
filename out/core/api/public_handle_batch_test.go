@@ -131,7 +131,7 @@ func TestBackgroundSlugBatchDefersWhenBudgetSpent(t *testing.T) {
 	target := &bridgeTarget{network: "linkedin", accountID: batchAccount}
 	calls := 0
 	fetch := func(context.Context, []string) (map[string]string, error) { calls++; return nil, nil }
-	today := c.now().Local().Format("2006-01-02")
+	today := c.now().In(c.location()).Format("2006-01-02")
 
 	_ = c.Store.SetSourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, publicHandleBatchState{Day: today, Count: publicHandleBatchesPerDay})
 	if _, err := c.publicHandleBatch(c.ctx, target, false, fetch); !errors.Is(err, errPublicHandleDeferred) || calls != 0 {
@@ -166,7 +166,7 @@ func TestBackgroundSlugBatchDefersBeforeListingCandidates(t *testing.T) {
 	if _, err := c.publicHandleCandidates(c.ctx, batchAccount, false); err == nil {
 		t.Fatal("fixture: listing the candidates did not fail")
 	}
-	today := c.now().Local().Format("2006-01-02")
+	today := c.now().In(c.location()).Format("2006-01-02")
 	for name, st := range map[string]publicHandleBatchState{
 		"daily cap": {Day: today, Count: publicHandleBatchesPerDay},
 		"gap":       {Day: today, Last: c.now().Add(-time.Minute).UnixMilli()},
@@ -179,5 +179,36 @@ func TestBackgroundSlugBatchDefersBeforeListingCandidates(t *testing.T) {
 	// An import's batches are bounded by the import instead, so they still list.
 	if _, err := c.publicHandleBatch(c.ctx, target, true, fetch); err == nil || errors.Is(err, errPublicHandleDeferred) {
 		t.Errorf("import batch: %v", err)
+	}
+}
+
+// The daily cap counts the device's day, not the process zone's: Go's local zone is UTC on Android,
+// so the day comes from the zone the app reports (data-exports.md "File imports").
+func TestBackgroundSlugBatchCapFollowsTheDeviceDay(t *testing.T) {
+	// Noon in the process zone is already tomorrow in a zone thirteen hours ahead of it.
+	noon := time.Date(2026, time.March, 3, 12, 0, 0, 0, time.Local)
+	_, offset := noon.Zone()
+	device := time.FixedZone("device", offset+13*3600)
+	c, _ := newBareCoreWith(t, func() time.Time { return noon }, device)
+	liveAndConnection(t, c)
+	target := &bridgeTarget{network: "linkedin", accountID: batchAccount}
+	calls := 0
+	fetch := func(context.Context, []string) (map[string]string, error) { calls++; return nil, nil }
+	spent := func(day string) publicHandleBatchState {
+		return publicHandleBatchState{Day: day, Count: publicHandleBatchesPerDay}
+	}
+	// The cap spent on the device's current day holds.
+	_ = c.Store.SetSourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, spent("2026-03-04"))
+	if _, err := c.publicHandleBatch(c.ctx, target, false, fetch); !errors.Is(err, errPublicHandleDeferred) || calls != 0 {
+		t.Fatalf("cap spent today on the device: %v after %d calls", err, calls)
+	}
+	// The cap spent on the device's yesterday is over, though the process zone still reads that date.
+	_ = c.Store.SetSourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, spent("2026-03-03"))
+	if n, err := c.publicHandleBatch(c.ctx, target, false, fetch); err != nil || n != 1 || calls != 1 {
+		t.Fatalf("a new device day: read %d members in %d calls: %v", n, calls, err)
+	}
+	var st publicHandleBatchState
+	if _, err := c.Store.SourceStateJSON(c.ctx, batchAccount, publicHandleBatchKey, &st); err != nil || st.Day != "2026-03-04" || st.Count != 1 {
+		t.Fatalf("batch record = %+v, %v", st, err)
 	}
 }

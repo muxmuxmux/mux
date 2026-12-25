@@ -283,6 +283,7 @@ private enum HostNotificationPermissionTests {
         try windowNotificationPreviewUsesScopedWireAndNativePolicy(queue)
         try windowSenderPictureRequiresCurrentPreviewAndAlwaysPolicy(queue)
         previewReadUsesOneDeadline()
+        try undeliveredRequestPicturesAreRemoved(queue)
         try matterNoticePreservesOnlyItsTapLink()
         let center = FakeCenter()
         var deliveryFailures: [String] = []
@@ -393,6 +394,78 @@ private enum HostNotificationPermissionTests {
         precondition(fields?["alerts"] as? Bool == true)
         precondition(fields?["requesting"] as? Bool == false)
         precondition(fields?["requestFailed"] as? Bool == false)
+    }
+
+    static func undeliveredRequestPicturesAreRemoved(_ queue: DispatchQueue) throws {
+        let files = FileManager.default
+        // A 1x1 PNG, enough for the attachment check.
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+        var made: [URL] = []
+        defer { for file in made { try? files.removeItem(at: file) } }
+        func request(_ name: String = "mux-request-") throws -> (UNNotificationRequest, URL) {
+            let url = files.temporaryDirectory.appendingPathComponent("\(name)\(UUID().uuidString).png")
+            made.append(url)
+            try png.write(to: url)
+            let content = UNMutableNotificationContent()
+            content.title = "Alice"
+            content.attachments = [try UNNotificationAttachment(identifier: "avatar", url: url)]
+            return (UNNotificationRequest(identifier: "request-1", content: content, trigger: nil), url)
+        }
+        func exists(_ url: URL) -> Bool { files.fileExists(atPath: url.path) }
+        let center = FakeCenter()
+        let permission = HostNotificationPermission(systemQueue: queue) { _ in }
+
+        // Nothing to deliver to.
+        for deliver in [permission.deliver, permission.deliverWhenAuthorized] {
+            let (item, picture) = try request()
+            deliver(item)
+            precondition(!exists(picture))
+        }
+
+        permission.install(center.backend)
+        // Not authorized.
+        queue.sync { center.settings = HostNotificationPresentation(authorization: .denied) }
+        let (unauthorized, unauthorizedPicture) = try request()
+        permission.deliverWhenAuthorized(unauthorized)
+        queue.sync {}
+        precondition(!exists(unauthorizedPicture))
+
+        // Rejected by the center, while a file that is not a request picture stays.
+        queue.sync { center.failure = NSError(domain: UNErrorDomain, code: 1) }
+        let (rejected, rejectedPicture) = try request()
+        let (other, otherPicture) = try request("fixture-")
+        permission.deliver(rejected)
+        permission.deliver(other)
+        queue.sync {}
+        precondition(!exists(rejectedPicture) && exists(otherPicture))
+        queue.sync { precondition(center.delivered.count == 2) }
+
+        // Only the picture was rejected: the request shows without it, once.
+        queue.sync {
+            center.failure = nil
+            center.failureOnce = NSError(domain: UNErrorDomain, code: 100)
+            center.requestedContent = []
+        }
+        let (plain, plainPicture) = try request()
+        permission.deliver(plain)
+        queue.sync {}
+        queue.sync {
+            precondition(center.requestedContent.map(\.attachments.count) == [1, 0])
+            precondition(center.requestedContent.last?.title == "Alice")
+        }
+        precondition(!exists(plainPicture))
+
+        // Accepted: the center owns the file.
+        let (accepted, acceptedPicture) = try request()
+        permission.deliver(accepted)
+        queue.sync {}
+        precondition(exists(acceptedPicture))
+
+        // The window process still knows the file after the handoff.
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: accepted, requiringSecureCoding: true)
+        let handed = MacWindowNotificationRoute.decode(archive.base64EncodedString())!
+        MacRequestPictures.discard(handed)
+        precondition(!exists(acceptedPicture))
     }
 
     static func matterNoticePreservesOnlyItsTapLink() throws {

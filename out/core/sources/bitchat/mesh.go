@@ -21,6 +21,7 @@ type PeerInfo struct {
 	Nickname    string
 	Fingerprint string // hex SHA-256 of the Noise static key; empty until known
 	Direct      bool   // heard directly on a link, not relayed
+	Unnamed     bool   // no announcement heard yet: Nickname is a placeholder
 	LastSeen    time.Time
 }
 
@@ -31,8 +32,9 @@ type Events interface {
 	PeerSeen(p PeerInfo)
 	// PublicMessage is a message on the public mesh chat.
 	PublicMessage(from PeerInfo, id, text string, ts time.Time)
-	// PrivateMessage is a decrypted private message addressed to this node.
-	PrivateMessage(from PeerInfo, id, text string, ts time.Time)
+	// PrivateMessage is a decrypted private message addressed to this node. An error means it was not
+	// kept: the sender then gets no delivery receipt and sends it again.
+	PrivateMessage(from PeerInfo, id, text string, ts time.Time) error
 	// MessageStatus moves one of the user's private messages to sent, delivered, read or failed.
 	MessageStatus(id, status, errMsg string)
 	// NearbyChanged reports how many peers are in range.
@@ -63,13 +65,17 @@ const (
 	denseTTL           = 5
 	reachableFor       = 60 * time.Second
 	handshakeTimeout   = 10 * time.Second
+	handshakeRetryMin  = 15 * time.Second
+	handshakeRetryMax  = 10 * time.Minute
 	outboxPerPeer      = 100
 	outboxTTL          = 24 * time.Hour
 	outboxMaxAttempts  = 8
 	ackTimeout         = 30 * time.Second
 	maxEarly           = 16
 	recentPrivateIDs   = 1000
+	maxPeers           = 1000
 	sweepEvery         = 10 * time.Second
+	sweepIdleMax       = 15 * time.Minute
 	minAnnounceSpacing = time.Second
 	fragmentHeader     = V1HeaderSize + IDSize + IDSize + 13
 )
@@ -97,6 +103,12 @@ type outMsg struct {
 	lastSent time.Time
 }
 
+// handshakeRetry spaces the handshakes a peer in range does not answer.
+type handshakeRetry struct {
+	wait time.Duration
+	next time.Time
+}
+
 type pendingRelay struct {
 	timer   *time.Timer
 	targets map[string]bool
@@ -119,6 +131,7 @@ type Node struct {
 	pending  map[PeerID][][]byte  // typed private payloads waiting for a session
 	early    map[PeerID][]*Packet // encrypted packets that overtook the last handshake message
 	outbox   map[PeerID][]*outMsg
+	retries  map[PeerID]handshakeRetry // handshakes started and not finished
 	seen     *seenSet
 	relays   map[string]*pendingRelay
 	reasm    *reassembler
@@ -127,7 +140,8 @@ type Node struct {
 	nearby   int
 	lastAnn  time.Time
 	annTimer *time.Timer
-	sweeper  *time.Ticker
+	sweeper  *time.Timer // nil while nothing needs a sweep
+	sweepAt  time.Time
 	nickname string
 	stopped  bool
 	lastTS   uint64
@@ -150,7 +164,8 @@ func NewNode(opts Options) *Node {
 	return &Node{opts: opts, me: opts.Identity.PeerID(), nickname: opts.Nickname,
 		work: make(chan func(), 256), quit: make(chan struct{}), done: make(chan struct{}),
 		links: map[string]*link{}, peers: map[PeerID]*peer{}, sessions: map[PeerID]*session{},
-		pending: map[PeerID][][]byte{}, early: map[PeerID][]*Packet{}, outbox: map[PeerID][]*outMsg{}, seen: newSeenSet(),
+		pending: map[PeerID][][]byte{}, early: map[PeerID][]*Packet{}, outbox: map[PeerID][]*outMsg{},
+		retries: map[PeerID]handshakeRetry{}, seen: newSeenSet(),
 		relays: map[string]*pendingRelay{}, reasm: newReassembler(), gotIDs: map[string]bool{}}
 }
 
@@ -159,22 +174,69 @@ func (n *Node) ID() PeerID { return n.me }
 
 // Start runs the node's loop.
 func (n *Node) Start() {
-	n.sweeper = time.NewTicker(sweepEvery)
 	go n.loop()
 }
 
 func (n *Node) loop() {
 	defer close(n.done)
 	for {
+		var sweep <-chan time.Time
+		if n.sweeper != nil {
+			sweep = n.sweeper.C
+		}
 		select {
 		case f := <-n.work:
 			f()
-		case <-n.sweeper.C:
+		case <-sweep:
+			n.sweeper = nil
 			n.sweep()
 		case <-n.quit:
 			return
 		}
+		n.armSweep()
 	}
+}
+
+// armSweep sets the timer for the next sweep, unless one as early is set already.
+func (n *Node) armSweep() {
+	d := n.nextSweep()
+	if d == 0 {
+		return
+	}
+	at := time.Now().Add(d)
+	if n.sweeper != nil {
+		if !at.Before(n.sweepAt) {
+			return
+		}
+		n.sweeper.Stop()
+	}
+	n.sweeper, n.sweepAt = time.NewTimer(d), at
+}
+
+// nextSweep is how long until the node needs a sweep; 0 is not at all (bitchat.md "Battery"). With
+// no link and nobody in range, only the age of waiting messages is left to check.
+func (n *Node) nextSweep() time.Duration {
+	if n.stopped {
+		return 0
+	}
+	if len(n.links) > 0 || n.nearby > 0 || len(n.reasm.m) > 0 {
+		return sweepEvery
+	}
+	for _, s := range n.sessions {
+		if !s.established() {
+			return sweepEvery
+		}
+	}
+	var next time.Duration
+	now := n.opts.Now()
+	for _, box := range n.outbox {
+		for _, m := range box {
+			if d := min(max(outboxTTL-now.Sub(m.created), sweepEvery), sweepIdleMax); next == 0 || d < next {
+				next = d
+			}
+		}
+	}
+	return next
 }
 
 // do posts work to the node's goroutine; work posted after Stop is dropped.
@@ -313,7 +375,7 @@ func (n *Node) RestoreOutbox(to PeerID, id, text string, created time.Time, atte
 			box = box[1:]
 		}
 		n.outbox[to] = append(box, &outMsg{id: id, text: text, created: created, attempts: attempts})
-		n.flushOutbox(to, false)
+		n.flushOutbox(to, newOnly)
 	})
 }
 
@@ -555,8 +617,8 @@ func (n *Node) handle(linkID string, p *Packet) {
 		// only a whole packet whose fragments were not relayed is heard directly.
 		whole.TTL = p.TTL
 		// The fragments were relayed already; the whole packet is only handled here.
-		if !n.seen.check(packetKey(whole), n.nowMS()) &&
-			(whole.Recipient == nil || *whole.Recipient == n.me) && whole.Type != TypeFragment {
+		// A relay whose next link is smaller splits a fragment again, so the whole may be a fragment.
+		if !n.seen.check(packetKey(whole), n.nowMS()) && (whole.Recipient == nil || *whole.Recipient == n.me) {
 			n.handle(linkID, whole)
 		}
 	}
@@ -582,6 +644,9 @@ func (n *Node) handleAnnounce(linkID string, p *Packet) {
 	}
 	isNew := q == nil
 	if isNew {
+		if !n.roomForPeer() {
+			return
+		}
 		q = &peer{}
 		n.peers[p.Sender] = q
 	}
@@ -590,6 +655,7 @@ func (n *Node) handleAnnounce(linkID string, p *Packet) {
 	renamed := q.info.Nickname != nickname
 	q.noiseKey, q.signingKey = a.NoiseKey, a.SigningKey
 	q.info.ID, q.info.Nickname, q.info.Fingerprint = p.Sender, nickname, Fingerprint(a.NoiseKey)
+	q.info.Unnamed = false
 	q.lastSeen, q.present = n.opts.Now(), true
 	if p.TTL == DefaultTTL {
 		// Not relayed: the sender is on this link.
@@ -606,8 +672,36 @@ func (n *Node) handleAnnounce(linkID string, p *Packet) {
 	}
 	n.updateNearby()
 	if returning {
-		n.flushOutbox(p.Sender, true)
+		delete(n.retries, p.Sender)
+		n.flushPending(p.Sender)
+		n.flushOutbox(p.Sender, 0)
 	}
+}
+
+// roomForPeer makes room for one more peer. At maxPeers it forgets the one heard longest ago that has
+// no link and nothing waiting for it; false means every peer is still needed.
+func (n *Node) roomForPeer() bool {
+	if len(n.peers) < maxPeers {
+		return true
+	}
+	var oldest PeerID
+	var at time.Time
+	found := false
+	for id, q := range n.peers {
+		if (q.link != "" && n.links[q.link] != nil) || len(n.outbox[id]) > 0 || len(n.pending[id]) > 0 {
+			continue
+		}
+		if !found || q.lastSeen.Before(at) {
+			oldest, at, found = id, q.lastSeen, true
+		}
+	}
+	if found {
+		delete(n.peers, oldest)
+		delete(n.sessions, oldest)
+		delete(n.early, oldest)
+		delete(n.retries, oldest)
+	}
+	return found
 }
 
 func (n *Node) handleLeave(p *Packet) {
@@ -621,9 +715,10 @@ func (n *Node) handleLeave(p *Packet) {
 
 func (n *Node) handlePublic(p *Packet) {
 	q := n.peers[p.Sender]
-	info := PeerInfo{ID: p.Sender, Nickname: "anon" + p.Sender.String()[:4]}
+	info := unnamedPeer(p.Sender)
 	if q != nil {
-		if p.Signature != nil && !Verify(p, q.signingKey) {
+		// Without an announcement there is no key to check with, as for a peer not seen at all.
+		if p.Signature != nil && q.signingKey != nil && !Verify(p, q.signingKey) {
 			n.opts.Log.Debug().Msg("Bitchat: public message signature failed")
 			return
 		}
@@ -631,6 +726,11 @@ func (n *Node) handlePublic(p *Packet) {
 		q.lastSeen = n.opts.Now()
 	}
 	n.opts.Events.PublicMessage(info, publicID(p), string(p.Payload), time.UnixMilli(int64(p.Timestamp)))
+}
+
+// unnamedPeer is a peer known only by its ID.
+func unnamedPeer(id PeerID) PeerInfo {
+	return PeerInfo{ID: id, Nickname: "anon" + id.String()[:4], Unnamed: true}
 }
 
 // publicID names a public message by its sender, time and content, the same on every node.
@@ -653,9 +753,12 @@ func (n *Node) scheduleAnnounce(d time.Duration) {
 			n.annTimer = nil
 			return
 		}
-		if n.opts.Now().Sub(n.lastAnn) >= minAnnounceSpacing {
-			n.announce()
+		if wait := minAnnounceSpacing - n.opts.Now().Sub(n.lastAnn); wait > 0 {
+			// Too soon after the last one: a link that just came up still hears it once the spacing passed.
+			n.scheduleAnnounce(wait)
+			return
 		}
+		n.announce()
 		n.scheduleAnnounce(n.jitter(n.opts.AnnounceMin, n.opts.AnnounceMax))
 	})
 }
@@ -698,6 +801,7 @@ func (n *Node) sweep() {
 		return
 	}
 	n.updateNearby()
+	n.reasm.expire(n.nowMS())
 	now := n.opts.Now()
 	for id, s := range n.sessions {
 		if !s.established() && now.UnixMilli()-s.startedMS > handshakeTimeout.Milliseconds() {
@@ -707,15 +811,13 @@ func (n *Node) sweep() {
 	}
 	for to, box := range n.outbox {
 		kept := box[:0]
-		resend := false
+		due := false
 		for _, m := range box {
 			if now.Sub(m.created) > outboxTTL {
 				n.opts.Events.MessageStatus(m.id, "failed", "Not delivered within 24 hours")
 				continue
 			}
-			if m.attempts > 0 && now.Sub(m.lastSent) > ackTimeout {
-				resend = true
-			}
+			due = due || m.attempts == 0 || now.Sub(m.lastSent) >= ackTimeout
 			kept = append(kept, m)
 		}
 		if len(kept) == 0 {
@@ -723,20 +825,42 @@ func (n *Node) sweep() {
 			continue
 		}
 		n.outbox[to] = kept
-		// No receipt in time: send again while the peer is in range.
-		if q := n.peers[to]; resend && q != nil && q.present {
-			n.flushOutbox(to, true)
+		// Not sent yet, or no receipt in time: send while the peer is in range.
+		if due && n.canReach(to) {
+			n.flushOutbox(to, ackTimeout)
+		}
+	}
+	for to := range n.pending {
+		if n.canReach(to) {
+			n.flushPending(to)
 		}
 	}
 }
 
+// canReach reports whether the sweep may write to a peer: it is in range, and has a session or its
+// next handshake is due.
+func (n *Node) canReach(to PeerID) bool {
+	q := n.peers[to]
+	if q == nil || !q.present {
+		return false
+	}
+	if s := n.sessions[to]; s != nil {
+		return s.established()
+	}
+	return !n.opts.Now().Before(n.retries[to].next)
+}
+
 // ---- private messages ----
 
-// flushOutbox sends a peer's queued messages over its session, or starts one. A reconnect counts as
-// one more attempt for each message.
-func (n *Node) flushOutbox(to PeerID, reconnect bool) {
+// newOnly makes flushOutbox send only the messages that were never sent.
+const newOnly = time.Duration(-1)
+
+// flushOutbox sends a peer's queued messages over its session, or starts one. A message sent before
+// goes again, as one more attempt, when that was at least resend ago. Without a link nothing is sent
+// and no attempt is used.
+func (n *Node) flushOutbox(to PeerID, resend time.Duration) {
 	box := n.outbox[to]
-	if len(box) == 0 {
+	if len(box) == 0 || len(n.links) == 0 {
 		return
 	}
 	s := n.sessions[to]
@@ -748,7 +872,7 @@ func (n *Node) flushOutbox(to PeerID, reconnect bool) {
 	}
 	kept := box[:0]
 	for _, m := range box {
-		if !reconnect && m.attempts > 0 {
+		if m.attempts > 0 && (resend < 0 || n.opts.Now().Sub(m.lastSent) < resend) {
 			kept = append(kept, m)
 			continue
 		}
@@ -782,17 +906,32 @@ func (n *Node) clearOutbox(to PeerID, id string) bool {
 	return false
 }
 
-// sendPrivatePayload sends a typed private payload, queueing it behind a handshake when needed.
+// sendPrivatePayload sends a typed private payload that nothing acknowledges, such as a read receipt.
+// It waits until the peer is in range with a session; the newest outboxPerPeer are kept.
 func (n *Node) sendPrivatePayload(to PeerID, typed []byte) {
-	s := n.sessions[to]
-	if s != nil && s.established() {
-		_ = n.sendEncrypted(to, s, typed)
+	n.pending[to] = append(n.pending[to], typed)
+	if over := len(n.pending[to]) - outboxPerPeer; over > 0 {
+		n.pending[to] = n.pending[to][over:]
+	}
+	if q := n.peers[to]; q != nil && q.present {
+		n.flushPending(to)
+	}
+}
+
+// flushPending sends the payloads waiting for a peer over its session, or starts one.
+func (n *Node) flushPending(to PeerID) {
+	if len(n.pending[to]) == 0 || len(n.links) == 0 {
 		return
 	}
-	n.pending[to] = append(n.pending[to], typed)
-	if q := n.peers[to]; q != nil && q.present {
+	s := n.sessions[to]
+	if s == nil || !s.established() {
 		n.startHandshake(to)
+		return
 	}
+	for _, typed := range n.pending[to] {
+		_ = n.sendEncrypted(to, s, typed)
+	}
+	delete(n.pending, to)
 }
 
 func (n *Node) sendEncrypted(to PeerID, s *session, typed []byte) error {
@@ -818,6 +957,10 @@ func (n *Node) startHandshake(to PeerID) {
 	}
 	s.startedMS = n.nowMS()
 	n.sessions[to] = s
+	r := n.retries[to]
+	r.wait = min(max(2*r.wait, handshakeRetryMin), handshakeRetryMax)
+	r.next = n.opts.Now().Add(r.wait)
+	n.retries[to] = r
 	n.sendHandshake(to, msg)
 }
 
@@ -845,6 +988,7 @@ func (n *Node) handleHandshake(p *Packet) {
 		}
 		ns.startedMS = n.nowMS()
 		n.sessions[from] = ns
+		delete(n.early, from) // sealed for the handshake this one replaces
 		n.sendHandshake(from, reply)
 		return
 	}
@@ -877,22 +1021,24 @@ func (n *Node) sessionReady(from PeerID, s *session) {
 	}
 	q := n.peers[from]
 	if q == nil {
-		q = &peer{info: PeerInfo{ID: from, Nickname: "anon" + from.String()[:4]}}
+		if !n.roomForPeer() {
+			delete(n.sessions, from)
+			return
+		}
+		q = &peer{info: unnamedPeer(from), lastSeen: n.opts.Now()}
 		n.peers[from] = q
 	}
 	q.noiseKey = s.remoteStatic
 	q.info.Fingerprint = Fingerprint(s.remoteStatic)
-	for _, typed := range n.pending[from] {
-		_ = n.sendEncrypted(from, s, typed)
-	}
-	delete(n.pending, from)
+	delete(n.retries, from)
+	n.flushPending(from)
 	// Packets relayed faster than the last handshake message are opened now.
 	early := n.early[from]
 	delete(n.early, from)
 	for _, p := range early {
 		n.handleEncrypted(p)
 	}
-	n.flushOutbox(from, true)
+	n.flushOutbox(from, 0)
 }
 
 func (n *Node) handleEncrypted(p *Packet) {
@@ -933,7 +1079,8 @@ func (n *Node) handleEncrypted(p *Packet) {
 	if q != nil {
 		q.lastSeen = n.opts.Now()
 	}
-	info := PeerInfo{ID: from, Nickname: "anon" + from.String()[:4], Fingerprint: Fingerprint(s.remoteStatic)}
+	info := unnamedPeer(from)
+	info.Fingerprint = Fingerprint(s.remoteStatic)
 	if q != nil {
 		info = q.info
 	}
@@ -945,13 +1092,15 @@ func (n *Node) handleEncrypted(p *Packet) {
 			return
 		}
 		if !n.gotIDs[m.MessageID] {
+			if err := n.opts.Events.PrivateMessage(info, m.MessageID, m.Content, time.UnixMilli(int64(p.Timestamp))); err != nil {
+				return
+			}
 			n.gotIDs[m.MessageID] = true
 			n.gotOrder = append(n.gotOrder, m.MessageID)
 			if len(n.gotOrder) > recentPrivateIDs {
 				delete(n.gotIDs, n.gotOrder[0])
 				n.gotOrder = n.gotOrder[1:]
 			}
-			n.opts.Events.PrivateMessage(info, m.MessageID, m.Content, time.UnixMilli(int64(p.Timestamp)))
 		}
 		// A copy that arrives again is acknowledged again: the first receipt may have been lost.
 		_ = n.sendEncrypted(from, s, append([]byte{NoiseDelivered}, m.MessageID...))

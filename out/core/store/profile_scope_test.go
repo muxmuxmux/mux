@@ -17,13 +17,13 @@ func newScopeFixture(t *testing.T) *scopeFixture {
 	t.Helper()
 	ctx := context.Background()
 	s := openTest(t)
-	_ = s.UpsertAccount(ctx, &Account{ID: "github:matus", Kind: "code", Network: GitHubNetwork, LoginID: "matus"})
+	_ = s.UpsertAccount(ctx, &Account{ID: "github:alice", Kind: "code", Network: GitHubNetwork, LoginID: "alice"})
 	_ = s.UpsertAccount(ctx, &Account{ID: "slack:T1", Kind: "chat", Network: "slack"})
 	f := &scopeFixture{s: s,
-		upAPI: ghConv(t, s, "github:matus", "initech", "api", 1, true),
-		upWeb: ghConv(t, s, "github:matus", "initech", "web", 2, false),
-		acme:  ghConv(t, s, "github:matus", "acme", "site", 3, false),
-		own:   ghConv(t, s, "github:matus", "matus", "most", 4, false),
+		upAPI: ghConv(t, s, "github:alice", "initech", "api", 1, true),
+		upWeb: ghConv(t, s, "github:alice", "initech", "web", 2, false),
+		acme:  ghConv(t, s, "github:alice", "acme", "site", 3, false),
+		own:   ghConv(t, s, "github:alice", "alice", "notes", 4, false),
 	}
 	sl, _, err := s.EnsureConversation(ctx, "slack:T1/C1", "slack:T1", "group")
 	if err != nil {
@@ -98,10 +98,10 @@ func TestScopeOrganizationOutranksAccount(t *testing.T) {
 	f := newScopeFixture(t)
 	ids := f.profiles(t, "Personal", "Initech")
 	personal, initech := ids[0], ids[1]
-	if err := f.s.SetAccountMember(ctx, personal, "github:matus", true); err != nil {
+	if err := f.s.SetAccountMember(ctx, personal, "github:alice", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.SetRepoMember(ctx, initech, "github:matus", "initech", "*", true); err != nil {
+	if err := f.s.SetRepoMember(ctx, initech, "github:alice", "initech", "*", true); err != nil {
 		t.Fatal(err)
 	}
 	f.in(t, map[int64][]string{f.upAPI: {initech}, f.upWeb: {initech}, f.acme: {personal}, f.own: {personal}, f.sl: {GlobalProfile}})
@@ -112,7 +112,7 @@ func TestScopeOrganizationOutranksAccount(t *testing.T) {
 	}
 	for _, pm := range up {
 		if pm.Ambiguous || len(pm.Others) != 0 || len(pm.Outranks) != 1 || pm.Outranks[0] != personal ||
-			len(pm.Scopes) != 1 || pm.Scopes[0] != "repo:github:matus/initech/*" {
+			len(pm.Scopes) != 1 || pm.Scopes[0] != "repo:github:alice/initech/*" {
 			t.Fatalf("initech match = %+v", pm)
 		}
 	}
@@ -121,14 +121,14 @@ func TestScopeOrganizationOutranksAccount(t *testing.T) {
 		t.Fatalf("personal matches = %+v", pers)
 	}
 	for _, pm := range pers {
-		if pm.Ambiguous || len(pm.Outranks) != 0 || pm.Scopes[0] != "acct:github:matus" {
+		if pm.Ambiguous || len(pm.Outranks) != 0 || pm.Scopes[0] != "acct:github:alice" {
 			t.Fatalf("personal match = %+v", pm)
 		}
 	}
 
 	// A repository member outranks an organization member in turn.
 	ids = f.profiles(t, "API")
-	if err := f.s.SetRepoMember(ctx, ids[0], "github:matus", "initech", "api", true); err != nil {
+	if err := f.s.SetRepoMember(ctx, ids[0], "github:alice", "initech", "api", true); err != nil {
 		t.Fatal(err)
 	}
 	f.in(t, map[int64][]string{f.upAPI: {ids[0]}, f.upWeb: {initech}, f.acme: {personal}})
@@ -153,36 +153,36 @@ func TestScopeSameScopeTwiceIsAmbiguous(t *testing.T) {
 	ids := f.profiles(t, "Work", "Personal")
 	work, personal := ids[0], ids[1]
 	for _, id := range ids {
-		if err := f.s.SetRepoMember(ctx, id, "github:matus", "acme", "*", true); err != nil {
+		if err := f.s.SetRepoMember(ctx, id, "github:alice", "acme", "*", true); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.in(t, map[int64][]string{f.acme: {work, personal}, f.upAPI: {GlobalProfile}})
 	pm := f.matches(t, work)[ConversationThreadID(f.acme)]
 	if pm == nil || !pm.Ambiguous || len(pm.Others) != 1 || pm.Others[0].ProfileID != personal ||
-		len(pm.Others[0].Scopes) != 1 || pm.Others[0].Scopes[0] != "repo:github:matus/acme/*" || pm.Scopes[0] != "repo:github:matus/acme/*" {
+		len(pm.Others[0].Scopes) != 1 || pm.Others[0].Scopes[0] != "repo:github:alice/acme/*" || pm.Scopes[0] != "repo:github:alice/acme/*" {
 		t.Fatalf("work acme match = %+v", pm)
 	}
 
 	// The same account in both: every thread of it is in both.
 	for _, id := range ids {
-		if err := f.s.SetRepoMember(ctx, id, "github:matus", "acme", "*", false); err != nil {
+		if err := f.s.SetRepoMember(ctx, id, "github:alice", "acme", "*", false); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.s.SetAccountMember(ctx, id, "github:matus", true); err != nil {
+		if err := f.s.SetAccountMember(ctx, id, "github:alice", true); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.in(t, map[int64][]string{f.acme: {work, personal}, f.own: {work, personal}})
 	for _, pm := range f.matches(t, personal) {
-		if !pm.Ambiguous || pm.Others[0].ProfileID != work || pm.Others[0].Scopes[0] != "acct:github:matus" {
+		if !pm.Ambiguous || pm.Others[0].ProfileID != work || pm.Others[0].Scopes[0] != "acct:github:alice" {
 			t.Fatalf("personal match = %+v", pm)
 		}
 	}
 
 	// An organization in a third profile outranks both account members for its threads.
 	ids = f.profiles(t, "Acme")
-	if err := f.s.SetRepoMember(ctx, ids[0], "github:matus", "acme", "*", true); err != nil {
+	if err := f.s.SetRepoMember(ctx, ids[0], "github:alice", "acme", "*", true); err != nil {
 		t.Fatal(err)
 	}
 	f.in(t, map[int64][]string{f.acme: {ids[0]}, f.own: {work, personal}})
@@ -197,7 +197,7 @@ func TestScopeDifferentNetworksDoNotOverlap(t *testing.T) {
 	if err := f.s.SetAccountMember(ctx, work, "slack:T1", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.SetRepoMember(ctx, personal, "github:matus", "initech", "*", true); err != nil {
+	if err := f.s.SetRepoMember(ctx, personal, "github:alice", "initech", "*", true); err != nil {
 		t.Fatal(err)
 	}
 	f.in(t, map[int64][]string{f.sl: {work}, f.upAPI: {personal}, f.acme: {GlobalProfile}})

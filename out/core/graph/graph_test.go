@@ -613,3 +613,79 @@ func TestNewSourceOnInExistingInstall(t *testing.T) {
 		t.Error("notifications off by default")
 	}
 }
+
+// TestCardsGoneTogether: cards that leave the address book in one read take what only they
+// supported, and an employer another card still names stays.
+func TestCardsGoneTogether(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	card := func(key, company string) ContactCard {
+		c := birthdayCard(key, "1988-11-25")
+		c.Company = company
+		return c
+	}
+	f.ingest(card("a", "Example Works"), card("b", "Example Works"), card("c", "Solo Studio"), card("d", "Example Works"))
+	if res := f.ingest(card("d", "Example Works")); res.Removed != 3 {
+		t.Fatalf("removed %d", res.Removed)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_claim`); n != 2 {
+		t.Fatalf("%d claims left", n)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_entity WHERE key IN ('androidcontacts/device/d', 'example works')`); n != 2 {
+		t.Fatal("the remaining card lost its entity or employer")
+	}
+	if n := f.count(`SELECT COUNT(*) FROM g_entity`); n != 2 {
+		t.Fatalf("%d entities left", n)
+	}
+}
+
+// TestSwitchedOffSourceDoesNotShow: switching a source off hides what it gave, keeps it, and leaves
+// what other sources gave showing.
+func TestSwitchedOffSourceDoesNotShow(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "engaged", "androidcontacts/device/a", "whatsapp/alice")
+	f.person("Bob", "engaged", "telegram/102")
+	f.on()
+	f.ingest(birthdayCard("a", "1990-11-23"))
+	if _, err := f.g.IngestTelegramBirthdays(f.ctx, "telegram:1", []TelegramBirthdayIn{{UserID: 102, Day: 23, Month: 11}}); err != nil {
+		t.Fatal(err)
+	}
+	f.msg("dm-alice", []string{"whatsapp/alice"}, "whatsapp/alice", "I just moved to Lisbon", f.now.Add(-24*time.Hour))
+	f.scan()
+	check := func(when string, want ...string) {
+		t.Helper()
+		got := map[string]bool{}
+		for _, c := range append(f.cards(KindBirthday), f.cards(KindFact)...) {
+			got[c.Person.Name+": "+c.Line] = true
+		}
+		moments, err := f.g.AllMoments(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(want) || len(moments) != len(want) {
+			t.Fatalf("%s: cards %v, moments %+v; want %v", when, got, moments, want)
+		}
+		for _, w := range want {
+			if !got[w] {
+				t.Fatalf("%s: cards %v, want %v", when, got, want)
+			}
+		}
+	}
+	set := func(source string, on bool) {
+		t.Helper()
+		if err := f.g.SetSourceOn(f.ctx, source, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("all on", "Alice: Birthday · turns 36", "Bob: Birthday", "Alice: Moved to Lisbon")
+	set(SourceContacts, false)
+	check("phone contacts off", "Bob: Birthday", "Alice: Moved to Lisbon")
+	set(SourceTextMessages, false)
+	check("messages off too", "Bob: Birthday")
+	set(SourceTGBirthdays, false)
+	check("all off")
+	set(SourceContacts, true)
+	set(SourceTextMessages, true)
+	set(SourceTGBirthdays, true)
+	check("all on again", "Alice: Birthday · turns 36", "Bob: Birthday", "Alice: Moved to Lisbon")
+}

@@ -416,6 +416,9 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		{"tracking_lookback", c.nextTrackingLookback(), false},
 		// Android Live Updates' ticks (tracking.md "How it updates").
 		{"tracking_live", c.nextLiveTick(), false},
+		// A calendar subscription's refresh the wake policy held (calendar-meetings.md "Calendars
+		// by link"); otherwise the subscription loop keeps its own hourly pace.
+		{"calendar_subscription", c.calendarSubscriptionHeld.Load(), false},
 	}, nil
 }
 
@@ -583,6 +586,7 @@ func (c *Core) runDue(reason string) []string {
 		c.pollTracking()
 		c.runTrackingLookback()
 		c.runLiveTick()
+		c.releaseCalendarSubscriptions()
 	}
 	c.fireProfileSummaries()
 	c.fireTracking()
@@ -636,6 +640,12 @@ func (c *Core) reminderLoop() {
 	var lastPass time.Time
 	overduePasses := 0
 	for {
+		// A wake sent before this reading of the schedules asks for nothing the reading does not
+		// do, so it does not cause a second one.
+		select {
+		case <-c.reminderWake:
+		default:
+		}
 		var next int64
 		if n, err := c.nextLoopDue(); err == nil {
 			next = n

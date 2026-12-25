@@ -115,8 +115,22 @@ class ProfileScreenReloadOffscreenTest {
                     quiet()
                     assertEquals(openedFacts + 2, facts.get())
                     assertEquals(openedPeople + 3, people.get())
+
+                    // In the background nothing is read; back on screen the changes are.
+                    AppForeground.set(false)
+                    repeat(5) { emit("hub.changed"); emit("graph.changed") }
+                    quiet()
+                    assertEquals(openedPeople + 3, people.get())
+                    assertEquals(openedFacts + 2, facts.get())
+                    AppForeground.set(true)
+                    quiet()
+                    assertTrue(people.get() in openedPeople + 4..openedPeople + 5, "${people.get() - openedPeople} reads")
+                    assertTrue(facts.get() in openedFacts + 3..openedFacts + 4, "${facts.get() - openedFacts} reads")
                 }
             } finally { scene.close() }
-        } finally { Dispatchers.resetMain() }
+        } finally {
+            AppForeground.set(true)
+            Dispatchers.resetMain()
+        }
     }
 }

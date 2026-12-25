@@ -26,6 +26,7 @@ type recorder struct {
 	ended   map[string]string
 	files   map[string][]byte
 	texts   []string
+	textErr error               // when set, no text is stored
 	decide  func(o Offer) *bool // nil leaves the offer waiting
 	respond func(id string, accept bool)
 	changed int
@@ -73,8 +74,11 @@ func (r *recorder) FileReceived(_ Offer, f FileMeta, path string) error {
 
 func (r *recorder) TextReceived(_ Offer, _ FileMeta, text string) error {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.textErr != nil {
+		return r.textErr
+	}
 	r.texts = append(r.texts, text)
-	r.mu.Unlock()
 	return nil
 }
 
@@ -286,6 +290,23 @@ func TestTextMessage(t *testing.T) {
 	}
 	if !b.rec.has(func() bool { return len(b.rec.texts) == 1 && b.rec.texts[0] == text && b.rec.offers[0].Text }) {
 		t.Fatalf("texts %v", b.rec.texts)
+	}
+}
+
+func TestATextThatWasNotStoredIsNotAcknowledged(t *testing.T) {
+	bus := NewMemoryBus()
+	a := startPeer(t, 0, "Alice", bus, nil)
+	b := startPeer(t, 1, "Bob", bus, nil)
+	b.rec.decide = accept(true)
+	b.rec.textErr = errors.New("fixture: not stored")
+	text := "See you at the station"
+	res, err := a.Send(context.Background(), b.self(), []OutFile{{ID: "t", Name: "message.txt", Text: &text}}, "", nil)
+	var status *StatusError
+	if !errors.As(err, &status) || status.Code != http.StatusInternalServerError {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	if !b.rec.has(func() bool { return b.rec.ended[b.rec.offers[0].ID] == "failed" }) {
+		t.Fatalf("ended %v", b.rec.ended)
 	}
 }
 

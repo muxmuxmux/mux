@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -168,11 +170,10 @@ fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0, 
                 TextButton(onClick = { GPhotosHook.matchPhotos?.invoke() }) { Text("Allow photo access") }
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val gallery = remember(d.photos) { viewerPhotos(d.photos, includeUnavailable = true) }
-            for ((index, p) in d.photos.withIndex()) PhotoTile(api, p) {
-                MediaViewerState.openList(gallery, index)
-            }
+        val gallery = remember(d.photos) { viewerPhotos(d.photos, includeUnavailable = true) }
+        // Lazy: a strip has up to 1000 photos, and each tile decodes its own picture.
+        LazyRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            itemsIndexed(d.photos) { index, p -> PhotoTile(api, p) { MediaViewerState.openList(gallery, index) } }
         }
         if (showInlineAll && !showAll && d.total > d.photos.size) TextButton(onClick = { showAll = true }) { Text("Show all ${d.total}") }
     }

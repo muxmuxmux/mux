@@ -129,6 +129,7 @@ type peerState struct {
 	active          sync.WaitGroup
 	acceptedHistory bool
 	observed        observedPeerAddress
+	retry           peerRetry
 	chatSending     bool
 	chatPinSupport  bool
 	liveTextReady   bool
@@ -446,9 +447,11 @@ func (n *Node[T]) Sync(id string) error {
 	if n.closed {
 		return ErrUnavailable
 	}
-	if n.peers[id] == nil {
+	peer := n.peers[id]
+	if peer == nil {
 		return ErrPeerNotFound
 	}
+	peer.retry = peerRetry{}
 	n.queueLocked(id, true)
 	return nil
 }
@@ -609,6 +612,7 @@ func (n *Node[T]) savePeerLocked(record peerRecord) (Peer, error) {
 		previous.status.Purpose = record.Purpose
 		previous.acceptedHistory = false
 		previous.observed = observedPeerAddress{}
+		previous.retry = peerRetry{}
 		n.queueLocked(record.ID, false)
 		return previous.status, nil
 	}
@@ -662,9 +666,7 @@ func (n *Node[T]) run() {
 			}
 			if len(n.peers) != 0 && !n.closed {
 				_ = n.listenLocked()
-				for id := range n.peers {
-					n.queueLocked(id, false)
-				}
+				n.queueDuePeersLocked(time.Now())
 			}
 			n.mu.Unlock()
 			if expired {
@@ -773,6 +775,11 @@ func (n *Node[T]) pull(id string, manual bool) {
 		updated.Error = "paused"
 	default:
 		updated.Error = peerFailureStatus(err)
+	}
+	if !connected && peerConnectionFailed(err) {
+		peer.retry.failed(time.Now())
+	} else {
+		peer.retry = peerRetry{}
 	}
 	changed := applied || manual || previousAddress != record.Address || updated.Connected != peer.status.Connected ||
 		updated.Error != peer.status.Error || updated.ReceivingHistory != peer.status.ReceivingHistory ||

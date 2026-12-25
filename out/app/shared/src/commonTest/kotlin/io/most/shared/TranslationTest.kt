@@ -236,6 +236,23 @@ class TranslationTest {
     }
 
     @Test
+    fun aFailingDetectorIsAnUndetectedLanguage() = runTest {
+        val base = FakeTranslation()
+        base.installed += listOf("en", "sk")
+        LanguageTools.translation = object : TranslationEngine by base {
+            override suspend fun identify(text: String): String? = throw IllegalStateException("detector unavailable")
+        }
+        val core = FakeCore()
+        core.prefs[0] = mutableMapOf(TranslatePrefs.TARGET to "en")
+        val st = ItemTextState(Api(core), CoroutineScope(StandardTestDispatcher(testScheduler)))
+        st.loadGlobal(); advanceUntilIdle()
+        // The user's own language is assumed, as for a draft the detector can't place.
+        val preview = st.translatePreview("Hello", "sk")
+        assertTrue(preview is TranslatePreview.Ready, "$preview")
+        assertEquals("en", preview.from)
+    }
+
+    @Test
     fun aFailingEngineIsAnErrorNotTheOriginal() = runTest {
         val base = FakeTranslation()
         base.installed += listOf("en", "sk")

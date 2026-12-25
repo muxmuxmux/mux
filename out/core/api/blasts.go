@@ -420,7 +420,9 @@ func (c *Core) previewBlast(p blastPreviewParams) (*blastPreview, error) {
 	if out.CanSend {
 		review := &blastReview{
 			groupID: group.ID, revision: group.Revision, body: p.Body, lanes: textLanes,
-			expiresAt: time.Now().Add(blastReviewLifetime),
+			// A wall-clock deadline with no monotonic reading, so the lifetime counts time the
+			// device slept (outbound.md "Saved Blast groups").
+			expiresAt: time.Now().Round(0).Add(blastReviewLifetime),
 		}
 		out.ReviewID = uuid.NewString()
 		c.blastReviews.mu.Lock()
@@ -513,6 +515,7 @@ func (c *Core) blastTimeline(p blastActionParams) ([]blastEntry, error) {
 		start--
 	}
 	result := []blastEntry{}
+	convs := map[int64]*store.Conversation{} // each chat is read once, however many of its replies are on the page
 	for _, r := range refs[start:] {
 		e := blastEntry{TS: r.ts}
 		if r.reply == nil {
@@ -525,7 +528,13 @@ func (c *Core) blastTimeline(p blastActionParams) ([]blastEntry, error) {
 			}
 			e.Item, err = c.Store.GetItem(c.ctx, r.reply.ItemID)
 			if err == nil && e.Item != nil && !e.Item.Redacted {
-				e.Conversation, err = c.Store.GetConversation(c.ctx, e.Item.ConversationID)
+				conv, read := convs[e.Item.ConversationID]
+				if !read {
+					if conv, err = c.Store.GetConversation(c.ctx, e.Item.ConversationID); err == nil {
+						convs[e.Item.ConversationID] = conv
+					}
+				}
+				e.Conversation = conv
 			}
 		}
 		if err != nil {
@@ -556,10 +565,14 @@ func (c *Core) searchBlast(p blastSearchParams) ([]blastEntry, error) {
 		return nil, err
 	}
 	out := make([]blastEntry, 0, len(matches))
+	convs := map[int64]*store.Conversation{} // each chat is read once, however many of its replies match
 	for _, item := range matches {
-		conv, err := c.reads.GetConversation(c.ctx, item.ConversationID)
-		if err != nil {
-			return nil, err
+		conv, read := convs[item.ConversationID]
+		if !read {
+			if conv, err = c.reads.GetConversation(c.ctx, item.ConversationID); err != nil {
+				return nil, err
+			}
+			convs[item.ConversationID] = conv
 		}
 		if conv != nil {
 			out = append(out, blastEntry{Kind: "incoming", TS: item.TS, Item: item, Conversation: conv})

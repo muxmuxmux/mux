@@ -187,6 +187,10 @@ func Exports(ctx context.Context, st *store.Store, now time.Time, blobs func(ref
 		}
 		rs = append(rs, r)
 	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
 	rows.Close()
 	out := []Export{}
 	seen := map[string]bool{}

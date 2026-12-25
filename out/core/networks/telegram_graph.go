@@ -300,7 +300,7 @@ func telegramMarkStorySeen(ctx context.Context, login *bridgev2.UserLogin, userI
 	if err != nil {
 		return err
 	}
-	if !permit() {
+	if !permit.granted() {
 		return nil
 	}
 	_, err = api.StoriesReadStories(ctx, &tg.StoriesReadStoriesRequest{Peer: &tg.InputPeerUser{UserID: userID, AccessHash: accessHash},

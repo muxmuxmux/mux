@@ -441,15 +441,15 @@ func (c *Core) handleAccounts(method string, params json.RawMessage) (result any
 		if err != nil {
 			return nil, ok, err
 		}
+		// Checked before any field changes, so a refused call applies none of its settings.
+		if n := p.LinkedInSyncConversations; n != nil && (*n < 0 || *n > 1000) {
+			return nil, ok, errors.New("pick between 1 and 1000 conversations, or 0 for the default")
+		}
 		c.mu.Lock()
 		if p.UnmuteSlackChannels != nil {
 			c.settings.Slack.UnmuteChannels = *p.UnmuteSlackChannels
 		}
 		if n := p.LinkedInSyncConversations; n != nil {
-			if *n < 0 || *n > 1000 {
-				c.mu.Unlock()
-				return nil, ok, errors.New("pick between 1 and 1000 conversations, or 0 for the default")
-			}
 			c.settings.LinkedIn.SyncConversations = *n
 		}
 		if p.MatrixPrivateReceipts != nil {

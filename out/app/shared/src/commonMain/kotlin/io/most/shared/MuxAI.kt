@@ -65,6 +65,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
@@ -281,6 +282,16 @@ data class MuxAICardResult(
 fun Item.muxAI(): MuxAIItem? {
     val raw = (payload as? JsonObject)?.get("muxai") as? JsonObject ?: return null
     return runCatching { MostJson.decodeFromJsonElement<MuxAIItem>(raw) }.getOrNull()?.takeIf { it.kind.isNotEmpty() }
+}
+
+/**
+ * Whether the stored mux assistant item has [kind] and belongs to tool call [callId]. It reads only
+ * those two fields: every visible tool card asks this of every loaded item.
+ */
+internal fun Item.isMuxAIToolItem(kind: String, callId: String): Boolean {
+    val raw = (payload as? JsonObject)?.get("muxai") as? JsonObject ?: return false
+    fun text(name: String) = (raw[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    return text("kind") == kind && text("call_id") == callId
 }
 
 fun MuxAIItem.cardResult(): MuxAICardResult? =
@@ -738,7 +749,7 @@ fun MuxAICard(
     when (val v = muxAICardView(mi)) {
         is MuxAICardView.ToolCall -> {
             val result = remember(items, v.callId) {
-                items.firstNotNullOfOrNull { other -> other.muxAI()?.takeIf { it.kind == "tool_result" && it.callId == v.callId } }
+                items.firstNotNullOfOrNull { other -> if (other.isMuxAIToolItem("tool_result", v.callId)) other.muxAI() else null }
                     ?.let(::muxAIToolResultView)
             }
             ToolCard(result?.line ?: muxAIToolLine(v.tool), v.args, result?.sources, v.reason, result?.notice,
@@ -747,7 +758,9 @@ fun MuxAICard(
             ExactWriteLinks(result)
         }
         is MuxAICardView.ToolResult -> {
-            val shown = items.any { other -> other.muxAI()?.let { it.kind == "tool_call" && it.callId == v.callId } == true }
+            val shown = remember(items, v.callId) {
+                items.any { other -> other.isMuxAIToolItem("tool_call", v.callId) && other.muxAI() != null }
+            }
             if (!shown) {
                 ToolCard(v.line, emptyList(), v.sources, notice = v.notice, detailToolName = v.tool.takeIf { it != mi.tool },
                     status = v.status, onOpenSource = openLink)

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"most/core/muxai"
@@ -223,6 +224,17 @@ func clip(s string, max int) (string, bool) {
 	return s[:cut], true
 }
 
+// codeCharacters keeps the letters and digits of s in upper case, so a one-time code is found
+// however it is grouped ("482 913", "482-913").
+func codeCharacters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return -1
+		}
+		return unicode.ToUpper(r)
+	}, s)
+}
+
 // itemRecord projects one item, or returns false for items MCP never exposes (calls, pending,
 // reaction activity). One-time codes and deleted content are withheld.
 func (c *Core) itemRecord(ctx context.Context, cv *store.Conversation, it *store.Item, profile string) (tb.Record, bool) {
@@ -269,8 +281,11 @@ func (c *Core) itemRecord(ctx context.Context, cv *store.Conversation, it *store
 		if it.Kind == "email" {
 			in.Sender = snd.Address
 		}
-		if otp.Score(in) != nil {
+		if code := otp.Score(in); code != nil {
 			body = ""
+			if strings.Contains(codeCharacters(r.Subject), codeCharacters(code.Value)) {
+				r.Subject = ""
+			}
 			fields["withheld"] = "one_time_code"
 		}
 	}
@@ -762,6 +777,13 @@ func (c *Core) mcpSearchMessages(ctx context.Context, call *tb.Call) (*tb.Result
 // emailPreviewMax bounds an email's text in search results; get_email returns the rest.
 const emailPreviewMax = 400
 
+// mcpEmailCursor continues an email search. AnyWord records that the list's first hits matched only
+// some of the words, so its later pages stay with that list.
+type mcpEmailCursor struct {
+	keysetCursor
+	AnyWord bool `json:"a,omitempty"`
+}
+
 // mcpSearchEmail finds email by sender, recipient, subject, keywords and dates (store.SearchEmail),
 // keeping each hit to a preview with the IDs get_email takes.
 func (c *Core) mcpSearchEmail(ctx context.Context, call *tb.Call) (*tb.Result, error) {
@@ -806,8 +828,8 @@ func (c *Core) mcpSearchEmail(ctx context.Context, call *tb.Call) (*tb.Result, e
 	}
 	q := store.EmailQuery{Words: op.Words, From: pick(in.From, op.From), To: pick(in.To, op.To),
 		Subject: pick(in.Subject, op.Subject), AccountIDs: in.AccountIDs, SinceTS: since, UntilTS: until}
+	var cur mcpEmailCursor
 	if in.Cursor != "" {
-		var cur keysetCursor
 		if err := call.OpenCursor(in.Cursor, &cur); err != nil {
 			return nil, err
 		}
@@ -818,14 +840,25 @@ func (c *Core) mcpSearchEmail(ctx context.Context, call *tb.Call) (*tb.Result, e
 	convs := map[int64]*store.Conversation{}
 	r := &tb.Result{}
 	anyWord := false
+	// A list keeps the matching of its first hits: every word, or some words when no email had
+	// them all. The store retries with any word whenever every-word matching finds nothing, which
+	// on a later read only means those matches ran out.
+	settled, someWords := in.Cursor != "", cur.AnyWord
 	var last *store.Item
-	more := false
+	more, unscanned := false, false
 	// Hits outside the grant or folders are skipped, so fetch pages until this one is full.
 	for range 10 {
 		q.Limit = size * 2
 		hits, err := c.reads.SearchEmail(ctx, q)
 		if err != nil {
 			return nil, mcpToolFailure("mux__search_email", tb.ErrTemporarilyUnavailable, "search_is_unavailable", nil)
+		}
+		if settled && !someWords && hits.AnyWord {
+			unscanned = false
+			break
+		}
+		if len(hits.IDs) > 0 {
+			settled, someWords = true, someWords || hits.AnyWord
 		}
 		anyWord = anyWord || hits.AnyWord
 		for _, id := range hits.IDs {
@@ -857,12 +890,20 @@ func (c *Core) mcpSearchEmail(ctx context.Context, call *tb.Call) (*tb.Result, e
 			r.Records = append(r.Records, c.muxAIItemLink(ctx, call, rec, cv, it))
 			last = it
 		}
-		if more || len(hits.IDs) < q.Limit {
+		unscanned = !more && len(hits.IDs) == q.Limit
+		if !unscanned {
 			break
 		}
 	}
+	var next *keysetCursor
 	if more && last != nil {
-		if r.NextCursor, err = call.SealCursor(keysetCursor{TS: last.TS, ID: last.ID}); err != nil {
+		next = &keysetCursor{TS: last.TS, ID: last.ID}
+	} else if unscanned && q.BeforeID != 0 {
+		// Scanned the bound without filling the page: continue from here next time.
+		next = &keysetCursor{TS: q.BeforeTS, ID: q.BeforeID}
+	}
+	if next != nil {
+		if r.NextCursor, err = call.SealCursor(mcpEmailCursor{keysetCursor: *next, AnyWord: someWords}); err != nil {
 			return nil, err
 		}
 	}
@@ -870,7 +911,7 @@ func (c *Core) mcpSearchEmail(ctx context.Context, call *tb.Call) (*tb.Result, e
 	if anyWord {
 		data["some_words"] = true
 	}
-	if len(r.Records) == 0 {
+	if len(r.Records) == 0 && next == nil {
 		data["no_matches"] = true
 	}
 	return r, mcpToolData(r, "mux__search_email", "success", data)
@@ -915,9 +956,11 @@ func (c *Core) mcpSearchItems(ctx context.Context, call *tb.Call, domain tb.Scop
 	}
 	hits, err := c.reads.Search(ctx, strings.Join(words, " "), mcpSearchCap)
 	anyWord := false
-	if err == nil && len(hits) == 0 && len(words) > 1 {
+	// A chat or person named by every word is no message.
+	isItem := func(h *store.SearchHit) bool { return h.Kind == "item" }
+	if err == nil && len(words) > 1 && !slices.ContainsFunc(hits, isItem) {
 		hits, err = c.reads.SearchAnyWord(ctx, words, mcpSearchCap)
-		anyWord = len(hits) > 0
+		anyWord = slices.ContainsFunc(hits, isItem)
 	}
 	if err != nil {
 		return nil, mcpToolFailure("mux__search_messages", tb.ErrTemporarilyUnavailable, "search_is_unavailable", nil)
@@ -1057,6 +1100,33 @@ func (c *Core) mcpSearchContacts(ctx context.Context, call *tb.Call) (*tb.Result
 	return r, mcpToolData(r, "mux__search_contacts", "success", map[string]any{"people": out})
 }
 
+// mcpHiddenIdentities are the person's identities that only chats outside the call's grant show, so
+// a merged person never reveals another account of a granted network.
+func (c *Core) mcpHiddenIdentities(ctx context.Context, s *mcpScope, personID int64) (map[int64]bool, error) {
+	convs, _, err := c.reads.PersonConversations(ctx, personID)
+	if err != nil {
+		return nil, err
+	}
+	hidden, shown := map[int64]bool{}, map[int64]bool{}
+	for _, cv := range convs {
+		ids, err := c.reads.ConversationIdentities(ctx, cv.ID)
+		if err != nil {
+			return nil, err
+		}
+		seen := hidden
+		if s.conv(cv) {
+			seen = shown
+		}
+		for _, id := range ids {
+			seen[id] = true
+		}
+	}
+	for id := range shown {
+		delete(hidden, id)
+	}
+	return hidden, nil
+}
+
 func (c *Core) mcpGetPerson(ctx context.Context, call *tb.Call) (*tb.Result, error) {
 	var in struct {
 		ProfileID string `json:"profile_id"`
@@ -1089,10 +1159,14 @@ func (c *Core) mcpGetPerson(ctx context.Context, call *tb.Call) (*tb.Result, err
 	if err != nil {
 		return nil, mcpToolFailure("mux__get_person", tb.ErrTemporarilyUnavailable, "people_are_unavailable", nil)
 	}
+	hidden, err := c.mcpHiddenIdentities(ctx, s, id)
+	if err != nil {
+		return nil, mcpToolFailure("mux__get_person", tb.ErrTemporarilyUnavailable, "people_are_unavailable", nil)
+	}
 	r := &tb.Result{Records: []tb.Record{c.muxAILinkRecord(ctx, call, tb.Record{Trust: tb.TrustUntrusted, Kind: "person", ProfileID: call.Profile,
 		ItemID: idStr(id), Sender: &tb.Sender{Name: name}}, convs[0])}}
 	for _, ident := range idents {
-		if !nets[ident.Network] {
+		if !nets[ident.Network] || hidden[ident.ID] {
 			continue // only networks the grant already shows for this person
 		}
 		r.Records = append(r.Records, tb.Record{Trust: tb.TrustUntrusted, Kind: "identity", NetworkID: ident.Network,
@@ -1151,14 +1225,28 @@ func (c *Core) mcpListRoutes(ctx context.Context, call *tb.Call) (*tb.Result, er
 	if err != nil {
 		return nil, mcpToolFailure("shared/people", tb.ErrTemporarilyUnavailable, "people_are_unavailable", nil)
 	}
-	out := []mcpPersonRoute{}
-	for _, cv := range convs {
-		if len(out) == in.Size() {
-			break
+	var cur keysetCursor
+	if in.Cursor != "" {
+		if err := call.OpenCursor(in.Cursor, &cur); err != nil {
+			return nil, err
 		}
-		out = append(out, projectPersonRoute(cv, preferred.Route != nil && preferred.Route.ChatID == idStr(cv.ID)))
 	}
 	r := &tb.Result{}
+	out := []mcpPersonRoute{}
+	var last keysetCursor
+	for _, cv := range convs { // newest activity first
+		if in.Cursor != "" && (cv.LastActivityTS > cur.TS || (cv.LastActivityTS == cur.TS && cv.ID >= cur.ID)) {
+			continue
+		}
+		if len(out) == in.Size() {
+			if r.NextCursor, err = call.SealCursor(last); err != nil {
+				return nil, err
+			}
+			break
+		}
+		last = keysetCursor{TS: cv.LastActivityTS, ID: cv.ID}
+		out = append(out, projectPersonRoute(cv, preferred.Route != nil && preferred.Route.ChatID == idStr(cv.ID)))
+	}
 	return r, mcpToolData(r, "mux__list_routes", "success", map[string]any{"person_id": idStr(id), "routes": out, "default_chat": preferred})
 }
 
@@ -1198,7 +1286,7 @@ func (c *Core) mcpSearch(ctx context.Context, call *tb.Call) (*tb.Result, error)
 				data[k] = v
 			}
 		}
-		r.Truncated = r.Truncated || res.NextCursor != ""
+		r.Truncated = r.Truncated || res.Truncated || res.NextCursor != ""
 		return nil
 	}
 	if want("chats", tb.ScopeChats) {
@@ -1220,6 +1308,9 @@ func (c *Core) mcpSearch(ctx context.Context, call *tb.Call) (*tb.Result, error)
 		if err := sub("email", c.mcpSearchEmail, map[string]any{"query": in.Query}); err != nil {
 			return nil, err
 		}
+	}
+	if len(r.Records) > 0 {
+		delete(data, "hint") // one domain found nothing, but the search as a whole did not
 	}
 	hasEarlierField := false
 	for _, field := range []string{"chats", "hint", "matched", "note", "people"} {

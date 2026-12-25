@@ -55,11 +55,13 @@ func copyMetaPickerStream(ctx context.Context, dest io.Writer, source *os.File, 
 			return err
 		}
 		left := time.Until(deadline)
-		if left <= 0 {
-			return errMetaPickerIdle
-		}
 		n, err := unix.Poll(fds, int(max(1, min(left, 200*time.Millisecond)/time.Millisecond)))
 		if errors.Is(err, unix.EINTR) || (err == nil && n == 0) {
+			// Only a stream with nothing to read is idle: the app may have been suspended past
+			// the deadline while data was waiting.
+			if left <= 0 {
+				return errMetaPickerIdle
+			}
 			continue
 		}
 		if err != nil || fds[0].Revents&(unix.POLLIN|unix.POLLHUP) == 0 {

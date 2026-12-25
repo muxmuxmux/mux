@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -231,6 +232,60 @@ class DepsLockCliTest(unittest.TestCase):
             self.assertEqual(upstream.stdout, "")
 
 
+class BumpScriptTest(unittest.TestCase):
+    """Runs bump-release.sh in a scratch tree with a recording fake `go`, `git` and libsignal build."""
+
+    FAKE_GO = textwrap.dedent("""\
+        #!/bin/sh
+        printf '%s\\n' "$*" >> "$TREE/go.log"
+        case "$1 ${2:-}" in
+          "env GOMODCACHE") echo "$TREE/modcache" ;;
+          "env GOVERSION") echo go1.27.3 ;;
+          "list -m") echo "$TREE/signal" ;;
+        esac
+        [ "$1" != "${FAIL_STEP:-}" ]
+        """)
+
+    def bump(self, fail_step=""):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name).resolve()
+        module = "modcache/cache/download/go.mau.fi/mautrix-meta/@v/v0.2612.0.mod"
+        version = "signal/pkg/libsignalgo/signalversion/version.go"
+        for name, text in {
+            "scripts/bump-release.sh": (SCRIPTS / "bump-release.sh").read_text(),
+            "scripts/deps-lock.py": SCRIPT.read_text(),
+            "scripts/build-libsignal.sh": "#!/bin/sh\nLIBSIGNAL_VERSION=0.106.1\n",
+            "bin/go": self.FAKE_GO, "bin/git": "#!/bin/sh\n", "core/go.mod": "module most/core\n",
+            "deps.lock": "# release_set: v0.2611.0\n", version: 'const Version = "v0.106.1"\n',
+            module: "replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0\n",
+        }.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+            if path.parent.name in ("scripts", "bin"):
+                path.chmod(0o755)
+        env = {**os.environ, "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", "TREE": str(root),
+               "PYTHON": sys.executable, "FAIL_STEP": fail_step}
+        run = subprocess.run(["sh", str(root / "scripts/bump-release.sh"), "v0.2612.0"], env=env,
+                             capture_output=True, text=True)
+        return run, (root / "deps.lock").read_text(), (root / "go.log").read_text().splitlines()
+
+    def test_checked_bump_records_the_new_release_set(self):
+        run, lock, calls = self.bump()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(lock, "# release_set: v0.2612.0\n")
+        self.assertEqual([call.split()[0] for call in calls if call.endswith("./...")], ["vet", "test", "build"])
+
+    def test_failed_check_stops_before_the_lock_records_the_bump(self):
+        for step in ("vet", "test", "build"):
+            with self.subTest(step=step):
+                run, lock, calls = self.bump(step)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertEqual(lock, "# release_set: v0.2611.0\n")
+                self.assertTrue(calls[-1].startswith(step + " "), calls)
+
+
 class CommittedLockTest(unittest.TestCase):
     """The committed deps.lock records every replace in the committed go.mod at its pinned version."""
 
@@ -242,6 +297,18 @@ class CommittedLockTest(unittest.TestCase):
             self.fail(f"deps.lock does not record {path} {version} from core/go.mod")
 
         self.assertEqual(module["update"](lock, (DELIVERABLE / "core" / "go.mod").read_text(), resolve), lock)
+
+    def test_native_pins_repeated_in_scripts_match_the_lock(self):
+        native = {line.split()[0]: line.split()[1:3] for line in (DELIVERABLE / "deps.lock").read_text().splitlines()
+                  if line.startswith("github.com/")}
+        version, commit = native["github.com/signalapp/libsignal"]
+        build = (SCRIPTS / "build-libsignal.sh").read_text()
+        self.assertIn(f"\nLIBSIGNAL_VERSION={version.removeprefix('v')}\nLIBSIGNAL_COMMIT={commit}\n", build)
+        # The licence list reads the unpacked source by version. A stale one can still be on disk.
+        named = set(re.findall(r"libsignal-(v?[0-9][0-9.]*[0-9])", (SCRIPTS / "gen-licenses.py").read_text()))
+        self.assertEqual(named, {version, version.removeprefix("v")})
+        self.assertIn(f"\n    revision={native['github.com/ggml-org/llama.cpp'][1]}\n",
+                      (SCRIPTS / "analyzer-core-flags.sh").read_text())
 
 
 if __name__ == "__main__":

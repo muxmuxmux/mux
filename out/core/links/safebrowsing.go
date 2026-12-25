@@ -87,33 +87,38 @@ func (s *SafeBrowsing) Lookup(ctx context.Context, key, rawURL string) ([]string
 	now := s.now()
 	var ask []string
 	seen := map[string]bool{}
+	// listed are the threats of this address's hashes, from the cache now and from the answer below:
+	// an answer that may not be cached, or a cached one that ends meanwhile, still counts here.
+	listed := map[string][]string{}
 	for _, h := range hashes {
 		p := string(h[:4])
-		if until, ok := s.prefixes[p]; (ok && now.Before(until)) || seen[p] {
-			continue
+		if until, ok := s.prefixes[p]; ok && now.Before(until) {
+			if f, ok := s.full[string(h[:])]; ok && now.Before(f.until) {
+				listed[string(h[:])] = f.threats
+			}
+		} else if !seen[p] {
+			seen[p] = true
+			ask = append(ask, p)
 		}
-		seen[p] = true
-		ask = append(ask, p)
 	}
 	s.mu.Unlock()
 
 	if len(ask) > 0 {
-		if err := s.search(ctx, key, ask); err != nil {
+		answer, err := s.search(ctx, key, ask)
+		if err != nil {
 			return nil, err
 		}
+		for h, threats := range answer {
+			listed[h] = threats
+		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now = s.now()
 	var out []string
 	have := map[string]bool{}
 	for _, h := range hashes {
-		if f, ok := s.full[string(h[:])]; ok && now.Before(f.until) {
-			for _, t := range f.threats {
-				if !have[t] {
-					have[t] = true
-					out = append(out, t)
-				}
+		for _, t := range listed[string(h[:])] {
+			if !have[t] {
+				have[t] = true
+				out = append(out, t)
 			}
 		}
 	}
@@ -131,7 +136,8 @@ type sbResponse struct {
 	CacheDuration string `json:"cacheDuration"`
 }
 
-func (s *SafeBrowsing) search(ctx context.Context, key string, prefixes []string) error {
+// search asks for the prefixes, caches the answer and returns its full hashes (raw) with their threats.
+func (s *SafeBrowsing) search(ctx context.Context, key string, prefixes []string) (map[string][]string, error) {
 	q := url.Values{}
 	q.Set("key", key)
 	q.Set("alt", "json")
@@ -144,7 +150,7 @@ func (s *SafeBrowsing) search(ctx context.Context, key string, prefixes []string
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+q.Encode(), nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	client := s.Client
 	if client == nil {
@@ -152,20 +158,32 @@ func (s *SafeBrowsing) search(ctx context.Context, key string, prefixes []string
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("safe browsing: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("safe browsing: HTTP %d", resp.StatusCode)
 	}
 	var r sbResponse
 	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&r); err != nil {
-		return err
+		return nil, err
 	}
 	ttl := parseDuration(r.CacheDuration)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	until := s.now().Add(ttl)
+	now := s.now()
+	for p, until := range s.prefixes {
+		if !now.Before(until) {
+			delete(s.prefixes, p)
+		}
+	}
+	for h, f := range s.full {
+		if !now.Before(f.until) {
+			delete(s.full, h)
+		}
+	}
+	until := now.Add(ttl)
+	answer := map[string][]string{}
 	for _, p := range prefixes {
 		s.prefixes[p] = until
 	}
@@ -190,10 +208,11 @@ func (s *SafeBrowsing) search(ctx context.Context, key string, prefixes []string
 			}
 		}
 		if len(threats) > 0 {
+			answer[string(raw)] = threats
 			s.full[string(raw)] = sbFull{threats: threats, until: until}
 		}
 	}
-	return nil
+	return answer, nil
 }
 
 // parseDuration reads a protobuf duration ("300s", "3.5s"); a missing or bad one caches 5 minutes.
@@ -215,7 +234,8 @@ func Canonicalize(rawURL string) (host, path, query string, err error) {
 	if !strings.Contains(s, "://") {
 		s = "http://" + s
 	}
-	u, err := url.Parse(s)
+	// A browser opens an address with a "%" that escapes nothing; url.Parse does not.
+	u, err := url.Parse(mapPercents(s, func(string) string { return "%25" }, func(esc string) string { return esc }))
 	if err != nil {
 		return "", "", "", err
 	}
@@ -244,15 +264,38 @@ func Canonicalize(rawURL string) (host, path, query string, err error) {
 	return escapeSB(host), escapeSB(p), escapeSB(query), nil
 }
 
+// fullyUnescape decodes percent escapes until none is left; a "%" that starts none stays.
 func fullyUnescape(s string) string {
 	for i := 0; i < 16; i++ {
-		d, err := url.PathUnescape(s)
-		if err != nil || d == s {
+		d := mapPercents(s, func(p string) string { return p }, func(esc string) string {
+			c, _ := strconv.ParseUint(esc[1:], 16, 8)
+			return string([]byte{byte(c)})
+		})
+		if d == s {
 			return s
 		}
 		s = d
 	}
 	return s
+}
+
+// mapPercents rewrites every "%" of s: with stray when it starts no escape, else the whole escape
+// ("%2F") with escape.
+func mapPercents(s string, stray, escape func(string) string) string {
+	hex := func(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] != '%':
+			b.WriteByte(s[i])
+		case i+2 < len(s) && hex(s[i+1]) && hex(s[i+2]):
+			b.WriteString(escape(s[i : i+3]))
+			i += 2
+		default:
+			b.WriteString(stray("%"))
+		}
+	}
+	return b.String()
 }
 
 // cleanPath resolves "/./" and "/../" and collapses runs of slashes, keeping a trailing slash.

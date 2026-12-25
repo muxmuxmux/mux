@@ -46,6 +46,18 @@ func (e *RateLimitError) Error() string {
 type APIError struct {
 	Status  int
 	Message string
+	// Type is a GraphQL error's type (NOT_FOUND, FORBIDDEN, …), whose answer has status 200.
+	Type string
+}
+
+// unreadable reports an answer that says the resource is gone or not this token's to read, so
+// asking again changes nothing: a 4xx, or its GraphQL form.
+func (e *APIError) unreadable() bool {
+	switch e.Type {
+	case "NOT_FOUND", "FORBIDDEN", "INSUFFICIENT_SCOPES":
+		return true
+	}
+	return e.Status >= 400 && e.Status < 500
 }
 
 func (e *APIError) Error() string {
@@ -255,7 +267,10 @@ func (c *Client) do(ctx context.Context, r Request, comment bool) (*Response, er
 		c.backoff = 0
 		return out, nil
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		c.backoff = 0
+		// A GraphQL rate limit answers 200 too: graphQL reads the body before the backoff ends.
+		if r.Path != "/graphql" {
+			c.backoff = 0
+		}
 		return out, nil
 	case resp.StatusCode == http.StatusUnauthorized:
 		return nil, before(ErrBadCredentials)
@@ -385,6 +400,11 @@ func (c *Client) graphQL(ctx context.Context, query string, vars map[string]any,
 	if err = json.Unmarshal(resp.Body, &out); err != nil {
 		return err
 	}
+	if len(out.Errors) == 0 || out.Errors[0].Type != "RATE_LIMITED" {
+		c.mu.Lock()
+		c.backoff = 0
+		c.mu.Unlock()
+	}
 	// A discussion mutation can include a confirmed identity and an error in the same response.
 	if comment && len(out.Data) != 0 {
 		if err = json.Unmarshal(out.Data, v); err != nil {
@@ -398,12 +418,12 @@ func (c *Client) graphQL(ctx context.Context, query string, vars map[string]any,
 		}
 		if out.Errors[0].Type == "RATE_LIMITED" {
 			c.mu.Lock()
-			until := c.rateLimitUntil(http.Header{})
+			until := c.rateLimitUntil(resp.Header)
 			c.blockedUntil = until
 			c.mu.Unlock()
 			return &RateLimitError{Until: until}
 		}
-		return &APIError{Status: 200, Message: out.Errors[0].Message}
+		return &APIError{Status: 200, Message: out.Errors[0].Message, Type: out.Errors[0].Type}
 	}
 	if v != nil && !comment {
 		return json.Unmarshal(out.Data, v)

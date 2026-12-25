@@ -138,3 +138,25 @@ func TestMetaPickerKeepsSeekableFileDirect(t *testing.T) {
 		t.Fatalf("seekable descriptor was staged: %v", err)
 	}
 }
+
+// Data already waiting is read even when the wait's deadline has passed, as it has after the app
+// was suspended during the transfer.
+func TestMetaPickerReadsWaitingDataPastTheDeadline(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if _, err = w.WriteString("1234"); err != nil {
+		t.Fatal(err)
+	}
+	var got bytes.Buffer
+	if err = copyMetaPickerStream(t.Context(), &got, r, 16, -time.Second); !errors.Is(err, errMetaPickerIdle) || got.String() != "1234" {
+		t.Fatalf("read %q before %v", got.String(), err)
+	}
+	w.Close()
+	if err = copyMetaPickerStream(t.Context(), &got, r, 16, -time.Second); err != nil {
+		t.Fatalf("the end of the stream = %v", err)
+	}
+}

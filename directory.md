@@ -130,7 +130,7 @@ Rules for every network:
 - **Chat first.** No directory request runs while the account is connecting, backfilling or
   unhealthy, nor within 2 minutes of its connect or of the user's last send on it.
 - **One at a time.** At most one directory request is in flight per network.
-- **Budgets** count per account per local day.
+- **Budgets** count per account per local day, in the device's time zone.
 - Each account's settings show its directory: its mode, count, last full pass, the next step,
   today's budget use and the last error. Settings → People & contacts shows one status line per account.
 
@@ -171,6 +171,8 @@ while the account's **Sync contacts** is not **Off**.
   challenge or sign-in error stops the run under the usual backoff, and it resumes at the same
   group. LINE token expiry and sign-out responses preserve the queued groups; a later read uses the
   current connected account session.
+- Repeated runs are spread per account so accounts do not align: by up to 6 hours, and never by more
+  than a quarter of the job's interval.
 - Roster members become identities the way directory entries do, with an `identity_source` of origin
   `roster` and relation `member`; WhatsApp numbers found on WhatsApp get relation `address_book`, as
   the WhatsApp directory gives them. Messenger and Discord friends get relation `friend`, and

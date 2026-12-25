@@ -400,6 +400,8 @@ abstract class ArchiveScheduler(private val core: CoreClient) : ArchiveScheduleC
             running = true, message = "Preparing and verifying export…"))
         try {
             val selected = requireFolder()
+            // An unreachable folder is retried every few minutes: find out before building an archive for it.
+            selected.entries()
             phase = ArchiveExportStage.Prepare
             val staged = stage().also { draft = it }
             val receipt = ArchiveTransferFiles.create(core, staged)

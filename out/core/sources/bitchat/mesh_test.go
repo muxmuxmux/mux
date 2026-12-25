@@ -1,6 +1,7 @@
 package bitchat
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -21,6 +22,7 @@ type recorder struct {
 	privFrom []PeerInfo
 	status   map[string][]string
 	nearby   int
+	refuse   int // the next n private messages are not stored
 }
 
 func newRecorder() *recorder {
@@ -33,11 +35,16 @@ func (r *recorder) PublicMessage(from PeerInfo, id, text string, ts time.Time) {
 	r.public = append(r.public, from.Nickname+": "+text)
 	r.mu.Unlock()
 }
-func (r *recorder) PrivateMessage(from PeerInfo, id, text string, ts time.Time) {
+func (r *recorder) PrivateMessage(from PeerInfo, id, text string, ts time.Time) error {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.refuse > 0 {
+		r.refuse--
+		return errors.New("fixture: not stored")
+	}
 	r.private = append(r.private, text)
 	r.privFrom = append(r.privFrom, from)
-	r.mu.Unlock()
+	return nil
 }
 func (r *recorder) MessageStatus(id, status, errMsg string) {
 	r.mu.Lock()

@@ -58,6 +58,26 @@ class EmailRenderingTest {
         assertFalse(p.body.contains("Old"), p.body)
         assertSame(p, prepareEmail(api, 4242L, false))
         assertEquals(1, fake.calls)
+        assertEquals("", p.response.rendered.html + p.response.rendered.quoted, "the source HTML is held twice")
+        assertEquals("Hi", p.response.rendered.text)
+    }
+
+    @Test
+    fun preparedEmailsWithLargePicturesDoNotPileUp() {
+        fun email(chars: Int) = PreparedEmail("x".repeat(chars), null, EmailRenderResponse())
+        val third = (EmailRenderCache.MAX_CHARS / 3).toInt()
+        try {
+            EmailRenderCache.clearPrepared()
+            for (i in 1..3) EmailRenderCache.put("large-$i", email(third))
+            EmailRenderCache.get("large-1")
+            EmailRenderCache.put("large-4", email(third))
+            assertEquals(listOf(true, false, true, true), (1..4).map { EmailRenderCache.get("large-$it") != null })
+            EmailRenderCache.put("huge", email(third * 4))
+            assertEquals(listOf(false, false, false, false), (1..4).map { EmailRenderCache.get("large-$it") != null })
+            assertTrue(EmailRenderCache.get("huge") != null, "the email on screen stays")
+        } finally {
+            EmailRenderCache.clearPrepared()
+        }
     }
 }
 

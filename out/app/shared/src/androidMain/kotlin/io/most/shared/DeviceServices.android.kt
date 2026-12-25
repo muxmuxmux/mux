@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.CalendarContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
@@ -55,9 +56,9 @@ private val tileSlots = Semaphore(2)
 private val nominatimLock = Mutex()
 private var nominatimLast = 0L
 
-/** A response body longer than [maxBytes] is abandoned, not buffered. */
-private fun httpGet(url: String, accept: String = "*/*", maxBytes: Long = Long.MAX_VALUE): ByteArray? {
-    val conn = URL(url).openConnection() as HttpURLConnection
+/** The body, or null when [url] can't be fetched. A body longer than [maxBytes] is abandoned, not buffered. */
+internal fun httpGet(url: String, accept: String = "*/*", maxBytes: Long = Long.MAX_VALUE): ByteArray? {
+    val conn = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return null
     return try {
         conn.connectTimeout = 10_000
         conn.readTimeout = 15_000
@@ -118,9 +119,19 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
         return withTimeoutOrNull(8_000) {
             // Before Android 13 the lookup blocks its thread, so it never runs on the caller's.
             withContext(Dispatchers.IO) {
-                suspendCancellableCoroutine { cont -> runCatching { g.block { cont.resume(it) } }.onFailure { cont.resume(emptyList()) } }
+                suspendCancellableCoroutine { cont ->
+                    val answer: (List<Address>) -> Unit = { if (cont.isActive) cont.resume(it) }
+                    runCatching { g.block(answer) }.onFailure { answer(emptyList()) }
+                }
             }
         }
+    }
+
+    /** A lookup that fails answers with no places, so its caller moves on without waiting for the time limit. */
+    @RequiresApi(33)
+    private fun geocodeListener(answer: (List<Address>) -> Unit) = object : Geocoder.GeocodeListener {
+        override fun onGeocode(addresses: MutableList<Address>) = answer(addresses)
+        override fun onError(errorMessage: String?) = answer(emptyList())
     }
 
     @Suppress("DEPRECATION")
@@ -128,7 +139,7 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
         val local = geocoder { cb ->
-            if (Build.VERSION.SDK_INT >= 33) getFromLocationName(q, 5) { cb(it) }
+            if (Build.VERSION.SDK_INT >= 33) getFromLocationName(q, 5, geocodeListener(cb))
             else cb(runCatching { getFromLocationName(q, 5) }.getOrNull().orEmpty())
         }.orEmpty().filter { it.hasLatitude() && it.hasLongitude() }.map { Place(it.latitude, it.longitude, label(it)) }
         if (local.isNotEmpty()) return local
@@ -145,7 +156,7 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
     @Suppress("DEPRECATION")
     override suspend fun addressOf(lat: Double, lng: Double): String? {
         val local = geocoder { cb ->
-            if (Build.VERSION.SDK_INT >= 33) getFromLocation(lat, lng, 1) { cb(it) }
+            if (Build.VERSION.SDK_INT >= 33) getFromLocation(lat, lng, 1, geocodeListener(cb))
             else cb(runCatching { getFromLocation(lat, lng, 1) }.getOrNull().orEmpty())
         }?.firstOrNull()?.let { label(it) }
         if (!local.isNullOrBlank()) return local
@@ -155,7 +166,8 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
 
     /** One Nominatim request, never more than one a second. */
     private suspend fun nominatim(url: String): String? = nominatimLock.withLock {
-        val wait = 1_100 - (System.currentTimeMillis() - nominatimLast)
+        // The phone's clock may be set back, which must not stretch the pause.
+        val wait = (1_100 - (System.currentTimeMillis() - nominatimLast)).coerceAtMost(1_100)
         if (wait > 0) delay(wait)
         try {
             withContext(Dispatchers.IO) { httpGet(url, "application/json")?.decodeToString() }
@@ -265,7 +277,7 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
 
     override suspend fun linkPreviewImage(url: String, maxAgeMs: Long, maxSize: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return@withContext null
-        val name = url.hashCode().toUInt().toString(16) + "-" + url.length
+        val name = linkImageKey(url)
         val ticket = storage.budget.read(storage.linkImages, name)
         fun decode(bytes: ByteArray) = loadSampledImage(maxSize) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
         ticket.data?.takeIf { it.fresh(maxAgeMs) }?.let { decode(it.bytes) }?.let { return@withContext it }

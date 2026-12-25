@@ -226,6 +226,13 @@ class SubjectDraft(private val stored: DraftState) {
     }
 }
 
+/**
+ * The translation Send may use for [draft]: a finished one of exactly this text. The preview follows
+ * typing after a pause, so for a moment it is still the translation of [previewFor], an earlier text.
+ */
+internal fun sendableTranslation(draft: String, previewFor: String, preview: TranslatePreview?): TranslatePreview.Ready? =
+    (preview as? TranslatePreview.Ready)?.takeIf { previewFor == draft.trim() }
+
 /** Whether a target is the contact's default send channel. */
 fun isDefault(default: DefaultChannel?, t: ReplyTarget): Boolean = when {
     default == null -> false
@@ -381,6 +388,13 @@ internal fun ReplyComposer(
     val mentionsBlocked = draftMentions != null && mentionScope?.contains(draftMentions) != true
     val bypassAutoTranslation = draftMentions != null && translate?.alwaysLang != null && tr.available
 
+    // Empties the composer of [sent]; text typed while it was on its way stays.
+    fun clearSent(sent: String) {
+        if (liveDraft != sent) return
+        liveOnDraft("")
+        preview = null
+    }
+
     // Send, in whichever modes are on.
     fun sendNow() {
         if (!active || sending || mentionsBlocked || modeBusy || sameUnconfirmedText) return
@@ -404,7 +418,7 @@ internal fun ReplyComposer(
                 }
                 val original = draft
                 val translated = if (to != null && original.isNotBlank()) {
-                    (preview as? TranslatePreview.Ready)?.takeIf { previewFor == original.trim() } ?: return
+                    sendableTranslation(original, previewFor, preview) ?: return
                 } else null
                 val body = (translated?.text ?: original).trim()
                 val files = attachments.files
@@ -453,18 +467,18 @@ internal fun ReplyComposer(
             timing != null && onSchedule != null -> {
                 // With translate mode on too, the translation is scheduled, never the original.
                 val translating = to != null && translate != null
-                val text = textToSchedule(draft, translating, preview) ?: return
+                val text = textToSchedule(draft, translating, sendableTranslation(draft, previewFor, preview)) ?: return
                 val original = if (translating) draft.trim() else ""
                 sendTimeError(timing.dueTs, nowMillis())?.let { modeError = it; return }
                 val confirmed = timing.confirm()
+                val sent = draft
                 later = confirmed
                 modeBusy = true
                 scope.launch {
                     try {
                         onSchedule(text, confirmed.dueTs, original)
-                        onDraft("")
+                        clearSent(sent)
                         later = null
-                        preview = null
                         modeError = null
                     }
                     catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not schedule it" }
@@ -472,14 +486,16 @@ internal fun ReplyComposer(
                 }
             }
             to != null && translate != null -> {
-                val original = draft.trim()
+                val sent = draft
+                val original = sent.trim()
                 // Only a Ready preview of exactly this draft is sent; never the original by mistake.
-                val ready = preview as? TranslatePreview.Ready ?: return
+                val ready = sendableTranslation(sent, previewFor, preview) ?: return
                 modeBusy = true
                 scope.launch {
                     try {
                         translate.confirm(ready.text, original, ready.from, ready.to, always = false)
-                        onDraft(""); preview = null; modeError = null
+                        clearSent(sent)
+                        modeError = null
                         onSentInMode()
                     } catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not send it" }
                     finally { modeBusy = false }
@@ -726,8 +742,8 @@ internal fun ReplyComposer(
                     multiple -> multiHasContent
                     hasAttachments -> later == null && draftMentions == null && !attachments.busy &&
                         attachments.recoverable == null && attachments.files.none { it.unconfirmed } &&
-                        (translateTo == null || draft.isBlank() || preview is TranslatePreview.Ready && previewFor == draft.trim())
-                    translateTo != null -> preview is TranslatePreview.Ready
+                        (translateTo == null || draft.isBlank() || sendableTranslation(draft, previewFor, preview) != null)
+                    translateTo != null -> sendableTranslation(draft, previewFor, preview) != null
                     else -> draft.isNotBlank()
                 }
                 SendButton(p, emails, selected, sending || modeBusy, canSend, emailReply != null,

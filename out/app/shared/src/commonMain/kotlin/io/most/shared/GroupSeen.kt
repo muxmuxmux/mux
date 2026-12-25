@@ -96,6 +96,8 @@ internal fun rememberChatReadPositions(
         }
         refresh.trySend(Unit)
         for (ignored in refresh) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            refresh.tryReceive() // this read also covers a change that arrived during the wait
             positions = try {
                 when {
                     groupId != null -> api.groupReadPositions(groupId, exactGroup, profileId, networks, accountIds)

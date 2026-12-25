@@ -185,6 +185,7 @@ Apple requires approval before distributing a build with the entitlement. [Apple
   to opt in. Mux reads names, phone numbers, email and postal addresses, organization, job title,
   department, birthday, websites and available thumbnails. A helper signed with Apple's Contacts
   notes entitlement also reads the note. It reapplies only a complete snapshot.
+  While Contacts reports no change, the helper reads it again at most every 10 minutes.
   Thumbnails above the size budget keep their existing mux avatar. A denied or interrupted read keeps the previous snapshot. New contacts, added numbers and addresses, and name edits made in mux are saved to Contacts (see [Saving and editing phone contacts](#saving-and-editing-phone-contacts)); everything else is edited in Contacts.
 
 ## Network contact names

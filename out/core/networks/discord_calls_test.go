@@ -49,3 +49,36 @@ func TestDiscordCallStops(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// The end of a call that a gateway break hid does not silence the next call in the same chat: the
+// old ring ends, the new one rings, and its own updates change nothing.
+func TestDiscordNextCallRingsAfterAMissedEnd(t *testing.T) {
+	session := &discordgo.Session{State: discordgo.NewState()}
+	session.State.User = &discordgo.User{ID: "100"}
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: networkid.UserLoginID("100")}}
+	feed := &discordCallFeed{dc: &connector.DiscordClient{Session: session}, login: login}
+
+	var mu sync.Mutex
+	var got []CallEvent
+	SetCallHandler(func(e CallEvent) { mu.Lock(); got = append(got, e); mu.Unlock() })
+	defer SetCallHandler(func(CallEvent) {})
+	events := func() int { mu.Lock(); defer mu.Unlock(); return len(got) }
+
+	now := time.Now()
+	feed.observe(discordCall{ChannelID: "A", MessageID: "1", Ringing: []string{"100"}}, now)
+	feed.observe(discordCall{ChannelID: "A", MessageID: "1", Ringing: []string{"100"}}, now)
+	if n := events(); n != 0 {
+		t.Fatalf("a ringing call ended %d times", n)
+	}
+	feed.observe(discordCall{ChannelID: "A", MessageID: "2", Ringing: []string{"100"}}, now)
+	feed.observe(discordCall{ChannelID: "A", MessageID: "2", Ringing: []string{"100"}}, now)
+	if n := events(); n != 1 {
+		t.Fatalf("the next call ended the ring before it %d times, want 1", n)
+	}
+	feed.stop("A", "ended")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 || got[0].Kind != "ended" || got[1].Kind != "ended" || got[1].CallID != "dc:A" {
+		t.Fatalf("%+v", got)
+	}
+}

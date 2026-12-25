@@ -330,4 +330,13 @@ class HubButtonsOffscreenTest {
         withTimeout(2_000) { while (failing.refreshing) delay(5) }
         assertEquals(2, reloads, "a failed refresh ends and still reloads")
     }
+
+    @Test
+    fun aRefreshThatFailsAtOnceStillShowsTheSpinnerBriefly() = runBlocking {
+        val refresher = HubRefresher(minimumMs = 200)
+        val started = System.currentTimeMillis()
+        refresher.start(this, refresh = { error("offline") }, done = {})
+        withTimeout(2_000) { while (refresher.refreshing) delay(5) }
+        assertTrue(System.currentTimeMillis() - started >= 190, "the spinner shows for its minimum")
+    }
 }

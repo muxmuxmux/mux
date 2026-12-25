@@ -40,14 +40,27 @@ type muxAIIncomingSource struct {
 	Excerpt        string `json:"excerpt"`
 }
 
-func incomingExcerpt(it *store.Item) []rune {
+// incomingExcerpt is the text of an item given to the model. An event's times carry the device's
+// UTC offset (mux-ai.md "Date and time").
+func (c *Core) incomingExcerpt(it *store.Item) []rune {
 	text := it.Summary
 	if it.Kind == "event" {
 		if event, ok := eventPayload(it); ok {
-			text = analyzerEventExcerpt(it, event, time.UTC)
+			text = analyzerEventExcerpt(it, event, c.location())
 		}
 	}
 	return []rune(text)
+}
+
+// incomingPreview is the part of an item's excerpt the model was given, from its retained length.
+func (c *Core) incomingPreview(it *store.Item, shown int) string {
+	excerpt := c.incomingExcerpt(it)
+	if it.Kind == "event" && shown < incomingExcerptMax {
+		// The whole event was given. Its excerpt is as long as its zone offsets are written, so
+		// a length retained under another offset would cut it short.
+		shown = incomingExcerptMax
+	}
+	return string(excerpt[:min(len(excerpt), shown)])
 }
 
 func incomingSourceExcluded(it *store.Item) bool {
@@ -108,7 +121,7 @@ func (c *Core) runIncomingMuxAITurn(ctx context.Context, profile string, engine 
 		if len(refs) >= store.IncomingBatchInputLimit {
 			continue
 		}
-		text := incomingExcerpt(item)
+		text := c.incomingExcerpt(item)
 		text = text[:min(len(text), incomingExcerptMax)]
 		input := muxAIIncomingSource{Kind: item.Kind, ItemID: item.ID, ConversationID: item.ConversationID, Excerpt: string(text)}
 		encoded, err := json.Marshal(input)
@@ -694,9 +707,8 @@ func (c *Core) readIncomingEvidence(ctx context.Context, profile string, audit *
 		if evidence.Link == "" || evidence.ItemID != item.ID || evidence.ConversationID != item.ConversationID {
 			continue
 		}
-		excerpt := incomingExcerpt(item)
 		out.Evidence = append(out.Evidence, analyzerActivityEvidence{inboxFollowupEvidence: evidence,
-			Preview: string(excerpt[:min(len(excerpt), audit.Candidates[i].ExcerptRunes)])})
+			Preview: c.incomingPreview(item, audit.Candidates[i].ExcerptRunes)})
 		shown = append(shown, ref)
 	}
 	if err := c.recheckAnalyzerSources(ctx, profile, shown); err != nil {

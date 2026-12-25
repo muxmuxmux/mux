@@ -13,6 +13,11 @@ import (
 	trk "most/core/tracking"
 )
 
+// analyzerTrackingKeptPoll is the poll time the fixtures plan: 2100-01-01 UTC, ahead of the fixture
+// clock and the real one. Their trackings have no live-update service, so the tests do not depend
+// on what a timer pass does with a due poll; they assert that a review leaves the plan as it was.
+const analyzerTrackingKeptPoll = 4_102_444_800_000
+
 func TestAnalyzerTrackingReviewAcceptsOnlyOneVerifiedMissingFact(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	c, _ := newBareCoreWith(t, func() time.Time { return clock }, time.UTC)
@@ -53,7 +58,7 @@ func TestAnalyzerTrackingReviewAcceptsOnlyOneVerifiedMissingFact(t *testing.T) {
 		card, err := json.Marshal(details)
 		check(err)
 		res, err := c.Store.DB.ExecContext(ctx, `INSERT INTO most_tracking(conversation_id,kind,status,card,next_poll_ts,created_ts,updated_ts)
-			VALUES(?,?,?,?,9,1,1)`, tracking, details.Kind, details.Status, string(card))
+			VALUES(?,?,?,?,?,1,1)`, tracking, details.Kind, details.Status, string(card), analyzerTrackingKeptPoll)
 		check(err)
 		id, err := res.LastInsertId()
 		check(err)
@@ -141,7 +146,7 @@ func TestAnalyzerTrackingReviewAcceptsOnlyOneVerifiedMissingFact(t *testing.T) {
 	var polled, sources int
 	check(c.Store.DB.QueryRowContext(ctx, `SELECT json_extract(card,'$.from.gate'),next_poll_ts FROM most_tracking WHERE id=?`, positive.tracking).Scan(&got, &polled))
 	check(c.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM most_tracking_source WHERE tracking_id=? AND method=?`, positive.tracking, trk.MethodReviewed).Scan(&sources))
-	if got != "B12" || polled != 9 || sources != 1 {
+	if got != "B12" || polled != analyzerTrackingKeptPoll || sources != 1 {
 		t.Fatal("review did not record exactly one local fact or changed polling")
 	}
 	old := trk.Finding{Method: trk.MethodReviewed, Details: trk.Details{Kind: trk.KindFlight, From: trk.Place{Gate: "B12"}}}
@@ -198,7 +203,7 @@ func TestAnalyzerTrackingCorrectsOnlyNewerSameSenderFacts(t *testing.T) {
 		raw, err := json.Marshal(card)
 		check(err)
 		res, err := c.Store.DB.ExecContext(ctx, `INSERT INTO most_tracking(conversation_id,kind,status,card,next_poll_ts,created_ts,updated_ts)
-			VALUES(?,?,?,?,9,1,1)`, chat, card.Kind, card.Status, string(raw))
+			VALUES(?,?,?,?,?,1,1)`, chat, card.Kind, card.Status, string(raw), analyzerTrackingKeptPoll)
 		check(err)
 		id, err := res.LastInsertId()
 		check(err)
@@ -416,9 +421,9 @@ func TestAnalyzerTrackingCorrectsOnlyNewerSameSenderFacts(t *testing.T) {
 			tc.key, tc.row.id).Scan(&value, &nextPoll))
 		check(c.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM most_tracking_source WHERE tracking_id=? AND method=?`,
 			tc.row.id, trk.MethodReviewed).Scan(&reviewCount))
-		if value != tc.value || nextPoll != 9 || reviewCount != 1 {
-			t.Fatalf("approved correction %s: value=%q want=%q, next poll=%d want=9, review sources=%d want=1",
-				tc.key, value, tc.value, nextPoll, reviewCount)
+		if value != tc.value || nextPoll != analyzerTrackingKeptPoll || reviewCount != 1 {
+			t.Fatalf("approved correction %s: value=%q want=%q, next poll=%d want=%d, review sources=%d want=1",
+				tc.key, value, tc.value, nextPoll, analyzerTrackingKeptPoll, reviewCount)
 		}
 	}
 }

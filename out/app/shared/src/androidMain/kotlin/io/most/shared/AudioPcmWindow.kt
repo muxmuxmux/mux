@@ -76,3 +76,7 @@ internal class AudioPcmWindow(private val inputRate: Int, private val maxSamples
         const val RATE = 16_000
     }
 }
+
+/** The silence that fills a streaming track's buffer after [written] frames of speech, or 0 when the speech already did. */
+internal fun silentFrames(written: Long, capacity: Int): Int =
+    if (written in 1 until capacity) (capacity - written).toInt() else 0

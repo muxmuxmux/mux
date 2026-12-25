@@ -2,12 +2,24 @@ package api
 
 import (
 	"encoding/json"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"most/core/sources/devicecalendar"
 	"most/core/store"
 )
+
+// setReminderMark sets how far event reminders have been posted. It holds the reminder pass's lock, so
+// a pass of the core's own timer loop cannot replace the mark with the current time.
+func setReminderMark(t testing.TB, c *Core, ms int64) {
+	t.Helper()
+	calendarFireMu.Lock()
+	defer calendarFireMu.Unlock()
+	if err := c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(ms)); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // The phone calendar through the API: a sync, the calendar settings, and event reminders that are
 // on by default, can be set globally or per calendar, and fire once with Join (calendar-meetings.md).
@@ -59,7 +71,7 @@ func TestCalendarAPI(t *testing.T) {
 	}
 
 	// A due alert is suppressed while reminders are explicitly off.
-	_ = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-6*minute))
+	setReminderMark(t, c, now-6*minute)
 	c.fireCalendar()
 	if n := countType(events(), "event.reminder"); n != 0 {
 		t.Fatalf("reminders while off: %d", n)
@@ -73,7 +85,7 @@ func TestCalendarAPI(t *testing.T) {
 	if next := c.nextCalendarDue(); next != now+3*minute {
 		t.Errorf("start still wakes even without a pending notification: next %d", next)
 	}
-	_ = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-6*minute))
+	setReminderMark(t, c, now-6*minute)
 	c.fireCalendar()
 	var fired []map[string]any
 	for _, e := range events() {
@@ -92,7 +104,7 @@ func TestCalendarAPI(t *testing.T) {
 	if !settings.Reminders || !settings.Calendars[0].Notify || settings.Calendars[2].Notify {
 		t.Fatalf("global reminders with a calendar off: %+v", settings)
 	}
-	_ = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-6*minute))
+	setReminderMark(t, c, now-6*minute)
 	c.fireCalendar()
 	c.fireCalendar()
 	fired = nil
@@ -114,6 +126,161 @@ func TestCalendarAPI(t *testing.T) {
 	}
 	if !settings.Reminders || !settings.Calendars[0].Notify || settings.Calendars[1].Notify || !settings.Calendars[2].Notify {
 		t.Fatalf("enable reminders for shown calendars: %+v", settings)
+	}
+}
+
+// A due event reminder fires once (calendar-meetings.md "Event reminders"), also when the pass that
+// fired it could not save how far reminders have fired: the next passes do not post it again, and
+// the mark is saved once the store takes it.
+func TestCalendarReminderFiresOnceWhenItsMarkCannotBeSaved(t *testing.T) {
+	c, events := newBareCore(t)
+	now := time.Now().UnixMilli()
+	const minute = int64(60_000)
+	call(t, c, "calendar.device_sync", devicecalendar.Request{
+		Network: "androidcalendar", WindowStart: now - 24*60*minute, WindowEnd: now + 24*60*minute,
+		Calendars: []devicecalendar.Calendar{
+			{ID: "1", AccountName: "alice@example.com", AccountType: "com.google", Name: "Personal", Owner: "alice@example.com", Access: 700, Visible: true},
+		},
+		// Starts in 3 minutes with a 5-minute reminder, due 2 minutes ago.
+		Instances: []devicecalendar.Instance{{EventID: "7", CalendarID: "1", Begin: now + 3*minute, End: now + 30*minute, Title: "Standup"}},
+		Reminders: map[string][]int{"7": {5}},
+	})
+	mark := itoa64(now - 6*minute)
+	// Under the pass's lock, so a pass of the core's own timer loop sees both or neither.
+	calendarFireMu.Lock()
+	err := c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", mark)
+	for _, op := range []string{"INSERT", "UPDATE"} {
+		if err == nil {
+			_, err = c.Store.DB.ExecContext(c.ctx, `CREATE TRIGGER test_calendar_mark_`+op+` BEFORE `+op+` ON most_pref
+				WHEN NEW.key = 'reminded_until' BEGIN SELECT RAISE(ABORT, 'test: the mark cannot be saved'); END`)
+		}
+	}
+	calendarFireMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.fireCalendar()
+	if n := countType(events(), "event.reminder"); n != 1 {
+		t.Fatalf("the due reminder fired %d times", n)
+	}
+	if prefs, err := c.Store.Prefs(c.ctx, devicecalendar.PrefScope); err != nil || prefs["reminded_until"] != mark {
+		t.Fatalf("the mark moved although it could not be saved: %q %v", prefs["reminded_until"], err)
+	}
+	c.fireCalendar()
+	c.fireCalendar()
+	if n := countType(events(), "event.reminder"); n != 1 {
+		t.Fatalf("passes after an unsaved mark fired the reminder again: %d", n)
+	}
+	for _, op := range []string{"INSERT", "UPDATE"} {
+		if _, err := c.Store.DB.ExecContext(c.ctx, `DROP TRIGGER test_calendar_mark_`+op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.fireCalendar()
+	prefs, err := c.Store.Prefs(c.ctx, devicecalendar.PrefScope)
+	if err != nil || prefs["reminded_until"] == mark {
+		t.Fatalf("the mark was not saved once the store took it: %q %v", prefs["reminded_until"], err)
+	}
+	if n := countType(events(), "event.reminder"); n != 1 {
+		t.Fatalf("saving the mark fired the reminder again: %d", n)
+	}
+}
+
+// Turning reminders on moves the mark reminders fire from. The reminder pass reads that mark and
+// writes it back under its lock, so the setting waits for a running pass instead of being
+// overwritten by it.
+func TestCalendarReminderSettingWaitsForARunningReminderPass(t *testing.T) {
+	c, _ := newBareCore(t)
+	mark := func() string {
+		t.Helper()
+		prefs, err := c.Store.Prefs(c.ctx, devicecalendar.PrefScope)
+		if err != nil {
+			t.Error(err)
+		}
+		return prefs["reminded_until"]
+	}
+	// The mark is set under the lock: a pass of the core's own timer loop would move it.
+	calendarFireMu.Lock()
+	if err := c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", "1"); err != nil {
+		calendarFireMu.Unlock()
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- c.setReminderPref("reminders", "on") }()
+	select {
+	case err := <-done:
+		calendarFireMu.Unlock()
+		t.Fatalf("the setting was saved while a reminder pass held its lock (%v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if got := mark(); got != "1" {
+		calendarFireMu.Unlock()
+		t.Fatalf("the mark moved to %q while a reminder pass held its lock", got)
+	}
+	calendarFireMu.Unlock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the setting was never saved")
+	}
+	if got := mark(); got == "1" {
+		t.Fatal("turning reminders on did not move the mark")
+	}
+}
+
+// The reminder settings, the reminder pass and the notice replay read the core's one clock:
+// reminders turned on at a moment fire from that moment.
+func TestCalendarReminderSettingsFollowTheCoreClock(t *testing.T) {
+	const minute = int64(60_000)
+	start := time.Date(2020, 3, 10, 12, 0, 0, 0, time.UTC).UnixMilli()
+	var clock atomic.Int64
+	clock.Store(start)
+	c, events := newBareCoreWith(t, func() time.Time { return time.UnixMilli(clock.Load()) }, time.UTC)
+	call(t, c, "calendar.device_sync", devicecalendar.Request{
+		Network: "androidcalendar", WindowStart: start - 24*60*minute, WindowEnd: start + 24*60*minute,
+		Calendars: []devicecalendar.Calendar{
+			{ID: "1", AccountName: "alice@example.com", AccountType: "com.google", Name: "Personal", Owner: "alice@example.com", Access: 700, Visible: true},
+		},
+		// Starts in 20 minutes with a 5-minute reminder, due in 15.
+		Instances: []devicecalendar.Instance{{EventID: "7", CalendarID: "1", Begin: start + 20*minute, End: start + 50*minute, Title: "Standup"}},
+		Reminders: map[string][]int{"7": {5}},
+	})
+	mark := func() string {
+		t.Helper()
+		prefs, err := c.Store.Prefs(c.ctx, devicecalendar.PrefScope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return prefs["reminded_until"]
+	}
+	call(t, c, "calendar.set_reminders", map[string]any{"on": false})
+	call(t, c, "calendar.set_reminders", map[string]any{"on": true})
+	if got := mark(); got != itoa64(start) {
+		t.Fatalf("reminders turned on at %d start from %s", start, got)
+	}
+
+	clock.Store(start + 16*minute)
+	c.fireCalendar()
+	if n := countType(events(), "event.reminder"); n != 1 {
+		t.Fatalf("the reminder that came due after reminders were turned on fired %d times", n)
+	}
+	var pending []map[string]any
+	if err := json.Unmarshal(call(t, c, "calendar.pending_reminders", nil), &pending); err != nil || len(pending) != 1 {
+		t.Fatalf("the fired reminder of an event that has not ended is replayed %d times (%v)", len(pending), err)
+	}
+	var candidates []calendarReminderAvatarKey
+	if err := json.Unmarshal(call(t, c, "calendar.reminder_avatar_candidates", nil), &candidates); err != nil || len(candidates) != 1 {
+		t.Fatalf("artwork is prepared for %d reminders around now (%v)", len(candidates), err)
+	}
+
+	clock.Store(start + 17*minute)
+	call(t, c, "calendar.set_notify", map[string]any{"id": "1", "on": false})
+	call(t, c, "calendar.enable_all_reminders", nil)
+	if got := mark(); got != itoa64(start+17*minute) {
+		t.Fatalf("reminders turned on for every calendar at %d start from %s", start+17*minute, got)
 	}
 }
 

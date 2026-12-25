@@ -6,8 +6,10 @@ final class MacCalendarSource {
     private let store = EKEventStore()
     private let snapshotLock = NSLock()
 
-    func access() -> String {
-        Self.access(for: EKEventStore.authorizationStatus(for: .event))
+    func access() -> String { Self.currentAccess() }
+
+    static func currentAccess() -> String {
+        access(for: EKEventStore.authorizationStatus(for: .event))
     }
 
     static func access(for status: EKAuthorizationStatus) -> String {
@@ -243,7 +245,7 @@ struct MacCalendarOccurrence {
         allDay = event.isAllDay
         timeZone = event.timeZone
         status = event.status
-        recurring = event.hasRecurrenceRules || event.isDetached || occurrenceDate != nil
+        recurring = event.hasRecurrenceRules || event.isDetached
         organizer = event.organizer.map { MacCalendarParticipant($0, historyOnly: historyOnly) }
         attendees = event.attendees?.map { MacCalendarParticipant($0, historyOnly: historyOnly) } ?? []
         if !historyOnly {
@@ -341,7 +343,10 @@ struct MacCalendarSnapshot {
         let finish = try Self.millis(end)
         let external = event.externalIdentifier.flatMap { $0.isEmpty ? nil : $0 }
         let series = external.map { Self.id("series", $0) } ?? Self.id("local", event.itemIdentifier)
-        let item = event.recurring ? series : Self.id("local", event.itemIdentifier)
+        // EventKit can give an event that does not repeat an occurrence date. Its identity keeps the series
+        // form, while `recurring` alone says whether it repeats.
+        let inSeries = event.recurring || event.occurrenceDate != nil
+        let item = inSeries ? series : Self.id("local", event.itemIdentifier)
         let original = event.occurrenceDate ?? event.start
         let occurrence: String
         if event.allDay {
@@ -353,9 +358,9 @@ struct MacCalendarSnapshot {
         } else {
             occurrence = try String(Self.millis(original))
         }
-        let eventID = calendar.id + "." + item + (event.recurring ? "." + occurrence : "")
+        let eventID = calendar.id + "." + item + (inSeries ? "." + occurrence : "")
         guard ids.insert(eventID).inserted else { throw MacCalendarReadError.conflictingOccurrence }
-        if event.recurring {
+        if inSeries {
             let group = calendar.id + "." + series
             // Core keys an item by its series and actual begin, which can collide after a move.
             guard seriesBegins.insert(group + "@" + String(begin)).inserted else {
@@ -401,7 +406,7 @@ struct MacCalendarSnapshot {
             "status": event.eventStatus,
             "self_status": selfResponse,
         ]
-        if event.recurring { instance["series_id"] = item }
+        if inSeries { instance["series_id"] = item }
         if !historyOnly {
             if calendar.birthday { instance["event_type"] = "birthday" }
             let alerts = Set(event.alarms.compactMap { alarm -> Int? in

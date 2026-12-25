@@ -137,7 +137,8 @@ func (e *Engine) Pass(ctx context.Context, backfill bool, limit int) (*Result, e
 	}
 	if v, _ := e.St.Meta(ctx, metaVersion); v != strconv.Itoa(ExtractorVersion) {
 		// A newer reader: read everything again.
-		if _, err := e.reset(ctx); err != nil {
+		var err error
+		if res.Identities, err = e.reset(ctx); err != nil {
 			return res, err
 		}
 		if err := e.St.SetMeta(ctx, metaVersion, strconv.Itoa(ExtractorVersion)); err != nil {
@@ -193,7 +194,9 @@ func (e *Engine) Pass(ctx context.Context, backfill bool, limit int) (*Result, e
 		res.More = true
 	}
 	if res.Read > 0 {
-		if res.Identities, err = e.syncIdentities(ctx); err != nil {
+		changed, err := e.syncIdentities(ctx)
+		res.Identities = res.Identities || changed
+		if err != nil {
 			return res, err
 		}
 	}
@@ -539,7 +542,8 @@ func (e *Engine) syncIdentities(ctx context.Context) (bool, error) {
 			continue
 		}
 		ok := f.State == "accepted"
-		if !ok {
+		// Whether the user wrote to the sender is a query, so it is asked last.
+		if !ok && Strong(f, conf[f.Address], owners[f.Type+"|"+f.Value]-1, true) {
 			c, seen := corr[f.Address]
 			if !seen {
 				if c, err = e.St.Corresponded(ctx, f.Address); err != nil {
@@ -547,7 +551,7 @@ func (e *Engine) syncIdentities(ctx context.Context) (bool, error) {
 				}
 				corr[f.Address] = c
 			}
-			ok = Strong(f, conf[f.Address], owners[f.Type+"|"+f.Value]-1, c)
+			ok = c
 		}
 		if ok {
 			if want[f.Address] == nil {

@@ -24,10 +24,18 @@ import (
 	"most/core/store"
 )
 
+// storyClockSkew is how far a sender's clock may run ahead of this device's.
+const storyClockSkew = 5 * time.Minute
+
+// signalStoryCurrent reports whether a story sent at ts, by its sender's clock, has not expired.
+func signalStoryCurrent(ts uint64, now time.Time) bool {
+	at := uint64(now.UnixMilli())
+	return ts <= at+uint64(storyClockSkew.Milliseconds()) && at < ts+uint64((24*time.Hour).Milliseconds())
+}
+
 func (c *Connector) ReceiveSignalStory(ctx context.Context, client *signal.SignalClient, story *events.Story) error {
-	now := uint64(time.Now().UnixMilli())
 	if story.Message == nil || story.RecipientUpdate || story.FromSentSync || story.Sender == uuid.Nil ||
-		story.Timestamp > now || now-story.Timestamp >= uint64((24*time.Hour).Milliseconds()) {
+		!signalStoryCurrent(story.Timestamp, time.Now()) {
 		return nil
 	}
 	if client.Client.Store.DeviceData.AccountRecord.GetStoriesDisabled() || story.Sender == client.Client.Store.ACI {

@@ -3,13 +3,18 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/directory"
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -239,6 +244,68 @@ func TestPeopleDirectory(t *testing.T) {
 	}
 }
 
+// A later page of the People directory is the same rows the whole list has at that offset, with
+// people that a nearby projection drops among the rows it skips (views.md "People directory").
+func TestPeopleDirectoryPagesMatchTheWholeList(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	const listed = 300
+	entries := make([]store.DirectoryEntry, listed)
+	for i := range entries {
+		entries[i] = store.DirectoryEntry{Network: "linkedin", NativeID: fmt.Sprintf("ACoAAfixture%03d", i),
+			Name: fmt.Sprintf("Contact %03d", i), Relation: "connection"}
+	}
+	if _, err := c.Store.ImportIdentities(ctx, "linkedin:me", store.OriginDirectory, 1, entries); err != nil {
+		t.Fatal(err)
+	}
+	// Discovered nearby devices nobody paired with: people the directory never lists.
+	unlisted := []int{0, 10, 127, 128, 200, 299}
+	for _, i := range unlisted {
+		id, _, err := c.Store.EnsureIdentity(ctx, "localsend", fmt.Sprintf("fixture-fingerprint-%03d", i), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.Store.SetIdentityName(ctx, id, fmt.Sprintf("Contact %03d nearby", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var stored int
+	if err := c.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM most_person p WHERE p.is_self = 0
+		AND EXISTS (SELECT 1 FROM most_person_identity x WHERE x.person_id = p.id)`).Scan(&stored); err != nil || stored != listed+len(unlisted) {
+		t.Fatalf("fixture: %d people stored, %v", stored, err)
+	}
+	page := func(offset, limit int) []int64 {
+		t.Helper()
+		var rows []DirectoryRow
+		if err := json.Unmarshal(call(t, c, "people.directory", map[string]any{"everyone": true, "offset": offset, "limit": limit}), &rows); err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]int64, len(rows))
+		for i, row := range rows {
+			ids[i] = row.ID
+			if len(row.Networks) != 1 || row.Networks[0] != "linkedin" {
+				t.Fatalf("offset %d lists %q on %v", offset, row.DisplayName, row.Networks)
+			}
+		}
+		return ids
+	}
+	whole := page(0, 500)
+	if len(whole) != listed {
+		t.Fatalf("the whole list has %d rows", len(whole))
+	}
+	for _, at := range []struct{ offset, limit int }{
+		{1, 7}, {127, 7}, {128, 7}, {129, 7}, {150, 100}, {256, 7}, {100, 200}, {290, 7}, {299, 7}, {300, 7}, {400, 7},
+	} {
+		want := whole[min(at.offset, listed):min(at.offset+at.limit, listed)]
+		if got := page(at.offset, at.limit); !slices.Equal(got, want) {
+			t.Errorf("offset %d limit %d: %v, want %v", at.offset, at.limit, got, want)
+		}
+	}
+}
+
 // TestAccountContactsSyncIsDirectoryMode: a chat account's contacts-sync setting on its settings
 // page is its directory mode (login-and-health.md "Contacts sync").
 func TestAccountContactsSyncIsDirectoryMode(t *testing.T) {
@@ -255,5 +322,62 @@ func TestAccountContactsSyncIsDirectoryMode(t *testing.T) {
 	st, err := directory.LoadState(ctx, c.Store, "telegram:1", "telegram")
 	if err != nil || st.Mode != "off" {
 		t.Fatalf("directory mode: %+v %v", st, err)
+	}
+}
+
+// Later pages of one directory list reuse the suggestion counts its first page worked out, until
+// people change, another profile asks or a minute passes.
+func TestPeopleDirectoryLaterPagesReuseSuggestionCounts(t *testing.T) {
+	start := time.Now()
+	var elapsed atomic.Int64
+	c, _ := newBareCoreWith(t, func() time.Time { return start.Add(time.Duration(elapsed.Load())) }, nil)
+	const person = 1
+	counted := func(profile string, later bool) bool {
+		t.Helper()
+		open, err := c.directoryOpenSuggestions(nearbyProfile(c.ctx, profile), profile, later)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return open[person] == 0
+	}
+	// mark replaces the kept counts with one no real count gives, so a page that reuses them shows it.
+	mark := func() {
+		t.Helper()
+		c.directoryCounts.mu.Lock()
+		defer c.directoryCounts.mu.Unlock()
+		if c.directoryCounts.open == nil {
+			t.Fatal("a page kept no counts")
+		}
+		c.directoryCounts.open = map[int64]int{person: 7}
+	}
+	const profile = store.EverythingProfile
+	if !counted(profile, true) {
+		t.Fatal("a page with nothing kept did not count")
+	}
+	mark()
+	if counted(profile, true) {
+		t.Fatal("a later page counted again")
+	}
+	if !counted(store.GlobalProfile, true) {
+		t.Fatal("another profile's page reused the counts")
+	}
+	mark()
+	if !counted(store.GlobalProfile, false) {
+		t.Fatal("a new list reused the counts")
+	}
+	mark()
+	c.publishPeopleChange(&people.Change{SuggestionsChanged: true})
+	if !counted(store.GlobalProfile, true) {
+		t.Fatal("a page after people changed reused the counts")
+	}
+	mark()
+	c.publishPeopleChange(&people.Change{})
+	if !counted(store.GlobalProfile, true) {
+		t.Fatal("a page after a change of only the profile's suggestions reused the counts")
+	}
+	mark()
+	elapsed.Store(int64(directoryCountsLifetime))
+	if !counted(store.GlobalProfile, true) {
+		t.Fatal("a page after the lifetime reused the counts")
 	}
 }

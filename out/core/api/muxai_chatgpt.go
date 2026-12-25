@@ -174,7 +174,8 @@ func (c *Core) handleChatGPT(method string, raw json.RawMessage) (any, bool, err
 		if pend == nil {
 			return nil, true, errors.New("no ChatGPT sign-in is running for this account")
 		}
-		st, werr := pend.Wait(context.WithoutCancel(c.ctx))
+		// Stopping Core ends the attempt as cancelled, so the stop does not wait out the sign-in.
+		st, werr := pend.Wait(c.ctx)
 		out := chatgptResult(st, werr)
 		// Only the outcome and the provider's error code reach the log.
 		c.log.Info().Str("account", p.AccountID).Str("outcome", out.Outcome).Str("code", out.Code).Msg("ChatGPT sign-in ended")

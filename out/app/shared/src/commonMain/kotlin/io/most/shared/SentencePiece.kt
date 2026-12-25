@@ -7,23 +7,25 @@ package io.most.shared
  * model's precompiled character map is not applied.
  */
 class SentencePiece private constructor(private val pieces: Map<String, Float>, private val unknown: String, private val maxLen: Int) {
+    private val unkScore = (pieces.values.minOrNull() ?: 0f) - UNK_PENALTY
 
     /** Splits [text] into pieces; whitespace becomes "▁" and every word starts with one. */
     fun encode(text: String): List<String> {
-        val norm = normalizeNfkc(text).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        val norm = normalizeNfkc(text).trim().split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
         if (norm.isEmpty()) return emptyList()
-        val s = (SPACE + norm.replace(' ', SPACE)).codePointList()
-        val n = s.size
+        val s = SPACE + norm.replace(' ', SPACE)
+        // Where each code point starts, so a candidate is one slice of the text.
+        val at = s.codePointOffsets()
+        val n = at.size - 1
         val best = FloatArray(n + 1) { Float.NEGATIVE_INFINITY }
         val from = IntArray(n + 1)
         val piece = arrayOfNulls<String>(n + 1)
         best[0] = 0f
-        val unkScore = (pieces.values.minOrNull() ?: 0f) - UNK_PENALTY
         for (end in 1..n) {
             for (len in 1..minOf(maxLen, end)) {
                 val start = end - len
                 if (best[start] == Float.NEGATIVE_INFINITY) continue
-                val sub = s.subList(start, end).joinToString("") { codePointString(it) }
+                val sub = s.substring(at[start], at[end])
                 val score = pieces[sub] ?: if (len == 1) unkScore else continue
                 val total = best[start] + score
                 if (total > best[end]) {
@@ -34,10 +36,10 @@ class SentencePiece private constructor(private val pieces: Map<String, Float>, 
             }
         }
         val out = ArrayList<String>()
-        var at = n
-        while (at > 0) {
-            out += piece[at]!!
-            at = from[at]
+        var end = n
+        while (end > 0) {
+            out += piece[end]!!
+            end = from[end]
         }
         out.reverse()
         // Consecutive unknown characters are one unknown piece, as in SentencePiece.
@@ -47,6 +49,7 @@ class SentencePiece private constructor(private val pieces: Map<String, Float>, 
     companion object {
         const val SPACE = '▁'
         private const val UNK_PENALTY = 10f
+        private val WHITESPACE = Regex("\\s+")
 
         /** Parses a SentencePiece model file. */
         fun load(bytes: ByteArray): SentencePiece {
@@ -78,31 +81,24 @@ class SentencePiece private constructor(private val pieces: Map<String, Float>, 
                     r.skip(wire)
                 }
             }
-            val maxLen = pieces.keys.maxOfOrNull { it.codePointList().size } ?: 1
+            val maxLen = pieces.keys.maxOfOrNull { it.codePointOffsets().size - 1 } ?: 1
             return SentencePiece(pieces, unknown, maxLen)
         }
     }
 }
 
-private fun String.codePointList(): List<Int> {
-    val out = ArrayList<Int>(length)
+/** The index each code point starts at, then the length: one entry more than there are code points. */
+private fun String.codePointOffsets(): IntArray {
+    val out = IntArray(length + 1)
+    var n = 0
     var i = 0
     while (i < length) {
-        val c = this[i]
-        if (c.isHighSurrogate() && i + 1 < length && this[i + 1].isLowSurrogate()) {
-            out += ((c.code - 0xD800) shl 10) + (this[i + 1].code - 0xDC00) + 0x10000
-            i += 2
-        } else {
-            out += c.code
-            i++
-        }
+        out[n++] = i
+        i += if (this[i].isHighSurrogate() && i + 1 < length && this[i + 1].isLowSurrogate()) 2 else 1
     }
-    return out
+    out[n++] = length
+    return out.copyOf(n)
 }
-
-private fun codePointString(cp: Int): String =
-    if (cp < 0x10000) cp.toChar().toString()
-    else charArrayOf((((cp - 0x10000) shr 10) + 0xD800).toChar(), (((cp - 0x10000) and 0x3FF) + 0xDC00).toChar()).concatToString()
 
 /** The few protobuf wire-format reads a SentencePiece model needs. */
 internal class ProtoReader(private val b: ByteArray, private var pos: Int, private val end: Int) {

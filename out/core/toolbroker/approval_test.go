@@ -54,3 +54,44 @@ func TestApprovalRacingTheEndOfTheWaitStillRuns(t *testing.T) {
 		t.Fatalf("proposal = %+v", got)
 	}
 }
+
+// The user can decide as soon as the card appears, which is before the call that asked starts to
+// wait. The approval still belongs to that call, and a decline still ends it.
+func TestDecisionBeforeTheWaitStartsIsKept(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		decide  func(*Broker, string) error
+		sent    int
+		errType ErrorClass
+	}{
+		{"approve", func(b *Broker, id string) error {
+			ref, err := b.Approve(id)
+			if ref != "" {
+				t.Error("approve handed out a ref although a call waits")
+			}
+			return err
+		}, 1, ""},
+		{"decline", (*Broker).Decline, 0, ErrDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			// The observer runs in the calling goroutine, between the card and the wait.
+			f.b.opts.Observer = func(a Activity) {
+				if a.Phase == PhaseProposal && a.Proposal.State == OpPending {
+					if err := tc.decide(f.b, a.Proposal.ID); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			p, _ := f.b.Open(Session{Source: SourceMCPClient, ID: "quick", Grant: fullGrant})
+			r := f.b.Invoke(context.Background(), p, "mux.send_message", json.RawMessage(`{"profile_id":"p1","body":"hi"}`), "")
+			var class ErrorClass
+			if r.Error != nil {
+				class = r.Error.Class
+			}
+			if class != tc.errType || len(f.sent) != tc.sent {
+				t.Fatalf("result = %+v, sent %d", r.Error, len(f.sent))
+			}
+		})
+	}
+}

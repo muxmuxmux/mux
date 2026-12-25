@@ -387,16 +387,17 @@ func (c *Core) lookUpLogo(ctx context.Context, domain, kind string) bool {
 		return false // looked up meanwhile
 	}
 	prev, _ := c.Store.SenderLogo(ctx, domain, kind)
-	f := c.logoFetcher()
+	// Every fetch goes to public HTTPS hosts only: a BIMI record's addresses come from the sender's
+	// DNS, a website's from its page, and neither may name this device or the local network.
+	f := *c.logoFetcher()
+	if f.HTTP == nil {
+		f.HTTP = publicWebsiteClient()
+	}
 	var res logos.Result
 	if kind == store.LogoBIMI {
 		res = f.BIMI(ctx, domain)
 	} else {
-		website := *f
-		if website.HTTP == nil {
-			website.HTTP = publicWebsiteClient()
-		}
-		res = website.Favicon(ctx, domain)
+		res = f.Favicon(ctx, domain)
 	}
 	if ctx.Err() != nil {
 		return false

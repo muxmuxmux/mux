@@ -44,6 +44,16 @@ func TestLiveCandidatesFollowTheDeliveryAndTheSwitches(t *testing.T) {
 		e.CopyValue != upsNum || e.TrackURL != trk.TrackURL("ups", upsNum) || e.ConversationID == 0 {
 		t.Fatalf("entry: %+v", e)
 	}
+	// An unverified email about the parcel is in the chat, never in the Live Update.
+	f.email(f.now, "alerts@fake.example.org", "UPS", "Delivery attempt failed", "Delivery attempt failed for your package "+upsNum+". UPS tracking.", "",
+		"mx.google.com; dmarc=none header.from=fake.example.org")
+	f.scan()
+	if n := len(f.items(e.ConversationID)); n != 3 {
+		t.Fatalf("the unverified email is linked: %d items", n)
+	}
+	if got, _ = f.e.LiveCandidates(ctx); len(got) != 1 || got[0].Line != e.Line {
+		t.Fatalf("an unverified email changed the Live Update: %+v, was %q", got, e.Line)
+	}
 	off := false
 	if err = f.e.Set(ctx, Change{LiveDeliveries: &off}); err != nil {
 		t.Fatal(err)

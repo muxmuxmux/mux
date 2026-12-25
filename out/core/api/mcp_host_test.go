@@ -255,3 +255,27 @@ func TestMCPStartupCapacityFailureIsRetryable(t *testing.T) {
 		t.Fatal("unrelated startup error was changed")
 	}
 }
+
+// Closing waits for an availability change that is under way, so that change cannot set the
+// server active again after it was closed.
+func TestMCPCloseWaitsForAnAvailabilityChangeInFlight(t *testing.T) {
+	c := newMCPFixture(t).c
+	c.mcp.availMu.Lock()
+	closed := make(chan struct{})
+	go func() {
+		c.closeMCP()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+		t.Fatal("the server closed while an availability change was in flight")
+	case <-time.After(100 * time.Millisecond):
+	}
+	c.mcp.availMu.Unlock()
+	<-closed
+	c.mcp.mu.Lock()
+	defer c.mcp.mu.Unlock()
+	if !c.mcp.closed {
+		t.Fatal("the server did not close once the change finished")
+	}
+}

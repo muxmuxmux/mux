@@ -420,6 +420,11 @@ func (c *Core) handleMuxAIAskFromPage(ctx context.Context, raw json.RawMessage) 
 	}
 	var imageSelection muxAISelection
 	if image != nil {
+		// Resolving the provider saves a ChatGPT sign-in's default model on its first turn, which
+		// renews the selection. The image is bound to the selection as it stands after that.
+		if _, _, _, err := c.muxAISelected(); err != nil {
+			return nil, err
+		}
 		_, imageSelection = c.muxAIProviders()
 	}
 	turnID, itemID, err := c.startMuxAIWithContext(history, p.ProfileID, p.Text, false, image != nil, page.PageID, func(turn *muxai.Turn) {

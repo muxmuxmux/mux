@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.drop
@@ -61,7 +62,11 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
     ) {
         if (opened) return
         opened = true
-        val anchors = loadAnchors()
+        val anchors = try { loadAnchors() } catch (e: CancellationException) {
+            // Nothing is placed yet, so the load that replaces this one places the divider.
+            opened = manuallyMoved
+            throw e
+        }
         if (manuallyMoved) return
         val m = unreadMarkOf(items(), unreadBy, anchors) ?: return
         mark = m

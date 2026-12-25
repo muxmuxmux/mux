@@ -30,17 +30,18 @@ type MatrixClient struct {
 	log   zerolog.Logger
 	cli   *mautrix.Client
 
-	// mu guards the login metadata.
+	// mu guards the login metadata. Saving the login takes it too, so never save while holding it.
 	mu sync.Mutex
 
 	runMu  sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	// pollMu guards pollCancel, the cancel of the waiting /sync; kicked asks the next sync not to wait.
+	// pollMu guards pollCancel, the cancel of the waiting /sync, and kicked, which asks the next sync
+	// not to wait.
 	pollMu     sync.Mutex
 	pollCancel context.CancelFunc
-	kicked     atomic.Bool
+	kicked     bool
 	// woken ends run's wait before a retry when a wake check kicks while no /sync is waiting.
 	woken chan struct{}
 	// syncs and syncErrs count finished syncs, for the wake check.
@@ -81,6 +82,7 @@ func newClient(mc *MatrixConnector, login *bridgev2.UserLogin) *MatrixClient {
 	}
 	c.e2ee.init()
 	meta := c.meta()
+	meta.guard = &c.mu
 	if meta.AccessToken != "" && meta.HomeserverURL != "" {
 		if cli, err := mc.newMatrixClient(meta.HomeserverURL, meta.UserID, meta.AccessToken); err == nil {
 			cli.DeviceID = meta.DeviceID
@@ -215,6 +217,8 @@ func (c *MatrixClient) run(ctx context.Context, done chan struct{}) {
 			c.cancel = nil
 			c.runMu.Unlock()
 			return
+		case errors.Is(err, errKicked):
+			// Interrupted on purpose: sync again at once. It says nothing about the connection.
 		case err != nil:
 			c.syncErrs.Add(1)
 			c.log.Warn().Err(err).Dur("retry_in", backoff).Msg("Matrix sync failed")
@@ -247,32 +251,41 @@ var errSpace = errors.New("the room is a space, not a chat")
 // errKicked marks a long-poll the wake check interrupted.
 var errKicked = errors.New("sync interrupted by a wake check")
 
-func (c *MatrixClient) syncOnce(ctx context.Context) error {
-	c.mu.Lock()
-	since := c.meta().NextBatch
-	c.mu.Unlock()
-	timeout := c.mc.SyncTimeout
-	if since == "" || c.kicked.Swap(false) {
-		timeout = 0
-	}
+// startPoll registers the next /sync for kick to cancel, and reports whether a kick already asked it
+// not to wait. Both happen under one lock, so a kick reaches either this sync or the one after it.
+// done ends the registration.
+func (c *MatrixClient) startPoll(ctx context.Context) (pollCtx context.Context, kicked bool, done func()) {
+	pollCtx, cancel := context.WithCancelCause(ctx)
+	c.pollMu.Lock()
+	defer c.pollMu.Unlock()
+	kicked, c.kicked = c.kicked, false
 	// This sync answers any kick so far; only a later one may end the wait before a retry.
 	select {
 	case <-c.woken:
 	default:
 	}
-	// A wake check or a disconnect cancels the long-poll on purpose; mautrix would log each as a
-	// warning, so the request logs only errors. A failed sync is still logged by run.
-	quiet := zerolog.Ctx(ctx).Level(zerolog.ErrorLevel)
-	pollCtx, cancel := context.WithCancelCause(quiet.WithContext(ctx))
-	c.pollMu.Lock()
 	c.pollCancel = func() { cancel(errKicked) }
-	c.pollMu.Unlock()
-	defer func() {
+	return pollCtx, kicked, func() {
 		c.pollMu.Lock()
 		c.pollCancel = nil
 		c.pollMu.Unlock()
 		cancel(nil)
-	}()
+	}
+}
+
+func (c *MatrixClient) syncOnce(ctx context.Context) error {
+	c.mu.Lock()
+	since := c.meta().NextBatch
+	c.mu.Unlock()
+	// A wake check or a disconnect cancels the long-poll on purpose; mautrix would log each as a
+	// warning, so the request logs only errors. A failed sync is still logged by run.
+	quiet := zerolog.Ctx(ctx).Level(zerolog.ErrorLevel)
+	pollCtx, kicked, done := c.startPoll(quiet.WithContext(ctx))
+	defer done()
+	timeout := c.mc.SyncTimeout
+	if since == "" || kicked {
+		timeout = 0
+	}
 	resp, err := c.cli.FullSyncRequest(pollCtx, mautrix.ReqSync{
 		Since:       since,
 		Timeout:     int(timeout / time.Millisecond),
@@ -281,7 +294,7 @@ func (c *MatrixClient) syncOnce(ctx context.Context) error {
 	})
 	if err != nil {
 		if errors.Is(context.Cause(pollCtx), errKicked) && ctx.Err() == nil {
-			return nil
+			return errKicked
 		}
 		return err
 	}
@@ -301,13 +314,13 @@ func (c *MatrixClient) syncOnce(ctx context.Context) error {
 // kick interrupts the waiting long-poll, or the wait before a retry, so the next sync starts at
 // once and does not wait.
 func (c *MatrixClient) kick() {
-	c.kicked.Store(true)
+	c.pollMu.Lock()
+	defer c.pollMu.Unlock()
+	c.kicked = true
 	select {
 	case c.woken <- struct{}{}:
 	default:
 	}
-	c.pollMu.Lock()
-	defer c.pollMu.Unlock()
 	if c.pollCancel != nil {
 		c.pollCancel()
 	}

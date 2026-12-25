@@ -8,8 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"most/core/outbound"
 	"most/core/store"
 )
+
+// broadcastPassCore is c's queue with a runner of its own, so a test can run a pass without waiting
+// for the background start to have made c's runner.
+func broadcastPassCore(c *Core) *Core {
+	return &Core{Store: c.Store, ctx: c.ctx, log: c.log, broadcasts: outbound.NewRunner(c.Store, (*broadcastSender)(c))}
+}
 
 // broadcastPerson makes a person with one WhatsApp 1:1; with messages, the 1:1 already holds one.
 func broadcastPerson(t *testing.T, c *Core, name, native string, messages bool) int64 {
@@ -105,8 +112,8 @@ func TestBroadcastPreviewConfirmAndOfflineQueue(t *testing.T) {
 	if b.Total != 2 || b.Queued != 2 || b.Recipients[0].Text != "Hi Nadja, party on Friday?" {
 		t.Fatalf("broadcast = %+v", b)
 	}
-	// No network runs in this core, so the queue waits instead of failing.
-	time.Sleep(300 * time.Millisecond)
+	// No network runs in this core, so a pass over the queue leaves it waiting instead of failing.
+	broadcastPassCore(c).broadcastQueuePass("")
 	_ = json.Unmarshal(call(t, c, "broadcast.get", map[string]any{"broadcast_id": b.ID}), &b)
 	if b.Queued != 2 || b.Failed != 0 {
 		t.Fatalf("offline broadcast = %+v", b)
@@ -115,4 +122,68 @@ func TestBroadcastPreviewConfirmAndOfflineQueue(t *testing.T) {
 	if b.Cancelled != 2 || b.Queued != 0 {
 		t.Fatalf("stopped broadcast = %+v", b)
 	}
+}
+
+// TestBroadcastQueuePassReportsOnlyChangesAndIdlesWhenEmpty (architecture.md "Timers and
+// wake-ups"): a pass over an empty queue asks for no further pass, so the loop sleeps until new
+// work wakes it, and a pass that left the queued recipients as they were reports no change, so a
+// recipient waiting for its account does not make the screens reload at every recheck.
+func TestBroadcastQueuePassReportsOnlyChangesAndIdlesWhenEmpty(t *testing.T) {
+	c, _ := newBareCore(t)
+	queue := broadcastPassCore(c)
+	if state, changed, wait := queue.broadcastQueuePass(""); state != "" || changed || wait != 0 {
+		t.Fatalf("empty queue: state %q, changed %v, next pass in %v", state, changed, wait)
+	}
+	alice := broadcastPerson(t, c, "Alice Adams", "alice-fixture", true)
+	cvs, _, err := c.Store.PersonConversations(c.ctx, alice)
+	if err != nil || len(cvs) != 1 {
+		t.Fatalf("fixture channel: %v", err)
+	}
+	recipients := []map[string]any{{"thread_id": store.PersonThreadID(alice), "conversation_id": cvs[0].ID}}
+	var b store.Broadcast
+	_ = json.Unmarshal(call(t, c, "broadcast.create", map[string]any{"body": "Hello", "recipients": recipients, "confirmed": true}), &b)
+	if b.Queued != 1 {
+		t.Fatalf("broadcast = %+v", b)
+	}
+	// No network runs in this core, so the recipient waits for its account.
+	state, changed, wait := queue.broadcastQueuePass("")
+	if state == "" || !changed || wait <= 0 || wait > time.Minute {
+		t.Fatalf("new recipient: state %q, changed %v, next pass in %v", state, changed, wait)
+	}
+	again, changed, wait := queue.broadcastQueuePass(state)
+	if again != state || changed || wait <= 0 || wait > time.Minute {
+		t.Fatalf("waiting recipient: state %q after %q, changed %v, next pass in %v", again, state, changed, wait)
+	}
+	_ = json.Unmarshal(call(t, c, "broadcast.stop", map[string]any{"broadcast_id": b.ID}), &b)
+	if b.Cancelled != 1 {
+		t.Fatalf("stopped broadcast = %+v", b)
+	}
+	if state, changed, wait = queue.broadcastQueuePass(again); state != "" || !changed || wait != 0 {
+		t.Fatalf("emptied queue: state %q, changed %v, next pass in %v", state, changed, wait)
+	}
+}
+
+// TestBroadcastLoopAnnouncesARecipientSettledInOnePass: a new recipient that is settled in the pass
+// its wake starts leaves the queue empty before and after that pass, and is announced all the same.
+func TestBroadcastLoopAnnouncesARecipientSettledInOnePass(t *testing.T) {
+	c, events := newBareCore(t)
+	// The chat does not exist, so the pass marks the recipient failed without a send.
+	id, err := c.Store.CreateBroadcast(c.ctx, "Hello", []*store.BroadcastRecipient{
+		{ThreadKey: "alice-fixture", ConversationID: 9_999, Network: "whatsapp", Name: "Alice Adams", Text: "Hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.wakeBroadcasts()
+	waitUntil(t, func() bool {
+		b, err := c.Store.GetBroadcast(c.ctx, id)
+		if err != nil || b == nil || b.Failed != 1 {
+			return false
+		}
+		for _, evt := range events() {
+			if evt["type"] == "broadcasts.changed" {
+				return true
+			}
+		}
+		return false
+	})
 }

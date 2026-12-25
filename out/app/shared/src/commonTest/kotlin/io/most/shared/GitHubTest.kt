@@ -101,4 +101,14 @@ class GitHubTest {
         assertEquals("release", p.type)
         assertEquals("https://github.com/example-org/app/releases/tag/v1.2", p.htmlUrl)
     }
+
+    @Test
+    fun codeBetweenBackticksOnOneLineIsNotAFence() {
+        for (flavor in listOf(MdFlavor.GitHub, MdFlavor.Assistant)) {
+            val blocks = parseMarkdown("```ls -la```\n\nThen read the output.\n\n```sh\nls\n```\ndone", flavor)
+            assertEquals(listOf(MdBlock.Paragraph("```ls -la```"), MdBlock.Paragraph("Then read the output."),
+                MdBlock.Code("sh", "ls"), MdBlock.Paragraph("done")), blocks)
+            assertEquals(listOf(MdSpan("ls -la", code = true)), parseInline("```ls -la```", flavor = flavor))
+        }
+    }
 }

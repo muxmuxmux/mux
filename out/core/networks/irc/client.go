@@ -28,6 +28,7 @@ type IRCClient struct {
 	login *bridgev2.UserLogin
 	log   zerolog.Logger
 
+	// metaMu guards the login metadata. Saving the login takes it too, so never save while holding it.
 	metaMu sync.Mutex
 
 	runMu  sync.Mutex
@@ -59,6 +60,7 @@ var (
 
 func newClient(ic *IRCConnector, login *bridgev2.UserLogin) *IRCClient {
 	c := &IRCClient{ic: ic, login: login, log: login.Log.With().Str("component", "irc").Logger()}
+	c.meta().guard = &c.metaMu
 	m := c.metaCopy()
 	c.lastSeen.Store(m.LastSeen)
 	host := strings.ToLower(m.Host)
@@ -543,7 +545,7 @@ func (c *IRCClient) Wake(ctx context.Context) (checked, unanswered bool) {
 func (c *IRCClient) Reset() bool {
 	any := false
 	for _, l := range c.links {
-		if conn := l.current(); conn != nil && !c.paused.Load() {
+		if conn := l.unanswered(); conn != nil && !c.paused.Load() {
 			conn.Reconnect()
 			any = true
 		}

@@ -254,7 +254,12 @@ fun formatBytes(bytes: Long): String {
     val units = listOf("kB", "MB", "GB", "TB")
     var v = bytes / 1000.0
     var i = 0
-    while (v >= 1000 && i < units.lastIndex) { v /= 1000; i++ }
-    val tenths = kotlin.math.round(v * 10).toLong()
+    var tenths = kotlin.math.round(v * 10).toLong()
+    // The rounded number decides the unit, so 999,960 bytes is "1.0 MB".
+    while (tenths >= 10_000 && i < units.lastIndex) {
+        v /= 1000
+        i++
+        tenths = kotlin.math.round(v * 10).toLong()
+    }
     return "${tenths / 10}.${tenths % 10} ${units[i]}"
 }

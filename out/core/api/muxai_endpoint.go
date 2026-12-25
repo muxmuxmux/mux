@@ -84,7 +84,10 @@ func (c *Core) updateMuxAIEndpoint(id, label, rawBase, model, keyAction, key str
 	u, _ := url.Parse(base)
 	c.muxai.providersMu.Lock()
 	defer c.muxai.providersMu.Unlock()
-	ps, _ := c.muxAIProvidersLocked()
+	ps, _, err := c.muxAIProvidersForEditLocked()
+	if err != nil {
+		return muxAIProvider{}, err
+	}
 	i := slices.IndexFunc(ps, func(p muxAIProvider) bool { return p.ID == id && p.Kind == "endpoint" })
 	if i < 0 {
 		return muxAIProvider{}, errors.New("no such OpenAI-compatible endpoint")
@@ -185,7 +188,10 @@ func (c *Core) muxAIEndpointDraft(id, base, keyAction, key string) (string, *mux
 func (c *Core) removeMuxAIProvider(id string) ([]muxAIProvider, error) {
 	c.muxai.providersMu.Lock()
 	defer c.muxai.providersMu.Unlock()
-	ps, _ := c.muxAIProvidersLocked()
+	ps, _, err := c.muxAIProvidersForEditLocked()
+	if err != nil {
+		return nil, err
+	}
 	i := slices.IndexFunc(ps, func(p muxAIProvider) bool { return p.ID == id })
 	if i < 0 {
 		return nil, errors.New("no such mux assistant account")

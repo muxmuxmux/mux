@@ -319,7 +319,9 @@ fun AccountSettingsScreen(
                     }
                     Switch(checked = notifyMissed == true, enabled = notifyMissed != null, onCheckedChange = { on ->
                         notifyMissed = on
-                        act { api.setCallHistoryNotifyMissed(on) }
+                        act {
+                            try { api.setCallHistoryNotifyMissed(on) } catch (e: Exception) { notifyMissed = !on; throw e }
+                        }
                     })
                 }
             }
@@ -350,7 +352,7 @@ fun AccountSettingsScreen(
 
             if (acc.network == ArrivalsNetwork) {
                 Section("Quick Share")
-                ArrivalsSettingsSection(api, acc.id, onRemoved = onBack)
+                ArrivalsSettingsSection(onStop = { act { api.removeAccount(acc.id); onBack() } })
             }
 
             if (acc.network == TrackingNetwork) {

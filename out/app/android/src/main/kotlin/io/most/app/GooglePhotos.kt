@@ -287,13 +287,17 @@ object GooglePhotos {
         val cm = c.getSystemService(ConnectivityManager::class.java) ?: return
         // The default network's name goes with it: a change (lost, regained, another one) makes
         // the core drop its download connections and resume them by Range on the new network.
+        // Signal strength alone also changes the capabilities; the core is told only what it reads.
+        var reported: Pair<Boolean, String>? = null
         fun report(network: Network?, caps: NetworkCapabilities?) {
             val metered = caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             val name = if (network == null || caps == null) "" else network.toString()
             worker.execute {
+                if (reported == metered to name) return@execute
                 runCatching {
                     AndroidCore.ensureStarted(c)
                     AndroidCore.callBlocking("gphotos.network", buildJsonObject { put("metered", metered); put("network", name) })
+                    reported = metered to name
                 }
             }
         }

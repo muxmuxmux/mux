@@ -143,3 +143,25 @@ func TestReplyLanguageModelStoppedRunLeavesTheNextRunAlone(t *testing.T) {
 	state, _, running := lmStateForTest(c)
 	t.Fatalf("the second run ended in state %q, running %t", state, running)
 }
+
+// A sync that cannot read the settings, as one that runs while the core stops, must not take the
+// model for switched off: the downloaded files stay, and so does the loaded model.
+func TestReplyLanguageModelKeptWhenSettingsCannotBeRead(t *testing.T) {
+	c, _ := newBareCore(t)
+	waitReplies(t, c)
+	pinFake(t, c, fakeLMFiles(t), false)
+	call(t, c, "replies.set", map[string]any{"language_model": true})
+	waitLM(t, c, lmReady)
+	waitReplies(t, c)
+	path := filepath.Join(c.lmDir(), replyLM.file)
+
+	// The stopping core cancels its context, so the settings read fails.
+	c.cancel()
+	c.syncLanguageModel()
+	if !fileExists(path) {
+		t.Fatal("the downloaded model was deleted by a sync that could not read the settings")
+	}
+	if state, loaded, _ := lmStateForTest(c); !loaded || state != lmReady {
+		t.Fatalf("a sync that could not read the settings left state %q, loaded %t", state, loaded)
+	}
+}

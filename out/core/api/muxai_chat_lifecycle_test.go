@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"most/core/muxai"
 	"most/core/store"
@@ -189,5 +190,50 @@ func TestMuxAIHistoryOpensOnceForConcurrentCallers(t *testing.T) {
 		if opened[i] == nil || opened[i] != opened[0] {
 			t.Fatalf("caller %d opened its own History", i)
 		}
+	}
+}
+
+// Deleting the chat while an open of it is in flight must not leave Core holding the removed chat:
+// the open either finishes before the removal and is forgotten, or starts after it on a fresh chat.
+func TestMuxAIChatDeleteDuringAnOpenLeavesNoHandleOnTheRemovedChat(t *testing.T) {
+	c, _ := newBareCore(t)
+	h, err := c.muxAIHistory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := h.ConvID
+	// An open in flight: it holds the open lock and has resolved the chat, but has not cached it.
+	c.muxai.historyMu.Lock()
+	c.muxai.mu.Lock()
+	c.muxai.history = nil
+	c.muxai.mu.Unlock()
+	deleted := make(chan error, 1)
+	go func() { deleted <- c.deleteChat(removed) }()
+	// Give the delete time to reach the open lock. It cannot pass it; a delete that ignores the
+	// lock removes the chat within this wait.
+	for deadline := time.Now().Add(300 * time.Millisecond); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if conv, err := c.Store.GetConversation(c.ctx, removed); err == nil && conv == nil {
+			break
+		}
+	}
+	c.muxai.mu.Lock()
+	c.muxai.history = &muxai.History{Store: c.Store, Sink: (*sink)(c), ConvID: removed}
+	c.muxai.mu.Unlock()
+	c.muxai.historyMu.Unlock()
+	if err := <-deleted; err != nil {
+		t.Fatal(err)
+	}
+	if conv, err := c.Store.GetConversation(c.ctx, removed); err != nil || conv != nil {
+		t.Fatalf("the chat was not removed: %+v %v", conv, err)
+	}
+	var reopened struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	if err := json.Unmarshal(call(t, c, "muxai.open", nil), &reopened); err != nil {
+		t.Fatal(err)
+	}
+	// SQLite may reuse the row ID; what matters is that the opened chat exists.
+	if conv, err := c.Store.GetConversation(c.ctx, reopened.ConversationID); err != nil || conv == nil {
+		t.Fatalf("muxai.open returned conversation %d, which the delete removed: %v", reopened.ConversationID, err)
 	}
 }

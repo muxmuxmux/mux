@@ -45,8 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -167,7 +169,10 @@ fun LogsScreen(api: Api, onBack: () -> Unit, initialFilter: String = "") {
             AppForeground.await()
             try {
                 if (filter == APP_LOG_FILTER) {
-                    entries = readAppLog(1000).map(::appLogEntry).filter { !warningsOnly || levelRank(it.level) >= 3 }
+                    val lines = readAppLog(1000)
+                    entries = withContext(Dispatchers.Default) {
+                        lines.map(::appLogEntry).filter { !warningsOnly || levelRank(it.level) >= 3 }
+                    }
                 } else {
                     val tail = api.logsTail(filter, warningsOnly)
                     entries = tail.entries

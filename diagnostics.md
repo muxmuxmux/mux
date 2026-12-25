@@ -17,7 +17,7 @@ The core keeps a **recorder** of issues and counters. The platforms report what 
 | Slow frames | Android | Once a minute while the app is visible and frames were slow: the count of frames over 50 ms, of frozen frames (700 ms or more), the worst frame, and the screen. |
 | Crash | Platform | An uncaught exception in the app. The exception's class, and the top frames of its stack, are written synchronously to a file before the process dies and recorded at the next start. |
 | App exit | Android | At the next start, each exit that Android reports since the last one (`ApplicationExitInfo`): an ANR, a native crash, a kill for low memory, or an excessive resource use, with its time and Android's description. |
-| Battery drain | Core | From the battery level that `device.state` reports: the percent used per hour while the phone is not charging, over each stretch with the screen off and with it on. A stretch of at least 30 minutes that uses more than 4 % per hour with the screen off is an issue. |
+| Battery drain | Core | From the battery level that `device.state` reports: the percent used per hour while the phone is not charging, over each stretch with the screen off and with it on. Plugging in ends a stretch. A stretch of at least 30 minutes that uses more than 4 % per hour with the screen off is an issue. |
 
 Issues never carry message text, names, addresses, account or chat IDs: only methods, networks,
 counts, durations, error codes and class names. A crash's message is dropped and its frames name

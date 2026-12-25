@@ -112,3 +112,78 @@ func TestRateLimitLastsUntilTheAnswersReset(t *testing.T) {
 		t.Fatalf("blocked until %v, want %v", got, graphQLReset)
 	}
 }
+
+// GraphQL says a rate limit in a 200 answer. It lasts until that answer's reset when nothing
+// remains, and otherwise one minute, doubling on each repeat until a query is answered.
+func TestGraphQLRateLimitInASuccessfulAnswer(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	reset := now.Add(25 * time.Minute)
+	remaining, limited := "0", true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Resource", ResourceGraphQL)
+		w.Header().Set("X-RateLimit-Remaining", remaining)
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+		if !limited {
+			_, _ = w.Write([]byte(`{"data":{}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, token)
+	c.Now = func() time.Time { return now }
+	until := func() time.Duration {
+		t.Helper()
+		var rl *RateLimitError
+		if err := c.GraphQL(ctx, "query { viewer { login } }", nil, nil); !errors.As(err, &rl) {
+			t.Fatalf("answer = %v, want a rate limit", err)
+		}
+		d := rl.Until.Sub(now)
+		now = rl.Until.Add(time.Second)
+		return d
+	}
+	if d := until(); d != 25*time.Minute {
+		t.Fatalf("limited for %v, want until the answer's reset", d)
+	}
+	remaining = "4000"
+	for _, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		if d := until(); d != want {
+			t.Fatalf("limited for %v, want %v", d, want)
+		}
+	}
+	limited = false
+	if err := c.GraphQL(ctx, "query { viewer { login } }", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	limited = true
+	if d := until(); d != time.Minute {
+		t.Fatalf("limited for %v after an answered query, want a minute", d)
+	}
+}
+
+// A sign-in survives an answer lost while the user approves the code: the token is asked for again
+// at the next interval. A refusal ends it.
+func TestDeviceSignInOutlivesALostAnswer(t *testing.T) {
+	ctx := context.Background()
+	answers := []func(http.ResponseWriter){
+		func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) },
+		func(http.ResponseWriter) { panic(http.ErrAbortHandler) },
+		func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"error":"authorization_pending"}`)) },
+		func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"access_token":"gho_example"}`)) },
+	}
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n++
+		answers[n-1](w)
+	}))
+	defer srv.Close()
+	if tok, err := PollDeviceToken(ctx, srv.URL, "client", &DeviceCode{DeviceCode: "dev-123"}); err != nil || tok != "gho_example" || n != 4 {
+		t.Fatalf("token %q after %d requests, %v", tok, n, err)
+	}
+	refused := httptest.NewServer(http.NotFoundHandler())
+	defer refused.Close()
+	if _, err := PollDeviceToken(ctx, refused.URL, "client", &DeviceCode{DeviceCode: "dev-123"}); err == nil || err.Error() != "GitHub answered 404" {
+		t.Fatalf("a refusal = %v", err)
+	}
+}

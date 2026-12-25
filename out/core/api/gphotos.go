@@ -48,6 +48,8 @@ type gphotosRuntime struct {
 	transport http.RoundTripper
 	// sweeping is set once the hourly sweep of expired Takeout sign-ins runs.
 	sweeping bool
+	// sweepWG is the sweeper, which runs until shutdown. sourcesWG holds only work that ends by itself.
+	sweepWG sync.WaitGroup
 	// autoPending is set while a look at new exports is due.
 	autoPending bool
 	// autoMu runs one look at new exports at a time.
@@ -160,6 +162,8 @@ func (c *Core) gphotosStartWorkersLocked() {
 	limit := c.gphotosSettings().Parallel
 	for r.workers < limit && r.workers < len(r.queue) {
 		r.workers++
+		// Waited for at shutdown, so a part being read never writes after the store closes.
+		c.sourcesWG.Add(1)
 		go c.gphotosWorker()
 	}
 }
@@ -220,6 +224,7 @@ func (c *Core) gphotosPauseExport(exportID, session string) {
 }
 
 func (c *Core) gphotosWorker() {
+	defer c.sourcesWG.Done()
 	r := &c.gphotos
 	for {
 		r.mu.Lock()
@@ -371,6 +376,7 @@ func (c *Core) recoverGPhotos() {
 	c.gphotos.sweeping = true
 	c.gphotos.mu.Unlock()
 	if start {
+		c.gphotos.sweepWG.Add(1)
 		go c.gphotosSweeper()
 	}
 }
@@ -526,7 +532,15 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		progress := func(*gphotos.Part) { c.publish(map[string]any{"type": "gphotos.changed"}) }
 		queued := c.gphotosEnqueue(gphotosJob{name: name, uri: p.URI, drop: func() { f.Close() }, run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
-			return gphotos.ImportFile(ctx, c.Store, f, name, origin, c.now, progress)
+			// A streamed archive is read to its end or its next batch before it looks at ctx; closing the
+			// file ends the read at once, so neither Stop nor Shutdown waits for a large part.
+			stop := context.AfterFunc(ctx, func() { f.Close() })
+			defer stop()
+			part, counts, err := gphotos.ImportFile(ctx, c.Store, f, name, origin, c.now, progress)
+			if err != nil && ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			return part, counts, err
 		}})
 		if !queued {
 			f.Close()

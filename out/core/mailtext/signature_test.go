@@ -38,6 +38,29 @@ func TestSignatureSignOffs(t *testing.T) {
 	}
 }
 
+// TestSignOffIsNotTheStartOfAWord: a closing word that only starts a name or another word is no
+// sign-off, so a sender whose name begins like one keeps it in the signature.
+func TestSignOffIsNotTheStartOfAWord(t *testing.T) {
+	for _, s := range []string{"Brian Smith", "Kristina Example", "Graziella Rossi", "Bratislava", "Bestellung", "Lgota", "Bestova"} {
+		if IsSignOff(s) {
+			t.Errorf("%q reads as a sign-off", s)
+		}
+	}
+	for _, s := range []string{"Br", "KR,", "Best", "Best, Bob", "Thanks Bob", "thanks bob", "Cheers, Alice", "Best regards – Bob Builder",
+		"Regards,Bob", "Best -Bob", "Thanks!", "Thank you!!", "Ďakujem", "Ďakujeme,", "Pozdravujeme", "Pozdrawiamy", "Viele Grüßen", "Grüße, Bob",
+		"S pozdravom, Bob", "LG Bob"} {
+		if !IsSignOff(s) {
+			t.Errorf("%q is a sign-off", s)
+		}
+	}
+	for _, name := range []string{"Brian Smith", "Kristina Example"} {
+		sig := detectPlain(t, "The report is attached.\n\nBest regards,\n"+name+"\nDesigner\n+1 613 555 0142\n", Sender{Name: name, Addr: "bob@example.com"}, nil)
+		if sig == nil || sig.SignOff != "Best regards," || len(sig.Lines) == 0 || sig.Lines[0] != name {
+			t.Errorf("%s: %+v", name, sig)
+		}
+	}
+}
+
 func TestSignatureNoneInPlainMessage(t *testing.T) {
 	for _, body := range []string{
 		"Sounds good, see you at noon.",

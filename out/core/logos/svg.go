@@ -14,6 +14,7 @@ import (
 
 	"github.com/srwiley/oksvg"
 	"github.com/srwiley/rasterx"
+	"golang.org/x/image/math/fixed"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
 )
@@ -29,6 +30,9 @@ const LogoPixels = 256
 
 // maxSVGElements bounds the drawing work of one logo.
 const maxSVGElements = 4000
+
+// maxSVGUseBytes bounds the attributes read again through <use>.
+const maxSVGUseBytes = 1 << 20
 
 // ErrUnsafeSVG means the SVG is not a safe SVG Tiny PS document.
 var ErrUnsafeSVG = errors.New("the logo is not a safe SVG Tiny PS document")
@@ -89,6 +93,7 @@ func CheckSVG(svg []byte) error {
 		return nil, fmt.Errorf("charset %q", label)
 	}
 	depth, elements, root := 0, 0, false
+	uses := svgUses{defs: map[string][]svgDef{}, elements: maxSVGElements, bytes: maxSVGUseBytes}
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -131,8 +136,12 @@ func CheckSVG(svg []byte) error {
 					return fmt.Errorf("%w: external url()", ErrUnsafeSVG)
 				}
 			}
+			if !uses.start(t) {
+				return fmt.Errorf("%w: <use> references loop or repeat too often", ErrUnsafeSVG)
+			}
 		case xml.EndElement:
 			depth--
+			uses.end(t.Name.Local)
 		case xml.CharData:
 			if depth > 0 && (externalURL(string(t)) || strings.Contains(strings.ToLower(string(t)), "@import")) {
 				return fmt.Errorf("%w: external reference in text or style", ErrUnsafeSVG)
@@ -143,6 +152,104 @@ func CheckSVG(svg []byte) error {
 		return fmt.Errorf("%w: no <svg> root", ErrUnsafeSVG)
 	}
 	return nil
+}
+
+// svgUses follows how oksvg stores definitions and expands <use>, which it does recursively and
+// without a limit, and spends a budget on every definition a document would draw that way. Where
+// oksvg stops early on a bad attribute, the count goes on, so it is never too low.
+type svgUses struct {
+	inDefs, inGradient bool
+	current            []svgDef // the definition being stored, keyed by its first element's id
+	defs               map[string][]svgDef
+	elements, bytes    int // what is left of the budget
+}
+
+// svgDef is one stored element of a definition; oksvg stores a group's end as "endg".
+type svgDef struct {
+	id, tag, href string
+	size          int
+}
+
+// svgDrawn are the elements oksvg draws; expanding a definition ends at any other.
+var svgDrawn = map[string]bool{
+	"svg": true, "g": true, "line": true, "stop": true, "rect": true, "circle": true, "ellipse": true,
+	"polyline": true, "polygon": true, "path": true, "desc": true, "defs": true, "style": true,
+	"title": true, "linearGradient": true, "radialGradient": true, "use": true, "endg": true,
+}
+
+// start reads an element's start and reports false when the document's <use> budget is spent.
+func (u *svgUses) start(t xml.StartElement) bool {
+	d := svgDef{tag: t.Name.Local}
+	for _, a := range t.Attr {
+		d.size += len(a.Name.Local) + len(a.Value)
+		switch a.Name.Local {
+		case "id":
+			d.id = a.Value
+		case "href":
+			d.href = a.Value
+		}
+	}
+	gradient := d.tag == "linearGradient" || d.tag == "radialGradient"
+	if u.inDefs && !gradient && !u.inGradient {
+		if d.id != "" {
+			u.store()
+		}
+		u.current = append(u.current, d)
+		return true
+	}
+	switch {
+	case gradient:
+		u.inGradient = true
+	case d.tag == "defs":
+		u.inDefs = true
+	case d.tag == "use":
+		return u.expand(d.href)
+	}
+	return true
+}
+
+func (u *svgUses) end(tag string) {
+	switch tag {
+	case "g":
+		if u.inDefs {
+			u.current = append(u.current, svgDef{tag: "endg"})
+		}
+	case "defs":
+		u.store()
+		u.inDefs = false
+	case "linearGradient", "radialGradient":
+		u.inGradient = false
+	}
+}
+
+func (u *svgUses) store() {
+	if len(u.current) > 0 {
+		u.defs[u.current[0].id] = u.current
+		u.current = nil
+	}
+}
+
+// expand spends the budget on the definition a <use> draws, and on those it draws in turn.
+func (u *svgUses) expand(href string) bool {
+	id, ok := strings.CutPrefix(href, "#")
+	if !ok {
+		return true
+	}
+	for _, d := range u.defs[id] {
+		u.elements--
+		u.bytes -= d.size
+		// A <defs> drawn through <use> would change how the rest of the document is read.
+		if u.elements < 0 || u.bytes < 0 || d.tag == "defs" {
+			return false
+		}
+		if !svgDrawn[d.tag] {
+			break
+		}
+		if d.tag == "use" && !u.expand(d.href) {
+			return false
+		}
+	}
+	return true
 }
 
 // externalURL reports a CSS url(...) that does not point inside the document.
@@ -188,13 +295,91 @@ func RasterizeSVG(svg []byte) (out []byte, err error) {
 	icon.Transform = rasterx.Identity.Translate((side-tw)/2, (side-th)/2).Scale(tw/w, th/h).
 		Translate(-icon.ViewBox.X, -icon.ViewBox.Y)
 	img := image.NewRGBA(image.Rect(0, 0, LogoPixels, LogoPixels))
-	scanner := rasterx.NewScannerGV(LogoPixels, LogoPixels, img, img.Bounds())
+	scanner := &boundedScanner{ScannerGV: rasterx.NewScannerGV(LogoPixels, LogoPixels, img, img.Bounds()), left: maxSVGWork}
+	for _, g := range icon.Grads {
+		scanner.stops = max(scanner.stops, len(g.Stops))
+	}
+	for i := range icon.SVGPaths {
+		p := &icon.SVGPaths[i]
+		p.DashOffset = shortDashOffset(p.Dash, p.DashOffset)
+	}
 	icon.Draw(rasterx.NewDasher(LogoPixels, LogoPixels, scanner), 1)
 	var buf bytes.Buffer
 	if err = png.Encode(&buf, fitTransparentLogo(img)); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// maxSVGWork bounds the drawing of one logo, in pixels visited: a hundred times what a detailed
+// logo needs, and a few seconds of work.
+const maxSVGWork = 1 << 30
+
+// boundedScanner draws like ScannerGV and panics, which RasterizeSVG reports as a failed drawing,
+// once the document has cost more than maxSVGWork: the library itself draws any number of dashes
+// and walks every pixel a line crosses, visible or not.
+type boundedScanner struct {
+	*rasterx.ScannerGV
+	at       fixed.Point26_6
+	stops    int // the most stops of any gradient, searched for every pixel it fills
+	gradient bool
+	left     int64
+}
+
+func (s *boundedScanner) spend(n int64) {
+	if s.left -= n; s.left < 0 {
+		panic("the logo takes too much drawing")
+	}
+}
+
+func (s *boundedScanner) Start(a fixed.Point26_6) {
+	s.at = a
+	s.ScannerGV.Start(a)
+}
+
+func (s *boundedScanner) Line(b fixed.Point26_6) {
+	a := s.at
+	s.at = b
+	// The rasteriser steps through the rows from the line's top to the image's bottom, and through
+	// the columns the line crosses.
+	x0, x1 := int64(min(a.X, b.X))>>6, int64(max(a.X, b.X))>>6
+	y0, y1 := int64(min(a.Y, b.Y))>>6, int64(max(a.Y, b.Y))>>6
+	cost := 64 + x1 - x0 + max(0, min(y1, LogoPixels)-y0)
+	// Its 32-bit coordinates wrap this far out, and one row can then cross all of them.
+	if x0 < -1<<21 || x1 > 1<<21 {
+		cost += 1 << 23
+	}
+	s.spend(cost)
+	s.ScannerGV.Line(b)
+}
+
+func (s *boundedScanner) SetColor(c any) {
+	_, s.gradient = c.(rasterx.ColorFunc)
+	s.ScannerGV.SetColor(c)
+}
+
+func (s *boundedScanner) Draw() {
+	cost := int64(LogoPixels * LogoPixels)
+	if s.gradient {
+		cost *= int64(8 + s.stops)
+	}
+	s.spend(cost)
+	s.ScannerGV.Draw()
+}
+
+// shortDashOffset is the offset into a dash pattern that starts a line in the same place without
+// the whole repeats the library would otherwise step through one dash at a time.
+func shortDashOffset(dashes []float64, offset float64) float64 {
+	// The library's own 1/64 units; dashes and gaps swap on every repeat of an odd pattern.
+	repeat := int64(0)
+	for _, d := range dashes {
+		repeat += 2 * int64(max(0, fixed.Int26_6(d*64)))
+	}
+	at := int64(fixed.Int26_6(offset * 64))
+	if repeat == 0 || at <= repeat {
+		return offset
+	}
+	return float64((at-1)%repeat+1) / 64
 }
 
 func logoAvatarFrame(width, height, side float64) (float64, float64) {

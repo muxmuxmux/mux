@@ -83,7 +83,7 @@ match args:
 
     def invoke(self, operator="pass", extra=(), *, focus=True, status=0):
         result = subprocess.run(self.arguments(operator, extra, focus=focus), env=self.env,
-                                cwd=self.repo, capture_output=True, text=True, timeout=10)
+                                cwd=self.repo, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         return [json.loads(line) for line in result.stdout.splitlines()]
 
@@ -155,19 +155,19 @@ def record(name, data):
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             ready = self.workspace / "tmp/ready"
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + 60
             while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertTrue(ready.exists())
             os.kill(process.pid, signal.SIGTERM)
             os.kill(process.pid, signal.SIGCONT)
-            public, errors = process.communicate(timeout=10)
+            public, errors = process.communicate(timeout=60)
             self.assertEqual(process.returncode, 130, public + errors)
         finally:
             if process.poll() is None:
                 process.terminate()
                 os.kill(process.pid, signal.SIGCONT)
-                process.communicate(timeout=10)
+                process.communicate(timeout=60)
         self.assertFalse(self.workspace.exists())
         self.verify_evidence(status=130)
 

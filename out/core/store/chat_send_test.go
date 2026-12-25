@@ -81,3 +81,21 @@ func TestChatSendMigrationKeepsLegacyFailureAndDoesNotAuthorizeRetry(t *testing.
 		t.Fatalf("local retry record outlived discard: %+v, %v", r, err)
 	}
 }
+
+// A send lookup that cannot be answered says yes, so the caller records an unconfirmed result as
+// uncertain and never as a failure that offers a retry.
+func TestSendLookupsAnswerYesWhenTheyFail(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	if s.IsChatSend(ctx, "$none") || s.IsBlastAttempt(ctx, "$none") {
+		t.Fatal("an unknown message was reported as a send")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if !s.IsChatSend(cancelled, "$none") {
+		t.Error("a failed chat send lookup answered no")
+	}
+	if !s.IsBlastAttempt(cancelled, "$none") {
+		t.Error("a failed Blast attempt lookup answered no")
+	}
+}

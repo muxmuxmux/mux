@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -191,7 +192,13 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	case "steam.friend_target":
 		return c.steamFriendTarget(p.ID, p.PersonID, p.IdentityID, p.ProfileID)
 	case "steam.avatar":
-		return nil, c.refreshSteamAvatar(account.ID, p.Peer, p.AvatarHash, fetchSteamAvatar)
+		// The download runs without the Steam lock, so a slow picture does not hold back other
+		// Steam calls. What it found is checked again under the lock before it is applied.
+		return nil, c.refreshSteamAvatar(account.ID, p.Peer, p.AvatarHash, func(ctx context.Context, hash string) ([]byte, error) {
+			c.steamMu.Unlock()
+			defer c.steamMu.Lock()
+			return fetchSteamAvatar(ctx, hash)
+		})
 	case "steam.credentials":
 		raw, err := c.secrets.Get(steamSecretKey(p.ID))
 		if err != nil {

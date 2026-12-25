@@ -165,6 +165,16 @@ private fun parseIcsTime(params: String, value: String): Pair<Long, Boolean>? {
     else (localDateTime(dayMs, h.toInt(), mi.toInt()) + secs * 1000L) to false
 }
 
+/** Where the name and parameters of a content line end: the first colon outside a quoted parameter value (RFC 5545 3.2). */
+private fun icsValueColon(line: String): Int {
+    var quoted = false
+    for (i in line.indices) {
+        if (line[i] == '"') quoted = !quoted
+        if (line[i] == ':' && !quoted) return i
+    }
+    return line.indexOf(':')
+}
+
 /** The first event of an .ics file, or null. */
 fun parseIcs(text: String): CalEvent? {
     // Unfold continuation lines (RFC 5545 3.1).
@@ -187,7 +197,7 @@ fun parseIcs(text: String): CalEvent? {
             upper.startsWith("END:") -> if (nested > 0) nested--
             nested > 0 -> {}
             else -> {
-                val colon = line.indexOf(':').takeIf { it > 0 } ?: continue
+                val colon = icsValueColon(line).takeIf { it > 0 } ?: continue
                 val head = line.substring(0, colon)
                 val name = head.substringBefore(';').uppercase()
                 val value = line.substring(colon + 1)
@@ -209,7 +219,8 @@ fun parseIcs(text: String): CalEvent? {
 /** "Tomorrow 9:00 – 10:00", or the friendly day for all-day events. */
 fun eventWhen(e: CalEvent, now: Long): String {
     if (e.allDay) {
-        val days = ((e.endMs - e.startMs) / 86_400_000L).toInt()
+        // Local dates, because a day on which the clocks change is not 24 hours long.
+        val days = localParts(e.endMs).epochDay - localParts(e.startMs).epochDay
         return friendlyDay(e.startMs, now) + if (days > 1) " · $days days" else " · all day"
     }
     val end = localParts(e.endMs)

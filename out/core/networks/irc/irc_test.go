@@ -409,6 +409,31 @@ func TestSojuNetworks(t *testing.T) {
 	if len(e.fake.got("JOIN")) != 0 {
 		t.Fatal("joined channels on a bouncer")
 	}
+
+	// One network leaves its keepalive unanswered: only that connection is made again (irc.md
+	// "Battery and connection").
+	c := ul.Client.(*IRCClient)
+	connected := func(key string) bool { return c.linkByKey(key).connected() != nil }
+	waitFor(t, "both links registered", func() bool { return connected("1") && connected("2") })
+	var conns int
+	e.fake.locked(func() { conns, e.fake.dropPingsOf = e.fake.conns, "2" })
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if checked, unanswered := c.Wake(ctx); !checked || !unanswered {
+		t.Fatalf("keepalive = %v %v", checked, unanswered)
+	}
+	if !c.Reset() {
+		t.Fatal("no reset")
+	}
+	opened := func() (n int) {
+		e.fake.locked(func() { n = e.fake.conns - conns })
+		return n
+	}
+	waitFor(t, "a new connection", func() bool { return opened() >= 1 })
+	time.Sleep(500 * time.Millisecond)
+	if n := opened(); n != 1 || !connected("1") {
+		t.Fatalf("made %d connections again, want 1; the answering network is connected: %v", n, connected("1"))
+	}
 }
 
 // TestReplayWithoutDuplicates reconnects after a drop; a server without msgid replays the same

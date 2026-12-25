@@ -196,7 +196,8 @@ func (s *liveShare) running(now time.Time) bool { return s.Until.IsZero() || now
 // crash, reboot or update left behind (location-sharing.md "Sending").
 const liveShareScope = "live_share"
 
-// liveShareRecord is what the next start needs to send a share's stop.
+// liveShareRecord is what the next start needs to send a share's stop. UntilTS is the end of a
+// timed share, which the network ends itself; 0 for a share that runs until it is stopped.
 type liveShareRecord struct {
 	Network        string `json:"network"`
 	AccountID      string `json:"account_id"`
@@ -204,6 +205,17 @@ type liveShareRecord struct {
 	Receiver       string `json:"receiver,omitempty"`
 	Msg            string `json:"msg"`
 	ConversationID int64  `json:"conversation_id"`
+	UntilTS        int64  `json:"until_ts,omitempty"`
+}
+
+// recordOf is the share's record.
+func (s *liveShare) recordOf() liveShareRecord {
+	r := liveShareRecord{Network: s.network, AccountID: s.accountID, PortalID: string(s.portal.ID),
+		Receiver: string(s.portal.Receiver), Msg: string(s.msg), ConversationID: s.ConversationID}
+	if !s.Until.IsZero() {
+		r.UntilTS = s.Until.UnixMilli()
+	}
+	return r
 }
 
 // liveTarget is the chat a share goes to.
@@ -279,8 +291,7 @@ func (c *Core) beginLiveShare(t liveTarget, lat, lng float64, d time.Duration) (
 	if d > 0 {
 		s.Until = now.Add(d)
 	}
-	rec, _ := json.Marshal(liveShareRecord{Network: t.Network, AccountID: t.AccountID, PortalID: string(t.Portal.ID),
-		Receiver: string(t.Portal.Receiver), Msg: string(msg), ConversationID: t.ConversationID})
+	rec, _ := json.Marshal(s.recordOf())
 	if err := c.Store.SetPref(c.ctx, liveShareScope, s.ID, string(rec)); err != nil {
 		// Without the record a crash could leave it running: end it now rather than risk that.
 		_ = sender.Stop(ctx, t.Login, t.Portal, msg)
@@ -369,7 +380,8 @@ func (c *Core) updateLiveShare(id string, lat, lng float64) (bool, error) {
 }
 
 // stopLiveShare ends a running share on the user's Stop, sending the network's stop. A share whose
-// stop the network did not take stays recorded, so the next start sends it again.
+// stop the network did not take stays recorded: the stop is sent again while this run lasts, and
+// by the next start otherwise.
 func (c *Core) stopLiveShare(id string) error {
 	s := c.takeLiveShare(id)
 	if s == nil {
@@ -382,11 +394,30 @@ func (c *Core) stopLiveShare(id string) error {
 		ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 		defer cancel()
 		if err := sender.Stop(ctx, s.login, s.portal, s.msg); err != nil {
+			c.resendLiveStop(id, s)
 			return err
 		}
 	}
 	_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
 	return nil
+}
+
+// resendLiveStop sends a stop the network did not take again, from the share's record and on the
+// leftover pass's cadence, so a share the user stopped does not stay live until the next start
+// (location-sharing.md "Sending"). The share itself is out of the running ones and takes no update.
+func (c *Core) resendLiveStop(id string, s *liveShare) {
+	left := map[string]liveShareRecord{id: s.recordOf()}
+	wait := liveLeftoverPoll
+	go func() {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		c.sendRecordedLiveStops(left, func() {
+			c.log.Info().Msg("Live location stop taken by the network")
+		})
+	}()
 }
 
 // stopLiveSharesWhere stops every running share that match picks: those in a chat being deleted
@@ -469,14 +500,24 @@ func (c *Core) liveAccountLogin(network, account string) *bridgev2.UserLogin {
 
 // stopLeftoverLiveShares sends the stop of each leftover share once its account is connected, and
 // never resumes one. A share whose account does not connect in time stays recorded for the next
-// start; one whose network no longer sends live locations, or whose account was removed, is
-// forgotten.
+// start; one whose network no longer sends live locations, whose account was removed, or whose
+// own end has passed, is forgotten.
 func (c *Core) stopLeftoverLiveShares(left map[string]liveShareRecord) {
+	c.sendRecordedLiveStops(left, func() {
+		c.liveLoc.counts.stopped.Add(1)
+		c.log.Info().Msg("Live location share left by a previous run stopped")
+	})
+}
+
+// sendRecordedLiveStops sends the stop of each recorded share, polling until its account is
+// connected or the wait is given up; stopped runs for each stop the network took. A timed share
+// past its end needs no stop: the network ended it at its period, so its record is forgotten.
+func (c *Core) sendRecordedLiveStops(left map[string]liveShareRecord, stopped func()) {
 	deadline := time.Now().Add(liveLeftoverGiveUp)
 	for len(left) > 0 {
 		for id, r := range left {
 			sender := c.liveSenderFor(r.Network)
-			if sender == nil {
+			if sender == nil || r.UntilTS > 0 && time.Now().UnixMilli() >= r.UntilTS {
 				_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
 				delete(left, id)
 				continue
@@ -498,8 +539,7 @@ func (c *Core) stopLeftoverLiveShares(left map[string]liveShareRecord) {
 			}
 			_ = c.Store.SetPref(c.ctx, liveShareScope, id, "")
 			delete(left, id)
-			c.liveLoc.counts.stopped.Add(1)
-			c.log.Info().Msg("Live location share left by a previous run stopped")
+			stopped()
 		}
 		if len(left) == 0 || !time.Now().Before(deadline) {
 			return

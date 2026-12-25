@@ -19,6 +19,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -89,13 +90,16 @@ internal fun CalendarDeliveryDetailsPage(api: Api, profileId: String?, deliveryI
             if (event.type() == TrackingChangedEvent || event.type() in CalendarSettingsEvents) revision++
         }
     }
-    val result by produceState<Result<CalendarDeliveryEstimate?>?>(null, api, profileId, deliveryId, profileReady, zone, revision) {
-        value = null
-        if (profileReady) value = try {
-            Result.success(api.calendarDeliveryEstimate(profileId, deliveryId, zone))
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            Result.failure(e)
+    // Any parcel's update reads the estimate again; the one shown, and its scroll position, stay meanwhile.
+    val result by key(api, profileId, deliveryId, profileReady, zone) {
+        produceState<Result<CalendarDeliveryEstimate?>?>(null, revision) {
+            if (value?.isFailure == true) value = null
+            if (profileReady) value = try {
+                Result.success(api.calendarDeliveryEstimate(profileId, deliveryId, zone))
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                Result.failure(e)
+            }
         }
     }
     val estimate = result?.getOrNull()?.takeIf { profileReady && it.end > now }

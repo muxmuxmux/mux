@@ -106,6 +106,9 @@ type stretch struct {
 	start    time.Time
 	pct      int
 	screenOn bool
+	// The lowest level reported in the stretch and when it was last reported.
+	low   int
+	lowAt time.Time
 }
 
 // Recorder records issues and counters. Its methods are safe for concurrent use; a nil Recorder
@@ -295,7 +298,8 @@ func (r *Recorder) Reconnect(network, code string) {
 }
 
 // Battery takes the phone's battery level with its screen and charging state (device.state). It
-// closes a stretch when the screen turns on or off and records a heavy drain with the screen off.
+// closes a stretch when the screen turns on or off or charging starts, and records a heavy drain
+// with the screen off.
 func (r *Recorder) Battery(pct int, charging, screenOn bool) {
 	if r == nil || pct < 0 || pct > 100 {
 		return
@@ -303,19 +307,30 @@ func (r *Recorder) Battery(pct int, charging, screenOn bool) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	s := r.stretch
 	if charging {
+		if s != nil {
+			// Android reports charging only once the level goes up, so a level above the lowest
+			// one was gained on the charger and the stretch ended before it.
+			if pct > s.low {
+				pct, now = s.low, s.lowAt
+			}
+			r.closeStretch(s, pct, now)
+		}
 		r.stretch = nil
 		return
 	}
-	s := r.stretch
 	if s != nil && s.screenOn == screenOn && pct <= s.pct {
+		if pct <= s.low {
+			s.low, s.lowAt = pct, now
+		}
 		return
 	}
 	if s != nil && s.screenOn != screenOn {
 		r.closeStretch(s, pct, now)
 	}
 	// A level above the stretch's start means it charged meanwhile: start over.
-	r.stretch = &stretch{start: now, pct: pct, screenOn: screenOn}
+	r.stretch = &stretch{start: now, pct: pct, screenOn: screenOn, low: pct, lowAt: now}
 }
 
 func (r *Recorder) closeStretch(s *stretch, pct int, now time.Time) {

@@ -77,7 +77,8 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         busy = false
     }
 
-    // Set while Back on a wait step is being answered; the abandoned wait's error is expected then.
+    // Set while Back on a wait step is being answered; the abandoned wait's error is expected then,
+    // and also when it arrives after the step Back leads to is already shown.
     var goingBack by remember { mutableStateOf(false) }
 
     // A display-and-wait step (QR, pairing code) waits in the background until the network moves on.
@@ -89,7 +90,7 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
             current = api.loginWait(w.loginId, w.step!!.stepId)
         } catch (e: Exception) {
             e.rethrowCancellation()
-            if (!goingBack) {
+            if (!goingBack && current === w) {
                 problem = LoginProblem.of(e); ended = true
             }
         }

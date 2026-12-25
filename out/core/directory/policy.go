@@ -3,18 +3,19 @@ package directory
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"most/core/store"
 )
 
-// Policy is one network's limits (directory.md "Rate limits"). Zero per-day values mean none;
+// Policy is one network's limits (directory.md "Rate limits"). A zero per-day value sets no limit;
 // Local networks answer from the device and are never limited.
 type Policy struct {
 	// Directory pass.
 	PageSize      int
 	PagePause     time.Duration
-	DirectoryDay  int // directory requests per account per day; 0 disables directory sync
+	DirectoryDay  int // directory requests per account per day; Target.CanList says whether there is a directory
 	TriggerMinGap time.Duration
 	// Live search.
 	MinChars  int
@@ -96,6 +97,10 @@ type State struct {
 
 const stateKey = "dir/state"
 
+// stateMu serializes every load, change and save of an account's state, because the scheduler, live
+// search and the settings all rewrite the same record. It is never held during a provider request.
+var stateMu sync.Mutex
+
 // LoadState reads an account's state, with the network's default mode for a new account.
 func LoadState(ctx context.Context, st *store.Store, accountID, network string) (*State, error) {
 	s := &State{}
@@ -120,8 +125,23 @@ func (s *State) Save(ctx context.Context, st *store.Store, accountID string) err
 	return st.SetSourceStateJSON(ctx, accountID, stateKey, s)
 }
 
-// day is the local calendar day of t.
-func day(t time.Time) string { return t.Local().Format("2006-01-02") }
+// inZone is t in the device's time zone, which decides whose day a daily budget counts. A nil
+// location means time.Local, which is UTC inside an Android app.
+func inZone(t time.Time, location func() *time.Location) time.Time {
+	if location == nil {
+		return t.Local()
+	}
+	return t.In(location())
+}
+
+// day is the calendar day of t in its own time zone.
+func day(t time.Time) string { return t.Format("2006-01-02") }
+
+// nextDay is just after the next midnight in now's time zone, Unix ms, when daily budgets are whole.
+func nextDay(now time.Time) int64 {
+	y, m, d := now.Date()
+	return time.Date(y, m, d+1, 0, 5, 0, 0, now.Location()).UnixMilli()
+}
 
 // rollDay resets the day's counters on a new local day.
 func (s *State) rollDay(now time.Time) {
@@ -173,8 +193,12 @@ func (s *State) Fail(now time.Time, err error) bool {
 	return true
 }
 
-// Succeed clears the backoff after a request that worked.
-func (s *State) Succeed() {
+// Succeed clears the backoff after a request that worked. A wait that another of the account's
+// requests was told to keep meanwhile stays.
+func (s *State) Succeed(now time.Time) {
+	if s.BackingOff(now) {
+		return
+	}
 	s.BackoffS, s.BackoffUntil, s.LastError = 0, 0, ""
 }
 
@@ -199,7 +223,7 @@ type Status struct {
 	Notice       string `json:"notice,omitempty"`
 }
 
-// StatusOf summarizes an account's state.
+// StatusOf summarizes an account's state at now, which is in the device's time zone.
 func StatusOf(t Target, s *State, now time.Time) *Status {
 	p := PolicyOf(t.Network())
 	return &Status{

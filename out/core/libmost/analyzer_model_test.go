@@ -146,3 +146,36 @@ func TestAnalyzerModelStreamKeepsExistingCacheOnCancellationOrWrongBytes(t *test
 		t.Fatalf("partial model remained in cache: %v %v", entries, err)
 	}
 }
+
+// sweepingReader sweeps the data directory in the middle of a download.
+type sweepingReader struct {
+	io.Reader
+	dataDir string
+}
+
+func (r sweepingReader) Read(p []byte) (int, error) {
+	sweepAnalyzerProvisions(r.dataDir)
+	return r.Reader.Read(p)
+}
+
+func TestSweepRemovesOnlyModelsLeftByAStoppedProcess(t *testing.T) {
+	dir := t.TempDir()
+	sweepAnalyzerProvisions(dir) // no model was ever downloaded
+	model := []byte("GGUF pinned fictional model")
+	pin := fmt.Sprintf("%x", sha256.Sum256(model))
+	path := filepath.Join(dir, "analyzer")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, analyzerProvisionPrefix+"00ff"), model[:9], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A download running meanwhile keeps its own file and completes.
+	if err := receiveAnalyzerModel(t.Context(), dir, sweepingReader{bytes.NewReader(model), dir}, pin, int64(len(model))); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "model.gguf" {
+		t.Fatalf("after the sweep: %v, %v", entries, err)
+	}
+}

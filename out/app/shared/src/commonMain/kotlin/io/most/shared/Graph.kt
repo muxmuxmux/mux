@@ -252,12 +252,13 @@ class GraphUiState(val api: Api, val profileId: String? = null, private val prof
     var decorations by mutableStateOf<Map<Long, GraphDecoration>>(emptyMap())
 
     suspend fun refresh() {
-        val st = runCatching { api.graphStatus() }.getOrNull() ?: return
+        val st = try { api.graphStatus() } catch (e: Exception) { e.rethrowCancellation(); return }
         state = st.state
         statusKnown = true
         refreshStories()
-        decorations = if (st.state == "on") runCatching { api.graphDecorate().associateBy { it.personId } }.getOrDefault(decorations)
-            else emptyMap()
+        decorations = if (st.state == "on") {
+            try { api.graphDecorate().associateBy { it.personId } } catch (e: Exception) { e.rethrowCancellation(); decorations }
+        } else emptyMap()
     }
 }
 
@@ -283,6 +284,7 @@ fun rememberGraphState(api: Api, profileId: String? = null, profilesLoaded: () -
         launch {
             for (ignored in stories) {
                 AppForeground.await() // no core reads while the app is in the background; one refresh on return
+                stories.tryReceive() // this read also covers a change that arrived during the wait
                 g.refreshStories()
                 delay(500)
             }
@@ -291,10 +293,10 @@ fun rememberGraphState(api: Api, profileId: String? = null, profilesLoaded: () -
         launch {
             for (ignored in changed) {
                 AppForeground.await() // no core reads while the app is in the background; one refresh on return
+                changed.tryReceive() // this read also covers a change that arrived during the wait
                 g.refresh()
             }
         }
-        g.refresh()
         api.client.events.collect { evt ->
             when (evt.type()) {
                 "graph.changed" -> changed.trySend(Unit)
@@ -307,10 +309,12 @@ fun rememberGraphState(api: Api, profileId: String? = null, profilesLoaded: () -
     LaunchedEffect(g, nextExpiry) {
         if (nextExpiry != null) {
             delay((nextExpiry - nowMillis()).coerceAtLeast(0))
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
             g.refreshStories()
         }
     }
     LaunchedEffect(g, MinuteClock.now / 60_000) { g.refreshStories() }
+    // At start too, once the effect above listens for changes.
     LaunchedEffect(g, MinuteClock.now / 900_000) { g.refresh() }
     return g
 }
@@ -525,8 +529,9 @@ fun ProfileGraphFacts(api: Api, personId: Long, facts: List<GraphFact>, onMap: (
     // Where they live, combined from every source (graph.md "Where people live").
     var hasLocation by remember(personId) { mutableStateOf(false) }
     if (location) LaunchedEffect(personId) {
-        hasLocation = runCatching { api.graphLocation(personId) }.getOrNull() != null
-        api.client.events.collect { if (it.type() == "graph.changed") hasLocation = runCatching { api.graphLocation(personId) }.getOrNull() != null }
+        readNowAndOnEvents(api, { it.type() == "graph.changed" }) {
+            hasLocation = try { api.graphLocation(personId) != null } catch (e: Exception) { e.rethrowCancellation(); false }
+        }
     }
     var why by remember(personId, LocalProfiles.current?.scopeId) { mutableStateOf<GraphFact?>(null) }
     val maps = rememberMapsOpener()

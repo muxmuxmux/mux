@@ -131,3 +131,37 @@ func TestUndoCardDismissAndRefuseOtherOps(t *testing.T) {
 		t.Error("a split was removed through undo")
 	}
 }
+
+// A card's action that cannot finish changes nothing: the dismissals it would write with the merge
+// are not kept without it (people.md "Suggestions").
+func TestFailedCardMergeLeavesTheSuggestions(t *testing.T) {
+	f := newFixture(t)
+	alice := f.chatIdent("whatsapp:1", "whatsapp", "16135550101", "Alice Example", "phone:+16135550101")
+	aliceTG := f.chatIdent("telegram:1", "telegram", "301", "Alice Example")
+	f.recompute()
+	before := f.suggestionIDs()
+	if len(before) != 1 {
+		t.Fatalf("fixture: suggestions %v", before)
+	}
+	unchanged := func(action string) {
+		t.Helper()
+		ops, err := f.e.Ops(f.ctx)
+		if err != nil || len(ops) != 0 {
+			t.Errorf("%s left %d ops, %v", action, len(ops), err)
+		}
+		f.recompute()
+		if got := f.suggestionIDs(); !slices.Equal(got, before) {
+			t.Errorf("suggestions after %s = %v, want %v", action, got, before)
+		}
+	}
+	// The edited group names a person that is gone.
+	if _, _, err := f.e.Accept(f.ctx, before[0], []int64{f.personOf(alice), 9999}, nil); err == nil {
+		t.Fatal("a group with an unknown person was merged")
+	}
+	unchanged("accepting an edited suggestion")
+	// The two chosen rows are one person.
+	if _, _, undo, err := f.e.MergeClusterOps(f.ctx, []int64{f.personOf(alice), f.personOf(alice)}, []int64{f.personOf(aliceTG)}); err == nil || len(undo) != 0 {
+		t.Fatalf("one person was merged with itself: %v, %v", undo, err)
+	}
+	unchanged("merging one person")
+}

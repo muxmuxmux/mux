@@ -48,7 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
 
@@ -128,6 +128,20 @@ internal fun formatVoiceDuration(ms: Long): String {
     return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }
 
+/** Reads the recorder ten times a second while [session] records. Paused or stopped, it waits without waking. */
+internal suspend fun runVoicePanelTicks(session: VoiceSession) {
+    var n = 0
+    while (session.phase != VoicePhase.Closed) {
+        if (session.phase != VoicePhase.Recording) {
+            snapshotFlow { session.phase }.first { it == VoicePhase.Recording || it == VoicePhase.Closed }
+            continue
+        }
+        session.tick()
+        session.transcribeIfDue(regularRefresh = ++n % 20 == 0)
+        delay(100)
+    }
+}
+
 /** The composer's inline voice panel: level, time, live transcript, controls and the two sends. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,14 +159,7 @@ internal fun VoicePanel(
     showTranscript: Boolean = false,
 ) {
     HoldAppBusy("voice note")
-    LaunchedEffect(session) {
-        var n = 0
-        while (isActive && session.phase != VoicePhase.Closed) {
-            session.tick()
-            session.transcribeIfDue(regularRefresh = ++n % 20 == 0)
-            delay(100)
-        }
-    }
+    LaunchedEffect(session) { runVoicePanelTicks(session) }
     OnAppBackground { session.onBackground() }
     // The speech model stays loaded while the panel is open, and for a while after.
     androidx.compose.runtime.DisposableEffect(Unit) {

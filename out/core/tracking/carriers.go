@@ -171,9 +171,12 @@ func findParcels(text string, carrierHint string) []Parcel {
 					case "YP":
 						carrier = "yanwen"
 					default:
-						carrier = ""
-						for id := range named {
-							if id != "amazon" {
+						// The sender's own number, else the first carrier the text names.
+						if carrier = carrierHint; carrier == "amazon" {
+							carrier = ""
+						}
+						for i := 0; carrier == "" && i < len(Carriers); i++ {
+							if id := Carriers[i].ID; named[id] && id != "amazon" {
 								carrier = id
 							}
 						}

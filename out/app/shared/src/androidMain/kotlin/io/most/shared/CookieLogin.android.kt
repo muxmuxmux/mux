@@ -53,6 +53,7 @@ import androidx.webkit.WebViewFeature
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 
 internal actual fun preferredMessengerBrowserFlow(loginId: String, flows: List<LoginFlow>): String? =
@@ -258,6 +259,18 @@ private fun ConfirmAccountDialog(collector: CookieCollector, params: CookiesPara
     )
 }
 
+/** A sign-in's URL patterns, compiled once: every request its page makes is checked against them. */
+internal class UrlPatterns {
+    private val compiled = ConcurrentHashMap<String, Optional<Regex>>()
+
+    /** A blank [regex] matches every address, and one that does not compile matches none. */
+    fun matches(regex: String, url: String): Boolean {
+        if (regex.isBlank()) return true
+        val pattern = compiled.getOrPut(regex) { Optional.ofNullable(runCatching { Regex(regex) }.getOrNull()) }.orElse(null)
+        return pattern != null && runCatching { pattern.containsMatchIn(url) }.getOrDefault(false)
+    }
+}
+
 private class CookieCollector(val params: CookiesParams) {
     /** Every value found so far, by field id. Only touched on the main thread. */
     val values = mutableStateMapOf<String, String>()
@@ -329,6 +342,8 @@ private class CookieCollector(val params: CookiesParams) {
 
     /** Values from requests and extract_js, which arrive on background threads. */
     private val captured = ConcurrentHashMap<String, String>()
+
+    private val urlPatterns = UrlPatterns()
 
     /**
      * For fields read from a request's Cookie header: the latest matching request URL. The web view
@@ -697,8 +712,7 @@ private class CookieCollector(val params: CookiesParams) {
         return if (found) Unit else null
     }
 
-    private fun urlMatches(regex: String, url: String) =
-        regex.isBlank() || runCatching { Regex(regex).containsMatchIn(url) }.getOrDefault(false)
+    private fun urlMatches(regex: String, url: String) = urlPatterns.matches(regex, url)
 
     /** Re-reads cookies and local storage, merges captured values and submits when ready. */
     fun refresh(view: WebView, onCookies: (Map<String, String>) -> Unit) {

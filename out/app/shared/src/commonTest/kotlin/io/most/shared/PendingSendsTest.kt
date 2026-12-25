@@ -1,6 +1,13 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -74,6 +81,39 @@ class PendingSendsTest {
         assertTrue(pendingSendsChanged(event("""{"type":"scheduled.changed","conversation_ids":[20]}"""), mine))
         assertFalse(pendingSendsChanged(event("""{"type":"scheduled.changed","conversation_ids":[30]}"""), mine))
         assertTrue(pendingSendsChanged(event("""{"type":"scheduled.changed","next_due_ts":0}"""), mine), "naming none means any")
+    }
+
+    @Test
+    fun aChangeDuringAReadIsReadAfterIt() = runTest {
+        val events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 16)
+        val gate = CompletableDeferred<Unit>()
+        var reads = 0
+        var pending = listOf(list.first { it.id == 2L })
+        val api = Api(object : CoreClient {
+            override val events = events
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                assertEquals("scheduled.list", method)
+                reads++
+                val now = pending
+                gate.await()
+                return MostJson.encodeToJsonElement(now)
+            }
+        })
+        val state = PendingSends(api, this)
+        state.conversationIds = setOf(telegramChat)
+        val following = launch { state.follow() }
+        runCurrent()
+        assertEquals(1, reads)
+
+        // It goes out while the first read is on its way back.
+        pending = emptyList()
+        repeat(3) { assertTrue(events.tryEmit(Json.parseToJsonElement("""{"type":"scheduled.changed","conversation_ids":[10]}""").jsonObject)) }
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(2, reads)
+        assertTrue(state.list.isEmpty(), "still pending: ${state.list}")
+        following.cancel()
     }
 
     @Test

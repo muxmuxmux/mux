@@ -131,7 +131,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | LinkedIn | Y | Y | Y | Y | N | Y | N | Y (search) |
 | Slack | Y | N | N | N | Y (opens chat) | Y | N | Y |
 | Reddit | Y | Y | Y | Y | N | Y | N | N |
-| Matrix | Y | Y | Y | N | Y (opens chat) | Y | Y | N |
+| Matrix | Y | Y | Y | Y (room invitations, read-only) | Y (opens chat) | Y | Y | N |
 | Discord | Y | Y | Y | Y | Y (opens chat) | N | N | N |
 | X | Y | Y | Y | Y | Y (opens chat) | N | N | Y (lookup) |
 | IRC | Y | N | N | N | N | N | Y | N |

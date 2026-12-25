@@ -30,6 +30,9 @@ internal object MacLifecycle {
     fun relaunchDue(lastLaunchMs: Long, nowMs: Long, paused: Boolean, quitting: Boolean = this.quitting): Boolean =
         !paused && !quitting && (lastLaunchMs == 0L || nowMs - lastLaunchMs >= RELAUNCH_INTERVAL_MS)
 
+    /** The pause before the window looks for the host again, after [failures] tries in a row. */
+    fun reconnectDelayMs(failures: Int): Long = if (failures <= 60) 1_000 else 5_000
+
     @Volatile private var stopped = false
 
     /** Asks the host to stop, waiting at most [STOP_WAIT_MS]; any failure is ignored. */

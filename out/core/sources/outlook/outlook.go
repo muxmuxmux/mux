@@ -154,7 +154,9 @@ func postToken(ctx context.Context, base string, form url.Values) (*Token, error
 	}
 	var tr tokenResponse
 	_ = json.Unmarshal(body, &tr)
-	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests ||
+		tr.Error == "temporarily_unavailable" || tr.Error == "server_error" || tr.Error == "" && tr.AccessToken == "" {
+		// Down for now, or the answer is not the token endpoint's own (a proxy's page, for one).
 		return nil, fmt.Errorf("%w: Microsoft answered %d", gmail.ErrAuthUnavailable, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK || tr.AccessToken == "" {

@@ -152,8 +152,11 @@ func SplitPrivate(text string) []string {
 	var out []string
 	for len(text) > MaxPrivateContent {
 		cut := MaxPrivateContent
-		for cut > 0 && !utf8.RuneStart(text[cut]) {
+		for cut > MaxPrivateContent-utf8.UTFMax && !utf8.RuneStart(text[cut]) {
 			cut--
+		}
+		if !utf8.RuneStart(text[cut]) {
+			cut = MaxPrivateContent // not UTF-8: there is no boundary to respect
 		}
 		out = append(out, text[:cut])
 		text = text[cut:]

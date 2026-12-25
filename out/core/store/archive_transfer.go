@@ -296,19 +296,20 @@ var archiveProjectionSQL = []string{
 }
 
 // archiveTimeline selects historical items whose exact source matches a live conversation
-// already admitted to this page. Existing native item IDs take precedence.
+// already admitted to this page. Existing native item IDs take precedence. Both halves of the scope
+// name the items by an indexed column, so a page reads its own chats and not the whole item table.
 func archiveTimeline(conversations string, args []any, profile string) (string, []any) {
 	if profile == "" {
 		profile = GlobalProfile
 	}
-	where := `it.conversation_id IN (` + conversations + `) OR EXISTS (
-		SELECT 1 FROM most_archive_message materialized
+	where := `it.conversation_id IN (` + conversations + `) OR it.id IN (
+		SELECT materialized.item_id FROM most_archive_message materialized
 		JOIN most_current_archive_item original ON original.id=materialized.archive_item_id
 		JOIN most_current_archive_conversation source ON source.id=original.conversation_id
 		JOIN most_current_archive receipt ON receipt.id=source.archive_id
 		JOIN most_account a ON a.id=source.account_id AND a.network=source.network AND a.login_id=source.provider_id
 		JOIN most_conversation target ON target.account_id=a.id AND target.native_id=source.native_id AND target.kind=source.kind
-		WHERE materialized.item_id=it.id AND source.provider_id<>''
+		WHERE source.provider_id<>''
 			AND (receipt.profile_id=? OR ?)
 			AND target.id IN (` + conversations + `)
 			AND NOT EXISTS (SELECT 1 FROM most_item existing WHERE existing.conversation_id=target.id

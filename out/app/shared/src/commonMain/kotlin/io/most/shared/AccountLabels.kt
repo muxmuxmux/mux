@@ -11,8 +11,12 @@ import androidx.compose.runtime.produceState
 /** The logged-in accounts, provided at the app root so rows and headers can name accounts. */
 val LocalAccounts = compositionLocalOf { emptyList<Account>() }
 
-/** What changes the app-wide account list: an account's row or its removal, a Core restart and the archive on show. */
-internal val AppAccountListEvents = setOf("account.changed", "account.removed", "core.ready", "archive.current.changed")
+/**
+ * What changes the app-wide account list: an account's row or its removal, a paired device's accounts, a
+ * Core restart and the archive on show.
+ */
+internal val AppAccountListEvents =
+    setOf("account.changed", "account.removed", "devicesync.changed", "core.ready", "archive.current.changed")
 
 /**
  * Reads the accounts once subscribed and again on each of [AppAccountListEvents]; a read that fails

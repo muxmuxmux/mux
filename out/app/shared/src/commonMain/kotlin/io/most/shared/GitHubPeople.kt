@@ -101,10 +101,11 @@ fun githubPeopleStatus(v: GitHubPeopleView, now: Long = nowMillis()): String {
 /** "7m", "45s", "1h 5m": how long until the pass's next step. */
 fun waitWords(ms: Long): String {
     val s = (ms + 999) / 1000
+    val m = (s + 59) / 60
     return when {
-        s >= 3600 -> "${s / 3600}h ${(s % 3600 + 59) / 60}m"
-        s >= 60 -> "${(s + 59) / 60}m"
-        else -> "${s}s"
+        s < 60 -> "${s}s"
+        m < 60 -> "${m}m"
+        else -> "${m / 60}h ${m % 60}m"
     }
 }
 
@@ -187,8 +188,12 @@ fun githubProfileRows(p: GitHubProfile?): List<String> {
         p.location.ifBlank { null }?.let { "Lives in $it" },
         p.blog.ifBlank { null },
         p.twitter.ifBlank { null }?.let { "X: @$it" },
-    ) + p.social.filter { it.url.isNotBlank() && !it.url.contains("twitter.com") && !it.url.contains("x.com") }.map { it.url }
+    ) + p.social.filter { it.url.isNotBlank() && !isXProfileUrl(it.url) }.map { it.url }
 }
+
+/** Whether [url] is on X, whose account has its own row; not a site whose name only ends the same. */
+private fun isXProfileUrl(url: String): Boolean =
+    url.trim().substringAfter("://").substringBefore('/').lowercase().removePrefix("www.").removePrefix("mobile.") in setOf("x.com", "twitter.com")
 
 /** The profile's GitHub block (graph.md "GitHub"), in About; absent while Graph or its source is off. */
 @Composable

@@ -21,7 +21,8 @@ func (c *Core) personMultiSendFailures() ([]store.PersonMultiSendFailure, error)
 		if !checked {
 			lanes = map[int64]*store.BroadcastRecipient{}
 			byDispatch[candidate.ID] = lanes
-			current, err := c.Store.GetPersonMultiSend(ctx, owner, store.TimelineQuery{})
+			// A snapshot read: on the shared pool it would wait for and hold the write gate.
+			current, err := c.reads.GetPersonMultiSend(ctx, owner, store.TimelineQuery{})
 			if err != nil {
 				return nil, err
 			}

@@ -283,3 +283,31 @@ func TestSlackStatusReadsOnlyVerifiedDirectPeer(t *testing.T) {
 		}
 	}
 }
+
+// TestSlackStatusAheadOfThePhoneClock keeps a live status whose time is ahead of the phone's clock,
+// as of now, and the time of one behind it; a time that can't be read is refused.
+func TestSlackStatusAheadOfThePhoneClock(t *testing.T) {
+	now := time.UnixMilli(1_700_000_000_000)
+	client := &slack.SlackClient{TeamID: "T1", UserID: "U0"}
+	user := slackgo.User{ID: "U1", TeamID: "T1", Profile: slackgo.UserProfile{StatusText: "At lunch"}}
+	for ts, want := range map[string]time.Time{
+		"1700000002.000100": now,
+		"1699999990.000000": now.Add(-10 * time.Second),
+		"":                  now,
+		"0":                 {},
+		"soon":              {},
+		"NaN":               {},
+	} {
+		var got []ProfileAboutEvent
+		publishSlackStatus(func(e ProfileAboutEvent) { got = append(got, e) }, client, user, ts, now)
+		if want.IsZero() {
+			if len(got) != 0 {
+				t.Errorf("a status at %q was kept: %+v", ts, got)
+			}
+			continue
+		}
+		if len(got) != 1 || !got[0].Updated.Equal(want) || got[0].Text != "At lunch" {
+			t.Errorf("a status at %q = %+v, want it as of %v", ts, got, want)
+		}
+	}
+}

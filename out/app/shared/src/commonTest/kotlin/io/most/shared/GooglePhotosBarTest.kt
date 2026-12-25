@@ -3,6 +3,7 @@ package io.most.shared
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
@@ -126,6 +127,38 @@ class GooglePhotosBarTest {
             assertEquals(2, GPhotosState.status.value?.waiting)
         } finally {
             AppForeground.set(true)
+            following.cancel()
+            GPhotosState.status.value = before
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anExportEmailRightAfterAnotherMessageIsStillFound() = runTest {
+        val pushed = MutableSharedFlow<JsonObject>()
+        var reads = 0
+        val api = Api(object : CoreClient {
+            override val events = pushed
+            override suspend fun call(method: String, params: JsonObject): JsonElement =
+                MostJson.encodeToJsonElement(GPhotosStatus.serializer(), GPhotosStatus(waiting = ++reads))
+        })
+        val before = GPhotosState.status.value
+        val following = launch { followGPhotosStatus(api) }
+        try {
+            runCurrent()
+            assertEquals(1, reads)
+            repeat(3) {
+                pushed.emit(buildJsonObject { put("type", "item.added") })
+                runCurrent()
+            }
+            assertEquals(2, reads, "the first message reads at once, the rest wait")
+            advanceTimeBy(15_000)
+            runCurrent()
+            assertEquals(3, reads, "the messages after it share one later read")
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(3, reads)
+        } finally {
             following.cancel()
             GPhotosState.status.value = before
         }

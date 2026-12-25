@@ -46,6 +46,22 @@ func (s *sink) QuietIncoming(ctx context.Context, item *store.Item) {
 	}
 }
 
+// sinkBackground runs fn off the caller's goroutine as work Shutdown waits for. Once the core is
+// stopping it runs nothing.
+func (c *Core) sinkBackground(fn func()) {
+	c.receiptWorkMu.Lock()
+	if c.ctx.Err() != nil {
+		c.receiptWorkMu.Unlock()
+		return
+	}
+	c.receiptWork.Add(1)
+	c.receiptWorkMu.Unlock()
+	go func() {
+		defer c.receiptWork.Done()
+		fn()
+	}()
+}
+
 func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	c := s.core()
 	if it.Kind == "call" || it.FromMe && (it.Kind == "message" || it.Kind == "email") {
@@ -83,7 +99,7 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	}
 	if notify && !it.FromMe {
 		// The mux assistant rules see committed live items only (mux-ai.md "Event path").
-		go c.muxAIEvaluate(it, conv, notify)
+		c.sinkBackground(func() { c.muxAIEvaluate(it, conv, notify) })
 		if err := c.enqueueAnalyzerItem(ctx, it, conv, false); err != nil {
 			c.log.Warn().Msg("Analyzer could not queue a live item")
 		}
@@ -173,7 +189,7 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	}
 	// Each message the user sends updates the reply bank once (suggested-replies.md).
 	if it.FromMe && it.Kind == "message" && it.RelationType == "" {
-		go c.noteSentItem(it)
+		c.sinkBackground(func() { c.noteSentItem(it) })
 	}
 	if call != nil {
 		evt["call"] = call

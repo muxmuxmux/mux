@@ -77,6 +77,8 @@ type link struct {
 	pongs    map[string]chan struct{}
 	waiters  map[string]chan *ircevent.Batch
 	pingSeq  int
+	// silent is the connection that left its last keepalive unanswered.
+	silent *ircevent.Connection
 }
 
 // pendingSend is a line the user sent, waiting for its echo.
@@ -418,6 +420,16 @@ func (l *link) snapshot() (linkState, string) {
 func (l *link) current() *ircevent.Connection {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.conn
+}
+
+// unanswered returns the connection if it left its last keepalive unanswered.
+func (l *link) unanswered() *ircevent.Connection {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.silent != l.conn {
+		return nil
+	}
 	return l.conn
 }
 
@@ -1009,6 +1021,13 @@ func (l *link) ping(ctx context.Context) (checked, answered bool) {
 	if conn == nil {
 		return false, false
 	}
+	defer func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.silent = nil; !answered {
+			l.silent = conn
+		}
+	}()
 	l.mu.Lock()
 	l.pingSeq++
 	token := "most-" + strconv.Itoa(l.pingSeq) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)

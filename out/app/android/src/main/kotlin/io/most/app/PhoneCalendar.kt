@@ -226,6 +226,8 @@ object PhoneCalendar {
     }
 
     private fun reportState(state: String, message: String) {
+        // The next read clears this state, so it is sent also when the calendar did not change.
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(HASH).apply()
         AndroidCore.callBlocking("calendar.device_state", buildJsonObject {
             put("network", "androidcalendar"); put("state", state); put("message", message)
         })
@@ -237,16 +239,19 @@ object PhoneCalendar {
     private fun localMidnight(utcMs: Long): Long =
         Instant.ofEpochMilli(utcMs).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
+    /** The core removes what a read leaves out, so a provider that does not answer is an error, never an empty calendar. */
+    private fun answered(cursor: Cursor?): Cursor = cursor ?: error("Calendar provider returned no cursor")
+
     /** Reads the calendars, the instances in [start, end), and their attendees and reminders. */
     private fun read(start: Long, end: Long): Map<String, JsonElement> {
         val cr = app.contentResolver
         val calendars = ArrayList<JsonObject>()
-        cr.query(CalendarContract.Calendars.CONTENT_URI, arrayOf(
+        answered(cr.query(CalendarContract.Calendars.CONTENT_URI, arrayOf(
             CalendarContract.Calendars._ID, CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE,
             CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CalendarContract.Calendars.CALENDAR_COLOR,
             CalendarContract.Calendars.OWNER_ACCOUNT, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
             CalendarContract.Calendars.VISIBLE,
-        ), null, null, CalendarContract.Calendars._ID)?.use { c ->
+        ), null, null, CalendarContract.Calendars._ID)).use { c ->
             while (c.moveToNext()) {
                 calendars += buildJsonObject {
                     put("id", c.getLong(0).toString())
@@ -263,14 +268,14 @@ object PhoneCalendar {
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
             ContentUris.appendId(it, start); ContentUris.appendId(it, end)
         }.build()
-        cr.query(uri, arrayOf(
+        answered(cr.query(uri, arrayOf(
             CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
             CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.TITLE, CalendarContract.Instances.EVENT_LOCATION,
             CalendarContract.Instances.DESCRIPTION, CalendarContract.Instances.CALENDAR_ID, CalendarContract.Instances.ORGANIZER,
             CalendarContract.Instances.STATUS, CalendarContract.Instances.SELF_ATTENDEE_STATUS, CalendarContract.Instances.ORIGINAL_ID,
             CalendarContract.Instances.RRULE, CalendarContract.Instances.UID_2445, CalendarContract.Instances.EVENT_TIMEZONE,
             CalendarContract.Instances.DTSTART, CalendarContract.Instances.RDATE,
-        ), null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
+        ), null, null, "${CalendarContract.Instances.BEGIN} ASC")).use { c ->
             while (c.moveToNext()) {
                 val eventId = c.getLong(0)
                 val originalId = if (c.isNull(11)) null else c.getLong(11)
@@ -302,11 +307,11 @@ object PhoneCalendar {
         val reminders = HashMap<Long, ArrayList<Int>>()
         for (chunk in eventIds.chunked(200)) {
             val inList = chunk.joinToString(",")
-            cr.query(CalendarContract.Attendees.CONTENT_URI, arrayOf(
+            answered(cr.query(CalendarContract.Attendees.CONTENT_URI, arrayOf(
                 CalendarContract.Attendees.EVENT_ID, CalendarContract.Attendees.ATTENDEE_NAME, CalendarContract.Attendees.ATTENDEE_EMAIL,
                 CalendarContract.Attendees.ATTENDEE_RELATIONSHIP, CalendarContract.Attendees.ATTENDEE_STATUS,
                 CalendarContract.Attendees.ATTENDEE_TYPE,
-            ), "${CalendarContract.Attendees.EVENT_ID} IN ($inList)", null, null)?.use { c ->
+            ), "${CalendarContract.Attendees.EVENT_ID} IN ($inList)", null, null)).use { c ->
                 while (c.moveToNext()) {
                     attendees.getOrPut(c.getLong(0)) { ArrayList() } += buildJsonObject {
                         put("name", c.str(1)); put("email", c.str(2)); put("status", c.getInt(4))
@@ -315,9 +320,9 @@ object PhoneCalendar {
                     }
                 }
             }
-            cr.query(CalendarContract.Reminders.CONTENT_URI, arrayOf(
+            answered(cr.query(CalendarContract.Reminders.CONTENT_URI, arrayOf(
                 CalendarContract.Reminders.EVENT_ID, CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD,
-            ), "${CalendarContract.Reminders.EVENT_ID} IN ($inList)", null, null)?.use { c ->
+            ), "${CalendarContract.Reminders.EVENT_ID} IN ($inList)", null, null)).use { c ->
                 while (c.moveToNext()) {
                     val method = c.getInt(2)
                     val minutes = c.getInt(1)

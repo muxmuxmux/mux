@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -61,8 +62,8 @@ internal fun rememberLocalSendChatState(api: Api, conversationId: Long, profileI
                     LocalSendChatState()
                 }
             }
-            refresh()
-            api.client.events.collect { event ->
+            // The first read starts once events are subscribed, so an offer that arrives during it is read after it.
+            api.client.events.onSubscription { refresh() }.collect { event ->
                 if (event.type() in setOf("localsend.state", "profiles.changed", "core.ready") ||
                     localsendOfferOf(event)?.conversation_id == conversationId ||
                     localsendTransferOf(event)?.conversation_id == conversationId ||

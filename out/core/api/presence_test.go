@@ -175,3 +175,144 @@ func TestPresenceAnnouncesContactOnlineAgainAfterExpiry(t *testing.T) {
 		t.Fatalf("online = %+v", got)
 	}
 }
+
+// TestPresenceAnnouncesARowReachingItsExpiry covers chat-networks.md "Contact presence": a row
+// counts until its expiry, and the tier is told when one lapses without a newer row.
+func TestPresenceAnnouncesARowReachingItsExpiry(t *testing.T) {
+	start := time.Now()
+	var elapsed atomic.Int64
+	c, events := newBareCoreWith(t, func() time.Time { return start.Add(time.Duration(elapsed.Load())) }, nil)
+	ctx := context.Background()
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "messenger:m", Kind: "chat", Network: "messenger"}); err != nil {
+		t.Fatal(err)
+	}
+	presencePerson(t, c, "Bob", "messenger", "1001")
+	dan := presencePerson(t, c, "Dan", "messenger", "1002")
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "m"}}
+	c.onContactPresence(networks.ContactPresenceEvent{Network: "messenger", Login: login, Contacts: []networks.ContactPresence{
+		{NativeID: "1001", Online: true, Expires: start.Add(time.Minute)},
+		{NativeID: "1002", Online: true, Expires: start.Add(5 * time.Minute)}}})
+	announced := func() int {
+		n := 0
+		for _, evt := range events() {
+			if evt["type"] == "presence.changed" {
+				n++
+			}
+		}
+		return n
+	}
+	timerAt := func() int64 {
+		c.presenceMu.Lock()
+		defer c.presenceMu.Unlock()
+		return c.presence.expiryAt
+	}
+	read := func() []onlineContact {
+		t.Helper()
+		var out []onlineContact
+		if err := json.Unmarshal(call(t, c, "presence.online", map[string]any{"profile_id": ""}), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if announced() != 1 || timerAt() != start.Add(time.Minute).UnixMilli() {
+		t.Fatalf("after the first rows: %d changes, timer at %d", announced(), timerAt())
+	}
+	// A pass before any row's time announces nothing and keeps waiting for the earliest row.
+	elapsed.Store(int64(30 * time.Second))
+	c.presenceExpired()
+	if announced() != 1 || len(read()) != 2 || timerAt() != start.Add(time.Minute).UnixMilli() {
+		t.Fatalf("an early pass: %d changes, online %+v, timer at %d", announced(), read(), timerAt())
+	}
+	elapsed.Store(int64(2 * time.Minute))
+	c.presenceExpired()
+	if got := read(); announced() != 2 || len(got) != 1 || got[0].PersonID != dan {
+		t.Fatalf("after Bob's row lapsed: %d changes, online %+v", announced(), got)
+	}
+	if timerAt() != start.Add(5*time.Minute).UnixMilli() {
+		t.Fatalf("the timer did not move to the next row: %d", timerAt())
+	}
+	// The network's own offline row for a contact already announced changes nothing.
+	c.onContactPresence(networks.ContactPresenceEvent{Network: "messenger", Login: login, Contacts: []networks.ContactPresence{{NativeID: "1001"}}})
+	if announced() != 2 {
+		t.Fatalf("an offline row after the lapse announced %d changes", announced())
+	}
+	elapsed.Store(int64(6 * time.Minute))
+	c.presenceExpired()
+	if announced() != 3 || len(read()) != 0 || timerAt() != 0 {
+		t.Fatalf("after the last row lapsed: %d changes, online %+v, timer at %d", announced(), read(), timerAt())
+	}
+	c.presenceExpired()
+	if announced() != 3 {
+		t.Fatalf("a pass with no rows announced %d changes", announced())
+	}
+}
+
+// TestPresenceNewRowAnnouncesAnEarlierLapse: a Go timer stops while the phone sleeps, so another
+// contact's row can arrive after a row lapsed and before the timer fires. The lapse is still announced.
+func TestPresenceNewRowAnnouncesAnEarlierLapse(t *testing.T) {
+	start := time.Now()
+	var elapsed atomic.Int64
+	c, events := newBareCoreWith(t, func() time.Time { return start.Add(time.Duration(elapsed.Load())) }, nil)
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "m"}}
+	online := func(native string, until time.Duration) {
+		c.onContactPresence(networks.ContactPresenceEvent{Network: "messenger", Login: login, Contacts: []networks.ContactPresence{
+			{NativeID: native, Online: true, Expires: start.Add(until)}}})
+	}
+	announced := func() int {
+		n := 0
+		for _, evt := range events() {
+			if evt["type"] == "presence.changed" {
+				n++
+			}
+		}
+		return n
+	}
+	online("1001", 10*time.Minute)
+	online("1002", time.Hour)
+	if announced() != 2 {
+		t.Fatalf("two contacts online announced %d changes", announced())
+	}
+	elapsed.Store(int64(20 * time.Minute))
+	online("1002", 2*time.Hour)
+	if announced() != 3 {
+		t.Fatalf("a renewed row after another lapsed: %d changes", announced())
+	}
+	online("1002", 3*time.Hour)
+	if announced() != 3 {
+		t.Fatalf("the lapse was announced again: %d changes", announced())
+	}
+}
+
+// TestPresenceExpiryTimerFires: the timer itself reports the lapse, with no other event.
+func TestPresenceExpiryTimerFires(t *testing.T) {
+	start := time.Now()
+	var elapsed atomic.Int64
+	c, events := newBareCoreWith(t, func() time.Time { return start.Add(time.Duration(elapsed.Load())) }, nil)
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "m"}}
+	c.onContactPresence(networks.ContactPresenceEvent{Network: "messenger", Login: login, Contacts: []networks.ContactPresence{
+		{NativeID: "1001", Online: true, Expires: start.Add(20 * time.Millisecond)}}})
+	// The clock passes the row's time; a pass that ran before this found nothing and set itself again.
+	elapsed.Store(int64(time.Second))
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		n := 0
+		for _, evt := range events() {
+			if evt["type"] == "presence.changed" {
+				n++
+			}
+		}
+		if n == 2 {
+			break
+		}
+		if n > 2 || time.Now().After(deadline) {
+			t.Fatalf("the expiry timer announced %d changes", n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	c.presenceMu.Lock()
+	left, at := len(c.presence.accounts["messenger:m"]), c.presence.expiryAt
+	c.presenceMu.Unlock()
+	if left != 0 || at != 0 {
+		t.Fatalf("after the timer: %d rows, timer at %d", left, at)
+	}
+}

@@ -233,6 +233,9 @@ func (s *Store) ReplaceRequests(ctx context.Context, accountID string, kinds []s
 			}
 		}
 		rows.Close()
+		if err = rows.Err(); err != nil {
+			return nil, false, err
+		}
 		for _, id := range gone {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM most_request WHERE id = ?`, id); err != nil {
 				return nil, false, err

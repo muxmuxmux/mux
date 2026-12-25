@@ -198,12 +198,11 @@ internal fun MentionField(
             candidates = try { api.mentionCandidates(scope) }
             catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         }
-        load()
-        api.client.events.collect { event ->
+        api.client.refreshOnEvents({ event ->
             val conversation = event["conversation"] as? JsonObject
-            if (event.type() == "core.ready" ||
-                event.type() == "conversation.changed" && conversation?.long("id") == scope.conversationId) load()
-        }
+            event.type() == "core.ready" ||
+                event.type() == "conversation.changed" && conversation?.long("id") == scope.conversationId
+        }) { load() }
     }
     val choices = remember(candidates, token?.search) {
         token?.let { filterMentionCandidates(candidates, it.search) }.orEmpty()

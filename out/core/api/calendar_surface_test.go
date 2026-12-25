@@ -72,9 +72,7 @@ func TestCalendarSurfacesAtAlertsAndStart(t *testing.T) {
 	}
 
 	// Both of today's alerts are due: each posts a reminder.
-	if err = c.Store.SetPref(ctx, devicecalendar.PrefScope, "reminded_until", itoa64(start-11*minute)); err != nil {
-		t.Fatal(err)
-	}
+	setReminderMark(t, c, start-11*minute)
 	c.fireCalendar()
 	var minutes []float64
 	for _, e := range events() {

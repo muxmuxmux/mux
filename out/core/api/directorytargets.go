@@ -308,10 +308,18 @@ func (c *Core) directoryReady(accountID string) bool {
 		return false
 	}
 	cut := time.Now().Add(-2 * time.Minute).UnixMilli()
-	var recent int
-	_ = c.Store.DB.QueryRowContext(c.ctx, `SELECT COUNT(*) FROM most_item WHERE account_id = ? AND from_me = 1 AND ts > ?`, accountID, cut).Scan(&recent)
-	return recent == 0
+	var recent bool
+	err := c.Store.DB.QueryRowContext(c.ctx, directoryRecentSendSQL, accountID, cut).Scan(&recent)
+	return err == nil && !recent
 }
+
+// directoryRecentSendSQL reports whether the user sent anything on an account after a time. It
+// looks at the newest items of each of the account's conversations, an index lookup each: an item
+// has its conversation's account, and the only index on an item's own account leads through every
+// item the account has.
+const directoryRecentSendSQL = `SELECT EXISTS (SELECT 1 FROM most_conversation c
+	CROSS JOIN most_item it ON it.conversation_id = c.id
+	WHERE c.account_id = ? AND it.ts > ? AND it.from_me = 1)`
 
 // noteConnected remembers when an account last became connected.
 func (c *Core) noteConnected(accountID string, connected bool) {

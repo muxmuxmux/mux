@@ -91,6 +91,27 @@ func TestNearbyScreenOff(t *testing.T) {
 	}
 }
 
+// TestNearbyMacDisplayOff: a Mac's sleeping display leaves nearby features on while the app is open;
+// quitting the app still ends them after the grace.
+func TestNearbyMacDisplayOff(t *testing.T) {
+	clock := newTestClock(time.Date(2031, 3, 4, 14, 0, 0, 0, time.UTC))
+	c, _ := newBareCoreWith(t, clock.Now, time.UTC)
+	c.cfg.MacHost = true
+	call(t, c, "app.visible", map[string]bool{"visible": true})
+	call(t, c, "device.state", map[string]any{"screen_on": false, "network": "wifi", "reason": "screen_off"})
+	clock.Advance(time.Hour)
+	c.nearbyCheck()
+	if !c.nearbyOn() {
+		t.Fatal("a sleeping display stopped nearby features")
+	}
+	call(t, c, "app.visible", map[string]bool{"visible": false})
+	clock.Advance(3*time.Minute + time.Second)
+	c.nearbyCheck()
+	if c.nearbyOn() {
+		t.Fatal("still on after the app closed")
+	}
+}
+
 // TestNearbyGraceOff: with the setting Off, leaving stops at once; a changed grace applies to a
 // running one.
 func TestNearbyGraceOff(t *testing.T) {

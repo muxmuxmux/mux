@@ -56,7 +56,7 @@ const joinedGroupReadUsersSQL = `
 	JOIN most_mx_state owner ON owner.room_id = c.native_id AND owner.type = 'm.room.member' AND owner.state_key = ?
 	JOIN most_mx_state reader ON reader.room_id = c.native_id AND reader.type = 'm.room.member' AND reader.state_key = i.mxid`
 
-const visibleReadIdentitySQL = `i.network = a.network AND i.native_id <> COALESCE(a.login_id, '')
+const visibleReadIdentitySQL = `+i.network = a.network AND i.native_id <> COALESCE(a.login_id, '')
 	AND NOT EXISTS (SELECT 1 FROM most_request_chat req WHERE req.conversation_id = c.id)
 	AND NOT EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_person p ON p.id = pi.person_id
 		WHERE pi.identity_id = i.id AND p.is_self = 1)
@@ -113,7 +113,7 @@ func (s *Store) GroupReadPositions(ctx context.Context, convIDs []int64, ownerMX
 		FROM most_group_read_position p JOIN most_conversation c ON c.id = p.conversation_id
 		JOIN most_account a ON a.id = c.account_id
 		JOIN most_item it ON it.id = p.item_id AND it.native_id = p.item_native_id
-			AND it.conversation_id = c.id AND it.account_id = c.account_id
+			AND it.conversation_id = c.id AND +it.account_id = c.account_id
 		JOIN most_identity i ON i.id = p.reader_identity_id`+joinedGroupReadUsersSQL+readPersonPhotoJoin+`
 		WHERE c.id IN (SELECT value FROM json_each(?)) AND it.kind = 'message'
 			AND `+searchableItemSQL+` AND `+visibleGroupReadUsersSQL+`

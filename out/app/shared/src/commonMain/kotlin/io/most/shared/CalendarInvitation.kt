@@ -21,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -69,8 +68,7 @@ internal fun EmailCalendarInvitations(api: Api, item: Item) {
                 emptyList<InvitationCard>()
             }
         }
-        load()
-        api.client.events.filter { it.isInvitationChange() }.collect { load() }
+        api.client.refreshOnEvents({ it.isInvitationChange() }) { load() }
     }
     val invites = cards
     if (invites.isNullOrEmpty()) {
@@ -102,8 +100,7 @@ internal fun MatchedCalendarInvitation(api: Api, event: CalendarOccurrence) {
                 null
             }
         }
-        load()
-        api.client.events.filter { it.isInvitationChange() }.collect { load() }
+        api.client.refreshOnEvents({ it.isInvitationChange() }) { load() }
     }
     card?.let { InvitationActions(api, it, showDetails = false) }
 }

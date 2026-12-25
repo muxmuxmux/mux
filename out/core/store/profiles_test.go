@@ -194,6 +194,51 @@ func TestProfileMembershipAndScopedRows(t *testing.T) {
 	}
 }
 
+// A profile change that cannot finish leaves the thread where it was, instead of losing its old place
+// before the new one is stored.
+func TestProfileChangesAreAllOrNothing(t *testing.T) {
+	ctx := context.Background()
+	f := newProfileFixture(t)
+	s := f.s
+	pid := PersonThreadID(f.person)
+	work, err := s.CreateProfile(ctx, "Work", "briefcase", "blue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	personal, err := s.CreateProfile(ctx, "Personal", "house", "green")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.AssignThread(ctx, pid, work.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ExcludeThread(ctx, pid, personal.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(`CREATE TRIGGER member_insert_fails BEFORE INSERT ON most_profile_member
+		BEGIN SELECT RAISE(ABORT, 'no space'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		run  func() error
+	}{
+		{"assign", func() error { return s.AssignThread(ctx, pid, personal.ID) }},
+		{"exclude", func() error { return s.ExcludeThread(ctx, pid, work.ID, true) }},
+		{"reanchor", func() error {
+			return s.ReanchorProfileKeys(ctx, map[string]bool{PersonPinKey("whatsapp", "4917"): true}, PersonPinKey("whatsapp", "4918"))
+		}},
+	} {
+		if err := c.run(); err == nil {
+			t.Fatalf("%s: the failed write was not reported", c.name)
+		}
+		tp, err := s.ProfilesOfThread(ctx, pid)
+		if err != nil || tp.Assigned != work.ID || len(tp.Excluded) != 1 || tp.Excluded[0] != personal.ID {
+			t.Fatalf("%s: of thread = %+v, %v; want still assigned to Work and excluded from Personal", c.name, tp, err)
+		}
+	}
+}
+
 func (f *curatedFixture) nadjaIdentity(t *testing.T) int64 {
 	t.Helper()
 	var id int64

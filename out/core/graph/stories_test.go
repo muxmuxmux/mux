@@ -653,3 +653,25 @@ func TestGitHubStatusStripFollowsAccountSourceAndExpiry(t *testing.T) {
 		t.Fatalf("expired status shown: %+v, %v", rings, err)
 	}
 }
+
+// TestTelegramBirthdayReturnsToAnEarlierValue: a birthday whose year was hidden and is shown again
+// is the one Telegram gives now, not the one before.
+func TestTelegramBirthdayReturnsToAnEarlierValue(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "engaged", "telegram/101")
+	f.on()
+	for i, tc := range []struct {
+		year int
+		line string
+	}{{1990, "Birthday · turns 36"}, {0, "Birthday"}, {1990, "Birthday · turns 36"}} {
+		if changed, err := f.g.IngestTelegramBirthdays(f.ctx, "telegram:1", []TelegramBirthdayIn{{UserID: 101, Day: 25, Month: 11, Year: tc.year}}); err != nil || !changed {
+			t.Fatalf("poll %d: changed %v, %v", i, changed, err)
+		}
+		if cards := f.cards(KindBirthday); len(cards) != 1 || cards[0].Line != tc.line {
+			t.Fatalf("poll %d: %+v", i, cards)
+		}
+	}
+	if changed, err := f.g.IngestTelegramBirthdays(f.ctx, "telegram:1", []TelegramBirthdayIn{{UserID: 101, Day: 25, Month: 11, Year: 1990}}); err != nil || changed {
+		t.Fatalf("an unchanged birthday: changed %v, %v", changed, err)
+	}
+}

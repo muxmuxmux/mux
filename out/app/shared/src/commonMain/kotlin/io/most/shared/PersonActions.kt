@@ -177,7 +177,9 @@ class PersonActions(
         val err = runAction { api.setPersonMark(personId, MarkHidden, true) }
         changed()
         if (err != null) notify(err, null) else notify("Hid ${name.ifBlank { "this person" }}") {
-            api.setPersonMark(personId, MarkHidden, false); changed()
+            val failed = runAction { api.setPersonMark(personId, MarkHidden, false) }
+            changed()
+            if (failed != null) notify(failed, null)
         }
     }
 

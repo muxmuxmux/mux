@@ -22,6 +22,8 @@ type connectTestClient struct {
 	added []networkid.UserID
 	state string
 	err   error
+	// onState runs once, after the next ConnectionState call has read the state it answers.
+	onState func()
 }
 
 func (*connectTestClient) IsLoggedIn() bool { return true }
@@ -40,7 +42,12 @@ func (c *connectTestClient) AddConnection(_ context.Context, id networkid.UserID
 	return c.err
 }
 func (c *connectTestClient) ConnectionState(context.Context, networkid.UserID) (string, error) {
-	return c.state, nil
+	state := c.state
+	if hook := c.onState; hook != nil {
+		c.onState = nil
+		hook()
+	}
+	return state, nil
 }
 
 // The Connect row offers the network's add only on an account that knows the person, shows the
@@ -125,8 +132,14 @@ func testConnectRow(t *testing.T, network string) {
 		return callErr(c, "person.connect", map[string]any{"person_id": person, "profile_id": store.EverythingProfile,
 			"network": network, "account_id": account, "identity_id": alice})
 	}
+	// A second tap while the first is still reading the person's state sends nothing.
+	var second string
+	client.onState = func() { second = connect() }
 	if got := connect(); got != "" {
 		t.Fatalf("connect failed: %s", got)
+	}
+	if !strings.Contains(second, "another action") {
+		t.Fatalf("a second tap during the first: %q", second)
 	}
 	if len(client.added) != 1 || client.added[0] != "fixture-alice" {
 		t.Fatalf("connector calls = %v", client.added)
@@ -150,6 +163,76 @@ func testConnectRow(t *testing.T, network string) {
 	client.state = ""
 	if add = find(ConnectAdd); add == nil || add.State == "" {
 		t.Fatalf("a directory contact still offers the add: %+v", add)
+	}
+}
+
+// An account whose own session is not signed in offers no add, and its add never goes out through
+// another signed-in account of the network (safety.md "Person actions on a network").
+func TestConnectNeverAddsThroughAnotherAccount(t *testing.T) {
+	const network = "xmpp"
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	n, err := networks.Get(network)
+	if err != nil {
+		t.Skipf("%s unavailable in this test build", network)
+	}
+	c.mu.Lock()
+	c.bridges[network] = &bridgeHandle{net: n}
+	c.mu.Unlock()
+	if err := c.startBridge(network); err != nil {
+		t.Fatal(err)
+	}
+	h, err := c.bridge(network)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := h.br.GetUserByMXID(ctx, localmx.OwnerMXID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the other account has a session; the account that knows Alice has none.
+	other := &connectTestClient{}
+	if _, err = owner.NewLogin(ctx, &database.UserLogin{ID: "fixture-other"}, &bridgev2.NewLoginParams{
+		LoadUserLogin: func(_ context.Context, login *bridgev2.UserLogin) error { login.Client = other; return nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	away := localmx.AccountID(network, "fixture-away")
+	for _, login := range []string{"fixture-away", "fixture-other"} {
+		if err = c.Store.UpsertAccount(ctx, &store.Account{ID: localmx.AccountID(network, networkid.UserLoginID(login)), Kind: "chat",
+			Network: network, BridgeID: network, LoginID: login, State: "CONNECTED"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alice, _, err := c.Store.EnsureIdentity(ctx, network, "fixture-alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.AddIdentitySource(ctx, alice, away, store.OriginSearch, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := c.Store.DB.Exec(`INSERT INTO most_person (display_name) VALUES ('Alice Example')`)
+	person, _ := res.LastInsertId()
+	_, _ = c.Store.DB.Exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, person, alice)
+
+	var out struct{ Options []ConnectOption }
+	if err := json.Unmarshal(call(t, c, "person.connect_options", map[string]any{"person_id": person, "profile_id": store.EverythingProfile}), &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range out.Options {
+		if o.Kind == ConnectAdd {
+			t.Fatalf("an account with no session offers the add: %+v", o)
+		}
+	}
+	if got := callErr(c, "person.connect", map[string]any{"person_id": person, "profile_id": store.EverythingProfile,
+		"network": network, "account_id": away, "identity_id": alice}); got == "" {
+		t.Fatal("the add was accepted for an account with no session")
+	}
+	if len(other.added) != 0 {
+		t.Fatalf("another account's session carried the add: %v", other.added)
+	}
+	if actions, err := c.Store.PersonActions(ctx, person); err != nil || len(actions) != 0 {
+		t.Fatalf("history = %+v, %v", actions, err)
 	}
 }
 

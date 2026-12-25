@@ -58,7 +58,8 @@ account outages and loss of the local Mac helper have their existing separate st
 - The one intended exception is **Launch at Login**: with it on, the helper keeps syncing after
   mux quits. Without it, neither runs without the other: while mux runs it starts the helper
   again whenever it cannot reach it, and the helper stops on its own shortly after mux
-  disappears without quitting.
+  disappears without quitting. mux looks for the helper every second for the first minute and
+  every 5 seconds after that; **Retry Connection** looks at once.
 - A small Swift helper provides iMessage, Contacts.framework, the menu bar and the login item.
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - **Settings → Mux AI → Floating Mux AI** opts in to a control inside the main Mux window.
@@ -243,7 +244,9 @@ The local updater follows the reviewed commit in `refs/mux/desktop-release`. Pro
 explicit. The updater does not fetch, build a working tree, or publish an artifact. A user
 LaunchAgent builds and verifies each promoted revision in a disposable detached checkout.
 It stages the verified bundle while mux is open and waits for both the app and its helper
-to exit before atomically swapping `/Applications/mux.app`. The previous verified bundle
+to exit before atomically swapping `/Applications/mux.app`. While it waits, each check only looks
+at whether they are still running. It verifies the installed and staged bundles again once they
+have exited. The previous verified bundle
 is kept in `/Applications/.mux-local-update/rollback.app`. App data and Keychain identifiers
 stay in place. Quit the app and pause the helper to apply a pending build.
 
@@ -640,7 +643,8 @@ release evidence.
     heads-up. A held message is not posted, but is kept in the conversation's notification, so the
     next message that does notify shows it too.
   - A **summary** the core announces is posted as one notification in the profile's stack: "Work · 12
-    messages in 5 chats", with a line per chat. Tapping it opens the hub with that profile active.
+    messages in 5 chats", with a line per chat, the latest first. Tapping it opens the hub with
+    that profile active.
   - Calls keep the "Calls" channel and reminders the "Reminders" channel.
 - The app tells the core the phone's time zone at start and when it changes, for schedules.
 - The core decides which messages notify, the same way for every delivery path (see

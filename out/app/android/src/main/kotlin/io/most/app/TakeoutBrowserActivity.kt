@@ -17,6 +17,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
 import io.most.shared.GPhotosPart
 import io.most.shared.GPhotosStatus
 import io.most.shared.MostJson
@@ -72,6 +73,8 @@ class TakeoutBrowserActivity : ComponentActivity() {
     /** Every part's link read from the export's page, by part index; after Confirm most opens each in turn. */
     private var queue: List<Pair<Int, String>> = emptyList()
     private var current: Pair<Int, String>? = null
+    /** The next part is being chosen, after the progress is read. */
+    private var choosing = false
     /** A download the user started before confirming the account: handed over on Confirm. */
     private var pendingDownload: (() -> Unit)? = null
     /** The number of parts the export's email lists, from the core's status. */
@@ -91,6 +94,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
         "Google Account:",
     )
 
+    /** Reads the progress for the panel, while the browser is on screen. */
     private val poll = object : Runnable {
         override fun run() {
             refreshProgress()
@@ -162,7 +166,16 @@ class TakeoutBrowserActivity : ComponentActivity() {
         })
         // The export belongs to one Google account: the user picks it first.
         web.loadUrl(chooser(links[0]))
+    }
+
+    override fun onStart() {
+        super.onStart()
         if (!state.setup) main.post(poll)
+    }
+
+    override fun onStop() {
+        main.removeCallbacks(poll)
+        super.onStop()
     }
 
     private fun onPage(view: WebView, url: String) {
@@ -413,8 +426,25 @@ class TakeoutBrowserActivity : ComponentActivity() {
         web.loadUrl(chooser(manage ?: links.getOrElse(next) { links[0] }))
     }
 
-    /** Opens the next part not yet handed over or read; the download listener hands it to the core. */
+    /**
+     * Opens the next part not yet handed over or read. Off screen the progress is not polled, so it
+     * is read first: a part the core finished meanwhile is not opened again.
+     */
     private fun openNextPart() {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            choosePart()
+            return
+        }
+        if (choosing) return
+        choosing = true
+        refreshProgress {
+            choosing = false
+            choosePart()
+        }
+    }
+
+    /** Loads the next part's link; the download listener hands it to the core. */
+    private fun choosePart() {
         val done = state.input.parts.filter { it.state == "done" }.map { it.index }.toSet()
         val nextPart = queue.firstOrNull { (i, _) -> i !in state.input.handed && i !in done }
         current = nextPart
@@ -488,19 +518,27 @@ class TakeoutBrowserActivity : ComponentActivity() {
         }
     }
 
-    /** This export's parts as the core reports them: the panel's progress and Details. */
-    private fun refreshProgress() {
+    /**
+     * This export's parts as the core reports them: the panel's progress and Details. [then] runs
+     * on the main thread after them, also when the core did not answer.
+     */
+    private fun refreshProgress(then: () -> Unit = {}) {
         worker.execute {
             val s = runCatching {
                 MostJson.decodeFromJsonElement(GPhotosStatus.serializer(), AndroidCore.callBlocking("gphotos.status", JsonObject(emptyMap())))
-            }.getOrNull() ?: return@execute
+            }.getOrNull()
+            if (s == null) {
+                runOnUiThread { if (!isFinishing && !isDestroyed) then() }
+                return@execute
+            }
             val mine: List<GPhotosPart> = s.parts.filter { it.exportId == exportId }.sortedBy { it.index }
             val listed = s.exports.firstOrNull { it.id == exportId }?.parts ?: 0
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 emailParts = listed
                 state.metered = s.metered && s.settings.wifiOnly
                 state.update { it.copy(parts = mine, total = maxOf(it.total, queue.size, listed)) }
+                then()
             }
         }
     }
@@ -517,7 +555,6 @@ class TakeoutBrowserActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        main.removeCallbacks(poll)
         if (ImportNotification.password != null) {
             ImportNotification.password = null
             ImportNotification.onChanged(this)

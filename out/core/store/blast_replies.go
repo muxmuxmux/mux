@@ -34,15 +34,15 @@ WITH lanes AS (
 			WHEN COALESCE(json_extract(i.payload, '$."m.relates_to".is_falling_back'), 0) = 0
 				THEN COALESCE(json_extract(i.payload, '$."m.relates_to"."m.in_reply_to".event_id'), '')
 			ELSE '' END AS quote
-	FROM lanes lane JOIN most_item i ON i.conversation_id = lane.conversation_id AND i.account_id = lane.account_id
+	FROM lanes lane CROSS JOIN most_item i ON i.conversation_id = lane.conversation_id AND +i.account_id = lane.account_id
 	WHERE i.from_me = 0 AND i.relation_type = '' AND i.kind IN ('message', 'email')
 		AND (?2 = 0 OR i.id = ?2)
 		AND (i.ts >= lane.first_ts OR i.id > lane.first_id)
-		AND NOT EXISTS (SELECT 1 FROM most_item redaction WHERE redaction.relates_to = i.native_id AND redaction.relation_type = 'redaction')
+		AND NOT EXISTS (SELECT 1 FROM most_item redaction WHERE redaction.relates_to = i.native_id AND redaction.relates_to <> '' AND redaction.relation_type = 'redaction')
 ), quote_targets AS (
 	SELECT i.id AS incoming_id, COUNT(*) AS target_count, a.recipient_id, o.native_id
 	FROM candidates i
-	JOIN most_item o ON o.conversation_id = i.conversation_id AND o.account_id = i.account_id
+	JOIN most_item o ON o.conversation_id = i.conversation_id AND +o.account_id = i.account_id
 		AND o.kind = i.kind AND o.relation_type = ''
 	LEFT JOIN most_blast_attempt a ON a.item_native_id = o.native_id
 	WHERE i.quote <> '' AND (CASE WHEN i.kind = 'email' AND json_valid(o.payload)
@@ -67,7 +67,7 @@ WITH lanes AS (
 	UNION ALL
 	SELECT i.id, i.ts, b.group_id, b.blast_id, 'inferred'
 	FROM latest i
-	JOIN most_item o ON o.conversation_id = i.conversation_id AND o.account_id = i.account_id AND o.ts = i.sent_ts
+	CROSS JOIN most_item o ON o.conversation_id = i.conversation_id AND +o.account_id = i.account_id AND o.ts = i.sent_ts
 		AND o.from_me = 1 AND o.relation_type = '' AND o.kind IN ('message', 'email')
 		AND o.send_status IN ('sent', 'delivered', 'read')
 	JOIN most_blast_attempt a ON a.item_native_id = o.native_id
@@ -121,7 +121,7 @@ func (s *Store) RecordHeldBlastNotice(ctx context.Context, itemID, groupID int64
 func (s *Store) HeldBlastCounts(ctx context.Context, from, to, chatStart, emailStart int64) (map[int64][]HeldBlastCount, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.conversation_id, n.group_id, g.name, COUNT(*),
 		SUM(CASE WHEN i.id > g.seen_item_id THEN 1 ELSE 0 END)
-		FROM most_blast_held_notice n JOIN most_item i ON i.id = n.item_id
+		FROM most_blast_held_notice n CROSS JOIN most_item i ON i.id = n.item_id
 		JOIN most_blast_group g ON g.id = n.group_id
 		WHERE i.ts >= ? AND i.ts < ? AND i.ts >= CASE i.kind WHEN 'email' THEN ? ELSE ? END
 		GROUP BY i.conversation_id, n.group_id, g.name`, from, to, emailStart, chatStart)

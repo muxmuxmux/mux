@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
 
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
+	"github.com/emersion/go-imap/utf7"
 	"github.com/emersion/go-message"
 	"github.com/emersion/go-message/mail"
 	"github.com/emersion/go-message/textproto"
@@ -184,12 +186,23 @@ func rawList(v interface{}) []string {
 	return out
 }
 
+// labelList reads X-GM-LABELS, whose names are in modified UTF-7 like the mailbox names LIST gives.
+func labelList(v interface{}) []string {
+	out := rawList(v)
+	for i, l := range out {
+		if name, err := utf7.Encoding.NewDecoder().String(l); err == nil {
+			out[i] = name
+		}
+	}
+	return out
+}
+
 func toMeta(m *imap.Message, mf metaFetch) *meta {
 	out := &meta{uid: m.Uid, seq: m.SeqNum, flags: m.Flags, size: m.Size, date: m.InternalDate}
 	if mf.gmail {
 		out.thrid = rawString(m.Items["X-GM-THRID"])
 		out.msgid = rawString(m.Items["X-GM-MSGID"])
-		out.labels = rawList(m.Items["X-GM-LABELS"])
+		out.labels = labelList(m.Items["X-GM-LABELS"])
 	} else {
 		// No thread IDs or labels: label by the mailbox it was read from.
 		out.msgid = "uid" + strconv.FormatUint(uint64(m.Uid), 10)
@@ -230,6 +243,50 @@ func fetchMeta(c *client.Client, mf metaFetch, byUID bool, set *imap.SeqSet) ([]
 	return out, nil
 }
 
+// maxSetLength keeps a command naming many messages within the 8192 octets a server must accept
+// (RFC 7162, section 4), with room for the rest of the command.
+const maxSetLength = 7600
+
+// seqSets splits UIDs or sequence numbers into sets short enough for one command each.
+func seqSets(nums []uint32) []*imap.SeqSet {
+	nums = slices.Clone(nums)
+	slices.Sort(nums)
+	nums = slices.Compact(nums)
+	var sets []*imap.SeqSet
+	length := 0
+	for i := 0; i < len(nums); {
+		j := i
+		for j+1 < len(nums) && nums[j+1] == nums[j]+1 {
+			j++
+		}
+		n := len(strconv.FormatUint(uint64(nums[i]), 10)) + 1
+		if j > i {
+			n += len(strconv.FormatUint(uint64(nums[j]), 10)) + 1
+		}
+		if len(sets) == 0 || length+n > maxSetLength {
+			sets = append(sets, new(imap.SeqSet))
+			length = 0
+		}
+		sets[len(sets)-1].AddRange(nums[i], nums[j])
+		length += n
+		i = j + 1
+	}
+	return sets
+}
+
+// fetchMetas is fetchMeta for any number of messages.
+func fetchMetas(c *client.Client, mf metaFetch, byUID bool, nums []uint32) ([]*meta, error) {
+	var out []*meta
+	for _, set := range seqSets(nums) {
+		ms, err := fetchMeta(c, mf, byUID, set)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ms...)
+	}
+	return out, nil
+}
+
 func hasFlag(list []string, flag string) bool {
 	for _, f := range list {
 		if f == flag {
@@ -240,7 +297,7 @@ func hasFlag(list []string, flag string) bool {
 }
 
 // sync fetches new messages and, on a full pass, refreshes the flags and labels of recent ones.
-func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
+func (a *Account) sync(ctx context.Context, c *client.Client, full bool) (err error) {
 	st := a.opts.Store
 	mb := c.Mailbox()
 	if mb == nil {
@@ -251,8 +308,6 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 	a.newMail = false
 	expunged := a.expunged
 	a.expunged = false
-	seqs := a.flagSeqs
-	a.flagSeqs = nil
 	a.mu.Unlock()
 
 	validity, err := st.SourceState(ctx, a.opts.AccountID, "uidvalidity")
@@ -332,6 +387,8 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 	tried = append(tried, due...)
 	fresh = append(fresh, retried...)
 	touched := map[int64]bool{}
+	// Later passes skip what this one stored, so its threads are finished however it ends.
+	defer func() { err = a.finishPass(ctx, touched, err) }()
 	if len(fresh) > 0 {
 		if initial {
 			a.setState(ctx, "BACKFILLING", "")
@@ -356,34 +413,24 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			return err
 		}
 	}
-	if !initial {
-		// Flags of the messages just stored are current; refresh the older ones.
-		if full {
-			if err = a.refreshRecentFlags(ctx, c, mb.UidValidity, touched); err != nil {
+	// Flags of the messages just stored are current; refresh those the server announced a change for,
+	// and on a full pass the recent ones.
+	announced, err := fetchMetas(c, a.metaFetch(inboxLabel), false, a.takeFlagSeqs(mb.Messages))
+	if err != nil {
+		return err
+	}
+	if err = a.applyFlags(ctx, announced, mb.UidValidity, touched); err != nil {
+		return err
+	}
+	if !initial && full {
+		if err = a.refreshRecentFlags(ctx, c, mb.UidValidity, touched); err != nil {
+			return err
+		}
+		if time.Since(a.lastAllFlags) > allFlagsRefresh {
+			if err = a.refreshAllFlags(ctx, c, mb.UidValidity, touched); err != nil {
 				return err
 			}
-			if time.Since(a.lastAllFlags) > allFlagsRefresh {
-				if err = a.refreshAllFlags(ctx, c, mb.UidValidity, touched); err != nil {
-					return err
-				}
-				a.lastAllFlags = time.Now()
-			}
-		} else if len(seqs) > 0 {
-			set := new(imap.SeqSet)
-			for _, s := range seqs {
-				if s <= mb.Messages {
-					set.AddNum(s)
-				}
-			}
-			if !set.Empty() {
-				ms, err := fetchMeta(c, a.metaFetch(inboxLabel), false, set)
-				if err != nil {
-					return err
-				}
-				if err = a.applyFlags(ctx, ms, mb.UidValidity, touched); err != nil {
-					return err
-				}
-			}
+			a.lastAllFlags = time.Now()
 		}
 	}
 	if !initial && (full || expunged) {
@@ -391,124 +438,174 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			return err
 		}
 	}
-	return a.finishConversations(ctx, touched)
+	return nil
 }
 
-type readFlags struct {
-	marked  map[string]string
-	pending map[[2]uint32]bool
+// takeFlagSeqs returns the messages the server announced a flag change for, by sequence number, and
+// forgets them.
+func (a *Account) takeFlagSeqs(messages uint32) []uint32 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	seqs := a.flagSeqs
+	a.flagSeqs = nil
+	return slices.DeleteFunc(seqs, func(s uint32) bool { return s > messages })
 }
 
-// localReadFlags is sampled while itemMu is held. A fetched snapshot can predate the actions
-// this session has yet to submit. A saved unread anchor also survives reconnections.
-func (a *Account) localReadFlags(ctx context.Context) (readFlags, error) {
+// localFlags are the user's own changes that a fetched snapshot can predate: the saved unread marks,
+// and the changes this session has yet to submit, by UIDVALIDITY and UID.
+type localFlags struct {
+	marked map[string]string
+	queued map[[2]uint32][]op
+}
+
+// localFlags is sampled while itemMu is held. A saved unread anchor also survives reconnections.
+func (a *Account) localFlags(ctx context.Context) (localFlags, error) {
 	marked, err := a.opts.Store.Prefs(ctx, store.UnreadFromScope)
-	pending := map[[2]uint32]bool{}
+	queued := map[[2]uint32][]op{}
 	a.mu.Lock()
 	for _, ops := range [][]op{a.inFlight, a.pending} {
 		for _, o := range ops {
-			if o.what == "read" || o.what == "unread" {
-				for _, uid := range o.uids {
-					pending[[2]uint32{o.validity, uid}] = o.what == "read"
-				}
+			for _, uid := range o.uids {
+				key := [2]uint32{o.validity, uid}
+				queued[key] = append(queued[key], o)
 			}
 		}
 	}
 	a.mu.Unlock()
-	return readFlags{marked, pending}, err
+	return localFlags{marked, queued}, err
 }
 
-func (f readFlags) seen(it *store.Item, validity, uid uint32, remote bool) bool {
-	if f.marked[strconv.FormatInt(it.ConversationID, 10)] == it.NativeID {
-		return false
+// apply returns a message's flags and labels as the queued changes leave them.
+func (f localFlags) apply(validity, uid uint32, flags, labels []string) ([]string, []string) {
+	for _, o := range f.queued[[2]uint32{validity, uid}] {
+		if o.moveTo != "" {
+			continue
+		}
+		list, change := &flags, without
+		if o.label {
+			list = &labels
+		}
+		if o.add {
+			change = with
+		}
+		*list = change(*list, o.value)
 	}
-	if seen, ok := f.pending[[2]uint32{validity, uid}]; ok {
-		return seen
-	}
-	return remote
+	return flags, labels
+}
+
+// moving reports a message with a queued move out of the mailbox: its item is already as the move
+// leaves it.
+func (f localFlags) moving(validity, uid uint32) bool {
+	return slices.ContainsFunc(f.queued[[2]uint32{validity, uid}], func(o op) bool { return o.moveTo != "" })
+}
+
+// seen is the read state flags give an item.
+func (f localFlags) seen(it *store.Item, flags []string) bool {
+	return f.marked[strconv.FormatInt(it.ConversationID, 10)] != it.NativeID && hasFlag(flags, imap.SeenFlag)
 }
 
 // refreshAllFlags refreshes the flags and labels of every stored message by UID, so messages older
 // than the 30-day window never keep a stale read state (email.md, First sync).
 func (a *Account) refreshAllFlags(ctx context.Context, c *client.Client, validity uint32, touched map[int64]bool) error {
 	st := a.opts.Store
-	rows, err := st.DB.QueryContext(ctx, `SELECT id, CAST(json_extract(payload, '$.uid') AS INTEGER) FROM most_item
-		WHERE account_id = ? AND kind = 'email' AND json_extract(payload, '$.uid_validity') = ? AND json_extract(payload, '$.uid') > 0`,
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, native_id, CAST(json_extract(payload, '$.uid') AS INTEGER),
+			COALESCE(json_extract(payload, '$.seen'), 0), COALESCE(json_extract(payload, '$.starred'), 0), COALESCE(json_extract(payload, '$.labels'), '')
+		FROM most_item WHERE account_id = ? AND kind = 'email' AND json_extract(payload, '$.uid_validity') = ? AND json_extract(payload, '$.uid') > 0`,
 		a.opts.AccountID, validity)
 	if err != nil {
 		return err
 	}
-	byUID := map[uint32]int64{}
-	set := new(imap.SeqSet)
+	// stored is what the store has for one UID, read with its row so that only a message that
+	// differs on the server is loaded.
+	type stored struct {
+		it            store.Item
+		seen, starred bool
+		labels        []string
+	}
+	byUID := map[uint32][]stored{}
+	var uids []uint32
+	labelLists := map[string][]string{}
 	for rows.Next() {
-		var id int64
+		var s stored
 		var uid uint32
-		if err = rows.Scan(&id, &uid); err != nil {
+		var labels string
+		if err = rows.Scan(&s.it.ID, &s.it.ConversationID, &s.it.NativeID, &uid, &s.seen, &s.starred, &labels); err != nil {
 			rows.Close()
 			return err
 		}
-		byUID[uid] = id
-		set.AddNum(uid)
+		list, ok := labelLists[labels]
+		if !ok && labels != "" {
+			if err = json.Unmarshal([]byte(labels), &list); err != nil {
+				rows.Close()
+				return err
+			}
+			labelLists[labels] = list
+		}
+		s.labels = list
+		byUID[uid] = append(byUID[uid], s)
+		uids = append(uids, uid)
 	}
 	rows.Close()
-	if len(byUID) == 0 {
-		return nil
+	if err = rows.Err(); err != nil {
+		return err
 	}
-	ch := make(chan *imap.Message, 64)
-	errc := make(chan error, 1)
-	gm := a.opts.Provider.GmailExtensions
-	go func() {
-		items := []imap.FetchItem{imap.FetchUid, imap.FetchFlags}
-		if gm {
-			items = append(items, "X-GM-LABELS")
-		}
-		errc <- c.UidFetch(set, items, ch)
-	}()
 	type got struct {
 		uid    uint32
 		flags  []string
 		labels []string
 	}
 	var all []got
-	for m := range ch {
-		labels := []string{inboxLabel} // a message the Inbox still has (email.md, Outlook)
-		if gm {
-			labels = rawList(m.Items["X-GM-LABELS"])
-		}
-		all = append(all, got{m.Uid, m.Flags, labels})
+	gm := a.opts.Provider.GmailExtensions
+	items := []imap.FetchItem{imap.FetchUid, imap.FetchFlags}
+	if gm {
+		items = append(items, "X-GM-LABELS")
 	}
-	if err = <-errc; err != nil {
-		return fmt.Errorf("fetch flags: %w", err)
+	for _, set := range seqSets(uids) {
+		ch := make(chan *imap.Message, 64)
+		errc := make(chan error, 1)
+		go func() { errc <- c.UidFetch(set, items, ch) }()
+		for m := range ch {
+			labels := []string{inboxLabel} // a message the Inbox still has (email.md, Outlook)
+			if gm {
+				labels = labelList(m.Items["X-GM-LABELS"])
+			}
+			all = append(all, got{m.Uid, m.Flags, labels})
+		}
+		if err = <-errc; err != nil {
+			return fmt.Errorf("fetch flags: %w", err)
+		}
 	}
 	a.itemMu.Lock()
 	defer a.itemMu.Unlock()
-	local, err := a.localReadFlags(ctx)
+	local, err := a.localFlags(ctx)
 	if err != nil {
 		return err
 	}
 	for _, g := range all {
-		id, ok := byUID[g.uid]
-		if !ok {
-			continue
+		flags, labels := local.apply(validity, g.uid, g.flags, g.labels)
+		starred := hasFlag(flags, imap.FlaggedFlag)
+		for _, s := range byUID[g.uid] {
+			if s.seen == local.seen(&s.it, flags) && s.starred == starred && equalStrings(s.labels, labels) {
+				continue
+			}
+			it, err := st.GetItem(ctx, s.it.ID)
+			if err != nil || it == nil {
+				continue
+			}
+			p, err := DecodePayload(it.Payload)
+			if err != nil || p.UID != g.uid || p.UIDValidity != validity {
+				continue // or it was archived, or got another UID, since its row was read
+			}
+			seen := local.seen(it, flags)
+			if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, labels) {
+				continue
+			}
+			p.Seen, p.Starred, p.Labels = seen, starred, labels
+			if err = a.savePayload(ctx, it, p); err != nil {
+				return err
+			}
+			touched[it.ConversationID] = true
 		}
-		it, err := st.GetItem(ctx, id)
-		if err != nil || it == nil {
-			continue
-		}
-		p, err := DecodePayload(it.Payload)
-		if err != nil {
-			continue
-		}
-		seen := local.seen(it, validity, g.uid, hasFlag(g.flags, imap.SeenFlag) || it.FromMe)
-		starred := hasFlag(g.flags, imap.FlaggedFlag)
-		if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, g.labels) {
-			continue
-		}
-		p.Seen, p.Starred, p.Labels = seen, starred, g.labels
-		if err = a.savePayload(ctx, it, p); err != nil {
-			return err
-		}
-		touched[it.ConversationID] = true
 	}
 	return nil
 }
@@ -520,12 +617,7 @@ func (a *Account) refreshRecentFlags(ctx context.Context, c *client.Client, vali
 	if err != nil {
 		return fmt.Errorf("search: %w", err)
 	}
-	if len(uids) == 0 {
-		return nil
-	}
-	set := new(imap.SeqSet)
-	set.AddNum(uids...)
-	ms, err := fetchMeta(c, a.metaFetch(inboxLabel), true, set)
+	ms, err := fetchMetas(c, a.metaFetch(inboxLabel), true, uids)
 	if err != nil {
 		return err
 	}
@@ -539,11 +631,15 @@ func (a *Account) applyFlags(ctx context.Context, ms []*meta, validity uint32, t
 	}
 	a.itemMu.Lock()
 	defer a.itemMu.Unlock()
-	local, err := a.localReadFlags(ctx)
+	local, err := a.localFlags(ctx)
 	if err != nil {
 		return err
 	}
 	st := a.opts.Store
+	listed := make(map[uint32]bool, len(ms))
+	for _, m := range ms {
+		listed[m.uid] = true
+	}
 	for _, m := range ms {
 		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
 		if err != nil {
@@ -562,12 +658,19 @@ func (a *Account) applyFlags(ctx context.Context, ms []*meta, validity uint32, t
 		if confirmed {
 			touched[it.ConversationID] = true
 		}
-		seen := local.seen(it, validity, m.uid, hasFlag(m.flags, imap.SeenFlag))
-		starred := hasFlag(m.flags, imap.FlaggedFlag)
-		if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, m.labels) && p.UID == m.uid && p.UIDValidity == validity {
+		if p.UIDValidity == validity && p.UID > m.uid && listed[p.UID] {
+			// An older copy of a message the server has more than once: the item follows the newest.
 			continue
 		}
-		p.Seen, p.Starred, p.Labels, p.UID, p.UIDValidity = seen, starred, m.labels, m.uid, validity
+		if local.moving(validity, m.uid) {
+			continue
+		}
+		flags, labels := local.apply(validity, m.uid, m.flags, m.labels)
+		seen, starred := local.seen(it, flags), hasFlag(flags, imap.FlaggedFlag)
+		if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, labels) && p.UID == m.uid && p.UIDValidity == validity {
+			continue
+		}
+		p.Seen, p.Starred, p.Labels, p.UID, p.UIDValidity = seen, starred, labels, m.uid, validity
 		if err = a.savePayload(ctx, it, p); err != nil {
 			return err
 		}
@@ -614,9 +717,14 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 		return nil, context.Canceled
 	}
 	st := a.opts.Store
+	mailbox := c.Mailbox()
+	if mailbox == nil {
+		// The server said goodbye while this pass ran.
+		return nil, errors.New("the server closed the mailbox")
+	}
 	var small, selective, known []*meta
 	for _, m := range ms {
-		m.mailbox = c.Mailbox().Name
+		m.mailbox = mailbox.Name
 		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
 		if err != nil {
 			return nil, err
@@ -749,7 +857,7 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 	}
 	a.itemMu.Lock()
 	defer a.itemMu.Unlock()
-	local, err := a.localReadFlags(ctx)
+	local, err := a.localFlags(ctx)
 	if err != nil {
 		return err
 	}
@@ -780,10 +888,9 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 		default:
 			p.UID, p.UIDValidity = m.uid, validity
 		}
-		if !m.sentCopy {
-			p.Seen = local.seen(it, validity, m.uid, hasFlag(m.flags, imap.SeenFlag) || it.FromMe)
-			p.Starred = hasFlag(m.flags, imap.FlaggedFlag)
-			p.Labels = m.labels
+		if !m.sentCopy && !local.moving(validity, m.uid) {
+			flags, labels := local.apply(validity, m.uid, m.flags, m.labels)
+			p.Seen, p.Starred, p.Labels = local.seen(it, flags), hasFlag(flags, imap.FlaggedFlag), labels
 			if err = a.savePayload(ctx, it, p); err != nil {
 				return err
 			}
@@ -1103,6 +1210,29 @@ func (a *Account) finishConversations(ctx context.Context, touched map[int64]boo
 	a.itemMu.Lock()
 	defer a.itemMu.Unlock()
 	return a.finishConversationsLocked(ctx, touched)
+}
+
+// passGrace is how long a pass may still save what it did once its context has ended.
+const passGrace = 3 * time.Second
+
+// lateContext outlasts ctx by passGrace.
+func lateContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(passGrace, cancel) })
+	return late, func() {
+		stop()
+		cancel()
+	}
+}
+
+// finishPass is finishConversations for a pass that ended with passErr, even because ctx ended.
+func (a *Account) finishPass(ctx context.Context, touched map[int64]bool, passErr error) error {
+	late, cancel := lateContext(ctx)
+	defer cancel()
+	if err := a.finishConversations(late, touched); err != nil {
+		return errors.Join(passErr, err)
+	}
+	return passErr
 }
 
 func (a *Account) finishConversationsLocked(ctx context.Context, touched map[int64]bool) error {

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/emersion/go-imap"
@@ -43,7 +45,7 @@ func (a *Account) draftSession(ctx context.Context) (*client.Client, mailboxes, 
 	if !a.opts.Provider.SyncsDrafts {
 		return nil, mailboxes{}, nil, nil, ErrNoDraftSync
 	}
-	c, err := dialIMAP(a.opts.IMAPAddr, a.opts.Plain)
+	c, err := dialAccountIMAP(ctx, a.opts)
 	if err != nil {
 		return nil, mailboxes{}, nil, nil, fmt.Errorf("could not reach %s: %w", a.opts.Provider.Name, err)
 	}
@@ -71,6 +73,15 @@ func (a *Account) draftSession(ctx context.Context) (*client.Client, mailboxes, 
 	return c, boxes, mb, closeFn, nil
 }
 
+// draftCache keeps the drafts read so far, by UID, for one UIDVALIDITY. A message never changes under
+// its UID (an edited draft is a new message), so each body is downloaded once.
+type draftCache struct {
+	mu       sync.Mutex
+	validity uint32
+	// drafts holds nil for a message that cannot be read as a draft.
+	drafts map[uint32]*Draft
+}
+
 // ListDrafts reads every draft, with the Drafts mailbox's UIDVALIDITY.
 func (a *Account) ListDrafts(ctx context.Context) ([]Draft, uint32, error) {
 	c, _, mb, closeFn, err := a.draftSession(ctx)
@@ -78,42 +89,88 @@ func (a *Account) ListDrafts(ctx context.Context) ([]Draft, uint32, error) {
 		return nil, 0, err
 	}
 	defer closeFn()
+	a.drafts.mu.Lock()
+	defer a.drafts.mu.Unlock()
+	known := a.drafts.drafts
+	if a.drafts.validity != mb.UidValidity {
+		known = nil
+	}
+	a.drafts.validity, a.drafts.drafts = mb.UidValidity, map[uint32]*Draft{}
 	if mb.Messages == 0 {
 		return nil, mb.UidValidity, nil
 	}
 	set := new(imap.SeqSet)
 	set.AddRange(1, mb.Messages)
-	whole := &imap.BodySectionName{Peek: true}
 	ch := make(chan *imap.Message, 32)
 	errc := make(chan error, 1)
 	go func() {
-		errc <- c.Fetch(set, []imap.FetchItem{imap.FetchUid, imap.FetchInternalDate, "X-GM-THRID", whole.FetchItem()}, ch)
+		errc <- c.Fetch(set, []imap.FetchItem{imap.FetchUid, imap.FetchInternalDate, "X-GM-THRID"}, ch)
 	}()
-	var out []Draft
+	var listed []*imap.Message
+	var missing []uint32
 	for m := range ch {
-		lit := m.GetBody(whole)
-		if lit == nil {
+		if m.Uid == 0 {
 			continue
 		}
-		raw, _ := io.ReadAll(io.LimitReader(lit, maxPartBytes))
-		p, err := Parse(raw)
-		if err != nil {
-			continue
+		listed = append(listed, m)
+		if d, ok := known[m.Uid]; ok {
+			a.drafts.drafts[m.Uid] = d
+		} else {
+			missing = append(missing, m.Uid)
 		}
-		text, _ := Strip(p.PlainText, p.HTML)
-		if p.PlainText != "" && !looksLikeHTML(p.PlainText) {
-			// A draft is the user's own text: keep it whole, without reply-parser stripping.
-			text = tidy(p.PlainText)
-		}
-		out = append(out, Draft{
-			UID: m.Uid, ThrID: rawString(m.Items["X-GM-THRID"]), MessageID: p.MessageID, InReplyTo: p.InReplyTo,
-			References: p.References, To: p.To, Cc: p.Cc, Subject: p.Subject, Text: text, Date: m.InternalDate,
-		})
 	}
 	if err = <-errc; err != nil {
 		return nil, 0, fmt.Errorf("fetch drafts: %w", err)
 	}
+	whole := bodyPrefix(imap.BodyPartName{}, maxPartBytes)
+	for _, set := range seqSets(missing) {
+		ch := make(chan *imap.Message, 32)
+		errc := make(chan error, 1)
+		go func() { errc <- c.UidFetch(set, []imap.FetchItem{imap.FetchUid, whole.FetchItem()}, ch) }()
+		var readErr error
+		for m := range ch {
+			lit := m.GetBody(whole)
+			if lit == nil {
+				continue
+			}
+			raw, err := io.ReadAll(io.LimitReader(lit, maxPartBytes))
+			if err != nil {
+				readErr = err
+				continue
+			}
+			a.drafts.drafts[m.Uid] = parseDraft(raw)
+		}
+		if err = errors.Join(<-errc, readErr); err != nil {
+			return nil, 0, fmt.Errorf("fetch drafts: %w", err)
+		}
+	}
+	var out []Draft
+	for _, m := range listed {
+		cached := a.drafts.drafts[m.Uid]
+		if cached == nil {
+			continue
+		}
+		d := *cached
+		d.References, d.To, d.Cc = slices.Clone(d.References), slices.Clone(d.To), slices.Clone(d.Cc)
+		d.UID, d.ThrID, d.Date = m.Uid, rawString(m.Items["X-GM-THRID"]), m.InternalDate
+		out = append(out, d)
+	}
 	return out, mb.UidValidity, nil
+}
+
+// parseDraft reads a draft's own fields from its message, or returns nil when it cannot be read.
+func parseDraft(raw []byte) *Draft {
+	p, err := Parse(raw)
+	if err != nil {
+		return nil
+	}
+	text, _ := Strip(p.PlainText, p.HTML)
+	if p.PlainText != "" && !looksLikeHTML(p.PlainText) {
+		// A draft is the user's own text: keep it whole, without reply-parser stripping.
+		text = tidy(p.PlainText)
+	}
+	return &Draft{MessageID: p.MessageID, InReplyTo: p.InReplyTo, References: p.References,
+		To: p.To, Cc: p.Cc, Subject: p.Subject, Text: text}
 }
 
 // SavedDraft identifies a draft saved in Gmail. UID is 0 when Gmail did not show the appended draft

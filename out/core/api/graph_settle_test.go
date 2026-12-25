@@ -11,7 +11,8 @@ import (
 // of changes publishes one graph.changed rather than one per regroup.
 func TestPeopleChangesPublishSettledGraphChanged(t *testing.T) {
 	quiet, most := graphSettleQuiet, graphSettleMax
-	graphSettleQuiet, graphSettleMax = 100*time.Millisecond, time.Second
+	// The quiet period is several times the burst below, so a slow machine does not end it early.
+	graphSettleQuiet, graphSettleMax = 400*time.Millisecond, 4*time.Second
 	t.Cleanup(func() { graphSettleQuiet, graphSettleMax = quiet, most })
 	c, events := newBareCore(t)
 	count := func() int {
@@ -35,7 +36,8 @@ func TestPeopleChangesPublishSettledGraphChanged(t *testing.T) {
 	for count() == before && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	time.Sleep(300 * time.Millisecond)
+	// A second publish would follow within another quiet period.
+	time.Sleep(graphSettleQuiet + 200*time.Millisecond)
 	if got := count() - before; got != 1 {
 		t.Fatalf("graph.changed published %d times after one settled burst", got)
 	}

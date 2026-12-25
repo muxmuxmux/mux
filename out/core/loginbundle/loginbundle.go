@@ -1,5 +1,6 @@
 // Package loginbundle writes and reads the opt-in sign-in file that moves a phone's copyable
-// sign-ins to another device (data-exports.md "Sign-ins between devices").
+// sign-ins to another device. Only the core's legacy sign-in file methods use it (core-api.md):
+// the app offers no separate sign-in export or import (data-exports.md "Export and keys").
 //
 // The file is separate from the Mux archive. Its payload is sealed with XChaCha20-Poly1305 under a
 // key derived from the user's passphrase by Argon2id. The header is the AEAD's associated data, so

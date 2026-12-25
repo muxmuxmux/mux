@@ -113,11 +113,11 @@ private val emailBodySpaceRun = Regex("[ \\t\\u00A0]+")
  * kept to one, and cut at a word boundary to [max] characters with an ellipsis.
  */
 fun emailNotificationBody(text: String, max: Int = EmailNotificationBodyMax): String {
-    val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        .map { it.replace(emailBodySpaceRun, " ").trim() }
     val out = StringBuilder()
     var blank = false
-    for (l in lines) {
+    for (line in text.lineSequence()) {
+        if (out.length > max) break // enough for the cut below; the rest of a long email is not read
+        val l = line.replace(emailBodySpaceRun, " ").trim()
         if (l.isEmpty()) { blank = out.isNotEmpty(); continue }
         if (out.isNotEmpty()) out.append(if (blank) "\n\n" else "\n")
         out.append(l)

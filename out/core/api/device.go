@@ -57,16 +57,22 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	if prev == nil || prev.Network != st.Network {
 		c.syncLanguageModel()
 	}
+	// Another network of the same type, or a VPN over it, can also bring back a peer's route.
+	if c.deviceSync != nil && (prev == nil || prev.Network != st.Network || p.Reason == "network") {
+		c.deviceSync.RetryUnreachable()
+	}
 	// The battery used per hour with the screen off and on (diagnostics.md).
-	if p.BatteryPct != nil {
+	// A Mac's display is off while it does the user's work, so its drain says nothing about mux.
+	if p.BatteryPct != nil && !c.cfg.MacHost {
 		c.diag.Battery(*p.BatteryPct, st.Charging, st.ScreenOn)
 	}
 	// Takeout downloads wait while Battery Saver is on or the battery is low (google-photos.md "Battery").
 	c.gphotos.net.SetBattery(takeoutBatteryLow(st, p.BatteryPct))
 	// Every report may follow a sleep that stopped the timer loop's clock: read the wall clock again.
 	c.wakeReminderLoop()
-	// The screen turning off starts the nearby grace like leaving the app does.
-	c.noteScreen(st.ScreenOn)
+	// The screen turning off starts the nearby grace like leaving the app does. A Mac's display sleeps
+	// while mux stays open, and closing IRC then would lose messages.
+	c.noteScreen(st.ScreenOn || c.cfg.MacHost)
 	if changed || policyChanged {
 		// The wake policy's signals too (battery.md "Inputs"); channels only as a count.
 		battery := -1

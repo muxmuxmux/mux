@@ -225,7 +225,9 @@ fun EditGroupScreen(api: Api, conversationId: Long, onBack: () -> Unit, onDone: 
         canSave = convs.isEmpty() || unlinked.size < convs.size || added.isNotEmpty(),
         busy = busy, error = error, onBack = onBack,
         forGroups = true,
-        onSave = {
+        onSave = save@{
+            // Save only turns off on the next frame, so a second tap before it must not merge or unlink again.
+            if (busy) return@save
             busy = true
             scope.launch {
                 try {

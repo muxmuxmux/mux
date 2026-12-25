@@ -2,6 +2,7 @@ package gmail
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -17,23 +18,50 @@ import (
 // referredConversation is the conversation of the latest stored message of this account that ids
 // names, or 0.
 func (a *Account) referredConversation(ctx context.Context, ids []string) int64 {
+	if a.opts.Provider.Network == POP3Network {
+		return a.referredPOP3(ctx, ids)
+	}
 	for i := len(ids) - 1; i >= 0; i-- {
 		if ids[i] == "" {
-			continue
-		}
-		if a.opts.Provider.Network == POP3Network {
-			var convID int64
-			err := a.opts.Store.DB.QueryRowContext(ctx, `SELECT conversation_id FROM most_item
-        WHERE account_id = ? AND kind = 'email' AND json_extract(payload, '$.message_id') = ?
-        ORDER BY id DESC LIMIT 1`, a.ID(), ids[i]).Scan(&convID)
-			if err == nil {
-				return convID
-			}
 			continue
 		}
 		it, err := a.opts.Store.ItemByNativeID(ctx, a.itemNativeID(ids[i], ""))
 		if err == nil && it != nil && it.AccountID == a.opts.AccountID && it.Kind == "email" {
 			return it.ConversationID
+		}
+	}
+	return 0
+}
+
+// referredPOP3 is referredConversation for POP3, whose items are named by UIDL: Message-IDs are only in
+// the payloads, so one scan looks up every ID.
+func (a *Account) referredPOP3(ctx context.Context, ids []string) int64 {
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+	if len(ids) == 0 {
+		return 0
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return 0
+	}
+	rows, err := a.opts.Store.DB.QueryContext(ctx, `SELECT json_extract(payload, '$.message_id'), conversation_id FROM most_item
+		WHERE account_id = ? AND kind = 'email' AND json_extract(payload, '$.message_id') IN (SELECT value FROM json_each(?))
+		ORDER BY id`, a.ID(), string(list))
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	convs := map[string]int64{} // the newest item of each Message-ID
+	for rows.Next() {
+		var id string
+		var convID int64
+		if rows.Scan(&id, &convID) == nil {
+			convs[id] = convID
+		}
+	}
+	for _, id := range slices.Backward(ids) {
+		if convID := convs[id]; convID != 0 {
+			return convID
 		}
 	}
 	return 0
@@ -152,12 +180,14 @@ func (a *Account) syncSent(ctx context.Context, c *client.Client, boxes mailboxe
 			return err
 		}
 	}
-	return a.finishConversations(ctx, touched)
+	return a.finishPass(ctx, touched, nil)
 }
 
 // leftInbox keeps messages that left the Inbox elsewhere as archived (email.md, Outlook, Archive):
 // the Inbox connection cannot tell where they went.
 func (a *Account) leftInbox(ctx context.Context, ids []int64, touched map[int64]bool) error {
+	a.itemMu.Lock()
+	defer a.itemMu.Unlock()
 	st := a.opts.Store
 	for _, id := range ids {
 		it, err := st.GetItem(ctx, id)

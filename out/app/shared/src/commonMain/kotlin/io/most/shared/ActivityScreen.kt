@@ -105,17 +105,24 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
         }
     }
     LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
+        // A list that was replaced loads on from its own first row, even when nothing scrolled.
+        snapshotFlow {
+            Triple(listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0, entries.firstOrNull()?.personCursor(), hasOlder)
+        }.collect { (last) ->
             if (hasOlder && !loading && entries.isNotEmpty() && last >= entries.size - 5) {
                 loading = true
                 try {
                     val asked = netsNow
+                    val askedProfile = profileNow
                     val first = entries.first()
                     val older = api.activity(personId, TimelineQuery(networks = asked,
-                        beforeTs = first.ts, beforeId = first.personCursor()), profileNow)
-                    if (older.isEmpty()) hasOlder = false
-                    // A page asked under another network filter never mixes into this one.
-                    else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
+                        beforeTs = first.ts, beforeId = first.personCursor()), askedProfile)
+                    // A page asked under another profile, or before another list's first row, never mixes into this one.
+                    if (profileNow == askedProfile && entries.firstOrNull()?.personCursor() == first.personCursor()) {
+                        if (older.isEmpty()) hasOlder = false
+                        // Nor does a page asked under another network filter.
+                        else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
+                    }
                 } catch (e: Exception) { e.rethrowCancellation();
                     error = e.message
                 }

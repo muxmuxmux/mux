@@ -268,6 +268,8 @@ func TestParseGoogleCookies(t *testing.T) {
 		"  -H 'user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'"
 	firefox := `curl 'https://chat.google.com/api/get_self_user_status' -X POST -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0' -H 'Cookie: SID=` + fakeSID + `; HSID=hsid-1; SSID=ssid-1; OSID=osid-1; COMPASS=` + fakeCompass + `'`
 	ansi := `curl 'https://chat.google.com/' -H $'cookie: SID=` + fakeSID + `; COMPASS=a\'b'`
+	// Chrome quotes a value holding "!" this way, with the character's code.
+	ansiCode := `curl 'https://chat.google.com/' -b $'SID=` + fakeSID + `; COMPASS=a\u0021b\x21c\\d; HSID=\user'`
 	cases := []struct {
 		name, in, ua string
 		want         map[string]string
@@ -275,6 +277,7 @@ func TestParseGoogleCookies(t *testing.T) {
 		{"chrome curl", chrome, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36", fakeCookies()},
 		{"firefox curl", firefox, "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0", fakeCookies()},
 		{"ansi-c quoting", ansi, "", map[string]string{"SID": fakeSID, "COMPASS": "a'b"}},
+		{"ansi-c character codes", ansiCode, "", map[string]string{"SID": fakeSID, "COMPASS": `a!b!c\d`, "HSID": "user"}},
 		{"cookie header", "cookie: SID=" + fakeSID + "; HSID=hsid-1", "", map[string]string{"SID": fakeSID, "HSID": "hsid-1"}},
 		{"bare header", "SID=" + fakeSID + ";HSID=hsid-1;", "", map[string]string{"SID": fakeSID, "HSID": "hsid-1"}},
 		{"json object", `{"COMPASS":"` + fakeCompass + `","SID":"` + fakeSID + `"}`, "", map[string]string{"COMPASS": fakeCompass, "SID": fakeSID}},

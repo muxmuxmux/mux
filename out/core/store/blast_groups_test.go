@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -260,5 +261,45 @@ func TestBlastOnlyConclusiveFailuresRetry(t *testing.T) {
 	b, err = s.GetBroadcast(ctx, id)
 	if err != nil || b.Queued != 1 || b.Uncertain != 2 || b.Recipients[0].Status != "queued" {
 		t.Fatalf("retry statuses: %+v, %v", b, err)
+	}
+}
+
+// A failed recipient that another retry put back and the queue has since sent stays sent: a retry
+// that read the broadcast before that must not queue it again.
+func TestRetryFailedSkipsARecipientSentMeanwhile(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	id, err := s.CreateBroadcast(ctx, "Hi", []*BroadcastRecipient{
+		{ConversationID: 1, Network: "telegram", Name: "Alice", Text: "Hi Alice"},
+		{ConversationID: 2, Network: "telegram", Name: "Bob", Text: "Hi Bob"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.GetBroadcast(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range b.Recipients {
+		if ok, err := s.MarkRecipientSending(ctx, r.ID); err != nil || !ok {
+			t.Fatalf("claim = %t, %v", ok, err)
+		}
+		if err := s.FinishRecipient(ctx, r.ID, "", errors.New("not sent")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Bob's send happens after the retry read the recipients and before it reaches Bob's row.
+	if _, err := s.DB.ExecContext(ctx, `CREATE TRIGGER fixture_send_meanwhile AFTER UPDATE OF status ON most_blast_recipient
+		WHEN new.position = 0 AND new.status = 'queued' BEGIN
+			UPDATE most_blast_recipient SET status = 'sent', attempts = attempts + 1, item_native_id = '$bob', sent_ts = 5
+			WHERE blast_id = new.blast_id AND position = 1;
+		END`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.RetryFailed(ctx, id); err != nil || n != 1 {
+		t.Fatalf("retried %d, %v; want only Alice", n, err)
+	}
+	if b, err = s.GetBroadcast(ctx, id); err != nil || b.Recipients[0].Status != "queued" ||
+		b.Recipients[1].Status != "sent" || b.Recipients[1].ItemNativeID != "$bob" {
+		t.Fatalf("after the retry = %+v, %+v, %v", b.Recipients[0], b.Recipients[1], err)
 	}
 }

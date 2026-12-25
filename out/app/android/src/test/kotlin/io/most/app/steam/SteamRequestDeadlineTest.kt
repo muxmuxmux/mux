@@ -12,7 +12,7 @@ import java.io.IOException
 class SteamRequestDeadlineTest {
     @Test
     fun connectionAndHistoryDeadlinesReachTheRecoverableErrorPath() = runBlocking {
-        for (operation in listOf("connect", "logon", "conversation list", "history")) {
+        for (operation in listOf("connect", "sign-in", "QR approval", "logon", "conversation list", "history")) {
             val failure = runCatching {
                 awaitSteamRequest(operation, 20) { awaitCancellation() }
             }.exceptionOrNull()

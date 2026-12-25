@@ -351,25 +351,28 @@ fun ForwardDialog(api: Api, onPick: (Thread) -> Unit, onDismiss: () -> Unit) {
     )
 }
 
+/** A message's state in Message info. A send without a confirmed result never reads as sent. */
+internal fun messageInfoStatus(item: Item): String = when (item.sendStatus) {
+    "pending", "sending" -> "Sending"
+    "retrying" -> "Retrying"
+    "failed" -> "Not sent: ${item.sendError.ifBlank { "unknown error" }}"
+    "uncertain" -> DeliveryLabel.Unconfirmed.text
+    "delivered" -> "Delivered"
+    "read" -> "Read"
+    "sent" -> "Sent"
+    else -> if (item.fromMe) "Sent" else "Received"
+}
+
 /** What the store knows about one message (views.md "Message actions"). */
 @Composable
 fun MessageInfoDialog(item: Item, onDismiss: () -> Unit, extra: @Composable () -> Unit = {}) {
-    val status = when (item.sendStatus) {
-        "pending" -> "Sending"
-        "retrying" -> "Retrying"
-        "failed" -> "Not sent: ${item.sendError.ifBlank { "unknown error" }}"
-        "delivered" -> "Delivered"
-        "read" -> "Read"
-        "sent" -> "Sent"
-        else -> if (item.fromMe) "Sent" else "Received"
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Message info") },
         text = {
             Column {
                 Text("${if (item.fromMe) "Sent" else "Received"} ${exactTime(item.ts)}")
-                Text("Status: $status")
+                Text("Status: ${messageInfoStatus(item)}")
                 if (!item.fromMe && item.senderName.isNotBlank()) Text("From: ${item.senderName}")
                 val network = item.accountId.substringBefore(':')
                 val account = if (network in ReceiveOnlyEmailNetworks) {

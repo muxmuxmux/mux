@@ -38,11 +38,11 @@ func TestSenderLogosEndToEnd(t *testing.T) {
 	}
 	var iconPNG bytes.Buffer
 	_ = png.Encode(&iconPNG, icon)
-	var siteHits int
+	var siteHits atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("/logo.svg", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(svg) })
 	mux.HandleFunc("/vmc.pem", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(chain) })
-	mux.HandleFunc("/apple-touch-icon.png", func(w http.ResponseWriter, _ *http.Request) { siteHits++; _, _ = w.Write(iconPNG.Bytes()) })
+	mux.HandleFunc("/apple-touch-icon.png", func(w http.ResponseWriter, _ *http.Request) { siteHits.Add(1); _, _ = w.Write(iconPNG.Bytes()) })
 	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
 	dns := &logostest.DNS{Records: map[string][]string{
@@ -109,7 +109,7 @@ func TestSenderLogosEndToEnd(t *testing.T) {
 			t.Fatalf("looked up %s, which is not an authenticated domain", n)
 		}
 	}
-	if siteHits != 0 {
+	if siteHits.Load() != 0 {
 		t.Fatal("a website icon was fetched with website icons off")
 	}
 	bp := get(personOf(bank))
@@ -134,8 +134,8 @@ func TestSenderLogosEndToEnd(t *testing.T) {
 		FaviconStatus string      `json:"favicon_status"`
 	}
 	_ = json.Unmarshal(call(t, c, "person.logos", map[string]any{"person_id": sp, "fetch": true}), &opts)
-	if opts.Favicon == nil || opts.Favicon.Domain != "shop.example" || opts.Favicon.Status != "ok" || opts.BIMI != nil || siteHits != 1 {
-		t.Fatalf("shop options = %+v %+v, hits %d", opts.Favicon, opts.BIMI, siteHits)
+	if opts.Favicon == nil || opts.Favicon.Domain != "shop.example" || opts.Favicon.Status != "ok" || opts.BIMI != nil || siteHits.Load() != 1 {
+		t.Fatalf("shop options = %+v %+v, hits %d", opts.Favicon, opts.BIMI, siteHits.Load())
 	}
 	if a := get(sp).Avatar; a != "" {
 		t.Fatalf("an unpinned icon shown with website icons off: %q", a)

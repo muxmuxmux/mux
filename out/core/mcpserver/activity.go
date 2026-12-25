@@ -137,16 +137,21 @@ func (d *DB) addEntry(ctx context.Context, e *Entry, now time.Time) error {
 	return d.pruneActivity(ctx, e.ClientID, now)
 }
 
+const (
+	pruneActivitySQL = `DELETE FROM mcp_activity WHERE client_id = ? AND id < (
+		SELECT COALESCE(MIN(id), 0) FROM (
+			SELECT id, SUM(bytes) OVER (ORDER BY id DESC) AS running FROM mcp_activity WHERE client_id = ?
+		) WHERE running <= ?)`
+	pruneAuditSQL = `DELETE FROM mcp_audit WHERE ts < ? OR id <= (SELECT MAX(id) FROM mcp_audit) - 10000`
+)
+
 // pruneActivity keeps 7 days and at most 2 MB per client.
 func (d *DB) pruneActivity(ctx context.Context, clientID string, now time.Time) error {
 	if _, err := d.sql.ExecContext(ctx, `DELETE FROM mcp_activity WHERE client_id = ? AND ts < ?`,
 		clientID, now.Add(-activityMaxAge).UnixMilli()); err != nil {
 		return err
 	}
-	_, err := d.sql.ExecContext(ctx, `DELETE FROM mcp_activity WHERE client_id = ? AND id < (
-		SELECT COALESCE(MIN(id), 0) FROM (
-			SELECT id, SUM(bytes) OVER (ORDER BY id DESC) AS running FROM mcp_activity WHERE client_id = ?
-		) WHERE running <= ?)`, clientID, clientID, activityClientBytes)
+	_, err := d.sql.ExecContext(ctx, pruneActivitySQL, clientID, clientID, activityClientBytes)
 	return err
 }
 
@@ -196,8 +201,7 @@ func (d *DB) appendAudit(ctx context.Context, e tb.AuditEntry) error {
 	if _, err := d.sql.ExecContext(ctx, `INSERT INTO mcp_audit (ts, entry_json) VALUES (?, ?)`, timeMS(e.Time), string(b)); err != nil {
 		return err
 	}
-	_, err := d.sql.ExecContext(ctx, `DELETE FROM mcp_audit WHERE ts < ? OR id <= (SELECT MAX(id) FROM mcp_audit) - 10000`,
-		e.Time.Add(-30*24*time.Hour).UnixMilli())
+	_, err := d.sql.ExecContext(ctx, pruneAuditSQL, e.Time.Add(-30*24*time.Hour).UnixMilli())
 	return err
 }
 

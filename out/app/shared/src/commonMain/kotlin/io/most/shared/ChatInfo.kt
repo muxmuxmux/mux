@@ -187,15 +187,12 @@ internal fun messageExpiryComposerEntry(
         if (readRevision == revision && !saving) expiry = value
     }
     LaunchedEffect(api, channel.id, activeProfile) {
-        refresh()
-        api.client.events.collect { event ->
+        api.client.refreshOnEvents({ event ->
             val changed = (event["conversation"] as? JsonObject)?.get("id") as? JsonPrimitive
             val account = (event["account"] as? JsonObject)?.get("id") as? JsonPrimitive
-            if ((event.type() == "conversation.changed" && changed?.longOrNull == channel.id) ||
-                (event.type() == "account.changed" && account?.content == channel.accountId)) {
-                if (!saving) refresh()
-            }
-        }
+            (event.type() == "conversation.changed" && changed?.longOrNull == channel.id) ||
+                (event.type() == "account.changed" && account?.content == channel.accountId)
+        }) { if (!saving) refresh() }
     }
     fun close() { if (!saving && !loading) open = false }
     if (open) {

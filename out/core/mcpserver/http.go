@@ -223,8 +223,40 @@ func (s *Server) requestDone(clientID string) {
 	}
 	if _, ok := s.connected[clientID]; ok {
 		s.connected[clientID] = now
+		if s.lapse == nil {
+			s.lapse = time.AfterFunc(connectedFor, s.lapseClients)
+		}
 	}
 	s.mu.Unlock()
+}
+
+// lapseClients refreshes the client list when clients stop counting as connected. One timer serves
+// every client and runs only while one is connected, so it is never pushed back by requests.
+func (s *Server) lapseClients() {
+	now := s.now()
+	s.mu.Lock()
+	s.lapse = nil
+	lapsed := false
+	var next time.Duration
+	for id, last := range s.connected {
+		if s.inflight[id] > 0 {
+			continue // its last request arms the timer again
+		}
+		left := last.Add(connectedFor).Sub(now)
+		if left <= 0 {
+			delete(s.connected, id)
+			lapsed = true
+		} else if next == 0 || left < next {
+			next = left
+		}
+	}
+	if next > 0 {
+		s.lapse = time.AfterFunc(min(next, connectedFor), s.lapseClients)
+	}
+	s.mu.Unlock()
+	if lapsed {
+		s.emitClientList(ClientConnectionEvent)
+	}
 }
 
 func (s *Server) initialize(w http.ResponseWriter, c *Client, params json.RawMessage) any {
@@ -313,12 +345,6 @@ func (s *Server) toolsCall(ctx context.Context, c *Client, params json.RawMessag
 	if !strings.HasPrefix(name, "mux.") {
 		return toolError(tb.Errorf(tb.ErrNotFound, "no such tool")), nil
 	}
-	select {
-	case s.calls <- struct{}{}:
-		defer func() { <-s.calls }()
-	default:
-		return toolError(tb.Errorf(tb.ErrTemporarilyUnavailable, "server is busy")), nil
-	}
 	pr, err := s.principal(ctx, c)
 	if err != nil {
 		return nil, &rpcError{Code: -32603, Message: "session unavailable"}
@@ -326,6 +352,7 @@ func (s *Server) toolsCall(ctx context.Context, c *Client, params json.RawMessag
 	// A call may wait for the user's decision; the broker bounds the wait itself.
 	ctx, cancel := context.WithTimeout(ctx, approvalDeadline)
 	defer cancel()
+	// The broker limits concurrent calls across clients, and leaves out those waiting for the user.
 	// Wire input never carries an approval ref.
 	res := s.broker.Invoke(ctx, pr, name, p.Arguments, "")
 	return callResult(res), nil

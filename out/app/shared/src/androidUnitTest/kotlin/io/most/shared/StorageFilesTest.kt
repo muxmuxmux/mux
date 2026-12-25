@@ -5,6 +5,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -134,5 +135,45 @@ class StorageFilesTest {
         assertEquals(1L shl 30, saved * MiB)
         assertTrue(budget.update(30720))
         assertEquals(30L shl 30, saved * MiB)
+    }
+
+    @Test
+    fun linkImagesOfAddressesThatHashAlikeStayApart() = fixture { root ->
+        // Same hashCode and same length.
+        val alice = "https://example.com/Aa.png"
+        val bob = "https://example.com/BB.png"
+        assertEquals(alice.hashCode() to alice.length, bob.hashCode() to bob.length)
+        val bucket = CacheBucket(Files.createDirectory(root.resolve("linkimages")), linkImageFile)
+        val budget = CacheBudget(listOf(bucket), { MinCacheMiB }, { true })
+        for ((url, picture) in listOf(alice to 1, bob to 2)) {
+            val name = linkImageKey(url)
+            budget.write(bucket, name, byteArrayOf(picture.toByte()), budget.read(bucket, name))
+        }
+        assertContentEquals(byteArrayOf(1), budget.read(bucket, linkImageKey(alice)).data?.bytes)
+        assertContentEquals(byteArrayOf(2), budget.read(bucket, linkImageKey(bob)).data?.bytes)
+
+        // Pictures under the shorter names stay part of the cache, so Clear removes them too.
+        val earlier = Files.write(bucket.root.resolve("7f3a-26"), byteArrayOf(3))
+        assertTrue(bucket.isOwned(earlier))
+        assertTrue(budget.clear())
+        assertFalse(Files.exists(earlier))
+    }
+
+    @Test
+    fun aWriteAtTheLimitEvictsOnlyTheLeastRecentlyUsedFiles() = fixture { root ->
+        val bucket = CacheBucket(Files.createDirectory(root.resolve("entries")), Regex("entry[0-9]"))
+        val limit = MinCacheMiB * MiB
+        // The cache is exactly full. entry2 is the oldest file but was read since, so entry0 goes first.
+        val files = listOf("entry2" to 1L, "entry0" to 2L, "entry3" to 1L, "entry1" to limit - 4)
+        files.forEachIndexed { i, (name, size) ->
+            java.io.RandomAccessFile(bucket.root.resolve(name).toFile(), "rw").use { it.setLength(size) }
+            Files.setLastModifiedTime(bucket.root.resolve(name), FileTime.fromMillis(i + 1L))
+        }
+        val budget = CacheBudget(listOf(bucket), { MinCacheMiB }, { true }, { 10 })
+        assertTrue(budget.refresh())
+        assertNotNull(budget.read(bucket, "entry2").data)
+        budget.write(bucket, "entry4", byteArrayOf(1, 2), budget.read(bucket, "entry4"))
+        assertFalse(Files.exists(bucket.root.resolve("entry0")))
+        for (kept in listOf("entry1", "entry2", "entry3", "entry4")) assertTrue(Files.exists(bucket.root.resolve(kept)), kept)
     }
 }

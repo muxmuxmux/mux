@@ -8,12 +8,21 @@ import (
 )
 
 // HeldCounts counts other people's messages, emails and qualifying reactions per conversation,
-// after their category's cutoff and within [from, to).
+// after their category's cutoff and within [from, to). Messages from people blocked in mux and emails
+// from muted senders never notify, so they are not counted.
 func (s *Store) HeldCounts(ctx context.Context, from, to, chatStart, emailStart int64) (map[int64]int, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT activity.conversation_id, COUNT(*) FROM most_item activity
 		WHERE activity.ts >= ? AND activity.ts < ? AND activity.from_me = 0
 		AND ((activity.relates_to = '' AND activity.kind IN ('message', 'email')) OR (`+visibleReactionActivity+`))
 		AND activity.ts >= CASE activity.kind WHEN 'email' THEN ? ELSE ? END
+		AND COALESCE(activity.sender_identity_id, 0) NOT IN (SELECT pi2.identity_id FROM most_person_mark m
+			JOIN most_identity i ON i.network = m.network AND i.native_id = m.native_id
+			JOIN most_person_identity pi ON pi.identity_id = i.id
+			JOIN most_person_identity pi2 ON pi2.person_id = pi.person_id
+			WHERE m.mark = 'blocked')
+		AND NOT (activity.kind = 'email' AND EXISTS (SELECT 1 FROM most_identity sender
+			JOIN most_unsubscribe u ON u.address = sender.native_id
+			WHERE sender.id = activity.sender_identity_id AND u.muted = 1))
 		GROUP BY activity.conversation_id`, from, to, emailStart, chatStart)
 	if err != nil {
 		return nil, err

@@ -1,10 +1,15 @@
 """Exercise prebuilt promotion and ordinary rollback with fictional bundles."""
 
+import contextlib
 import importlib.util
+import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 
@@ -112,7 +117,7 @@ class PrebuiltUpdateTest(unittest.TestCase):
         self.compatibility.assert_called_once_with(str(self.root), self.prior_ref, self.next_ref)
         self.request()
         self.assertEqual(update.command.call_count, 3)  # Two ancestry checks and one copy.
-        with mock.patch.object(update, "running", side_effect=[True, False, False]), \
+        with mock.patch.object(update, "running", side_effect=[True, False, False, False]), \
                 mock.patch.object(self.updater, "build") as build, self.updater.locked():
             self.updater.run()
             self.assertEqual(self.bundle(self.updater.app), self.prior)
@@ -126,6 +131,32 @@ class PrebuiltUpdateTest(unittest.TestCase):
         self.assertFalse(self.updater.staged.exists())
         self.request()
         self.assertFalse(self.updater.staged.exists())
+
+    def test_waiting_for_an_open_app_verifies_nothing_until_it_exits(self):
+        self.request()
+        with mock.patch.object(update, "running", return_value=True), self.updater.locked():
+            for check in (update.bundle_hash, update.signed, update.require_signing, self.compatibility):
+                check.reset_mock()
+            self.updater.run()
+            self.updater.run()
+            for check in (update.bundle_hash, update.signed, update.require_signing, self.compatibility):
+                check.assert_not_called()
+        self.assertEqual(update.read_json(self.updater.staged), self.candidate)
+        self.assertFalse(self.updater.failed.exists())
+
+    def test_a_bundle_changed_while_waiting_is_held_once_the_app_exits(self):
+        for path in (self.updater.app, self.target):
+            with self.subTest(path=path.name):
+                self.release_ref = self.prior_ref
+                self.request()
+                original = self.bundle(path)
+                update.write_json(path / "binding.json", {**original, "digest": "9" * 40})
+                with mock.patch.object(update, "running", return_value=False), self.updater.locked():
+                    self.updater.run()
+                update.exchange.assert_not_called()
+                self.assertEqual(update.read_json(self.updater.failed), {"ref": self.next_ref})
+                self.assertFalse(self.updater.transaction.exists())
+                update.write_json(path / "binding.json", original)
 
     def test_schema_or_sqlite_difference_never_promotes(self):
         for change in ({"sqlite": []}, {"databases": {"most.db": "different store"}}):
@@ -259,6 +290,66 @@ class PrebuiltUpdateTest(unittest.TestCase):
             self.updater.reconcile_protected_install(self.root, terminal)
         self.assertEqual(self.release_ref, "9" * 40)
         self.assertEqual(update.read_json(self.updater.receipt), self.prior)
+
+
+# Rejects the readiness call and ignores the request to stop.
+STUBBORN_HOST = textwrap.dedent("""\
+    import json, os, pathlib, signal, socket, sys, time
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    pathlib.Path(sys.argv[0]).with_name("pid").write_text(str(os.getpid()))
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(str(pathlib.Path(sys.argv[2]) / "core.sock"))
+    server.listen()
+    while True:
+        conn, _ = server.accept()
+        with conn, conn.makefile("rwb") as stream:
+            stream.readline()
+            stream.write(json.dumps({"ok": False}).encode() + b"\\n")
+    """)
+
+
+class SignatureTest(unittest.TestCase):
+    def test_only_a_trusted_signature_yields_a_fingerprint(self):
+        fingerprint = "AB" * 20
+        with mock.patch.object(update, "git", return_value=f"G {fingerprint}"):
+            self.assertEqual(update.signed("a" * 40, "repo"), fingerprint)
+        for shown in ("N", f"U {fingerprint}", f"B {fingerprint}", "E", "G"):
+            with self.subTest(shown=shown), mock.patch.object(update, "git", return_value=shown):
+                with self.assertRaisesRegex(RuntimeError, "must have a trusted Git signature"):
+                    update.signed("a" * 40, "repo")
+
+
+class SchemaProbeTest(unittest.TestCase):
+    @staticmethod
+    def stop_leftover(record):
+        with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+            os.kill(int(record.read_text()), signal.SIGKILL)
+
+    def test_probe_host_that_ignores_termination_is_killed_and_the_cause_reported(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name).resolve()
+        host = root / "mux.app/Contents/MacOS/mux-host"
+        host.parent.mkdir(parents=True)
+        (root / "host.py").write_text(STUBBORN_HOST)
+        host.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{root / "host.py"}" "$@"\n')
+        host.chmod(0o700)
+        self.addCleanup(self.stop_leftover, root / "pid")
+        wait = subprocess.Popen.wait
+
+        def impatient(process, timeout=None):
+            # SIGTERM never ends this host, so its grace period need not be spent for real.
+            return wait(process, timeout=0.2 if process.poll() is None and timeout == 15 and not killed else timeout)
+
+        killed = []
+        kill = subprocess.Popen.kill
+        with mock.patch.object(subprocess.Popen, "wait", impatient), \
+                mock.patch.object(subprocess.Popen, "kill", lambda process: (killed.append(process), kill(process))):
+            with self.assertRaisesRegex(RuntimeError, "Offline Core rejected core.info"):
+                update.stored_schemas(root / "mux.app")
+        self.assertEqual(len(killed), 1)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((root / "pid").read_text()), 0)
 
 
 if __name__ == "__main__":

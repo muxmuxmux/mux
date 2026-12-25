@@ -163,8 +163,10 @@ const (
 )
 
 // countryHints are the countries a card's numbers without a country code may be read in, besides the
-// SIM's: its own addresses' countries, then those of its person's other numbers (looked up once).
+// SIM's: its own addresses' countries, then those of its person's other numbers. Both are looked up once, for
+// the first number that needs them: an address may need the whole gazetteer loaded.
 type countryHints struct {
+	written    []Address
 	addresses  []string
 	identities []string
 	looked     bool
@@ -211,6 +213,7 @@ func readPhone(ctx context.Context, st *store.Store, id int64, p, region string,
 	}
 	if !h.looked {
 		h.looked = true
+		h.addresses = addressRegions(h.written)
 		keys, err := st.PersonPhoneKeys(ctx, id)
 		if err != nil {
 			return "", "", err
@@ -264,7 +267,7 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 	normalizedPhones := map[string]string{}
 	var raw []string
 	hints := map[string]string{}
-	h := &countryHints{addresses: addressRegions(c.Addresses)}
+	h := &countryHints{written: c.Addresses}
 	for _, p := range c.Phones {
 		norm, hint, err := readPhone(ctx, st, id, p, region, h)
 		if err != nil {

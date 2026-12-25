@@ -29,10 +29,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 // Add more sources (graph.md "Add more sources"): the sources that feed the people graph and are
 // not on yet, each with the action that already turns it on elsewhere. Nothing here turns a source
@@ -151,16 +153,24 @@ internal fun rememberAccountsList(api: Api): List<Account> {
  * Hands [accept] the accounts now and after every account change. Changes that arrive during a read
  * or while the app is in the background share one read.
  */
-internal suspend fun followAccountsList(api: Api, accept: (List<Account>) -> Unit): Nothing = coroutineScope {
-    val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
-    launch {
-        for (u in again) {
-            AppForeground.await() // no core reads while the app is in the background; one refresh on return
-            again.tryReceive() // this read also covers a change that arrived during the wait
-            try { accept(api.accounts()) } catch (e: Exception) { e.rethrowCancellation() }
-        }
+internal suspend fun followAccountsList(api: Api, accept: (List<Account>) -> Unit) =
+    readNowAndOnEvents(api, { it.type() in AccountListEvents }) {
+        try { accept(api.accounts()) } catch (e: Exception) { e.rethrowCancellation() }
     }
-    api.client.events.collect { if (it.type() in AccountListEvents) again.trySend(Unit) }
+
+/**
+ * Runs [read] now and after events that are [changed], until cancelled. It listens before the first
+ * read, so no change is missed. Changes that arrive during a read or while the app is in the
+ * background share one read. [read] handles its own failures.
+ */
+internal suspend fun readNowAndOnEvents(api: Api, changed: (JsonObject) -> Boolean, read: suspend () -> Unit): Unit = coroutineScope {
+    val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
+    launch(start = CoroutineStart.UNDISPATCHED) { api.client.events.collect { if (changed(it)) again.trySend(Unit) } }
+    for (u in again) {
+        AppForeground.await() // no core reads while the app is in the background; one refresh on return
+        again.tryReceive() // this read also covers a change that arrived during the wait
+        read()
+    }
 }
 
 @Composable

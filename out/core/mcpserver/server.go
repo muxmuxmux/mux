@@ -123,9 +123,9 @@ type Server struct {
 	mcpSessions map[string]*mcpSession    // Mcp-Session-Id -> session
 	connected   map[string]time.Time      // client ID -> last request
 	inflight    map[string]int            // client ID -> requests being served
+	lapse       *time.Timer               // runs lapseClients; nil while no client is connected
 	oauth       *oauthState
 	limits      *authLimiter
-	calls       chan struct{}
 }
 
 // New opens the server state. It starts off; Apply and SetActive control the listener.
@@ -144,8 +144,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	}
 	s := &Server{broker: opts.Broker, db: opts.DB, sec: opts.Secrets, auditR: opts.Audit, opts: opts, now: opts.Now,
 		sessions: map[string]*brokerSession{}, access: map[string]accessToken{}, mcpSessions: map[string]*mcpSession{},
-		connected: map[string]time.Time{}, inflight: map[string]int{}, oauth: newOAuthState(), limits: newAuthLimiter(),
-		calls: make(chan struct{}, tb.GlobalMCPConcurrency)}
+		connected: map[string]time.Time{}, inflight: map[string]int{}, oauth: newOAuthState(), limits: newAuthLimiter()}
 	raw, err := s.db.meta(ctx, "config")
 	if err != nil {
 		return nil, err
@@ -297,6 +296,10 @@ func (s *Server) disconnectAll() {
 	s.mcpSessions = map[string]*mcpSession{}
 	s.access = map[string]accessToken{}
 	s.connected = map[string]time.Time{}
+	if s.lapse != nil {
+		s.lapse.Stop()
+		s.lapse = nil
+	}
 	s.mu.Unlock()
 }
 

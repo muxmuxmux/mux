@@ -379,16 +379,17 @@ func (s *Service) SetAutoSend(ctx context.Context, id string, on bool) (Rule, er
 	if t.AutoSend == on {
 		return cur, nil
 	}
-	approved := cur.Approved()
+	approved, prevHash := cur.Approved(), cur.ApprovalHash
 	t.AutoSend = on
 	if approved {
 		cur.ApprovalHash = cur.Hash()
 	}
 	cur.UpdatedAt = s.o.Now()
-	if err := s.o.Store.SaveRule(ctx, cur, cur.Revision); err != nil {
+	// The rule may run, pause or complete meanwhile, so only the switch is written.
+	if err := s.o.Store.SaveAutoSend(ctx, cur, prevHash); err != nil {
 		return Rule{}, err
 	}
-	return cur, nil
+	return s.o.Store.Rule(ctx, id)
 }
 
 // Approve is the user's approval of a revision awaiting approval, from its review card. hash

@@ -224,13 +224,8 @@ func (s *Store) SaveReplyGroups(ctx context.Context, b *replies.Bank, useIDs []s
 			return err
 		}
 	}
-	for _, g := range b.Groups {
-		if !g.Dirty {
-			continue
-		}
-		if err = saveReplyGroup(ctx, tx, g); err != nil {
-			return err
-		}
+	if err = saveReplyGroups(ctx, tx, b, func(g *replies.BankGroup) bool { return g.Dirty }); err != nil {
+		return err
 	}
 	for _, nid := range useIDs {
 		u, ok := b.Uses[nid]
@@ -276,6 +271,30 @@ func saveReplyContext(ctx context.Context, tx *sql.Tx, b *replies.Bank, all bool
 			if err := write(k, n); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// saveReplyGroups writes the bank's groups that pass include, those with an ID first: SQLite gives a
+// new group the next free ID, which must not be one another group of the bank still has to claim.
+func saveReplyGroups(ctx context.Context, tx *sql.Tx, b *replies.Bank, include func(*replies.BankGroup) bool) error {
+	var fresh []*replies.BankGroup
+	for _, g := range b.Groups {
+		if !include(g) {
+			continue
+		}
+		if g.ID == 0 {
+			fresh = append(fresh, g)
+			continue
+		}
+		if err := saveReplyGroup(ctx, tx, g); err != nil {
+			return err
+		}
+	}
+	for _, g := range fresh {
+		if err := saveReplyGroup(ctx, tx, g); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -345,10 +364,8 @@ func (s *Store) ReplaceReplyBank(ctx context.Context, b *replies.Bank) error {
 	if err = clearReplyTables(ctx, tx); err != nil {
 		return err
 	}
-	for _, g := range b.Groups {
-		if err = saveReplyGroup(ctx, tx, g); err != nil {
-			return err
-		}
+	if err = saveReplyGroups(ctx, tx, b, func(*replies.BankGroup) bool { return true }); err != nil {
+		return err
 	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO most_reply_use (item_native_id, group_id, ts) VALUES (?, ?, ?)`)
 	if err != nil {

@@ -67,6 +67,7 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	loc := g.loc()
 	for _, id := range order {
 		gr := groups[id]
 		var members []*rosterMember
@@ -81,7 +82,7 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 		if gr.kind == "dm" {
 			// A one-to-one thread only the history pass found: a chat of unknown length.
 			for _, m := range members {
-				n.linkMe(m.person, EdgeChat, chatWeight(1), float64(maxChatWeight), "Chatted ("+rosterYears(m.first, m.last)+")")
+				n.linkMe(m.person, EdgeChat, chatWeight(1), float64(maxChatWeight), "Chatted ("+rosterYears(m.first, m.last, loc)+")")
 			}
 			continue
 		}
@@ -112,7 +113,7 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 				}
 				ev := gr.title
 				if a.left || b.left || gr.left {
-					ev = rosterSpan(gr.title, from, to)
+					ev = rosterSpan(gr.title, from, to, loc)
 				}
 				link(a.person, b.person, EdgeGroup, w, 99, ev)
 			}
@@ -122,13 +123,13 @@ func (g *Graph) linkRosters(ctx context.Context, n *network, link func(x, y int6
 }
 
 // rosterSpan names a group with the years two people were in it together.
-func rosterSpan(title string, from, to int64) string {
-	return fmt.Sprintf("%s (%s)", title, rosterYears(from, to))
+func rosterSpan(title string, from, to int64, loc *time.Location) string {
+	return fmt.Sprintf("%s (%s)", title, rosterYears(from, to, loc))
 }
 
-// rosterYears is "2019" or "2019–2022".
-func rosterYears(from, to int64) string {
-	y1, y2 := time.UnixMilli(from).Year(), time.UnixMilli(to).Year()
+// rosterYears is "2019" or "2019–2022", in the calendar of loc.
+func rosterYears(from, to int64, loc *time.Location) string {
+	y1, y2 := time.UnixMilli(from).In(loc).Year(), time.UnixMilli(to).In(loc).Year()
 	if y1 == y2 {
 		return fmt.Sprint(y1)
 	}

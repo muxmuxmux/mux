@@ -86,6 +86,7 @@ func (s *Store) InboxFollowupArrivalTriggers(ctx context.Context, profile, accou
 func (s *Store) InboxFollowupDueTriggers(ctx context.Context, profile string, now int64, limit int) ([]InboxFollowupTrigger, error) {
 	return s.inboxFollowupTriggerQuery(ctx, profile, `f.closed_ts=0 AND t.enabled=1 AND t.kind='alarm'
  AND t.alarm_at>0 AND t.alarm_at<=?
+ AND COALESCE(json_extract(t.config,'$.starts_at'),0)<=t.alarm_at
  AND (COALESCE(json_extract(t.config,'$.expires_at'),0)=0 OR json_extract(t.config,'$.expires_at')>?)
  AND NOT EXISTS(SELECT 1 FROM most_followup_run r WHERE r.trigger_id=t.id AND r.trigger_revision=t.revision)
  ORDER BY t.alarm_at,t.id LIMIT ?`, now, now, max(1, min(limit, 256)))

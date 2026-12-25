@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"most/core/toolbroker"
 )
@@ -91,6 +92,62 @@ func TestRuleAutoSendNotForReminders(t *testing.T) {
 	r := proposeWithWords(t, f, "Whenever Alice emails me, remind me to reply to her", replyRuleArgs)
 	if turn := r.Spec.Turn(); turn.AutoSend {
 		t.Fatalf("turn %+v", turn)
+	}
+}
+
+// afterRead runs a hook once, right after the service reads a rule.
+type afterRead struct {
+	Store
+	hook func()
+}
+
+func (s *afterRead) Rule(ctx context.Context, id string) (Rule, error) {
+	r, err := s.Store.Rule(ctx, id)
+	if hook := s.hook; hook != nil {
+		s.hook = nil
+		hook()
+	}
+	return r, err
+}
+
+// Changing the switch while the rule runs, completes or is paused keeps what that wrote.
+func TestRuleAutoSendSwitchKeepsAConcurrentRun(t *testing.T) {
+	ctx := context.Background()
+	words := "Whenever Alice emails me, reply that I am away until Monday"
+	for _, tc := range []struct {
+		name  string
+		extra string
+		hook  func(*fixture, string)
+		state RuleState
+	}{
+		{"cooldown", `"limits":{"cooldown_seconds":3600}`, func(f *fixture, _ string) { f.eval(mailEvent()) }, StateEnabled},
+		{"one shot", `"one_shot":true,"expires_at":"2026-12-09T00:00:00Z"`, func(f *fixture, _ string) { f.eval(mailEvent()) }, StateCompleted},
+		{"pause", `"one_shot":false`, func(f *fixture, id string) {
+			if err := f.svc.Pause(ctx, id); err != nil {
+				f.t.Fatal(err)
+			}
+		}, StatePaused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			r := proposeWithWords(t, f, words, strings.Replace(replyRuleArgs, `"actions"`, tc.extra+`,"actions"`, 1))
+			store := &afterRead{Store: f.svc.o.Store}
+			store.hook = func() { tc.hook(f, r.ID) }
+			f.svc.o.Store = store
+			ran := 0
+			if tc.state != StatePaused {
+				ran = 1
+			}
+			got, err := f.svc.SetAutoSend(ctx, r.ID, false)
+			if err != nil || got.Spec.Turn().AutoSend || !got.Approved() || got.State != tc.state {
+				t.Fatalf("switched rule = %+v, %v", got, err)
+			}
+			f.clk.add(time.Minute)
+			f.eval(mailEvent())
+			if len(f.runner.reqs) != ran {
+				t.Fatalf("the rule ran %d times, want %d", len(f.runner.reqs), ran)
+			}
+		})
 	}
 }
 

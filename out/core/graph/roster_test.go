@@ -75,3 +75,18 @@ func TestRosterDirectThreadLinksMe(t *testing.T) {
 		t.Fatalf("evidence %+v", k)
 	}
 }
+
+// TestLinkYearsAndMonthsAreThePhones: the years of a roster link and the month of the last photo
+// together are those of the phone's zone.
+func TestLinkYearsAndMonthsAreThePhones(t *testing.T) {
+	loc := time.FixedZone("UTC-5", -5*3600)
+	from := time.Date(2020, 1, 1, 2, 0, 0, 0, time.UTC).UnixMilli() // still 2019 in loc
+	to := time.Date(2022, 1, 1, 6, 0, 0, 0, time.UTC).UnixMilli()   // 2022 in both
+	if got := rosterSpan("Climbing", from, to, loc); got != "Climbing (2019–2022)" {
+		t.Errorf("roster link %q", got)
+	}
+	line, _, _ := describeEdge(&edge{kinds: map[string]*EdgeKind{EdgePhoto: {Count: 2, Last: from}}}, loc)
+	if line != "2 photos together, last in Dec 2019" {
+		t.Errorf("photo link %q", line)
+	}
+}

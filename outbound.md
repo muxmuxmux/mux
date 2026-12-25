@@ -100,6 +100,8 @@ its original account, destination and content.
 - **Preview** opens a popup showing every destination, route, resolved text and relevant warning.
   Its actions are **Back** and **Send**. Only Send confirms the reviewed send. This queues the
   exact text and destination snapshot once. A changed route or audience requires a new preview.
+  A preview can be sent for 15 minutes by the clock, counting time the device slept. After that,
+  Send asks for a new preview.
   Retries keep the reviewed text and route. The existing per-network limits and eligibility apply.
 - During a send, the status below the Blast bubble shows, for example, **Sending · 3 of 8 sent**.
   Its **Details** action expands the route statuses and actions below the message. Counts survive
@@ -179,7 +181,8 @@ Nothing is sent until the user confirms the review.
   cannot finish for a local reason, such as a busy or failing database, keeps the recipient pending
   and checks again later with a growing delay of up to 10 minutes. Meanwhile the Blast and message
   status shows **Waiting** with a short reason, for example "Waiting: the app's storage is busy" or
-  "Waiting: checking the route", never a raw database error.
+  "Waiting: checking the route", never a raw database error. An earlier one-off recipient whose
+  check cannot finish stays queued and is checked again with the same growing delay.
 - After 8 such checks, or 30 minutes after the first one, whichever comes first, the recipient
   **Needs attention**. It is not failed and nothing was sent. **Retry** starts the checks again from
   the beginning, and **Cancel** stops only that recipient. The check count and the time of the

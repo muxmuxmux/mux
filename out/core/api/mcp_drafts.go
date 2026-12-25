@@ -257,8 +257,12 @@ func (c *Core) mcpDeleteDraft(ctx context.Context, call *tb.Call) (*tb.Result, e
 	if err != nil {
 		return nil, err
 	}
-	if err := db.DeleteDraft(ctx, draftOwner(call), call.Profile, id, in.ExpectedRevision); err != nil {
+	err = db.DeleteDraft(ctx, draftOwner(call), call.Profile, id, in.ExpectedRevision)
+	switch {
+	case errors.Is(err, mcpserver.ErrRevision):
 		return nil, mcpToolFailure("mux__delete_draft", tb.ErrStaleReview, "draft_revision_mismatch", nil)
+	case err != nil:
+		return nil, mcpToolFailure("shared/draft", tb.ErrTemporarilyUnavailable, "drafts_are_unavailable", nil)
 	}
 	r := &tb.Result{}
 	return r, mcpToolData(r, "mux__delete_draft", "success", nil)

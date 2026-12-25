@@ -92,7 +92,7 @@ fun humanSize(bytes: Long): String = when {
 
 /** The first [lines] lines of a text, at most [chars] characters. */
 fun excerpt(text: String, lines: Int = 6, chars: Int = 400): String =
-    text.replace("\r\n", "\n").lineSequence().take(lines).joinToString("\n").take(chars).trimEnd()
+    text.lineSequence().take(lines).joinToString("\n").take(chars).trimEnd()
 
 internal fun Item.fileSize(): Long =
     (((payload as? JsonObject)?.get("info") as? JsonObject)?.get("size") as? JsonPrimitive)?.content?.toLongOrNull() ?: 0

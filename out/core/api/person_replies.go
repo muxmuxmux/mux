@@ -32,7 +32,8 @@ func (c *Core) suggestForPerson(ctx context.Context, s replySettings, personID i
 		return empty, "", nil
 	}
 	now := c.now()
-	rows, err := c.Store.PersonReplyHistory(ctx, personID, profileID, now.Add(-replyBackfill).UnixMilli(), now.UnixMilli()+60_000)
+	// A snapshot read: on the shared pool it would wait for and hold the write gate.
+	rows, err := c.reads.PersonReplyHistory(ctx, personID, profileID, now.Add(-replyBackfill).UnixMilli(), now.UnixMilli()+60_000)
 	if err != nil || len(rows) == 0 || rows[0].FromMe {
 		return empty, "", err
 	}

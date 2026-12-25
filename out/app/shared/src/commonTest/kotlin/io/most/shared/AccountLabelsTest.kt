@@ -61,6 +61,24 @@ class AccountLabelsTest {
     }
 
     @Test
+    fun aPairedDevicesAccountsJoinTheAppWideListAsTheySync() = runTest {
+        val core = FakeCore(listOf(alice))
+        var seen = emptyList<Account>()
+        val watcher = launch { observeAppAccounts(Api(core)) { seen = it } }
+        runCurrent()
+        assertNull(accountLabel(seen, alice.id))
+
+        // The first history from a paired device adds its accounts and publishes devicesync.changed alone.
+        val paired = aliceWork.copy(id = "device-sync:fixture", peerDeviceId = "fixture-peer", peerDeviceName = "Fixture device")
+        core.accounts = listOf(alice, paired)
+        core.events.emit(event("devicesync.changed"))
+        runCurrent()
+        assertEquals("+1 613…", accountLabel(seen, alice.id), "two WhatsApp accounts are told apart")
+        assertEquals("+1 613…", accountLabel(seen, paired.id))
+        watcher.cancelAndJoin()
+    }
+
+    @Test
     fun followsAccountAndArchiveChangesAndNothingElse() = runTest {
         val core = FakeCore(listOf(alice))
         var seen = emptyList<Account>()

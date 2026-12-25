@@ -1,12 +1,16 @@
 package io.most.shared
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import java.nio.file.Files
 import java.nio.file.Path
@@ -21,6 +25,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -31,6 +36,24 @@ import kotlin.test.assertTrue
 /** Actual component, offscreen Skia canvas and synthetic pointer events; never creates a window. */
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class SuggestedRepliesOffscreenTest {
+    /**
+     * Draws frames until [shown], and returns the time of the last one. Compose may deliver a state
+     * change from its own main thread, so on a busy machine one frame can still draw the old content.
+     */
+    private fun TestScope.renderUntil(scene: ImageComposeScene, what: String, shown: () -> Boolean): Long {
+        val deadline = System.nanoTime() + 10_000_000_000L
+        var frame = 0L
+        do {
+            assertTrue(System.nanoTime() < deadline, "Waited for $what")
+            frame += 16_000_000L
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+            scene.render(frame).close()
+            runCurrent()
+        } while (!shown())
+        return frame
+    }
+
     @Test
     fun tapSendsAndLongPressDeliberatelyEdits() = runTest {
         System.setProperty("java.awt.headless", "true")
@@ -60,8 +83,8 @@ class SuggestedRepliesOffscreenTest {
         }
         try {
             scene.render(0).close()
-            runCurrent()
-            val image = scene.render(16_000_000L)
+            val drawn = renderUntil(scene, "the suggestions") { renderedChoices.isNotEmpty() }
+            val image = scene.render(drawn + 16_000_000L)
             assertEquals(listOf("replies.suggest"), calls, "actual composer query path uses the fictional core")
             assertEquals(listOf("Okay!", "Thanks"), renderedChoices, "hidden candidates cannot reach the rendered row")
             val png = image.encodeToData()!!.bytes
@@ -160,6 +183,7 @@ class SuggestedRepliesOffscreenTest {
             var draft = ""
             var reads = 0
             var sends = 0
+            var chipHeight = 0
             val api = Api(object : CoreClient {
                 override val events: SharedFlow<JsonObject> = MutableSharedFlow()
                 override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
@@ -179,12 +203,15 @@ class SuggestedRepliesOffscreenTest {
             })
             val scene = ImageComposeScene(width = 400, height = 80, density = Density(1f), coroutineContext = coroutineContext) {
                 MaterialTheme {
-                    SendableReplyChips(api, emptyList(), null, { draft.isEmpty() }, { draft = it },
-                        { _, _ -> sends++; null }, {}, {}, incomingActivation = activation)
+                    Box(Modifier.onSizeChanged { chipHeight = it.height }) {
+                        SendableReplyChips(api, emptyList(), null, { draft.isEmpty() }, { draft = it },
+                            { _, _ -> sends++; null }, {}, {}, incomingActivation = activation)
+                    }
                 }
             }
             try {
-                scene.render(0).close(); runCurrent(); scene.render(16_000_000L).close()
+                scene.render(0).close()
+                renderUntil(scene, "the suggestion's chip") { chipHeight > 0 }
                 assertEquals(1, reads)
                 scene.sendPointerEvent(PointerEventType.Press, Offset(28f, 18f), timeMillis = 100,
                     type = PointerType.Mouse, buttons = PointerButtons(isPrimaryPressed = true))
@@ -224,14 +251,18 @@ class SuggestedRepliesOffscreenTest {
         val api = Api(client)
         var accepted = 0
         var failure: String? = null
+        var chipHeight = 0
         val scene = ImageComposeScene(width = 400, height = 80, density = Density(1f), coroutineContext = coroutineContext) {
             MaterialTheme {
-                SendableReplyChips(api, listOf(ReplySuggestion("Okay!")), activation, { true }, {},
-                    { conv, text -> api.sendMessage(conv, text) }, { accepted++ }, { failure = it })
+                Box(Modifier.onSizeChanged { chipHeight = it.height }) {
+                    SendableReplyChips(api, listOf(ReplySuggestion("Okay!")), activation, { true }, {},
+                        { conv, text -> api.sendMessage(conv, text) }, { accepted++ }, { failure = it })
+                }
             }
         }
         try {
-            scene.render(0).close(); runCurrent(); scene.render(16_000_000L).close()
+            scene.render(0).close()
+            val drawn = renderUntil(scene, "the chip") { chipHeight > 0 }
             assertTrue(calls.isEmpty(), "rendering/recomposition sends nothing")
             repeat(2) { index ->
                 scene.sendPointerEvent(PointerEventType.Press, Offset(28f, 18f), timeMillis = 20L + index * 40,
@@ -239,7 +270,7 @@ class SuggestedRepliesOffscreenTest {
                 scene.sendPointerEvent(PointerEventType.Release, Offset(28f, 18f), timeMillis = 40L + index * 40,
                     type = PointerType.Mouse, buttons = PointerButtons())
             }
-            runCurrent(); scene.render(100_000_000L).close(); runCurrent()
+            runCurrent(); scene.render(drawn + 100_000_000L).close(); runCurrent()
             val sends = calls.filter { it.first == "channel.send" }
             assertEquals(1, sends.size, "repeated pointer taps invoke one normal send")
             assertEquals(buildJsonObject { put("conversation_id", 7); put("text", "Okay!") }, sends.single().second)

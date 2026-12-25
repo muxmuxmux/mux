@@ -6,6 +6,7 @@ package logos
 #cgo LDFLAGS: -landroid
 #include <stdlib.h>
 #include <stdint.h>
+#include <errno.h>
 #include <poll.h>
 #include <android/multinetwork.h>
 
@@ -15,7 +16,9 @@ static int most_txt_query(const char *name) {
 
 static int most_wait(int fd, int ms) {
 	struct pollfd p = { .fd = fd, .events = POLLIN };
-	return poll(&p, 1, ms);
+	int r = poll(&p, 1, ms);
+	// A signal, such as the Go scheduler's own, only ends the wait early.
+	return r < 0 && errno == EINTR ? 0 : r;
 }
 */
 import "C"

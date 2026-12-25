@@ -3,6 +3,8 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -175,7 +177,8 @@ func (g *Graph) linkLabels(ctx context.Context, n *network, ps *people, link fun
 		}
 		byLabel[key][p.ID] = true
 	}
-	for key, members := range byLabel {
+	for _, key := range slices.Sorted(maps.Keys(byLabel)) {
+		members := byLabel[key]
 		if len(members) < 2 || len(members) > maxGroupSize {
 			continue
 		}
@@ -225,7 +228,8 @@ func (g *Graph) linkHouseholds(ctx context.Context, n *network, ps *people, link
 			h.members[p.ID] = true
 		}
 	}
-	for _, h := range homes {
+	for _, key := range slices.Sorted(maps.Keys(homes)) {
+		h := homes[key]
 		count := len(h.members)
 		if h.me {
 			count++

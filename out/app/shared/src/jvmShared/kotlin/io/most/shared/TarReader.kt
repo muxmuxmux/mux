@@ -53,7 +53,8 @@ private fun octal(b: ByteArray, off: Int, len: Int): Long {
     // A size of 8 GiB or more uses the base-256 form; the voices never need it.
     if (b[off].toInt() and 0x80 != 0) throw IOException("tar entry too large")
     val s = cString(b, off, len).trim()
-    return if (s.isEmpty()) 0 else s.toLong(8)
+    if (s.isEmpty()) return 0
+    return s.toLongOrNull(8)?.takeIf { it >= 0 } ?: throw IOException("Malformed tar entry size")
 }
 
 private fun readFully(input: InputStream, buf: ByteArray): Boolean {

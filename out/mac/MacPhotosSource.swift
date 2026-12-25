@@ -37,6 +37,11 @@ final class MacPhotosSource {
         lock.withLock { observeAccess().rawValue }
     }
 
+    /// The access alone, without waiting for a page that is being read.
+    static func currentAccess() -> String {
+        MacPhotosAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite)).rawValue
+    }
+
     func requestAccess(completion: @escaping (String) -> Void) {
         let current = access()
         guard current == MacPhotosAccess.needsAccess.rawValue else {

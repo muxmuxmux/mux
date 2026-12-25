@@ -129,6 +129,8 @@ type Options struct {
 	ListenPacket func(network, addr string) (net.PacketConn, error)
 	// Probe checks that the TCP listener on port accepts connections; nil dials it on loopback.
 	Probe func(port int) error
+	// LookupIP resolves a host name the user added; nil asks the system for its IPv4 addresses.
+	LookupIP func(ctx context.Context, host string) ([]net.IP, error)
 	// NetworkKey describes the interfaces and their addresses, compared on network events; nil lists them.
 	NetworkKey func() string
 }
@@ -176,6 +178,7 @@ type Node struct {
 	udp     net.PacketConn
 	running bool
 	stop    chan struct{}
+	cancel  context.CancelFunc // ends the lookups of an announcement under way
 	kick    chan struct{}
 	// mode wakes the announcement loop when the app goes on or off screen.
 	mode    chan struct{}
@@ -265,9 +268,11 @@ func (n *Node) Start() error {
 	n.tcpRetry, n.udpRetry, n.probeFails, n.kicks = backoff{}, backoff{}, 0, 0
 	n.netKey = n.networkKey()
 	n.rateIP, n.rateDev = map[string]time.Time{}, map[string]time.Time{}
+	ctx, cancel := context.WithCancel(context.Background())
+	n.cancel = cancel
 	n.wg.Add(3)
 	go n.acceptLoop(tcp)
-	go n.announceLoop(n.stop, n.kick, n.mode)
+	go n.announceLoop(ctx, n.stop, n.kick, n.mode)
 	go n.supervise(n.stop, n.health)
 	if n.udp != nil {
 		n.wg.Add(1)
@@ -341,6 +346,7 @@ func (n *Node) Stop() {
 	}
 	n.running = false
 	close(n.stop)
+	n.cancel()
 	if n.tcp != nil {
 		n.tcp.Close()
 	}
@@ -406,9 +412,9 @@ func (n *Node) Announce() {
 
 // announceLoop announces when kicked and, only while the app is on screen, every announceEvery
 // (kdeconnect.md "Announcement"). In the background no timer runs.
-func (n *Node) announceLoop(stop, kick, mode chan struct{}) {
+func (n *Node) announceLoop(ctx context.Context, stop, kick, mode chan struct{}) {
 	defer n.wg.Done()
-	n.announce()
+	n.announce(ctx)
 	for {
 		n.mu.Lock()
 		fg := n.foreground
@@ -436,7 +442,7 @@ func (n *Node) announceLoop(stop, kick, mode chan struct{}) {
 			return
 		}
 		if send {
-			n.announce()
+			n.announce(ctx)
 		}
 	}
 }
@@ -458,8 +464,8 @@ func (n *Node) announcement() []byte {
 	return NewPacket(TypeIdentity, b).Encode()
 }
 
-// announce sends the identity to the broadcast addresses and the user's hosts.
-func (n *Node) announce() {
+// announce sends the identity to the broadcast addresses and the user's hosts, until ctx ends.
+func (n *Node) announce(ctx context.Context) {
 	n.mu.Lock()
 	addrs := append([]string(nil), n.addrs...)
 	n.mu.Unlock()
@@ -474,10 +480,40 @@ func (n *Node) announce() {
 		targets = append(targets, a)
 	}
 	for _, t := range targets {
-		if err := n.sendAnnouncement(t); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		t, err := n.resolve(ctx, t)
+		if err == nil {
+			err = n.sendAnnouncement(t)
+		}
+		if err != nil {
 			n.log.Debug().Err(err).Msg("KDE Connect: announcement not sent")
 		}
 	}
+}
+
+// resolve replaces the host name in a host:port with its address. A lookup can take many seconds, so
+// it ends with ctx.
+func (n *Node) resolve(ctx context.Context, addr string) (string, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || net.ParseIP(host) != nil {
+		return addr, err
+	}
+	lookup := n.opts.LookupIP
+	if lookup == nil {
+		lookup = func(ctx context.Context, host string) ([]net.IP, error) {
+			return net.DefaultResolver.LookupIP(ctx, "ip4", host)
+		}
+	}
+	ips, err := lookup(ctx, host)
+	if err != nil {
+		return "", err
+	}
+	if len(ips) == 0 {
+		return "", errors.New("kdeconnect: the host has no IPv4 address")
+	}
+	return net.JoinHostPort(ips[0].String(), port), nil
 }
 
 // AnnounceTo sends the announcement to one host:port.

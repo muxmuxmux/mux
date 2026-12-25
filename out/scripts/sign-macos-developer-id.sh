@@ -63,15 +63,20 @@ for member in mux-host mux-auth libmost.dylib libmux-email-webkit.dylib; do
     grep -Eq 'flags=.*runtime' <<<"$details"
 done
 
+# The Bash that macOS ships does not stop at a failed [[ ]] by itself, so each check exits explicitly.
+require_entitlement() {
+    local value
+    value=$(/usr/libexec/PlistBuddy -c "Print :$1" "$entitlement_readback")
+    [[ "$value" == true ]] || { echo "Signed code lacks the $1 entitlement." >&2; exit 1; }
+}
 entitlement_readback=$(mktemp -t mux-entitlements)
 trap 'rm -f "$entitlement_readback"' EXIT
 for member in "$app" "$host"; do
     /usr/bin/codesign --display --xml --entitlements - "$member" >"$entitlement_readback"
     for key in addressbook calendars photos-library; do
-        value=$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.$key" "$entitlement_readback")
-        [[ "$value" == true ]]
+        require_entitlement "com.apple.security.personal-information.$key"
     done
 done
 
 /usr/bin/codesign --display --xml --entitlements - "$app" >"$entitlement_readback"
-[[ $(/usr/libexec/PlistBuddy -c "Print :com.apple.security.device.camera" "$entitlement_readback") == true ]]
+require_entitlement com.apple.security.device.camera

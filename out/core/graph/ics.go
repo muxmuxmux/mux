@@ -2,6 +2,7 @@ package graph
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -52,14 +53,27 @@ type ICSFeed struct {
 }
 
 func (g *Graph) feeds(ctx context.Context) []ICSFeed {
-	db, err := g.conn(false)
+	fs, err := g.readFeeds(ctx)
 	if err != nil {
 		return []ICSFeed{}
 	}
-	raw, _ := metaGet(ctx, db, "ics/feeds")
+	return fs
+}
+
+// readFeeds reads the feed list for a change to it: a list that cannot be read is an error, so it
+// is never saved back without the feeds it holds.
+func (g *Graph) readFeeds(ctx context.Context) ([]ICSFeed, error) {
+	db, err := g.conn(false)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := metaGet(ctx, db, "ics/feeds")
+	if err != nil {
+		return nil, err
+	}
 	out := []ICSFeed{}
 	_ = json.Unmarshal([]byte(raw), &out)
-	return out
+	return out, nil
 }
 
 func (g *Graph) saveFeeds(ctx context.Context, fs []ICSFeed) error {
@@ -109,7 +123,10 @@ func (g *Graph) AddFeed(ctx context.Context, raw string) error {
 	}
 	g.feedMu.Lock()
 	defer g.feedMu.Unlock()
-	fs := g.feeds(ctx)
+	fs, err := g.readFeeds(ctx)
+	if err != nil {
+		return err
+	}
 	for _, f := range fs {
 		if f.URL == u {
 			return nil
@@ -127,14 +144,15 @@ func (g *Graph) RemoveFeed(ctx context.Context, raw string) error {
 	}
 	g.feedMu.Lock()
 	defer g.feedMu.Unlock()
-	var keep []ICSFeed
-	for _, f := range g.feeds(ctx) {
+	fs, err := g.readFeeds(ctx)
+	if err != nil {
+		return err
+	}
+	keep := []ICSFeed{}
+	for _, f := range fs {
 		if f.URL != u {
 			keep = append(keep, f)
 		}
-	}
-	if keep == nil {
-		keep = []ICSFeed{}
 	}
 	if err = g.saveFeeds(ctx, keep); err != nil {
 		return err
@@ -143,7 +161,7 @@ func (g *Graph) RemoveFeed(ctx context.Context, raw string) error {
 	if err != nil {
 		return err
 	}
-	g.dropMoments()
+	defer g.dropMoments()
 	_, err = deleteFeedObservations(ctx, db, u)
 	return err
 }
@@ -165,13 +183,19 @@ func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, erro
 	fs := g.feeds(ctx)
 	now := g.now()
 	changed := false
+	var storeErr error
 	fetched := map[string]*ICSFeed{}
 	for i := range fs {
 		f := &fs[i]
 		if now.Sub(time.UnixMilli(f.LastFetch)) < icsEvery {
 			continue
 		}
-		events, notModified, lastMod, etag, err := fetchICS(ctx, client, f)
+		if loc := g.loc(); time.UnixMilli(f.LastFetch).In(loc).Format(time.DateOnly) != now.In(loc).Format(time.DateOnly) {
+			// The day's first fetch asks for the whole feed: a feed that did not change still has
+			// events the coming 30 days have only now reached.
+			f.LastModified, f.ETag = "", ""
+		}
+		events, notModified, lastMod, etag, err := fetchICS(ctx, client, f, g.loc())
 		f.LastFetch = now.UnixMilli()
 		fetched[f.URL] = f
 		if err != nil {
@@ -182,24 +206,23 @@ func (g *Graph) FetchFeeds(ctx context.Context, client *http.Client) (bool, erro
 		if notModified {
 			continue
 		}
-		f.LastModified, f.ETag = lastMod, etag
 		n, stored, err := g.storeFetchedFeed(ctx, f, events)
 		if err != nil {
-			return changed, err
+			// The fetch still counts, so a feed that cannot be stored is not downloaded on every pass.
+			storeErr = errors.Join(storeErr, fmt.Errorf("store the feed of %s: %w", f.Host, err))
+			continue
 		}
+		f.LastModified, f.ETag = lastMod, etag
 		if !stored {
 			continue
 		}
 		f.Events = n
 		changed = true
 	}
-	if err := g.saveFetchedFeeds(ctx, fetched); err != nil {
-		return changed, err
-	}
 	if changed {
 		g.dropMoments()
 	}
-	return changed, nil
+	return changed, errors.Join(storeErr, g.saveFetchedFeeds(ctx, fetched))
 }
 
 // sameFeed reports whether a listed feed is the subscription a fetch started from.
@@ -230,7 +253,10 @@ func (g *Graph) saveFetchedFeeds(ctx context.Context, fetched map[string]*ICSFee
 	}
 	g.feedMu.Lock()
 	defer g.feedMu.Unlock()
-	current := g.feeds(ctx)
+	current, err := g.readFeeds(ctx)
+	if err != nil {
+		return err
+	}
 	for i := range current {
 		if f := fetched[current[i].URL]; f != nil && sameFeed(&current[i], f) {
 			current[i] = *f
@@ -239,7 +265,21 @@ func (g *Graph) saveFetchedFeeds(ctx context.Context, fetched map[string]*ICSFee
 	return g.saveFeeds(ctx, current)
 }
 
-func fetchICS(ctx context.Context, client *http.Client, f *ICSFeed) ([]icsEvent, bool, string, string, error) {
+// sameHostRedirects follows a feed's redirects within its own host only (graph.md "Events from
+// email and calendar feeds").
+func sameHostRedirects(host string) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if to := strings.ToLower(req.URL.Hostname()); to != host {
+			return fmt.Errorf("the feed redirects to another host, %s", to)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+}
+
+func fetchICS(ctx context.Context, client *http.Client, f *ICSFeed, loc *time.Location) ([]icsEvent, bool, string, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.URL, nil)
 	if err != nil {
 		return nil, false, "", "", err
@@ -252,7 +292,9 @@ func fetchICS(ctx context.Context, client *http.Client, f *ICSFeed) ([]icsEvent,
 	if f.ETag != "" {
 		req.Header.Set("If-None-Match", f.ETag)
 	}
-	resp, err := client.Do(req)
+	own := *client
+	own.CheckRedirect = sameHostRedirects(f.Host)
+	resp, err := own.Do(req)
 	if err != nil {
 		return nil, false, "", "", err
 	}
@@ -263,7 +305,7 @@ func fetchICS(ctx context.Context, client *http.Client, f *ICSFeed) ([]icsEvent,
 	if resp.StatusCode != http.StatusOK {
 		return nil, false, "", "", fmt.Errorf("the feed answered %s", resp.Status)
 	}
-	evs, err := ParseICS(io.LimitReader(resp.Body, icsMaxBytes))
+	evs, err := ParseICS(io.LimitReader(resp.Body, icsMaxBytes), loc)
 	return evs, false, resp.Header.Get("Last-Modified"), resp.Header.Get("ETag"), err
 }
 
@@ -277,28 +319,35 @@ type icsEvent struct {
 	Location  string   `json:"location,omitempty"`
 	URL       string   `json:"url,omitempty"`
 	Attendees []string `json:"attendees,omitempty"`
+
+	// cancelled is set for an event, or one instance of it, that no longer happens; recurrence is
+	// the start of the instance of a repeating event this one replaces, 0 for none.
+	cancelled  bool
+	recurrence int64
 }
 
 // ParseICS reads the VEVENTs of an iCalendar stream. A repeating event counts by its first instance.
-func ParseICS(r io.Reader) ([]icsEvent, error) {
+// loc is the zone of a time that names none, or one the phone does not know.
+func ParseICS(r io.Reader, loc *time.Location) ([]icsEvent, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	var lines []string
+	var lines [][]byte // unfolded; a long value folds into thousands of pieces, each appended in place
 	for sc.Scan() {
-		l := strings.TrimRight(sc.Text(), "\r")
-		if (strings.HasPrefix(l, " ") || strings.HasPrefix(l, "\t")) && len(lines) > 0 {
-			lines[len(lines)-1] += l[1:]
+		l := bytes.TrimRight(sc.Bytes(), "\r")
+		if len(l) > 0 && (l[0] == ' ' || l[0] == '\t') && len(lines) > 0 {
+			lines[len(lines)-1] = append(lines[len(lines)-1], l[1:]...)
 			continue
 		}
-		lines = append(lines, l)
+		lines = append(lines, bytes.Clone(l))
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
 	}
 	var out []icsEvent
 	var cur *icsEvent
+	nested := 0 // components open inside the event, such as an alarm, whose properties are not its own
 	for _, l := range lines {
-		name, value, ok := strings.Cut(l, ":")
+		name, value, ok := icsProperty(string(l))
 		if !ok {
 			continue
 		}
@@ -306,8 +355,11 @@ func ParseICS(r io.Reader) ([]icsEvent, error) {
 		switch strings.ToUpper(prop) {
 		case "BEGIN":
 			if strings.EqualFold(value, "VEVENT") {
-				cur = &icsEvent{}
+				cur, nested = &icsEvent{}, 0
+			} else {
+				nested++
 			}
+			continue
 		case "END":
 			if strings.EqualFold(value, "VEVENT") && cur != nil {
 				if cur.Start != 0 && cur.Title != "" {
@@ -317,9 +369,12 @@ func ParseICS(r io.Reader) ([]icsEvent, error) {
 					out = append(out, *cur)
 				}
 				cur = nil
+			} else if nested > 0 {
+				nested--
 			}
+			continue
 		}
-		if cur == nil {
+		if cur == nil || nested > 0 {
 			continue
 		}
 		switch strings.ToUpper(prop) {
@@ -332,9 +387,13 @@ func ParseICS(r io.Reader) ([]icsEvent, error) {
 		case "URL":
 			cur.URL = value
 		case "DTSTART":
-			cur.Start, cur.AllDay = icsTime(value, params)
+			cur.Start, cur.AllDay = icsTime(value, params, loc)
 		case "DTEND":
-			cur.End, _ = icsTime(value, params)
+			cur.End, _ = icsTime(value, params, loc)
+		case "RECURRENCE-ID":
+			cur.recurrence, _ = icsTime(value, params, loc)
+		case "STATUS":
+			cur.cancelled = strings.EqualFold(strings.TrimSpace(value), "CANCELLED")
 		case "ATTENDEE", "ORGANIZER":
 			if strings.HasPrefix(strings.ToLower(value), "mailto:") {
 				cur.Attendees = append(cur.Attendees, strings.ToLower(strings.TrimSpace(value[7:])))
@@ -344,12 +403,27 @@ func ParseICS(r io.Reader) ([]icsEvent, error) {
 	return out, nil
 }
 
+// icsProperty splits a content line at the colon before its value. A colon inside a quoted
+// parameter, such as a zone named "(UTC+01:00) Prague", is part of the parameter.
+func icsProperty(l string) (name, value string, ok bool) {
+	quoted := false
+	for i := 0; i < len(l); i++ {
+		switch {
+		case l[i] == '"':
+			quoted = !quoted
+		case l[i] == ':' && !quoted:
+			return l[:i], l[i+1:], true
+		}
+	}
+	return strings.Cut(l, ":")
+}
+
 func icsText(s string) string {
 	return strings.NewReplacer(`\n`, " ", `\N`, " ", `\,`, ",", `\;`, ";", `\\`, `\`).Replace(s)
 }
 
-func icsTime(value, params string) (int64, bool) {
-	loc := time.UTC
+// icsTime reads a date or time, and whether it is a date. A date is its midnight in UTC.
+func icsTime(value, params string, loc *time.Location) (int64, bool) {
 	allDay := strings.Contains(strings.ToUpper(params), "VALUE=DATE") && !strings.Contains(strings.ToUpper(params), "DATE-TIME")
 	for _, p := range strings.Split(params, ";") {
 		if k, v, ok := strings.Cut(p, "="); ok && strings.EqualFold(k, "TZID") {
@@ -360,7 +434,7 @@ func icsTime(value, params string) (int64, bool) {
 	}
 	for _, layout := range []string{"20060102T150405Z", "20060102T150405", "20060102"} {
 		l := loc
-		if strings.HasSuffix(layout, "Z") {
+		if strings.HasSuffix(layout, "Z") || layout == "20060102" {
 			l = time.UTC
 		}
 		if t, err := time.ParseInLocation(layout, value, l); err == nil {
@@ -368,6 +442,38 @@ func icsTime(value, params string) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// countedEvents are the feed's events of the coming 30 days, one per UID: a repeating event counts
+// by its first instance there, and an instance the feed replaced or cancelled is left out.
+func countedEvents(events []icsEvent, now time.Time) []icsEvent {
+	type instance struct {
+		uid   string
+		start int64
+	}
+	replaced := map[instance]bool{}
+	for _, e := range events {
+		if e.recurrence != 0 {
+			replaced[instance{e.UID, e.recurrence}] = true
+		}
+	}
+	from, to := now.Add(-24*time.Hour).UnixMilli(), now.Add(icsAhead).UnixMilli()
+	var out []icsEvent
+	at := map[string]int{}
+	for _, e := range events {
+		if e.cancelled || e.Start < from || e.Start > to || e.recurrence == 0 && replaced[instance{e.UID, e.Start}] {
+			continue
+		}
+		i, ok := at[e.UID]
+		switch {
+		case !ok:
+			at[e.UID] = len(out)
+			out = append(out, e)
+		case e.Start < out[i].Start:
+			out[i] = e
+		}
+	}
+	return out
 }
 
 // storeFeed replaces what a feed gave: one observation per event of the coming 30 days, an
@@ -387,10 +493,7 @@ func (g *Graph) storeFeed(ctx context.Context, feedURL, host string, events []ic
 	}
 	now := g.now()
 	n := 0
-	for _, e := range events {
-		if e.Start < now.Add(-24*time.Hour).UnixMilli() || e.Start > now.Add(icsAhead).UnixMilli() {
-			continue
-		}
+	for _, e := range countedEvents(events, now) {
 		obsID, _, err := addObservation(ctx, tx, &Observation{Source: SourceICS, SourceRef: "ics:" + feedURL + "#" + e.UID, PointerURL: e.URL,
 			ObservedTS: now.UnixMilli(), Extractor: icsExtractor, ExtractorVersion: icsExtractorVer, Raw: e})
 		if err != nil {
@@ -464,7 +567,7 @@ func (g *Graph) goingByTitle(ctx context.Context) (map[string][]string, error) {
 		return nil, err
 	}
 	out := map[string][]string{}
-	for _, c := range claims {
+	for _, c := range g.ofSourcesOn(ctx, claims) {
 		k := geo.Fold(c.str("event"))
 		if k != "" {
 			out[k] = append(out[k], c.subject)
@@ -483,7 +586,7 @@ func (g *Graph) feedEventCards(ctx context.Context, day0 time.Time, hidden map[s
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx, `SELECT e.key, c.value FROM g_claim c JOIN g_entity e ON e.id = c.subject
-		WHERE c.predicate = ? AND c.status = 'active'`, PredEventAt)
+		WHERE c.predicate = ? AND c.status = 'active' ORDER BY c.id`, PredEventAt)
 	if err != nil {
 		return nil, err
 	}
@@ -492,17 +595,25 @@ func (g *Graph) feedEventCards(ctx context.Context, day0 time.Time, hidden map[s
 		v   map[string]any
 	}
 	var evs []fe
+	listed := map[string]bool{} // an event in two feeds is one entity with a claim from each
 	for rows.Next() {
 		var k, raw string
 		if err = rows.Scan(&k, &raw); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		if listed[k] {
+			continue
+		}
+		listed[k] = true
 		var v map[string]any
 		_ = json.Unmarshal([]byte(raw), &v)
 		evs = append(evs, fe{k, v})
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
 	if len(evs) == 0 {
 		return nil, nil
 	}
@@ -526,6 +637,9 @@ func (g *Graph) feedEventCards(ctx context.Context, day0 time.Time, hidden map[s
 		byEvent[ev] = append(byEvent[ev], who)
 	}
 	arows.Close()
+	if err = arows.Err(); err != nil {
+		return nil, err
+	}
 	end := day0.AddDate(0, 0, Days+1).UnixMilli()
 	var out []Card
 	for _, e := range evs {

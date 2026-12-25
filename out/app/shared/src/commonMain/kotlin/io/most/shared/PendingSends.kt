@@ -41,6 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -112,6 +115,22 @@ class PendingSends internal constructor(private val api: Api, private val scope:
         list = try { api.scheduledList(conversationIds) } catch (e: Exception) { e.rethrowCancellation(); list }
     }
 
+    /** Reads the pending messages now and after each change; changes that arrive together share one read. */
+    internal suspend fun follow() = coroutineScope {
+        val followed = conversationIds
+        val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
+        launch {
+            api.client.events.collect {
+                if (it.type() == "scheduled.changed" && pendingSendsChanged(it, followed)) again.trySend(Unit)
+            }
+        }
+        for (change in again) {
+            AppForeground.await() // no core reads while the app is in the background; one refresh on return
+            again.tryReceive() // this read also covers a change that arrived during the wait
+            reload()
+        }
+    }
+
     /**
      * Schedules [text] on [conversationId] for [dueTs], or saves the edit in progress in its place,
      * then confirms with a snackbar: Undo cancels a new one (views.md "Composer").
@@ -155,10 +174,7 @@ fun rememberPendingSends(api: Api, conversationIds: Set<Long>): PendingSends {
     val scope = rememberCoroutineScope()
     val state = remember { PendingSends(api, scope) }
     state.conversationIds = conversationIds
-    LaunchedEffect(conversationIds) {
-        state.reload()
-        api.client.events.collect { if (it.type() == "scheduled.changed" && pendingSendsChanged(it, conversationIds)) state.reload() }
-    }
+    LaunchedEffect(conversationIds) { state.follow() }
     return state
 }
 

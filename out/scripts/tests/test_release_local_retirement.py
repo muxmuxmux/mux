@@ -1,14 +1,17 @@
 """Exercise the local release CLI with tiny synthetic packages and receipts."""
 
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "release-coordinator.py"
@@ -151,6 +154,25 @@ exit 9
         self.assertEqual(status, 0)
         self.assertEqual(len(before["removed"]), 2)
         self.assertFalse(after["removed"])
+
+    def test_full_disk_while_taking_the_lease_leaves_no_marker_behind(self):
+        lease = runpy.run_path(str(SCRIPT.with_name("release-local.py")))["cleanup_lease"]
+        create = Path.open
+
+        def full(path, mode):
+            stream = create(path, mode)
+            self.addCleanup(stream.close)
+            full_disk = mock.MagicMock(wraps=stream)
+            full_disk.flush.side_effect = OSError(errno.ENOSPC, "fixture disk is full")
+            return full_disk
+
+        with mock.patch.object(Path, "open", full), self.assertRaisesRegex(OSError, "disk is full"):
+            with lease(self.slots):
+                self.fail("the lease was granted without its marker")
+        self.assertFalse(self.marker.exists())
+        with lease(self.slots) as granted:
+            self.assertTrue(granted)
+        self.assertFalse(self.marker.exists())
 
     def test_shortfall_keeps_operator_held_and_reports_actual_bytes(self):
         self.installed()

@@ -74,6 +74,12 @@ func (s *State) roster(job string) *RosterState {
 
 func rosterBudget(job string) string { return "roster/" + job }
 
+// rosterSpread is an account's offset from a job's interval, the same for every run: up to half of
+// Jitter, and at most a quarter of the interval.
+func rosterSpread(accountID string, every time.Duration) time.Duration {
+	return jitter(accountID) / time.Second * min(Jitter/2, every/4) / (Jitter / time.Second)
+}
+
 // rosterDue is when a job's next step may run, or 0 for none.
 func rosterDue(t Target, st *State, j RosterJob, now time.Time) int64 {
 	if st.Mode == ModeOff || j.DayBudget <= 0 {
@@ -85,15 +91,14 @@ func rosterDue(t Target, st *State, j RosterJob, now time.Time) int64 {
 	}
 	next := r.NextTS
 	if !r.Open && r.LastDone > 0 {
-		next = max(next, time.UnixMilli(r.LastDone).Add(j.Every+jitter(t.AccountID())/2).UnixMilli())
+		next = max(next, time.UnixMilli(r.LastDone).Add(j.Every+rosterSpread(t.AccountID(), j.Every)).UnixMilli())
 	}
 	if next == 0 {
 		next = now.UnixMilli()
 	}
 	next = max(next, st.BackoffUntil)
 	if st.UsedToday(now, rosterBudget(j.Name)) >= j.DayBudget {
-		y, m, d := now.Local().Date()
-		next = max(next, time.Date(y, m, d+1, 0, 5, 0, 0, time.Local).UnixMilli())
+		next = max(next, nextDay(now))
 	}
 	return next
 }
@@ -142,38 +147,58 @@ func (s *Sync) rosterStep(ctx context.Context, t Target, rt RosterTarget, j Rost
 	}
 	defer s.release(t.Network())
 	now := s.now()
-	st, err := LoadState(ctx, s.Store, t.AccountID(), t.Network())
-	if err != nil {
-		return false
-	}
 	if !s.allowed(j, now) {
 		return false
 	}
-	if d := rosterDue(t, st, j, now); d == 0 || d > now.UnixMilli() {
+	cursor, ok := s.openRosterStep(ctx, t, j, now)
+	if !ok {
 		return false
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	step, err := rt.RosterStep(callCtx, j.Name, cursor)
+	cancel()
+	s.saveRosterStep(ctx, t, j, step, err)
+	if err == nil && step.Changed && s.Imported != nil {
+		s.Imported()
+	}
+	return true
+}
+
+// openRosterStep saves that a step of the job starts and returns the cursor it starts from. ok is
+// false when none may run now.
+func (s *Sync) openRosterStep(ctx context.Context, t Target, j RosterJob, now time.Time) (cursor string, ok bool) {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	st, err := LoadState(ctx, s.Store, t.AccountID(), t.Network())
+	if err != nil {
+		return "", false
+	}
+	if d := rosterDue(t, st, j, now); d == 0 || d > now.UnixMilli() {
+		return "", false
 	}
 	r := st.roster(j.Name)
 	if s.Ready != nil && !s.Ready(t.AccountID()) {
 		r.NextTS = now.Add(2 * time.Minute).UnixMilli()
 		_ = st.Save(ctx, s.Store, t.AccountID())
-		return false
+		return "", false
 	}
 	if !r.Open {
 		r.Open, r.Cursor = true, ""
 	}
 	st.use(now, rosterBudget(j.Name))
-	if err = st.Save(ctx, s.Store, t.AccountID()); err != nil {
-		return false
-	}
-	callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	step, err := rt.RosterStep(callCtx, j.Name, r.Cursor)
-	cancel()
-	now = s.now()
+	return r.Cursor, st.Save(ctx, s.Store, t.AccountID()) == nil
+}
+
+// saveRosterStep records what a job's request did.
+func (s *Sync) saveRosterStep(ctx context.Context, t Target, j RosterJob, step RosterStep, err error) {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	now := s.now()
 	st, loadErr := LoadState(ctx, s.Store, t.AccountID(), t.Network())
 	if loadErr != nil {
-		return true
+		return
 	}
-	r = st.roster(j.Name)
+	r := st.roster(j.Name)
 	if err != nil {
 		// A rate limit, challenge or sign-in error stops every request of the account.
 		st.Fail(now, err)
@@ -182,11 +207,9 @@ func (s *Sync) rosterStep(ctx context.Context, t Target, rt RosterTarget, j Rost
 			r.NextTS = now.Add(max(j.Pause, 10*time.Minute)).UnixMilli()
 		}
 		_ = st.Save(ctx, s.Store, t.AccountID())
-		return true
+		return
 	}
-	if !st.BackingOff(now) {
-		st.Succeed()
-	}
+	st.Succeed(now)
 	r.Err = ""
 	if step.Read > 0 {
 		r.Read = step.Read
@@ -210,10 +233,6 @@ func (s *Sync) rosterStep(ctx context.Context, t Target, rt RosterTarget, j Rost
 		r.Cursor, r.NextTS = step.Next, now.Add(j.Pause).UnixMilli()
 	}
 	_ = st.Save(ctx, s.Store, t.AccountID())
-	if step.Changed && s.Imported != nil {
-		s.Imported()
-	}
-	return true
 }
 
 // claim takes the network's one request slot.

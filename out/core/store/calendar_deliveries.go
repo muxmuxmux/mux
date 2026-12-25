@@ -164,7 +164,7 @@ func (s *Store) calendarDeliveryRows(ctx context.Context, accounts map[string]bo
 		JOIN most_tracking_source f ON f.tracking_id = t.id AND f.authenticated = 1
 		LEFT JOIN most_item i ON i.native_id = f.item_native_id AND i.kind IN ('email', 'message')
 			AND i.relation_type = ''
-			AND NOT EXISTS (SELECT 1 FROM most_item r WHERE r.relates_to = i.native_id
+			AND NOT EXISTS (SELECT 1 FROM most_item r WHERE r.relates_to = i.native_id AND r.relates_to <> ''
 				AND r.conversation_id = i.conversation_id AND r.relation_type = 'redaction'
 				AND r.send_status IN ('', 'sent', 'delivered', 'read'))
 		LEFT JOIN most_conversation ic ON ic.id = i.conversation_id AND ic.account_id = i.account_id

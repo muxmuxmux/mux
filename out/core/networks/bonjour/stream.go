@@ -190,13 +190,17 @@ func (s *stream) writeRaw(text string) error {
 	return err
 }
 
-// send writes one stanza.
+// send writes one stanza, and ends the stream when it can't.
 func (s *stream) send(msg *xmppx.Message) error {
 	data, err := xml.Marshal(msg)
 	if err != nil {
 		return err
 	}
-	return s.writeRaw(string(data))
+	if err = s.writeRaw(string(data)); err != nil {
+		// Part of the stanza may be out, and anything written after it would continue it.
+		s.close()
+	}
+	return err
 }
 
 // readLoop hands each message to the handler until the stream ends.

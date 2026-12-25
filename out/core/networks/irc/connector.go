@@ -9,6 +9,7 @@ package irc
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -180,6 +181,20 @@ type UserLoginMetadata struct {
 	// LastSeen is when a connection of this login last heard from the server, in Unix
 	// milliseconds, for chathistory TARGETS and ZNC playback.
 	LastSeen int64 `json:"last_seen,omitempty"`
+
+	// guard is the lock of the client that uses this metadata, set before anything shares it.
+	guard *sync.Mutex
+}
+
+// MarshalJSON holds the client's lock, so a save made while the client changes the login never
+// reads a map being written.
+func (m *UserLoginMetadata) MarshalJSON() ([]byte, error) {
+	if m.guard != nil {
+		m.guard.Lock()
+		defer m.guard.Unlock()
+	}
+	type plain UserLoginMetadata
+	return json.Marshal((*plain)(m))
 }
 
 // BouncerNetwork is one upstream network of a soju bouncer.
