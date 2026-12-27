@@ -55,6 +55,8 @@ NETWORKS = {
     "muxai": "muxai",
     "gphotos": "googlephotos",
     "macphotos": "gallery",
+    "googlefindhub": "place",
+    "applefindmy": "nearby",
     "gcal": "googlecalendar",
     "calendar": "event",
     "tracking": "parcel",
