@@ -64,6 +64,22 @@ class ProviderExportListTest {
         assertEquals(replacement, linkedInReplacementRequest(linkedin(disabled = true)))
     }
 
+    @Test fun instagramFollowersAndFullArchivesOnTheSameDayKeepTheirOwnDownloadControls() {
+        val broad = card("12/26/26", 1).let { it.copy(text = it.text.replace("(Facebook)", "(Instagram)")) }
+        val narrow = card("12/26/26", 2).let { it.copy(text = it.text.replace("(Facebook)", "(Instagram)")
+            .replace("Available information", "Followers and following")) }
+        val page = PageSnapshot(
+            text = "Export your information\nAvailable downloads\n${broad.text}\n${narrow.text}",
+            controls = listOf(PageControl(1, "button", "Download"), PageControl(2, "button", "Download")),
+            url = ig.url,
+        )
+        val listing = scanProviderExports(ig, "Alice Example", ProviderExportDocument(1, page, listOf(broad, narrow)))
+        assertEquals(ProviderExportState.Ready, listing.state)
+        assertEquals(page.controls, listing.entries.map { it.control })
+        assertEquals(1, listing.entries.map { it.providerDate }.distinct().size)
+        assertEquals(2, listing.entries.map { it.key }.distinct().size)
+    }
+
     @Test fun providerDatesAreNotLocalExpiryAndMalformedDatesDoNotBecomeEmpty() {
         val old = linkedin().copy(text = linkedin().text.replace("November 27, 2026", "January 1, 2020"))
         assertEquals(ProviderExportState.Ready, scanProviderExports(li, "Alice Example", old).state)

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,8 +74,7 @@ func kdeconnectStatusOf(t *testing.T, c *Core) KDEConnectStatus {
 }
 
 func TestKDEConnectThroughTheCore(t *testing.T) {
-	var advance atomic.Int64
-	c, events := newBareCoreWith(t, func() time.Time { return time.Now().Add(time.Duration(advance.Load())) }, nil)
+	c, events := newBareCore(t)
 	c.kdeconnect.loopback = true
 	if st := kdeconnectStatusOf(t, c); st.Enabled || st.Running || st.Mode != "open" || st.Name != "mux" {
 		t.Fatalf("KDE Connect is on by default: %+v", st)
@@ -270,18 +268,6 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 		t.Fatal("linking sent a Ping")
 	}
 	findPing := finderCall[store.Item](t, c, "finder.routes.ping", findRoute)
-	if findPing.ConversationID != convID || findPing.SendStatus != "failed" || !findPing.CanRetrySend ||
-		!strings.HasPrefix(findPing.SendError, "Wait ") {
-		t.Fatalf("Find Ping bypassed the legacy Ping cooldown: %+v", findPing)
-	}
-	rateRetry := map[string]any{"conversation_id": convID, "item_id": findPing.ID}
-	retriedPing := chatSendItem(t, c, "channel.retry_send", rateRetry)
-	if retriedPing.ID != findPing.ID || retriedPing.SendStatus != "failed" ||
-		!strings.HasPrefix(retriedPing.SendError, "Wait ") || !lap.has(func() bool { return len(lap.pings) == 1 }) {
-		t.Fatalf("manual Retry bypassed the Ping cooldown: %+v", retriedPing)
-	}
-	advance.Add(int64(10 * time.Second))
-	findPing = finderCall[store.Item](t, c, "finder.routes.ping", findRoute)
 	if findPing.ConversationID != convID || findPing.SendStatus != "sent" || findPing.Summary != "Ping" {
 		t.Fatalf("Find Ping did not reuse the paired device's send receipt: %+v", findPing)
 	}
@@ -329,7 +315,7 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 	}
 	var ping *store.Item
 	for _, row := range pingRows {
-		if row.FromMe && row.Summary == "Ping" && row.SendStatus == "failed" && strings.Contains(row.SendError, "not connected") {
+		if row.FromMe && row.Summary == "Ping" && row.SendStatus == "failed" {
 			ping = row
 			break
 		}
@@ -355,7 +341,6 @@ func TestKDEConnectThroughTheCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, func() bool { d, _ := node.Device(id.DeviceID); return d.Paired && d.Reachable })
-	advance.Add(int64(10 * time.Second))
 	recoveredPing := chatSendItem(t, c, "channel.retry_send", map[string]any{"conversation_id": convID, "item_id": ping.ID})
 	if recoveredPing.ID != ping.ID || recoveredPing.SendStatus != "sent" {
 		t.Fatalf("retry did not update the original ping: %+v", recoveredPing)

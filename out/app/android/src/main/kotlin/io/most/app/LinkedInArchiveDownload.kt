@@ -70,9 +70,14 @@ internal fun rejectedLinkedInArchiveCallback(url: String): String {
     return providerRejectedFileDestinationDiagnostic(label)
 }
 
-internal fun requireVerifiedLinkedInDownloadUrl(url: String, pageUrl: String): URI =
-    verifiedLinkedInDownloadUrl(url, pageUrl) ?: run {
-        providerExportLog("linkedin", rejectedLinkedInArchiveCallback(url))
+internal fun requireLinkedInArchiveTarget(
+    signal: ArchiveDownloadSignal,
+    pageUrl: String,
+    selectedGeneration: Int?,
+    currentGeneration: Int?,
+): LinkedInArchiveTarget = linkedInArchiveTarget(signal, pageUrl, selectedGeneration, currentGeneration)
+    ?: run {
+        providerExportLog("linkedin", rejectedLinkedInArchiveCallback(signal.url))
         throw ReadyArchiveFailure("link_origin")
     }
 

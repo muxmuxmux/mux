@@ -23,6 +23,7 @@ internal data class MetaReadyEvidence(
     val requested: String?,
     val key: String?,
     val operationKey: String,
+    val listKey: String?,
 )
 
 private fun String.readyLine() = replace(Regex("[\\s\\u00a0]+"), " ").trim()
@@ -34,7 +35,7 @@ internal fun metaReadyKey(guide: AccountExportGuide, accountName: String, date: 
     linkedInArchiveKey("${guide.network}\n${accountName.readyLine()}\nExport to Device · Once · JSON\n$date")
 
 internal fun metaReadyArchive(
-    guide: AccountExportGuide, accountName: String, page: PageSnapshot, allowFacebookFriends: Boolean = true,
+    guide: AccountExportGuide, accountName: String, page: PageSnapshot, allowNarrowScope: Boolean = true,
 ): MetaReadyEvidence? {
     if (guide == AccountExportGuide.LinkedIn || accountName.isBlank() || !exportPolicy(guide).acceptsSetup(page.url)) return null
     val lines = page.text.lineSequence().map(String::readyLine).filter(String::isNotEmpty).toList()
@@ -44,8 +45,12 @@ internal fun metaReadyArchive(
     val index = (heading + 1 until after).singleOrNull { lines[it] == card } ?: return null
     val format = "Export to Device · Once · JSON"
     val category = lines.getOrNull(index + 1)
-    val facebookFriends = allowFacebookFriends && guide == AccountExportGuide.Facebook && category == "Friends"
-    if ((category != "Available information" && !facebookFriends) || lines.getOrNull(index + 2) != format) return null
+    val narrowScope = allowNarrowScope && when (guide) {
+        AccountExportGuide.Facebook -> category == "Friends"
+        AccountExportGuide.Instagram -> category == "Followers and following"
+        AccountExportGuide.LinkedIn -> false
+    }
+    if ((category != "Available information" && !narrowScope) || lines.getOrNull(index + 2) != format) return null
     val download = page.controls.singleOrNull {
         it.role in setOf("button", "link") && !it.disabled && it.label.readyLine() == "Download"
     } ?: return null
@@ -55,11 +60,12 @@ internal fun metaReadyArchive(
     val key = requested?.let { metaReadyKey(guide, accountName, it) }
     // Identity for this browser action when Meta does not show an archive ID or date.
     // Durable import identity comes from the verified ZIP contents in that case.
-    val operation = if (facebookFriends) {
+    val operation = if (narrowScope) {
         // Bind this browser action to the narrower card, without using its expiry as a receipt.
-        linkedInArchiveKey((listOf(guide.network, card, "Friends", format) + following).joinToString("\n"))
+        linkedInArchiveKey((listOf(guide.network, card, category.orEmpty(), format) + following).joinToString("\n"))
     } else key ?: linkedInArchiveKey("${guide.network}\n$card\n$format\nready-control")
-    return MetaReadyEvidence(download, requested, key, operation)
+    val listKey = if (narrowScope && guide == AccountExportGuide.Instagram) operation else key
+    return MetaReadyEvidence(download, requested, key, operation, listKey)
 }
 
 /** Calendar dates and file sizes cannot reconnect a fresh selection to an older collection. */

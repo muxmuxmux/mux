@@ -296,7 +296,7 @@ private fun scanProviderExportsStrict(guide: AccountExportGuide, accountName: St
             val ready = if (observedDates.size > 1 || observedDates.isNotEmpty() && validDate == null) null
                 else metaReadyArchive(guide, accountName, scoped)
             if (ready != null) {
-                date = ready.requested; key = ready.key; control = ready.control
+                date = ready.requested; key = ready.listKey; control = ready.control
                 ProviderExportState.Ready
             } else {
                 val profile = "${accountName.exportLine()} (${guide.provider})"
@@ -425,7 +425,7 @@ if(network==='linkedin'){
   for(var p=profile.parentElement;p&&p!==document.body.parentElement&&(!activity||activity.contains(p));p=p.parentElement){var lines=(p.innerText||'').split(/\r?\n/).map(line).filter(Boolean),formats=lines.filter(function(s){return s==='Export to Device · Once · JSON';}).length,expired=lines.some(function(s){return ['Unavailable','Expired','Download expired'].includes(s);});if(lines.filter(function(s){return s===expected;}).length!==1||formats>1||formats===0&&!expired)continue;
    var region=section(p,activity),ids=controls(p),downloads=ids.filter(function(i){return line(name(els[i]))==='Download';});
    var profileIndex=lines.indexOf(expected),category=lines[profileIndex+1];
-   var supportedCategory=category==='Available information'||provider==='Facebook'&&category==='Friends';
+   var supportedCategory=category==='Available information'||provider==='Facebook'&&category==='Friends'||provider==='Instagram'&&category==='Followers and following';
    if(region.name==='Available downloads'&&downloads.length===1&&(!supportedCategory||lines[profileIndex+2]!=='Export to Device · Once · JSON')){doc.issue='unrecognized_export';return doc;}
    if(region.name==='Available downloads'&&downloads.length!==1){if(downloads.length>1){doc.issue='ambiguous';return doc;}continue;}
    if(downloads.length===1||region.name==='Requested'&&lines.some(function(s){return s.startsWith('Requested on ');})||lines.some(function(s){return ['Unavailable','Expired','Download expired'].includes(s);})){found={element:p,region:region};break;}

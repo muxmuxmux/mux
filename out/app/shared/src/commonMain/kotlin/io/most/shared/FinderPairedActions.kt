@@ -145,7 +145,7 @@ internal fun FinderPairedActions(api: Api, conversationId: Long, profileId: Stri
                                     finderRouteArgs(conversationId, profileId, route.routeId))
                                 when (item.sendStatus) {
                                     "sent", "delivered" -> "Ping sent."
-                                    "failed" -> item.sendError.ifBlank { "Couldn’t send Ping." }
+                                    "failed" -> "Couldn’t send Ping."
                                     else -> "Ping delivery couldn’t be confirmed."
                                 }
                             }

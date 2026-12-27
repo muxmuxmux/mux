@@ -333,6 +333,9 @@ An unscoped file Download control cannot authorize another export.
 In Meta's Accounts Center, an empty selected **Current activity** tab beside a unique **Create
 export** control is a verified empty list, as is a list whose only rows for the linked profile
 are expired or unavailable. Expired rows are recognized whatever format they were requested in.
+The ready list recognizes a JSON device export of **Followers and following** for the linked
+Instagram profile. That narrower export and an **Available information** export remain separate
+actions even when they show the same request date.
 Once the same listing has been observed twice, the pane shows **No export ready** with a single
 **Export** action. LinkedIn uses the same action when no archive is ready. When the list cannot
 be classified but the page shows the provider's own unique, enabled
@@ -551,8 +554,9 @@ download limit and available device space. The receipt is saved only after succe
 The import shows whether the session, provider page, download, or archive needs attention.
 A blocked navigation during setup is separate from a rejected archive destination.
 Mux reports an origin failure for an unexpected download callback or a blocked archive
-redirect during the verified selection. A LinkedIn-created Blob can be read only from the same
-verified LinkedIn export document and navigation that received it for the selected archive. Mux
+redirect during the verified selection. Foreground and deferred pickup read a LinkedIn-created
+Blob only from the same verified LinkedIn export document and navigation that received it for the
+selected archive. Mux
 reads bounded chunks into a private file, checks the ZIP signature and available storage, and
 rechecks the browser session before importing. It discards the staged file on cancellation,
 an account or document change, or a failed verification. An error from LinkedIn's known archive

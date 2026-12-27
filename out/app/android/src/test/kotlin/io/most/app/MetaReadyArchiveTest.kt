@@ -71,7 +71,7 @@ class MetaReadyArchiveTest {
         assertEquals(control, ready.control)
         assertNull(ready.requested)
         assertNull(ready.key)
-        assertNull(metaReadyArchive(facebook, "Alice Example", friends, allowFacebookFriends = false))
+        assertNull(metaReadyArchive(facebook, "Alice Example", friends, allowNarrowScope = false))
         assertNull(metaReadyArchive(facebook, "Bob Example", friends))
         assertNull(metaReadyArchive(facebook, "Alice Example", friends.copy(controls = listOf(control.copy(disabled = true)))))
         for (changed in listOf(broad, friends.copy(text = friends.text.replace("12/30/26", "12/31/26")))) {
@@ -92,5 +92,20 @@ class MetaReadyArchiveTest {
         assertEquals(MetaReadyPage.ReadyAgain, metaReadyPage(initial, "alice", "alice", initial, "", returnedFromChallenge = true))
         val other = metaReadyArchive(facebook, "Alice Example", page(date = "Requested on 3/1/26"))!!
         assertEquals(MetaReadyPage.ChangedArchive, metaReadyPage(initial, "alice", "alice", other, ""))
+    }
+
+    @Test fun instagramFollowersExportIsVerifiedAndDistinctFromTheFullExportOnTheSameDay() {
+        val full = page(instagram, date = "Requested on 12/26/26")
+        val followers = full.copy(text = full.text.replace("Available information", "Followers and following"))
+        val broad = checkNotNull(metaReadyArchive(instagram, "Alice Example", full))
+        val narrow = checkNotNull(metaReadyArchive(instagram, "Alice Example", followers))
+        assertEquals(control, narrow.control)
+        assertEquals(broad.requested, narrow.requested)
+        assertEquals(MetaReadyPage.ChangedArchive, metaReadyPage(narrow, "alice", "alice", broad, ""))
+        assertNull(metaReadyArchive(instagram, "Alice Example", followers, allowNarrowScope = false))
+        assertNull(metaReadyArchive(instagram, "Bob Example", followers))
+        assertNull(metaReadyArchive(instagram, "Alice Example", followers.copy(
+            text = followers.text.replace("· JSON", "· HTML"),
+        )))
     }
 }
