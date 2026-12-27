@@ -1,6 +1,7 @@
 package finder
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,72 @@ type appleFixtureTransport func(*http.Request) (*http.Response, error)
 
 func (transport appleFixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return transport(req)
+}
+
+type appleVerificationFixture struct {
+	icloud.Client
+	result     icloud.NativeAuthResult
+	challenges int
+}
+
+func (f *appleVerificationFixture) Authenticate(context.Context, icloud.AuthenticateRequest) (*icloud.NativeAuthResult, error) {
+	result := f.result
+	return &result, nil
+}
+
+func (f *appleVerificationFixture) GetAuthenticationChallenge(_ context.Context, request icloud.NativeAuthRequest) (*icloud.NativeAuthResult, error) {
+	f.challenges++
+	return &icloud.NativeAuthResult{State: request.State}, nil
+}
+
+func (f *appleVerificationFixture) UseExistingTrustedDeviceCode(_ context.Context, request icloud.NativeAuthRequest) (*icloud.NativeAuthResult, error) {
+	state := request.State
+	state.DeliveryMethod = icloud.TwoFactorDeliveryTrustedDevice
+	return &icloud.NativeAuthResult{State: state}, nil
+}
+
+func (f *appleVerificationFixture) VerifyTwoFactorCode(_ context.Context, request icloud.VerifyTwoFactorCodeRequest) (*icloud.NativeAuthResult, error) {
+	if request.State.DeliveryMethod != icloud.TwoFactorDeliveryTrustedDevice || request.Auth.AccountID != "fixture-owner" {
+		return nil, errors.New("wrong fixture verification route or account")
+	}
+	state := request.State
+	if request.Code != "123456" {
+		return &icloud.NativeAuthResult{State: state, RequiresTwoFactor: true, RequiresTwoStep: true}, nil
+	}
+	state.RequiresMFA = false
+	return &icloud.NativeAuthResult{State: state, Success: true, TrustedSession: true}, nil
+}
+
+func TestAppleFindMyModernVerificationAcceptsBothSDKFlags(t *testing.T) {
+	fixture := &appleVerificationFixture{result: icloud.NativeAuthResult{
+		RequiresTwoFactor: true, RequiresTwoStep: true,
+		State: icloud.NativeAuthState{RequiresMFA: true, AccountName: "apple@example.com",
+			Auth:      icloud.AuthContext{AccountID: "fixture-owner", FindMyServiceURL: "https://fixture.icloud.com"},
+			Challenge: icloud.NativeAuthChallenge{HasTrustedDevices: true}},
+	}}
+	apple := &Apple{sdk: fixture}
+	proof, challenge, err := apple.Authenticate(t.Context(), "apple@example.com", "fixture-password")
+	if err != nil || proof != nil || challenge == nil || fixture.challenges != 1 {
+		t.Fatalf("modern MFA did not return a trusted-device challenge: %v", err)
+	}
+	if proof, err = apple.Verify(t.Context(), challenge, "000000"); err == nil || proof != nil {
+		t.Fatal("a rejected verification code produced a session")
+	}
+	proof, err = apple.Verify(t.Context(), challenge, "123456")
+	if err != nil || proof == nil || proof.AccountID != AccountID(AppleNetwork, "fixture-owner") || len(proof.Credentials) == 0 {
+		t.Fatalf("accepted verification did not produce the exact account session: %v", err)
+	}
+}
+
+func TestAppleFindMyLegacyVerificationDoesNotUseModernChallenge(t *testing.T) {
+	fixture := &appleVerificationFixture{result: icloud.NativeAuthResult{
+		RequiresTwoStep: true, State: icloud.NativeAuthState{RequiresMFA: true},
+	}}
+	apple := &Apple{sdk: fixture}
+	proof, challenge, err := apple.Authenticate(t.Context(), "apple@example.com", "fixture-password")
+	if err == nil || !strings.Contains(err.Error(), "icloud.com/find") || proof != nil || challenge != nil || fixture.challenges != 0 {
+		t.Fatalf("legacy verification should direct the user to Apple without attempting modern verification: %v", err)
+	}
 }
 
 func TestAppleFindMyUsesVerifiedDiscoveryAndOneSoundRequest(t *testing.T) {
