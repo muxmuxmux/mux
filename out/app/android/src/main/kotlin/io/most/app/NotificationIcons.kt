@@ -107,6 +107,8 @@ object NotificationIcons {
         "androidcontacts", "maccontacts", "qrcontacts" -> R.drawable.ic_net_contacts
         "gphotos" -> R.drawable.ic_net_gphotos
         "macphotos" -> R.drawable.ic_net_macphotos
+        "googlefindhub" -> R.drawable.ic_net_googlefindhub
+        "applefindmy" -> R.drawable.ic_net_applefindmy
         "gcal" -> R.drawable.ic_net_gcal
         "androidcalendar", "maccalendar", "calendarfeed" -> R.drawable.ic_net_calendar
         "tracking" -> R.drawable.ic_net_tracking
