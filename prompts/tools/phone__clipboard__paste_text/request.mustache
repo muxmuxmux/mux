@@ -1,0 +1,15 @@
+{
+  "description": "Asks the user to paste text into mux. The user sees the exact text and approves sending it to this session's model. Clips marked sensitive are refused.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "maxChars": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024,
+        "default": 1024
+      }
+    },
+    "additionalProperties": false
+  }
+}
